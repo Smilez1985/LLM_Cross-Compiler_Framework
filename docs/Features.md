@@ -3526,7 +3526,12 @@ decides a deletion: not through its own form, a standing approval or a delegatio
   level needs: **Use it** (filled, the entry stays unconfirmed, its note says so), **Checked: confirm and use** (the
   entry is confirmed by you, then filled) or **Do not use it** (the default; the field stays empty with why).
   `llm-cli module propose-values` asks the same when you run it yourself; everywhere else (`--json`, a run without a
-  person, a repair, an AI) such a value keeps waiting and is named. The flags page and the edit step show the formats as a form per value
+  person, a repair, an AI) such a value keeps waiting and is named. Each format's tab also says how large a model this
+  computer can make in it, since no model is chosen in the wizard yet: up to about how many billion parameters and
+  what sets the limit (the free disk space, the memory for the conversion, or the graphics memory of a format that
+  quantizes on the GPU), from the same check a build runs; unknown when this computer's hardware probe cannot be
+  read. A calibration layer by layer depends on the model's layer size, so its graphics memory is checked before the
+  build, as is the exact model. The flags page and the edit step show the formats as a form per value
   generated from the schema (help text, required fields, the reason under its field, Ditto's proposal beside it;
   **YAML (advanced)** keeps the text view); at a terminal `--ask-values` and `--set FORMAT.PATH=VALUE` do the same.
 - **Vendor files and toolchains under your own licence acceptance:** a file a format names that its vendor does not

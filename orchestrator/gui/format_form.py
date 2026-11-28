@@ -230,6 +230,11 @@ class FormatTab(QWidget):
         scroll.setWidgetResizable(True)
         inner = QWidget(scroll)
         form = QFormLayout(inner)
+        # this computer's largest model in this format (Core/build_resources.largest_model; set by its owner)
+        self.capacity = plain_label("")
+        self.capacity.setObjectName("lbl_format_capacity")
+        self.capacity.setVisible(False)
+        form.addRow(self.capacity)
         self.general = plain_label("")
         self.general.setStyleSheet(ERROR_STYLE)
         self.general.setVisible(False)
@@ -467,6 +472,16 @@ class FormatsForm(QWidget):
                 out[str(values.get("id") or i)] = found
         return out
 
+    def set_capacity(self, by_id: Dict[str, Any]) -> None:
+        """This computer's largest model per format id (build_resources.LargestModel, or None while it is checked);
+        a format not in `by_id` shows no line."""
+        for i in range(self.tabs.count()):
+            tab = self.tabs.widget(i)
+            fid = str(tab.rows["id"].value() or "")
+            if fid in by_id:
+                tab.capacity.setText(capacity_text(by_id[fid], self.lang))
+            tab.capacity.setVisible(fid in by_id)
+
     def _check(self) -> None:
         problems = self.problems()
         for i in range(self.tabs.count()):
@@ -484,6 +499,33 @@ class FormatsForm(QWidget):
         bad = sum(1 for _ in problems)
         self.summary.setText(self._t("bld.form.none") if not n else
                              self._t("bld.form.summary", n=n, bad=bad))
+
+
+def capacity_text(largest: Any, lang: Optional[str] = None) -> str:
+    """The line of this computer's largest model in a format (build_resources.LargestModel; None: still checking)."""
+    from orchestrator.Core.build_resources import LARGEST_MODEL
+
+    def t(key: str, **values: Any) -> str:
+        return ui_text(key, lang, **values)
+    if largest is None:
+        return t("bld.form.capacity.checking")
+    parameters = largest.parameters
+    if parameters is None:
+        return t("bld.form.capacity.unknown")
+    limit = t(f"bld.form.capacity.{largest.limit}")
+    if parameters <= 0:
+        text = t("bld.form.capacity.none", limit=limit)
+    elif parameters >= LARGEST_MODEL:
+        text = t("bld.form.capacity.any")
+    else:
+        billions = parameters / 1e9
+        shown = f"{billions:.1f}" if billions < 10 else f"{billions:.0f}"
+        if (lang or current_language()) == "de":
+            shown = shown.replace(".", ",")
+        text = t("bld.form.capacity.size", size=t("bld.form.capacity.billion", n=shown), limit=limit)
+    if largest.layer:
+        text += t("bld.form.capacity.layer")
+    return text + (t("bld.form.capacity.exact") if parameters > 0 else "")
 
 
 def _spec(path: str) -> FieldSpec:

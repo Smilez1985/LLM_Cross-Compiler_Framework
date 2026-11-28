@@ -187,4 +187,88 @@ def check(*, size: int, cached: int, fmt: str, quantization: Optional[str], use_
     return out
 
 
-__all__ = ["FILE_TYPES", "FLOAT_TYPES", "GgufInput", "ResourceCheck", "check", "gguf_file_type", "gguf_input"]
+# The search range of largest_model, in parameters: from 100 million to 10 trillion.
+SMALLEST_MODEL = 10 ** 8
+LARGEST_MODEL = 10 ** 13
+# What limits a format on this computer (LargestModel.limit).
+LIMITS = ("disk", "memory", "gpu")
+
+
+@dataclass
+class LargestModel:
+    """The largest model this computer can make in one format, while no model is chosen (the module wizard; DESIGN,
+    Ditto as the pilot in the module wizard, step 3b): per part (`disk`, `memory`, `gpu`) the largest parameter count
+    the pre-build check (check) does not refuse, None where it is unknown; `parameters` the smallest of the known
+    ones and `limit` the part that sets it. `layer`: the format quantizes on the GPU layer by layer, whose graphics
+    memory follows the model's layer size, not its parameter count (checked before the build)."""
+    disk: Optional[int] = None
+    memory: Optional[int] = None
+    gpu: Optional[int] = None
+    quantize_on: str = "cpu"
+    layer: bool = False
+    hardware_known: bool = True
+
+    @property
+    def parameters(self) -> Optional[int]:
+        known = [v for v in (self.disk, self.memory, self.gpu) if v is not None]
+        return min(known) if known and self.memory is not None else None
+
+    @property
+    def limit(self) -> Optional[str]:
+        if self.parameters is None:
+            return None
+        return next(name for name in LIMITS if getattr(self, name) == self.parameters)
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"parameters": self.parameters, "limit": self.limit, "disk": self.disk, "memory": self.memory,
+                "gpu": self.gpu, "quantize_on": self.quantize_on, "layer": self.layer,
+                "hardware_known": self.hardware_known}
+
+
+def _largest(fits: Any) -> int:
+    """The largest parameter count in [SMALLEST_MODEL, LARGEST_MODEL] for which `fits(parameters)` holds (the needs
+    grow with the size), 0 when not even the smallest fits."""
+    if not fits(SMALLEST_MODEL):
+        return 0
+    if fits(LARGEST_MODEL):
+        return LARGEST_MODEL
+    low, high = SMALLEST_MODEL, LARGEST_MODEL
+    while high - low > max(low // 1000, 1):
+        middle = (low + high) // 2
+        low, high = (middle, high) if fits(middle) else (low, middle)
+    return low
+
+
+def largest_model(*, fmt: str, quantization: Optional[str], cache_dir: Path, output_dir: Path, hardware: Any = None,
+                  vram: Optional[int] = None, quantize_on: str = "cpu", gpu_memory: Optional[str] = None,
+                  ledger: Any = None, disk_usage: Any = None) -> LargestModel:
+    """The largest model this computer can make in `fmt` (see LargestModel): the same check a build runs (check), for
+    a model of the size asked downloaded as 16-bit weights, searched by halving; a part is "fits" or "tight" up to
+    the size returned. Without this computer's hardware probe the memory, and so the answer, is unknown."""
+    quantize_on = quantize_on or "cpu"
+    layer = quantize_on == "gpu" and (gpu_memory or "model") == "layer"
+    out = LargestModel(quantize_on=quantize_on, layer=layer, hardware_known=hardware is not None)
+
+    def checked(parameters: int) -> ResourceCheck:
+        return check(size=2 * parameters, cached=0, fmt=fmt, quantization=quantization, use_imatrix=False,
+                     cache_dir=cache_dir, output_dir=output_dir, parameters=parameters, hardware=hardware, vram=vram,
+                     ledger=ledger, disk_usage=disk_usage, quantize_on=quantize_on, gpu_memory=gpu_memory)
+
+    def part(state_of: Any) -> Optional[int]:
+        """The largest size for one part; None when the check cannot say (its state is unknown)."""
+        if state_of(checked(SMALLEST_MODEL)) == "unknown":
+            return None
+        return _largest(lambda n: state_of(checked(n)) != "does_not_fit")
+
+    out.disk = part(lambda c: c.disk_state)
+    if hardware is not None:
+        out.memory = part(lambda c: c.memory_state)
+        if quantize_on == "gpu" and not layer:
+            out.gpu = part(lambda c: c.gpu_state)
+        elif layer and not vram:
+            out.gpu = 0   # no GPU with memory of its own: a GPU format cannot be made here at all
+    return out
+
+
+__all__ = ["FILE_TYPES", "FLOAT_TYPES", "GgufInput", "LIMITS", "LargestModel", "ResourceCheck", "check",
+           "gguf_file_type", "gguf_input", "largest_model"]

@@ -1673,6 +1673,22 @@ class BuildService:
             f16_cached=f16_cached, f16_kept_bytes=kept.total_bytes(), ledger=self.disk_ledger(),
             disk_usage=self.disk_usage, quantize_on=quantize_on, gpu_memory=gpu_memory, shape=shape)
 
+    def largest_model(self, values: Dict[str, Any]):
+        """The largest model this computer can make in a format of the module wizard, while no model is chosen
+        (build_resources.largest_model): `values` is the format's values (its id, default quantization, quantize_on
+        and gpu_memory), checked with this computer's hardware probe, its build cache and output folder and the disk
+        ledger, as before a build. The probe is cached for a minute; its first run may take seconds (call it off the
+        GUI thread)."""
+        from orchestrator.Core import build_resources
+        from orchestrator.Core.build_plan import _best_vram, folder
+        hw = self.host_hardware()
+        return build_resources.largest_model(
+            fmt=str(values.get("id") or ""), quantization=values.get("default_quantization"),
+            cache_dir=folder(self.framework, "cache_dir", "cache"),
+            output_dir=folder(self.framework, "output_dir", "output"), hardware=hw,
+            vram=_best_vram(hw) if hw is not None else None, quantize_on=str(values.get("quantize_on") or "cpu"),
+            gpu_memory=values.get("gpu_memory"), ledger=self.disk_ledger(), disk_usage=self.disk_usage)
+
     def _estimate_record(self, req: BuildRequestIn, inputs: Optional[LocalInputs]) -> Optional[Dict[str, Any]]:
         """The estimate a build records when its caller passed none: from the local model or the copy on this
         computer only (no look-up at the start); None when it cannot be made."""

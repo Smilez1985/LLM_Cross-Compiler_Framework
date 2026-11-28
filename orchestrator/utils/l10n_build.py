@@ -520,6 +520,21 @@ TEXTS = {
         "bld.form.remove": "Remove the Format",
         "bld.form.yaml": "YAML (advanced)",
         "bld.form.yaml_tip": "The same values as YAML text; leaving this view fills the form from it.",
+        "bld.form.capacity.checking": "This computer: checking how large a model it can make in this format...",
+        "bld.form.capacity.size": "This computer can make this format from models up to about {size} parameters "
+                                  "(set by {limit}).",
+        "bld.form.capacity.any": "This computer can make this format from models of every size the check covers "
+                                 "(up to 10 trillion parameters).",
+        "bld.form.capacity.none": "This computer cannot make this format: {limit} is not enough even for a model of "
+                                  "0.1 billion parameters.",
+        "bld.form.capacity.unknown": "This computer: unknown, its hardware probe could not be read.",
+        "bld.form.capacity.layer": " The graphics memory of a calibration layer by layer follows the model's layer "
+                                   "size, not its parameter count: it is checked before the build.",
+        "bld.form.capacity.exact": " Before a build the exact model is checked again.",
+        "bld.form.capacity.disk": "the free disk space",
+        "bld.form.capacity.memory": "the memory for the conversion",
+        "bld.form.capacity.gpu": "the graphics memory",
+        "bld.form.capacity.billion": "{n} billion",
         "bld.form.none": "No format of its own: the module builds GGUF. Add a format for the hardware's own "
                          "conversion.",
         "bld.form.summary": "{n} format(s); {bad} with a check that fails (the reason stands under its field).",
@@ -1106,6 +1121,23 @@ TEXTS = {
         "bld.form.remove": "Format entfernen",
         "bld.form.yaml": "YAML (erweitert)",
         "bld.form.yaml_tip": "Dieselben Werte als YAML-Text; wer diese Ansicht verlässt, füllt das Formular daraus.",
+        "bld.form.capacity.checking": "Dieser Computer: wird geprüft, wie groß ein Modell in diesem Format sein "
+                                      "darf ...",
+        "bld.form.capacity.size": "Dieser Computer kann dieses Format aus Modellen bis etwa {size} Parametern bauen "
+                                  "(begrenzt durch {limit}).",
+        "bld.form.capacity.any": "Dieser Computer kann dieses Format aus Modellen jeder Größe bauen, die die "
+                                 "Prüfung abdeckt (bis 10 Billionen Parameter).",
+        "bld.form.capacity.none": "Dieser Computer kann dieses Format nicht bauen: {limit} reicht nicht einmal für "
+                                  "ein Modell mit 0,1 Milliarden Parametern.",
+        "bld.form.capacity.unknown": "Dieser Computer: unbekannt, seine Hardware-Probe konnte nicht gelesen werden.",
+        "bld.form.capacity.layer": " Der Grafikspeicher einer Kalibrierung Schicht für Schicht richtet sich nach der "
+                                   "Schichtgröße des Modells, nicht nach seiner Parameterzahl: Er wird vor dem Build "
+                                   "geprüft.",
+        "bld.form.capacity.exact": " Vor einem Build wird das genaue Modell noch einmal geprüft.",
+        "bld.form.capacity.disk": "der freie Speicherplatz",
+        "bld.form.capacity.memory": "der Arbeitsspeicher für die Konvertierung",
+        "bld.form.capacity.gpu": "der Grafikspeicher",
+        "bld.form.capacity.billion": "{n} Milliarden",
         "bld.form.none": "Kein eigenes Format: Das Modul baut GGUF. Füge ein Format für die eigene Konvertierung "
                          "der Hardware hinzu.",
         "bld.form.summary": "{n} Format(e); {bad} mit einer Prüfung, die fehlschlägt (der Grund steht unter seinem "

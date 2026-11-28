@@ -45,6 +45,8 @@ from orchestrator.utils.localization import current_language, ui_text
 DEFAULT_PACKAGES = "build-essential cmake git python3-pip"
 # The key under which the AI import's worker hands Ditto's proposal of the format values to on_ai_finished.
 FORMAT_PROPOSAL_KEY = "__format_proposal__"
+# How long after the formats change this computer's largest model per format is checked again (milliseconds).
+CAPACITY_DELAY_MS = 600
 
 
 def module_name_hint(raw: str) -> str:
@@ -279,6 +281,8 @@ class ModuleCreationWizard(QWizard):
         worker_relay().done.connect(self._on_formats_relay, Qt.QueuedConnection)
         self._dependencies_request: Optional[object] = None   # Ditto's proposal of the dependency entries
         worker_relay().done.connect(self._on_dependencies_relay, Qt.QueuedConnection)
+        self._capacity_request: Optional[object] = None   # this computer's largest model per format
+        worker_relay().done.connect(self._on_capacity_relay, Qt.QueuedConnection)
         
         # Container for Avatar (Stacked to switch widgets)
         self.avatar_container = QStackedWidget()
@@ -759,6 +763,12 @@ class ModuleCreationWizard(QWizard):
         from orchestrator.gui.format_form import FormatsForm
         self.formats_form = FormatsForm(self.formats_edit)
         self.formats_form.personEdited.connect(self._formats_person_edited)
+        # this computer's largest model per format, checked again a moment after the formats change
+        self._capacity_timer = QTimer(self)
+        self._capacity_timer.setSingleShot(True)
+        self._capacity_timer.setInterval(CAPACITY_DELAY_MS)
+        self._capacity_timer.timeout.connect(self.refresh_capacity)
+        self.formats_edit.textChanged.connect(self._capacity_timer.start)
         self.btn_formats_propose = QPushButton(ui_text("bld.wizard.formats_propose"))
         self.btn_formats_propose.setObjectName("btn_wizard_formats_propose")
         self.btn_formats_propose.setToolTip(ui_text("bld.wizard.formats_propose_tip"))
@@ -1359,6 +1369,41 @@ class ModuleCreationWizard(QWizard):
             self.dependencies_edit.setPlainText(text)
         if proposal.problems or proposal.gaps or proposal.dropped or proposal.cannot:
             self._run_problem("\n".join(proposal.lines()))
+
+    def refresh_capacity(self) -> bool:
+        """This computer's largest model per format of the form (BuildService.largest_model: the pre-build check
+        searched by size, with this computer's hardware probe), off the GUI thread; each tab says "checking" until
+        the answer comes (on_capacity). False when there is no format or no build service to ask."""
+        formats = [f for f in self.formats_form.formats() if str(f.get("id") or "")]
+        service = getattr(self.framework_manager, "build_service", None)
+        if not formats or service is None or not hasattr(service, "largest_model"):
+            self.formats_form.set_capacity({})
+            return False
+        self.formats_form.set_capacity({str(f["id"]): None for f in formats})
+        token = self._capacity_request = object()
+        relay = worker_relay()
+
+        def work():
+            out = {}
+            for values in formats:
+                try:
+                    out[str(values["id"])] = service.largest_model(values)
+                except Exception:  # noqa: BLE001 - a check that fails says unknown, never a crash
+                    from orchestrator.Core.build_resources import LargestModel
+                    out[str(values["id"])] = LargestModel(hardware_known=False)
+            relay.done.emit(token, ("capacity", out))
+        threading.Thread(target=work, name="wizard-capacity", daemon=True).start()
+        return True
+
+    def _on_capacity_relay(self, token, result) -> None:
+        if token is not self._capacity_request or not isinstance(result, tuple) or len(result) != 2:
+            return
+        self._capacity_request = None
+        self.on_capacity(result[1])
+
+    def on_capacity(self, by_id) -> None:
+        """The answer of refresh_capacity: each format's line of this computer's largest model."""
+        self.formats_form.set_capacity(by_id)
 
     def _on_formats_relay(self, token, result) -> None:
         if token is not getattr(self, "_formats_request", None) or not isinstance(result, tuple):
