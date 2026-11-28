@@ -3909,8 +3909,10 @@ entscheidet nie über ein Löschen: nicht über ihr eigenes Formular, eine Dauer
   darf, das dieser Computer darin bauen kann, weil im Assistenten noch kein Modell gewählt ist: bis etwa wie viele
   Milliarden Parameter und was die Grenze setzt (der freie Speicherplatz, der Arbeitsspeicher für die Konvertierung
   oder der Grafikspeicher eines Formats, das auf der GPU quantisiert), aus derselben Prüfung, die ein Build macht;
-  unbekannt, wenn die Hardware-Probe dieses Computers nicht gelesen werden kann. Eine Kalibrierung Schicht für Schicht
-  hängt von der Schichtgröße des Modells ab, also wird ihr Grafikspeicher vor dem Build geprüft, wie das genaue
+  unbekannt, wenn die Hardware-Probe dieses Computers nicht gelesen werden kann, mit Grund; **Diesen Computer prüfen
+  ...** bietet dann an, die Probe erneut auszuführen (sie liest den Arbeitsspeicher und die GPUs mit ihren Treibern,
+  installiert und ändert nichts, und nichts verlässt diesen Computer), erst nach deinem Ja. Eine Kalibrierung Schicht
+  für Schicht hängt von der Schichtgröße des Modells ab, also wird ihr Grafikspeicher vor dem Build geprüft, wie das genaue
   Modell. Die Flags-Seite und der Bearbeitungsschritt zeigen die Formate als Formular je Wert, aus
   dem Schema erzeugt (Hilfetext, Pflichtfelder, der Grund unter seinem Feld, Dittos Vorschlag daneben; **YAML
   (erweitert)** behält die Textansicht); am Terminal tun `--ask-values` und `--set FORMAT.PFAD=WERT` dasselbe.

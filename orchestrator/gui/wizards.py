@@ -769,6 +769,7 @@ class ModuleCreationWizard(QWizard):
         self._capacity_timer.setInterval(CAPACITY_DELAY_MS)
         self._capacity_timer.timeout.connect(self.refresh_capacity)
         self.formats_edit.textChanged.connect(self._capacity_timer.start)
+        self.formats_form.probeRequested.connect(self.probe_this_computer)
         self.btn_formats_propose = QPushButton(ui_text("bld.wizard.formats_propose"))
         self.btn_formats_propose.setObjectName("btn_wizard_formats_propose")
         self.btn_formats_propose.setToolTip(ui_text("bld.wizard.formats_propose_tip"))
@@ -1395,10 +1396,39 @@ class ModuleCreationWizard(QWizard):
         threading.Thread(target=work, name="wizard-capacity", daemon=True).start()
         return True
 
+    def probe_this_computer(self) -> bool:
+        """"Probe This Computer...": offered while a format's line says unknown. Only the person's yes ("No" is the
+        default) runs this computer's probe again (BuildService.probe_host_again), off the GUI thread; then every
+        format is checked again (refresh_capacity), a probe that fails again says why. False when nothing ran."""
+        from orchestrator.gui.plain import plain_box
+        service = getattr(self.framework_manager, "build_service", None)
+        if service is None or not hasattr(service, "probe_host_again"):
+            return False
+        answer = plain_box(self, "question", ui_text("bld.form.capacity.probe"),
+                           ui_text("bld.form.capacity.probe_ask"), buttons=QMessageBox.Yes | QMessageBox.No,
+                           default=QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return False
+        self.formats_form.set_capacity({str(f["id"]): None for f in self.formats_form.formats() if f.get("id")})
+        token = self._capacity_request = object()
+        relay = worker_relay()
+
+        def work():
+            try:
+                service.probe_host_again()
+            except Exception:  # noqa: BLE001 - said by the check that follows (unknown, with why)
+                pass
+            relay.done.emit(token, ("probed", None))
+        threading.Thread(target=work, name="wizard-probe", daemon=True).start()
+        return True
+
     def _on_capacity_relay(self, token, result) -> None:
         if token is not self._capacity_request or not isinstance(result, tuple) or len(result) != 2:
             return
         self._capacity_request = None
+        if result[0] == "probed":   # the person's probe ran: every format is checked again with it
+            self.refresh_capacity()
+            return
         self.on_capacity(result[1])
 
     def on_capacity(self, by_id) -> None:

@@ -528,6 +528,13 @@ TEXTS = {
         "bld.form.capacity.none": "This computer cannot make this format: {limit} is not enough even for a model of "
                                   "0.1 billion parameters.",
         "bld.form.capacity.unknown": "This computer: unknown, its hardware probe could not be read.",
+        "bld.form.capacity.why": " Why: {reason}",
+        "bld.form.capacity.probe": "Probe This Computer...",
+        "bld.form.capacity.probe_ask": "Probe this computer now?\n\nThe probe reads this computer's memory and its "
+                                       "GPUs (with their drivers, through tools such as nvidia-smi or rocm-smi). "
+                                       "Nothing is installed or changed, and nothing leaves this computer. Then each "
+                                       "format shows how large a model this computer can make in it.",
+        "bld.form.capacity.probe_failed": "The probe of this computer failed again: {reason}",
         "bld.form.capacity.layer": " The graphics memory of a calibration layer by layer follows the model's layer "
                                    "size, not its parameter count: it is checked before the build.",
         "bld.form.capacity.exact": " Before a build the exact model is checked again.",
@@ -1130,6 +1137,14 @@ TEXTS = {
         "bld.form.capacity.none": "Dieser Computer kann dieses Format nicht bauen: {limit} reicht nicht einmal für "
                                   "ein Modell mit 0,1 Milliarden Parametern.",
         "bld.form.capacity.unknown": "Dieser Computer: unbekannt, seine Hardware-Probe konnte nicht gelesen werden.",
+        "bld.form.capacity.why": " Grund: {reason}",
+        "bld.form.capacity.probe": "Diesen Computer prüfen ...",
+        "bld.form.capacity.probe_ask": "Diesen Computer jetzt prüfen?\n\nDie Probe liest den Arbeitsspeicher und die "
+                                       "GPUs dieses Computers (mit ihren Treibern, über Werkzeuge wie nvidia-smi oder "
+                                       "rocm-smi). Nichts wird installiert oder geändert, und nichts verlässt diesen "
+                                       "Computer. Danach zeigt jedes Format, wie groß ein Modell sein darf, das "
+                                       "dieser Computer darin bauen kann.",
+        "bld.form.capacity.probe_failed": "Die Probe dieses Computers ist wieder fehlgeschlagen: {reason}",
         "bld.form.capacity.layer": " Der Grafikspeicher einer Kalibrierung Schicht für Schicht richtet sich nach der "
                                    "Schichtgröße des Modells, nicht nach seiner Parameterzahl: Er wird vor dem Build "
                                    "geprüft.",

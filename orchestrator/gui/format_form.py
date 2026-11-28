@@ -235,6 +235,12 @@ class FormatTab(QWidget):
         self.capacity.setObjectName("lbl_format_capacity")
         self.capacity.setVisible(False)
         form.addRow(self.capacity)
+        # offered while the line says unknown: the probe runs again only on the person's yes (the form's owner asks)
+        self.btn_probe = QPushButton(button_text(ui_text("bld.form.capacity.probe")), inner)
+        self.btn_probe.setObjectName("btn_format_probe")
+        self.btn_probe.setAutoDefault(False)
+        self.btn_probe.setVisible(False)
+        form.addRow(self.btn_probe)
         self.general = plain_label("")
         self.general.setStyleSheet(ERROR_STYLE)
         self.general.setVisible(False)
@@ -267,6 +273,7 @@ class FormatsForm(QWidget):
     """The formats as a form per value, kept in one value with `text_edit` (the YAML; see the module text)."""
 
     personEdited = Signal()
+    probeRequested = Signal()   # "Probe This Computer..." was clicked: the owner asks the person first
 
     def __init__(self, text_edit: Any, parent: Optional[QWidget] = None, lang: Optional[str] = None):
         super().__init__(parent)
@@ -319,6 +326,11 @@ class FormatsForm(QWidget):
     def _t(self, key: str, **values) -> str:
         return ui_text(key, self.lang, **values)
 
+    def _new_tab(self) -> FormatTab:
+        tab = FormatTab(self._person_change, self.tabs)
+        tab.btn_probe.clicked.connect(lambda *_a: self.probeRequested.emit())
+        return tab
+
     # --- the YAML -------------------------------------------------------------------------------------------
     def _text(self) -> str:
         return self.text_edit.toPlainText()
@@ -346,7 +358,7 @@ class FormatsForm(QWidget):
         self.yaml_error.setVisible(False)
         current = self.tabs.currentIndex()
         while self.tabs.count() < len(formats):
-            self.tabs.addTab(FormatTab(self._person_change, self.tabs), "")
+            self.tabs.addTab(self._new_tab(), "")
         while self.tabs.count() > len(formats):
             widget = self.tabs.widget(self.tabs.count() - 1)
             self.tabs.removeTab(self.tabs.count() - 1)
@@ -404,7 +416,7 @@ class FormatsForm(QWidget):
     def add_format(self, preset: str = "") -> None:
         from orchestrator.schemas.target_template import resolve_formats
         values = resolve_formats([preset])[0] if preset else {"id": f"format{self.tabs.count() + 1}"}
-        tab = FormatTab(self._person_change, self.tabs)
+        tab = self._new_tab()
         tab.load(values)
         self.tabs.addTab(tab, str(values.get("id")))
         self.tabs.setCurrentIndex(self.tabs.count() - 1)
@@ -478,9 +490,11 @@ class FormatsForm(QWidget):
         for i in range(self.tabs.count()):
             tab = self.tabs.widget(i)
             fid = str(tab.rows["id"].value() or "")
+            largest = by_id.get(fid)
             if fid in by_id:
-                tab.capacity.setText(capacity_text(by_id[fid], self.lang))
+                tab.capacity.setText(capacity_text(largest, self.lang))
             tab.capacity.setVisible(fid in by_id)
+            tab.btn_probe.setVisible(largest is not None and largest.parameters is None)
 
     def _check(self) -> None:
         problems = self.problems()
@@ -511,7 +525,8 @@ def capacity_text(largest: Any, lang: Optional[str] = None) -> str:
         return t("bld.form.capacity.checking")
     parameters = largest.parameters
     if parameters is None:
-        return t("bld.form.capacity.unknown")
+        problem = str(getattr(largest, "problem", "") or "")
+        return t("bld.form.capacity.unknown") + (t("bld.form.capacity.why", reason=_plain(problem)) if problem else "")
     limit = t(f"bld.form.capacity.{largest.limit}")
     if parameters <= 0:
         text = t("bld.form.capacity.none", limit=limit)

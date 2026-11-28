@@ -410,10 +410,25 @@ def host_profile(framework) -> Optional[Any]:
     try:
         from orchestrator.runtime.hardware import detect_profile
         value = detect_profile()
-    except Exception:  # noqa: BLE001 - an estimate is never a reason to fail; the pre-flight says "not checked"
+    except Exception as e:  # noqa: BLE001 - an estimate is never a reason to fail; the pre-flight says "not checked"
+        _HARDWARE["error"] = str(e) or type(e).__name__   # why: shown where the answer is "unknown"
         return None
     _HARDWARE.update(value=value, at=time.monotonic())
+    _HARDWARE.pop("error", None)
     return value
+
+
+def host_probe_error() -> str:
+    """Why this computer's last probe failed ("" when it did not fail)."""
+    return str(_HARDWARE.get("error") or "")
+
+
+def probe_host_again(framework) -> Optional[Any]:
+    """This computer's probe run again now (the kept one is forgotten first): the person's yes to "Probe this
+    computer" in the module wizard. Returns the new profile, None when it fails again (host_probe_error says why)."""
+    _HARDWARE.pop("value", None)
+    _HARDWARE.pop("at", None)
+    return host_profile(framework)
 
 
 def host_hardware(framework) -> Optional[Any]:
