@@ -3905,7 +3905,13 @@ entscheidet nie über ein Löschen: nicht über ihr eigenes Formular, eine Dauer
   unbestätigt, seine Notiz sagt das), **Geprüft: bestätigen und verwenden** (der Eintrag wird von dir bestätigt, dann
   eingetragen) oder **Nicht verwenden** (die Vorgabe; das Feld bleibt leer, mit Grund). `llm-cli module propose-values`
   fragt dasselbe, wenn du es selbst ausführst; überall sonst (`--json`, ein Lauf ohne Person, eine Reparatur, eine KI)
-  wartet ein solcher Wert weiter und wird genannt. Die Flags-Seite und der Bearbeitungsschritt zeigen die Formate als Formular je Wert, aus
+  wartet ein solcher Wert weiter und wird genannt. Der Reiter jedes Formats sagt außerdem, wie groß ein Modell sein
+  darf, das dieser Computer darin bauen kann, weil im Assistenten noch kein Modell gewählt ist: bis etwa wie viele
+  Milliarden Parameter und was die Grenze setzt (der freie Speicherplatz, der Arbeitsspeicher für die Konvertierung
+  oder der Grafikspeicher eines Formats, das auf der GPU quantisiert), aus derselben Prüfung, die ein Build macht;
+  unbekannt, wenn die Hardware-Probe dieses Computers nicht gelesen werden kann. Eine Kalibrierung Schicht für Schicht
+  hängt von der Schichtgröße des Modells ab, also wird ihr Grafikspeicher vor dem Build geprüft, wie das genaue
+  Modell. Die Flags-Seite und der Bearbeitungsschritt zeigen die Formate als Formular je Wert, aus
   dem Schema erzeugt (Hilfetext, Pflichtfelder, der Grund unter seinem Feld, Dittos Vorschlag daneben; **YAML
   (erweitert)** behält die Textansicht); am Terminal tun `--ask-values` und `--set FORMAT.PFAD=WERT` dasselbe.
 - **Herstellerdateien und Toolchains unter deiner eigenen Annahme der Lizenz:** Eine Datei, die ein Format nennt und
