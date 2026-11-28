@@ -207,6 +207,7 @@ class LargestModel:
     quantize_on: str = "cpu"
     layer: bool = False
     hardware_known: bool = True
+    problem: str = ""      # why the memory is unknown (the probe failed, or found no memory size); "" otherwise
 
     @property
     def parameters(self) -> Optional[int]:
@@ -222,7 +223,7 @@ class LargestModel:
     def as_dict(self) -> Dict[str, Any]:
         return {"parameters": self.parameters, "limit": self.limit, "disk": self.disk, "memory": self.memory,
                 "gpu": self.gpu, "quantize_on": self.quantize_on, "layer": self.layer,
-                "hardware_known": self.hardware_known}
+                "hardware_known": self.hardware_known, "problem": self.problem}
 
 
 def _largest(fits: Any) -> int:
@@ -263,6 +264,8 @@ def largest_model(*, fmt: str, quantization: Optional[str], cache_dir: Path, out
     out.disk = part(lambda c: c.disk_state)
     if hardware is not None:
         out.memory = part(lambda c: c.memory_state)
+        if out.memory is None:
+            out.problem = "the hardware probe found no memory size"
         if quantize_on == "gpu" and not layer:
             out.gpu = part(lambda c: c.gpu_state)
         elif layer and not vram:

@@ -1680,14 +1680,23 @@ class BuildService:
         ledger, as before a build. The probe is cached for a minute; its first run may take seconds (call it off the
         GUI thread)."""
         from orchestrator.Core import build_resources
-        from orchestrator.Core.build_plan import _best_vram, folder
+        from orchestrator.Core.build_plan import _best_vram, folder, host_probe_error
         hw = self.host_hardware()
-        return build_resources.largest_model(
+        found = build_resources.largest_model(
             fmt=str(values.get("id") or ""), quantization=values.get("default_quantization"),
             cache_dir=folder(self.framework, "cache_dir", "cache"),
             output_dir=folder(self.framework, "output_dir", "output"), hardware=hw,
             vram=_best_vram(hw) if hw is not None else None, quantize_on=str(values.get("quantize_on") or "cpu"),
             gpu_memory=values.get("gpu_memory"), ledger=self.disk_ledger(), disk_usage=self.disk_usage)
+        if hw is None:
+            found.problem = host_probe_error() or "this computer's hardware probe could not be read"
+        return found
+
+    def probe_host_again(self):
+        """This computer's probe run again on the person's yes (build_plan.probe_host_again; the module wizard's
+        "Probe this computer..."). Off the GUI thread: it runs nvidia-smi and friends."""
+        from orchestrator.Core.build_plan import probe_host_again
+        return probe_host_again(self.framework)
 
     def _estimate_record(self, req: BuildRequestIn, inputs: Optional[LocalInputs]) -> Optional[Dict[str, Any]]:
         """The estimate a build records when its caller passed none: from the local model or the copy on this

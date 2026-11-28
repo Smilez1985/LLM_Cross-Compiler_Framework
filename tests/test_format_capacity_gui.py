@@ -51,3 +51,50 @@ def test_the_wizard_shows_it_per_format_off_the_gui_thread(wizard, qapp):  # noq
     assert "7.0 billion" in tab.capacity.text() and asked == [("rkllm", False)]
     wizard.framework_manager = None
     assert wizard.refresh_capacity() is False and not tab.capacity.isVisibleTo(wizard.formats_form)
+
+
+def test_unknown_says_why_and_offers_the_probe_only_on_yes(wizard, qapp, monkeypatch):  # noqa: F811
+    import time
+    from orchestrator.gui import plain
+    answers = ["no", "yes"]
+    asked = []
+
+    def box(parent, kind, title, text, **kw):
+        asked.append(text)
+        return wizard_box_answer(answers.pop(0))
+    monkeypatch.setattr(plain, "plain_box", box)
+    probed = []
+    state = {"known": False}
+
+    def largest_for(values):
+        if state["known"]:
+            return LargestModel(disk=10 ** 12, memory=int(5e9))
+        return LargestModel(hardware_known=False, problem="nvidia-smi timed out")
+
+    def probe_again():
+        probed.append(True)
+        state["known"] = True
+    wizard.framework_manager = SimpleNamespace(build_service=SimpleNamespace(largest_model=largest_for,
+                                                                             probe_host_again=probe_again))
+    wizard.formats_edit.setPlainText("- id: rkllm\n  label: RKLLM\n")
+    tab = wizard.formats_form.tabs.widget(0)
+    wizard.on_capacity({"rkllm": largest_for({})})
+    assert "unknown" in tab.capacity.text() and "nvidia-smi timed out" in tab.capacity.text()
+    assert tab.btn_probe.isVisibleTo(wizard.formats_form)
+    emitted = []
+    wizard.formats_form.probeRequested.connect(lambda: emitted.append(True))
+    tab.btn_probe.click()
+    assert emitted and asked and "Nothing is installed or changed" in asked[0]
+    assert probed == [], "No (the default) runs nothing"
+    assert wizard.probe_this_computer() is True
+    deadline = time.monotonic() + 10
+    while "5.0 billion" not in tab.capacity.text() and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    assert probed == [True] and "5.0 billion" in tab.capacity.text()
+    assert not tab.btn_probe.isVisibleTo(wizard.formats_form)
+
+
+def wizard_box_answer(word):
+    from PySide6.QtWidgets import QMessageBox
+    return QMessageBox.Yes if word == "yes" else QMessageBox.No
