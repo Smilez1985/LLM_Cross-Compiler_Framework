@@ -73,6 +73,11 @@ TEXTS = {
         "archive.ranking.fetch": "Fetch",
         "archive.ranking.fetching": "Fetching the model ranking...",
         "archive.ranking.failed": "The model ranking could not be fetched: {reason}",
+        "archive.expert.label": "Expert (provider:model):",
+        "archive.expert.effort": "The expert's effort",
+        "archive.expert.effort_default": "medium (default)",
+        "archive.expert.set": "Set Expert",
+        "archive.expert.refused": "This model cannot be the expert: {reason}",
         # the question before a value of an unconfirmed entry is used (gui/claim_question.py)
         "pilot.claim.title": "An unconfirmed claim of Ditto's archive",
         "pilot.claim.text": "Ditto would fill {field} of the format {format} with:\n{value}\n\nThe value rests on an "
@@ -153,6 +158,11 @@ TEXTS = {
         "archive.ranking.fetch": "Holen",
         "archive.ranking.fetching": "Die Rangliste der Modelle wird geholt ...",
         "archive.ranking.failed": "Die Rangliste der Modelle konnte nicht geholt werden: {reason}",
+        "archive.expert.label": "Experte (provider:model):",
+        "archive.expert.effort": "Aufwand des Experten",
+        "archive.expert.effort_default": "medium (Vorgabe)",
+        "archive.expert.set": "Experten setzen",
+        "archive.expert.refused": "Dieses Modell kann nicht der Experte sein: {reason}",
         "pilot.claim.title": "Eine unbestätigte Aussage aus Dittos Archiv",
         "pilot.claim.text": "Ditto würde {field} des Formats {format} so füllen:\n{value}\n\nDer Wert beruht auf "
                             "einem Eintrag in Dittos Archiv, der nicht bestätigt ist: {have} von {needed} unabhängigen "

@@ -51,6 +51,19 @@ def _removed_keys(name: Optional[str]) -> List[str]:
     return ["".join(words[:k]) for k in range(len(words), 1, -1)] or ["".join(words)]
 
 
+class WebSearchSpec(BaseModel):
+    """A provider's own web search, as its documentation says on the date `checked` (the expert of Ditto's archive
+    uses it where there is one; DESIGN, Ditto as the pilot in the module wizard, step 3c-2). `tool`: the tool or
+    plugin as the request names it; `price_per_1000`: US dollars per 1,000 searches where the page states a price
+    (None: no price known, never guessed)."""
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str
+    source: str
+    checked: str
+    price_per_1000: Optional[float] = None
+
+
 class ProviderPreset(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
@@ -80,6 +93,8 @@ class ProviderPreset(BaseModel):
     # How the provider caches (llm/cloud_cache.py): breakpoints (Anthropic's cache points), openrouter (passed on for an
     # anthropic/ upstream, automatic for the others), automatic (a stable prefix, nothing sent) or none.
     prompt_caching: Literal["breakpoints", "openrouter", "automatic", "none"] = "none"
+    # The provider's own web search through the framework's adapter for it (None: none, or not through this adapter).
+    web_search: Optional[WebSearchSpec] = None
 
     @model_validator(mode="before")
     @classmethod
