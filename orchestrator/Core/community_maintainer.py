@@ -64,6 +64,7 @@ from orchestrator.utils import l10n_maintainer
 from orchestrator.utils.helpers import ensure_directory
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.Core.feed_words import one_line   # a value on one line, hidden characters escaped
+from orchestrator.utils.actors import is_person
 
 SERVICE = "lcf-community-index"   # the keyring service of the index signing key (the script's since its first version)
 REQUIRED_CHECK = "validate"       # the job of the community repository's check workflow; main requires it
@@ -73,7 +74,6 @@ KEY_VALID_DAYS = 730
 KEY_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 PACK_PATH = re.compile(r"^contributions/(target|recipe|knowledge)/([A-Za-z0-9][A-Za-z0-9._+-]{0,150}\.zip)$")
 BRANCH = re.compile(r"^lcf-(publish|revoke)-[A-Za-z0-9._-]{1,90}$")
-PERSON_ACTORS = ("cli", "gui")
 CHANGE_KINDS = ("A", "M", "D", "T")   # git's added, modified, deleted, type changed (zoo.maint.change.*; X: other)
 WAIT_TIMEOUT = 30 * 60
 POLL_SECONDS = 10
@@ -133,7 +133,7 @@ class Cancelled(MaintainerError):
 
 
 def _person(actor: str) -> str:
-    if actor not in PERSON_ACTORS:
+    if not is_person(actor):
         raise PermissionError("The maintainer actions are the person's: in the GUI or at a terminal, never an AI.")
     return actor
 

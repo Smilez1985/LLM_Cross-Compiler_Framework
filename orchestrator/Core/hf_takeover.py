@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.Core.hf_hub import COMMIT, REPO_ID, HubError, download_path, hub_error, safe_filename
+from orchestrator.utils.actors import is_person
 
 STATES = ("new", "taken", "conflict")
 OWNER = "gui"
@@ -375,7 +376,7 @@ def delete_old_copies(models_dir: Path, accepted: Any, trash: Any = None, audit:
     from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same
     from orchestrator.rag.storage_lock import remove_tree
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person removes old downloads, in the GUI or at a terminal.")
     models_dir = Path(models_dir)
     require_same(accepted, old_copies_plan(models_dir), "the list of old downloads")

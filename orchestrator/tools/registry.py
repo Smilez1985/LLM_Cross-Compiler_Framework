@@ -39,6 +39,7 @@ from orchestrator.tools.spec import (CHANNELS, DAY, LIMITS, CallerLimits, CallFa
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger, log_step
 from orchestrator.utils.untrusted import sanitize_untrusted, wrap_untrusted
+from orchestrator.utils.actors import is_person
 
 
 def datetime_now_iso() -> str:
@@ -1619,7 +1620,7 @@ class ToolRegistry:
         """Tells the observers that an AI's call was refused before anything was asked (the chat shows what the
         person can do about it). Framework facts only; the person's own CLI and GUI calls are not reported. `step`
         is the first catalogue step id (orchestrator/utils/next_steps), which the blocked row carries."""
-        if ctx.actor in ("cli", "gui"):
+        if is_person(ctx.actor):
             return
         from orchestrator.utils.next_steps import as_next_steps
         found = as_next_steps(steps)

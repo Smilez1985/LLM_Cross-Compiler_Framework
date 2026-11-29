@@ -32,6 +32,7 @@ import time
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
+from orchestrator.utils.actors import is_person
 
 DECISIONS = ("continue", "delete")
 KIND = "failed_build"
@@ -224,8 +225,7 @@ def _settled(state_dir: Optional[Path], build_id: str) -> None:
 
 
 def require_person(actor: str) -> None:
-    from orchestrator.Core.deletion import person_actor
-    if not person_actor(actor):
+    if not is_person(actor):
         raise InterruptedBuildError(AI_NEXT, code="needs_person")
 
 
@@ -421,8 +421,7 @@ def decide(engine: Any, cache_dir: Path, build_id: str, choice: str, actor: str,
     item = kept_build(cache_dir, build_id)
     if item is None:
         raise InterruptedBuildError(f"No interrupted build {str(build_id)[:40]} is kept.", "unknown_id")
-    from orchestrator.Core.deletion import person_actor
-    if not person_actor(actor):
+    if not is_person(actor):
         if state_dir is not None:
             record_pending(state_dir, item, actor)
         raise InterruptedBuildError(AI_NEXT, code="needs_person")
@@ -437,7 +436,6 @@ def ai_notes(framework: Any, request_id: str, actor: str) -> List[str]:
     """What an AI caller reads about the kept builds of a request (get_build_status): one note per build, labels and
     the fixed stage names only, and its question recorded as a pending decision for the person. Never raises."""
     try:
-        from orchestrator.Core.deletion import person_actor
         from orchestrator.Core.runtime_layer import cache_dir_of
         config = getattr(framework, "config", None)
         if config is None or not request_id:
@@ -449,7 +447,7 @@ def ai_notes(framework: Any, request_id: str, actor: str) -> List[str]:
         for item in kept_builds(cache):
             if item.request_id != request_id:
                 continue
-            if state and not person_actor(actor):   # the person's own read is no AI's question
+            if state and not is_person(actor):   # the person's own read is no AI's question
                 record_pending(Path(state), item, actor)
             notes.append(f"{item.label} stopped with {item.done_text()} kept ({item.size_bytes} bytes). {AI_NEXT}")
         return notes

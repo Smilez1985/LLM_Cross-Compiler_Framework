@@ -48,6 +48,7 @@ from typing import Any, Callable, Dict, Optional, Set, Tuple
 
 from orchestrator.remote.address import Endpoint, stored_address, valid_host, valid_port
 from orchestrator.remote.trust import PAIRING_WAYS, KeyCheck, TrustStore, device_id_for, host_entry, load_host_keys
+from orchestrator.utils.actors import PERSON_ACTORS, is_person
 
 _LOCK = ".known_hosts.lock"
 
@@ -95,7 +96,7 @@ def trust_presented_key(store: TrustStore, endpoint: Endpoint, key: Any, *, via:
 
 
 # The person's own channels: the only `via` a PersonChannel takes.
-PERSON_CHANNELS = ("cli", "gui")
+PERSON_CHANNELS = tuple(sorted(PERSON_ACTORS))   # the person's own channels (utils/actors), named in messages
 
 
 @dataclass(frozen=True)
@@ -109,7 +110,7 @@ class PersonChannel:
     actor: str = ""
 
     def __post_init__(self) -> None:
-        if self.via not in PERSON_CHANNELS:
+        if not is_person(self.via):
             raise ValueError(f"a person's channel is one of {', '.join(PERSON_CHANNELS)}")
 
     def trust_presented_key(self, store: TrustStore, endpoint: Endpoint, key: Any, *, pinned: bool = False) -> None:
@@ -673,7 +674,7 @@ class PairingDone:
 
 
 def _person_channel(via: str) -> None:
-    if via not in PERSON_CHANNELS:
+    if not is_person(via):
         raise PairingRefused("Only you can pair a board, in the CLI or the GUI; an AI cannot.", "channel")
 
 

@@ -23,6 +23,7 @@ from PySide6.QtGui import QAction
 
 from orchestrator.gui.menus import place
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.actors import is_person
 
 SECURITY_MENU = "Security"   # a title is only the fallback: the menus are found by their object names
 TOOLS_MENU = "Tools"
@@ -221,7 +222,7 @@ def open_crawl_notice(window, lang: Optional[str] = None) -> str:
         return "failed"
     if not needed:
         via = notice.acknowledged_via()
-        where = ui_text(f"tmcp.crawl.via.{via}" if via in ("gui", "cli") else "tmcp.crawl.via.unknown", lang)
+        where = ui_text(f"tmcp.crawl.via.{via}" if is_person(via) else "tmcp.crawl.via.unknown", lang)
         plain_box(window, "information", title, f"{text}\n\n" + ui_text("tmcp.crawl.already", lang, via=where))
         return "already"
     if not ask(window, title, f"{text}\n\n" + ui_text("tmcp.crawl.confirm", lang)):

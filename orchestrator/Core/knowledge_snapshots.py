@@ -42,6 +42,7 @@ from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.sizes import format_size
+from orchestrator.utils.actors import is_person
 
 
 def _size(n: int) -> str:
@@ -301,7 +302,7 @@ def delete_snapshots(folder: Path, accepted: Any, trash: Any = None, audit: Any 
     deleted, without the audit). Only the person: in the GUI or at a terminal (PermissionError otherwise)."""
     from orchestrator.Core.deletion import require_person, require_same
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes knowledge snapshots, in the GUI or at a terminal.")
     folder = Path(folder)
     names = [i.speaking_name for i in accepted.plan.items]

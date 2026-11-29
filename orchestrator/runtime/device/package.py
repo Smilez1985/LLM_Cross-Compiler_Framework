@@ -42,6 +42,7 @@ from orchestrator.runtime.profile import DEVICE_ID, HardwareProfile
 from orchestrator.utils.helpers import read_sha256_sidecar, sha256sums_text, write_sha256_sidecar
 from orchestrator.utils.helpers import sha256_bytes as _sha256_bytes
 from orchestrator.utils.helpers import sha256_file as _sha256_file
+from orchestrator.utils.actors import is_person
 
 LICENCE_NAME = "LICENSE-llama.cpp"
 SUMS_NAME = "SHA256SUMS"
@@ -297,7 +298,7 @@ class DeviceRuntimeStore:
         deletion.DeletionResult."""
         from orchestrator.Core.deletion import DeletionResult, require_person, require_same, same_items
         accepted = require_person(accepted)
-        if accepted.actor not in ("gui", "cli"):
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person deletes device runtime packages, in the GUI or at a terminal.")
         require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), "the list of runtime packages")
         if accepted.mode == "trash" and trash is None:
