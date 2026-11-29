@@ -65,6 +65,7 @@ from orchestrator.runtime.device.launcher import (DEVICE_FOLDER_MAX, DEVICE_PATH
 from orchestrator.runtime.device.settings import DeploySettings
 from orchestrator.runtime.server_policy import (DEVICE_DEFAULT_PORT, SERVER_TOOLS_REFUSAL,
                                                 check_command, kv_cache_args, tools_check_args)
+from orchestrator.utils.actors import is_person
 
 UPLOAD_TIMEOUT = 1800
 VERSION_TIMEOUT = 60
@@ -493,7 +494,7 @@ def remove_older_builds(shell: RemoteShell, accepted: Any, *, root: str, device_
     each folder is checked again on the device right before it goes. Returns a deletion.DeletionResult."""
     from orchestrator.Core.deletion import DeletionResult, require_person, require_same, same_items
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person removes runtime builds from a device, in the GUI or at a terminal.")
     current = board_cleanup_plan(older_builds(shell, root), root, previous)
     require_same(accepted, same_items(current, accepted.plan), "the list of runtime builds on the device")

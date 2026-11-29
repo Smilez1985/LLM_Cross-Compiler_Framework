@@ -44,6 +44,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from orchestrator.utils.next_steps import NextStep, WithSteps
+from orchestrator.utils.actors import is_person
 
 STORE = "build-preload"
 SCRIPTS = "llmcf-preload-scripts"
@@ -771,7 +772,7 @@ def take(state_dir: Any, target: str, archive: Path, *, client: Any, sha256: str
         if _recorded(state_dir).get(digest, "").casefold() != str(target).casefold():
             raise PreloadProblem("The preload was not made from a recipe the framework wrote on this computer for you; "
                                  "nothing "
-                                 "was taken in.", "needs_person" if actor not in ("cli", "gui") else "mismatch",
+                                 "was taken in.", "needs_person" if not is_person(actor) else "mismatch",
                                  "Write the preload scripts on this computer again and run them.")
         body = (top / "sources.json").read_bytes() if (top / "sources.json").is_file() else b""
         if hashlib.sha256(body).hexdigest() != digest:

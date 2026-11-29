@@ -54,6 +54,7 @@ from orchestrator.runtime.bundle import harness as hz
 from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.harness_report import HarnessReport, read_report
 from orchestrator.runtime.bundle.manifest import Component
+from orchestrator.utils.actors import is_person
 
 RUNS_DIR = "runs"
 STATE_FILE = "run.json"
@@ -65,7 +66,6 @@ RECORDS_TIMEOUT = 600.0
 INDEX_FILE = "index.json"          # in records/: the board's index the parts here belong to
 PART_SIZE = 4 * 1024 * 1024        # one part of a record (llmcf-install sends at most this much)
 PART_LIMIT = PART_SIZE * 4 // 3 + 64 * 1024   # what the host reads of one part's answer: its base64 and its lines
-PERSON_ACTORS = ("cli", "gui")
 MAX_ANSWER = 4096
 RECONNECTS = 5
 RE_RUN = re.compile(r"[a-z0-9][a-z0-9_-]{0,47}", re.ASCII)
@@ -589,7 +589,7 @@ def on_board(open_session: Callable[[], Any], step: Callable[[Any], Any]) -> Any
 
 def _person(actor: str) -> None:
     """Only the person's channels (the CLI and the Board harness window) set a board's root readiness up."""
-    if actor not in PERSON_ACTORS:
+    if not is_person(actor):
         raise HarnessRunError(PERSON_ONLY, PERSON_ONLY_NEXT, "person-only")
 
 

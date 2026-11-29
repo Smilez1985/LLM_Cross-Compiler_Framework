@@ -53,6 +53,7 @@ from orchestrator.runtime.bundle.installer import (ROOT_HELPER_FILE, SIGNED_FILE
 from orchestrator.runtime.bundle.manifest import (RE_ID, RE_LICENCE, RE_URL, BundleManifest, Component, FileEntry,
                                                   HarnessPart, ManifestError, RootAction, StartSpec, dump_manifest,
                                                   is_engine, load_manifest)
+from orchestrator.utils.actors import is_person
 
 PRESETS: Dict[str, Tuple[str, ...]] = {
     "llm": ("llm-llama-server",),
@@ -1585,7 +1586,7 @@ class BundleStore:
         from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same, same_items
         from orchestrator.utils.atomic import remove_tree
         accepted = require_person(accepted)
-        if accepted.actor not in ("gui", "cli"):
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person deletes stored bundles, in the GUI or at a terminal.")
         require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of bundles")
         if accepted.mode == "trash" and trash is None:

@@ -31,6 +31,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from orchestrator.utils.actors import is_person
 
 KINDS = ("download", "ditto", "copy", "archive", "input", "f16", "build")
 WHERE_CODES = ("models_folder", "folder", "build_cache", "earlier_build", "cache", "output", "builds", "saved",
@@ -328,7 +329,7 @@ def delete_downloads(framework: Any, accepted: Any, trash: Any = None, audit: An
     from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same, same_items
     from orchestrator.utils.atomic import remove_tree
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes downloaded models, in the GUI or at a terminal.")
     base = models_folder(framework)
     current = download_plan(framework)
@@ -387,7 +388,7 @@ def delete_build(framework: Any, row: LibraryRow, target: Any, accepted: Any, tr
     """Deletes the build the person accepted (ArtifactStore.delete, which checks the plan again), audited first."""
     from orchestrator.Core.deletion import require_person
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes a build here, in the GUI or at a terminal.")
     if audit is None or not callable(getattr(audit, "record", None)):
         raise RuntimeError("The audit log is not available, so nothing was deleted.")

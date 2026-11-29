@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, List, Optional
+from orchestrator.utils.actors import is_person
 
 CACHE_FOLDER = "f16"
 FILE_NAME = "model-F16.gguf"
@@ -172,7 +173,7 @@ class F16Cache:
         from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same, same_items
         from orchestrator.utils.atomic import remove_tree
         accepted = require_person(accepted)
-        if accepted.actor not in ("gui", "cli"):
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person deletes kept F16 intermediates, in the GUI or at a terminal.")
         require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of F16 intermediates")
         if accepted.mode == "trash" and trash is None:

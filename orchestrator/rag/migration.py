@@ -41,6 +41,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.utils.atomic import remove_tree
+from orchestrator.utils.actors import is_person
 
 OLD_FOLDER = "qdrant"
 EDGE_FOLDER = "qdrant_edge"
@@ -597,7 +598,7 @@ def delete_old_store(state_dir: Path, accepted: Any, trash: Any = None, audit: A
     from orchestrator.Core.deletion import require_person, require_same
     from orchestrator.rag.storage_lock import storage_lock
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes the old knowledge base storage, in the GUI or at a terminal.")
     state_dir = Path(state_dir)
     require_same(accepted, old_store_plan(state_dir), "the old knowledge base storage")

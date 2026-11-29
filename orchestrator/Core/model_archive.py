@@ -46,6 +46,7 @@ from orchestrator.Core.community_pack import (RESERVED_NAMES as PACK_RESERVED, S
                                               verify_model_archive)
 from orchestrator.utils.atomic import remove_tree, replace_file
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 FORMAT = "llmcf-model/1"
 KIND = "model"
@@ -65,7 +66,6 @@ MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 MAX_SIGNATURE_BYTES = 4096
 MAX_BASE_MODELS = 8
 CHUNK = 8 * 1024 * 1024
-ACTORS = ("gui", "cli")
 REPO_PATTERN = r"^[A-Za-z0-9][\w.-]*/[\w.-]+$"
 COMMIT_PATTERN = r"^[0-9a-f]{40}$"
 _REPO = re.compile(REPO_PATTERN)
@@ -669,7 +669,7 @@ def finish_take(prepared: PreparedArchive, *, actor: str, licence_accepted: bool
     """Puts a checked archive in place after the person accepted its licence: only the person's own windows (actor gui
     or cli), never an AI. The quarantine folder is renamed into the store; an archive of the same commit already there
     is refused."""
-    if actor not in ACTORS:
+    if not is_person(actor):
         raise PermissionError("Only the person takes a model archive in and accepts its licence, in the GUI or at a "
                               "terminal.")
     if not licence_accepted:
@@ -834,7 +834,7 @@ def delete(models: Path, accepted: Any, trash: Any = None, audit: Any = None):
     first, audited before anything goes, into the trash or for good."""
     from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same, same_items
     accepted = require_person(accepted)
-    if accepted.actor not in ACTORS:
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes model archives, in the GUI or at a terminal.")
     require_same(accepted, same_items(deletion_plan(models), accepted.plan), "the list of model archives")
     if accepted.mode == "trash" and trash is None:

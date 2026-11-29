@@ -40,6 +40,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 from orchestrator.runtime.build.recipe import DEPENDENCY_OF_OPTION
 from orchestrator.utils.helpers import hash_stream, sha256_file
+from orchestrator.utils.actors import is_person
 
 CACHE_FOLDER = "build-deps"          # below the framework's cache folder
 PINS_FILE = "pins.json"
@@ -431,7 +432,7 @@ class DependencyCache:
         from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same, same_items
         from orchestrator.utils.atomic import remove_tree
         accepted = require_person(accepted)
-        if accepted.actor not in ("gui", "cli"):
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person deletes build dependencies, in the GUI or at a terminal.")
         require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of build dependencies")
         if accepted.mode == "trash" and trash is None:

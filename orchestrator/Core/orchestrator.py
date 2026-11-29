@@ -28,6 +28,7 @@ from orchestrator.Core.builder import (BuildEngine, BuildStatus, OptimizationLev
                                        BuildSlotsBusy)
 from orchestrator.utils.calibration import CalibrationDataError, write_calibration_dataset
 from orchestrator.Core.module_generator import ModuleGenerator
+from orchestrator.utils.actors import is_person
 
 # Optional Imports for Dependency Injection
 try:
@@ -378,7 +379,7 @@ class LLMOrchestrator:
                                                                OrchestrationStatus.CANCELLED)):
             return False
         who = by or _calling_actor()
-        state.cancelled_by = who if who not in ("", "cli", "gui") else ""
+        state.cancelled_by = "" if not who or is_person(who) else who   # an AI caller is named, the person not
         # Mark first, so the pipeline does not treat the stopped build as a failure to heal.
         state.status = OrchestrationStatus.CANCELLED
         loop = asyncio.get_running_loop()

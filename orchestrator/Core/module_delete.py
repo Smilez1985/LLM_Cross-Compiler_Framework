@@ -23,6 +23,7 @@ from orchestrator.Core.deletion import DeletionResult, note_kept, plan_of, requi
 from orchestrator.Core.trash import tree_size
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
 from orchestrator.utils.atomic import remove_tree
+from orchestrator.utils.actors import is_person
 
 MODES = ("trash", "permanent")
 
@@ -112,7 +113,7 @@ def delete_module(roots: Sequence[Path], own: Path, name: str, accepted: Any, st
     folder could not go, so the module is never left without its values. Only the person, in the GUI or at a terminal
     (PermissionError otherwise). The caller reads the target registry again. Returns a deletion.DeletionResult."""
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes a module, in the GUI or at a terminal.")
     try:
         current: Optional[DeletionPlan] = module_plan(roots, own, name, state_dir, busy, accepted.plan.mode_offered)

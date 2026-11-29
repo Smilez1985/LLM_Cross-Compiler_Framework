@@ -53,6 +53,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from orchestrator.runtime import container_server as cs
 from orchestrator.runtime.llama_server import PREBUILT_LABEL, LocalRuntimeError
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 MODES = ("bare-metal", "docker")
 # Licences a model may be downloaded under without the person's own yes at a terminal when they chose an unattended run
@@ -60,7 +61,6 @@ MODES = ("bare-metal", "docker")
 # stay with the person).
 PERMISSIVE_LICENCES = ("apache-2.0", "mit", "bsd-2-clause", "bsd-3-clause")
 CHOICES = ("auto", *MODES)
-PERSON_ACTORS = ("cli", "gui")
 IMAGE_LOG = "ditto-image.log"
 
 
@@ -1149,7 +1149,7 @@ def remove_leftovers(rt: Any, plan: Any, *, actor: str, audit: Any, before_switc
     object is looked at again right before its removal and kept when it changed (a build a running server uses, an
     image that lost Ditto's label, a container that runs)."""
     from orchestrator.Core.deletion import AcceptedDeletion
-    if actor not in PERSON_ACTORS:
+    if not is_person(actor):
         raise PermissionError("Only the person removes the old mode, in the GUI or at a terminal.")
     removes = (removes or rt.mode()) if before_switch else other_mode(rt.mode())
     if not before_switch:

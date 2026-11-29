@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from orchestrator.remote.errors import RemoteFailure
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 # The question before the systemd unit is allowed (CLI and GUI ask exactly this; "No" is the default).
 SUDO_QUESTION = ("The systemd unit is written to /etc/systemd/system and enabled with sudo on the device (sudo -n: it "
@@ -151,7 +152,7 @@ def remove_board_files(state_dir: Path, device_id: str, accepted: Any, trash: An
     from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same
     from orchestrator.runtime.profile import ProfileStore
     accepted = require_person(accepted)
-    if accepted.actor not in ("gui", "cli"):
+    if not is_person(accepted.actor):
         raise PermissionError("Only the person removes a board's stored files, in the GUI or at a terminal.")
     state_dir = Path(state_dir)
     require_same(accepted, board_files_plan(state_dir, device_id), "the list of the board's files")
@@ -1042,10 +1043,10 @@ def save_ssh_block(state_dir: Path, plan: SshBlockPlan, *, via: str, knowingly: 
     ProxyJump or ProxyCommand without the person's knowing yes), ssh_unchanged, ssh_stale (the file changed since the
     plan was made). The audit row names no host: the number of lines and whether a jump or a command is among them."""
     from orchestrator.remote import ssh_config
-    from orchestrator.remote.pairing import PERSON_CHANNELS
+    from orchestrator.utils.actors import is_person
     from orchestrator.utils.atomic import write_private
     from orchestrator.utils.file_lock import file_lock
-    if via not in PERSON_CHANNELS:
+    if not is_person(via):
         raise PermissionError("Only the person changes the framework's SSH settings (the GUI or the CLI).")
     if plan.refused:
         raise BoardStepError("The settings hold a line the framework never uses: " + "; ".join(

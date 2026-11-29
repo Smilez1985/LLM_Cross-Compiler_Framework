@@ -43,6 +43,7 @@ from orchestrator.tools.signing import SIGNATURE_FIELD, SignatureError, sign, ve
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 APPROVAL_TTL = 15 * 60          # seconds a pending approval waits for the person
 MAX_PENDING_PER_CALLER = 5      # open approvals one client may have at a time (design 6.5)
@@ -331,7 +332,7 @@ class ApprovalStore:
         do not ask again" with this width and duration (only within the record's offer). `record_decision` is called
         (to audit it and to save a standing approval) before the decision is stored; if it raises, nothing is
         stored."""
-        if actor not in ("cli", "gui"):
+        if not is_person(actor):
             raise ApprovalStoreError("Only the framework's own windows decide an approval.")
 
         def change(records):

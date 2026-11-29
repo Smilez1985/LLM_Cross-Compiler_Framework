@@ -52,6 +52,7 @@ from orchestrator.tools.tool_windows import MAX_STEPS, STEP_ID_RE, WINDOW_ID_RE 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.untrusted import sanitize_untrusted
+from orchestrator.utils.actors import is_person
 
 logger = get_logger("ChatFeed")
 
@@ -574,7 +575,7 @@ class FeedEntry(_Model):
             raise ValueError("an AI's decision names its answer and comes from the AI that decided")
         if self.sender.role == "person" and self.kind not in ("person_message", "relay_question", "person_action"):
             raise ValueError(f"the person does not write {self.kind} rows")
-        if self.sender.role == "person" and self.program not in ("gui", "cli"):
+        if self.sender.role == "person" and not is_person(self.program):
             # The person has no caller id: a row in the person's name comes only from the person's own windows,
             # never from a process that serves an AI or from Ditto.
             raise ValueError("the person writes only in the GUI or at the terminal")
@@ -1049,7 +1050,7 @@ class FeedStore:
         The clear is audited before anything is deleted (`feed_cleared`; nothing is deleted when the audit cannot
         be written), and the deleted text is overwritten in the file. Returns the number of deleted rows;
         ClearPlanChanged when the chat no longer matches the plan."""
-        if actor not in ("gui", "cli"):
+        if not is_person(actor):
             raise PermissionError("Only the person clears the chat, in the GUI or at a terminal.")
         if audit is None or not callable(getattr(audit, "record", None)):
             raise FeedWriteError("audit", "The audit log is not available, so the chat is not cleared.")

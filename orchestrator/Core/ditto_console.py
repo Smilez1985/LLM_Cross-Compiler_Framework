@@ -34,6 +34,7 @@ from typing import Any, Callable, Deque, Dict, Iterable, List, Mapping, Optional
 from orchestrator.Core.chat_feed import FeedSender, FeedStore, StoredEntry, caller_words, clean_client_name
 from orchestrator.Core.feed_words import framework_text, one_line, text
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.actors import is_person
 
 logger = get_logger("DittoConsole")
 
@@ -50,7 +51,6 @@ SEEN = 4 * MAX_LINES    # keys of shown lines remembered, so a line that arrives
 SAYS_KINDS = frozenset({"ditto_answer", "client_reply", "delegated_decision", "ditto_tool_note"})
 DID_KINDS = frozenset({"ai_action", "job_result", "grant_used", "approval", "approval_end", "blocked"})
 SOURCES = ("all", "ditto", "apps", "commands")
-PERSON_ACTORS = frozenset({"", "gui", "cli"})
 CALLER = re.compile(r"^(?:ditto|mcp|mcp:[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)$")
 
 # An argument whose name says it holds key material: its value is never shown. The name is split at "_", "-" and "."
@@ -209,7 +209,7 @@ def line_of_audit(entry: Mapping[str, Any], lang: str = "en") -> Optional[Consol
     """The console line of an audit entry, or None for the person's own entries and an actor that is no trusted
     caller id."""
     actor = str(entry.get("actor") or "")
-    if actor in PERSON_ACTORS or not CALLER.fullmatch(actor):
+    if is_person(actor) or not CALLER.fullmatch(actor):   # "" is no caller id either
         return None
     try:
         sender = _sender(actor, str(entry.get("client") or ""))

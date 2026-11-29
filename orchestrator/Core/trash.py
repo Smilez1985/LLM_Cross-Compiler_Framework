@@ -45,6 +45,7 @@ from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.helpers import try_sha256_file as file_sha256  # None for a link, a non-file, OSError
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 TRASH_FOLDER = ".trash"
 INDEX_FILE = "tool_trash.json"
@@ -380,13 +381,12 @@ class Trash:
         """Moves an entry back to where it was, or next to it as `<name>-restored-<time>` when that place is taken.
         The person (actor gui or cli) restores any entry; any other actor only an entry it asked to delete itself
         (TrashError trash_not_yours). Never through a link, never out of its data folder."""
-        from orchestrator.Core.deletion import person_actor
         with self._lock():
             entries, roots = self._load()
             entry = entries.get(entry_id) if isinstance(entry_id, str) else None
             if entry is None:
                 raise TrashError("There is no such item in the trash.", code="trash_unknown")
-            if not (person_actor(actor) and actor != "framework") and entry.deleted_by != actor:
+            if not is_person(actor) and entry.deleted_by != actor:
                 raise TrashError("The person deleted this, so only the person restores it (File > Trash... or "
                                  "'llm-cli trash restore').", code="trash_not_yours")
             stored = entry.stored()
@@ -474,7 +474,7 @@ class Trash:
         changed, nothing is deleted (PlanChanged). The emptying is audited before anything is deleted; nothing is
         deleted when the audit cannot be written."""
         accepted = require_person(accepted)
-        if accepted.actor not in ("gui", "cli"):
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person empties the trash, in the trash window or at a terminal.")
         ids = [Path(i.full_path).parent.name for i in accepted.plan.items]
         if any(not _ENTRY_ID.fullmatch(i) for i in ids):
@@ -513,7 +513,7 @@ class Trash:
         if self.audit is None or not callable(getattr(self.audit, "record", None)):
             return
         try:
-            self.audit.record(actor, "trash", "framework", "person" if actor in ("gui", "cli") else "ask", outcome,
+            self.audit.record(actor, "trash", "framework", "person" if is_person(actor) else "ask", outcome,
                               approved=True, arguments=arguments, detail=detail)
         except Exception:  # noqa: BLE001 - restoring deletes nothing; its entry is a record, not a guard
             pass

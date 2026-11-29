@@ -34,10 +34,10 @@ from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import quote
 
 import yaml
+from orchestrator.utils.actors import require_person as person_only
 
 ALIASES_FILE = Path(__file__).resolve().parents[2] / "configs" / "model_ranking_aliases.yml"
 RANKING_FILE = "model_ranking.json"
-PERSON_ACTORS = ("gui", "cli")
 SECRET = "artificial_analysis_api_key"     # the person's key for Artificial Analysis, in the framework's secrets
 MAX_BYTES = 8 * 1024 * 1024                # one page of a source (the Epoch AI archive is about 2.4 MB)
 PAGE_ROWS = 100                            # Hugging Face's rows API gives at most 100 rows per request
@@ -109,11 +109,8 @@ class Ranking:
 
 
 def require_person(actor: Any) -> str:
-    """`actor` when it is the person in the GUI or at the terminal; PermissionError for an AI."""
-    if isinstance(actor, str) and actor in PERSON_ACTORS:
-        return actor
-    raise PermissionError("Fetching a model ranking is the person's own action, in the framework's window or at the "
-                          "terminal; an AI never fetches one.")
+    """`actor` when it is the person in the GUI or at the terminal; PermissionError for an AI (utils/actors)."""
+    return person_only(actor, "Fetching a model ranking")
 
 
 def _number(value: Any) -> Optional[float]:
@@ -388,7 +385,7 @@ def summary_lines(ranking: Optional[Ranking], top: int = 5) -> List[str]:
     return out
 
 
-__all__ = ["ALIASES_FILE", "Comparison", "PERSON_ACTORS", "RANKING_FILE", "Ranking", "RankingError", "Row", "SECRET",
+__all__ = ["ALIASES_FILE", "Comparison", "RANKING_FILE", "Ranking", "RankingError", "Row", "SECRET",
            "SOURCES", "Source", "Standing", "aliases", "compare", "fetch", "load", "parse_artificial_analysis",
            "fetch_for_person", "parse_epoch", "parse_lmarena", "ranking_file", "require_person", "save", "standing",
            "state_dir_of", "summary_lines"]

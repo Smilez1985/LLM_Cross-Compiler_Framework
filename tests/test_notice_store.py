@@ -33,7 +33,7 @@ def notice(request):
 
 def test_the_names_files_and_texts(notice):
     module, cls, file_name, keys, _, _ = notice
-    assert cls.FILE_NAME == file_name and module.TEXT_KEYS == keys and module.VIA == ("gui", "cli")
+    assert cls.FILE_NAME == file_name and module.TEXT_KEYS == keys and set(module.VIA) == {"gui", "cli"}
     from orchestrator.utils.localization import ui_text
     for lang in ("en", "de"):
         assert module.notice_text(lang) == (ui_text(keys[0], lang), ui_text(keys[1], lang))

@@ -33,10 +33,10 @@ from orchestrator.remote.address import Endpoint, host_shaped, valid_port, valid
 from orchestrator.remote.trust import FINGERPRINT, TrustStore
 from orchestrator.remote.trust import device_id_for as device_id_for_fp
 from orchestrator.utils.file_lock import file_lock
+from orchestrator.utils.actors import is_person
 
 DEVICES_FILE = "devices.json"
 DEPLOYS_FILE = "device_deploys.json"
-TRUSTED_VIA = ("cli", "gui")
 MAX_BYTES = 256 * 1024
 MAX_DEVICES = 200
 
@@ -107,7 +107,7 @@ class TrustedDevice:
         if not _KEY_TYPE.fullmatch(self.key_type):
             raise DeviceStoreError("the key type is not an SSH key type")
         clean_label(self.label)
-        if self.trusted_via not in TRUSTED_VIA or not _STAMP.fullmatch(self.trusted_at):
+        if not is_person(self.trusted_via) or not _STAMP.fullmatch(self.trusted_at):
             raise DeviceStoreError("the record does not say when and where the person trusted the device")
         if not isinstance(self.paired, bool):
             raise DeviceStoreError("paired is true or false")

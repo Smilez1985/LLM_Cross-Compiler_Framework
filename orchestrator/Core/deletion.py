@@ -29,11 +29,12 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
+from orchestrator.utils.actors import PERSON_ACTORS
 
 # Who accepts a deletion: the person, in the GUI or at a terminal, or in the framework's own window the tool registry
 # asked in for an AI's request (Ditto's dialog or prompt, a pending approval decided in the GUI or CLI: "framework").
 # Every other actor (an MCP client, Ditto, a standing approval, a delegation) is refused.
-PERSON_ACTORS = ("gui", "cli", "framework")
+ACCEPTING_ACTORS = PERSON_ACTORS | {"framework"}
 MODES = ("trash", "permanent")
 
 
@@ -46,7 +47,9 @@ class PlanChanged(RuntimeError):
 
 
 def person_actor(actor: Any) -> bool:
-    return isinstance(actor, str) and actor in PERSON_ACTORS
+    """Whether `actor` may accept a deletion: the person (utils/actors) or the framework's own window asked on their
+    behalf (ACCEPTING_ACTORS). Each store's delete checks the accepted plan's actor again with is_person."""
+    return isinstance(actor, str) and actor in ACCEPTING_ACTORS
 
 
 @dataclass(frozen=True)
@@ -218,6 +221,6 @@ def rows(plan: DeletionPlan) -> List[Dict[str, Any]]:
              "size": size_text(i.size_bytes), "what": i.what, "kind": i.kind} for i in plan.items]
 
 
-__all__ = ["AcceptedDeletion", "DeletionResult", "MODES", "PERSON_ACTORS", "PlanChanged", "accept",
+__all__ = ["AcceptedDeletion", "DeletionResult", "ACCEPTING_ACTORS", "MODES", "PlanChanged", "accept",
            "accepted_through_registry", "choose", "item_key", "person_actor", "plan_of", "require_person",
            "require_same", "rows", "same_items", "size_text"]

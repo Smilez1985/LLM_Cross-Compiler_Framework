@@ -35,12 +35,12 @@ from typing import Any, Callable, Dict, List, Optional
 import yaml
 
 from orchestrator.utils.next_steps import NextStep, WithSteps
+from orchestrator.utils.actors import is_person
 
 STORE = "vendor-files"
 ACCEPTANCES = "acceptances.json"
 INDEX = "index.json"
 DEPENDENCY_FORMAT = "dependencies"   # the format id of a vendor file that the dependency list names
-ACTORS = ("gui", "cli")   # the person's own windows; an AI never accepts a licence
 LICENCE_MAX = 512 * 1024  # the most of a licence text read from its address
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -257,7 +257,7 @@ def question(folder: Path, name: str, fetch_text: Optional[Callable[[str], str]]
 
 
 def _person(actor: str, what: str) -> None:
-    if actor not in ACTORS:
+    if not is_person(actor):   # the person's own windows; an AI never accepts a licence
         raise PermissionError(f"Only the person {what}, in the GUI or at a terminal; an AI never accepts a licence or "
                               "fetches a file that may not be passed on.")
 

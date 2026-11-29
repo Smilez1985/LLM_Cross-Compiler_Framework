@@ -39,6 +39,7 @@ from orchestrator.rag.errors import EmbeddingError, EmbeddingModelNotCached, Kno
 from orchestrator.rag.retrieval import FastEmbedReranker, RerankerSpec, select_reranker
 from orchestrator.utils.helpers import redact_secrets, sanitize_filename
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.actors import is_person
 
 if TYPE_CHECKING:  # the storage engine (and FastEmbed) loads on first use, not at framework boot
     from orchestrator.rag.store import KnowledgeStore
@@ -1670,7 +1671,7 @@ class RAGManager:
         emptied, without the audit log). Returns KnowledgeCleared (true when emptied, with the snapshot's name)."""
         from orchestrator.Core.deletion import require_person, require_same
         accepted = require_person(accepted)
-        if accepted.actor not in ("gui", "cli"):
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person empties the knowledge base, in the GUI or at a terminal.")
         try:
             current = self.clear_plan()
