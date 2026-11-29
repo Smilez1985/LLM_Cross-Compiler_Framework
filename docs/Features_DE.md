@@ -1417,6 +1417,14 @@ lässt einen Eintrag herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag
 älteren; hattest du den älteren bestätigt, bleibt sein Text als Kopie, und **Ersetzung rückgängig ...** tauscht ihn
 zurück. Gelöscht wird nichts außer von dir oder durch einen neueren Eintrag, der den älteren ersetzt.
 
+Stützen zu wenige Quellen eine Aussage, kann ein stärkeres Modell als Experte gefragt werden (im Bau). Ob ein Modell
+das stärkere ist, ist nie die eigene Meinung von llmcf: Eine öffentliche Rangliste entscheidet, die du im Archiv-Fenster
+holst (**Rangliste der Modelle** mit **Holen**) oder mit `llm-cli ditto archive ranking --fetch QUELLE`: die
+Text-Rangliste von LMArena oder der Capabilities Index von Epoch AI (beide CC BY 4.0), oder der Intelligence Index von
+Artificial Analysis mit deinem eigenen kostenlosen Key (das Geheimnis `artificial_analysis_api_key` unter **Sicherheit >
+Geheimnisse...**). Sie wird nur geholt, wenn du es willst, nie im Offline-Modus, bleibt nur auf diesem Computer und wird
+mit ihrer Quelle, ihrem Datum, ihrer Lizenz und der Quellenangabe gezeigt.
+
 Das Archiv liegt in einer eigenen Collection im Speicher der Wissensbasis, braucht sie also eingeschaltet
 (`enable_rag_knowledge`) und nutzt ihr Embedding-Modell; ein neues Embedding-Modell füllt das Archiv aus den gespeicherten
 Texten neu. Ein Tool-Aufruf lädt dieses Modell nie herunter, ein Eintrag wartet also auf einen Aufruf, nachdem das Modell

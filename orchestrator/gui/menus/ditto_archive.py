@@ -34,18 +34,22 @@ CLI_PATHS: Dict[str, str] = {
     "ditto archive delete": "btn_archive_delete",
     "ditto archive undo": "btn_archive_undo",
     "ditto archive level": "cb_archive_level",               # with its Set Level button
+    "ditto archive ranking": "lbl_archive_ranking",          # the model ranking kept on this computer
+    "ditto archive ranking --fetch": "btn_archive_ranking_fetch",   # with its source box
 }
 WINDOW_OBJECTS: Dict[str, str] = {
     **{name: ARCHIVE_ACTION for name in CLI_PATHS.values() if name != ARCHIVE_ACTION},
     "edt_archive_search": ARCHIVE_ACTION,
     "btn_archive_level_apply": ARCHIVE_ACTION,
     "btn_archive_refresh": ARCHIVE_ACTION,
+    "cb_archive_ranking_source": ARCHIVE_ACTION,
 }
 MACHINE_ONLY: Dict[str, str] = {
     "ditto archive list --json": "machine output for scripts; the table shows the same entries",
     "ditto archive search --json": "machine output for scripts; the table shows the same hits",
     "ditto archive show --json": "machine output for scripts; the detail shows the same entry",
     "ditto archive level --json": "machine output for scripts; the level box shows the same level",
+    "ditto archive ranking --json": "machine output for scripts; the ranking line shows the same ranking",
     "ditto archive delete --yes": "skips the question; the GUI always asks (No by default)",
     "ditto archive undo --yes": "skips the question; the GUI always asks (No by default)",
 }

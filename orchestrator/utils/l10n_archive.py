@@ -65,6 +65,14 @@ TEXTS = {
                             "the newer text becomes the copy.",
         "archive.done": "Done: {entry}",
         "archive.deleted": "Deleted: {entry}",
+        # the model ranking of the expert (Core/model_ranking.py)
+        "archive.ranking.label": "Model ranking:",
+        "archive.ranking.source.lmarena": "LMArena (CC BY 4.0)",
+        "archive.ranking.source.epoch": "Epoch AI (CC BY 4.0)",
+        "archive.ranking.source.artificial_analysis": "Artificial Analysis (your own key)",
+        "archive.ranking.fetch": "Fetch",
+        "archive.ranking.fetching": "Fetching the model ranking...",
+        "archive.ranking.failed": "The model ranking could not be fetched: {reason}",
         # the question before a value of an unconfirmed entry is used (gui/claim_question.py)
         "pilot.claim.title": "An unconfirmed claim of Ditto's archive",
         "pilot.claim.text": "Ditto would fill {field} of the format {format} with:\n{value}\n\nThe value rests on an "
@@ -138,6 +146,13 @@ TEXTS = {
                             "Eintrag, und der neuere Text wird die Kopie.",
         "archive.done": "Erledigt: {entry}",
         "archive.deleted": "Gelöscht: {entry}",
+        "archive.ranking.label": "Rangliste der Modelle:",
+        "archive.ranking.source.lmarena": "LMArena (CC BY 4.0)",
+        "archive.ranking.source.epoch": "Epoch AI (CC BY 4.0)",
+        "archive.ranking.source.artificial_analysis": "Artificial Analysis (dein eigener Key)",
+        "archive.ranking.fetch": "Holen",
+        "archive.ranking.fetching": "Die Rangliste der Modelle wird geholt ...",
+        "archive.ranking.failed": "Die Rangliste der Modelle konnte nicht geholt werden: {reason}",
         "pilot.claim.title": "Eine unbestätigte Aussage aus Dittos Archiv",
         "pilot.claim.text": "Ditto würde {field} des Formats {format} so füllen:\n{value}\n\nDer Wert beruht auf "
                             "einem Eintrag in Dittos Archiv, der nicht bestätigt ist: {have} von {needed} unabhängigen "

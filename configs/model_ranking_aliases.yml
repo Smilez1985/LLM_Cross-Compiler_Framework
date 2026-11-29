@@ -1,0 +1,43 @@
+# Which model of a public leaderboard is which model of the framework's catalogue (read by
+# orchestrator/Core/model_ranking.py; docs/DESIGN.md, Ditto as the pilot in the module wizard, step 3c-1).
+#
+# Written by hand, never guessed: each entry names a model exactly as its leaderboard names it and the exact
+# provider:model id of configs/llm_providers.yml (tests/test_model_ranking.py checks every id against the catalogue).
+# A leaderboard lists several variants of one model (its effort, a date): all of them are listed here, and the
+# comparison takes the best-scored variant of each model and names it. A model that has no entry here gets a
+# warning when it is compared, and the person decides.
+#
+# The leaderboards' data is not in this file and never in this repository: it is fetched on the person's request and
+# kept on their computer (Artificial Analysis' terms allow no copy beyond it).
+#
+# artificial_analysis: no entry yet: its models (`slug`, stable per model) are listed only to a key, so none was
+#   checked; until entries are added from a fetched list, every model gets the warning and the person decides.
+# lmarena: the names of lmarena-ai/leaderboard-dataset, config text, split latest (checked 2026-11-29, published
+#   2026-11-22).
+# epoch: the names of `Model` in epoch_capabilities_index/eci_scores.csv of https://epoch.ai/data/benchmark_data.zip
+#   (checked 2026-11-29).
+
+version: 1
+checked: "2026-11-29"
+
+artificial_analysis: {}
+
+lmarena:
+  "Claude Opus 5.5 (High)": anthropic:claude-opus-5-5
+  "Claude Sonnet 5.5 (xHigh)": anthropic:claude-sonnet-5-5
+  "Claude Haiku 5.5 (High)": anthropic:claude-haiku-5-5
+  "Claude Fable 5.1 (Max)": anthropic:claude-fable-5-1
+  "GPT-6.1 Sol (Max)": openai:gpt-6.1-sol
+  "GPT-6 Luna (Max)": openai:gpt-6-luna
+  "GPT-6 Astra (Max)": openai:gpt-6-astra
+  "Gemini 3.8 Flash (High)": google:gemini-3.8-flash
+
+epoch:
+  "Claude Opus 5.5": anthropic:claude-opus-5-5
+  "Claude Sonnet 5.5": anthropic:claude-sonnet-5-5
+  "Claude Haiku 5.5": anthropic:claude-haiku-5-5
+  "Claude Fable 5.1": anthropic:claude-fable-5-1
+  "GPT-6.1 Sol": openai:gpt-6.1-sol
+  "GPT-6 Luna": openai:gpt-6-luna
+  "GPT-6 Astra": openai:gpt-6-astra
+  "Gemini 3.8 Flash": google:gemini-3.8-flash

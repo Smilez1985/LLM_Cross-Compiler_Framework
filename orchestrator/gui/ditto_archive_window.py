@@ -115,6 +115,25 @@ class DittoArchiveWindow(QDialog):
         level.addStretch(1)
         layout.addLayout(level)
 
+        # the model ranking of the expert (`ditto archive ranking`; Core/model_ranking.py): fetched on this click only
+        from orchestrator.Core.model_ranking import SOURCES
+        ranking = QHBoxLayout()
+        ranking.addWidget(plain_label(self._t("archive.ranking.label"), self, wrap=False))
+        self.cb_ranking_source = QComboBox(self)
+        self.cb_ranking_source.setObjectName("cb_archive_ranking_source")
+        self.cb_ranking_source.setAccessibleName(self._t("archive.ranking.label"))
+        for source in SOURCES:   # the open ones first, then the one that needs the person's key
+            self.cb_ranking_source.addItem(self._t(f"archive.ranking.source.{source}"), source)
+        ranking.addWidget(self.cb_ranking_source)
+        self.btn_ranking_fetch = self._button("archive.ranking.fetch", "btn_archive_ranking_fetch", self.fetch_ranking)
+        ranking.addWidget(self.btn_ranking_fetch)
+        ranking.addStretch(1)
+        layout.addLayout(ranking)
+        self.lbl_ranking = plain_label("", self)
+        self.lbl_ranking.setObjectName("lbl_archive_ranking")
+        layout.addWidget(self.lbl_ranking)
+        self.show_ranking()
+
         row = QHBoxLayout()
         self.btn_confirm = self._button("archive.confirm", "btn_archive_confirm", self.confirm)
         self.btn_unconfirm = self._button("archive.unconfirm", "btn_archive_unconfirm", self.unconfirm)
@@ -305,6 +324,28 @@ class DittoArchiveWindow(QDialog):
         if not ask(self, self._t("archive.title"), self._t("archive.undo.ask", entry=one_line(entry.key))):
             return
         self._act(lambda archive: archive.undo(entry.key), "archive.done", entry)
+
+    # --- the model ranking (`ditto archive ranking`) ------------------------------------------------------------------
+
+    def show_ranking(self) -> None:
+        """The ranking kept on this computer, as `ditto archive ranking` prints it."""
+        from orchestrator.Core import model_ranking
+        kept = model_ranking.load(model_ranking.state_dir_of(self.framework))
+        self.lbl_ranking.setText("\n".join(model_ranking.summary_lines(kept)))
+
+    def fetch_ranking(self) -> None:
+        """Fetch: the chosen source on this click only (the person's; off the GUI thread), kept on this computer."""
+        from orchestrator.Core import model_ranking
+        source = self.cb_ranking_source.currentData()
+        self.btn_ranking_fetch.setEnabled(False)
+        self.lbl_ranking.setText(self._t("archive.ranking.fetching"))
+
+        def finished(ok: bool, value: Any) -> None:
+            self.btn_ranking_fetch.setEnabled(True)
+            self.show_ranking()
+            if not ok:
+                self._tell("warning", self._t("archive.ranking.failed", reason=one_line(value)))
+        self._start(lambda: model_ranking.fetch_for_person(self.framework, source, "gui"), finished)
 
     # --- the level (`ditto archive level`) -----------------------------------------------------------------------------
 

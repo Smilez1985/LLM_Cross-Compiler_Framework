@@ -306,14 +306,20 @@ class PinnedDownloader:
             raise self.integrity_error(f"{name} does not match its pin (expected {size} bytes, sha256 {sha256}; got "
                                        f"{actual_size} bytes, {digest}). The file was deleted and will not be used.")
 
-    def get_bytes(self, url: str, max_bytes: int, name: str = "") -> bytes:
-        """A small file without a pin, for content that is verified separately (e.g. by a signature)."""
+    def get_bytes(self, url: str, max_bytes: int, name: str = "",
+                  headers: Optional[Dict[str, str]] = None) -> bytes:
+        """A small file without a pin, for content that is verified separately (e.g. by a signature, or read through
+        a strict parser). `headers`: added to the request (an API key); a redirect to another host never carries
+        them (requests drops the authorization header there, and a key header is refused on a redirect at all)."""
         name = name or url.rsplit("/", 1)[-1]
         if not url.startswith("https://"):
             raise self.error(f"Refusing to download {name} without HTTPS: {url}")
+        sent = {"Accept-Encoding": "identity", **(headers or {})}
         try:
-            with self.session.get(url, headers={"Accept-Encoding": "identity"}, stream=True, timeout=(15, 60),
-                                  allow_redirects=True) as r:
+            with self.session.get(url, headers=sent, stream=True, timeout=(15, 60),
+                                  allow_redirects=not headers) as r:
+                if headers and r.is_redirect:
+                    raise self.error(f"Refusing a redirect of {name}: a request with a key is not sent on")
                 if not str(r.url).startswith("https://"):
                     raise self.error(f"Refusing a download that was redirected away from HTTPS: {r.url}")
                 if r.status_code != 200:
