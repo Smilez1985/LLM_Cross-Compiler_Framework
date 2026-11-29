@@ -1767,6 +1767,7 @@ llm-cli ditto archive unconfirm ID
 llm-cli ditto archive delete ID [--yes]
 llm-cli ditto archive undo KEY_OR_ID [--yes]
 llm-cli ditto archive level [low|mid|high] [--json]
+llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 ```
 
 Ditto's archive keeps what Ditto learned from tool results, never anything from your private conversations. An entry
@@ -1793,6 +1794,7 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 | `delete ID` | Deletes an entry or a copy after a question (No by default; `--yes` skips it). Nothing else deletes an entry but a newer one replacing it. |
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |
+| `ranking` | The public ranking of models kept on this computer, which decides whether an expert is stronger than Ditto's model: its source, the date it gives, when it was fetched, its licence and attribution, and its first places. `--fetch SOURCE` fetches one now, on your request only (never in offline mode, never by an AI app): `lmarena` (LMArena's text leaderboard, CC BY 4.0), `epoch` (Epoch AI's Capabilities Index, CC BY 4.0) or `artificial_analysis` (Artificial Analysis' Intelligence Index with your own free key, the secret `artificial_analysis_api_key`; its terms allow no copy beyond your computer). It is kept on this computer only. |
 
 AI apps and Ditto read the archive through `search_knowledge` with `scope` `archive` or `both` (the default is
 `knowledge`): each hit comes with its ground, its evidence and whether it is confirmed. Only you confirm, withdraw,
@@ -1808,7 +1810,8 @@ llm-cli ditto archive level high
 In the GUI: **Ditto > Ditto's Archive...** shows the list with the search box, **Confirmed only**, the status filter and
 **Show the copies of replaced entries**; the selected entry appears in full below it; **Confirm**, **Take
 Confirmation Back**, **Delete...** and **Undo Replacement...** (both ask first, No by default) and the **Level** box
-with **Set Level** do the rest.
+with **Set Level** do the rest; the **Model ranking** box with **Fetch** fetches a ranking and the line below shows the
+one kept.
 
 ### ditto eval
 
