@@ -5547,6 +5547,39 @@ def ditto_archive_ranking(ctx: FrameworkContext, source: Optional[str], as_json:
     click.echo("\n".join(model_ranking.summary_lines(kept)))
 
 
+@ditto_archive.command('expert')
+@click.argument('model', required=False)
+@click.option('--effort', type=click.Choice(['low', 'medium', 'high', 'xhigh', 'max']), default=None,
+              help="The expert's reasoning effort (default medium)")
+@click.option('--clear', is_flag=True, help='Set no expert')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def ditto_archive_expert(ctx: FrameworkContext, model: Optional[str], effort: Optional[str], clear: bool,
+                         as_json: bool):
+    """The stronger model asked as an expert about an unconfirmed claim of Ditto's archive (provider:model, never
+    Ditto's own model, judged by the model ranking kept on this computer): shown, or set with MODEL and --effort"""
+    from orchestrator.Core import archive_expert
+    ctx.require_framework()
+    fm = ctx.framework_manager
+    if model or clear or effort:
+        get = getattr(fm.config, "get", lambda key, default=None: default)
+        chosen = "" if clear else (model if model is not None else get(archive_expert.SETTING, ""))
+        try:
+            archive_expert.set_expert(fm, chosen, effort if effort is not None else get(archive_expert.EFFORT_SETTING,
+                                                                                         ""), "cli")
+        except ValueError as e:
+            if as_json:
+                click.echo(json.dumps({"error": _printable(e)}))
+            else:
+                console.print(f"[red]{escape(_printable(e))}[/red]")
+            sys.exit(1)
+    result = archive_expert.check_for(fm)
+    if as_json:
+        click.echo(json.dumps(result.as_json(), indent=2, ensure_ascii=False))
+        return
+    click.echo("\n".join(result.lines()))
+
+
 @ditto_archive.command('confirm')
 @click.argument('entry_id')
 @pass_context
