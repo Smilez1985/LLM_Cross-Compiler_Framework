@@ -1842,6 +1842,7 @@ llm-cli ditto archive delete ID [--yes]
 llm-cli ditto archive undo SCHLÜSSEL_ODER_ID [--yes]
 llm-cli ditto archive level [low|mid|high] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
+llm-cli ditto archive expert [PROVIDER:MODELL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
 ```
 
 Dittos Archiv bewahrt auf, was Ditto aus Tool-Ergebnissen gelernt hat, nie etwas aus deinen privaten Gesprächen. Ein
@@ -1871,6 +1872,7 @@ herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag mit demselben Schlü
 | `undo SCHLÜSSEL_ODER_ID` | Holt nach einer Frage den Text der neuesten Ersetzung dieses Schlüssels zurück: Dein bestätigter Text wird wieder der Eintrag, und der neuere Text wird die Kopie. |
 | `level [STUFE]` | Zeigt die Stufe oder setzt sie (die Einstellung `ditto_archive_security`; nur du änderst sie, eine KI-App kann es nicht). |
 | `ranking` | Die öffentliche Rangliste der Modelle, die auf diesem Computer liegt und entscheidet, ob ein Experte stärker ist als Dittos Modell: ihre Quelle, das Datum, das sie nennt, wann sie geholt wurde, ihre Lizenz und Quellenangabe und ihre ersten Plätze. `--fetch QUELLE` holt eine jetzt, nur auf deinen Wunsch (nie im Offline-Modus, nie durch eine KI-App): `lmarena` (die Text-Rangliste von LMArena, CC BY 4.0), `epoch` (der Capabilities Index von Epoch AI, CC BY 4.0) oder `artificial_analysis` (der Intelligence Index von Artificial Analysis mit deinem eigenen kostenlosen Key, dem Geheimnis `artificial_analysis_api_key`; seine Bedingungen erlauben keine Kopie über deinen Computer hinaus). Sie bleibt nur auf diesem Computer. |
+| `expert [PROVIDER:MODELL]` | Das stärkere Modell, das zu einer unbestätigten Aussage als Experte gefragt wird (das Fragen kommt später): gezeigt mit seiner Prüfung, oder gesetzt mit `PROVIDER:MODELL` und `--effort` (Vorgabe medium); `--clear` setzt keinen. Nur du setzt ihn. Abgelehnt: Dittos eigenes Modell, ein Anbieter, den der Katalog nicht kennt, und ein Modell, das die vorhandene Rangliste gleich oder tiefer setzt als Dittos (ein anderes Modell desselben Anbieters geht); ein Modell, das die Rangliste nicht führt, bekommt eine Warnung, und du entscheidest. Es nennt die eigene Websuche des Anbieters, wo er eine hat (Anthropic, OpenAI, OpenRouter), sonst die des Frameworks. |
 
 KI-Apps und Ditto lesen das Archiv über `search_knowledge` mit `scope` `archive` oder `both` (Standard ist `knowledge`):
 Jeder Treffer kommt mit seiner Grundlage, seinen Belegen und der Angabe, ob er bestätigt ist. Nur du bestätigst,

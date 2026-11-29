@@ -134,6 +134,32 @@ class DittoArchiveWindow(QDialog):
         layout.addWidget(self.lbl_ranking)
         self.show_ranking()
 
+        # the expert (`ditto archive expert`; Core/archive_expert.py): the person's choice, checked before it is set
+        from orchestrator.Core.archive_expert import EFFORT_SETTING, EFFORTS, SETTING as EXPERT_SETTING
+        expert = QHBoxLayout()
+        expert.addWidget(plain_label(self._t("archive.expert.label"), self, wrap=False))
+        self.edt_expert = QLineEdit(self)
+        self.edt_expert.setObjectName("edt_archive_expert")
+        self.edt_expert.setPlaceholderText("anthropic:claude-opus-5-5")
+        self.edt_expert.setAccessibleName(self._t("archive.expert.label"))
+        self.edt_expert.setText(str(self._config_get(EXPERT_SETTING) or ""))
+        expert.addWidget(self.edt_expert, stretch=1)
+        self.cb_expert_effort = QComboBox(self)
+        self.cb_expert_effort.setObjectName("cb_archive_expert_effort")
+        self.cb_expert_effort.setAccessibleName(self._t("archive.expert.effort"))
+        self.cb_expert_effort.addItem(self._t("archive.expert.effort_default"), "")
+        for value in EFFORTS:
+            self.cb_expert_effort.addItem(value, value)
+        found = self.cb_expert_effort.findData(str(self._config_get(EFFORT_SETTING) or ""))
+        self.cb_expert_effort.setCurrentIndex(max(found, 0))
+        expert.addWidget(self.cb_expert_effort)
+        self.btn_expert_set = self._button("archive.expert.set", "btn_archive_expert_set", self.set_expert)
+        expert.addWidget(self.btn_expert_set)
+        layout.addLayout(expert)
+        self.lbl_expert = plain_label("", self)
+        self.lbl_expert.setObjectName("lbl_archive_expert")
+        layout.addWidget(self.lbl_expert)
+
         row = QHBoxLayout()
         self.btn_confirm = self._button("archive.confirm", "btn_archive_confirm", self.confirm)
         self.btn_unconfirm = self._button("archive.unconfirm", "btn_archive_unconfirm", self.unconfirm)
@@ -149,6 +175,7 @@ class DittoArchiveWindow(QDialog):
         self._enable()
         worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
         self.refresh()
+        self.show_expert()   # after the relay is connected: its answer comes through it
 
     # --- building blocks ----------------------------------------------------------------------------------------------
 
@@ -346,6 +373,27 @@ class DittoArchiveWindow(QDialog):
             if not ok:
                 self._tell("warning", self._t("archive.ranking.failed", reason=one_line(value)))
         self._start(lambda: model_ranking.fetch_for_person(self.framework, source, "gui"), finished)
+
+    # --- the expert (`ditto archive expert`) --------------------------------------------------------------------------
+
+    def show_expert(self) -> None:
+        """The expert set now and its check (off the GUI thread: the check resolves Ditto's model)."""
+        from orchestrator.Core import archive_expert
+        self._start(lambda: archive_expert.check_for(self.framework),
+                    lambda ok, value: self.lbl_expert.setText("\n".join(value.lines()) if ok else one_line(value)))
+
+    def set_expert(self) -> None:
+        """Set Expert: the model typed (empty: none) and the effort chosen, through the one writer the CLI uses."""
+        from orchestrator.Core import archive_expert
+        model, effort = self.edt_expert.text().strip(), self.cb_expert_effort.currentData() or ""
+        self.btn_expert_set.setEnabled(False)
+
+        def finished(ok: bool, value: Any) -> None:
+            self.btn_expert_set.setEnabled(True)
+            if not ok:
+                self._tell("warning", self._t("archive.expert.refused", reason=one_line(value)))
+            self.show_expert()
+        self._start(lambda: archive_expert.set_expert(self.framework, model, effort, "gui"), finished)
 
     # --- the level (`ditto archive level`) -----------------------------------------------------------------------------
 

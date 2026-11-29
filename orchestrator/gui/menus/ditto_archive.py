@@ -36,6 +36,9 @@ CLI_PATHS: Dict[str, str] = {
     "ditto archive level": "cb_archive_level",               # with its Set Level button
     "ditto archive ranking": "lbl_archive_ranking",          # the model ranking kept on this computer
     "ditto archive ranking --fetch": "btn_archive_ranking_fetch",   # with its source box
+    "ditto archive expert": "lbl_archive_expert",            # the expert, its check and its web search
+    "ditto archive expert --effort": "cb_archive_expert_effort",
+    "ditto archive expert --clear": "btn_archive_expert_set",   # the field left empty, then Set Expert
 }
 WINDOW_OBJECTS: Dict[str, str] = {
     **{name: ARCHIVE_ACTION for name in CLI_PATHS.values() if name != ARCHIVE_ACTION},
@@ -43,6 +46,7 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "btn_archive_level_apply": ARCHIVE_ACTION,
     "btn_archive_refresh": ARCHIVE_ACTION,
     "cb_archive_ranking_source": ARCHIVE_ACTION,
+    "edt_archive_expert": ARCHIVE_ACTION,
 }
 MACHINE_ONLY: Dict[str, str] = {
     "ditto archive list --json": "machine output for scripts; the table shows the same entries",
@@ -50,6 +54,7 @@ MACHINE_ONLY: Dict[str, str] = {
     "ditto archive show --json": "machine output for scripts; the detail shows the same entry",
     "ditto archive level --json": "machine output for scripts; the level box shows the same level",
     "ditto archive ranking --json": "machine output for scripts; the ranking line shows the same ranking",
+    "ditto archive expert --json": "machine output for scripts; the expert line shows the same check",
     "ditto archive delete --yes": "skips the question; the GUI always asks (No by default)",
     "ditto archive undo --yes": "skips the question; the GUI always asks (No by default)",
 }

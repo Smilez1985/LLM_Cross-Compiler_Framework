@@ -1768,6 +1768,7 @@ llm-cli ditto archive delete ID [--yes]
 llm-cli ditto archive undo KEY_OR_ID [--yes]
 llm-cli ditto archive level [low|mid|high] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
+llm-cli ditto archive expert [PROVIDER:MODEL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
 ```
 
 Ditto's archive keeps what Ditto learned from tool results, never anything from your private conversations. An entry
@@ -1795,6 +1796,7 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |
 | `ranking` | The public ranking of models kept on this computer, which decides whether an expert is stronger than Ditto's model: its source, the date it gives, when it was fetched, its licence and attribution, and its first places. `--fetch SOURCE` fetches one now, on your request only (never in offline mode, never by an AI app): `lmarena` (LMArena's text leaderboard, CC BY 4.0), `epoch` (Epoch AI's Capabilities Index, CC BY 4.0) or `artificial_analysis` (Artificial Analysis' Intelligence Index with your own free key, the secret `artificial_analysis_api_key`; its terms allow no copy beyond your computer). It is kept on this computer only. |
+| `expert [PROVIDER:MODEL]` | The stronger model asked as an expert about an unconfirmed claim (asking it comes later): shown with its check, or set with `PROVIDER:MODEL` and `--effort` (default medium); `--clear` sets none. Only you set it. Refused: Ditto's own model, a provider the catalogue does not know, and a model the kept ranking places below or equal to Ditto's (another model of the same provider is fine); a model the ranking does not list gets a warning and you decide. It names the provider's own web search where it has one (Anthropic, OpenAI, OpenRouter), else the framework's. |
 
 AI apps and Ditto read the archive through `search_knowledge` with `scope` `archive` or `both` (the default is
 `knowledge`): each hit comes with its ground, its evidence and whether it is confirmed. Only you confirm, withdraw,
