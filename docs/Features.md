@@ -1292,6 +1292,13 @@ the level, never an AI app. A manufacturer's page or a passed test lets an entry
 entry with the same key replaces the older one; when you had confirmed the older one, its text is kept as a copy, and
 **Undo Replacement...** swaps it back. Nothing is deleted but by you, or by a newer entry replacing the older one.
 
+When too few sources back a claim, a stronger model can be asked as an expert (being built). Whether a model is the
+stronger one is never llmcf's own opinion: a public ranking decides, which you fetch in the archive window (**Model
+ranking** with **Fetch**) or with `llm-cli ditto archive ranking --fetch SOURCE`: LMArena's text leaderboard or Epoch
+AI's Capabilities Index (both CC BY 4.0), or Artificial Analysis' Intelligence Index with your own free key (the
+secret `artificial_analysis_api_key` in **Security > Secrets...**). It is fetched only when you ask, never in offline
+mode, kept on this computer only and shown with its source, its date, its licence and the attribution.
+
 The archive lives in its own collection of the knowledge base's storage, so it needs the knowledge base to be on
 (`enable_rag_knowledge`) and uses its embedding model; a new embedding model fills the archive again from the stored
 texts. A tool call never downloads that model, so an entry waits for a call after the model is on this computer.

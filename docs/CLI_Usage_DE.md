@@ -1841,6 +1841,7 @@ llm-cli ditto archive unconfirm ID
 llm-cli ditto archive delete ID [--yes]
 llm-cli ditto archive undo SCHLÜSSEL_ODER_ID [--yes]
 llm-cli ditto archive level [low|mid|high] [--json]
+llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 ```
 
 Dittos Archiv bewahrt auf, was Ditto aus Tool-Ergebnissen gelernt hat, nie etwas aus deinen privaten Gesprächen. Ein
@@ -1869,6 +1870,7 @@ herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag mit demselben Schlü
 | `delete ID` | Löscht einen Eintrag oder eine Kopie nach einer Frage (Vorgabe Nein; `--yes` überspringt sie). Nur ein neuerer Eintrag, der ihn ersetzt, löscht sonst einen Eintrag. |
 | `undo SCHLÜSSEL_ODER_ID` | Holt nach einer Frage den Text der neuesten Ersetzung dieses Schlüssels zurück: Dein bestätigter Text wird wieder der Eintrag, und der neuere Text wird die Kopie. |
 | `level [STUFE]` | Zeigt die Stufe oder setzt sie (die Einstellung `ditto_archive_security`; nur du änderst sie, eine KI-App kann es nicht). |
+| `ranking` | Die öffentliche Rangliste der Modelle, die auf diesem Computer liegt und entscheidet, ob ein Experte stärker ist als Dittos Modell: ihre Quelle, das Datum, das sie nennt, wann sie geholt wurde, ihre Lizenz und Quellenangabe und ihre ersten Plätze. `--fetch QUELLE` holt eine jetzt, nur auf deinen Wunsch (nie im Offline-Modus, nie durch eine KI-App): `lmarena` (die Text-Rangliste von LMArena, CC BY 4.0), `epoch` (der Capabilities Index von Epoch AI, CC BY 4.0) oder `artificial_analysis` (der Intelligence Index von Artificial Analysis mit deinem eigenen kostenlosen Key, dem Geheimnis `artificial_analysis_api_key`; seine Bedingungen erlauben keine Kopie über deinen Computer hinaus). Sie bleibt nur auf diesem Computer. |
 
 KI-Apps und Ditto lesen das Archiv über `search_knowledge` mit `scope` `archive` oder `both` (Standard ist `knowledge`):
 Jeder Treffer kommt mit seiner Grundlage, seinen Belegen und der Angabe, ob er bestätigt ist. Nur du bestätigst,
@@ -1884,7 +1886,8 @@ llm-cli ditto archive level high
 In der GUI: **Ditto > Dittos Archiv...** zeigt die Liste mit dem Suchfeld, **Nur bestätigte**, dem Status-Filter und
 **Die Kopien ersetzter Einträge zeigen**; der gewählte Eintrag erscheint darunter ganz; **Bestätigen**,
 **Bestätigung zurücknehmen**, **Löschen ...** und **Ersetzung rückgängig ...** (beide fragen zuerst, Vorgabe Nein) und das
-Feld **Stufe** mit **Stufe setzen** erledigen den Rest.
+Feld **Stufe** mit **Stufe setzen** erledigen den Rest; das Feld **Rangliste der Modelle** mit **Holen** holt eine
+Rangliste, und die Zeile darunter zeigt die vorhandene.
 
 ### ditto eval
 

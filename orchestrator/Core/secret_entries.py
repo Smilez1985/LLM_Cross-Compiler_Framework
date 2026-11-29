@@ -24,6 +24,7 @@ KNOWN_SECRETS: Dict[str, str] = {
     "community_signing_key": "secrets.what.community_signing_key",
     "community_age_identity": "secrets.what.community_age_identity",
     "mqtt_password": "secrets.what.mqtt_password",
+    "artificial_analysis_api_key": "secrets.what.artificial_analysis_api_key",
 }
 PROVIDER_PREFIX = "cred/"
 KIND_KNOWN, KIND_PROVIDER, KIND_OTHER = "known", "provider", "other"

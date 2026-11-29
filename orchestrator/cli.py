@@ -5518,6 +5518,35 @@ def _archive_change(ctx: FrameworkContext, entry_id: str, action: str, done: str
     console.print(f"[green]{escape(done)}: {escape(_printable(entry.key))}[/green]")
 
 
+@ditto_archive.command('ranking')
+@click.option('--fetch', 'source', type=click.Choice(['lmarena', 'epoch', 'artificial_analysis']), default=None,
+              help="Fetch this ranking now (LMArena and Epoch AI: CC BY 4.0; Artificial Analysis: your own key, the "
+                   "secret artificial_analysis_api_key) and keep it on this computer")
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def ditto_archive_ranking(ctx: FrameworkContext, source: Optional[str], as_json: bool):
+    """The public ranking of models that decides whether the expert is stronger than Ditto's model: the one kept on
+    this computer, or with --fetch the one fetched now (never copied beyond this computer)"""
+    from orchestrator.Core import model_ranking
+    from orchestrator.utils.locality import LocalityRefused
+    ctx.require_framework()
+    fm = ctx.framework_manager
+    if source:
+        try:
+            model_ranking.fetch_for_person(fm, source, "cli")
+        except (model_ranking.RankingError, LocalityRefused) as e:
+            if as_json:
+                click.echo(json.dumps({"error": _printable(e)}))
+            else:
+                console.print(f"[red]{escape(_printable(e))}[/red]")
+            sys.exit(1)
+    kept = model_ranking.load(model_ranking.state_dir_of(fm))
+    if as_json:
+        click.echo(json.dumps(kept.as_json() if kept else None, indent=2, ensure_ascii=False))
+        return
+    click.echo("\n".join(model_ranking.summary_lines(kept)))
+
+
 @ditto_archive.command('confirm')
 @click.argument('entry_id')
 @pass_context
