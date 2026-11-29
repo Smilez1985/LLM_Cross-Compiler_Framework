@@ -16,6 +16,8 @@ Usage: python scripts/runtime_toolbox.py OUT
 import shutil
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -23,12 +25,28 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 
-def fetch(url: str) -> bytes:
-    """A pinned https source tarball (runtime_layer checks its sha256 before it is used)."""
+# A source server that does not answer for a moment (busybox.net and cdn.kernel.org both timed out once in the CI): the
+# download is tried again after these pauses (seconds); an HTTP error answer (404, 403) is final at once.
+RETRY_PAUSES = (15, 60)
+
+
+def fetch(url: str, *, pauses=RETRY_PAUSES, sleep=time.sleep, opener=urllib.request.urlopen) -> bytes:
+    """A pinned https source tarball (runtime_layer checks its sha256 before it is used). A connection that fails or
+    times out is tried again after each pause of `pauses`; an HTTP error is not."""
     if not url.startswith("https://"):
         raise ValueError("only pinned https addresses are fetched")
-    with urllib.request.urlopen(url, timeout=300) as response:  # nosec B310 - pinned https URL, sha256-checked
-        return response.read(200 * 1024 * 1024)
+    for attempt in range(len(pauses) + 1):
+        try:
+            with opener(url, timeout=300) as response:  # nosec B310 - pinned https URL, sha256-checked
+                return response.read(200 * 1024 * 1024)
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            if attempt == len(pauses):
+                raise
+            print(f"{url}: {e}; trying again in {pauses[attempt]} s", file=sys.stderr)
+            sleep(pauses[attempt])
+    raise AssertionError("not reached")
 
 
 def main(argv) -> int:
