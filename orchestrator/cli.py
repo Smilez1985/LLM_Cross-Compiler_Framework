@@ -801,7 +801,7 @@ def _ditto_confirm(spec, inp) -> bool:
     except CallTooLong as e:
         click.echo(str(e), err=True)
         return False
-    if sys.stdin is None or not sys.stdin.isatty():
+    if not _interactive():
         # Nobody may sit here and another program (an AI app running this command) may read it: the call and its
         # arguments only, never the facts the framework's question shows the person alone (full paths, logins).
         try:
@@ -1356,7 +1356,7 @@ def module_local_remove(target: str, name: Optional[str], yes: bool):
         if not values:
             click.echo(f"{target} has no private values.")
             return
-        if not yes and not (sys.stdin.isatty() and click.confirm(
+        if not yes and not (_interactive() and click.confirm(
                 f"Remove all {len(values)} private value(s) of {target}?", default=False, err=True)):
             console.print("[yellow]Nothing was removed.[/yellow]")
             sys.exit(1)
@@ -2515,7 +2515,7 @@ def _resolve_healing_interactively(orchestrator, request_id, proposal):
     label = "The framework will" if automatic else "Manual step (not run by the framework)"
     console.print(f"{label}: [italic]{escape(_printable(proposal.fix_command))}[/italic]")
     approved = False
-    if automatic and sys.stdin.isatty():
+    if automatic and _interactive():
         try:
             approved = click.confirm("Apply this fix and retry the build?", default=False)
         except click.Abort:
@@ -2779,7 +2779,7 @@ def _ask_interrupted(ctx: FrameworkContext, request_id: str) -> None:
     """At a terminal, after a build of this request stopped with finished stages kept: continue it, or delete what
     it left? Without a terminal nothing is asked (llm-cli build interrupted shows it later)."""
     from orchestrator.Core import interrupted_build
-    if not sys.stdin.isatty():
+    if not _interactive():
         return
     engine = ctx.build_engine or getattr(getattr(ctx, "orchestrator", None), "build_engine", None)
     if engine is None:
@@ -3499,7 +3499,7 @@ def _offline_preload(ctx: FrameworkContext, target: str, gpu: bool, preload: Opt
     console.print("[yellow]Offline mode: an offline build of this target lacks sources (its build container image's, "
                   "or the runtime layer's tools').[/yellow]")
     _print_written(written)
-    if sys.stdin is None or not sys.stdin.isatty():
+    if not _interactive():
         for number, step in enumerate(_preload_steps(written), 1):
             console.print(f"{number}. {escape(step)}")
         console.print("Nothing was started.")
@@ -5077,9 +5077,10 @@ def ditto_web_search(ctx: FrameworkContext, query: str, count: int, as_json: boo
 
 
 def _interactive() -> bool:
-    """Whether a person can answer a question here (a terminal on standard input)."""
+    """Whether a person can answer a question here: a terminal on standard input (none when standard input is closed,
+    replaced or gone); only then is anything asked. The one check of the command line."""
     try:
-        return bool(sys.stdin.isatty())
+        return sys.stdin is not None and bool(sys.stdin.isatty())
     except (AttributeError, ValueError):
         return False
 
@@ -5892,14 +5893,6 @@ EXIT_USAGE, EXIT_CANCELLED = 2, 1
 STORAGE_CHOICE_CODES = ("storage.keyring_unavailable", "storage.passphrase_needed", "storage.helper_failed",
                         "storage.unavailable")
 FIELD_OPTIONS = (("workspace_id", "--workspace-id"), ("organization", "--organization"), ("project", "--project"))
-
-
-def _interactive() -> bool:
-    """A person at a terminal: only then is anything asked."""
-    try:
-        return sys.stdin is not None and sys.stdin.isatty()
-    except (AttributeError, ValueError):
-        return False
 
 
 def _say(text: str, *, err: bool = False, fg: Optional[str] = None) -> None:
@@ -7693,7 +7686,7 @@ def knowledge_sort(ctx: FrameworkContext, name: str, topic: Optional[str], targe
         _say_error(e)   # the message, then the next step it carries
         sys.exit(1)
     click.echo(prepared.summary(), err=True)
-    if not sys.stdin.isatty():   # a loose file nobody reviewed: always confirmed, like a pack of trust local
+    if not _interactive():   # a loose file nobody reviewed: always confirmed, like a pack of trust local
         cm.discard(prepared)
         _zoo_fail(ValueError("No terminal to confirm in: not sorted (a loose file is always confirmed)."))
     if not click.confirm("Sort and import this file?", default=False, err=True):
@@ -8480,7 +8473,7 @@ def _acp_login(click_ctx, ctx: FrameworkContext) -> None:
     except Exception as e:  # noqa: BLE001 - the catalogue cannot be read: the person names the provider
         click.echo(f"The provider list cannot be read ({type(e).__name__}).", err=True)
         ids = []
-    if not sys.stdin or not sys.stdin.isatty():
+    if not _interactive():
         click.echo("The sign-in needs a terminal: run 'llm-cli ditto login PROVIDER' in one.", err=True)
         sys.exit(2)
     provider = click.prompt("Sign Ditto in to which AI provider?", type=click.Choice(ids) if ids else str, err=True)
@@ -8857,7 +8850,7 @@ def _device_password(password: Optional[str], from_stdin: bool, ask_when_omitted
     if from_stdin:
         if password is not None:
             raise click.UsageError("Use either --password or --password-stdin, not both.")
-        if sys.stdin.isatty():
+        if _interactive():
             raise click.UsageError("--password-stdin reads the password from a pipe; on a terminal use --password "
                                    "without a value (it is asked with hidden input).")
         line = sys.stdin.readline().rstrip("\r\n")
@@ -8867,7 +8860,7 @@ def _device_password(password: Optional[str], from_stdin: bool, ask_when_omitted
     if password == ASK_PASSWORD:
         return click.prompt("Password", hide_input=True)
     if password is None:
-        if ask_when_omitted and sys.stdin.isatty():
+        if ask_when_omitted and _interactive():
             return click.prompt("Password (Enter if the framework key is already installed)",
                                 default="", hide_input=True, show_default=False) or None
         return None
@@ -9970,7 +9963,7 @@ def _tier_chooser():
     (remote/pairing.py TierChooser): the choices with numbers, "password" (no key) the default; the plan of the switch
     to OpenSSH and the removal of Dropbear each with "No" as the default. None without a terminal (nobody to ask: the
     pairing then says which ways there are)."""
-    if not sys.stdin.isatty():
+    if not _interactive():
         return None
     from orchestrator.remote import key_tiers, pairing
 
@@ -11861,7 +11854,7 @@ def bundle_harness_take_in(ctx: FrameworkContext, harness_id: str, location: str
 
 def _ask_hidden(prompt: str) -> Optional[str]:
     """A secret typed by the person at this terminal without echo (getpass); None without a terminal."""
-    if not sys.stdin.isatty():
+    if not _interactive():
         return None
     import getpass
     return getpass.getpass(prompt + " ")
@@ -12403,7 +12396,7 @@ def config_take_over(ctx: FrameworkContext, yes: bool, others: bool):
     mine = [i for i in left if i.mine]
     theirs = [i for i in left if not i.mine]
     chosen = []
-    terminal = sys.stdin.isatty()
+    terminal = _interactive()
     if mine:
         console.print("Yours, in the installation folder:")
         for line in install_migration.summary(mine):
@@ -12719,7 +12712,7 @@ def zoo_install(ctx: FrameworkContext, pack_id: Optional[str], kind: str, file_p
         _zoo_fail(e)
     click.echo(prepared.summary(), err=True)
     asked = not (yes and prepared.trust != TrustLevel.LOCAL)
-    if asked and not sys.stdin.isatty():
+    if asked and not _interactive():
         cm.discard(prepared)
         _zoo_fail(ValueError("No terminal to confirm in: not installed (a file without an index entry is "
                              "'local' and is always confirmed; --yes does not apply to it)."))
@@ -12875,7 +12868,7 @@ def zoo_export(ctx: FrameworkContext, kind: str, source: Optional[str], author: 
     if result.encrypted:
         _zoo_fail(ValueError("Encrypted packs are for private sharing; they are not submitted to the community."))
     # Publishing is a release of its own: only after the summary and the scrub changes were shown.
-    if not yes and not (sys.stdin.isatty() and click.confirm(
+    if not yes and not (_interactive() and click.confirm(
             "Submit this pack to the public community repository?", default=False, err=True)):
         _zoo_fail(ValueError(f"Not submitted; the pack is ready at {result.path}."))
     try:
