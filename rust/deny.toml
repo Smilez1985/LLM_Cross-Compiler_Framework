@@ -7,6 +7,16 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
+# Each ignored advisory names why the framework is not affected and when the entry goes (the maintainer's decision of
+# 2026-11-29: upgrade where a stable fix exists, an entry with its reason where none does).
+ignore = [
+    # curve25519-dalek 4.1.3, only through spake2 0.4.0 (llmcf-pair; llmcf-install moved to ed25519-dalek 3.0.0 with
+    # curve25519-dalek 5.1.0): the advisory concerns the AVX-512 backend alone, which 4.x selects only on a nightly
+    # compiler; the framework builds with the pinned stable toolchain (rust-toolchain.toml) and sets no backend cfg
+    # and no AVX-512 target feature. Goes when spake2 has a stable release on curve25519-dalek 5.x (0.5.0-pre.0 only,
+    # checked 2026-11-29).
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only, needs nightly in 4.x; built with stable, no avx512" },
+]
 
 [licenses]
 version = 2
