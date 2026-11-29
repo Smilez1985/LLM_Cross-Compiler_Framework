@@ -19,6 +19,7 @@ from typing import Any, Callable, List, Optional
 from orchestrator.remote.errors import RemoteFailure
 from orchestrator.remote.reasons import reach_code  # noqa: F401 - the SSH reason code, also under this module's name
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 LABEL_HINT = "1 to 64 printable characters"
 # The refusal of an SSH user that is not an account name (the CLI's words; the GUI shows deploy.bad_user).
@@ -275,7 +276,7 @@ def export_probe_kit(state_dir: Path, folder: Path, *, pair: bool = True, signer
     from orchestrator.runtime.device import board_ops
     from orchestrator.runtime.probe_service import SCRIPTS_DIR
     from orchestrator.utils import ssh_trust
-    if via not in pairing.PERSON_CHANNELS:
+    if not is_person(via):
         raise pairing.PairingRefused("Only you can make a probe kit, in the CLI or the GUI; an AI cannot.", "channel")
     folder = Path(folder)
     scripts = Path(scripts_dir) if scripts_dir is not None else SCRIPTS_DIR

@@ -44,6 +44,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 logger = get_logger("AcpHosts")
 
@@ -59,7 +60,6 @@ KINDS = ("npx", "uvx", "binary", "command")
 REGISTRY_KINDS = ("npx", "uvx", "binary")
 # What a first start of an npx or uvx agent may put into the package cache; the disk rule checks it before the yes.
 RUNNER_ESTIMATE = 500 * 1024 * 1024
-PERSON_ACTORS = ("gui", "cli")
 SECRET_PREFIX = "acp/"
 
 # The clean environment of an agent: these, when set, and nothing else of the framework's own environment.
@@ -98,7 +98,7 @@ class AgentError(WithSteps, RuntimeError):
 def require_person(actor: Any, what: str = "This") -> str:
     """`actor` when it is the person in the GUI or at the terminal; PermissionError for every other caller (an MCP
     client, Ditto, a delegation, a standing approval): only the person adds, installs, signs in or starts an agent."""
-    if isinstance(actor, str) and actor in PERSON_ACTORS:
+    if is_person(actor):
         return actor
     raise PermissionError(f"{what} is the person's own action, in the framework's window or at the terminal; an AI "
                           "can never add, install, sign in or start an agent.")
@@ -747,7 +747,7 @@ class AgentStore:
         from orchestrator.Core.deletion import require_same, same_items
         from orchestrator.utils.atomic import remove_tree
         accepted = person_yes(accepted)
-        if accepted.actor not in PERSON_ACTORS:
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person removes an agent, in the GUI or at a terminal.")
         names = sorted({i.speaking_name for i in accepted.plan.items if i.full_path == str(self.agents_file)})
         require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of agents")
@@ -822,5 +822,5 @@ class AgentDownloader:
 
 
 __all__ = ["AddPreview", "AgentDownloader", "AgentEntry", "AgentError", "AgentStore", "KINDS", "LaunchSpec",
-           "PERSON_ACTORS", "PROTOCOL_VERSION", "REGISTRY_URL", "RegistryAgent", "clean_env", "parse_registry",
+           "PROTOCOL_VERSION", "REGISTRY_URL", "RegistryAgent", "clean_env", "parse_registry",
            "platform_key", "require_person"]

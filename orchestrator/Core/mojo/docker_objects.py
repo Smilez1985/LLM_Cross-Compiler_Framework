@@ -13,6 +13,7 @@ import re
 import shutil
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
+from orchestrator.utils.actors import is_person
 
 
 class DockerUnavailable(RuntimeError):
@@ -157,7 +158,7 @@ def delete_framework_images(framework, plan, actor: str) -> ImageDeletion:
     its id, a named one name by name (Docker deletes it with its last name), without force and without its untagged
     parents, and never by a prune, which could catch images that changed after the list was shown."""
     from orchestrator.Core.deletion import AcceptedDeletion, same_items
-    if actor not in ("cli", "gui"):
+    if not is_person(actor):
         raise PermissionError("Only the person deletes the framework's images, in the GUI or at a terminal.")
     current = same_items(framework_image_plan(framework), plan)
     if current is None or current.sha256() != plan.sha256():

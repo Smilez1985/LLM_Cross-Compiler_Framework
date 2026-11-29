@@ -71,6 +71,7 @@ from orchestrator.utils.atomic import remove_file, remove_tree, write_private_ex
 from orchestrator.utils.helpers import redact_secrets, safe_extract_archive, safe_json_load
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.actors import is_person
 
 APP_ROOT = Path(__file__).resolve().parents[2]
 MIB = 1024 ** 2
@@ -1047,7 +1048,7 @@ class LocalLLMRuntime:
         from orchestrator.runtime.build.host import PURPOSE
         from orchestrator.runtime.build.store import StoreError
         accepted = require_person(accepted)
-        if accepted.actor not in ("gui", "cli"):
+        if not is_person(accepted.actor):
             raise PermissionError("Only the person deletes runtime builds, in the GUI or at a terminal.")
         require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), "the list of runtime builds")
         if accepted.mode == "trash" and trash is None:

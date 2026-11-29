@@ -22,8 +22,9 @@ from typing import ClassVar, Optional, Sequence, Tuple
 
 from orchestrator.utils.atomic import write_private
 from orchestrator.utils.localization import texts_in_every_form, ui_text
+from orchestrator.utils.actors import PERSON_ACTORS
 
-VIA = ("gui", "cli")   # the framework's own windows where a person reads a notice
+VIA = tuple(sorted(PERSON_ACTORS))   # the framework's own windows where a person reads a notice (utils/actors)
 
 
 def notice_text(text_keys: Sequence[str], lang: Optional[str] = None) -> Tuple[str, str]:

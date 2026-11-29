@@ -59,6 +59,7 @@ from io import BytesIO
 
 # Third-party imports
 from bs4 import BeautifulSoup
+from orchestrator.utils.actors import is_person
 try:
     from pypdf import PdfReader
 except ImportError:
@@ -104,9 +105,7 @@ _KIB, _MIB = 1024, 1024 * 1024
 _BODY_LABELS = {"html": "HTML pages", "pdf": "PDFs", "robots": "robots.txt", "tdmrep": "tdmrep.json"}
 _READ_SIZE = 64 * 1024
 _PDF_TDM_RESERVATION = re.compile(rb"tdm:reservation\s*(?:=\s*[\"']\s*1\s*[\"']|>\s*1\s*<)")
-# The person's own channels (the actor of a call: "gui", "cli"; an AI is "ditto", "mcp" or "mcp:<token>"): only a crawl
-# the person starts may read the own network in offline mode.
-PERSON_ACTORS = ("gui", "cli")
+# Only a crawl the person starts (utils/actors.is_person) may read the own network in offline mode.
 OFFLINE_REFUSAL = ("Offline mode is on, so this crawl reads no web site: only a crawl the person starts reads sites in "
                    "the own network then.")
 
@@ -359,7 +358,7 @@ class CrawlerManager:
         from orchestrator.utils.locality import offline_mode
         self.offline = offline_mode(self.config)
         # Round 26 Q5: in offline mode a crawl the person starts reads the own network (and only that)
-        self.own_network = self.offline and actor in PERSON_ACTORS
+        self.own_network = self.offline and is_person(actor)
         opts = dict(options or {})
         ignored = sorted(str(k) for k in opts if k not in self.OPTION_KEYS)
         if ignored:

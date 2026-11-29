@@ -56,6 +56,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from orchestrator.utils.actors import is_person
 
 # --- closed vocabularies ---------------------------------------------------------------------------------------------
 
@@ -1197,7 +1198,7 @@ def audit_proposal(audit: Any, prop: CommandProposal, approved: bool, result: Op
         outcome = {"done": "ok", "cancelled": "cancelled"}.get(result.state, "error")
     detail = result.summary if result is not None else ""
     extra = {"answer": "accepted" if approved else "declined", "confirm_channel": f"framework-{actor}"
-             if actor in ("gui", "cli") else "framework"}
+             if is_person(actor) else "framework"}
     if result is not None and result.exit_code not in (None, 0):
         extra["reason_code"] = "failed"
     try:

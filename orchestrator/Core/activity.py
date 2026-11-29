@@ -52,12 +52,12 @@ from orchestrator.tools.tool_windows import (JOB_KIND_WINDOWS, MAX_STEPS, REASON
                                              TOOL_WINDOWS, is_step_id, is_window, window_for_tool)
 from orchestrator.utils.any_path import is_absolute_anywhere
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.actors import is_person
 
 logger = get_logger("Activity")
 
 # request_store.program() -> the feed's program: where a row was written.
 PROGRAM_OF = {"gui": "gui", "cli": "cli", "mcp": "mcp", "api": "mcp"}
-PERSON_ACTORS = frozenset({"gui", "cli", ""})
 BLOCKED_QUIET = 30.0    # seconds: the same refusal of the same caller is written once in this time
 QUEUE_SIZE = 1000       # rows waiting to be written; more are dropped (logged), the audit log has them all
 REMEMBERED_JOBS = 256   # job id -> window of the call that started it, for that job's end
@@ -81,7 +81,7 @@ def feed_program(kind: str) -> str:
 def trusted_caller(actor: Any) -> Optional[str]:
     """The trusted caller id a row may name (ditto, mcp, mcp:<token>), None for the person (gui, cli) and for any
     actor that is not a caller id."""
-    if not isinstance(actor, str) or actor in PERSON_ACTORS:
+    if not isinstance(actor, str) or not actor or is_person(actor):   # no actor recorded, or the person
         return None
     return actor if re.fullmatch(CALLER_RE, actor) else None
 

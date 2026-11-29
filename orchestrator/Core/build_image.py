@@ -45,6 +45,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from orchestrator.utils.locality import BUILD_SOURCE_SETTINGS
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
+from orchestrator.utils.actors import is_person
 
 # The build arguments that say where the image's sources come from, never what they are: they stay out of the image's
 # INPUTS_LABEL, so an image built online is found offline and the other way round (the pins are in the other args).
@@ -80,7 +81,6 @@ _PROVIDED = re.compile(r"\$\{([A-Z_][A-Z0-9_]*):-[^}]*\}")
 _APT = re.compile(r"\bapt(?:-get)?\s+(?:-\S+\s+)*(?:update|install|upgrade|dist-upgrade)\b")
 _PIP = re.compile(r"\bpip3?\s+(?:-\S+\s+)*(?:install|download|wheel)\b|-m\s+pip\s+(?:-\S+\s+)*(?:install|download)\b")
 _SYNTAX = re.compile(r"^\s*#\s*syntax\s*=\s*(\S+)", re.IGNORECASE)
-PERSON_ACTORS = ("cli", "gui")
 SIDECAR_SUFFIX = ".sha256"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 MAX_TAR_JSON = 4 * 1024 * 1024   # manifest.json and an image config read from an archive
@@ -697,7 +697,7 @@ def status(framework: Any, target: str, *, gpu: bool = False) -> Dict[str, Any]:
 # --- import and export ----------------------------------------------------------------------------------------------
 
 def _person_only(actor: str, what: str) -> None:
-    if actor not in PERSON_ACTORS:
+    if not is_person(actor):
         raise ImageTransferError(f"Only the person {what} a build container image, in the framework's window or on "
                                  "its command line.", "needs_person",
                                  "Tell the person; they choose the file and confirm it.")
