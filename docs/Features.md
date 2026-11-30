@@ -1301,7 +1301,9 @@ mode, kept on this computer only and shown with its source, its date, its licenc
 the expert in the same window (**Expert** with **Set Expert**) or with `llm-cli ditto archive expert PROVIDER:MODEL`:
 never Ditto's own model, never one the ranking places below or equal to Ditto's; a model the ranking does not list
 gets a warning and you decide. The expert uses its provider's own web search where it has one (Anthropic, OpenAI,
-OpenRouter), else the framework's.
+OpenRouter), else the framework's. Its price per million tokens is shown with its source and the date it was checked
+(asking the expert, with the most a call can cost shown first, comes next); a model without a known price says so
+instead of a guess.
 
 The archive lives in its own collection of the knowledge base's storage, so it needs the knowledge base to be on
 (`enable_rag_knowledge`) and uses its embedding model; a new embedding model fills the archive again from the stored

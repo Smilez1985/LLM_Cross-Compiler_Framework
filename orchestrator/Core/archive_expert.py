@@ -49,6 +49,7 @@ class ExpertCheck:
     effort: str = DEFAULT_EFFORT
     web_search: Any = None          # llm/catalog.WebSearchSpec of the expert's provider, None: the framework's
     comparison: Any = None          # Core/model_ranking.Comparison
+    price: Any = None               # llm/model_prices.Price from the pinned table (OpenRouter: read at the call)
     notes: List[str] = field(default_factory=list)
 
     @property
@@ -64,12 +65,21 @@ class ExpertCheck:
             ws = self.web_search
             out.append(f"Web search: the provider's own ({ws.tool}, {ws.source}, checked {ws.checked})" if ws else
                        "Web search: the framework's own (the provider has none through the framework)")
+            if split(self.expert)[0] == "openrouter":
+                out.append("Price: read from OpenRouter's own API before each call.")
+            elif self.price is not None:
+                out += [self.price.line()] + list(self.price.notes)
+            else:
+                out.append("Price: no price known for this model (the cost cannot be estimated).")
         return out + list(self.notes)
 
     def as_json(self) -> dict:
         ws = self.web_search
+        price = self.price
         return {"state": self.state, "expert": self.expert, "ditto": self.ditto, "effort": self.effort,
                 "web_search": ws.model_dump() if ws is not None else None, "notes": list(self.notes),
+                "price": None if price is None else {"input": price.input, "output": price.output,
+                                                     "source": price.source, "checked": price.checked},
                 "ranking": self.comparison.ranking.source if self.comparison is not None
                 and self.comparison.ranking is not None else None}
 
@@ -102,6 +112,10 @@ def check(expert: Any, ditto: Any, catalog: Any, ranking: Any = None, effort: An
                                     f"({', '.join(sorted(catalog.providers))}).")
         return out
     out.web_search = preset.web_search
+    from orchestrator.llm.model_prices import table_price
+    out.price = table_price(provider, name)
+    if out.price is not None and out.web_search is not None and out.web_search.price_per_1000 is not None:
+        out.price.search = out.web_search.price_per_1000 / 1000
     if expert == ditto:
         out.state = "refused"
         out.notes.append("The expert is Ditto's own model; choose another model (another model of the same provider "
