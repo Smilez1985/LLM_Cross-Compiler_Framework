@@ -1427,7 +1427,9 @@ mit ihrer Quelle, ihrem Datum, ihrer Lizenz und der Quellenangabe gezeigt. Den E
 (**Experte** mit **Experten setzen**) oder mit `llm-cli ditto archive expert PROVIDER:MODELL`: nie Dittos eigenes
 Modell, nie eines, das die Rangliste gleich oder tiefer setzt als Dittos; ein Modell, das die Rangliste nicht führt,
 bekommt eine Warnung, und du entscheidest. Der Experte nutzt die eigene Websuche seines Anbieters, wo er eine hat
-(Anthropic, OpenAI, OpenRouter), sonst die des Frameworks.
+(Anthropic, OpenAI, OpenRouter), sonst die des Frameworks. Sein Preis je Million Tokens wird mit Quelle und Prüfdatum
+gezeigt (das Fragen des Experten, mit den höchstens möglichen Kosten vorher, kommt als Nächstes); ein Modell ohne
+bekannten Preis sagt das, statt zu raten.
 
 Das Archiv liegt in einer eigenen Collection im Speicher der Wissensbasis, braucht sie also eingeschaltet
 (`enable_rag_knowledge`) und nutzt ihr Embedding-Modell; ein neues Embedding-Modell füllt das Archiv aus den gespeicherten
