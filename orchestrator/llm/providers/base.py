@@ -123,7 +123,14 @@ class ProviderAdapter:
     def __repr__(self) -> str:  # never show the key
         return f"{type(self).__name__}(provider={self.provider!r}, base_url={self.base_url!r})"
 
+    # Whether this adapter can switch on the provider's own web search (ChatRequest.server_search); the adapters that
+    # can set it, every other one refuses such a request instead of answering without the search.
+    server_search: bool = False
+
     def chat(self, request: ChatRequest, model: str) -> ChatResult:
+        if request.server_search is not None and not self.server_search:
+            raise NotConfigured(f"{self.preset.label}: the provider's own web search cannot be switched on through "
+                                "this framework.", provider=self.provider)
         result = self._complete(request, model)
         if request.output_model is None:
             return result
@@ -162,6 +169,8 @@ class ProviderAdapter:
                                 provider=self.provider)
         second.parsed = parsed
         second.usage = result.usage + second.usage
+        second.searches += result.searches
+        second.found_urls = list(dict.fromkeys([*result.found_urls, *second.found_urls]))
         # The failed attempt and the correction request stay in the history: the final answer (and its
         # thinking) was produced after them, so dropping them would edit the conversation prefix.
         second.new_messages = [*result.new_messages, repair, *second.new_messages]

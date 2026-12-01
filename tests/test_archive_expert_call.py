@@ -36,7 +36,7 @@ class FakeClient:
     """The expert's client: resolve (local or cloud), the privacy filter's settings and chat with answers in turn."""
 
     def __init__(self, answers, local=False):
-        self.answers, self.local, self.requests = list(answers), local, []
+        self.answers, self.local, self.requests, self.fallbacks = list(answers), local, [], []
 
     def resolve(self, task="chat", provider=None, model=None):
         return SimpleNamespace(provider="anthropic", model="claude-opus-5-5", local=self.local)
@@ -47,17 +47,20 @@ class FakeClient:
     def _privacy_key(self):
         return b"k" * 32
 
-    def chat(self, request, **_):
+    def chat(self, request, fallback=True):
         self.requests.append(request)
+        self.fallbacks.append(fallback)
         return self.answers.pop(0)
 
 
-def verdict_result(verdict, usage=Usage(input_tokens=1_000, output_tokens=500)):
-    return ChatResult(text="", parsed=verdict, usage=usage, message=Message(role="assistant", content=""))
+def verdict_result(verdict, usage=Usage(input_tokens=1_000, output_tokens=500), searches=0, found=()):
+    return ChatResult(text="", parsed=verdict, usage=usage, message=Message(role="assistant", content=""),
+                      searches=searches, found_urls=list(found))
 
 
-def search_turn():
-    calls = [ToolCall(id="c1", name="web_search", arguments={"query": "RK3588 NPU INT8 TOPS"})]
+def search_turn(n=1):
+    calls = [ToolCall(id=f"c{i}", name="web_search", arguments={"query": f"RK3588 NPU INT8 TOPS {i}"})
+             for i in range(n)]
     return ChatResult(tool_calls=calls, usage=Usage(input_tokens=800, output_tokens=60),
                       message=Message(role="assistant", content="", tool_calls=calls), stop="tool_use")
 
@@ -88,10 +91,15 @@ def framework(archive, client, **config):
     return fw
 
 
-def usable_check(state="ok"):
+def usable_check(state="ok", web_search=None):
     from orchestrator.Core.archive_expert import ExpertCheck
-    return ExpertCheck(state, EXPERT, "anthropic:claude-haiku-5-5", "high",
+    return ExpertCheck(state, EXPERT, "anthropic:claude-haiku-5-5", "high", web_search=web_search,
                        notes=["The ranking does not list one model: you decide."] if state == "warn" else [])
+
+
+def provider_check():
+    from orchestrator.llm.catalog import load_catalog
+    return usable_check(web_search=load_catalog().providers["anthropic"].web_search)
 
 
 VERDICT = call.ExpertVerdict(verdict="usable", reasons=["The datasheet says 6 TOPS."], agrees=["6 TOPS in INT8"],
@@ -139,10 +147,38 @@ class TestThePlan:
 
     def test_the_framework_s_web_search_and_a_warning_are_named(self, archive):
         fw = framework(archive, FakeClient([]), web_search_ways=["searxng"])
-        the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check("warn"))
-        assert the_plan.web == call.WEB_FRAMEWORK
+        the_plan = call.plan(fw, entry_of(archive), 1_000, 4, expert_check=usable_check("warn"))
+        assert the_plan.web == call.WEB_FRAMEWORK and the_plan.max_searches == 4
         text = "\n".join(the_plan.preview_lines())
-        assert "the framework's own" in text and "you decide" in text and "its own question to you" in text
+        assert "the framework's own, at most 4 searches" in text and "you decide" in text
+        assert "its own question to you" in text
+
+    def test_the_provider_s_own_search_and_its_price_for_every_allowed_search(self, archive):
+        fw = framework(archive, FakeClient([]), web_search_ways=["searxng"])
+        the_plan = call.plan(fw, entry_of(archive), 1_000, 5, expert_check=provider_check())
+        assert the_plan.web == call.WEB_PROVIDER, "the provider's own search comes first"
+        without = call.plan(framework(archive, FakeClient([])), entry_of(archive), 1_000,
+                            expert_check=usable_check()).estimate.dollars
+        assert the_plan.estimate.dollars == pytest.approx(without + 5 * 0.01)
+        text = "\n".join(the_plan.preview_lines())
+        assert "the provider's own (web_search_20260318), at most 5 searches" in text
+        assert "up to 5 web searches at $0.01 each" in text and "count as input tokens" in text
+
+    def test_openrouter_s_search_is_not_switched_on(self, archive):
+        from orchestrator.llm.catalog import load_catalog
+        check = usable_check(web_search=load_catalog().providers["openrouter"].web_search)
+        assert call.web_mode(framework(archive, FakeClient([])), check) == call.WEB_NONE
+        assert call.web_mode(framework(archive, FakeClient([]), web_search_ways=["searxng"]), check) == \
+            call.WEB_FRAMEWORK
+
+    @pytest.mark.parametrize("searches", [0, 21])
+    def test_the_most_searches_are_the_person_s_and_bounded(self, archive, searches):
+        with pytest.raises(ValueError, match="most searches"):
+            call.plan(framework(archive, FakeClient([])), entry_of(archive), 1_000, searches,
+                      expert_check=provider_check())
+        plain = call.plan(framework(archive, FakeClient([])), entry_of(archive), 1_000, searches,
+                          expert_check=usable_check())
+        assert plain.max_searches == 0, "without a search there is nothing to cap"
 
     @pytest.mark.parametrize("limit", [0, 255, 64_001])
     def test_the_output_limit_is_the_person_s_and_bounded(self, archive, limit):
@@ -180,26 +216,63 @@ class TestTheCall:
         result = call.ask(fw, call.plan(fw, entry_of(archive), 3_000, expert_check=usable_check()), "gui")
         request, = client.requests
         assert (request.task, request.effort, request.max_tokens) == ("json", "high", 3_000)
-        assert request.output_model is call.ExpertVerdict and not request.tools
+        assert request.output_model is call.ExpertVerdict and not request.tools and request.server_search is None
+        assert client.fallbacks == [False], "the expert's model alone, never the fallback chain"
         assert result.verdict.searched is False, "without a web search it cannot have searched"
         assert result.web == call.WEB_NONE and "knowledge alone" in result.notes[0]
+        assert result.verdict.new_sources == [] and result.dropped_sources == ["https://example5.org/datasheet"]
         assert result.cost.dollars == pytest.approx((1_000 * 4 + 500 * 20) / 1_000_000)
 
     def test_with_the_framework_s_web_search_each_search_goes_through_the_executor(self, archive):
         client = FakeClient([search_turn(), verdict_result(VERDICT)])
         fw = framework(archive, client, web_search_ways=["searxng"])
         searched = []
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, expert_check=usable_check()), "cli",
-                          execute_tool=lambda name, args: searched.append((name, args)) or "a result page")
-        assert searched == [("web_search", {"query": "RK3588 NPU INT8 TOPS"})]
-        assert [t.name for t in client.requests[0].tools] == ["web_search"]
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 3, expert_check=usable_check()), "cli",
+                          execute_tool=lambda name, args: searched.append((name, args))
+                          or "1. RK3588 datasheet https://example5.org/datasheet/ (2026)")
+        assert searched == [("web_search", {"query": "RK3588 NPU INT8 TOPS 0"})]
+        assert [t.name for t in client.requests[0].tools] == ["web_search"] and client.fallbacks == [False, False]
         assert result.web == call.WEB_FRAMEWORK and result.searches == 1 and result.verdict.searched
-        assert result.cost.dollars == pytest.approx((1_800 * 4 + 560 * 20) / 1_000_000)
+        assert result.verdict.new_sources == ["https://example5.org/datasheet"], "a search returned it"
+        assert result.cost.dollars == pytest.approx((1_800 * 4 + 560 * 20) / 1_000_000), "the framework's are free"
+
+    def test_the_framework_s_search_stops_at_the_person_s_number(self, archive):
+        client = FakeClient([search_turn(3), verdict_result(VERDICT)])
+        fw = framework(archive, client, web_search_ways=["searxng"])
+        searched = []
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 2, expert_check=usable_check()), "gui",
+                          execute_tool=lambda name, args: searched.append(args) or "nothing found")
+        assert len(searched) == 2 and result.searches == 2
+        refused = [m for m in client.requests[1].messages if m.role == "tool" and m.is_error]
+        assert len(refused) == 1 and "allowed 2 searches" in refused[0].text()
+
+    def test_the_provider_s_search_its_found_pages_and_its_price(self, archive):
+        found = ["https://example5.org/datasheet#page=3", "https://example6.org/other"]
+        client = FakeClient([verdict_result(VERDICT.model_copy(update={"new_sources": [
+            "https://example5.org/datasheet", "https://made-up.example/never-found"]}), searches=3, found=found)])
+        fw = framework(archive, client)
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 4, expert_check=provider_check()), "gui")
+        request, = client.requests
+        assert request.server_search.tool == "web_search_20260318" and request.server_search.max_uses == 4
+        assert not request.tools and client.fallbacks == [False]
+        assert result.web == call.WEB_PROVIDER and result.searches == 3 and result.verdict.searched
+        assert result.verdict.new_sources == ["https://example5.org/datasheet"]
+        assert result.dropped_sources == ["https://made-up.example/never-found"]
+        text = "\n".join(result.lines())
+        assert "Verdict: usable (3 searches)" in text and "made-up.example" in text
+        assert "came back from no search" in text
+        assert result.cost.dollars == pytest.approx((1_000 * 4 + 500 * 20) / 1_000_000 + 3 * 0.01)
+
+    def test_a_model_that_claims_a_search_it_did_not_make_is_corrected(self, archive):
+        client = FakeClient([verdict_result(VERDICT, searches=0)])
+        fw = framework(archive, client)
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 2, expert_check=provider_check()), "gui")
+        assert result.verdict.searched is False and result.verdict.new_sources == []
 
     def test_without_an_executor_it_answers_from_knowledge(self, archive):
         client = FakeClient([verdict_result(VERDICT)])
         fw = framework(archive, client, web_search_ways=["searxng"])
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, expert_check=usable_check()), "gui")
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 2, expert_check=usable_check()), "gui")
         assert result.web == call.WEB_NONE and not client.requests[0].tools
 
     def test_no_verdict_is_said_as_such(self, archive):

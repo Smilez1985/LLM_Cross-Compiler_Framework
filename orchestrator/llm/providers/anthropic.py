@@ -28,7 +28,8 @@ from urllib.parse import urlparse
 
 from orchestrator.llm.auth.spec import CLAUDE_API_HOST
 from orchestrator.llm.cloud_cache import MAX_BREAKPOINTS
-from orchestrator.llm.errors import ANTHROPIC_WORKSPACE_INVALID, NotConfigured, Refused, map_anthropic_error
+from orchestrator.llm.errors import (ANTHROPIC_WORKSPACE_INVALID, NotConfigured, Refused, Truncated,
+                                     map_anthropic_error)
 from orchestrator.llm.providers.base import DEFAULT_MAX_TOKENS, ProviderAdapter
 from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, TokenCount,
                                     ToolCall, ToolSpecLLM, Usage)
@@ -37,6 +38,9 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"  # pairs with the scalar form 
 CLAUDE_API_HOSTS = (CLAUDE_API_HOST,)
 WORKSPACE_HEADER = "anthropic-workspace-id"
 WORKSPACE_ID = re.compile(r"^wrkspc_[A-Za-z0-9]+\Z")
+# How often a turn the server paused (stop_reason "pause_turn", a long run of its own web search) is sent back to be
+# continued before the call gives up (DESIGN, Ditto as the pilot, step 3c-4b).
+PAUSE_LIMIT = 6
 
 _STOP = {"end_turn": "end", "stop_sequence": "end", "pause_turn": "end", "tool_use": "tool_use",
          "max_tokens": "max_tokens", "model_context_window_exceeded": "max_tokens", "refusal": "refusal"}
@@ -69,6 +73,7 @@ def claude_schema(schema: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 class AnthropicAdapter(ProviderAdapter):
     family = "anthropic"
     credential_kinds = ("api_key", "anthropic_profile")
+    server_search = True   # the Messages API's server tool web_search (ChatRequest.server_search)
 
     def __init__(self, preset, *, auth: str = "api_key", oauth_profile: Optional[str] = None,
                  workspace_id: Optional[str] = None, **kw):
@@ -148,8 +153,13 @@ class AnthropicAdapter(ProviderAdapter):
             if cache_control:
                 block["cache_control"] = dict(cache_control)  # read point that survives changes later on
             params["system"] = [block]
-        if request.tools:
-            params["tools"] = [render_tool(t) for t in request.tools]
+        search = request.server_search
+        if request.tools or search is not None:
+            tools = [render_tool(t) for t in request.tools]
+            if search is not None:
+                # The server tool runs on Anthropic's side; its searches are capped by the person's max_uses.
+                tools.append({"type": search.tool, "name": "web_search", "max_uses": search.max_uses})
+            params["tools"] = tools
             params["tool_choice"] = {"type": "auto"}
         output_config: Dict[str, Any] = {}
         if effort and self.supports_effort(model):
@@ -176,18 +186,31 @@ class AnthropicAdapter(ProviderAdapter):
     def _complete(self, request: ChatRequest, model: str) -> ChatResult:
         effort = self.preset.map_effort(request.effort or self.preset.efforts.get(request.task) or "medium")
         params = self.build_params(request, model, effort)
-        client = self.client()
-        try:
-            if self.server_fallbacks(model):
-                response = client.beta.messages.create(betas=[FALLBACK_BETA], fallbacks="default", **params)
-            else:
-                response = client.messages.create(**params)
-        except Exception as e:
-            raise self._map_error(e) from None
+        response = self._create(params, model)
         result = self.to_result(response, model)
+        pauses = 0
+        while response.stop_reason == "pause_turn":
+            # The server paused a long turn of its own tools: the paused turn is sent back unchanged to be continued
+            # (Anthropic's web search tool documentation); usage, searches and found addresses add up.
+            if pauses >= PAUSE_LIMIT:
+                raise Truncated(f"The answer was paused {pauses} times by the provider's own tools and is not "
+                                "complete.", provider=self.provider, result=result)
+            pauses += 1
+            params = {**params, "messages": [*params["messages"], result.message.native.payload]}
+            response = self._create(params, model)
+            result = combine(result, self.to_result(response, model))
         if "diagnostics" in params:
             result.cache_miss_reason, result.cache_missed_tokens = cache_miss(response)
         return result
+
+    def _create(self, params: Dict[str, Any], model: str) -> Any:
+        client = self.client()
+        try:
+            if self.server_fallbacks(model):
+                return client.beta.messages.create(betas=[FALLBACK_BETA], fallbacks="default", **params)
+            return client.messages.create(**params)
+        except Exception as e:
+            raise self._map_error(e) from None
 
     def to_result(self, response: Any, requested_model: str) -> ChatResult:
         blocks = [b.to_dict() for b in response.content]  # exactly as returned: thinking blocks, signatures
@@ -196,6 +219,10 @@ class AnthropicAdapter(ProviderAdapter):
                  for b in blocks if b.get("type") == "tool_use"]
         stop = _STOP.get(response.stop_reason or "end_turn", "end")
         usage = response.usage
+        server = getattr(usage, "server_tool_use", None)
+        found = [item["url"] for b in blocks if b.get("type") == "web_search_tool_result"
+                 and isinstance(b.get("content"), list)
+                 for item in b["content"] if isinstance(item, dict) and isinstance(item.get("url"), str)]
         result = ChatResult(
             text=text, tool_calls=calls, stop=stop, model=response.model or requested_model, provider=self.provider,
             usage=Usage(input_tokens=usage.input_tokens or 0, output_tokens=usage.output_tokens or 0,
@@ -205,6 +232,8 @@ class AnthropicAdapter(ProviderAdapter):
             message=Message(role="assistant", content=text, tool_calls=calls,
                             native=NativeMessage(family=self.family, payload={"role": "assistant", "content": blocks})),
             response_id=str(getattr(response, "id", "") or ""),
+            searches=int(getattr(server, "web_search_requests", 0) or 0) if server is not None else 0,
+            found_urls=list(dict.fromkeys(found)),
         )
         if stop == "refusal":
             details = getattr(response, "stop_details", None)
@@ -257,6 +286,16 @@ class AnthropicAdapter(ProviderAdapter):
             return models
         except Exception as e:
             raise self._map_error(e) from None
+
+
+def combine(paused: ChatResult, continued: ChatResult) -> ChatResult:
+    """A paused turn and its continuation as one answer: the continuation's text and stop, both turns to append, the
+    usage, the searches and the found addresses of both."""
+    continued.usage = paused.usage + continued.usage
+    continued.searches += paused.searches
+    continued.found_urls = list(dict.fromkeys([*paused.found_urls, *continued.found_urls]))
+    continued.new_messages = [*paused.new_messages, *continued.new_messages]
+    return continued
 
 
 def cache_point(request: ChatRequest) -> Optional[Dict[str, Any]]:

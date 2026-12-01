@@ -104,6 +104,16 @@ class CacheProbe(BaseModel):
     openai_cache_ttl: Optional[str] = Field(default=None, pattern=r"^\d{1,3}[mh]$")
 
 
+class ServerSearch(BaseModel):
+    """The provider's own web search for one call (DESIGN, Ditto as the pilot, step 3c-4b): `tool` as the catalogue
+    names it (llm/catalog.WebSearchSpec.tool) and `max_uses`, the most searches the person allows for this call. Only
+    the adapters that can switch it on take it (ProviderAdapter.server_search); every other adapter refuses it."""
+    model_config = ConfigDict(frozen=True)
+
+    tool: str = Field(min_length=1, max_length=80)
+    max_uses: int = Field(ge=1, le=50)
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
@@ -119,6 +129,7 @@ class ChatRequest(BaseModel):
     cache_ttl: Optional[Literal["5m", "1h"]] = None
     model: Optional[str] = None  # overrides the configured model for this one call
     cache_probe: Optional[CacheProbe] = None  # evaluation only (CacheProbe)
+    server_search: Optional[ServerSearch] = None  # the provider's own web search for this call (ServerSearch)
 
 
 class Usage(BaseModel):
@@ -147,6 +158,10 @@ class ChatResult(BaseModel):
     refusal_category: Optional[str] = None
     refusal_explanation: Optional[str] = None
     response_id: str = ""                     # the provider's id of this answer (msg_..., resp_...), "" when none
+    # With ChatRequest.server_search: the searches the provider reports for this answer (billed per search) and the
+    # addresses its results returned (the only sources a search of this call found).
+    searches: int = 0
+    found_urls: List[str] = Field(default_factory=list)
     # Only with a CacheProbe asking for Anthropic's diagnostics: why the prompt cache missed against the previous
     # response ("system_changed", "tools_changed", "messages_changed", ...), "none" when it found no divergence,
     # "pending" when the comparison was not finished; None when not asked.

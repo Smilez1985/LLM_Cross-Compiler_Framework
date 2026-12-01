@@ -15,8 +15,8 @@ whether that model may be the expert:
   model is not set up: the person decides;
 - ok: the ranking places the expert above Ditto's model.
 
-It names the provider's own web search where configs/llm_providers.yml has one for its adapter (`web_search`), else
-the framework's web search is the expert's. set_expert() is the one writer of the two settings, the person's only.
+It names the provider's own web search where configs/llm_providers.yml has one the framework switches on for its
+adapter (`web_search` with `usable`), else the framework's web search is the expert's. set_expert() is the one writer of the two settings, the person's only.
 """
 
 from __future__ import annotations
@@ -63,8 +63,13 @@ class ExpertCheck:
             out += self.comparison.lines()[:3]
         if self.expert and self.state != "refused":
             ws = self.web_search
-            out.append(f"Web search: the provider's own ({ws.tool}, {ws.source}, checked {ws.checked})" if ws else
-                       "Web search: the framework's own (the provider has none through the framework)")
+            if ws is not None and ws.usable:
+                out.append(f"Web search: the provider's own ({ws.tool}, {ws.source}, checked {ws.checked})")
+            elif ws is not None:
+                out.append(f"Web search: the framework's own (the provider's {ws.tool} is documented for another "
+                           f"endpoint than the one the framework uses, checked {ws.checked})")
+            else:
+                out.append("Web search: the framework's own (the provider has none through the framework)")
             if split(self.expert)[0] == "openrouter":
                 out.append("Price: read from OpenRouter's own API before each call.")
             elif self.price is not None:
