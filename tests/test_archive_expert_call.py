@@ -1,0 +1,253 @@
+"""
+Asking the expert about a claim of Ditto's archive (orchestrator/Core/archive_expert_call.py and
+DittoArchive.accept_expert; DESIGN, Ditto as the pilot in the module wizard, step 3c-4a): the plan the person sees
+before the yes (the claim, the prompt after the privacy filter of a cloud expert, the web search, the most the call
+can cost for the person's output limit), the call on the person's yes alone (the expert's own run, the json task, its
+effort and that limit; the framework's web search through the tool loop, else knowledge only, which the verdict says),
+the actual cost, and the acceptance as a merge or as a replacement with the old person-confirmed entry kept as a copy.
+"""
+
+from types import SimpleNamespace
+
+import pytest
+from pydantic import BaseModel
+
+from orchestrator.Core import archive_expert_call as call
+from orchestrator.Core.ditto_archive import ArchiveError, Candidate, DittoArchive
+from orchestrator.llm.types import ChatResult, Message, ToolCall, Usage
+from test_ditto_archive import PAGES, TABLE, Clock
+from test_rag import FakeEmbedder, make_rag  # noqa: F401 - the fixture and the fake
+
+KEY = "target:rk3588/npu"
+EXPERT = "anthropic:claude-opus-5-5"
+
+
+@pytest.fixture
+def archive(make_rag):
+    rag = make_rag()
+    return DittoArchive(lambda: rag, rag.config, table=TABLE, clock=Clock())
+
+
+def entry_of(archive, value="6 TOPS", text="The NPU of the RK3588 has 6 TOPS.", evidence=None):
+    return archive.record(Candidate(KEY, text, "sources", evidence or PAGES[:2], "number", value)).entry
+
+
+class FakeClient:
+    """The expert's client: resolve (local or cloud), the privacy filter's settings and chat with answers in turn."""
+
+    def __init__(self, answers, local=False):
+        self.answers, self.local, self.requests = list(answers), local, []
+
+    def resolve(self, task="chat", provider=None, model=None):
+        return SimpleNamespace(provider="anthropic", model="claude-opus-5-5", local=self.local)
+
+    def privacy_level(self):
+        return "STRICT"
+
+    def _privacy_key(self):
+        return b"k" * 32
+
+    def chat(self, request, **_):
+        self.requests.append(request)
+        return self.answers.pop(0)
+
+
+def verdict_result(verdict, usage=Usage(input_tokens=1_000, output_tokens=500)):
+    return ChatResult(text="", parsed=verdict, usage=usage, message=Message(role="assistant", content=""))
+
+
+def search_turn():
+    calls = [ToolCall(id="c1", name="web_search", arguments={"query": "RK3588 NPU INT8 TOPS"})]
+    return ChatResult(tool_calls=calls, usage=Usage(input_tokens=800, output_tokens=60),
+                      message=Message(role="assistant", content="", tool_calls=calls), stop="tool_use")
+
+
+class SearchInput(BaseModel):
+    query: str
+
+
+class Config:
+    def __init__(self, **values):
+        self.values = {"archive_expert": EXPERT, "archive_expert_effort": "high", **values}
+
+    def get(self, key, default=None):
+        return self.values.get(key, default)
+
+
+def framework(archive, client, **config):
+    runs = []
+
+    def for_run(provider, model):
+        runs.append((provider, model))
+        return SimpleNamespace(_client_for_call=lambda: client)
+    ditto = SimpleNamespace(for_run=for_run)
+    fw = SimpleNamespace(config=Config(**config), ditto_archive=archive, get_component=lambda name: ditto,
+                         tool_registry=SimpleNamespace(list=lambda: [SimpleNamespace(
+                             name="web_search", description="Searches the web.", input_model=SearchInput)]))
+    fw.runs = runs
+    return fw
+
+
+def usable_check(state="ok"):
+    from orchestrator.Core.archive_expert import ExpertCheck
+    return ExpertCheck(state, EXPERT, "anthropic:claude-haiku-5-5", "high",
+                       notes=["The ranking does not list one model: you decide."] if state == "warn" else [])
+
+
+VERDICT = call.ExpertVerdict(verdict="usable", reasons=["The datasheet says 6 TOPS."], agrees=["6 TOPS in INT8"],
+                             new_sources=["https://example5.org/datasheet", "http://plain.example/x", "file:///etc"],
+                             searched=True)
+
+
+class TestTheVerdict:
+
+    def test_only_public_https_sources_stay_and_texts_are_short(self):
+        assert VERDICT.new_sources == ["https://example5.org/datasheet"]
+        long = call.ExpertVerdict(verdict="doubtful", reasons=["x " * 400, "  "])
+        assert len(long.reasons) == 1 and len(long.reasons[0]) == 400
+        with pytest.raises(ValueError):
+            call.ExpertVerdict(verdict="maybe")
+
+    def test_the_lines_say_when_it_did_not_search(self):
+        from orchestrator.llm.model_prices import Cost
+        result = call.ExpertResult(VERDICT.model_copy(update={"searched": False}), Cost(0.01, ["Cost: $0.0100."]))
+        text = "\n".join(result.lines())
+        assert "Verdict: usable (from its knowledge alone" in text and "New sources:" in text
+        assert "no verdict" in call.ExpertResult(None, Cost(None, []), stop="max_tokens").lines()[0]
+
+
+class TestThePlan:
+
+    def test_it_shows_what_leaves_this_computer_and_the_most_it_can_cost(self, archive):
+        # the archive refuses such a sentence itself; the filter is the second line should one pass
+        entry = entry_of(archive).model_copy(update={"text": "The NPU of the RK3588 at /home/alice/board has 6 TOPS."})
+        fw = framework(archive, FakeClient([]))
+        the_plan = call.plan(fw, entry, 2_000, expert_check=usable_check())
+        assert fw.runs == [("anthropic", "claude-opus-5-5")]
+        assert "/home/alice" in the_plan.prompt and "/home/alice" not in the_plan.sent
+        assert "untrusted_data" in the_plan.sent and "6 tops" in the_plan.sent
+        assert f"of the {archive.needed()} the archive needs" in the_plan.sent
+        assert the_plan.web == call.WEB_NONE and the_plan.max_output == 2_000
+        assert the_plan.estimate.dollars is not None and "up to 2000 output tokens at $20" in the_plan.estimate.lines[0]
+        text = "\n".join(the_plan.preview_lines())
+        assert "knowledge alone" in text and EXPERT in text and "effort high" in text
+
+    def test_a_local_expert_gets_the_prompt_as_it_is(self, archive):
+        entry = entry_of(archive).model_copy(update={"text": "The NPU of the RK3588 at /home/alice/board has 6 TOPS."})
+        the_plan = call.plan(framework(archive, FakeClient([], local=True)), entry, 1_000, expert_check=usable_check())
+        assert the_plan.sent == the_plan.prompt
+
+    def test_the_framework_s_web_search_and_a_warning_are_named(self, archive):
+        fw = framework(archive, FakeClient([]), web_search_ways=["searxng"])
+        the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check("warn"))
+        assert the_plan.web == call.WEB_FRAMEWORK
+        text = "\n".join(the_plan.preview_lines())
+        assert "the framework's own" in text and "you decide" in text and "its own question to you" in text
+
+    @pytest.mark.parametrize("limit", [0, 255, 64_001])
+    def test_the_output_limit_is_the_person_s_and_bounded(self, archive, limit):
+        with pytest.raises(ValueError, match="output limit"):
+            call.plan(framework(archive, FakeClient([])), entry_of(archive), limit, expert_check=usable_check())
+
+    def test_no_usable_expert_no_plan(self, archive):
+        from orchestrator.Core.archive_expert import ExpertCheck
+        refused = ExpertCheck("refused", EXPERT, EXPERT, notes=["The expert is Ditto's own model."])
+        with pytest.raises(ValueError, match="own model"):
+            call.plan(framework(archive, FakeClient([])), entry_of(archive), 1_000, expert_check=refused)
+
+    def test_offline_mode_refuses_a_cloud_expert(self, archive):
+        from orchestrator.llm.errors import NotConfigured
+
+        class Offline(FakeClient):
+            def resolve(self, task="chat", provider=None, model=None):
+                raise NotConfigured("Offline mode: only local providers are used.", provider="anthropic")
+        with pytest.raises(NotConfigured):
+            call.plan(framework(archive, Offline([])), entry_of(archive), 1_000, expert_check=usable_check())
+
+
+class TestTheCall:
+
+    def test_only_the_person_asks(self, archive):
+        fw = framework(archive, FakeClient([verdict_result(VERDICT)]))
+        the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check())
+        for actor in ("mcp", "framework", "", None):
+            with pytest.raises(PermissionError):
+                call.ask(fw, the_plan, actor)
+
+    def test_knowledge_only_with_the_json_task_its_effort_and_the_person_s_limit(self, archive):
+        client = FakeClient([verdict_result(VERDICT)])
+        fw = framework(archive, client)
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 3_000, expert_check=usable_check()), "gui")
+        request, = client.requests
+        assert (request.task, request.effort, request.max_tokens) == ("json", "high", 3_000)
+        assert request.output_model is call.ExpertVerdict and not request.tools
+        assert result.verdict.searched is False, "without a web search it cannot have searched"
+        assert result.web == call.WEB_NONE and "knowledge alone" in result.notes[0]
+        assert result.cost.dollars == pytest.approx((1_000 * 4 + 500 * 20) / 1_000_000)
+
+    def test_with_the_framework_s_web_search_each_search_goes_through_the_executor(self, archive):
+        client = FakeClient([search_turn(), verdict_result(VERDICT)])
+        fw = framework(archive, client, web_search_ways=["searxng"])
+        searched = []
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, expert_check=usable_check()), "cli",
+                          execute_tool=lambda name, args: searched.append((name, args)) or "a result page")
+        assert searched == [("web_search", {"query": "RK3588 NPU INT8 TOPS"})]
+        assert [t.name for t in client.requests[0].tools] == ["web_search"]
+        assert result.web == call.WEB_FRAMEWORK and result.searches == 1 and result.verdict.searched
+        assert result.cost.dollars == pytest.approx((1_800 * 4 + 560 * 20) / 1_000_000)
+
+    def test_without_an_executor_it_answers_from_knowledge(self, archive):
+        client = FakeClient([verdict_result(VERDICT)])
+        fw = framework(archive, client, web_search_ways=["searxng"])
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, expert_check=usable_check()), "gui")
+        assert result.web == call.WEB_NONE and not client.requests[0].tools
+
+    def test_no_verdict_is_said_as_such(self, archive):
+        client = FakeClient([ChatResult(text="", stop="max_tokens", usage=Usage(input_tokens=10, output_tokens=10),
+                                        message=Message(role="assistant", content=""))])
+        fw = framework(archive, client)
+        result = call.ask(fw, call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check()), "gui")
+        assert result.verdict is None and "max_tokens" in result.lines()[0]
+        with pytest.raises(ValueError, match="no verdict"):
+            call.accept(fw, "x", result, "gui")
+
+
+class TestAcceptance:
+
+    def test_the_same_value_merges_the_new_sources_and_the_person_confirms(self, archive):
+        entry = entry_of(archive)
+        fw = framework(archive, FakeClient([]))
+        result = call.ExpertResult(VERDICT, None)
+        with pytest.raises(PermissionError):
+            call.accept(fw, entry.id, result, "mcp")
+        accepted = call.accept(fw, entry.id, result, "gui")
+        assert accepted.status == "confirmed" and accepted.confirmed_by == "person"
+        assert accepted.evidence == [*PAGES[:2], "https://example5.org/datasheet"] and accepted.independent_sources == 3
+        assert accepted.value == entry.value and archive.entries(kind="copy") == []
+
+    def test_a_corrected_value_replaces_it_and_keeps_the_person_s_entry_as_a_copy(self, archive):
+        entry = entry_of(archive)
+        archive.confirm(entry.id)
+        corrected = VERDICT.model_copy(update={"verdict": "doubtful", "corrected_value": "8 TOPS",
+                                               "corrected_sentence": "The NPU of the RK3588 has 8 TOPS in INT4."})
+        fw = framework(archive, FakeClient([]))
+        with pytest.raises(ValueError, match="no corrected value"):
+            call.accept(fw, entry.id, call.ExpertResult(VERDICT, None), "gui", use_corrected=True)
+        accepted = call.accept(fw, entry.id, call.ExpertResult(corrected, None), "cli", use_corrected=True)
+        assert accepted.id == entry.id and accepted.value == "8 tops" and accepted.text.endswith("INT4.")
+        assert accepted.evidence == ["https://example5.org/datasheet"] and accepted.competing == []
+        copy, = archive.entries(kind="copy")
+        assert copy.value == "6 tops" and copy.copied_from == entry.id
+        assert archive.undo(KEY).value == "6 tops"
+
+    def test_a_corrected_value_needs_a_source_a_clean_sentence_and_its_type(self, archive):
+        entry = entry_of(archive)
+        for value, text, sources, why in (("8 TOPS", "The NPU has 8 TOPS.", [], "public https source"),
+                                          ("8 TOPS", "The NPU at /home/alice has 8 TOPS.", PAGES[5:6], "nothing"),
+                                          ("eight", "The NPU has eight TOPS.", PAGES[5:6], "no number value"),
+                                          ("8 TOPS", "", PAGES[5:6], "empty")):
+            with pytest.raises(ArchiveError, match=why):
+                archive.accept_expert(entry.id, sources, value, text)
+        assert archive.entries()[0].value == "6 tops" and archive.entries()[0].status == "unconfirmed"
+        with pytest.raises(ArchiveError, match="no archive entry"):
+            archive.accept_expert("not-an-id", PAGES[5:6])
