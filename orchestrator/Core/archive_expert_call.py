@@ -1,42 +1,55 @@
 #!/usr/bin/env python3
 """
-Asking the expert about a claim of Ditto's archive (DESIGN, Ditto as the pilot in the module wizard, step 3c-4a; the
-maintainer's decisions of 2026-11-23, 2026-11-28 and 2026-12-01).
+Asking the expert about a claim of Ditto's archive (DESIGN, Ditto as the pilot in the module wizard, steps 3c-4a and
+3c-4b; the maintainer's decisions of 2026-11-23, 2026-11-28 and 2026-12-01).
 
 plan() builds the call and everything the person sees before it: the claim (key, value, sentence, its public https
 evidence, how many independent domains say it of how many the archive's level needs, its competing values), the
 prompt after the privacy filter of the expert's provider (what really leaves this computer), the web search the
-expert gets (the framework's `web_search` where it is on, else none: the expert answers from its knowledge alone and
-its verdict says so) and the most the call can cost for the output limit the person sets for it (llm/model_prices).
+expert gets and the most the call can cost for the output limit and the most searches the person sets for it
+(llm/model_prices). The web search is the provider's own where the catalogue has one the framework switches on
+(Anthropic, OpenAI: WEB_PROVIDER, billed per search), else the framework's `web_search` while it is on
+(WEB_FRAMEWORK), else none: the expert answers from its knowledge alone and its verdict says so.
 
 ask() runs it, on the person's yes alone (utils/actors): through the expert's own run (DittoManager.for_run with its
-provider:model), the json task, its effort and that limit; with the framework's web search through the tool loop and
-the registry (each search is the registry's call, with its own question to the person). The answer is an
-ExpertVerdict: usable, doubtful or made_up, with reasons, what agrees, what differs, new public sources and a corrected
-value where there is one. The actual cost follows from the answer's token counts.
+provider:model) and its model alone (never the fallback chain), the json task, its effort and that limit; the
+provider's search as ChatRequest.server_search capped at the person's number, or the framework's search through the
+tool loop and the registry (each search is the registry's call, with its own question to the person; refused beyond
+the number). The answer is an ExpertVerdict: usable, doubtful or made_up, with reasons, what agrees, what differs, new
+sources and a corrected value where there is one. A new source counts only when a search of this call returned it;
+`searched` is what the call did, not what the model says. The actual cost follows from the answer's token counts and
+the provider's searches.
 
 accept() is the person's confirmation of a verdict (DittoArchive.accept_expert): the same value merges the expert's new
 sources into the evidence, a corrected value replaces the entry (a value the person had confirmed is kept as a copy
 with Undo). A verdict alone confirms nothing and is never a source.
 
-The expert's provider's own web search (3c-4b) and the dialogs and commands (3c-4c) build on this module.
+The dialogs and commands (3c-4c) build on this module.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, List, Literal, Optional
+from typing import Any, Callable, Iterable, List, Literal, Optional, Set
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from orchestrator.utils.actors import require_person
 
-WEB_FRAMEWORK, WEB_NONE = "framework", "none"
+WEB_PROVIDER, WEB_FRAMEWORK, WEB_NONE = "provider", "framework", "none"
 MAX_OUTPUT_LIMIT = 64_000           # the most the person can set for one call (no provider answers more in one turn)
 MIN_OUTPUT_LIMIT = 256
+MAX_SEARCHES = 20                   # the most searches the person can allow for one call
 SEARCH_STEPS = 8                    # model turns of the tool loop when the expert searches with the framework
 _HTTPS = re.compile(r"^https://[A-Za-z0-9.-]{1,253}(?::\d{1,5})?(?:/[^\s<>\"'`\\]*)?$")
+_URL_IN_TEXT = re.compile(r"https://[^\s<>\"'`\\)\]]+")
+
+
+class SearchLimitReached(RuntimeError):
+    """The framework's search was asked once more than the person allowed for this call (the model sees it)."""
+    code = "declined"
+
 
 EXPERT_SYSTEM = (
     'You are asked as an expert by the LLM Cross-Compiler Framework. Its assistant Ditto took a claim about '
@@ -86,40 +99,48 @@ class ExpertPlan:
     system: str
     prompt: str                     # what is sent, before the provider's privacy filter
     sent: str                       # the prompt as it leaves this computer (after the filter)
-    web: str                        # WEB_FRAMEWORK or WEB_NONE
+    web: str                        # WEB_PROVIDER, WEB_FRAMEWORK or WEB_NONE
     max_output: int
     estimate: Any                   # llm/model_prices.Cost
+    max_searches: int = 0           # the most searches the person allows (0 without a web search)
     notes: List[str] = field(default_factory=list)
 
     def preview_lines(self) -> List[str]:
         """What the person reads before the yes: the expert, what leaves this computer, the search, the cost."""
-        provider, model = self.check.expert.partition(":")[::2]
         out = [f"The expert {self.check.expert} (effort {self.check.effort}) is asked about the archive entry "
                f"{self.entry.key}.", "", "What leaves this computer (after the privacy filter):", self.sent, ""]
-        out.append("Web search: the framework's own; you are asked about each search." if self.web == WEB_FRAMEWORK
-                   else "Web search: none (the web search is off and the provider has none here): the expert answers "
-                        "from its knowledge alone.")
-        out += list(self.estimate.lines) + list(self.notes)
-        return out
+        if self.web == WEB_PROVIDER:
+            out.append(f"Web search: the provider's own ({self.check.web_search.tool}), at most {self.max_searches} "
+                       "searches, billed by the provider per search.")
+        elif self.web == WEB_FRAMEWORK:
+            out.append(f"Web search: the framework's own, at most {self.max_searches} searches; you are asked about "
+                       "each search.")
+        else:
+            out.append("Web search: none (the web search is off and the provider has none here): the expert answers "
+                       "from its knowledge alone.")
+        return out + list(self.estimate.lines) + list(self.notes)
 
 
 @dataclass
 class ExpertResult:
     verdict: Optional[ExpertVerdict]
     cost: Any                       # llm/model_prices.Cost
-    searches: int = 0
+    searches: int = 0               # the searches this call made (the provider's or the framework's)
     web: str = WEB_NONE
     stop: str = "end"
     notes: List[str] = field(default_factory=list)
+    dropped_sources: List[str] = field(default_factory=list)   # named by the verdict, returned by no search
 
     def lines(self) -> List[str]:
         if self.verdict is None:
             return ["The expert gave no verdict" + (f" ({self.stop})" if self.stop != "end" else "") + "."] + \
                 list(self.cost.lines) + list(self.notes)
         v = self.verdict
-        out = [f"Verdict: {v.verdict}" + ("" if v.searched else " (from its knowledge alone: it did not search)")]
+        out = [f"Verdict: {v.verdict}" + (f" ({self.searches} searches)" if v.searched
+                                          else " (from its knowledge alone: it did not search)")]
         for title, items in (("Reasons", v.reasons), ("Agrees", v.agrees), ("Differs", v.differs),
-                             ("New sources", v.new_sources)):
+                             ("New sources", v.new_sources),
+                             ("Dropped (no search of this call returned them)", self.dropped_sources)):
             out += [f"{title}:"] + [f"  - {i}" for i in items] if items else []
         if v.corrected_value:
             out.append(f"Corrected value: {v.corrected_value}" + (f" ({v.corrected_sentence})"
@@ -137,7 +158,12 @@ def claim_text(entry: Any, needed: int) -> str:
     return "\n".join(lines)
 
 
-def _web_mode(framework: Any) -> str:
+def web_mode(framework: Any, check: Any) -> str:
+    """The expert's web search: the provider's own where the catalogue has one the framework switches on, else the
+    framework's while one of its ways is set, else none (round 129)."""
+    spec = getattr(check, "web_search", None)
+    if spec is not None and getattr(spec, "usable", False):
+        return WEB_PROVIDER
     getter = getattr(getattr(framework, "config", None), "get", None)
     ways = getter("web_search_ways", []) if callable(getter) else []
     return WEB_FRAMEWORK if ways else WEB_NONE
@@ -151,9 +177,20 @@ def _expert_client(framework: Any, provider: str, model: str) -> Any:
     return ditto.for_run(provider, model)._client_for_call()
 
 
-def plan(framework: Any, entry: Any, max_output: int, *, expert_check: Any = None) -> ExpertPlan:
-    """The call to the expert about `entry` with the person's output limit `max_output` (ValueError when no usable
-    expert is set or the limit is out of range)."""
+class _ExpertOnly:
+    """The expert's client for the tool loop: every turn with the expert's own model, never the fallback chain."""
+
+    def __init__(self, client: Any):
+        self.client = client
+
+    def chat(self, request: Any) -> Any:
+        return self.client.chat(request, fallback=False)
+
+
+def plan(framework: Any, entry: Any, max_output: int, max_searches: int = 0, *,
+         expert_check: Any = None) -> ExpertPlan:
+    """The call to the expert about `entry` with the person's output limit `max_output` and, where the expert can
+    search, the most searches `max_searches` (ValueError when no usable expert is set or a number is out of range)."""
     from orchestrator.Core import archive_expert
     from orchestrator.llm import model_prices
     from orchestrator.llm.privacy import PrivacyFilter
@@ -165,6 +202,10 @@ def plan(framework: Any, entry: Any, max_output: int, *, expert_check: Any = Non
     check = expert_check or archive_expert.check_for(framework)
     if not check.usable:
         raise ValueError(" ".join(check.notes) or "No expert can be asked: set one first.")
+    web = web_mode(framework, check)
+    max_searches = int(max_searches or 0) if web != WEB_NONE else 0
+    if web != WEB_NONE and not 1 <= max_searches <= MAX_SEARCHES:
+        raise ValueError(f"The most searches for this call are 1 to {MAX_SEARCHES}, not {max_searches}.")
     archive = getattr(framework, "ditto_archive", None)
     needed = archive.needed() if archive is not None and hasattr(archive, "needed") else 0
     prompt = "The claim:\n" + wrap_untrusted(claim_text(entry, needed), source="archive claim")
@@ -172,55 +213,91 @@ def plan(framework: Any, entry: Any, max_output: int, *, expert_check: Any = Non
     client = _expert_client(framework, provider, model)
     target = client.resolve("json")        # offline mode: a cloud expert is refused here (NotConfigured)
     sent = prompt if target.local else PrivacyFilter(client.privacy_level(), client._privacy_key()).sanitize(prompt)[0]
-    web = _web_mode(framework)
     price = model_prices.price_of(provider, model, config=getattr(framework, "config", None),
-                                  web_search=None)
+                                  web_search=check.web_search if web == WEB_PROVIDER else None)
     tokens = count(EXPERT_SYSTEM + "\n" + sent, family_of(model))
-    cost = model_prices.estimate(price, tokens, max_output, searches_possible=False)
+    cost = model_prices.estimate(price, tokens, max_output,
+                                 searches_max=max_searches if web == WEB_PROVIDER else 0)
     notes = []
-    if web == WEB_FRAMEWORK:
+    if web == WEB_PROVIDER:
+        notes.append("The pages the provider's search reads count as input tokens at the model's price; the estimate "
+                     "cannot know them before.")
+    elif web == WEB_FRAMEWORK:
         notes.append("Each search of the framework's web search is its own question to you before it runs.")
     if check.state == "warn":
         notes += check.notes
-    return ExpertPlan(entry, check, EXPERT_SYSTEM, prompt, sent, web, max_output, cost, notes)
+    return ExpertPlan(entry, check, EXPERT_SYSTEM, prompt, sent, web, max_output, cost, max_searches, notes)
+
+
+def _found_in(texts: Iterable[str]) -> Set[str]:
+    return {m.group(0).rstrip(".,;:") for t in texts for m in _URL_IN_TEXT.finditer(str(t or ""))}
+
+
+def _same_page(url: str) -> str:
+    """An address as compared with the found ones: without its fragment and a trailing slash."""
+    return url.split("#", 1)[0].rstrip("/")
 
 
 def ask(framework: Any, the_plan: ExpertPlan, actor: str, *,
         execute_tool: Optional[Callable[[str, dict], Any]] = None,
         cancelled: Optional[Callable[[], bool]] = None) -> ExpertResult:
-    """The call, on the person's yes (`actor` gui or cli). With the framework's web search `execute_tool` runs each
-    search (the registry's executor with the person's confirm); without it the expert answers from its knowledge."""
+    """The call, on the person's yes (`actor` gui or cli). With the provider's search it runs on the provider's side;
+    with the framework's search `execute_tool` runs each search (the registry's executor with the person's confirm)
+    up to the plan's number; without either the expert answers from its knowledge."""
     require_person(actor, "Asking the expert")
     from orchestrator.llm import model_prices
     from orchestrator.llm.tool_loop import run_tool_loop, tool_specs_from_registry
-    from orchestrator.llm.types import ChatRequest, Message
+    from orchestrator.llm.types import ChatRequest, Message, ServerSearch
     check = the_plan.check
     provider, model = check.expert.split(":", 1)
-    client = _expert_client(framework, provider, model)
-    web = the_plan.web if execute_tool is not None else WEB_NONE
+    client = _ExpertOnly(_expert_client(framework, provider, model))
+    web = the_plan.web
     tools = []
     if web == WEB_FRAMEWORK:
         registry = getattr(framework, "tool_registry", None)
-        tools = tool_specs_from_registry(registry, ["web_search"]) if registry is not None else []
+        tools = tool_specs_from_registry(registry, ["web_search"]) if registry is not None and execute_tool else []
         web = WEB_FRAMEWORK if tools else WEB_NONE
     request = ChatRequest(system=the_plan.system, messages=[Message.user(the_plan.prompt)], tools=tools,
-                          output_model=ExpertVerdict, task="json", effort=check.effort,
-                          max_tokens=the_plan.max_output)
-    price = model_prices.price_of(provider, model, config=getattr(framework, "config", None))
+                          output_model=ExpertVerdict, task="json", effort=check.effort, max_tokens=the_plan.max_output,
+                          server_search=ServerSearch(tool=check.web_search.tool, max_uses=the_plan.max_searches)
+                          if web == WEB_PROVIDER else None)
+    price = model_prices.price_of(provider, model, config=getattr(framework, "config", None),
+                                  web_search=check.web_search if web == WEB_PROVIDER else None)
+    found: Set[str] = set()
     if web == WEB_FRAMEWORK:
-        loop = run_tool_loop(client, request, execute_tool, max_steps=SEARCH_STEPS, cancelled=cancelled)
-        searches = sum(1 for m in loop.new_messages for call in (getattr(m, "tool_calls", None) or [])
-                       if getattr(call, "name", "") == "web_search")
+        done: List[str] = []
+
+        def search(name: str, arguments: dict) -> Any:
+            if len(done) >= the_plan.max_searches:
+                raise SearchLimitReached(f"The person allowed {the_plan.max_searches} searches for this call; "
+                                         "answer with what you found.")
+            output = execute_tool(name, arguments)
+            done.append(name)
+            found.update(_found_in([output if isinstance(output, str) else str(output)]))
+            return output
+        loop = run_tool_loop(client, request, search, max_steps=SEARCH_STEPS, cancelled=cancelled)
         verdict = loop.parsed if isinstance(loop.parsed, ExpertVerdict) else None
-        usage, stop = loop.usage, loop.stop
+        usage, stop, searches, billed = loop.usage, loop.stop, len(done), 0
     else:
         result = client.chat(request)
-        searches, usage, stop = 0, result.usage, result.stop
         verdict = result.parsed if isinstance(result.parsed, ExpertVerdict) else None
-    if verdict is not None and web == WEB_NONE and verdict.searched:
-        verdict = verdict.model_copy(update={"searched": False})   # it had no search: it cannot have searched
-    notes = [] if web == WEB_FRAMEWORK else ["The expert had no web search: its verdict rests on its knowledge alone."]
-    return ExpertResult(verdict, model_prices.actual(price, usage, searches), searches, web, stop, notes)
+        usage, stop, searches = result.usage, result.stop, result.searches
+        billed = searches                           # the provider's own searches are billed per search
+        found.update(result.found_urls)
+    dropped: List[str] = []
+    if verdict is not None:
+        pages = {_same_page(u) for u in found}
+        kept = [u for u in verdict.new_sources if _same_page(u) in pages]
+        dropped = [u for u in verdict.new_sources if u not in kept]
+        # `searched` is what this call did, never only what the model wrote
+        verdict = verdict.model_copy(update={"new_sources": kept, "searched": searches > 0})
+    notes = []
+    if web == WEB_NONE:
+        notes.append("The expert had no web search: its verdict rests on its knowledge alone.")
+    if dropped:
+        notes.append(f"{len(dropped)} source(s) the verdict names came back from no search of this call and are "
+                     "not taken.")
+    return ExpertResult(verdict, model_prices.actual(price, usage, billed), searches, web, stop, notes, dropped)
 
 
 def accept(framework: Any, entry_id: str, result: ExpertResult, actor: str, *, use_corrected: bool = False) -> Any:
@@ -237,5 +314,6 @@ def accept(framework: Any, entry_id: str, result: ExpertResult, actor: str, *, u
                                  v.corrected_sentence if use_corrected else None)
 
 
-__all__ = ["EXPERT_SYSTEM", "ExpertPlan", "ExpertResult", "ExpertVerdict", "MAX_OUTPUT_LIMIT", "MIN_OUTPUT_LIMIT",
-           "WEB_FRAMEWORK", "WEB_NONE", "accept", "ask", "claim_text", "plan"]
+__all__ = ["EXPERT_SYSTEM", "ExpertPlan", "ExpertResult", "ExpertVerdict", "MAX_OUTPUT_LIMIT", "MAX_SEARCHES",
+           "MIN_OUTPUT_LIMIT", "SearchLimitReached", "WEB_FRAMEWORK", "WEB_NONE", "WEB_PROVIDER", "accept", "ask",
+           "claim_text", "plan", "web_mode"]

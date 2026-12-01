@@ -66,7 +66,8 @@ def test_openrouter_is_priced_from_its_own_api_and_never_in_offline_mode(monkeyp
 def test_the_web_search_price_comes_from_the_catalogue_where_the_table_has_none():
     price = mp.price_of("anthropic", "claude-opus-5-5", web_search=CATALOG.providers["anthropic"].web_search)
     assert price.search == pytest.approx(0.01)
-    assert mp.price_of("openai", "gpt-6.1-sol", web_search=CATALOG.providers["openai"].web_search).search is None
+    assert mp.price_of("openai", "gpt-6.1-sol", web_search=CATALOG.providers["openai"].web_search).search == \
+        pytest.approx(0.01)
 
 
 def test_the_estimate_and_the_actual_cost():
@@ -78,8 +79,12 @@ def test_the_estimate_and_the_actual_cost():
     after = mp.actual(price, usage, searches=3)
     assert after.dollars == pytest.approx((1_500 * 4 + 800 * 20) / 1_000_000 + 0.03)
     assert "3 web searches" in after.lines[0]
-    unknown = mp.price_of("openai", "gpt-6.1-sol", web_search=CATALOG.providers["openai"].web_search)
+    capped = mp.estimate(price, 2_000, 4_000, searches_max=5)
+    assert capped.dollars == pytest.approx(before.dollars + 0.05)
+    assert "up to 5 web searches at $0.01 each" in capped.lines[0]
+    unknown = mp.Price(2.0, 10.0, "a pricing page")
     assert "price is not known" in mp.estimate(unknown, 10, 10, searches_possible=True).lines[1]
+    assert "up to 3 web searches, whose price is not known" in mp.estimate(unknown, 10, 10, searches_max=3).lines[1]
     assert "price that is not known" in mp.actual(unknown, usage, searches=2).lines[1]
     assert mp.estimate(None, 10, 10).dollars is None and "No price known" in mp.estimate(None, 10, 10).lines[0]
     assert mp.actual(None, usage).dollars is None

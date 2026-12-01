@@ -25,6 +25,7 @@ from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo,
 
 class OpenAIResponsesAdapter(ProviderAdapter):
     family = "openai_responses"
+    server_search = True   # the hosted tool web_search (ChatRequest.server_search)
 
     def __init__(self, preset, *, prompt_cache_key: Optional[str] = None, **kw):
         super().__init__(preset, **kw)
@@ -59,12 +60,19 @@ class OpenAIResponsesAdapter(ProviderAdapter):
         instructions += [m.text() for m in _leading_system(request.messages)]
         if instructions:
             params["instructions"] = "\n\n".join(instructions)
-        if request.tools:
+        search = request.server_search
+        if request.tools or search is not None:
             tools = []
             for t in request.tools:
                 schema, strict = prepare_schema(t.input_schema, t.strict)
                 tools.append({"type": "function", "name": t.name, "description": t.description,
                               "parameters": schema, "strict": strict})
+            if search is not None:
+                # The hosted tool runs on OpenAI's side: its calls capped by the person's max_uses (max_tool_calls
+                # counts every built-in tool call of the response), the addresses it consulted asked for.
+                tools.append({"type": search.tool})
+                params["max_tool_calls"] = search.max_uses
+                params["include"] = ["web_search_call.action.sources"]
             params["tools"] = tools
             params["tool_choice"] = "auto"
         if request.output_model is not None:
@@ -112,15 +120,25 @@ class OpenAIResponsesAdapter(ProviderAdapter):
 
     def to_result(self, response: Any, requested_model: str) -> ChatResult:
         items = [item.to_dict() for item in (response.output or [])]
-        texts, refusals, calls = [], [], []
+        texts, refusals, calls, found = [], [], [], []
+        searches = 0
         for item in items:
             kind = item.get("type")
             if kind == "message":
                 for part in item.get("content") or []:
                     if part.get("type") == "output_text":
                         texts.append(part.get("text") or "")
+                        found += [a.get("url") for a in part.get("annotations") or []
+                                  if isinstance(a, dict) and a.get("type") == "url_citation"]
                     elif part.get("type") == "refusal":
                         refusals.append(part.get("refusal") or "")
+            elif kind == "web_search_call":
+                action = item.get("action") or {}
+                if action.get("type") == "search":
+                    searches += 1      # the search actions are the billed calls (OpenAI's pricing page)
+                found += [src.get("url") for src in action.get("sources") or [] if isinstance(src, dict)]
+                if isinstance(action.get("url"), str):
+                    found.append(action["url"])   # open_page and find_in_page name the page they read
             elif kind == "function_call":
                 args, problem = parse_arguments(item.get("arguments"))
                 calls.append(ToolCall(id=item.get("call_id") or item.get("id"), name=item.get("name", ""),
@@ -147,6 +165,8 @@ class OpenAIResponsesAdapter(ProviderAdapter):
             message=Message(role="assistant", content=text, tool_calls=calls,
                             native=NativeMessage(family=self.family, payload={"items": items})),
             response_id=str(getattr(response, "id", "") or ""),
+            searches=searches,
+            found_urls=list(dict.fromkeys(u for u in found if isinstance(u, str) and u)),
         )
         if stop == "refusal":
             result.refusal_category = "content_filter" if incomplete == "content_filter" else "refusal"

@@ -1426,8 +1426,8 @@ Geheimnisse...**). Sie wird nur geholt, wenn du es willst, nie im Offline-Modus,
 mit ihrer Quelle, ihrem Datum, ihrer Lizenz und der Quellenangabe gezeigt. Den Experten wählst du im selben Fenster
 (**Experte** mit **Experten setzen**) oder mit `llm-cli ditto archive expert PROVIDER:MODELL`: nie Dittos eigenes
 Modell, nie eines, das die Rangliste gleich oder tiefer setzt als Dittos; ein Modell, das die Rangliste nicht führt,
-bekommt eine Warnung, und du entscheidest. Der Experte nutzt die eigene Websuche seines Anbieters, wo er eine hat
-(Anthropic, OpenAI, OpenRouter), sonst die des Frameworks. Sein Preis je Million Tokens wird mit Quelle und Prüfdatum
+bekommt eine Warnung, und du entscheidest. Der Experte nutzt die eigene Websuche seines Anbieters, wo das Framework
+sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist noch in der Beta für einen anderen Endpunkt), sonst die des Frameworks. Sein Preis je Million Tokens wird mit Quelle und Prüfdatum
 gezeigt (das Fragen des Experten, mit den höchstens möglichen Kosten vorher, kommt als Nächstes); ein Modell ohne
 bekannten Preis sagt das, statt zu raten.
 

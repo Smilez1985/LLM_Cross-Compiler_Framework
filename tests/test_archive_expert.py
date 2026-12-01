@@ -3,7 +3,7 @@ The expert of Ditto's archive (orchestrator/Core/archive_expert.py; DESIGN, Ditt
 step 3c-2): two settings the person alone sets (archive_expert as provider:model, archive_expert_effort, empty =
 medium); the check refuses no provider:model, an unknown provider, Ditto's own model and a model the kept ranking
 places below or equal, warns when the ranking cannot say, and names the provider's own web search where the catalogue
-has one for its adapter (checked in each provider's documentation on 2026-11-29).
+has one for its adapter (checked in each provider's documentation on 2026-12-01).
 """
 
 import json
@@ -44,7 +44,7 @@ def test_a_stronger_expert_is_ok_and_names_its_web_search():
     lines = "\n".join(result.lines())
     assert "place 1 of 2" in lines and "the provider's own (web_search_20260318" in lines
     data = result.as_json()
-    assert data["state"] == "ok" and data["web_search"]["checked"] == "2026-11-29" and data["ranking"] == "lmarena"
+    assert data["state"] == "ok" and data["web_search"]["checked"] == "2026-12-01" and data["ranking"] == "lmarena"
 
 
 def test_it_warns_when_the_ranking_cannot_say():
@@ -61,8 +61,11 @@ def test_it_warns_when_the_ranking_cannot_say():
 def test_the_web_search_of_each_provider_is_written_down_with_its_source():
     by_id = {pid: p.web_search for pid, p in CATALOG.providers.items()}
     assert {pid for pid, ws in by_id.items() if ws} == {"anthropic", "openai", "openrouter"}
+    assert {pid for pid, ws in by_id.items() if ws and ws.usable} == {"anthropic", "openai"}, "round 129"
+    openrouter = "\n".join(ae.check("openrouter:anthropic/claude-opus-5.5", "", CATALOG).lines())
+    assert "the framework's own (the provider's openrouter:web_search is documented for another endpoint" in openrouter
     for ws in filter(None, by_id.values()):
-        assert ws.source.startswith("https://") and ws.checked == "2026-11-29"
+        assert ws.source.startswith("https://") and ws.checked == "2026-12-01"
 
 
 class Config:

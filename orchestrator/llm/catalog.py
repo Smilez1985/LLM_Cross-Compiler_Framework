@@ -62,6 +62,10 @@ class WebSearchSpec(BaseModel):
     source: str
     checked: str
     price_per_1000: Optional[float] = None
+    price_source: str = ""      # the page the price comes from when it is not `source`
+    # Whether the framework switches it on for a call (an adapter with ProviderAdapter.server_search); False where the
+    # provider documents it for another endpoint than the one the framework uses (DESIGN, decision round 129).
+    usable: bool = True
 
 
 class ProviderPreset(BaseModel):
