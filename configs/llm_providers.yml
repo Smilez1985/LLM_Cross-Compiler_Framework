@@ -94,7 +94,7 @@ providers:
     no_effort_models: [claude-haiku-4-5, claude-3-, claude-opus-4-0, claude-opus-4-1, claude-sonnet-4-0]
     docs_url: https://platform.claude.com/docs
     # Its own web search (the Messages API's server tool), for the expert of Ditto's archive.
-    web_search: {tool: web_search_20260318, price_per_1000: 10.0, checked: "2026-11-29",
+    web_search: {tool: web_search_20260318, price_per_1000: 10.0, checked: "2026-12-01",
                  source: "https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool.md"}
 
   openai:
@@ -127,9 +127,11 @@ providers:
     suggested_models: [gpt-6.1-sol, gpt-6-luna, gpt-6-astra]
     efforts: {chat: medium, tools: medium, json: low, healing: high}
     docs_url: https://developers.openai.com/api/docs/models
-    # Its own web search (the Responses API's hosted tool `{"type": "web_search"}`); the page states no price.
-    web_search: {tool: web_search, checked: "2026-11-29",
-                 source: "https://developers.openai.com/api/docs/guides/tools-web-search.md"}
+    # Its own web search (the Responses API's hosted tool `{"type": "web_search"}`); its price is on the pricing page
+    # ("Web search (incl. images)": USD 10 per 1,000 calls plus the search content tokens at the model's rates).
+    web_search: {tool: web_search, price_per_1000: 10.0, checked: "2026-12-01",
+                 source: "https://developers.openai.com/api/docs/guides/tools-web-search.md",
+                 price_source: "https://developers.openai.com/api/docs/pricing"}
 
   google:
     label: "Google Gemini (OpenAI-compatible endpoint)"
@@ -181,8 +183,10 @@ providers:
       X-OpenRouter-Title: "LLM Cross-Compiler Framework"
     docs_url: https://openrouter.ai/docs
     # Its own web search (the server tool openrouter:web_search, for any model); its price follows the search engine.
-    web_search: {tool: "openrouter:web_search", checked: "2026-11-29",
-                 source: "https://openrouter.ai/docs/guides/features/web-search"}
+    # In beta and documented for OpenRouter's Responses endpoint only, while the framework uses its Chat Completions
+    # endpoint: not switched on (usable false), an expert on OpenRouter uses the framework's web search (round 129).
+    web_search: {tool: "openrouter:web_search", checked: "2026-12-01", usable: false,
+                 source: "https://openrouter.ai/docs/guides/features/server-tools/web-search"}
 
   ollama:
     label: "Ollama (local)"

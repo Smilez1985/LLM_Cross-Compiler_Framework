@@ -1300,8 +1300,8 @@ secret `artificial_analysis_api_key` in **Security > Secrets...**). It is fetche
 mode, kept on this computer only and shown with its source, its date, its licence and the attribution. You choose
 the expert in the same window (**Expert** with **Set Expert**) or with `llm-cli ditto archive expert PROVIDER:MODEL`:
 never Ditto's own model, never one the ranking places below or equal to Ditto's; a model the ranking does not list
-gets a warning and you decide. The expert uses its provider's own web search where it has one (Anthropic, OpenAI,
-OpenRouter), else the framework's. Its price per million tokens is shown with its source and the date it was checked
+gets a warning and you decide. The expert uses its provider's own web search where the framework can switch it on
+(Anthropic, OpenAI; OpenRouter's is still in beta for another endpoint), else the framework's. Its price per million tokens is shown with its source and the date it was checked
 (asking the expert, with the most a call can cost shown first, comes next); a model without a known price says so
 instead of a guess.
 

@@ -8,8 +8,8 @@ the maintainer's decision of 2026-11-23: "kosten ja", the provider's API first, 
   asked, never in offline mode) and else from the pinned table (configs/cloud_cache.yml `prices`, each provider's
   pricing page with the date it was checked). A model neither names has no price: None, never a guess.
 - estimate(): the cost before the call, from the prompt's counted tokens and the output limit (so it is the most the
-  answer can cost), plus the price per search of the provider's own web search where it is known, with the note that
-  the number of searches is not known before.
+  answer can cost), plus the price per search of the provider's own web search where it is known: for the most
+  searches the person allows (step 3c-4b), else with the note that the number of searches is not known before.
 - actual(): the cost after the call, from the answer's token counts (and the searches it reports).
 
 All amounts are US dollars, as the providers price them.
@@ -138,21 +138,29 @@ class Cost:
     lines: List[str] = field(default_factory=list)
 
 
-def estimate(price: Optional[Price], prompt_tokens: int, output_limit: int, *, searches_possible: bool = False) -> Cost:
+def estimate(price: Optional[Price], prompt_tokens: int, output_limit: int, *, searches_possible: bool = False,
+             searches_max: int = 0) -> Cost:
     """The cost before the call: the counted prompt at the input price and the whole output limit at the output price
-    (the most the answer can cost), and, for the provider's own web search, its price per search, whose number is
-    not known before."""
+    (the most the answer can cost), and, for the provider's own web search, its price per search: with `searches_max`
+    (the most searches the person allows for the call) all of them are counted, so the estimate stays the most the
+    call can cost; without it the number of searches is not known before."""
     if price is None:
         return Cost(None, ["No price known for this model: the cost cannot be estimated before the call."])
     p = price.for_prompt(prompt_tokens)
     dollars = (prompt_tokens * p.input + output_limit * p.output) / MILLION
-    lines = [f"Estimated cost: at most ${dollars:.4f} ({prompt_tokens} prompt tokens at ${p.input:g}, up to "
-             f"{output_limit} output tokens at ${p.output:g} per million)."]
-    if searches_possible:
-        lines.append(f"Plus ${p.search:g} per web search; how many searches the expert makes is not known before."
+    searches = f"up to {output_limit} output tokens at ${p.output:g} per million"
+    extra: List[str] = []
+    if searches_max and p.search is not None:
+        dollars += searches_max * p.search
+        searches += f", up to {searches_max} web searches at ${p.search:g} each"
+    elif searches_max:
+        extra.append(f"Plus up to {searches_max} web searches, whose price is not known.")
+    elif searches_possible:
+        extra.append(f"Plus ${p.search:g} per web search; how many searches the expert makes is not known before."
                      if p.search is not None else
                      "Plus its web searches, whose price is not known; how many it makes is not known before.")
-    return Cost(dollars, lines + [price.line()] + list(price.notes))
+    lines = [f"Estimated cost: at most ${dollars:.4f} ({prompt_tokens} prompt tokens at ${p.input:g}, {searches})."]
+    return Cost(dollars, lines + extra + [price.line()] + list(price.notes))
 
 
 def actual(price: Optional[Price], usage: Any, searches: int = 0) -> Cost:
