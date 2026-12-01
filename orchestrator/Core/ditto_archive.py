@@ -524,6 +524,48 @@ class DittoArchive:
             return True
         return self._run(remove)
 
+    def accept_expert(self, entry_id_: str, sources: List[str], value: Optional[str] = None,
+                      text: Optional[str] = None) -> ArchiveEntry:
+        """The person accepts the expert's verdict on an entry (DESIGN, Ditto as the pilot, step 3c-4a): the person's
+        confirmation (`confirmed_by: person`). Without `value` (or with the entry's own value) the expert's public https
+        `sources` join the evidence (a merge); with another `value` and its sentence `text` the entry is replaced (an
+        upsert: the new value, the new sentence and the expert's sources, no competing claims left), the old one kept as
+        a copy with Undo when the person had confirmed it. Checked as every entry: a sentence that holds an address, a
+        path or a secret is refused (ArchiveError), and nothing changes."""
+        rag = self._rag()
+        public = [s for s in dict.fromkeys(sources or []) if isinstance(s, str) and s.startswith("https://")
+                  and valid_evidence(s)][:EVIDENCE_MAX]
+
+        def write(store: Any) -> ArchiveEntry:
+            found = store.retrieve([str(entry_id_)], with_vectors=False) if is_id(entry_id_) else []
+            if not found or not (found[0].payload or {}).get("key") or (found[0].payload or {}).get("kind") == "copy":
+                raise ArchiveError(f"There is no archive entry {entry_id_}.")
+            old, now = self._entry(found[0]), self._clock()
+            normal = normalize_value(old.value_type or "text", value) if value not in (None, "") else None
+            if value not in (None, "") and normal is None:
+                raise ArchiveError(f"The corrected value is no {old.value_type or 'text'} value.")
+            if normal is None or normal == old.value:
+                evidence = list(dict.fromkeys(old.evidence + public))[:EVIDENCE_MAX]
+                entry = old.model_copy(update={"evidence": evidence, "status": "confirmed", "confirmed_by": "person"})
+            else:
+                sentence = " ".join(str(text or "").split())
+                if not sentence or private_reason(sentence):
+                    raise ArchiveError("The corrected sentence " + (private_reason(sentence)[3:] if sentence else
+                                                                     "is empty") + "; nothing changed.")
+                if not public:
+                    raise ArchiveError("A corrected value needs at least one public https source; nothing changed.")
+                if old.status == "confirmed" and old.confirmed_by == "person":
+                    copy = old.model_copy(update={"id": entry_id(old.key, now), "kind": "copy", "copied_from": old.id,
+                                                  "copied_at": now})
+                    self._put(rag, store, copy)
+                entry = old.model_copy(update={"text": sentence[:TEXT_MAX], "value": normal, "evidence": public,
+                                               "passages": {}, "competing": [], "status": "confirmed",
+                                               "confirmed_by": "person"})
+            entry = entry.model_copy(update={"updated": now, "independent_sources": self.independent(entry.evidence)})
+            self._put(rag, store, entry)
+            return entry
+        return self._run(write)
+
     def undo(self, key: str) -> ArchiveEntry:
         """Undoes the newest replacement of `key`: the person's confirmed text becomes the entry again, as it was, and
         the newer text becomes the copy (with its own status). Without an entry (it was deleted since), the copy simply
