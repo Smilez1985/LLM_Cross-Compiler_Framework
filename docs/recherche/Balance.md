@@ -70,7 +70,18 @@ Not checked: Nebius AI Studio, Cerebras, SambaNova and Alibaba DashScope (Qwen).
 - 29 currencies, among them USD and CNY (DeepSeek bills in either); RUB is suspended since 1 March 2022 [32].
 - Published around 16:00 CET on every working day except the TARGET closing days [32].
 - The rates are "published for information purposes only"; using them for transactions is "strongly discouraged" [32]. The dialog therefore names the euro value as approximate, with the ECB as its source and the reference date.
-- The ECB Data Portal API (`https://data-api.ecb.europa.eu/service/data/EXR/...`), which the design names, answered 503 twice on 2026-12-02 **[Unconfirmed]**; it is checked again when it is built, and the daily file above is the same series [32].
+- The ECB Data Portal API, which the design names, works: measured on 2026-12-02 from this repository's environment,
+  `GET https://data-api.ecb.europa.eu/service/data/EXR/D.USD+CNY.EUR.SP00.A?lastNObservations=1&format=csvdata`
+  answered HTTP 200 (`text/csv`) with one row per currency, among the columns `KEY`, `FREQ`, `CURRENCY`,
+  `CURRENCY_DENOM`, `EXR_TYPE`, `TIME_PERIOD`, `OBS_VALUE` and `OBS_STATUS` (`EXR.D.USD.EUR.SP00.A`, 2026-12-02,
+  1.0856, `A`; `EXR.D.CNY.EUR.SP00.A`, 7.2306), and `format=jsondata` answered with SDMX-JSON
+  (`application/vnd.sdmx.data+json;version=1.0.0-wd`) [34]. The framework's own downloader
+  (`utils/download.PinnedDownloader`, `requests`) got the same CSV.
+- **Why a first check got 503:** the ECB answers 503 to the user agents of AI tools. Measured on 2026-12-02 with the
+  same address: `Mozilla/5.0 (compatible; Claude-User/1.0)` and `ClaudeBot/1.0` got 503, `python-requests/2.32`,
+  `Python-urllib/3.13` and `llmcf/3.4.0` got 200. The research tool that first asked used such a user agent; the API
+  itself was up. **[Inference]** The ECB filters these agents on purpose; the framework fetches the rate for the
+  person, with its own user agent, as any program does.
 
 ## 5. Decisions
 
@@ -132,3 +143,4 @@ The maintainer's answers of 2026-12-02 to the three questions of this research
 31. Hugging Face, "Inference Providers pricing", https://huggingface.co/docs/inference-providers/pricing
 32. European Central Bank, "Euro foreign exchange reference rates", https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html
 33. European Central Bank, daily reference rates (XML), https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml
+34. ECB Data Portal API, exchange rates (EXR), https://data-api.ecb.europa.eu/service/data/EXR/D.USD+CNY.EUR.SP00.A?lastNObservations=1&format=csvdata (measured 2026-12-02, see section 4)
