@@ -57,6 +57,8 @@ EXPECTED_PAIRS: List[Tuple[str, str]] = [
     ("docs/recherche/RKNN_Vision.md", "docs/recherche/RKNN_Vision_DE.md"),
     # research: rotation before quantization (QuaRot, SpinQuant) measured against importance-matrix GGUF types
     ("docs/recherche/Rotation.md", "docs/recherche/Rotation_DE.md"),
+    # research: reading an account's balance over each provider's API, and the ECB's rates (pilot step 3d)
+    ("docs/recherche/Balance.md", "docs/recherche/Balance_DE.md"),
     ("configs/SSOT_ARCHITECTURE.md", "configs/SSOT_ARCHITECTURE_DE.md"),
     ("data/calibration/README.md", "data/calibration/README_DE.md"),
     ("data/evaluation/README.md", "data/evaluation/README_DE.md"),
