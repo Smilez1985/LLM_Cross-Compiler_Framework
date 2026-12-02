@@ -102,7 +102,6 @@ ALLOWED = {
     "orchestrator/Core/config_manager.py::add_change_listener": PREPARATION,
     "orchestrator/Core/config_manager.py::get_all": PREPARATION,
     "orchestrator/tools/audit.py::delegation_uses": PREPARATION,
-    "orchestrator/Core/archive_expert_call.py::preview_lines": PREPARATION,   # step 3c-4c: the dialogs show it
     # TEST_API
     "orchestrator/Core/model_manager.py::_detect_model_format": TEST_API,
     "orchestrator/remote/gate.py::is_restricted_line": TEST_API,

@@ -39,6 +39,10 @@ CLI_PATHS: Dict[str, str] = {
     "ditto archive expert": "lbl_archive_expert",            # the expert, its check and its web search
     "ditto archive expert --effort": "cb_archive_expert_effort",
     "ditto archive expert --clear": "btn_archive_expert_set",   # the field left empty, then Set Expert
+    "ditto archive ask-expert": "btn_archive_ask_expert",    # the selected unconfirmed entry: the expert's dialog
+    # the two numbers are fields of the dialog Ask the Expert... opens (spin_expert_max_output, spin_expert_max_searches)
+    "ditto archive ask-expert --max-output": "btn_archive_ask_expert",
+    "ditto archive ask-expert --max-searches": "btn_archive_ask_expert",
 }
 WINDOW_OBJECTS: Dict[str, str] = {
     **{name: ARCHIVE_ACTION for name in CLI_PATHS.values() if name != ARCHIVE_ACTION},

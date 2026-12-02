@@ -1843,6 +1843,7 @@ llm-cli ditto archive undo SCHLÜSSEL_ODER_ID [--yes]
 llm-cli ditto archive level [low|mid|high] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 llm-cli ditto archive expert [PROVIDER:MODELL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
+llm-cli ditto archive ask-expert ID --max-output N [--max-searches N]
 ```
 
 Dittos Archiv bewahrt auf, was Ditto aus Tool-Ergebnissen gelernt hat, nie etwas aus deinen privaten Gesprächen. Ein
@@ -1872,7 +1873,8 @@ herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag mit demselben Schlü
 | `undo SCHLÜSSEL_ODER_ID` | Holt nach einer Frage den Text der neuesten Ersetzung dieses Schlüssels zurück: Dein bestätigter Text wird wieder der Eintrag, und der neuere Text wird die Kopie. |
 | `level [STUFE]` | Zeigt die Stufe oder setzt sie (die Einstellung `ditto_archive_security`; nur du änderst sie, eine KI-App kann es nicht). |
 | `ranking` | Die öffentliche Rangliste der Modelle, die auf diesem Computer liegt und entscheidet, ob ein Experte stärker ist als Dittos Modell: ihre Quelle, das Datum, das sie nennt, wann sie geholt wurde, ihre Lizenz und Quellenangabe und ihre ersten Plätze. `--fetch QUELLE` holt eine jetzt, nur auf deinen Wunsch (nie im Offline-Modus, nie durch eine KI-App): `lmarena` (die Text-Rangliste von LMArena, CC BY 4.0), `epoch` (der Capabilities Index von Epoch AI, CC BY 4.0) oder `artificial_analysis` (der Intelligence Index von Artificial Analysis mit deinem eigenen kostenlosen Key, dem Geheimnis `artificial_analysis_api_key`; seine Bedingungen erlauben keine Kopie über deinen Computer hinaus). Sie bleibt nur auf diesem Computer. |
-| `expert [PROVIDER:MODELL]` | Das stärkere Modell, das zu einer unbestätigten Aussage als Experte gefragt wird (das Fragen kommt später): gezeigt mit seiner Prüfung, oder gesetzt mit `PROVIDER:MODELL` und `--effort` (Vorgabe medium); `--clear` setzt keinen. Nur du setzt ihn. Abgelehnt: Dittos eigenes Modell, ein Anbieter, den der Katalog nicht kennt, und ein Modell, das die vorhandene Rangliste gleich oder tiefer setzt als Dittos (ein anderes Modell desselben Anbieters geht); ein Modell, das die Rangliste nicht führt, bekommt eine Warnung, und du entscheidest. Es nennt die eigene Websuche des Anbieters, wo er eine hat (Anthropic, OpenAI, OpenRouter), sonst die des Frameworks, und den Preis des Modells je Million Tokens mit Quelle und Datum (der von OpenRouter wird vor dem Aufruf aus seiner API gelesen; ein Modell ohne bekannten Preis sagt das). |
+| `expert [PROVIDER:MODELL]` | Das stärkere Modell, das zu einer unbestätigten Aussage als Experte gefragt wird (`ask-expert`): gezeigt mit seiner Prüfung, oder gesetzt mit `PROVIDER:MODELL` und `--effort` (Vorgabe medium); `--clear` setzt keinen. Nur du setzt ihn. Abgelehnt: Dittos eigenes Modell, ein Anbieter, den der Katalog nicht kennt, und ein Modell, das die vorhandene Rangliste gleich oder tiefer setzt als Dittos (ein anderes Modell desselben Anbieters geht); ein Modell, das die Rangliste nicht führt, bekommt eine Warnung, und du entscheidest. Es nennt die eigene Websuche des Anbieters, wo das Framework sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist in der Beta für einen anderen Endpunkt), sonst die des Frameworks, und den Preis des Modells je Million Tokens mit Quelle und Datum (der von OpenRouter wird vor dem Aufruf aus seiner API gelesen; ein Modell ohne bekannten Preis sagt das). |
+| `ask-expert ID` | Fragt den Experten zu einem Eintrag, nur in einem Terminal (der Aufruf kostet Geld, und nur du sendest ihn und nimmst sein Urteil an). `--max-output N` ist Pflicht: höchstens so viele Ausgabe-Token für diesen Aufruf, 256 bis 64.000; du entscheidest je Aufruf. Wo der Experte suchen kann, ist `--max-searches N` (1 bis 20) die höchste Zahl der Websuchen; ohne die Option wird sie erfragt. Es zeigt, was diesen Computer nach dem Datenschutzfilter verlässt, die Suche und das Höchste, was der Aufruf kosten kann, und fragt dann „Send this to the expert?“ (Nein als Vorgabe). Das Urteil (brauchbar, zweifelhaft oder erfunden, mit Gründen, was übereinstimmt, was abweicht, neuen Quellen und einem korrigierten Wert, wo es einen gibt) kommt mit seinen Kosten; eine Quelle zählt nur, wenn eine Suche dieses Aufrufs sie geliefert hat. Dann fragt es, ob du es annimmst: `accept` bestätigt den Eintrag mit den neuen Quellen, `corrected` ersetzt seinen Wert (ein von dir bestätigter Wert bleibt als Kopie für `undo`), `no` (die Vorgabe) ändert nichts. Der Experte nutzt nur sein eigenes Modell, nie die Fallback-Kette. Mit der Websuche des Frameworks sucht er unter seinen eigenen Werkzeugrechten (`tools permissions --caller expert`). Dieselbe Wahl, `expert`, steht in der Rückfrage von `module propose-values`; die Rückfrage kommt nach einer Annahme wieder. |
 
 KI-Apps und Ditto lesen das Archiv über `search_knowledge` mit `scope` `archive` oder `both` (Standard ist `knowledge`):
 Jeder Treffer kommt mit seiner Grundlage, seinen Belegen und der Angabe, ob er bestätigt ist. Nur du bestätigst,
@@ -2522,7 +2524,7 @@ wie Lese-Tools entschieden, und deine Einstellung für `gui` gilt für alle sein
 ### tools list
 
 ```
-llm-cli tools list [--caller ditto|mcp]
+llm-cli tools list [--caller ditto|mcp|expert]
 ```
 
 Jedes Tool mit seiner Stufe (`read`, `local_write`), der aktuellen Berechtigung (`allow`, `ask`, `deny`) und einer
@@ -2533,12 +2535,12 @@ nennt die Aufrufer, die eigene haben. Der Titel sagt, wenn die Berechtigungen no
 
 In der GUI: **Tools > Tool Permissions (Ditto / MCP)...**: die Spalte **Gilt jetzt** zeigt die Entscheidung jedes
 Tools, mit dem Grund als Tooltip, und ein Hinweis nennt die Aufrufer mit eigenen Berechtigungen; **Wessen
-Berechtigungen** zeigt die von Ditto oder den lokalen MCP-Clients (`--caller`).
+Berechtigungen** zeigt die von Ditto, den lokalen MCP-Clients oder dem Experten des Archivs (`--caller`).
 
 ### tools permissions
 
 ```
-llm-cli tools permissions [--caller ditto|mcp | --token NAME] [--reset]
+llm-cli tools permissions [--caller ditto|mcp|expert | --token NAME] [--reset]
 ```
 
 Stellt dieselben drei Fragen wie [`ditto setup`](#ditto-setup) und speichert die Antworten. Berechtigungen für
@@ -2556,7 +2558,7 @@ geantwortet hast. Eine Berechtigungsdatei, die beschädigt, von Hand bearbeitet 
 
 | Option | Bedeutung |
 |---|---|
-| `--caller ditto\|mcp` | Die Berechtigungen eines Aufrufers setzen (Ditto oder lokale MCP-Clients über stdio) statt der gemeinsamen. Die ersten Berechtigungen eines Aufrufers beginnen mit den gemeinsamen, samt den Einstellungen für einzelne Tools. |
+| `--caller ditto\|mcp\|expert` | Die Berechtigungen eines Aufrufers setzen (Ditto, lokale MCP-Clients über stdio oder der Experte von Dittos Archiv für seine Websuchen) statt der gemeinsamen. Die ersten Berechtigungen eines Aufrufers beginnen mit den gemeinsamen, samt den Einstellungen für einzelne Tools. |
 | `--token TEXT` | Stattdessen die Berechtigungen dieses [benannten MCP-Tokens](#mcp-token) setzen (nicht zusammen mit `--caller`). Braucht ein Terminal; bei einem an Ditto gebundenen Token wird zuerst gefragt, ob es eigene bekommen soll. Es führt dieselben Angaben zu den Tools für dieses Token auf. Protokolliert mit dem Akteur `cli`. |
 | `--reset` | Zurück zu den empfohlenen Standardwerten (die Einrichtung fragt beim nächsten Mal erneut). Mit `--caller`: Dieser Aufrufer nutzt wieder die gemeinsamen Berechtigungen. Mit `--token`: zurück auf nur lesen. |
 
@@ -3091,7 +3093,9 @@ jeder Wert geht durch die Prüfungen der Vorlage, jeder Grund an seinem Feld gen
 ebenfalls eine Quelle, nur für die eigenen Werte des Formats (nie die Schlüsselnamen der Probe oder die Pfade auf dem
 Board); ein Wert, der auf einem nicht bestätigten Eintrag beruht, wird vor der Verwendung abgefragt, wenn du den Befehl
 selbst ausführst: `use` (der Eintrag bleibt unbestätigt), `confirm` (du hast seine Quellen geprüft: der Eintrag wird
-bestätigt, dann verwendet) oder `skip` (die Vorgabe: das Feld bleibt leer). Mit `--json` oder ohne Person am Befehl
+bestätigt, dann verwendet), `expert` (solange ein Experte nutzbar ist: [`ditto archive ask-expert`](#ditto-archive) für
+diesen Eintrag, danach wieder die Rückfrage mit dem Eintrag, wie du ihn angenommen hast) oder `skip` (die Vorgabe: das
+Feld bleibt leer). Mit `--json` oder ohne Person am Befehl
 wartet er weiter und wird aufgeführt. Das Ergebnis ist ein Entwurf, nie
 ein Modul: `--out DATEI` schreibt seine Formate als YAML für `module create --formats DATEI --ask-values`, `--json`
 gibt ihn ganz an Skripte (in eine Datei gespeichert, nimmt `module create --formats` auch diese Datei: jedes

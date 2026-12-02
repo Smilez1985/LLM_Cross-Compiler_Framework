@@ -790,13 +790,24 @@ def _printable(text: Any) -> str:
 
 
 def _ditto_confirm(spec, inp) -> bool:
+    """Asks before a tool call of Ditto that needs confirmation (_confirm_tool_call)."""
+    return _confirm_tool_call(spec, inp, "Ditto")
+
+
+def _expert_confirm(spec, inp) -> bool:
+    """Asks before a web search of the archive's expert that needs confirmation (_confirm_tool_call)."""
+    return _confirm_tool_call(spec, inp, "The archive's expert")
+
+
+def _confirm_tool_call(spec, inp, actor: str) -> bool:
     """Asks before a tool call that needs confirmation; without a terminal the answer is no. A long question (a
     module definition) is shown whole, through the pager when it does not fit the screen. Ctrl+C or the end of input at
-    a prompt is a no as well (the registry records it like any other), never a failed tool call."""
+    a prompt is a no as well (the registry records it like any other), never a failed tool call. `actor` names who
+    calls (Ditto, the archive's expert)."""
     from orchestrator.tools.confirmation import MAX_ELICITATION, MAX_FRAMEWORK, CallTooLong, describe_call
     from orchestrator.tools.registry import current_question
     try:
-        text = current_question() or describe_call(spec, inp.model_dump(mode="json"), actor="Ditto",
+        text = current_question() or describe_call(spec, inp.model_dump(mode="json"), actor=actor,
                                                    limit=MAX_FRAMEWORK)
     except CallTooLong as e:
         click.echo(str(e), err=True)
@@ -805,7 +816,7 @@ def _ditto_confirm(spec, inp) -> bool:
         # Nobody may sit here and another program (an AI app running this command) may read it: the call and its
         # arguments only, never the facts the framework's question shows the person alone (full paths, logins).
         try:
-            click.echo(describe_call(spec, inp.model_dump(mode="json"), actor="Ditto", limit=MAX_FRAMEWORK), err=True)
+            click.echo(describe_call(spec, inp.model_dump(mode="json"), actor=actor, limit=MAX_FRAMEWORK), err=True)
         except CallTooLong as e:
             click.echo(str(e), err=True)
         click.echo("No terminal to confirm in: denied. Allow the tool with 'llm-cli tools permissions'.", err=True)
@@ -1445,29 +1456,95 @@ def module_propose_values(ctx: FrameworkContext, probe_file: str, provider: Opti
 def _decide_pending_values(ctx: FrameworkContext, proposal) -> None:
     """`module propose-values` in a terminal: the question per value that rests on an unconfirmed entry of Ditto's
     archive, as the module wizard asks it (gui/claim_question.py): use it, confirm the entry once its sources are
-    checked and use it, or leave the field empty ("skip", the default). Without a terminal the values keep waiting."""
+    checked and use it, ask the expert (`expert`, while one is usable; the question comes back after its verdict), or
+    leave the field empty ("skip", the default). Without a terminal the values keep waiting."""
+    from orchestrator.Core import archive_expert
     from orchestrator.tools.confirmation import visible
     archive = getattr(ctx.framework_manager, "ditto_archive", None)
+    expert = archive is not None and archive_expert.check_for(ctx.framework_manager).usable
     choices = ["use", "confirm", "skip"] if archive is not None else ["use", "skip"]
+    if expert:
+        choices.insert(2, "expert")
     for pending in proposal.pending():
-        entry = pending.entry
-        console.print(f"\n[bold]An unconfirmed claim of Ditto's archive[/bold] for {escape(pending.format_id)}."
-                      f"{escape(pending.path)}:")
-        click.echo(visible(f"  value: {pending.shown_value}"))
-        click.echo(f"  {entry.independent_sources} of {pending.needed} independent domains say it"
-                   + (f"; other values were found as well ({len(entry.competing)})" if entry.competing else ""))
-        click.echo(visible(f"  entry {entry.key}: {entry.text}"))
-        for address in entry.evidence or ["(no source)"]:
-            click.echo(visible(f"  - {address}"))
         while True:
-            decision = click.prompt("Use it, confirm it (you checked its sources) and use it, or skip it",
+            entry = pending.entry
+            state = "A confirmed" if entry.status == "confirmed" else "An unconfirmed"
+            console.print(f"\n[bold]{state} claim of Ditto's archive[/bold] for {escape(pending.format_id)}."
+                          f"{escape(pending.path)}:")
+            click.echo(visible(f"  value: {pending.shown_value}"))
+            click.echo(f"  {entry.independent_sources} of {pending.needed} independent domains say it"
+                       + (f"; other values were found as well ({len(entry.competing)})" if entry.competing else ""))
+            click.echo(visible(f"  entry {entry.key}: {entry.text}"))
+            for address in entry.evidence or ["(no source)"]:
+                click.echo(visible(f"  - {address}"))
+            decision = click.prompt("Use it, confirm it (you checked its sources) and use it"
+                                    + (", ask the expert" if expert else "") + ", or skip it",
                                     type=click.Choice(choices), default="skip")
+            if decision == "expert":
+                accepted = _ask_expert_in_terminal(ctx, entry, None, None)
+                if accepted is not None:
+                    proposal.accept_expert(pending, *accepted)
+                continue   # the question again, with the entry as accepted
             try:
                 proposal.decide(pending, decision, archive)
             except Exception as e:  # noqa: BLE001 - the archive could not confirm it: said, asked again
                 console.print(f"[red]The entry could not be confirmed: {escape(_printable(e))}[/red]")
                 continue
             break
+
+
+def _ask_expert_in_terminal(ctx: FrameworkContext, entry, max_output: Optional[int],
+                            max_searches: Optional[int]):
+    """The person asks the archive's expert about `entry` in this terminal (DESIGN, Ditto as the pilot, step 3c-4c):
+    the numbers asked where not given (no default: the person decides per call), the plan shown (what leaves this
+    computer, the search, the most it can cost), "Send this?" (No by default), the verdict, then whether to accept it
+    (no by default). (accepted entry, corrected value or None) on an acceptance, else None."""
+    from orchestrator.Core import archive_expert_call as expert_call
+    from orchestrator.tools.confirmation import visible
+    fm = ctx.framework_manager
+    if max_output is None:
+        max_output = click.prompt(f"The most output tokens for this call ({expert_call.MIN_OUTPUT_LIMIT} to "
+                                  f"{expert_call.MAX_OUTPUT_LIMIT})", type=int)
+    try:
+        from orchestrator.Core import archive_expert
+        check = archive_expert.check_for(fm)
+        if max_searches is None and check.usable and expert_call.web_mode(fm, check) != expert_call.WEB_NONE:
+            max_searches = click.prompt(f"The most web searches for this call (1 to {expert_call.MAX_SEARCHES})",
+                                        type=int)
+        plan = expert_call.plan(fm, entry, max_output, max_searches or 0, expert_check=check)
+    except Exception as e:  # noqa: BLE001 - no usable expert, a number out of range, offline: said
+        console.print(f"[red]The expert cannot be asked: {escape(_printable(e))}[/red]")
+        return None
+    for line in plan.preview_lines():
+        click.echo(visible(line))
+    if not click.confirm("Send this to the expert?", default=False):
+        console.print("Nothing was sent.")
+        return None
+    searcher = (expert_call.framework_searcher(fm, _expert_confirm)
+                if plan.web == expert_call.WEB_FRAMEWORK else None)
+    try:
+        result = expert_call.ask(fm, plan, "cli", execute_tool=searcher)
+    except Exception as e:  # noqa: BLE001 - the provider refused or failed: said, nothing changed
+        console.print(f"[red]The expert's call failed: {escape(_printable(e))}[/red]")
+        return None
+    console.print()
+    for line in result.lines():
+        click.echo(visible(line))
+    if result.verdict is None:
+        return None
+    choices = ["no", "accept"] + (["corrected"] if result.verdict.corrected_value else [])
+    answer = click.prompt("Accept the verdict (you confirm the entry and its new sources)"
+                          + (", or accept the corrected value" if "corrected" in choices else ""),
+                          type=click.Choice(choices), default="no")
+    if answer == "no":
+        return None
+    try:
+        accepted = expert_call.accept(fm, entry.id, result, "cli", use_corrected=answer == "corrected")
+    except Exception as e:  # noqa: BLE001 - the archive refused it: said, nothing changed
+        console.print(f"[red]The verdict could not be accepted: {escape(_printable(e))}[/red]")
+        return None
+    console.print(f"[green]Accepted: {escape(_printable(accepted.key))}, confirmed by you.[/green]")
+    return accepted, (result.verdict.corrected_value if answer == "corrected" else None)
 
 
 @module.command('propose-dependencies')
@@ -3615,14 +3692,14 @@ def _tool_registry(ctx: FrameworkContext):
     return registry
 
 
-CALLER_CHOICE = click.Choice(["ditto", "mcp"])
+CALLER_CHOICE = click.Choice(["ditto", "mcp", "expert"])
 CALLER_LABELS = {None: "every AI caller without permissions of its own", "ditto": "Ditto",
-                 "mcp": "local MCP clients (stdio)"}
+                 "mcp": "local MCP clients (stdio)", "expert": "the expert of Ditto's archive (its web searches)"}
 
 
 @tools.command('list')
 @click.option('--caller', type=CALLER_CHOICE, default=None,
-              help="Whose permissions: ditto or mcp (default: the shared ones)")
+              help="Whose permissions: ditto, mcp or expert (default: the shared ones)")
 @pass_context
 def tools_list(ctx: FrameworkContext, caller: Optional[str]):
     """List the tools and what your permissions allow"""
@@ -3739,7 +3816,7 @@ def _set_framework_only(registry, caller: Optional[str], add: Tuple[str, ...], r
 
 @tools.command('permissions')
 @click.option('--caller', type=CALLER_CHOICE, default=None,
-              help="Set the permissions of one caller (ditto or mcp) instead of the shared ones")
+              help="Set the permissions of one caller (ditto, mcp or expert) instead of the shared ones")
 @click.option('--token', 'token_name', help='Set the permissions of this named MCP token (with --reset: read only)')
 @click.option('--reset', is_flag=True, help='Back to the recommended defaults (asks again at the next setup); '
                                             'with --caller: that caller uses the shared permissions again')
@@ -5586,6 +5663,28 @@ def ditto_archive_expert(ctx: FrameworkContext, model: Optional[str], effort: Op
 def ditto_archive_confirm(ctx: FrameworkContext, entry_id: str):
     """Confirm an entry, whatever its ground and its sources (only you confirm at will)"""
     _archive_change(ctx, entry_id, "confirm", "Confirmed")
+
+
+@ditto_archive.command('ask-expert')
+@click.argument('entry_id')
+@click.option('--max-output', 'max_output', type=int, required=True,
+              help="The most output tokens the expert may answer with in this call (you decide per call)")
+@click.option('--max-searches', 'max_searches', type=int, default=None,
+              help="The most web searches in this call, where the expert can search (asked when not given)")
+@pass_context
+def ditto_archive_ask_expert(ctx: FrameworkContext, entry_id: str, max_output: int, max_searches: Optional[int]):
+    """Ask the expert about an entry: shows what is sent and the most it can cost, asks before sending, then shows the
+    verdict and asks whether you accept it (a terminal only: the call costs money and only you make it)"""
+    archive = _archive(ctx)
+    if not _interactive():
+        console.print("[red]Asking the expert needs a terminal: it costs money, and only you send it and accept "
+                      "its verdict.[/red]")
+        sys.exit(1)
+    entry = _archive_run(lambda: archive.get(archive.resolve_id(entry_id)))
+    if entry is None or entry.kind != "entry":
+        console.print("[red]There is no such archive entry (a copy is not asked about).[/red]")
+        sys.exit(1)
+    _ask_expert_in_terminal(ctx, entry, max_output, max_searches)
 
 
 @ditto_archive.command('unconfirm')

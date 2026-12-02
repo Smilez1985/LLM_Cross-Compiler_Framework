@@ -1463,13 +1463,21 @@ class ModuleCreationWizard(QWizard):
     def decide_pending(self, proposal) -> None:
         """The framework's question per value that rests on an unconfirmed entry of Ditto's archive
         (gui/claim_question.py), before the form shows the proposal: the person's answer goes into the proposal
-        (FormatProposal.decide). A confirmation that fails is shown and asked again."""
+        (FormatProposal.decide). A confirmation that fails is shown and asked again; after the expert's verdict was
+        accepted (*Ask the Expert...*) the question comes again with the entry as accepted and the verdict shown."""
         from orchestrator.gui import claim_question
         from orchestrator.gui.plain import plain_box
         archive = getattr(self.framework_manager, "ditto_archive", None)
         for pending in list(getattr(proposal, "pending", lambda: [])()):
+            verdict: list = []
             while True:
-                decision = claim_question.ask_claim(self, pending, can_confirm=archive is not None)
+                answer = claim_question.claim_answer(self, pending, self.framework_manager,
+                                                     can_confirm=archive is not None, verdict=verdict)
+                decision = answer.decision
+                if decision == "expert":   # accepted: asked again with the entry as accepted (round 130)
+                    proposal.accept_expert(pending, *answer.accepted)
+                    verdict = answer.verdict_lines
+                    continue
                 try:
                     proposal.decide(pending, decision, archive)
                 except Exception as e:  # noqa: BLE001 - the archive could not confirm it: shown, asked again
