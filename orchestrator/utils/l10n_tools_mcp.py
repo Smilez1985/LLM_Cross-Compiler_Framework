@@ -27,6 +27,7 @@ TEXTS = {
         "tmcp.perm.whose.shared": "Shared (every AI caller without permissions of its own)",
         "tmcp.perm.whose.ditto": "Ditto",
         "tmcp.perm.whose.mcp": "Local MCP clients (stdio)",
+        "tmcp.perm.whose.expert": "The expert of Ditto's archive (its web searches)",
         "tmcp.perm.own": "{who} has permissions of its own: what you save here applies to {who} only.",
         "tmcp.perm.uses_shared": "{who} uses the shared permissions now (shown below). Saving here gives {who} "
                                  "permissions of its own, starting from the shared ones.",
@@ -248,6 +249,7 @@ TEXTS = {
         "tmcp.perm.whose.shared": "Gemeinsame (jeder KI-Aufrufer ohne eigene Berechtigungen)",
         "tmcp.perm.whose.ditto": "Ditto",
         "tmcp.perm.whose.mcp": "Lokale MCP-Clients (stdio)",
+        "tmcp.perm.whose.expert": "Der Experte von Dittos Archiv (seine Websuchen)",
         "tmcp.perm.own": "{who} hat eigene Berechtigungen: was du hier speicherst, gilt nur für {who}.",
         "tmcp.perm.uses_shared": "{who} nutzt jetzt die gemeinsamen Berechtigungen (unten zu sehen). Speichern hier "
                                  "gibt {who} eigene Berechtigungen, ausgehend von den gemeinsamen.",

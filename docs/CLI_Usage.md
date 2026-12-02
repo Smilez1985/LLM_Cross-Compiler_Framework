@@ -1769,6 +1769,7 @@ llm-cli ditto archive undo KEY_OR_ID [--yes]
 llm-cli ditto archive level [low|mid|high] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 llm-cli ditto archive expert [PROVIDER:MODEL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
+llm-cli ditto archive ask-expert ID --max-output N [--max-searches N]
 ```
 
 Ditto's archive keeps what Ditto learned from tool results, never anything from your private conversations. An entry
@@ -1796,7 +1797,8 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |
 | `ranking` | The public ranking of models kept on this computer, which decides whether an expert is stronger than Ditto's model: its source, the date it gives, when it was fetched, its licence and attribution, and its first places. `--fetch SOURCE` fetches one now, on your request only (never in offline mode, never by an AI app): `lmarena` (LMArena's text leaderboard, CC BY 4.0), `epoch` (Epoch AI's Capabilities Index, CC BY 4.0) or `artificial_analysis` (Artificial Analysis' Intelligence Index with your own free key, the secret `artificial_analysis_api_key`; its terms allow no copy beyond your computer). It is kept on this computer only. |
-| `expert [PROVIDER:MODEL]` | The stronger model asked as an expert about an unconfirmed claim (asking it comes later): shown with its check, or set with `PROVIDER:MODEL` and `--effort` (default medium); `--clear` sets none. Only you set it. Refused: Ditto's own model, a provider the catalogue does not know, and a model the kept ranking places below or equal to Ditto's (another model of the same provider is fine); a model the ranking does not list gets a warning and you decide. It names the provider's own web search where it has one (Anthropic, OpenAI, OpenRouter), else the framework's, and the model's price per million tokens with its source and date (OpenRouter's is read from its API before the call; a model without a known price says so). |
+| `expert [PROVIDER:MODEL]` | The stronger model asked as an expert about an unconfirmed claim (`ask-expert`): shown with its check, or set with `PROVIDER:MODEL` and `--effort` (default medium); `--clear` sets none. Only you set it. Refused: Ditto's own model, a provider the catalogue does not know, and a model the kept ranking places below or equal to Ditto's (another model of the same provider is fine); a model the ranking does not list gets a warning and you decide. It names the provider's own web search where the framework can switch it on (Anthropic, OpenAI; OpenRouter's is in beta for another endpoint), else the framework's, and the model's price per million tokens with its source and date (OpenRouter's is read from its API before the call; a model without a known price says so). |
+| `ask-expert ID` | Asks the expert about an entry, in a terminal only (the call costs money, and only you send it and accept its verdict). `--max-output N` is required: the most output tokens for this call, 256 to 64,000; you decide per call. Where the expert can search, `--max-searches N` (1 to 20) is the most web searches; it is asked when not given. It shows what leaves this computer after the privacy filter, the search and the most the call can cost, then asks "Send this to the expert?" (No by default). The verdict (usable, doubtful or made up, with reasons, what agrees, what differs, new sources and a corrected value where there is one) comes with its cost; a source counts only when a search of this call returned it. Then it asks whether you accept it: `accept` confirms the entry with the new sources, `corrected` replaces its value (a value you had confirmed stays as a copy for `undo`), `no` (the default) changes nothing. The expert uses its own model only, never the fallback chain. With the framework's web search it searches under its own tool permissions (`tools permissions --caller expert`). The same choice, `expert`, is in the question of `module propose-values`; the question comes back after an acceptance. |
 
 AI apps and Ditto read the archive through `search_knowledge` with `scope` `archive` or `both` (the default is
 `knowledge`): each hit comes with its ground, its evidence and whether it is confirmed. Only you confirm, withdraw,
@@ -2416,7 +2418,7 @@ all its actions; see [Features](Features.md)).
 ### tools list
 
 ```
-llm-cli tools list [--caller ditto|mcp]
+llm-cli tools list [--caller ditto|mcp|expert]
 ```
 
 Every tool with its tier (`read`, `local_write`), the current permission (`allow`, `ask`, `deny`) and a
@@ -2427,12 +2429,12 @@ The title says when the permissions are not set up yet.
 
 In the GUI: **Tools > Tool Permissions (Ditto / MCP)...**: the column **Effective now** shows each tool's decision,
 with its reason as the tooltip, and a note names the callers that have their own permissions; **Whose permissions**
-shows Ditto's or the local MCP clients' (`--caller`).
+shows Ditto's, the local MCP clients' or the archive's expert's (`--caller`).
 
 ### tools permissions
 
 ```
-llm-cli tools permissions [--caller ditto|mcp | --token NAME] [--reset]
+llm-cli tools permissions [--caller ditto|mcp|expert | --token NAME] [--reset]
 ```
 
 Asks the same three questions as [`ditto setup`](#ditto-setup) and saves the answers. Permissions for single tools
@@ -2448,7 +2450,7 @@ signed (one saved by 3.0.0, too) denies every tool until you run this again; the
 
 | Option | Meaning |
 |---|---|
-| `--caller ditto\|mcp` | Set the permissions of one caller (Ditto, or local MCP clients over stdio) instead of the shared ones. A caller's first permissions start from the shared ones, including the settings for single tools. |
+| `--caller ditto\|mcp\|expert` | Set the permissions of one caller (Ditto, local MCP clients over stdio, or the expert of Ditto's archive for its web searches) instead of the shared ones. A caller's first permissions start from the shared ones, including the settings for single tools. |
 | `--token TEXT` | Set the permissions of this [named MCP token](#mcp-token) instead (not together with `--caller`). Needs a terminal; a token linked to Ditto is asked first whether it should get its own. It lists the same tool facts for that token. Audited with actor `cli`. |
 | `--reset` | Back to the recommended defaults (the setup asks again next time). With `--caller`: that caller uses the shared permissions again. With `--token`: back to read only. |
 
@@ -2961,7 +2963,9 @@ a path the template does not have or with a dangerous command is refused, and ev
 checks, each reason named at its field. An entry of Ditto's archive is a source too, for the format's own values only
 (never the probe's key names or the board's paths); a value that rests on an entry that is not confirmed is asked
 before it is used when you run the command yourself: `use` (the entry stays unconfirmed), `confirm` (you checked its
-sources: the entry is confirmed, then used) or `skip` (the default: the field stays empty). With `--json` or without
+sources: the entry is confirmed, then used), `expert` (while an expert is usable: [`ditto archive
+ask-expert`](#ditto-archive) for this entry, then the question again with the entry as you accepted it) or `skip` (the
+default: the field stays empty). With `--json` or without
 a person at the command it keeps waiting and is listed. The result is a draft, never a module: `--out FILE` writes its formats as
 YAML for `module create --formats FILE --ask-values`, `--json` prints it whole for scripts (saved to a file, `module
 create --formats` takes that file too: each proposed format as its values).

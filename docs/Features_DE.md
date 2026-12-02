@@ -1417,7 +1417,7 @@ lässt einen Eintrag herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag
 älteren; hattest du den älteren bestätigt, bleibt sein Text als Kopie, und **Ersetzung rückgängig ...** tauscht ihn
 zurück. Gelöscht wird nichts außer von dir oder durch einen neueren Eintrag, der den älteren ersetzt.
 
-Stützen zu wenige Quellen eine Aussage, kann ein stärkeres Modell als Experte gefragt werden (im Bau). Ob ein Modell
+Stützen zu wenige Quellen eine Aussage, kann ein stärkeres Modell als Experte gefragt werden. Ob ein Modell
 das stärkere ist, ist nie die eigene Meinung von llmcf: Eine öffentliche Rangliste entscheidet, die du im Archiv-Fenster
 holst (**Rangliste der Modelle** mit **Holen**) oder mit `llm-cli ditto archive ranking --fetch QUELLE`: die
 Text-Rangliste von LMArena oder der Capabilities Index von Epoch AI (beide CC BY 4.0), oder der Intelligence Index von
@@ -1428,8 +1428,22 @@ mit ihrer Quelle, ihrem Datum, ihrer Lizenz und der Quellenangabe gezeigt. Den E
 Modell, nie eines, das die Rangliste gleich oder tiefer setzt als Dittos; ein Modell, das die Rangliste nicht führt,
 bekommt eine Warnung, und du entscheidest. Der Experte nutzt die eigene Websuche seines Anbieters, wo das Framework
 sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist noch in der Beta für einen anderen Endpunkt), sonst die des Frameworks. Sein Preis je Million Tokens wird mit Quelle und Prüfdatum
-gezeigt (das Fragen des Experten, mit den höchstens möglichen Kosten vorher, kommt als Nächstes); ein Modell ohne
-bekannten Preis sagt das, statt zu raten.
+gezeigt; ein Modell ohne bekannten Preis sagt das, statt zu raten.
+
+**Experten fragen ...** steht im Archiv-Fenster für einen gewählten Eintrag, den niemand bestätigt hat, und in der
+Rückfrage des Modul-Wizards, bevor eine unbestätigte Aussage verwendet wird (`llm-cli ditto archive ask-expert ID
+--max-output N`, und die Wahl `expert` in `module propose-values`). Du trägst die höchste Zahl der Ausgabe-Token für den
+Aufruf ein und, wo der Experte suchen kann, die höchste Zahl der Websuchen; es gibt keine Vorgabe, du entscheidest jedes
+Mal. Der Dialog zeigt dann, was diesen Computer nach dem Datenschutzfilter verlässt, die Suche und das Höchste, was der
+Aufruf kosten kann, und erst **Experten fragen** sendet es. Das Urteil sagt brauchbar, zweifelhaft oder erfunden, mit
+seinen Gründen, was übereinstimmt, was abweicht, neuen Quellen und einem korrigierten Wert, wo es einen gibt, und was der
+Aufruf gekostet hat; eine Quelle zählt nur, wenn eine Suche dieses Aufrufs sie geliefert hat, und ein Urteil ohne Suche
+sagt, dass es nur auf dem Wissen des Experten beruht. **Annehmen** bestätigt den Eintrag mit den neuen Quellen;
+**Korrigierten Wert annehmen** ersetzt seinen Wert, und ein Wert, den du bestätigt hattest, bleibt als Kopie, die du
+zurückholen kannst. Im Modul-Wizard kommt danach die Rückfrage mit dem Urteil wieder, und du wählst, ob der Wert
+verwendet wird. Der Experte nutzt nur sein eigenes Modell, nie die Fallback-Kette; sucht er mit der Websuche des
+Frameworks, dann unter eigenen Berechtigungen (**Tools > Tool Permissions (Ditto / MCP)...**, **Wessen
+Berechtigungen**: der Experte von Dittos Archiv), sodass die Berechtigungen von Ditto getrennt bleiben.
 
 Das Archiv liegt in einer eigenen Collection im Speicher der Wissensbasis, braucht sie also eingeschaltet
 (`enable_rag_knowledge`) und nutzt ihr Embedding-Modell; ein neues Embedding-Modell füllt das Archiv aus den gespeicherten

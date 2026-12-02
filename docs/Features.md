@@ -1292,7 +1292,7 @@ the level, never an AI app. A manufacturer's page or a passed test lets an entry
 entry with the same key replaces the older one; when you had confirmed the older one, its text is kept as a copy, and
 **Undo Replacement...** swaps it back. Nothing is deleted but by you, or by a newer entry replacing the older one.
 
-When too few sources back a claim, a stronger model can be asked as an expert (being built). Whether a model is the
+When too few sources back a claim, a stronger model can be asked as an expert. Whether a model is the
 stronger one is never llmcf's own opinion: a public ranking decides, which you fetch in the archive window (**Model
 ranking** with **Fetch**) or with `llm-cli ditto archive ranking --fetch SOURCE`: LMArena's text leaderboard or Epoch
 AI's Capabilities Index (both CC BY 4.0), or Artificial Analysis' Intelligence Index with your own free key (the
@@ -1302,8 +1302,21 @@ the expert in the same window (**Expert** with **Set Expert**) or with `llm-cli 
 never Ditto's own model, never one the ranking places below or equal to Ditto's; a model the ranking does not list
 gets a warning and you decide. The expert uses its provider's own web search where the framework can switch it on
 (Anthropic, OpenAI; OpenRouter's is still in beta for another endpoint), else the framework's. Its price per million tokens is shown with its source and the date it was checked
-(asking the expert, with the most a call can cost shown first, comes next); a model without a known price says so
-instead of a guess.
+; a model without a known price says so instead of a guess.
+
+**Ask the Expert...** sits in the archive window for a selected entry nobody confirmed, and in the module wizard's
+question before an unconfirmed claim is used (`llm-cli ditto archive ask-expert ID --max-output N`, and the choice
+`expert` in `module propose-values`). You type the most output tokens for the call and, where the expert can search,
+the most web searches; there is no default, you decide each time. The dialog then shows what leaves this computer after
+the privacy filter, the search and the most the call can cost, and only **Ask the Expert** sends it. The verdict says
+usable, doubtful or made up, with its reasons, what agrees, what differs, new sources and a corrected value where there
+is one, and what the call cost; a source counts only when a search of that call returned it, and a verdict without a
+search says it rests on the expert's knowledge alone. **Accept** confirms the entry with the new sources; **Accept the
+Corrected Value** replaces its value, and a value you had confirmed stays as a copy you can bring back. In the module
+wizard the question then comes back with the verdict, and you choose whether to use the value. The expert uses its own
+model only, never the fallback chain; when it searches with the framework's web search, it does so under tool
+permissions of its own (**Tools > Tool Permissions (Ditto / MCP)...**, **Whose permissions**: the expert of Ditto's
+archive), so Ditto's permissions stay apart.
 
 The archive lives in its own collection of the knowledge base's storage, so it needs the knowledge base to be on
 (`enable_rag_knowledge`) and uses its embedding model; a new embedding model fills the archive again from the stored
