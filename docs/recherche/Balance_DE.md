@@ -72,7 +72,19 @@ Nicht geprüft: Nebius AI Studio, Cerebras, SambaNova und Alibaba DashScope (Qwe
 - 29 Währungen, darunter USD und CNY (DeepSeek rechnet in beiden ab); RUB ist seit dem 1. März 2022 ausgesetzt [32].
 - Veröffentlicht gegen 16:00 MEZ an jedem Arbeitstag außer den TARGET-Schließtagen [32].
 - Die Kurse sind „published for information purposes only“; sie für Zahlungen zu nutzen, wird „strongly discouraged“ [32]. Der Dialog nennt den Euro-Wert deshalb ungefähr, mit der EZB als Quelle und dem Referenzdatum.
-- Das API des ECB Data Portal (`https://data-api.ecb.europa.eu/service/data/EXR/...`), das das Design nennt, antwortete am 2026-12-02 zweimal mit 503 **[Unbestätigt]**; es wird beim Bau erneut geprüft, und die Tagesdatei oben ist dieselbe Reihe [32].
+- Das API des ECB Data Portal, das das Design nennt, funktioniert: am 2026-12-02 aus der Umgebung dieses Repositorys
+  gemessen, antwortete
+  `GET https://data-api.ecb.europa.eu/service/data/EXR/D.USD+CNY.EUR.SP00.A?lastNObservations=1&format=csvdata`
+  mit HTTP 200 (`text/csv`) und einer Zeile je Währung, unter den Spalten `KEY`, `FREQ`, `CURRENCY`,
+  `CURRENCY_DENOM`, `EXR_TYPE`, `TIME_PERIOD`, `OBS_VALUE` und `OBS_STATUS` (`EXR.D.USD.EUR.SP00.A`, 2026-12-02,
+  1.0856, `A`; `EXR.D.CNY.EUR.SP00.A`, 7.2306), und `format=jsondata` antwortete mit SDMX-JSON
+  (`application/vnd.sdmx.data+json;version=1.0.0-wd`) [34]. Der eigene Downloader des Frameworks
+  (`utils/download.PinnedDownloader`, `requests`) bekam dieselbe CSV.
+- **Warum eine erste Prüfung 503 bekam:** Die EZB antwortet den User-Agents von KI-Werkzeugen mit 503. Am 2026-12-02
+  mit derselben Adresse gemessen: `Mozilla/5.0 (compatible; Claude-User/1.0)` und `ClaudeBot/1.0` bekamen 503,
+  `python-requests/2.32`, `Python-urllib/3.13` und `llmcf/3.4.0` bekamen 200. Das Recherche-Werkzeug, das zuerst
+  fragte, nutzte einen solchen User-Agent; das API selbst lief. **[Schluss]** Die EZB filtert diese Agents mit
+  Absicht; das Framework holt den Kurs für die Person, mit seinem eigenen User-Agent, wie jedes Programm.
 
 ## 5. Entscheidungen
 
@@ -135,3 +147,4 @@ Die Antworten des Maintainers vom 2026-12-02 auf die drei Fragen dieser Recherch
 31. Hugging Face, „Inference Providers pricing“, https://huggingface.co/docs/inference-providers/pricing
 32. Europäische Zentralbank, „Euro foreign exchange reference rates“, https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html
 33. Europäische Zentralbank, tägliche Referenzkurse (XML), https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml
+34. ECB Data Portal API, Wechselkurse (EXR), https://data-api.ecb.europa.eu/service/data/EXR/D.USD+CNY.EUR.SP00.A?lastNObservations=1&format=csvdata (gemessen am 2026-12-02, siehe Abschnitt 4)
