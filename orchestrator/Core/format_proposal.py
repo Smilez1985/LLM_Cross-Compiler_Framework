@@ -202,6 +202,19 @@ class FormatProposal:
         """The values that wait for the person's decision, in the order of the drafts."""
         return [p for d in self.drafts for p in d.pending]
 
+    def accept_expert(self, pending: PendingValue, entry: Any, value: Any = None) -> None:
+        """The person accepted the expert's verdict on the entry a pending value rests on (DESIGN, Ditto as the pilot,
+        step 3c-4c, decision round 130): the pending value now rests on the accepted entry (`entry`, confirmed by the
+        person) and, with a corrected value accepted, carries that `value`. It still waits for the person's decision:
+        the question is asked again, nothing is filled by the acceptance."""
+        if not any(pending in d.pending for d in self.drafts):
+            raise ValueError("this value does not wait for a decision in this proposal")
+        if entry is None or getattr(entry, "key", None) != pending.entry.key:
+            raise ValueError("the accepted entry is not the one this value rests on")
+        pending.entry = entry
+        if value not in (None, ""):
+            pending.value = value
+
     def decide(self, pending: PendingValue, decision: str, archive: Any = None) -> None:
         """The person's answer to a value that rests on an unconfirmed entry of the archive: `use` puts it into the
         draft (the entry stays unconfirmed, its note says so), `confirm` confirms the entry first (`archive`:
@@ -225,7 +238,8 @@ class FormatProposal:
             set_value(draft.values, pending.path, pending.value)
             if before is not None and before != pending.value and pending.path not in draft.changed:
                 draft.changed.append(pending.path)   # a repair: the module's value changes
-            label = (f"archive {key}, confirmed by you" if decision == "confirm" else
+            confirmed = decision == "confirm" or getattr(pending.entry, "status", "") == "confirmed"
+            label = (f"archive {key}, confirmed by you" if confirmed else
                      f"archive {key}, unconfirmed, used on your decision")
             draft.notes[pending.path] = ValueNote(pending.path, pending.value, pending.reason, label,
                                                   pending.confidence)

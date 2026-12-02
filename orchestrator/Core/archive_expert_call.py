@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, List, Literal, Optional, Set
+from typing import Any, Callable, Iterable, List, Literal, Optional, Set, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -113,8 +113,8 @@ class ExpertPlan:
             out.append(f"Web search: the provider's own ({self.check.web_search.tool}), at most {self.max_searches} "
                        "searches, billed by the provider per search.")
         elif self.web == WEB_FRAMEWORK:
-            out.append(f"Web search: the framework's own, at most {self.max_searches} searches; you are asked about "
-                       "each search.")
+            out.append(f"Web search: the framework's own, at most {self.max_searches} searches, under the tool "
+                       "permissions of the archive's expert.")
         else:
             out.append("Web search: none (the web search is off and the provider has none here): the expert answers "
                        "from its knowledge alone.")
@@ -158,15 +158,54 @@ def claim_text(entry: Any, needed: int) -> str:
     return "\n".join(lines)
 
 
+def framework_search_refusal(framework: Any) -> str:
+    """Why the expert cannot search with the framework's web search ("" when it can): no way of the web search is on,
+    or the tool permissions of the caller `expert` deny `web_search` (round 130)."""
+    from orchestrator.tools.policy import CALLER_EXPERT, Decision
+    getter = getattr(getattr(framework, "config", None), "get", None)
+    if not (getter("web_search_ways", []) if callable(getter) else []):
+        return "the framework's web search is off (no way is set)"
+    registry = getattr(framework, "tool_registry", None)
+    try:
+        allowed = registry is not None and registry.decide(registry.get("web_search"), None,
+                                                           CALLER_EXPERT) != Decision.DENY
+    except Exception:  # noqa: BLE001 - no web_search tool registered: no search
+        allowed = False
+    return "" if allowed else ("the tool permissions of the archive's expert deny web_search (Tool Permissions, "
+                               "whose: the expert of Ditto's archive)")
+
+
 def web_mode(framework: Any, check: Any) -> str:
     """The expert's web search: the provider's own where the catalogue has one the framework switches on, else the
-    framework's while one of its ways is set, else none (round 129)."""
+    framework's while one of its ways is set and the expert's tool permissions allow web_search, else none (rounds
+    129 and 130)."""
+    return _web_mode_and_why(framework, check)[0]
+
+
+def _web_mode_and_why(framework: Any, check: Any) -> Tuple[str, str]:
     spec = getattr(check, "web_search", None)
     if spec is not None and getattr(spec, "usable", False):
-        return WEB_PROVIDER
-    getter = getattr(getattr(framework, "config", None), "get", None)
-    ways = getter("web_search_ways", []) if callable(getter) else []
-    return WEB_FRAMEWORK if ways else WEB_NONE
+        return WEB_PROVIDER, ""
+    refusal = framework_search_refusal(framework)
+    return (WEB_NONE, refusal) if refusal else (WEB_FRAMEWORK, "")
+
+
+def framework_searcher(framework: Any, confirm: Optional[Callable[..., Any]]) -> Callable[[str, dict], Any]:
+    """execute_tool for the expert's framework search: the registry's `web_search` as the caller `expert` (its own
+    permissions, audit and limits; `confirm` asks the person per search where they allow asking), and nothing else:
+    any other tool name the model writes is refused."""
+    import secrets as _secrets
+    from orchestrator.llm.tool_loop import make_registry_executor
+    from orchestrator.tools.policy import CALLER_EXPERT
+    from orchestrator.tools.registry import ToolContext
+    context = ToolContext(actor=CALLER_EXPERT, confirm=confirm, session=f"expert-{_secrets.token_hex(6)}")
+    run = make_registry_executor(framework.tool_registry, context)
+
+    def execute(name: str, arguments: dict) -> Any:
+        if name != "web_search":
+            raise SearchLimitReached(f"The expert may only call web_search, not {name}.")
+        return run(name, arguments)
+    return execute
 
 
 def _expert_client(framework: Any, provider: str, model: str) -> Any:
@@ -202,7 +241,7 @@ def plan(framework: Any, entry: Any, max_output: int, max_searches: int = 0, *,
     check = expert_check or archive_expert.check_for(framework)
     if not check.usable:
         raise ValueError(" ".join(check.notes) or "No expert can be asked: set one first.")
-    web = web_mode(framework, check)
+    web, no_search = _web_mode_and_why(framework, check)
     max_searches = int(max_searches or 0) if web != WEB_NONE else 0
     if web != WEB_NONE and not 1 <= max_searches <= MAX_SEARCHES:
         raise ValueError(f"The most searches for this call are 1 to {MAX_SEARCHES}, not {max_searches}.")
@@ -223,7 +262,10 @@ def plan(framework: Any, entry: Any, max_output: int, max_searches: int = 0, *,
         notes.append("The pages the provider's search reads count as input tokens at the model's price; the estimate "
                      "cannot know them before.")
     elif web == WEB_FRAMEWORK:
-        notes.append("Each search of the framework's web search is its own question to you before it runs.")
+        notes.append("The framework's web search runs under the tool permissions of the archive's expert; where they "
+                     "ask, each search is its own question to you before it runs.")
+    else:
+        notes.append(f"No web search: {no_search}.")
     if check.state == "warn":
         notes += check.notes
     return ExpertPlan(entry, check, EXPERT_SYSTEM, prompt, sent, web, max_output, cost, max_searches, notes)
@@ -316,4 +358,4 @@ def accept(framework: Any, entry_id: str, result: ExpertResult, actor: str, *, u
 
 __all__ = ["EXPERT_SYSTEM", "ExpertPlan", "ExpertResult", "ExpertVerdict", "MAX_OUTPUT_LIMIT", "MAX_SEARCHES",
            "MIN_OUTPUT_LIMIT", "SearchLimitReached", "WEB_FRAMEWORK", "WEB_NONE", "WEB_PROVIDER", "accept", "ask",
-           "claim_text", "plan", "web_mode"]
+           "claim_text", "framework_search_refusal", "framework_searcher", "plan", "web_mode"]

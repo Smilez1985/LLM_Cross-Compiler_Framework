@@ -1159,7 +1159,7 @@ class TokenListMixin:
 
 
 CALLER_CHOICES = ((None, "tmcp.perm.whose.shared"), ("ditto", "tmcp.perm.whose.ditto"),
-                  ("mcp", "tmcp.perm.whose.mcp"))
+                  ("mcp", "tmcp.perm.whose.mcp"), ("expert", "tmcp.perm.whose.expert"))
 
 
 class ToolPermissionsDialog(QDialog, TokenListMixin):
@@ -1181,7 +1181,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         self.registry = registry
         self.token = token
         self.lang = lang or current_language()
-        self.caller = None if token else (caller if caller in ("ditto", "mcp") else None)
+        self.caller = None if token else (caller if caller in dict(CALLER_CHOICES) else None)
         # What this window shows and changes: saving the shared permissions refuses when they changed meanwhile
         # (another window or process), so a change made elsewhere is never undone silently.
         self.loaded = registry.policy(f"mcp:{token}") if token else registry.policy()
@@ -1342,7 +1342,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             self.btn_reset_caller.setVisible(bool(self.caller))
             self.btn_reset_caller.setEnabled(bool(self.caller) and (own or bool(self.loaded.grants.get(self.caller))))
             self.btn_reset.setVisible(not self.caller)
-        names = [self._who(name) if name in ("ditto", "mcp") else name for name in sorted(self.loaded.callers)]
+        names = [self._who(name) if name in dict(CALLER_CHOICES) else name for name in sorted(self.loaded.callers)]
         self.callers_note.setText(self._t("tmcp.perm.callers_note", names=", ".join(names))
                                   if names and not self.token and not self.caller else "")
         self.callers_note.setVisible(bool(self.callers_note.text()))

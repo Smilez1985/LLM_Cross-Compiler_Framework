@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Ditto > Ditto's Archive...: `llm-cli ditto archive list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo` and
-`level` by mouse (GUI parity; DESIGN, Ditto, the archive's rows).
+Ditto > Ditto's Archive...: `llm-cli ditto archive list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`,
+`ask-expert` and `level` by mouse (GUI parity; DESIGN, Ditto, the archive's rows).
 
 The table lists Ditto's archive entries (or, with "Show the copies of replaced entries", the copies kept of replaced,
 person-confirmed entries) with their status, ground, independent sources, key and sentence; the search box and "Confirmed
@@ -165,9 +165,11 @@ class DittoArchiveWindow(QDialog):
         self.btn_unconfirm = self._button("archive.unconfirm", "btn_archive_unconfirm", self.unconfirm)
         self.btn_delete = self._button("archive.delete", "btn_archive_delete", self.delete)
         self.btn_undo = self._button("archive.undo", "btn_archive_undo", self.undo)
+        self.btn_ask_expert = self._button("archive.ask_expert", "btn_archive_ask_expert", self.ask_expert)
         self.btn_refresh = self._button("archive.refresh", "btn_archive_refresh", self.refresh)
         self.btn_close = self._button("archive.close", "btn_archive_close", self.close)
-        for button in (self.btn_confirm, self.btn_unconfirm, self.btn_delete, self.btn_undo, self.btn_refresh):
+        for button in (self.btn_confirm, self.btn_unconfirm, self.btn_delete, self.btn_undo, self.btn_ask_expert,
+                       self.btn_refresh):
             row.addWidget(button)
         row.addStretch(1)
         row.addWidget(self.btn_close)
@@ -299,6 +301,7 @@ class DittoArchiveWindow(QDialog):
         self.btn_unconfirm.setEnabled(is_entry and entry.status == "confirmed")
         self.btn_delete.setEnabled(entry is not None)
         self.btn_undo.setEnabled(entry is not None and any(c.key == entry.key for c in self.copies))
+        self.btn_ask_expert.setEnabled(is_entry and entry.status != "confirmed")
 
     # --- the person's actions (`ditto archive confirm`, `unconfirm`, `delete`, `undo`) -------------------------------
 
@@ -351,6 +354,17 @@ class DittoArchiveWindow(QDialog):
         if not ask(self, self._t("archive.title"), self._t("archive.undo.ask", entry=one_line(entry.key))):
             return
         self._act(lambda archive: archive.undo(entry.key), "archive.done", entry)
+
+    def ask_expert(self) -> None:
+        """Ask the Expert... for the selected unconfirmed entry (`ditto archive ask-expert`; gui/expert_dialog.py);
+        the list is read again after an acceptance."""
+        from orchestrator.gui.expert_dialog import ask_expert
+        entry = self.selected_entry()
+        if entry is None:
+            self._tell("information", self._t("archive.select_first"))
+            return
+        if ask_expert(self, self.framework, entry, self.lang).accepted is not None:
+            self.refresh()
 
     # --- the model ranking (`ditto archive ranking`) ------------------------------------------------------------------
 

@@ -77,7 +77,32 @@ class Config:
         return self.values.get(key, default)
 
 
-def framework(archive, client, **config):
+class Registry:
+    """The tool registry as the expert's search meets it: web_search, decided per caller, calls recorded."""
+
+    def __init__(self, decision="ask"):
+        from orchestrator.tools.policy import Decision
+        self.spec = SimpleNamespace(name="web_search", description="Searches the web.", input_model=SearchInput)
+        self.decision, self.decided, self.calls = Decision(decision), [], []
+
+    def list(self):
+        return [self.spec]
+
+    def get(self, name):
+        if name != "web_search":
+            raise KeyError(name)
+        return self.spec
+
+    def decide(self, spec, inp=None, caller=""):
+        self.decided.append(caller)
+        return self.decision
+
+    def call(self, name, arguments, ctx):
+        self.calls.append((name, arguments, ctx.actor, ctx.confirm))
+        return "1. RK3588 datasheet https://example5.org/datasheet"
+
+
+def framework(archive, client, registry=None, **config):
     runs = []
 
     def for_run(provider, model):
@@ -85,8 +110,7 @@ def framework(archive, client, **config):
         return SimpleNamespace(_client_for_call=lambda: client)
     ditto = SimpleNamespace(for_run=for_run)
     fw = SimpleNamespace(config=Config(**config), ditto_archive=archive, get_component=lambda name: ditto,
-                         tool_registry=SimpleNamespace(list=lambda: [SimpleNamespace(
-                             name="web_search", description="Searches the web.", input_model=SearchInput)]))
+                         tool_registry=registry or Registry())
     fw.runs = runs
     return fw
 
@@ -163,6 +187,28 @@ class TestThePlan:
         text = "\n".join(the_plan.preview_lines())
         assert "the provider's own (web_search_20260318), at most 5 searches" in text
         assert "up to 5 web searches at $0.01 each" in text and "count as input tokens" in text
+
+    def test_the_framework_s_search_follows_the_expert_s_own_tool_permissions(self, archive):
+        registry = Registry("deny")
+        fw = framework(archive, FakeClient([]), registry, web_search_ways=["searxng"])
+        the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check())
+        assert registry.decided == ["expert"], "the caller of its own, never Ditto's (round 130)"
+        assert the_plan.web == call.WEB_NONE and the_plan.max_searches == 0
+        assert "deny web_search" in "\n".join(the_plan.preview_lines())
+        off = call.plan(framework(archive, FakeClient([])), entry_of(archive), 1_000, expert_check=usable_check())
+        assert "the framework's web search is off" in "\n".join(off.preview_lines())
+
+    def test_the_expert_s_searcher_runs_web_search_as_the_expert_and_nothing_else(self, archive):
+        registry = Registry()
+        fw = framework(archive, FakeClient([]), registry)
+        asked = object()
+        search = call.framework_searcher(fw, asked)
+        assert "example5.org" in search("web_search", {"query": "RK3588"})
+        (name, arguments, actor, confirm), = registry.calls
+        assert (name, actor, confirm) == ("web_search", "expert", asked)
+        with pytest.raises(call.SearchLimitReached, match="only call web_search"):
+            search("delete_build", {"id": "b1"})
+        assert len(registry.calls) == 1
 
     def test_openrouter_s_search_is_not_switched_on(self, archive):
         from orchestrator.llm.catalog import load_catalog

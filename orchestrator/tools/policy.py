@@ -84,7 +84,10 @@ def renamed_names(name: str) -> Tuple[str, ...]:
 
 CALLER_DITTO = "ditto"   # Ditto in process
 CALLER_MCP = "mcp"       # local stdio MCP clients
-_CALLER = re.compile(r"^(ditto|mcp|mcp:[a-z0-9][a-z0-9_-]{0,31})$")
+# The expert of Ditto's archive when it searches with the framework's web search (DESIGN, Ditto as the pilot, step
+# 3c-4c, decision round 130): a caller of its own, so its rights stay apart from Ditto's.
+CALLER_EXPERT = "expert"
+_CALLER = re.compile(r"^(ditto|mcp|expert|mcp:[a-z0-9][a-z0-9_-]{0,31})$")
 
 _STRICTNESS = {Decision.ALLOW: 0, Decision.ASK: 1, Decision.DENY: 2}
 
@@ -310,14 +313,14 @@ def restrictive_policy() -> ToolPolicy:
 
 # --- a person's change to one caller's permissions (the CLI's `tools permissions` and the GUI's Tool Permissions) ---
 
-PERSON_CALLERS = (CALLER_DITTO, CALLER_MCP)   # callers a person can give permissions of their own (besides tokens)
+PERSON_CALLERS = (CALLER_DITTO, CALLER_MCP, CALLER_EXPERT)   # callers with permissions of their own (besides tokens)
 SECTION_FIELDS = ("tiers", "overrides", "reviewed", "framework_only")
 
 
 def caller_section(policy: ToolPolicy, caller: str) -> CallerPolicy:
-    """The permissions a change for `caller` (ditto or mcp) starts from: its own section, else a new one copied from
-    the shared permissions (tiers, per-tool settings, reviewed tools and the tools asked in the framework only), so
-    creating it never loosens a setting."""
+    """The permissions a change for `caller` (ditto, mcp or expert) starts from: its own section, else a new one
+    copied from the shared permissions (tiers, per-tool settings, reviewed tools and the tools asked in the framework
+    only), so creating it never loosens a setting."""
     own = policy.callers.get(caller)
     if own is not None:
         return own
@@ -328,27 +331,27 @@ def caller_section(policy: ToolPolicy, caller: str) -> CallerPolicy:
 
 def with_section(policy: ToolPolicy, caller: Optional[str], **changes: Any) -> ToolPolicy:
     """`policy` with the permissions of `caller` changed as given (tiers, overrides, reviewed, framework_only):
-    ditto or mcp get their own section (created from the shared permissions when they have none), None changes the
-    shared permissions. Nothing else changes; the store checks the limits when it saves."""
+    ditto, mcp or expert get their own section (created from the shared permissions when they have none), None changes
+    the shared permissions. Nothing else changes; the store checks the limits when it saves."""
     unknown = sorted(set(changes) - set(SECTION_FIELDS))
     if unknown:
         raise ValueError(f"not a part of a caller's permissions: {', '.join(unknown)}")
     if not caller:
         return policy.model_copy(update=changes)
     if caller not in PERSON_CALLERS:
-        raise ValueError(f"unknown caller {caller!r} (ditto or mcp; a named token keeps its own permissions)")
+        raise ValueError(f"unknown caller {caller!r} (ditto, mcp or expert; a named token keeps its own permissions)")
     section = caller_section(policy, caller).model_copy(update=changes)
     return policy.model_copy(update={"callers": {**policy.callers, caller: section}})
 
 
 def reset_policy(policy: ToolPolicy, caller: Optional[str] = None) -> ToolPolicy:
     """`tools permissions --reset`: the recommended defaults (ToolPolicy()); every caller's own section and every
-    standing approval go, and the setup asks again at the next start. With `caller` (ditto or mcp): that caller uses
-    the shared permissions again; its own section and its standing approvals go, nothing else changes."""
+    standing approval go, and the setup asks again at the next start. With `caller` (ditto, mcp or expert): that caller
+    uses the shared permissions again; its own section and its standing approvals go, nothing else changes."""
     if not caller:
         return ToolPolicy()
     if caller not in PERSON_CALLERS:
-        raise ValueError(f"unknown caller {caller!r} (ditto or mcp)")
+        raise ValueError(f"unknown caller {caller!r} (ditto, mcp or expert)")
     return policy.model_copy(update={
         "callers": {name: section for name, section in policy.callers.items() if name != caller},
         "grants": {name: grants for name, grants in policy.grants.items() if name != caller}})

@@ -33,10 +33,13 @@ def answers(monkeypatch, *decisions):
     asked = []
     queue = list(decisions)
 
-    def ask(parent, pending, lang=None, can_confirm=True):
+    def ask(parent, pending, framework, lang=None, can_confirm=True, verdict=None):
         asked.append((pending.path, can_confirm))
-        return queue.pop(0)
-    monkeypatch.setattr(claim_question, "ask_claim", ask)
+        answer = queue.pop(0)
+        if isinstance(answer, str):
+            return SimpleNamespace(decision=answer, accepted=None, verdict_lines=[])
+        return answer
+    monkeypatch.setattr(claim_question, "claim_answer", ask)
     return asked
 
 
