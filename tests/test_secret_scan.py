@@ -945,7 +945,7 @@ def test_the_examples_of_the_repository_pass(line):
 
 
 @pytest.mark.parametrize("path", ["requirements.txt", "requirements-dev.txt", "uv.lock", "rust/Cargo.lock",
-                                  "web/package-lock.json"])
+                                  "web/package-lock.json", "configs/project_dependencies.yml"])
 def test_four_dotted_numbers_in_a_requirements_or_lock_file_are_versions(path):
     line = f'version = "{public_ipv4(6)}"'.replace("version", "pinned")
     assert personal_data.find_personal_data(line, personal_data.CODE, path) == []

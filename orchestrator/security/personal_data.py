@@ -98,9 +98,10 @@ _CODE_MAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9][\w.+-]*@(?P<domain>[\w-]+(?:\.
 # word version or release, after "v " or "v." ("v1.2.3.4" never matches _V4), or a section of an RFC
 # ("RFC 9309 2.3.1.4", "section 2.3.1.4", "§ 2.3.1.4").
 _VERSION_BEFORE = re.compile(r"(?:[=<>~!]=\s*|(?i:\bversion|\brelease|\bv\.?|\brfc\s*\d+|\bsection|§)[\s:=\"']*)$")
-# Files where four dotted numbers are versions or hashes, never addresses.
+# Files where four dotted numbers are versions or hashes, never addresses (configs/project_dependencies.yml is
+# generated from the lock files: its numbers are their versions, also inside the registry pages' addresses).
 _VERSION_FILES = re.compile(r"(?:^|/)(?:requirements[^/]*\.(?:txt|in)|constraints[^/]*\.txt|[^/]*\.lock|"
-                            r"[^/]*-lock\.(?:json|ya?ml)|go\.sum)$", re.I)
+                            r"[^/]*-lock\.(?:json|ya?ml)|go\.sum|project_dependencies\.yml)$", re.I)
 # An AI session's sandbox: its temporary folder and its runtime folder, followed by a path or a session id. The bare
 # prefix named in prose ("`/tmp/claude…`", "`/root/.ccr`") is not a path.
 _SANDBOX = re.compile("(?:" + re.escape("/tmp/" + "claude") + r"(?=[-/\w])|" + re.escape("/root/" + ".ccr") + "(?=/))"

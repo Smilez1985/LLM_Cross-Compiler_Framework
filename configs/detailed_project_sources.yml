@@ -92,11 +92,11 @@ build_tools:
 inference_backends:
   # --- CPU-Optimized (Universal) ---
   llama_cpp:
-    repo_url: "https://github.com/ggerganov/llama.cpp"
+    repo_url: "https://github.com/ggml-org/llama.cpp"
     commit: "b11429"
-    docs_workflow: "https://github.com/ggerganov/llama.cpp/blob/master/docs/build.md"
-    docs_quantization: "https://github.com/ggerganov/llama.cpp/blob/master/examples/quantize/README.md"
-    docs_backend_guide: "https://github.com/ggerganov/llama.cpp/blob/master/docs/backend.md"
+    docs_workflow: "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md"
+    docs_quantization: "https://github.com/ggml-org/llama.cpp/blob/master/examples/quantize/README.md"
+    docs_backend_guide: "https://github.com/ggml-org/llama.cpp/blob/master/docs/backend.md"
     
     features:
       - "GGUF format (industry standard)"
@@ -238,7 +238,7 @@ optimization_frameworks:
 model_formats:
   # --- GGUF (llama.cpp Standard) ---
   gguf_spec:
-    docs_spec: "https://github.com/ggerganov/ggml/blob/master/docs/gguf.md"
+    docs_spec: "https://github.com/ggml-org/ggml/blob/master/docs/gguf.md"
     description: "Binary format for LLM inference (industry standard)"
     features:
       - "Model weights + metadata in single file"
@@ -1066,8 +1066,8 @@ voice_tts:
     description: "Offline speech recognition"
   
   whisper_cpp:
-    repo_url: "https://github.com/ggerganov/whisper.cpp"
-    docs_workflow: "https://github.com/ggerganov/whisper.cpp/blob/master/README.md"
+    repo_url: "https://github.com/ggml-org/whisper.cpp"
+    docs_workflow: "https://github.com/ggml-org/whisper.cpp/blob/master/README.md"
     
     features:
       - "Offline STT"

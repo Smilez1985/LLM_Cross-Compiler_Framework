@@ -1,0 +1,1824 @@
+# ============================================================================
+# GENERATED - the Python, Rust, target-image and CI dependencies of the framework, for Ditto to look up
+# ============================================================================
+# Written by scripts/dependency_manifest.py from uv.lock, rust/Cargo.lock, the target templates' Dockerfiles and the
+# workflows; do not edit by hand. Each entry: name, version, where it is used (source), its registry page, its
+# repository and its licence as the registry states them ("" where it gives none). The hand-written catalogue of
+# projects is configs/project_sources.yml. tests/test_project_manifest.py fails when this file does not list exactly
+# what the lock files, the Dockerfiles and the workflows hold.
+generated: '2026-12-03'
+python:
+- name: actionlint-py
+  version: 1.7.12.25
+  source: uv.lock
+  registry: https://pypi.org/project/actionlint-py/1.7.12.25/
+  repository: https://github.com/Mateusz-Grzelinski/actionlint-py
+  license: MIT License
+- name: agent-client-protocol
+  version: 1.0.0
+  source: uv.lock
+  registry: https://pypi.org/project/agent-client-protocol/1.0.0/
+  repository: https://github.com/agentclientprotocol/python-sdk
+  license: ''
+- name: aiomqtt
+  version: 2.5.1
+  source: uv.lock
+  registry: https://pypi.org/project/aiomqtt/2.5.1/
+  repository: https://github.com/empicano/aiomqtt
+  license: BSD License
+- name: annotated-types
+  version: 0.8.0
+  source: uv.lock
+  registry: https://pypi.org/project/annotated-types/0.8.0/
+  repository: https://github.com/annotated-types/annotated-types
+  license: MIT
+- name: anthropic
+  version: 2.10.0
+  source: uv.lock
+  registry: https://pypi.org/project/anthropic/2.10.0/
+  repository: https://github.com/anthropics/anthropic-sdk-python
+  license: Apache-2.0
+- name: anyio
+  version: 4.16.0
+  source: uv.lock
+  registry: https://pypi.org/project/anyio/4.16.0/
+  repository: ''
+  license: MIT
+- name: attrs
+  version: 26.1.0
+  source: uv.lock
+  registry: https://pypi.org/project/attrs/26.1.0/
+  repository: https://github.com/python-attrs/attrs
+  license: MIT
+- name: backports-tarfile
+  version: 1.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/backports-tarfile/1.2.0/
+  repository: https://github.com/jaraco/backports.tarfile
+  license: MIT License
+- name: bandit
+  version: 1.9.4
+  source: uv.lock
+  registry: https://pypi.org/project/bandit/1.9.4/
+  repository: https://github.com/PyCQA/bandit
+  license: Apache-2.0
+- name: bcrypt
+  version: 5.0.0
+  source: uv.lock
+  registry: https://pypi.org/project/bcrypt/5.0.0/
+  repository: ''
+  license: Apache-2.0
+- name: beautifulsoup4
+  version: 4.15.0
+  source: uv.lock
+  registry: https://pypi.org/project/beautifulsoup4/4.15.0/
+  repository: https://www.crummy.com/software/BeautifulSoup/bs4/
+  license: MIT License
+- name: boolean-py
+  version: '5.0'
+  source: uv.lock
+  registry: https://pypi.org/project/boolean-py/5.0/
+  repository: https://github.com/bastikr/boolean.py
+  license: BSD-2-Clause
+- name: cachecontrol
+  version: 0.14.4
+  source: uv.lock
+  registry: https://pypi.org/project/cachecontrol/0.14.4/
+  repository: https://github.com/psf/cachecontrol
+  license: Apache-2.0
+- name: certifi
+  version: 2026.10.23
+  source: uv.lock
+  registry: https://pypi.org/project/certifi/2026.10.23/
+  repository: https://github.com/certifi/python-certifi
+  license: MPL-2.0
+- name: cffi
+  version: 2.1.1
+  source: uv.lock
+  registry: https://pypi.org/project/cffi/2.1.1/
+  repository: https://github.com/python-cffi/cffi
+  license: MIT-0
+- name: charset-normalizer
+  version: 3.5.2
+  source: uv.lock
+  registry: https://pypi.org/project/charset-normalizer/3.5.2/
+  repository: https://github.com/jawah/charset_normalizer
+  license: MIT
+- name: click
+  version: 8.5.1
+  source: uv.lock
+  registry: https://pypi.org/project/click/8.5.1/
+  repository: https://github.com/pallets/click/
+  license: BSD-3-Clause
+- name: colorama
+  version: 0.4.6
+  source: uv.lock
+  registry: https://pypi.org/project/colorama/0.4.6/
+  repository: https://github.com/tartley/colorama
+  license: BSD License
+- name: cryptography
+  version: 50.0.2
+  source: uv.lock
+  registry: https://pypi.org/project/cryptography/50.0.2/
+  repository: ''
+  license: Apache-2.0 OR BSD-3-Clause
+- name: cyclonedx-python-lib
+  version: 11.12.0
+  source: uv.lock
+  registry: https://pypi.org/project/cyclonedx-python-lib/11.12.0/
+  repository: https://github.com/CycloneDX/cyclonedx-python-lib
+  license: Apache-2.0
+- name: defusedxml
+  version: 0.7.1
+  source: uv.lock
+  registry: https://pypi.org/project/defusedxml/0.7.1/
+  repository: https://github.com/tiran/defusedxml
+  license: PSFL
+- name: docker
+  version: 7.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/docker/7.2.0/
+  repository: https://github.com/docker/docker-py
+  license: Apache-2.0
+- name: docstring-parser
+  version: 0.18.0
+  source: uv.lock
+  registry: https://pypi.org/project/docstring-parser/0.18.0/
+  repository: ''
+  license: MIT
+- name: execnet
+  version: 2.1.2
+  source: uv.lock
+  registry: https://pypi.org/project/execnet/2.1.2/
+  repository: https://execnet.readthedocs.io/en/latest/
+  license: MIT
+- name: fastembed
+  version: 0.9.1
+  source: uv.lock
+  registry: https://pypi.org/project/fastembed/0.9.1/
+  repository: https://github.com/qdrant/fastembed
+  license: Apache-2.0
+- name: filelock
+  version: 4.2.9
+  source: uv.lock
+  registry: https://pypi.org/project/filelock/4.2.9/
+  repository: https://github.com/tox-dev/filelock
+  license: MIT
+- name: flatbuffers
+  version: 25.12.19
+  source: uv.lock
+  registry: https://pypi.org/project/flatbuffers/25.12.19/
+  repository: https://github.com/google/flatbuffers
+  license: Apache 2.0
+- name: fsspec
+  version: 2026.9.0
+  source: uv.lock
+  registry: https://pypi.org/project/fsspec/2026.9.0/
+  repository: https://github.com/fsspec/filesystem_spec
+  license: BSD-3-Clause
+- name: grpcio
+  version: 1.85.1
+  source: uv.lock
+  registry: https://pypi.org/project/grpcio/1.85.1/
+  repository: https://github.com/grpc/grpc
+  license: Apache-2.0
+- name: h11
+  version: 0.16.0
+  source: uv.lock
+  registry: https://pypi.org/project/h11/0.16.0/
+  repository: https://github.com/python-hyper/h11
+  license: MIT
+- name: h2
+  version: 4.4.1
+  source: uv.lock
+  registry: https://pypi.org/project/h2/4.4.1/
+  repository: https://github.com/python-hyper/h2/
+  license: MIT
+- name: hf-xet
+  version: 1.8.0
+  source: uv.lock
+  registry: https://pypi.org/project/hf-xet/1.8.0/
+  repository: https://github.com/huggingface/xet-core.git
+  license: Apache-2.0
+- name: hpack
+  version: 4.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/hpack/4.2.0/
+  repository: https://github.com/python-hyper/hpack/
+  license: MIT
+- name: httpcore
+  version: 1.0.9
+  source: uv.lock
+  registry: https://pypi.org/project/httpcore/1.0.9/
+  repository: https://github.com/encode/httpcore
+  license: BSD-3-Clause
+- name: httpcore2
+  version: 2.16.0
+  source: uv.lock
+  registry: https://pypi.org/project/httpcore2/2.16.0/
+  repository: https://github.com/pydantic/httpx2/blob/main/src/httpcore2
+  license: BSD-3-Clause
+- name: httpx
+  version: 0.28.1
+  source: uv.lock
+  registry: https://pypi.org/project/httpx/0.28.1/
+  repository: https://github.com/encode/httpx
+  license: BSD-3-Clause
+- name: httpx2
+  version: 2.16.0
+  source: uv.lock
+  registry: https://pypi.org/project/httpx2/2.16.0/
+  repository: https://github.com/pydantic/httpx2
+  license: BSD-3-Clause
+- name: httpx2-jsfetch
+  version: '1.0'
+  source: uv.lock
+  registry: https://pypi.org/project/httpx2-jsfetch/1.0/
+  repository: ''
+  license: BSD-3-Clause
+- name: huggingface-hub
+  version: 1.33.0
+  source: uv.lock
+  registry: https://pypi.org/project/huggingface-hub/1.33.0/
+  repository: https://github.com/huggingface/huggingface_hub
+  license: Apache-2.0
+- name: hyperframe
+  version: 6.1.0
+  source: uv.lock
+  registry: https://pypi.org/project/hyperframe/6.1.0/
+  repository: https://github.com/python-hyper/hyperframe/
+  license: MIT License
+- name: idna
+  version: '3.20'
+  source: uv.lock
+  registry: https://pypi.org/project/idna/3.20/
+  repository: https://github.com/kjd/idna
+  license: BSD-3-Clause
+- name: importlib-metadata
+  version: 10.1.0
+  source: uv.lock
+  registry: https://pypi.org/project/importlib-metadata/10.1.0/
+  repository: https://github.com/python/importlib_metadata
+  license: Apache-2.0
+- name: iniconfig
+  version: 2.3.1
+  source: uv.lock
+  registry: https://pypi.org/project/iniconfig/2.3.1/
+  repository: https://github.com/pytest-dev/iniconfig
+  license: MIT
+- name: invoke
+  version: 3.0.3
+  source: uv.lock
+  registry: https://pypi.org/project/invoke/3.0.3/
+  repository: https://github.com/pyinvoke/invoke
+  license: BSD-2-Clause
+- name: jaraco-classes
+  version: 3.4.0
+  source: uv.lock
+  registry: https://pypi.org/project/jaraco-classes/3.4.0/
+  repository: https://github.com/jaraco/jaraco.classes
+  license: MIT License
+- name: jaraco-context
+  version: 6.1.2
+  source: uv.lock
+  registry: https://pypi.org/project/jaraco-context/6.1.2/
+  repository: https://github.com/jaraco/jaraco.context
+  license: MIT
+- name: jaraco-functools
+  version: 4.6.0
+  source: uv.lock
+  registry: https://pypi.org/project/jaraco-functools/4.6.0/
+  repository: https://github.com/jaraco/jaraco.functools
+  license: MIT
+- name: jeepney
+  version: 0.9.0
+  source: uv.lock
+  registry: https://pypi.org/project/jeepney/0.9.0/
+  repository: https://gitlab.com/takluyver/jeepney
+  license: MIT
+- name: jiter
+  version: 0.18.0
+  source: uv.lock
+  registry: https://pypi.org/project/jiter/0.18.0/
+  repository: https://github.com/pydantic/jiter/
+  license: MIT
+- name: jsonschema
+  version: 4.26.0
+  source: uv.lock
+  registry: https://pypi.org/project/jsonschema/4.26.0/
+  repository: https://github.com/python-jsonschema/jsonschema
+  license: MIT
+- name: jsonschema-specifications
+  version: 2025.9.1
+  source: uv.lock
+  registry: https://pypi.org/project/jsonschema-specifications/2025.9.1/
+  repository: https://github.com/python-jsonschema/jsonschema-specifications
+  license: MIT
+- name: keyring
+  version: 25.7.0
+  source: uv.lock
+  registry: https://pypi.org/project/keyring/25.7.0/
+  repository: https://github.com/jaraco/keyring
+  license: MIT
+- name: langdetect
+  version: 1.0.9
+  source: uv.lock
+  registry: https://pypi.org/project/langdetect/1.0.9/
+  repository: https://github.com/Mimino666/langdetect
+  license: MIT
+- name: license-expression
+  version: 30.4.4
+  source: uv.lock
+  registry: https://pypi.org/project/license-expression/30.4.4/
+  repository: https://github.com/aboutcode-org/license-expression
+  license: Apache-2.0
+- name: loguru
+  version: 0.7.3
+  source: uv.lock
+  registry: https://pypi.org/project/loguru/0.7.3/
+  repository: https://github.com/Delgan/loguru
+  license: MIT License
+- name: markdown-it-py
+  version: 4.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/markdown-it-py/4.2.0/
+  repository: https://github.com/executablebooks/markdown-it-py
+  license: MIT License
+- name: mcp
+  version: 2.3.0
+  source: uv.lock
+  registry: https://pypi.org/project/mcp/2.3.0/
+  repository: https://github.com/modelcontextprotocol/python-sdk
+  license: MIT
+- name: mcp-types
+  version: 2.3.0
+  source: uv.lock
+  registry: https://pypi.org/project/mcp-types/2.3.0/
+  repository: https://github.com/modelcontextprotocol/python-sdk
+  license: MIT
+- name: mdurl
+  version: 0.1.2
+  source: uv.lock
+  registry: https://pypi.org/project/mdurl/0.1.2/
+  repository: https://github.com/executablebooks/mdurl
+  license: MIT License
+- name: mmh3
+  version: 5.3.1
+  source: uv.lock
+  registry: https://pypi.org/project/mmh3/5.3.1/
+  repository: https://github.com/hajimes/mmh3
+  license: MIT License
+- name: more-itertools
+  version: 11.2.1
+  source: uv.lock
+  registry: https://pypi.org/project/more-itertools/11.2.1/
+  repository: https://github.com/more-itertools/more-itertools
+  license: MIT
+- name: msgpack
+  version: 1.2.4
+  source: uv.lock
+  registry: https://pypi.org/project/msgpack/1.2.4/
+  repository: https://github.com/msgpack/msgpack-python/
+  license: Apache-2.0
+- name: numpy
+  version: 2.4.6
+  source: uv.lock
+  registry: https://pypi.org/project/numpy/2.4.6/
+  repository: ''
+  license: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+- name: numpy
+  version: 2.5.4
+  source: uv.lock
+  registry: https://pypi.org/project/numpy/2.5.4/
+  repository: ''
+  license: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+- name: onnxruntime
+  version: 1.31.1
+  source: uv.lock
+  registry: https://pypi.org/project/onnxruntime/1.31.1/
+  repository: https://onnxruntime.ai
+  license: MIT License
+- name: openai
+  version: 3.45.0
+  source: uv.lock
+  registry: https://pypi.org/project/openai/3.45.0/
+  repository: https://github.com/openai/openai-python
+  license: Apache-2.0
+- name: opentelemetry-api
+  version: 1.45.2
+  source: uv.lock
+  registry: https://pypi.org/project/opentelemetry-api/1.45.2/
+  repository: https://github.com/open-telemetry/opentelemetry-python
+  license: Apache-2.0
+- name: packageurl-python
+  version: 0.17.6
+  source: uv.lock
+  registry: https://pypi.org/project/packageurl-python/0.17.6/
+  repository: https://github.com/package-url/packageurl-python
+  license: MIT
+- name: packaging
+  version: '26.3'
+  source: uv.lock
+  registry: https://pypi.org/project/packaging/26.3/
+  repository: https://github.com/pypa/packaging
+  license: Apache-2.0 OR BSD-2-Clause
+- name: paho-mqtt
+  version: 2.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/paho-mqtt/2.2.0/
+  repository: https://github.com/eclipse-paho/paho.mqtt.python
+  license: EPL-2.0 OR BSD-3-Clause
+- name: paramiko
+  version: 5.1.0
+  source: uv.lock
+  registry: https://pypi.org/project/paramiko/5.1.0/
+  repository: https://github.com/paramiko/paramiko
+  license: LGPL-2.1
+- name: pillow
+  version: 13.0.0
+  source: uv.lock
+  registry: https://pypi.org/project/pillow/13.0.0/
+  repository: https://github.com/python-pillow/Pillow
+  license: MIT-CMU
+- name: pip
+  version: '26.3'
+  source: uv.lock
+  registry: https://pypi.org/project/pip/26.3/
+  repository: https://github.com/pypa/pip
+  license: MIT
+- name: pip-api
+  version: 0.0.35
+  source: uv.lock
+  registry: https://pypi.org/project/pip-api/0.0.35/
+  repository: https://github.com/di/pip-api
+  license: Apache Software License
+- name: pip-audit
+  version: 2.10.1
+  source: uv.lock
+  registry: https://pypi.org/project/pip-audit/2.10.1/
+  repository: https://github.com/pypa/pip-audit
+  license: Apache Software License
+- name: pip-requirements-parser
+  version: 32.0.1
+  source: uv.lock
+  registry: https://pypi.org/project/pip-requirements-parser/32.0.1/
+  repository: https://github.com/nexB/pip-requirements-parser
+  license: MIT
+- name: platformdirs
+  version: 4.14.4
+  source: uv.lock
+  registry: https://pypi.org/project/platformdirs/4.14.4/
+  repository: https://github.com/tox-dev/platformdirs
+  license: MIT
+- name: pluggy
+  version: 1.7.0
+  source: uv.lock
+  registry: https://pypi.org/project/pluggy/1.7.0/
+  repository: https://github.com/pytest-dev/pluggy
+  license: MIT
+- name: portalocker
+  version: 4.4.2
+  source: uv.lock
+  registry: https://pypi.org/project/portalocker/4.4.2/
+  repository: ''
+  license: BSD-3-Clause
+- name: protobuf
+  version: 7.36.2
+  source: uv.lock
+  registry: https://pypi.org/project/protobuf/7.36.2/
+  repository: https://developers.google.com/protocol-buffers/
+  license: 3-Clause BSD License
+- name: psutil
+  version: 7.2.2
+  source: uv.lock
+  registry: https://pypi.org/project/psutil/7.2.2/
+  repository: https://github.com/giampaolo/psutil
+  license: BSD-3-Clause
+- name: py-rust-stemmers
+  version: 0.1.8
+  source: uv.lock
+  registry: https://pypi.org/project/py-rust-stemmers/0.1.8/
+  repository: ''
+  license: ''
+- name: py-serializable
+  version: 2.1.0
+  source: uv.lock
+  registry: https://pypi.org/project/py-serializable/2.1.0/
+  repository: https://github.com/madpah/serializable
+  license: Apache-2.0
+- name: pycparser
+  version: '3.12'
+  source: uv.lock
+  registry: https://pypi.org/project/pycparser/3.12/
+  repository: https://github.com/eliben/pycparser
+  license: BSD-3-Clause
+- name: pydantic
+  version: 2.14.3
+  source: uv.lock
+  registry: https://pypi.org/project/pydantic/2.14.3/
+  repository: https://github.com/pydantic/pydantic
+  license: MIT
+- name: pydantic-core
+  version: 2.50.4
+  source: uv.lock
+  registry: https://pypi.org/project/pydantic-core/2.50.4/
+  repository: https://github.com/pydantic/pydantic/tree/main/pydantic-core
+  license: MIT
+- name: pygments
+  version: 2.21.0
+  source: uv.lock
+  registry: https://pypi.org/project/pygments/2.21.0/
+  repository: https://github.com/pygments/pygments
+  license: BSD-2-Clause
+- name: pyjwt
+  version: 2.15.1
+  source: uv.lock
+  registry: https://pypi.org/project/pyjwt/2.15.1/
+  repository: https://github.com/jpadilla/pyjwt
+  license: MIT
+- name: pynacl
+  version: 1.6.2
+  source: uv.lock
+  registry: https://pypi.org/project/pynacl/1.6.2/
+  repository: https://github.com/pyca/pynacl
+  license: Apache-2.0
+- name: pyparsing
+  version: 3.3.3
+  source: uv.lock
+  registry: https://pypi.org/project/pyparsing/3.3.3/
+  repository: https://github.com/pyparsing/pyparsing.git
+  license: MIT
+- name: pypdf
+  version: 7.0.0
+  source: uv.lock
+  registry: https://pypi.org/project/pypdf/7.0.0/
+  repository: https://github.com/py-pdf/pypdf
+  license: BSD-3-Clause
+- name: pyrage
+  version: 1.4.0
+  source: uv.lock
+  registry: https://pypi.org/project/pyrage/1.4.0/
+  repository: https://github.com/woodruffw/pyrage
+  license: ''
+- name: pyside6-essentials
+  version: 6.12.0
+  source: uv.lock
+  registry: https://pypi.org/project/pyside6-essentials/6.12.0/
+  repository: https://code.qt.io/cgit/pyside/pyside-setup.git/
+  license: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+- name: pytest
+  version: 9.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/pytest/9.2.0/
+  repository: https://github.com/pytest-dev/pytest
+  license: MIT
+- name: pytest-xdist
+  version: 3.8.0
+  source: uv.lock
+  registry: https://pypi.org/project/pytest-xdist/3.8.0/
+  repository: https://github.com/pytest-dev/pytest-xdist
+  license: MIT
+- name: python-multipart
+  version: 0.0.33
+  source: uv.lock
+  registry: https://pypi.org/project/python-multipart/0.0.33/
+  repository: https://github.com/Kludex/python-multipart
+  license: Apache-2.0
+- name: pywin32
+  version: '312'
+  source: uv.lock
+  registry: https://pypi.org/project/pywin32/312/
+  repository: https://github.com/mhammond/pywin32
+  license: PSF
+- name: pywin32-ctypes
+  version: 0.2.3
+  source: uv.lock
+  registry: https://pypi.org/project/pywin32-ctypes/0.2.3/
+  repository: https://github.com/enthought/pywin32-ctypes
+  license: BSD-3-Clause
+- name: pyyaml
+  version: 6.0.3
+  source: uv.lock
+  registry: https://pypi.org/project/pyyaml/6.0.3/
+  repository: https://github.com/yaml/pyyaml
+  license: MIT
+- name: qdrant-client
+  version: 1.20.0
+  source: uv.lock
+  registry: https://pypi.org/project/qdrant-client/1.20.0/
+  repository: https://github.com/qdrant/qdrant-client
+  license: Apache-2.0
+- name: qdrant-edge-py
+  version: 0.9.0
+  source: uv.lock
+  registry: https://pypi.org/project/qdrant-edge-py/0.9.0/
+  repository: ''
+  license: Apache-2.0
+- name: referencing
+  version: 0.37.0
+  source: uv.lock
+  registry: https://pypi.org/project/referencing/0.37.0/
+  repository: https://github.com/python-jsonschema/referencing
+  license: MIT
+- name: requests
+  version: 2.34.2
+  source: uv.lock
+  registry: https://pypi.org/project/requests/2.34.2/
+  repository: https://github.com/psf/requests
+  license: Apache-2.0
+- name: rich
+  version: 15.0.0
+  source: uv.lock
+  registry: https://pypi.org/project/rich/15.0.0/
+  repository: https://github.com/Textualize/rich
+  license: MIT
+- name: rpds-py
+  version: 2026.9.1
+  source: uv.lock
+  registry: https://pypi.org/project/rpds-py/2026.9.1/
+  repository: https://github.com/crate-py/rpds
+  license: MIT
+- name: ruff
+  version: 0.17.5
+  source: uv.lock
+  registry: https://pypi.org/project/ruff/0.17.5/
+  repository: https://github.com/astral-sh/ruff
+  license: MIT
+- name: secretstorage
+  version: 3.5.0
+  source: uv.lock
+  registry: https://pypi.org/project/secretstorage/3.5.0/
+  repository: https://github.com/mitya57/secretstorage
+  license: BSD-3-Clause
+- name: shellcheck-py
+  version: 0.11.0.1
+  source: uv.lock
+  registry: https://pypi.org/project/shellcheck-py/0.11.0.1/
+  repository: https://github.com/ryanrhee/shellcheck-py
+  license: MIT
+- name: shiboken6
+  version: 6.12.0
+  source: uv.lock
+  registry: https://pypi.org/project/shiboken6/6.12.0/
+  repository: https://code.qt.io/cgit/pyside/pyside-setup.git/
+  license: LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only
+- name: six
+  version: 1.17.0
+  source: uv.lock
+  registry: https://pypi.org/project/six/1.17.0/
+  repository: https://github.com/benjaminp/six
+  license: MIT
+- name: sniffio
+  version: 1.3.1
+  source: uv.lock
+  registry: https://pypi.org/project/sniffio/1.3.1/
+  repository: https://github.com/python-trio/sniffio
+  license: MIT OR Apache-2.0
+- name: sortedcontainers
+  version: 2.4.0
+  source: uv.lock
+  registry: https://pypi.org/project/sortedcontainers/2.4.0/
+  repository: http://www.grantjenks.com/docs/sortedcontainers/
+  license: Apache 2.0
+- name: soupsieve
+  version: '4.0'
+  source: uv.lock
+  registry: https://pypi.org/project/soupsieve/4.0/
+  repository: https://github.com/facelessuser/soupsieve
+  license: MIT
+- name: sse-starlette
+  version: 3.6.0
+  source: uv.lock
+  registry: https://pypi.org/project/sse-starlette/3.6.0/
+  repository: https://github.com/sysid/sse-starlette
+  license: BSD-3-Clause
+- name: starlette
+  version: 1.10.0
+  source: uv.lock
+  registry: https://pypi.org/project/starlette/1.10.0/
+  repository: https://github.com/Kludex/starlette
+  license: BSD-3-Clause
+- name: stevedore
+  version: 5.9.1
+  source: uv.lock
+  registry: https://pypi.org/project/stevedore/5.9.1/
+  repository: https://opendev.org/openstack/stevedore
+  license: Apache-2.0
+- name: tokenizers
+  version: 0.23.3
+  source: uv.lock
+  registry: https://pypi.org/project/tokenizers/0.23.3/
+  repository: https://github.com/huggingface/tokenizers
+  license: Apache Software License
+- name: tomli
+  version: 2.5.0
+  source: uv.lock
+  registry: https://pypi.org/project/tomli/2.5.0/
+  repository: https://github.com/hukkin/tomli
+  license: MIT
+- name: tomli-w
+  version: 1.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/tomli-w/1.2.0/
+  repository: https://github.com/hukkin/tomli-w
+  license: MIT License
+- name: tqdm
+  version: 4.70.1
+  source: uv.lock
+  registry: https://pypi.org/project/tqdm/4.70.1/
+  repository: ''
+  license: MPL-2.0 AND MIT
+- name: truststore
+  version: 0.10.5
+  source: uv.lock
+  registry: https://pypi.org/project/truststore/0.10.5/
+  repository: https://github.com/sethmlarson/truststore
+  license: MIT
+- name: typing-extensions
+  version: 4.16.0
+  source: uv.lock
+  registry: https://pypi.org/project/typing-extensions/4.16.0/
+  repository: https://github.com/python/typing_extensions
+  license: PSF-2.0
+- name: typing-inspection
+  version: 0.4.4
+  source: uv.lock
+  registry: https://pypi.org/project/typing-inspection/0.4.4/
+  repository: https://github.com/pydantic/typing-inspection
+  license: MIT
+- name: urllib3
+  version: 2.8.0
+  source: uv.lock
+  registry: https://pypi.org/project/urllib3/2.8.0/
+  repository: https://github.com/urllib3/urllib3
+  license: MIT
+- name: uv
+  version: 0.13.9
+  source: uv.lock
+  registry: https://pypi.org/project/uv/0.13.9/
+  repository: https://github.com/astral-sh/uv
+  license: MIT OR Apache-2.0
+- name: uvicorn
+  version: 0.54.0
+  source: uv.lock
+  registry: https://pypi.org/project/uvicorn/0.54.0/
+  repository: https://github.com/Kludex/uvicorn
+  license: BSD-3-Clause
+- name: vulture
+  version: '2.16'
+  source: uv.lock
+  registry: https://pypi.org/project/vulture/2.16/
+  repository: https://github.com/jendrikseipp/vulture
+  license: MIT License
+- name: win32-setctime
+  version: 1.2.1
+  source: uv.lock
+  registry: https://pypi.org/project/win32-setctime/1.2.1/
+  repository: https://github.com/Delgan/win32-setctime
+  license: MIT license
+- name: zipp
+  version: 4.1.2
+  source: uv.lock
+  registry: https://pypi.org/project/zipp/4.1.2/
+  repository: https://github.com/jaraco/zipp
+  license: MIT
+rust:
+- name: adler2
+  version: 2.0.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/adler2/2.0.1
+  repository: https://github.com/oyvindln/adler2
+  license: 0BSD OR MIT OR Apache-2.0
+- name: aead
+  version: 0.5.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/aead/0.5.2
+  repository: https://github.com/RustCrypto/traits
+  license: MIT OR Apache-2.0
+- name: asn1-rs
+  version: 0.7.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/asn1-rs/0.7.2
+  repository: https://github.com/rusticata/asn1-rs.git
+  license: MIT OR Apache-2.0
+- name: asn1-rs-derive
+  version: 0.6.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/asn1-rs-derive/0.6.0
+  repository: https://github.com/rusticata/asn1-rs.git
+  license: MIT OR Apache-2.0
+- name: asn1-rs-impl
+  version: 0.2.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/asn1-rs-impl/0.2.0
+  repository: https://github.com/rusticata/asn1-rs.git
+  license: MIT/Apache-2.0
+- name: atomic-waker
+  version: 1.1.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/atomic-waker/1.1.2
+  repository: https://github.com/smol-rs/atomic-waker
+  license: Apache-2.0 OR MIT
+- name: autocfg
+  version: 1.5.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/autocfg/1.5.1
+  repository: https://github.com/cuviper/autocfg
+  license: Apache-2.0 OR MIT
+- name: base64
+  version: 0.23.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/base64/0.23.1
+  repository: https://github.com/marshallpierce/rust-base64
+  license: MIT OR Apache-2.0
+- name: base64ct
+  version: 1.8.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/base64ct/1.8.3
+  repository: https://github.com/RustCrypto/formats
+  license: Apache-2.0 OR MIT
+- name: bit-vec
+  version: 0.9.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/bit-vec/0.9.1
+  repository: https://github.com/contain-rs/bit-vec
+  license: Apache-2.0 OR MIT
+- name: bitflags
+  version: 1.3.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/bitflags/1.3.2
+  repository: https://github.com/bitflags/bitflags
+  license: MIT/Apache-2.0
+- name: block-buffer
+  version: 0.10.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/block-buffer/0.10.4
+  repository: https://github.com/RustCrypto/utils
+  license: MIT OR Apache-2.0
+- name: block-buffer
+  version: 0.12.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/block-buffer/0.12.1
+  repository: https://github.com/RustCrypto/utils
+  license: MIT OR Apache-2.0
+- name: bytes
+  version: 1.12.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/bytes/1.12.1
+  repository: https://github.com/tokio-rs/bytes
+  license: MIT
+- name: cc
+  version: 1.10.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/cc/1.10.0
+  repository: https://github.com/rust-lang/cc-rs
+  license: MIT OR Apache-2.0
+- name: cfg-if
+  version: 1.0.5
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/cfg-if/1.0.5
+  repository: https://github.com/rust-lang/cfg-if
+  license: MIT OR Apache-2.0
+- name: chacha20
+  version: 0.9.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/chacha20/0.9.1
+  repository: https://github.com/RustCrypto/stream-ciphers
+  license: Apache-2.0 OR MIT
+- name: chacha20poly1305
+  version: 0.10.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/chacha20poly1305/0.10.1
+  repository: https://github.com/RustCrypto/AEADs
+  license: Apache-2.0 OR MIT
+- name: cipher
+  version: 0.4.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/cipher/0.4.4
+  repository: https://github.com/RustCrypto/traits
+  license: MIT OR Apache-2.0
+- name: const-oid
+  version: 0.10.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/const-oid/0.10.3
+  repository: https://github.com/RustCrypto/formats
+  license: Apache-2.0 OR MIT
+- name: cpufeatures
+  version: 0.2.17
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/cpufeatures/0.2.17
+  repository: https://github.com/RustCrypto/utils
+  license: MIT OR Apache-2.0
+- name: cpufeatures
+  version: 0.3.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/cpufeatures/0.3.1
+  repository: https://github.com/RustCrypto/utils
+  license: MIT OR Apache-2.0
+- name: crc32fast
+  version: 1.5.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/crc32fast/1.5.4
+  repository: https://github.com/srijs/rust-crc32fast
+  license: MIT OR Apache-2.0
+- name: crypto-common
+  version: 0.1.7
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/crypto-common/0.1.7
+  repository: https://github.com/RustCrypto/traits
+  license: MIT OR Apache-2.0
+- name: crypto-common
+  version: 0.2.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/crypto-common/0.2.2
+  repository: https://github.com/RustCrypto/traits
+  license: MIT OR Apache-2.0
+- name: curve25519-dalek
+  version: 4.1.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/curve25519-dalek/4.1.3
+  repository: https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
+  license: BSD-3-Clause
+- name: curve25519-dalek
+  version: 5.1.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/curve25519-dalek/5.1.0
+  repository: https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek
+  license: BSD-3-Clause
+- name: curve25519-dalek-derive
+  version: 0.1.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/curve25519-dalek-derive/0.1.1
+  repository: https://github.com/dalek-cryptography/curve25519-dalek
+  license: MIT/Apache-2.0
+- name: data-encoding
+  version: 2.11.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/data-encoding/2.11.1
+  repository: https://github.com/ia0/data-encoding
+  license: MIT
+- name: der
+  version: 0.8.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/der/0.8.3
+  repository: https://github.com/RustCrypto/formats
+  license: Apache-2.0 OR MIT
+- name: der-parser
+  version: 10.0.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/der-parser/10.0.0
+  repository: https://github.com/rusticata/der-parser.git
+  license: MIT OR Apache-2.0
+- name: deranged
+  version: 0.5.9
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/deranged/0.5.9
+  repository: https://github.com/jhpratt/deranged
+  license: MIT OR Apache-2.0
+- name: digest
+  version: 0.10.7
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/digest/0.10.7
+  repository: https://github.com/RustCrypto/traits
+  license: MIT OR Apache-2.0
+- name: digest
+  version: 0.11.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/digest/0.11.3
+  repository: https://github.com/RustCrypto/traits
+  license: MIT OR Apache-2.0
+- name: displaydoc
+  version: 0.2.7
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/displaydoc/0.2.7
+  repository: https://github.com/yaahc/displaydoc
+  license: MIT OR Apache-2.0
+- name: ed25519
+  version: 3.0.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/ed25519/3.0.0
+  repository: https://github.com/RustCrypto/signatures
+  license: Apache-2.0 OR MIT
+- name: ed25519-dalek
+  version: 3.0.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/ed25519-dalek/3.0.0
+  repository: https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek
+  license: BSD-3-Clause
+- name: fdeflate
+  version: 0.3.7
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/fdeflate/0.3.7
+  repository: https://github.com/image-rs/fdeflate
+  license: MIT OR Apache-2.0
+- name: fiat-crypto
+  version: 0.2.9
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/fiat-crypto/0.2.9
+  repository: https://github.com/mit-plv/fiat-crypto
+  license: MIT OR Apache-2.0 OR BSD-1-Clause
+- name: fiat-crypto
+  version: 0.3.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/fiat-crypto/0.3.0
+  repository: https://github.com/mit-plv/fiat-crypto
+  license: MIT OR Apache-2.0 OR BSD-1-Clause
+- name: find-msvc-tools
+  version: 0.1.15
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/find-msvc-tools/0.1.15
+  repository: https://github.com/rust-lang/cc-rs
+  license: MIT OR Apache-2.0
+- name: flate2
+  version: 1.1.11
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/flate2/1.1.11
+  repository: https://github.com/rust-lang/flate2-rs
+  license: MIT OR Apache-2.0
+- name: futures-channel
+  version: 0.3.34
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/futures-channel/0.3.34
+  repository: https://github.com/rust-lang/futures-rs
+  license: MIT OR Apache-2.0
+- name: futures-core
+  version: 0.3.34
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/futures-core/0.3.34
+  repository: https://github.com/rust-lang/futures-rs
+  license: MIT OR Apache-2.0
+- name: generic-array
+  version: 0.14.7
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/generic-array/0.14.7
+  repository: https://github.com/fizyk20/generic-array.git
+  license: MIT
+- name: getrandom
+  version: 0.2.17
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/getrandom/0.2.17
+  repository: https://github.com/rust-random/getrandom
+  license: MIT OR Apache-2.0
+- name: hkdf
+  version: 0.12.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/hkdf/0.12.4
+  repository: https://github.com/RustCrypto/KDFs/
+  license: MIT OR Apache-2.0
+- name: hmac
+  version: 0.12.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/hmac/0.12.1
+  repository: https://github.com/RustCrypto/MACs
+  license: MIT OR Apache-2.0
+- name: http
+  version: 1.5.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/http/1.5.0
+  repository: https://github.com/hyperium/http
+  license: MIT OR Apache-2.0
+- name: http-body
+  version: 1.1.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/http-body/1.1.0
+  repository: https://github.com/hyperium/http-body
+  license: MIT
+- name: http-body-util
+  version: 0.1.5
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/http-body-util/0.1.5
+  repository: https://github.com/hyperium/http-body
+  license: MIT
+- name: httparse
+  version: 1.10.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/httparse/1.10.1
+  repository: https://github.com/seanmonstar/httparse
+  license: MIT OR Apache-2.0
+- name: httpdate
+  version: 1.0.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/httpdate/1.0.3
+  repository: https://github.com/pyfisch/httpdate
+  license: MIT OR Apache-2.0
+- name: hybrid-array
+  version: 0.4.15
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/hybrid-array/0.4.15
+  repository: https://github.com/RustCrypto/hybrid-array
+  license: MIT OR Apache-2.0
+- name: hyper
+  version: 1.11.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/hyper/1.11.1
+  repository: https://github.com/hyperium/hyper
+  license: MIT
+- name: hyper-util
+  version: 0.1.21
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/hyper-util/0.1.21
+  repository: https://github.com/hyperium/hyper-util
+  license: MIT
+- name: inout
+  version: 0.1.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/inout/0.1.4
+  repository: https://github.com/RustCrypto/utils
+  license: MIT OR Apache-2.0
+- name: itoa
+  version: 1.0.18
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/itoa/1.0.18
+  repository: https://github.com/dtolnay/itoa
+  license: MIT OR Apache-2.0
+- name: jpeg-decoder
+  version: 0.3.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/jpeg-decoder/0.3.2
+  repository: https://github.com/image-rs/jpeg-decoder
+  license: MIT OR Apache-2.0
+- name: lazy_static
+  version: 1.5.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/lazy_static/1.5.1
+  repository: https://github.com/rust-lang-nursery/lazy-static.rs
+  license: MIT OR Apache-2.0
+- name: libc
+  version: 0.2.191
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/libc/0.2.191
+  repository: https://github.com/rust-lang/libc
+  license: MIT OR Apache-2.0
+- name: memchr
+  version: 2.8.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/memchr/2.8.3
+  repository: https://github.com/BurntSushi/memchr
+  license: Unlicense OR MIT
+- name: minimal-lexical
+  version: 0.2.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/minimal-lexical/0.2.1
+  repository: https://github.com/Alexhuszagh/minimal-lexical
+  license: MIT/Apache-2.0
+- name: miniz_oxide
+  version: 0.8.9
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/miniz_oxide/0.8.9
+  repository: https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
+  license: MIT OR Zlib OR Apache-2.0
+- name: miniz_oxide
+  version: 0.9.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/miniz_oxide/0.9.1
+  repository: https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
+  license: MIT OR Zlib OR Apache-2.0
+- name: mio
+  version: 1.2.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/mio/1.2.4
+  repository: https://github.com/tokio-rs/mio
+  license: MIT
+- name: nom
+  version: 7.1.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/nom/7.1.3
+  repository: https://github.com/rust-bakery/nom
+  license: MIT
+- name: num-bigint
+  version: 0.4.8
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/num-bigint/0.4.8
+  repository: https://github.com/rust-num/num-bigint
+  license: MIT OR Apache-2.0
+- name: num-conv
+  version: 0.2.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/num-conv/0.2.2
+  repository: https://github.com/jhpratt/num-conv
+  license: MIT OR Apache-2.0
+- name: num-integer
+  version: 0.1.47
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/num-integer/0.1.47
+  repository: https://github.com/rust-num/num-integer
+  license: MIT OR Apache-2.0
+- name: num-traits
+  version: 0.2.19
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/num-traits/0.2.19
+  repository: https://github.com/rust-num/num-traits
+  license: MIT OR Apache-2.0
+- name: oid-registry
+  version: 0.8.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/oid-registry/0.8.1
+  repository: https://github.com/rusticata/oid-registry.git
+  license: MIT OR Apache-2.0
+- name: once_cell
+  version: 1.21.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/once_cell/1.21.4
+  repository: https://github.com/matklad/once_cell
+  license: MIT OR Apache-2.0
+- name: opaque-debug
+  version: 0.3.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/opaque-debug/0.3.1
+  repository: https://github.com/RustCrypto/utils
+  license: MIT OR Apache-2.0
+- name: pem
+  version: 4.0.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/pem/4.0.0
+  repository: https://github.com/jcreekmore/pem-rs.git
+  license: MIT
+- name: pin-project-lite
+  version: 0.2.19
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/pin-project-lite/0.2.19
+  repository: https://github.com/taiki-e/pin-project-lite
+  license: Apache-2.0 OR MIT
+- name: pkcs8
+  version: 0.11.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/pkcs8/0.11.0
+  repository: https://github.com/RustCrypto/formats
+  license: Apache-2.0 OR MIT
+- name: png
+  version: 0.17.16
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/png/0.17.16
+  repository: https://github.com/image-rs/image-png
+  license: MIT OR Apache-2.0
+- name: poly1305
+  version: 0.8.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/poly1305/0.8.0
+  repository: https://github.com/RustCrypto/universal-hashes
+  license: Apache-2.0 OR MIT
+- name: powerfmt
+  version: 0.2.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/powerfmt/0.2.1
+  repository: https://github.com/jhpratt/powerfmt
+  license: MIT OR Apache-2.0
+- name: proc-macro2
+  version: 1.0.107
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/proc-macro2/1.0.107
+  repository: https://github.com/dtolnay/proc-macro2
+  license: MIT OR Apache-2.0
+- name: quote
+  version: 1.0.47
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/quote/1.0.47
+  repository: https://github.com/dtolnay/quote
+  license: MIT OR Apache-2.0
+- name: rand_core
+  version: 0.6.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/rand_core/0.6.4
+  repository: https://github.com/rust-lang-nursery/rand
+  license: MIT OR Apache-2.0
+- name: rcgen
+  version: 0.14.10
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/rcgen/0.14.10
+  repository: https://github.com/rustls/rcgen
+  license: MIT OR Apache-2.0
+- name: ring
+  version: 0.17.14
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/ring/0.17.14
+  repository: https://github.com/briansmith/ring
+  license: Apache-2.0 AND ISC
+- name: rustc_version
+  version: 0.4.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/rustc_version/0.4.1
+  repository: https://github.com/djc/rustc-version-rs
+  license: MIT OR Apache-2.0
+- name: rusticata-macros
+  version: 4.1.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/rusticata-macros/4.1.0
+  repository: https://github.com/rusticata/rusticata-macros.git
+  license: MIT/Apache-2.0
+- name: rustls
+  version: 0.23.46
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/rustls/0.23.46
+  repository: https://github.com/rustls/rustls
+  license: Apache-2.0 OR ISC OR MIT
+- name: rustls-pki-types
+  version: 1.15.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/rustls-pki-types/1.15.1
+  repository: https://github.com/rustls/pki-types
+  license: MIT OR Apache-2.0
+- name: rustls-webpki
+  version: 0.103.16
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/rustls-webpki/0.103.16
+  repository: https://github.com/rustls/webpki
+  license: ISC
+- name: ryu
+  version: 1.0.23
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/ryu/1.0.23
+  repository: https://github.com/dtolnay/ryu
+  license: Apache-2.0 OR BSL-1.0
+- name: semver
+  version: 1.0.28
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/semver/1.0.28
+  repository: https://github.com/dtolnay/semver
+  license: MIT OR Apache-2.0
+- name: serde
+  version: 1.0.229
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/serde/1.0.229
+  repository: https://github.com/serde-rs/serde
+  license: MIT OR Apache-2.0
+- name: serde_core
+  version: 1.0.229
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/serde_core/1.0.229
+  repository: https://github.com/serde-rs/serde
+  license: MIT OR Apache-2.0
+- name: serde_derive
+  version: 1.0.229
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/serde_derive/1.0.229
+  repository: https://github.com/serde-rs/serde
+  license: MIT OR Apache-2.0
+- name: serde_json
+  version: 1.0.128
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/serde_json/1.0.128
+  repository: https://github.com/serde-rs/json
+  license: MIT OR Apache-2.0
+- name: sha2
+  version: 0.10.8
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/sha2/0.10.8
+  repository: https://github.com/RustCrypto/hashes
+  license: MIT OR Apache-2.0
+- name: sha2
+  version: 0.11.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/sha2/0.11.3
+  repository: https://github.com/RustCrypto/hashes
+  license: MIT OR Apache-2.0
+- name: shlex
+  version: 2.0.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/shlex/2.0.1
+  repository: https://github.com/comex/rust-shlex
+  license: MIT OR Apache-2.0
+- name: signature
+  version: 3.0.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/signature/3.0.0
+  repository: https://github.com/RustCrypto/traits
+  license: Apache-2.0 OR MIT
+- name: simd-adler32
+  version: 0.3.10
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/simd-adler32/0.3.10
+  repository: https://github.com/mcountryman/simd-adler32
+  license: MIT
+- name: smallvec
+  version: 1.16.4
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/smallvec/1.16.4
+  repository: https://github.com/smallvec/smallvec
+  license: MIT OR Apache-2.0
+- name: socket2
+  version: 0.6.5
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/socket2/0.6.5
+  repository: https://github.com/rust-lang/socket2
+  license: MIT OR Apache-2.0
+- name: spake2
+  version: 0.4.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/spake2/0.4.0
+  repository: https://github.com/RustCrypto/PAKEs
+  license: MIT OR Apache-2.0
+- name: spki
+  version: 0.8.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/spki/0.8.1
+  repository: https://github.com/RustCrypto/formats
+  license: Apache-2.0 OR MIT
+- name: subtle
+  version: 2.6.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/subtle/2.6.1
+  repository: https://github.com/dalek-cryptography/subtle
+  license: BSD-3-Clause
+- name: syn
+  version: 2.0.119
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/syn/2.0.119
+  repository: https://github.com/dtolnay/syn
+  license: MIT OR Apache-2.0
+- name: syn
+  version: 3.0.9
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/syn/3.0.9
+  repository: https://github.com/dtolnay/syn
+  license: MIT OR Apache-2.0
+- name: synstructure
+  version: 0.13.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/synstructure/0.13.2
+  repository: https://github.com/mystor/synstructure
+  license: MIT
+- name: thiserror
+  version: 2.0.21
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/thiserror/2.0.21
+  repository: https://github.com/dtolnay/thiserror
+  license: MIT OR Apache-2.0
+- name: thiserror-impl
+  version: 2.0.21
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/thiserror-impl/2.0.21
+  repository: https://github.com/dtolnay/thiserror
+  license: MIT OR Apache-2.0
+- name: time
+  version: 0.3.55
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/time/0.3.55
+  repository: https://github.com/time-rs/time
+  license: MIT OR Apache-2.0
+- name: time-core
+  version: 0.1.9
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/time-core/0.1.9
+  repository: https://github.com/time-rs/time
+  license: MIT OR Apache-2.0
+- name: time-macros
+  version: 0.2.32
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/time-macros/0.2.32
+  repository: https://github.com/time-rs/time
+  license: MIT OR Apache-2.0
+- name: tokio
+  version: 1.53.3
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/tokio/1.53.3
+  repository: https://github.com/tokio-rs/tokio
+  license: MIT
+- name: tokio-macros
+  version: 2.7.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/tokio-macros/2.7.2
+  repository: https://github.com/tokio-rs/tokio
+  license: MIT
+- name: tokio-rustls
+  version: 0.26.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/tokio-rustls/0.26.6
+  repository: https://github.com/rustls/tokio-rustls
+  license: MIT OR Apache-2.0
+- name: try-lock
+  version: 0.2.5
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/try-lock/0.2.5
+  repository: https://github.com/seanmonstar/try-lock
+  license: MIT
+- name: typenum
+  version: 1.20.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/typenum/1.20.1
+  repository: https://github.com/paholg/typenum
+  license: MIT OR Apache-2.0
+- name: unicode-ident
+  version: 1.0.27
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/unicode-ident/1.0.27
+  repository: https://github.com/dtolnay/unicode-ident
+  license: (MIT OR Apache-2.0) AND Unicode-3.0
+- name: universal-hash
+  version: 0.5.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/universal-hash/0.5.1
+  repository: https://github.com/RustCrypto/traits
+  license: MIT OR Apache-2.0
+- name: untrusted
+  version: 0.9.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/untrusted/0.9.0
+  repository: https://github.com/briansmith/untrusted
+  license: ISC
+- name: version_check
+  version: 0.9.5
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/version_check/0.9.5
+  repository: https://github.com/SergioBenitez/version_check
+  license: MIT/Apache-2.0
+- name: want
+  version: 0.3.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/want/0.3.2
+  repository: https://github.com/seanmonstar/want
+  license: MIT
+- name: wasi
+  version: 0.11.1+wasi-snapshot-preview1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1
+  repository: https://github.com/bytecodealliance/wasi-rs
+  license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+- name: windows-link
+  version: 0.2.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows-link/0.2.1
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows-sys
+  version: 0.52.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows-sys/0.52.0
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows-sys
+  version: 0.61.2
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows-sys/0.61.2
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows-targets
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows-targets/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_aarch64_gnullvm
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_aarch64_gnullvm/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_aarch64_msvc
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_aarch64_msvc/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_i686_gnu
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_i686_gnu/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_i686_gnullvm
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_i686_gnullvm/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_i686_msvc
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_i686_msvc/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_x86_64_gnu
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_x86_64_gnu/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_x86_64_gnullvm
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_x86_64_gnullvm/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: windows_x86_64_msvc
+  version: 0.52.6
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/windows_x86_64_msvc/0.52.6
+  repository: https://github.com/microsoft/windows-rs
+  license: MIT OR Apache-2.0
+- name: x509-parser
+  version: 0.18.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/x509-parser/0.18.1
+  repository: https://github.com/rusticata/x509-parser.git
+  license: MIT OR Apache-2.0
+- name: yasna
+  version: 0.6.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/yasna/0.6.0
+  repository: https://github.com/qnighy/yasna.rs
+  license: MIT OR Apache-2.0
+- name: zeroize
+  version: 1.9.1
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/zeroize/1.9.1
+  repository: https://github.com/RustCrypto/utils
+  license: Apache-2.0 OR MIT
+- name: zlib-rs
+  version: 0.6.8
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/zlib-rs/0.6.8
+  repository: https://github.com/trifectatechfoundation/zlib-rs
+  license: Zlib
+target_images:
+- name: datasets
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/datasets/
+  repository: https://github.com/huggingface/datasets
+  license: Apache 2.0
+- name: huggingface-hub
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/huggingface-hub/
+  repository: https://github.com/huggingface/huggingface_hub
+  license: Apache-2.0
+- name: numpy
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/numpy/
+  repository: ''
+  license: BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0
+- name: onnx
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/onnx/
+  repository: https://github.com/onnx/onnx
+  license: Apache-2.0
+- name: onnxruntime
+  version: unpinned
+  source: targets/_template/Dockerfile
+  registry: https://pypi.org/project/onnxruntime/
+  repository: https://onnxruntime.ai
+  license: MIT License
+- name: onnxruntime-gpu
+  version: unpinned
+  source: targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/onnxruntime-gpu/
+  repository: https://onnxruntime.ai
+  license: MIT License
+- name: protobuf
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/protobuf/
+  repository: https://developers.google.com/protocol-buffers/
+  license: 3-Clause BSD License
+- name: psutil
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/psutil/
+  repository: https://github.com/giampaolo/psutil
+  license: BSD-3-Clause
+- name: pyyaml
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/pyyaml/
+  repository: https://github.com/yaml/pyyaml
+  license: MIT
+- name: requests
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/requests/
+  repository: https://github.com/psf/requests
+  license: Apache-2.0
+- name: safetensors
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/safetensors/
+  repository: https://github.com/huggingface/safetensors
+  license: Apache Software License
+- name: scipy
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/scipy/
+  repository: ''
+  license: BSD License
+- name: sentencepiece
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/sentencepiece/
+  repository: https://github.com/google/sentencepiece
+  license: Apache-2.0
+- name: tokenizers
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/tokenizers/
+  repository: https://github.com/huggingface/tokenizers
+  license: Apache Software License
+- name: torch
+  version: unpinned
+  source: targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/torch/
+  repository: https://github.com/pytorch/pytorch
+  license: Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib
+- name: torchaudio
+  version: unpinned
+  source: targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/torchaudio/
+  repository: https://github.com/pytorch/audio
+  license: BSD License
+- name: torchvision
+  version: unpinned
+  source: targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/torchvision/
+  repository: https://github.com/pytorch/vision
+  license: BSD
+- name: tqdm
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/tqdm/
+  repository: ''
+  license: MPL-2.0 AND MIT
+- name: transformers
+  version: unpinned
+  source: targets/_template/Dockerfile, targets/_template/Dockerfile.gpu
+  registry: https://pypi.org/project/transformers/
+  repository: https://github.com/huggingface/transformers
+  license: Apache 2.0 License
+github_actions:
+- name: actions/attest-build-provenance
+  version: v4.2.2
+  commit: 4d101475d8b20a2381f78447822ac1eab6504dd8
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=actions/attest-build-provenance
+  repository: https://github.com/actions/attest-build-provenance
+  license: ''
+- name: actions/cache
+  version: v6.1.0
+  commit: 55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=actions/cache
+  repository: https://github.com/actions/cache
+  license: ''
+- name: actions/checkout
+  version: v7.0.1
+  commit: 3d3c42e5aac5ba805825da76410c181273ba90b1
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=actions/checkout
+  repository: https://github.com/actions/checkout
+  license: ''
+- name: actions/download-artifact
+  version: v8.0.2
+  commit: 9000827ccba6bdab643e8b6fd33ac0654aef8333
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=actions/download-artifact
+  repository: https://github.com/actions/download-artifact
+  license: ''
+- name: actions/setup-python
+  version: v7.1.0
+  commit: 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=actions/setup-python
+  repository: https://github.com/actions/setup-python
+  license: ''
+- name: actions/upload-artifact
+  version: v7.0.2
+  commit: cf430e030ddbb5b0abf93d22962f4752f3646cd9
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=actions/upload-artifact
+  repository: https://github.com/actions/upload-artifact
+  license: ''
+- name: astral-sh/setup-uv
+  version: v10.4.0
+  commit: 1db35dd8eee11c5894872e0b383ae6c406cf738d
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=astral-sh/setup-uv
+  repository: https://github.com/astral-sh/setup-uv
+  license: ''
+- name: docker/build-push-action
+  version: v7.4.0
+  commit: c3c9e263c25d99ce0380d002d59b67737d91b0dc
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=docker/build-push-action
+  repository: https://github.com/docker/build-push-action
+  license: ''
+- name: docker/setup-buildx-action
+  version: v4.4.1
+  commit: f87e5991a6d7451dcb8d9637bfbc97413f497069
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=docker/setup-buildx-action
+  repository: https://github.com/docker/setup-buildx-action
+  license: ''
+- name: github/codeql-action
+  version: v4.39.3
+  commit: 33d7b85da1a04171e211befe2c739303b9a4c066
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=github/codeql-action
+  repository: https://github.com/github/codeql-action
+  license: ''
+- name: hadolint/hadolint-action
+  version: v3.5.0
+  commit: 06be81baf89a55ffd0e24b8f04a4185738dd3387
+  source: .github/workflows
+  registry: https://github.com/marketplace?query=hadolint/hadolint-action
+  repository: https://github.com/hadolint/hadolint-action
+  license: ''

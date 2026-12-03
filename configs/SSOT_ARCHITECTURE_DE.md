@@ -1,4 +1,4 @@
-Version 3.4.0 · Stand 2026-10-30
+Version 3.4.0 · Stand 2026-12-03
 
 [English](SSOT_ARCHITECTURE.md) · **Deutsch**
 
@@ -18,8 +18,11 @@ des Projekts liegen.
   Normalisierung und Prüfung. Der Profil-Parser lädt sie und setzt sie durch. Sie ist neu und noch nicht
   veröffentlicht.
 - **`project_sources.yml`** und **`detailed_project_sources.yml`** sind ein Nachschlagekatalog vorgelagerter
-  Projekte und Dokumentationslinks für Entwickler. Im Betrieb liest das Framework nur die Dokumentationslinks für
-  Hardware aus `project_sources.yml` (für Deep Ingest).
+  Projekte und Dokumentationslinks. Im Betrieb liest das Framework die Dokumentationslinks für Hardware aus
+  `project_sources.yml` (für Deep Ingest), seine Modellvorschläge und jeden Eintrag mit Repository oder Link als
+  Manifest der externen Projekte, das Ditto liest, mit den Einträgen von `detailed_project_sources.yml`, die dem
+  Katalog fehlen. **`project_dependencies.yml`** ist der erzeugte Teil des Manifests: jedes Python-Paket, Crate, Paket
+  der Target-Images und jede GitHub Action der Lock-Dateien, Dockerfiles und Workflows.
 - Deine eigenen Einstellungen landen in **`config.yml`** im Einstellungsordner. Die Datei ist persönlich und wird
   nie committet.
 
@@ -30,8 +33,9 @@ des Projekts liegen.
 | `llm_providers.yml` | Vorlagen der KI-Anbieter, die Ditto nutzen kann | ja | `orchestrator/llm/catalog.py` |
 | `llama_runtime.yml` | Der llama.cpp-Pin (Commit), die vorgebauten llama.cpp-Archive, CUDA-Toolkits und Builder-Basen für selbst gebautes llama.cpp, festgelegte GGUF-Modelle, Servervorgaben, Regeln für das empfohlene Modell | ja | `orchestrator/runtime/catalog.py`; den Pin auch `orchestrator/utils/llama_pin.py` |
 | `hardware_probe_schema.yml` | Schlüssel der Datei der Hardware-Probe (Schema 2): Typ, Prüfung, Quelle und Normalisierung je Betriebssystem, ob ein Schlüssel in den Leistungsschlüssel eingeht | ja, wenn ein Hardware-Profil gelesen wird | `orchestrator/runtime/profile.py` |
-| `project_sources.yml` | Katalog vorgelagerter Projekte: Repositorys, Versionen, Dokumentationslinks, Notizen | nur die `docs_*`-Links von `hardware_targets` | Menschen; `scripts/validate_ssot.py`, `scripts/sync_ssot.py`; `orchestrator/Core/doc_sources.py` (Deep-Ingest-Fenster, Ressource `lcf://knowledge/doc-sources`) |
-| `detailed_project_sources.yml` | Ausführliche Entwicklerreferenz: Anleitungen, Entscheidungsbäume, weitere Herstellerabschnitte | nein | Menschen; `scripts/sync_ssot.py` |
+| `project_sources.yml` | Katalog vorgelagerter Projekte: Repositorys, Versionen, Links, Lizenzen, Notizen; die Modellvorschläge | ja: die `docs_*`-Links von `hardware_targets`, `models` und `tiny_models` und jeder Eintrag mit Repository oder Link (das Manifest) | Menschen; `scripts/validate_ssot.py`, `scripts/sync_ssot.py`; `orchestrator/Core/doc_sources.py` (Deep-Ingest-Fenster, Ressourcen `lcf://knowledge/doc-sources` und `lcf://models/suggestions`); `orchestrator/Core/project_manifest.py` (`search_knowledge` Scope `projects`, Ressource `lcf://knowledge/projects`) |
+| `detailed_project_sources.yml` | Ausführliche Entwicklerreferenz: Anleitungen, Entscheidungsbäume, weitere Herstellerabschnitte | nur die Einträge, die dem Katalog fehlen, als Teil des Manifests | Menschen; `scripts/sync_ssot.py`; `orchestrator/Core/project_manifest.py` |
+| `project_dependencies.yml` (erzeugt) | Der erzeugte Teil des Manifests: Python-Pakete (`uv.lock`), Crates (`rust/Cargo.lock`), die Python-Pakete der Target-Images und die GitHub Actions der CI, jeweils mit Version, Seite der Paketquelle, Repository und Lizenz | ja, als Teil des Manifests | `scripts/dependency_manifest.py` schreibt sie; `orchestrator/Core/project_manifest.py`; `tests/test_project_manifest.py` |
 | `config.yml` (nicht in git) | Deine Einstellungen | ja | `orchestrator/Core/config_manager.py` |
 | `SSOT_ARCHITECTURE.md`, `SSOT_ARCHITECTURE_DE.md` | Dieses Dokument | nein | Menschen |
 
@@ -241,23 +245,28 @@ inference_backends:
 
 Was die Datei **nicht** ist (ihr Kopfkommentar sagt dasselbe):
 
-- Im Betrieb werden nur die `docs_*`-Links von `hardware_targets` gelesen: Sie füllen das Deep-Ingest-Fenster für
-  Hersteller und SDK einer Probe, und KI-Clients lesen sie über die Ressource `lcf://knowledge/doc-sources`. Nichts
-  wird eingelesen, bevor eine Person es startet. Die Datei wird nicht in Umgebungsvariablen für die Build-Container
-  übersetzt.
+- Sie wird nicht von selbst eingelesen. Im Betrieb füllen die `docs_*`-Links von `hardware_targets` das
+  Deep-Ingest-Fenster für Hersteller und SDK einer Probe (KI-Clients lesen sie über die Ressource
+  `lcf://knowledge/doc-sources`), und jeder Eintrag mit Repository oder Link gehört zum Manifest, das Ditto liest
+  (`search_knowledge` mit Scope `projects`, Ressource `lcf://knowledge/projects`). Nichts wird eingelesen, bevor eine
+  Person es startet. Die Datei wird nicht in Umgebungsvariablen für die Build-Container übersetzt.
 - Ihre Versionen sind nicht die Versionen, mit denen gebaut wird. Builds nutzen, was das Dockerfile des Targets
   festlegt, und den llama.cpp-Pin in `llama_runtime.yml`, nach dessen Commit Target-Images und der lokale
   Modellserver bauen. Ihr llama.cpp-Eintrag wird trotzdem gegen diesen Pin geprüft.
 - Sie hat keine Roadmap. Die Roadmap des Projekts steht in [docs/ROADMAP_DE.md](../docs/ROADMAP_DE.md).
 
-Nutze sie als Liste von Links und Notizen. Halte Notizen kurz, verwende vollständige URLs und führe nach einer
-Änderung das Prüfskript aus.
+Nutze sie als Liste von Links und Notizen. Halte Notizen kurz, verwende vollständige URLs, gib jedem Eintrag mit
+Repository seine `license` (aus der LICENSE-Datei oder der Paketseite des Projekts gelesen) und führe nach einer
+Änderung das Prüfskript aus. `tests/test_project_manifest.py` schlägt fehl, wenn ein GitHub-Repository, das das
+Framework nennt, in ihr (oder in `detailed_project_sources.yml`) fehlt oder wenn `project_dependencies.yml` nicht mehr
+führt, was die Lock-Dateien enthalten; dann `python scripts/dependency_manifest.py` ausführen (`--offline` nur für die
+Listen).
 
 ## detailed_project_sources.yml
 
 Die längere Entwicklerreferenz: Grundsätze für das Deployment, Quantisierungsformate und ein Entscheidungsbaum sowie
 ausführlichere Herstellerabschnitte (etwa `rockchip_npu`, `nvidia_jetson`, `intel_ecosystem`, `hailo_ai`, `amd_rocm`,
-`riscv`). Auch sie liest das Framework nicht. Sie kann hinter `project_sources.yml` zurückliegen; widersprechen sich
+`riscv`). Das Framework liest nur die Einträge, die `project_sources.yml` fehlen, als Teil des Manifests. Sie kann hinter `project_sources.yml` zurückliegen; widersprechen sich
 beide bei einem Link oder einer Version, wird zuerst `project_sources.yml` aktualisiert.
 
 ## Die Skripte
