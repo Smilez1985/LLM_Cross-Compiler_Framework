@@ -1704,14 +1704,15 @@ reason; the maintainer reviews the plan.
 `llmcf-detect` is one Rust program on the board that runs vision models on Rockchip's NPU: it takes an image or the
 frames of a source, prepares them the way the model wants them, runs the model, decodes its outputs into results and
 gives them back as JSON, as events or as video. It is a new crate `rust/llmcf-detect` in the existing workspace, under
-the same pinned toolchain, release profile, cargo-deny rules and exact pins as the gateway, and it serves HTTP with the
-gateway's stack (tokio current-thread and hyper 1). Planned ([decision](#decision-round-136)): the engine serves HTTP
-with `tiny_http` (0.12, plain HTTP, the server of the maintainer's project chimera) and the standard library's threads
-instead of tokio and hyper: the accept loop hands each request to a thread of its own, at most 16 at once (one more
-gets 503), the inference runs on the request's thread under the engine's lock, the source runs on a thread of its
-own, the latest result is shared through a mutex and a condition variable, and the event stream is a chunked body
-whose reader waits for the next result with the keep-alive interval as its timeout, so a follower that left ends its
-reader and the source stops after the linger time as before. tiny_http sets no read timeouts of its own: the engine
+the same pinned toolchain, release profile, cargo-deny rules and exact pins as the gateway. It serves HTTP with
+`tiny_http` (0.12, plain HTTP, the server of the maintainer's project chimera) and the standard library's threads, not
+with tokio and hyper ([decision](#decision-round-136)): the accept loop hands each request to a thread of its own, at
+most 16 at once (one more gets 503), the inference runs on the request's thread under the engine's lock, the source
+runs on a thread of its own, the newest result is shared through a mutex and a condition variable with a generation
+number, and the engine writes the event stream itself as chunks, each flushed at once (tiny_http's own chunked writer
+holds 8 KiB back), waiting for the next result with the keep-alive interval as its timeout, so a follower that left
+ends its stream at the next write and the source stops after the linger time as before. tiny_http sets no read
+timeouts of its own: the engine
 listens only on loopback, the gateway, its only client, keeps its timeouts, and the body stays capped at 16 MiB. The
 gateway keeps tokio and hyper: it serves TLS in local-network mode with rustls 0.23, streams answers and notices
 clients that leave the queue, and tiny_http offers TLS only with rustls 0.20, which gets no fixes. It listens only on the board's loopback, on its block's port (8093, the port `propose.py`

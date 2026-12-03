@@ -1815,14 +1815,15 @@ die des Assistenten, markiert mit „hier entschieden“ und ihrem Grund; der Ma
 oder die Bilder einer Quelle, bereitet sie so auf, wie das Modell sie will, führt das Modell aus, wertet seine Ausgänge
 zu Ergebnissen aus und gibt sie als JSON, als Ereignisse oder als Video zurück. Es ist eine neue Crate
 `rust/llmcf-detect` im bestehenden Workspace, unter derselben festgelegten Toolchain, demselben Release-Profil,
-denselben cargo-deny-Regeln und exakten Pins wie das Gateway, und es bedient HTTP mit dem Stack des Gateways (tokio
-current-thread und hyper 1). Geplant ([Entscheidung](#decision-round-136)): Die Engine bedient HTTP mit `tiny_http`
-(0.12, reines HTTP, der Server des Projekts chimera des Maintainers) und den Threads der Standardbibliothek statt mit
-tokio und hyper: Die Annahmeschleife gibt jede Anfrage an einen eigenen Thread, höchstens 16 zugleich (eine weitere
-bekommt 503), die Inferenz läuft im Thread der Anfrage unter der Sperre der Engine, die Quelle läuft in einem eigenen
-Thread, das neueste Ergebnis wird über einen Mutex und eine Bedingungsvariable geteilt, und der Ereignisstrom ist ein
-gestückelter Body, dessen Leser mit dem Keep-alive-Intervall als Zeitgrenze auf das nächste Ergebnis wartet, sodass
-ein gegangener Folgender seinen Leser beendet und die Quelle wie bisher nach der Nachlaufzeit stoppt. tiny_http setzt
+denselben cargo-deny-Regeln und exakten Pins wie das Gateway. Es bedient HTTP mit `tiny_http` (0.12, reines HTTP,
+der Server des Projekts chimera des Maintainers) und den Threads der Standardbibliothek, nicht mit tokio und hyper
+([Entscheidung](#decision-round-136)): Die Annahmeschleife gibt jede Anfrage an einen eigenen Thread, höchstens 16
+zugleich (eine weitere bekommt 503), die Inferenz läuft im Thread der Anfrage unter der Sperre der Engine, die Quelle
+läuft in einem eigenen Thread, das neueste Ergebnis wird über einen Mutex und eine Bedingungsvariable mit einer
+Generationsnummer geteilt, und die Engine schreibt den Ereignisstrom selbst als Stücke, jedes sofort gesendet (der
+eigene Stück-Schreiber von tiny_http hält 8 KiB zurück), und wartet mit dem Keep-alive-Intervall als Zeitgrenze auf
+das nächste Ergebnis, sodass ein gegangener Folgender seinen Strom beim nächsten Schreiben beendet und die Quelle wie
+bisher nach der Nachlaufzeit stoppt. tiny_http setzt
 selbst keine Lese-Zeitgrenzen: Die Engine lauscht nur auf dem Loopback, das Gateway, ihr einziger Client, behält seine
 Zeitgrenzen, und der Body bleibt auf 16 MiB begrenzt. Das Gateway behält tokio und hyper: Es bedient im Modus fürs
 lokale Netz TLS mit rustls 0.23, streamt Antworten und bemerkt Clients, die die Warteschlange verlassen, und

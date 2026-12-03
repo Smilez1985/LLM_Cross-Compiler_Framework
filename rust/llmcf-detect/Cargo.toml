@@ -13,16 +13,13 @@ description = "The LLM Cross-Compiler Framework's vision engine on the board: RK
 # the program answers --sim-npu with "no simulated NPU" (CI checks both).
 sim-npu = []
 
-# The gateway's HTTP stack (tokio current-thread and hyper 1, HTTP/1.1 only), exact pins as there; libc only for
+# tiny_http for HTTP/1.1 on loopback with the standard library's threads (DESIGN, decision round 136; the server of
+# the maintainer's project chimera, without TLS: the gateway is the engine's only client), exact pin; libc only for
 # dlopen of Rockchip's runtime by its absolute path; sha2 as llmcf-install has it (the model checked against its card
 # at every start); serde for the strict JSON reader (a key twice is refused); pure Rust JPEG and PNG decoders, so the
 # board needs no image library for posted images and image files.
 [dependencies]
-tokio = { version = "=1.53.3", default-features = false, features = ["rt", "net", "time", "sync", "io-util", "macros"] }
-hyper = { version = "=1.11.1", default-features = false, features = ["http1", "server"] }
-hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
-http-body-util = { version = "=0.1.5", default-features = false }
-bytes = { version = "=1.12.1", default-features = false, features = ["std"] }
+tiny_http = { version = "=0.12.0", default-features = false }
 serde = { version = "=1.0.229", default-features = false, features = ["std"] }
 serde_json = { version = "=1.0.128", default-features = false, features = ["std"] }
 sha2 = { version = "=0.10.8", default-features = false, features = ["std"] }

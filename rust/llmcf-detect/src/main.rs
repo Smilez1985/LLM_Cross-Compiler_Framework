@@ -122,34 +122,28 @@ fn main() -> ExitCode {
             }
         }
     };
-    let rt = match tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(4).build() {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("llmcf-detect: no runtime: {e}");
-            return ExitCode::from(1);
-        }
-    };
-    let (tx, _) = tokio::sync::watch::channel(None);
     let state = Arc::new(server::State {
         engine: Arc::new(Mutex::new(None)),
         ready: AtomicBool::new(false),
         failed: Mutex::new(None),
         uploads: AtomicU64::new(0),
         followers: AtomicUsize::new(0),
-        results: tx,
+        results: server::Results::default(),
         source,
     });
     let port = s.port;
-    let result = rt.block_on(async move {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-            .await
+    let result = (|| -> Result<(), String> {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", port))
             .map_err(|e| format!("cannot listen on port {port}: {e}"))?;
         eprintln!("llmcf-detect {}: listening on loopback port {port}; loading the model", env!("CARGO_PKG_VERSION"));
         let st = state.clone();
-        let loading = tokio::task::spawn_blocking(move || load(&s));
-        let serving = tokio::spawn(server::serve(state.clone(), listener));
-        match loading.await {
-            Ok(Ok(eng)) => {
+        let serving = std::thread::Builder::new()
+            .name("server".into())
+            .spawn(move || server::serve(st, listener))
+            .map_err(|e| format!("cannot start the server: {e}"))?;
+        // the model loads on this thread while /health answers 503
+        match load(&s) {
+            Ok(eng) => {
                 eprintln!(
                     "llmcf-detect: model ready ({}, {} classes, runtime {}, driver {})",
                     eng.card.post.word(),
@@ -160,21 +154,20 @@ fn main() -> ExitCode {
                 for w in &eng.warnings {
                     eprintln!("llmcf-detect: warning: {w}");
                 }
-                if let Ok(mut g) = st.engine.lock() {
+                if let Ok(mut g) = state.engine.lock() {
                     *g = Some(eng);
                 }
-                st.ready.store(true, Relaxed);
+                state.ready.store(true, Relaxed);
             }
-            Ok(Err(e)) => {
-                if let Ok(mut f) = st.failed.lock() {
+            Err(e) => {
+                if let Ok(mut f) = state.failed.lock() {
                     *f = Some(e.clone());
                 }
                 return Err(e);
             }
-            Err(_) => return Err("the model's loading stopped".into()),
         }
-        serving.await.map_err(|_| "the server stopped".to_string())?
-    });
+        serving.join().map_err(|_| "the server stopped".to_string())?
+    })();
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
