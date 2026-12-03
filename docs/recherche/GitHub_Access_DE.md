@@ -66,6 +66,10 @@ Anfrage und Antworten des Maintainers vom 2026-12-03 ([Entscheidung](../DESIGN_D
 - Zum Token (zwei freiwillige Geheimnisse, ein Lese-Token und ein klassisches PR-Token, oder eines für beides): „alles
   anbieten / hybrid, user entscheided was er tut“.
 - Zum Lesen (vor jeder Suche gefragt oder dauerhaft in den Werkzeugrechten erlaubt): „hybrid, user entscheided“.
+- Später am selben Tag ([Entscheidung](../DESIGN_DE.md#decision-round-136)), wie das Lesen eine eigene Erlaubnis
+  bekommt, während die 40 gelisteten Werkzeuge voll sind: „Optionales Tool (Empfohlen)“, das optionale Werkzeug
+  `search_upstream`; wie ein Pull Request entsteht: „Ditto führt aus“, Ditto ruft für Fork, Push und Pull Request je
+  ein Werkzeug auf, und die Person bestätigt jeden Aufruf.
 
 ## 5. Offene Punkte
 
