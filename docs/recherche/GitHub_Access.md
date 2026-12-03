@@ -64,6 +64,10 @@ The maintainer's request and answers of 2026-12-03 ([decision](../DESIGN.md#deci
 - On the token (two optional secrets, a read token and a classic PR token, or one for both): offer everything, hybrid, the
   person decides.
 - On reading (asked before each search, or allowed for good in the tool permissions): hybrid, the person decides.
+- Later the same day ([decision](../DESIGN.md#decision-round-136)), on how reading gets its own permission while the
+  40 listed tools are full: the recommended option, the optional tool `search_upstream`; on how a pull request
+  is made: Ditto carries it out, calling a tool for the fork, the push and the pull request, and the person confirms
+  each call.
 
 ## 5. Open points
 
