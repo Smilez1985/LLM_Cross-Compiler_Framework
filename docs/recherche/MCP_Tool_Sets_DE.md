@@ -11,7 +11,7 @@ Fakten stammen aus der zitierten Quelle. Mit **[Schlussfolgerung]** markierter T
 Der Maintainer fragte, ob der Modul-Wizard einen eigenen MCP-Server bekommen soll, weil die 40 gelisteten Werkzeuge
 des Frameworks voll sind: Dieser Server böte nur, was der Wizard braucht, und falls ein Client höchstens 40 Werkzeuge
 über alle seine Server nimmt, hinge das Framework beim Start und Ende des Wizards den einen Server aus und den anderen
-ein. Der Maintainer wollte zuerst die Recherche; noch ist nichts entschieden oder gebaut.
+ein. Der Maintainer wollte zuerst die Recherche; die Entscheidung steht in Abschnitt 6.
 
 ## 1. Woher die 40 kommt, und die Grenzen der Clients heute
 
@@ -111,6 +111,10 @@ auch ohne sie funktionieren: mit dem Satz, den der Client bei seinem nächsten S
 
 Möglichkeit 2, wahlweise mit 3, beendete auch die Regel, dass jede neue Funktion ein optionales Werkzeug werden muss,
 sobald die 40 voll sind: Ein Satz hat eigenen Platz.
+
+**Entschieden am 2026-12-03** ([Entscheidung](../DESIGN_DE.md#decision-round-137)): kein zweiter Server; Möglichkeit 2
+mit Möglichkeit 3 als Opt-in pro Aufrufer; `MAX_LISTED_TOOLS = 40` bleibt nur als Schwelle einer Warnung für Cursor,
+und der Katalog darf darüber wachsen. Cursors eigene Grenze wird als Cursors Sache hingenommen.
 
 ## 7. Offene Punkte
 
