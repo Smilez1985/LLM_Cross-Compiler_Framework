@@ -28,6 +28,7 @@ Zurück zur [README](../README_DE.md) · Funktionen im Detail: [Features_DE.md](
 - [build](#build): `start`, `preflight`, `tune`, `save`, `deps`, `status`
 - [deploy](#deploy): `list-artifacts`, `package`, `run`, `devices`, `ssh-config`
 - [ditto](#ditto): `login`, `logout`, `auth`, `setup`, `ask`, `console`, `eval`, `runtime`, `models`
+- [upstream](#upstream): die Issues und Pull Requests der Upstream-Projekte auf GitHub (`search`, `issue`, `pull`, `rules`)
 - [tools](#tools): `list`, `permissions`, `audit`
 - [agents](#agents): `list`, `search`, `add`, `remove`, `login`, `run`
 - [mcp](#mcp): `serve`, `config`, `token add|list|rotate|revoke`
@@ -169,6 +170,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `ditto runtime export-source/import-source` | Den festgelegten llama.cpp-Quelltext als Git-Bundle auf einen Rechner ohne Netz tragen (am Commit geprüft) |
 | `ditto models list/download` | Die Modellstufen für den Offline-Modus |
 | `ditto cache` / `ditto cache set` | Das Speicherbudget von Dittos lokalem Server: Prompt-Cache, Haltezeit, KV-Cache |
+| `upstream search/issue/pull/rules` | Die Issues und Pull Requests der Projekte, die llmcf nutzt, von GitHub gelesen (nur die Repositories des Manifests) |
 | `tools list` / `tools permissions` / `tools audit` | Die Tools des Frameworks, ihre Berechtigungen und das Audit-Log |
 | `agents list/search/add/remove/login/run` | Externe ACP-Agenten, die du auswählst (Claude Agent, Codex, Gemini CLI, dein eigenes Programm), mit den Werkzeugen des Frameworks |
 | `mcp serve` / `mcp config` | Den MCP-Server betreiben / zeigen, wie man KI-Clients verbindet |
@@ -2509,6 +2511,41 @@ des KV-Caches und **Übernehmen**; über der weichen Grenze dieselbe Frage).
 
 ---
 
+## upstream
+
+```
+llm-cli upstream search|issue|pull|rules
+```
+
+Liest die Issues und Pull Requests der Projekte, die llmcf nutzt, auf GitHub, um zu sehen, ob ein Problem upstream
+bekannt oder schon behoben ist, bevor es noch einmal gelöst wird. Gelesen werden nur die GitHub-Repositories des
+Manifests (`search_knowledge` mit `scope` `projects`, oder
+[Die Projekte, die Ditto nachschlagen kann](Features_DE.md#die-projekte-die-ditto-nachschlagen-kann)); ein Repository
+wird als `owner/name`, mit seiner Adresse oder dem Namen des Manifest-Eintrags (`llama_cpp`) genannt. Nichts wird nach
+GitHub geschrieben und nichts gespeichert. Jeder Text, der zurückkommt, stammt von Fremden und wird als reiner Text
+ausgegeben.
+
+| Befehl | Bedeutung |
+|---|---|
+| `search QUERY` | Passende Issues und Pull Requests: `--repository` (ohne es die drei Repositories, die das Manifest für die Frage zuerst nennt; die Ausgabe nennt sie), `--state all\|open\|closed`, `--kind both\|issue\|pr`, `--limit N` (1 bis 20, Standard 10), `--json`. Die Frage geht zuerst durch den Datenschutzfilter; eine Frage mit einem Pfad dieses Rechners oder einem Geheimnis wird abgelehnt und nirgends hingeschickt. GitHub nimmt höchstens 256 Zeichen samt Repositories. |
+| `issue REPOSITORY NUMBER` | Der Text eines Issues oder Pull Requests und seine ersten 30 Kommentare. `--json`. |
+| `pull REPOSITORY NUMBER` | Die geänderten Dateien eines Pull Requests und sein Diff (nach 100.000 Bytes gekürzt, und es sagt das). `--json`. |
+| `rules REPOSITORY` | Die Beitragsregeln des Repositories: `CONTRIBUTING.md` (im Wurzelverzeichnis oder in `.github/`), `AGENTS.md` und die Pull-Request-Vorlage unter ihren üblichen Namen; die fehlenden werden genannt. `--json`. |
+
+Ohne Token gelten GitHubs Grenzen für anonymes Lesen (10 Suchen pro Minute, 60 andere Lesezugriffe pro Stunde); ein
+Token hebt sie an: `llm-cli secrets set github_token` (ein fein abgestuftes Token mit reinem Lesezugriff auf öffentliche
+Repositories genügt). Bittet GitHub zu warten, sagt der Befehl, wie lange, und vorher geht kein Aufruf hinaus. Der
+Offline-Modus lehnt ihn ab.
+
+KI-Apps und Ditto erreichen dasselbe Lesen über das optionale Werkzeug `search_upstream` (aktiviere es in
+[`tools permissions`](#tools-permissions); es fragt dich vor jedem Aufruf, oder du erlaubst es dort dauerhaft).
+
+In der GUI: **Ditto > Upstream-Issues...** (das Repository, die Frage, Zustand, Art und höchstens Treffer; **Suchen**;
+ein in der Tabelle gewählter Treffer setzt die Nummer für **Issue lesen** und **Diff des Pull Requests lesen**;
+**Beitragsregeln lesen**).
+
+---
+
 ## tools
 
 Die Tools des Frameworks sind das, was Ditto und MCP-Clients verwenden: 16 nur lesende Tools (`list_targets`,
@@ -2949,6 +2986,7 @@ Namen, die das Framework verwendet:
 | `hf_token` | Zugangsbeschränkte Hugging-Face-Modelle in Builds und die Hugging-Face-Tools der KI-Clients (`get_hf_model_info`, `download_hf_file`): nur im Framework gelesen, nie an eine KI weitergegeben; ohne es senden sie gar kein Token (nie eins aus `HF_TOKEN` oder dem Hugging-Face-Home-Ordner) |
 | `qdrant_api_key` | Ein entfernter Qdrant-Server für die Wissensbasis (Einstellung `qdrant_url`) |
 | `community_signing_key`, `community_age_identity` | Deine Schlüssel für Community-Pakete, beim ersten Mal von [`llm-cli zoo`](#zoo-keys) oder vom Community-Export und -Import der GUI angelegt; nicht von Hand setzen |
+| `github_token` | Optional: GitHubs höhere Grenzen beim Lesen der Issues und Pull Requests der Upstream-Projekte ([`llm-cli upstream`](#upstream), das Werkzeug `search_upstream`); ein fein abgestuftes Token mit reinem Lesezugriff auf öffentliche Repositories genügt |
 
 ```bash
 llm-cli secrets set hf_token

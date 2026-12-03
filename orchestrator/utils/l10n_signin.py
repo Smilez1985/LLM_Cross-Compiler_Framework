@@ -45,6 +45,10 @@ TEXTS = {
                                                 "reading the balance of the expert's DeepInfra account",
         "secrets.what.cloudflare_api_token": "Optional: a Cloudflare API token with an AI Gateway read permission, "
                                              "only for reading the gateway's credit balance",
+        "secrets.what.github_token": "Optional: a GitHub token for reading the issues and pull requests of the "
+                                     "projects the framework uses with GitHub's higher limits (a fine-grained token with "
+                                     "read-only access to public repositories is enough); without it GitHub's lower "
+                                     "limits for anonymous reads apply",
         "secrets.what.qdrant_api_key": "API key of a remote Qdrant server for the knowledge base (setting "
                                        "qdrant_url)",
         "secrets.what.community_signing_key": "Your signing key for community packs (created on first use; set it "
@@ -205,6 +209,10 @@ TEXTS = {
                                                 "Experten zu lesen",
         "secrets.what.cloudflare_api_token": "Optional: ein API-Token von Cloudflare mit Lese-Berechtigung für AI "
                                              "Gateway, nur um das Guthaben des Gateways zu lesen",
+        "secrets.what.github_token": "Optional: ein GitHub-Token, um die Issues und Pull Requests der Projekte, die "
+                                     "das Framework nutzt, mit GitHubs höheren Grenzen zu lesen (ein fein abgestuftes Token "
+                                     "mit reinem Lesezugriff auf öffentliche Repositories genügt); ohne es gelten "
+                                     "GitHubs niedrigere Grenzen für anonymes Lesen",
         "secrets.what.qdrant_api_key": "API-Schlüssel eines entfernten Qdrant-Servers für die Wissensbasis "
                                        "(Einstellung qdrant_url)",
         "secrets.what.community_signing_key": "Dein Signaturschlüssel für Community-Pakete (beim ersten Gebrauch "

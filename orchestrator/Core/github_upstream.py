@@ -1,0 +1,437 @@
+#!/usr/bin/env python3
+"""
+Reading the issues and pull requests of the projects llmcf uses, on GitHub (DESIGN, Ditto, the local runtime and the
+LLM layer; DESIGN round 135 and 136; research docs/recherche/GitHub_Access.md).
+
+- Only the GitHub repositories of the manifest (Core/project_manifest.py: the catalogue, the reference and the
+  generated dependencies) are read; any other repository is refused before anything is sent.
+- `search`: issues and pull requests through `GET /search/issues` with `repo:` qualifiers. GitHub caps a query at 256
+  characters, so a search names one repository, or, without one, the three hand-written catalogue entries the
+  manifest's search ranks first for the question (the result names them).
+- `issue`: an issue's or a pull request's text and its first comments; `pull`: a pull request's changed files and its
+  diff, capped; `rules`: the repository's CONTRIBUTING, AGENTS and pull-request template files.
+- The question goes through the privacy filter first (`web_search.prepare_query`: a path of this computer or a secret is
+  refused). Every text that comes back is a stranger's and is returned as such, capped.
+- GitHub's limits are kept: a refusal at a limit (403 or 429 with `x-ratelimit-remaining: 0` or `retry-after`) stops
+  further calls of that kind in this process until the time GitHub names; nothing is retried by itself.
+- A token is optional (`github_token`, or `github_pr_token`, from the key management); without one GitHub's limits for
+  anonymous reads apply (10 searches a minute, 60 requests an hour).
+
+Nothing here writes anything; the pull-request steps are in Core/github_pull_request.py.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+API = "https://api.github.com"
+API_VERSION = "2022-11-28"
+QUERY_LIMIT = 256            # GitHub's cap on a search query
+SEARCH_REPOS = 3             # repositories searched when none is named
+MAX_RESULTS = 20
+BODY_CAP = 600               # characters of an issue's text in a search hit
+ISSUE_BODY_CAP = 8000
+COMMENT_CAP = 2000
+MAX_COMMENTS = 30
+MAX_FILES = 100
+DIFF_CAP = 100_000           # bytes of a pull request's diff
+RULE_CAP = 20_000            # characters of one rules file
+READ_CAP = 4 * 1024 * 1024   # bytes read of one answer
+TIMEOUT = 30
+RULE_FILES = ("CONTRIBUTING.md", ".github/CONTRIBUTING.md", "AGENTS.md", ".github/pull_request_template.md",
+              ".github/PULL_REQUEST_TEMPLATE.md", "PULL_REQUEST_TEMPLATE.md")
+STATES = ("open", "closed", "all")
+KINDS = ("issue", "pr", "both")
+READ_SECRET, PR_SECRET = "github_token", "github_pr_token"
+_REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+
+
+class UpstreamError(Exception):
+    """A refusal or a failure, said in plain words; `wait` is the seconds GitHub asks to wait, where it names them."""
+
+    def __init__(self, message: str, *, code: str = "failed", wait: Optional[int] = None, status: int = 0):
+        super().__init__(message)
+        self.code, self.wait, self.status = code, wait, status
+
+
+@dataclass(frozen=True)
+class Answer:
+    status: int
+    headers: Dict[str, str]
+    body: bytes
+
+
+Http = Callable[[str, str, Dict[str, str], Optional[bytes]], Answer]
+
+
+def _requests_http(method: str, url: str, headers: Dict[str, str], body: Optional[bytes]) -> Answer:
+    """One call to api.github.com: no redirect is followed to another host, the answer is read up to READ_CAP."""
+    import requests
+    for _ in range(3):
+        response = requests.request(method, url, headers=headers, data=body, timeout=TIMEOUT, allow_redirects=False,
+                                    stream=True)
+        location = response.headers.get("location", "")
+        if response.status_code in (301, 302, 307, 308) and location.startswith(API + "/"):
+            url = location        # a renamed repository: GitHub moves the call within its API
+            response.close()
+            continue
+        data = response.raw.read(READ_CAP + 1, decode_content=True)
+        response.close()
+        if len(data) > READ_CAP:
+            raise UpstreamError("GitHub's answer is larger than the framework reads.")
+        return Answer(response.status_code, {k.lower(): v for k, v in response.headers.items()}, data)
+    raise UpstreamError("GitHub moved the call more than twice.")
+
+
+# --- the repositories of the manifest ---------------------------------------------------------------------------------
+
+def manifest_repositories() -> Dict[str, Any]:
+    """owner/name (lower case) -> the manifest's entry, the hand-written ones first."""
+    from orchestrator.Core import project_manifest as pm
+    out: Dict[str, Any] = {}
+    for project in pm.all_projects():
+        key = pm.repo_key(project.repository)
+        if key and key not in out:
+            out[key] = project
+    return out
+
+
+def resolve(repository: str, repositories: Optional[Dict[str, Any]] = None) -> str:
+    """A repository of the manifest as owner/name, from owner/name, a GitHub address or a manifest entry's name."""
+    from orchestrator.Core import project_manifest as pm
+    known = repositories if repositories is not None else manifest_repositories()
+    wanted = (repository or "").strip()
+    key = pm.repo_key(wanted) or (wanted.lower() if _REPO.match(wanted) else "")
+    if not key:
+        entry = pm.entry(wanted)
+        key = pm.repo_key(entry.repository) if entry is not None else ""
+    if not key or key not in known:
+        raise UpstreamError(f"'{wanted[:100]}' is no GitHub repository of the manifest; only those are read.",
+                            code="invalid_input")
+    return key
+
+
+def repositories_for(question: str, limit: int = SEARCH_REPOS) -> List[str]:
+    """The hand-written catalogue's GitHub repositories the manifest's search ranks first for the question."""
+    from orchestrator.Core import project_manifest as pm
+    out: List[str] = []
+    for project in pm.search(question, limit=50):
+        key = pm.repo_key(project.repository)
+        if key and project.part == "catalogue" and key not in out:
+            out.append(key)
+        if len(out) >= limit:
+            break
+    return out
+
+
+# --- results ----------------------------------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Hit:
+    repository: str
+    number: int
+    kind: str            # issue | pr
+    state: str
+    title: str
+    address: str
+    comments: int
+    updated: str
+    labels: Tuple[str, ...]
+    excerpt: str
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    query: str
+    repositories: Tuple[str, ...]
+    total: int
+    hits: Tuple[Hit, ...]
+
+
+@dataclass(frozen=True)
+class Comment:
+    author: str
+    created: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Issue:
+    repository: str
+    number: int
+    kind: str
+    state: str
+    title: str
+    address: str
+    author: str
+    created: str
+    text: str
+    comments_total: int
+    comments: Tuple[Comment, ...]
+    merged: Optional[bool] = None
+
+
+@dataclass(frozen=True)
+class ChangedFile:
+    name: str
+    status: str
+    additions: int
+    deletions: int
+
+
+@dataclass(frozen=True)
+class Pull:
+    repository: str
+    number: int
+    title: str
+    state: str
+    files: Tuple[ChangedFile, ...]
+    files_total: int
+    diff: str
+    diff_cut: bool
+
+
+@dataclass(frozen=True)
+class RuleFile:
+    path: str
+    text: str
+    cut: bool
+
+
+@dataclass(frozen=True)
+class Rules:
+    repository: str
+    files: Tuple[RuleFile, ...]
+    missing: Tuple[str, ...]
+
+
+def _cap(text: Any, limit: int) -> str:
+    value = "" if text is None else str(text)
+    return value if len(value) <= limit else value[:limit] + " ..."
+
+
+def _text(value: Any) -> str:
+    return "" if value is None else str(value)
+
+
+# --- the client -------------------------------------------------------------------------------------------------------
+
+_LIMITS: Dict[str, float] = {}       # kind (search | core) -> the moment GitHub allows the next call
+_LIMITS_LOCK = threading.Lock()
+
+
+@dataclass
+class GitHubReader:
+    token: str = ""
+    http: Http = field(default=_requests_http)
+    clock: Callable[[], float] = field(default=time.time)
+
+    def _headers(self, accept: str = "application/vnd.github+json") -> Dict[str, str]:
+        from orchestrator.Core.ecb_rates import user_agent
+        headers = {"Accept": accept, "X-GitHub-Api-Version": API_VERSION, "User-Agent": user_agent()}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        return headers
+
+    def _call(self, kind: str, method: str, path: str, *, accept: str = "application/vnd.github+json",
+              body: Optional[Dict[str, Any]] = None, ok: Tuple[int, ...] = (200,)) -> Answer:
+        now = self.clock()
+        with _LIMITS_LOCK:
+            until = _LIMITS.get(kind, 0.0)
+        if until > now:
+            wait = int(until - now) + 1
+            raise UpstreamError(f"GitHub asked to wait; the next call is possible in {wait} seconds.",
+                                code="rate_limited", wait=wait)
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        headers = self._headers(accept)
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            answer = self.http(method, API + path, headers, data)
+        except UpstreamError:
+            raise
+        except Exception as e:  # noqa: BLE001 - the network: said plainly, never retried by itself
+            raise UpstreamError(f"GitHub could not be reached: {type(e).__name__}.") from None
+        if answer.status in (403, 429):
+            wait = self._wait_of(answer)
+            if wait is not None:
+                with _LIMITS_LOCK:
+                    _LIMITS[kind] = self.clock() + wait
+                hint = "" if self.token else " A GitHub token in the key management raises the limit."
+                raise UpstreamError(f"GitHub's limit is reached; it allows the next call in {wait} seconds.{hint}",
+                                    code="rate_limited", wait=wait, status=answer.status)
+        if answer.status not in ok:
+            raise UpstreamError(self._refusal(answer), status=answer.status,
+                                code="not_found" if answer.status == 404 else "failed")
+        return answer
+
+    def _wait_of(self, answer: Answer) -> Optional[int]:
+        retry = answer.headers.get("retry-after", "")
+        if retry.strip().isdigit():
+            return max(1, int(retry))
+        if answer.headers.get("x-ratelimit-remaining", "") == "0":
+            reset = answer.headers.get("x-ratelimit-reset", "")
+            if reset.strip().isdigit():
+                return max(1, int(int(reset) - self.clock()) + 1)
+            return 60
+        return None
+
+    @staticmethod
+    def _refusal(answer: Answer) -> str:
+        try:
+            message = _text(json.loads(answer.body.decode("utf-8", "replace")).get("message"))
+        except (ValueError, AttributeError):
+            message = ""
+        named = {401: "the token is wrong, expired or revoked", 403: "GitHub refused it",
+                 404: "it does not exist or is not readable", 422: "GitHub could not take the request"}
+        reason = named.get(answer.status, f"GitHub answered {answer.status}")
+        return f"{reason} (HTTP {answer.status})" + (f": {_cap(message, 200)}" if message else "")
+
+    def _json(self, kind: str, path: str) -> Any:
+        answer = self._call(kind, "GET", path)
+        try:
+            return json.loads(answer.body.decode("utf-8"))
+        except ValueError:
+            raise UpstreamError("GitHub's answer is no JSON.") from None
+
+    # --- reading ---------------------------------------------------------------------------------------------------
+
+    def search(self, question: str, repositories: List[str], state: str = "all", kind: str = "both",
+               limit: int = 10) -> SearchResult:
+        from urllib.parse import quote
+        if not repositories:
+            raise UpstreamError("No GitHub repository of the manifest fits the question; name one.",
+                                code="invalid_input")
+        qualifiers = []
+        if kind != "both":
+            qualifiers.append("is:issue" if kind == "issue" else "is:pr")
+        if state != "all":
+            qualifiers.append(f"is:{state}")
+        qualifiers += [f"repo:{r}" for r in repositories]
+        query = " ".join([question.strip(), *qualifiers])
+        if len(query) > QUERY_LIMIT:
+            raise UpstreamError(f"The search is longer than GitHub takes ({QUERY_LIMIT} characters); use fewer words.",
+                                code="invalid_input")
+        per_page = max(1, min(MAX_RESULTS, limit))
+        data = self._json("search", f"/search/issues?q={quote(query)}&per_page={per_page}&sort=updated&order=desc")
+        hits = []
+        for item in (data.get("items") or [])[:per_page] if isinstance(data, dict) else []:
+            if not isinstance(item, dict):
+                continue
+            repo = _text(item.get("repository_url")).rsplit("/repos/", 1)[-1].lower()
+            hits.append(Hit(repo, int(item.get("number") or 0), "pr" if item.get("pull_request") else "issue",
+                            _text(item.get("state")), _cap(item.get("title"), 300), _text(item.get("html_url")),
+                            int(item.get("comments") or 0), _text(item.get("updated_at")),
+                            tuple(_cap(lb.get("name"), 60) for lb in item.get("labels") or [] if isinstance(lb, dict)),
+                            _cap(item.get("body"), BODY_CAP)))
+        return SearchResult(query, tuple(repositories), int(data.get("total_count") or 0) if isinstance(data, dict)
+                            else 0, tuple(hits))
+
+    def issue(self, repository: str, number: int) -> Issue:
+        data = self._json("core", f"/repos/{repository}/issues/{int(number)}")
+        if not isinstance(data, dict):
+            raise UpstreamError("GitHub's answer is no issue.")
+        comments: List[Comment] = []
+        total = int(data.get("comments") or 0)
+        if total:
+            raw = self._json("core", f"/repos/{repository}/issues/{int(number)}/comments?per_page={MAX_COMMENTS}")
+            for c in raw if isinstance(raw, list) else []:
+                if isinstance(c, dict):
+                    comments.append(Comment(_text((c.get("user") or {}).get("login")), _text(c.get("created_at")),
+                                            _cap(c.get("body"), COMMENT_CAP)))
+        is_pr = bool(data.get("pull_request"))
+        merged = None
+        if is_pr:
+            merged = bool((data.get("pull_request") or {}).get("merged_at"))
+        return Issue(repository, int(number), "pr" if is_pr else "issue", _text(data.get("state")),
+                     _cap(data.get("title"), 300), _text(data.get("html_url")),
+                     _text((data.get("user") or {}).get("login")), _text(data.get("created_at")),
+                     _cap(data.get("body"), ISSUE_BODY_CAP), total, tuple(comments), merged)
+
+    def pull(self, repository: str, number: int) -> Pull:
+        head = self._json("core", f"/repos/{repository}/pulls/{int(number)}")
+        if not isinstance(head, dict):
+            raise UpstreamError("GitHub's answer is no pull request.")
+        raw = self._json("core", f"/repos/{repository}/pulls/{int(number)}/files?per_page={MAX_FILES}")
+        files = tuple(ChangedFile(_cap(f.get("filename"), 300), _text(f.get("status")), int(f.get("additions") or 0),
+                                  int(f.get("deletions") or 0)) for f in (raw if isinstance(raw, list) else [])
+                      if isinstance(f, dict))
+        diff = self._call("core", "GET", f"/repos/{repository}/pulls/{int(number)}",
+                          accept="application/vnd.github.diff").body
+        cut = len(diff) > DIFF_CAP
+        return Pull(repository, int(number), _cap(head.get("title"), 300), _text(head.get("state")), files,
+                    int(head.get("changed_files") or len(files)),
+                    diff[:DIFF_CAP].decode("utf-8", "replace"), cut)
+
+    def rules(self, repository: str) -> Rules:
+        found, missing = [], []
+        for path in RULE_FILES:
+            try:
+                body = self._call("core", "GET", f"/repos/{repository}/contents/{path}",
+                                  accept="application/vnd.github.raw").body
+            except UpstreamError as e:
+                if e.status == 404:
+                    missing.append(path)
+                    continue
+                raise
+            text = body.decode("utf-8", "replace")
+            found.append(RuleFile(path, text[:RULE_CAP], len(text) > RULE_CAP))
+        return Rules(repository, tuple(found), tuple(missing))
+
+
+# --- the framework's side ---------------------------------------------------------------------------------------------
+
+def secret_of(framework: Any, name: str) -> str:
+    secrets = getattr(framework, "secrets_manager", None)
+    try:
+        return str(secrets.get_secret(name) or "") if secrets is not None else ""
+    except Exception:  # noqa: BLE001 - a vault that cannot be read: the secret counts as not stored
+        return ""
+
+
+def read_token(framework: Any) -> str:
+    """The token for reading: github_token, else github_pr_token, else none (GitHub's anonymous limits)."""
+    return secret_of(framework, READ_SECRET) or secret_of(framework, PR_SECRET)
+
+
+def reader_for(framework: Any) -> GitHubReader:
+    """The reader with the person's token, refused in offline mode."""
+    from orchestrator.utils.locality import offline_mode
+    if offline_mode(getattr(framework, "config", None)):
+        raise UpstreamError("Offline mode: GitHub is not asked.", code="offline")
+    factory = getattr(framework, "github_reader_factory", None)      # tests give a stand-in with a fake network
+    return factory() if callable(factory) else GitHubReader(read_token(framework))
+
+
+def prepare_question(question: str, framework: Any) -> str:
+    """The question as it leaves this computer: through the privacy filter, a path or a secret refused."""
+    from orchestrator.Core import web_search
+    config = getattr(framework, "config", None)
+    getter = getattr(config, "get", None)
+    level = str(getter("ai_security_level", "STRICT") or "STRICT") if callable(getter) else "STRICT"
+    try:
+        return web_search.prepare_query(question, level)
+    except web_search.SearchRefused as e:
+        raise UpstreamError(str(e), code="invalid_input") from None
+
+
+def target(framework: Any, repository: str = "", question: str = "") -> Tuple[str, List[str]]:
+    """What a read sends and where: the question as it leaves this computer ("" without one) and the repositories, the
+    named one or, without one, the three the manifest ranks first for the question. The one place the tool, the
+    command line and the window decide it."""
+    sent = prepare_question(question, framework) if question else ""
+    repos = [resolve(repository)] if repository else repositories_for(sent)
+    if not repos:
+        raise UpstreamError("No GitHub repository of the manifest fits the question; name one.", code="invalid_input")
+    return sent, repos
+
+
+__all__ = ["API", "Answer", "ChangedFile", "Comment", "GitHubReader", "Hit", "Issue", "KINDS", "PR_SECRET", "Pull",
+           "READ_SECRET", "RULE_FILES", "Rules", "RuleFile", "STATES", "SearchResult", "UpstreamError",
+           "manifest_repositories", "prepare_question", "read_token", "reader_for", "repositories_for", "resolve",
+           "secret_of", "target"]

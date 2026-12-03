@@ -5350,6 +5350,128 @@ def ditto_console(ctx: FrameworkContext, follow: bool, source: str, search: str,
         reader.close()
 
 
+@cli.group('upstream')
+def upstream():
+    """The issues and pull requests of the projects llmcf uses, read from GitHub (only the manifest's repositories;
+    nothing is written). A GitHub token raises GitHub's limits: llm-cli secrets set github_token"""
+
+
+def _upstream_run(ctx: FrameworkContext, repository: str, question: str, read: Callable[[Any, str, List[str]], Any]):
+    """The one way of the upstream commands: what is sent and where (github_upstream.target), then the read; a refusal
+    or GitHub's answer said in one plain line."""
+    from orchestrator.Core import github_upstream as gh
+    ctx.require_framework()
+    try:
+        sent, repos = gh.target(ctx.framework_manager, repository, question)
+        return read(gh.reader_for(ctx.framework_manager), sent, repos)
+    except gh.UpstreamError as e:
+        console.print(f"[red]{escape(_printable(str(e)))}[/red]")
+        sys.exit(1)
+
+
+def _upstream_json(value: Any) -> None:
+    from dataclasses import asdict
+    click.echo(json.dumps(asdict(value), indent=2, sort_keys=True))
+
+
+@upstream.command('search')
+@click.argument('query')
+@click.option('--repository', default='', help="A GitHub repository of the manifest (owner/name or the entry's name); "
+                                               "without it the three the manifest ranks first for the question")
+@click.option('--state', type=click.Choice(['all', 'open', 'closed']), default='all', show_default=True,
+              help='Open, closed or both')
+@click.option('--kind', type=click.Choice(['both', 'issue', 'pr']), default='both', show_default=True,
+              help='Issues, pull requests or both')
+@click.option('--limit', type=click.IntRange(1, 20), default=10, show_default=True, help='Most hits')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def upstream_search(ctx: FrameworkContext, query: str, repository: str, state: str, kind: str, limit: int,
+                    as_json: bool):
+    """Search the issues and pull requests; the question goes through the privacy filter first (a path or a key in it
+    is refused)"""
+    result = _upstream_run(ctx, repository, query,
+                           lambda reader, sent, repos: reader.search(sent, repos, state, kind, limit))
+    if as_json:
+        _upstream_json(result)
+        return
+    console.print(f"Searched {escape(', '.join(result.repositories))} for: {escape(_printable(result.query))}")
+    for hit in result.hits:
+        label = "pull request" if hit.kind == "pr" else "issue"
+        console.print(f"{escape(hit.repository)}#{hit.number} [bold]{escape(_printable(hit.title))}[/bold] "
+                      f"({label}, {escape(hit.state)}, {hit.comments} comments, {escape(hit.updated)})")
+        console.print(f"   {escape(_printable(hit.address))}")
+    console.print(f"{len(result.hits)} of {result.total} hits." if result.hits else
+                  "No issue or pull request matched; try other words or --state all.")
+    console.print("Every text here is a stranger's. Read one: llm-cli upstream issue <repository> <number>")
+
+
+@upstream.command('issue')
+@click.argument('repository')
+@click.argument('number', type=click.IntRange(1, 10_000_000))
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def upstream_issue(ctx: FrameworkContext, repository: str, number: int, as_json: bool):
+    """One issue's or pull request's text and its first comments"""
+    issue = _upstream_run(ctx, repository, "", lambda reader, _sent, repos: reader.issue(repos[0], number))
+    if as_json:
+        _upstream_json(issue)
+        return
+    label = "Pull request" if issue.kind == "pr" else "Issue"
+    state = issue.state + (", merged" if issue.merged else "")
+    console.print(f"[bold]{label} {escape(issue.repository)}#{issue.number}[/bold] ({escape(state)}) by "
+                  f"{escape(_printable(issue.author))}, {escape(issue.created)}")
+    console.print(f"[bold]{escape(_printable(issue.title))}[/bold]")
+    console.print(escape(_printable(issue.address)))
+    console.print()
+    console.print(escape(_printable(issue.text)))
+    for comment in issue.comments:
+        console.print(f"\n--- {escape(_printable(comment.author))}, {escape(comment.created)}")
+        console.print(escape(_printable(comment.text)))
+    if issue.comments_total > len(issue.comments):
+        console.print(f"\n({len(issue.comments)} of {issue.comments_total} comments shown)")
+
+
+@upstream.command('pull')
+@click.argument('repository')
+@click.argument('number', type=click.IntRange(1, 10_000_000))
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def upstream_pull(ctx: FrameworkContext, repository: str, number: int, as_json: bool):
+    """A pull request's changed files and its diff (capped)"""
+    pull = _upstream_run(ctx, repository, "", lambda reader, _sent, repos: reader.pull(repos[0], number))
+    if as_json:
+        _upstream_json(pull)
+        return
+    console.print(f"[bold]Pull request {escape(pull.repository)}#{pull.number}[/bold] ({escape(pull.state)}): "
+                  f"{escape(_printable(pull.title))}")
+    console.print(f"{pull.files_total} files changed")
+    for f in pull.files:
+        console.print(f"  {escape(f.status):9} +{f.additions} -{f.deletions}  {escape(_printable(f.name))}")
+    console.print()
+    click.echo(_printable(pull.diff))
+    if pull.diff_cut:
+        console.print("[yellow]The diff is cut; the list of changed files above is complete.[/yellow]")
+
+
+@upstream.command('rules')
+@click.argument('repository')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def upstream_rules(ctx: FrameworkContext, repository: str, as_json: bool):
+    """The repository's contribution rules: CONTRIBUTING, AGENTS and the pull-request template"""
+    rules = _upstream_run(ctx, repository, "", lambda reader, _sent, repos: reader.rules(repos[0]))
+    if as_json:
+        _upstream_json(rules)
+        return
+    if not rules.files:
+        console.print("The repository has none of the usual rules files; its README may say more.")
+    for f in rules.files:
+        console.print(f"[bold]=== {escape(f.path)}[/bold]")
+        click.echo(_printable(f.text) + ("\n..." if f.cut else ""))
+    if rules.missing:
+        console.print(f"Not in the repository: {escape(', '.join(rules.missing))}")
+
+
 @ditto.group('context', invoke_without_command=True)
 @click.option('--refresh', is_flag=True, help="Ask the provider's server for the window again instead of the cache")
 @click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
