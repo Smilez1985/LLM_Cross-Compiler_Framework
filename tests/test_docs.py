@@ -61,6 +61,8 @@ EXPECTED_PAIRS: List[Tuple[str, str]] = [
     ("docs/recherche/Balance.md", "docs/recherche/Balance_DE.md"),
     # research: Samsung Research's LittleBit (ultra low-bit quantization) for boards with little memory
     ("docs/recherche/LittleBit.md", "docs/recherche/LittleBit_DE.md"),
+    # research: Ditto reading the upstream projects' issues and pull requests, tokens, and their contribution rules
+    ("docs/recherche/GitHub_Access.md", "docs/recherche/GitHub_Access_DE.md"),
     ("configs/SSOT_ARCHITECTURE.md", "configs/SSOT_ARCHITECTURE_DE.md"),
     ("data/calibration/README.md", "data/calibration/README_DE.md"),
     ("data/evaluation/README.md", "data/evaluation/README_DE.md"),
