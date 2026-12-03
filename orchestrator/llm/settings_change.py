@@ -73,9 +73,13 @@ EXPERT_SETTINGS = ("archive_expert", "archive_expert_effort")
 EXPERT_PERSON_ONLY_TEXT = ("{key} says which model is asked as an expert about an unconfirmed claim of Ditto's "
                            "archive, and how hard it thinks: a call that leaves this computer and costs money. Only "
                            "the person sets it; an AI may read it, never change it.")
+# The parts of an address the expert's balance is read with (Core/account_balance.py): only the person's.
+BALANCE_SETTINGS = ("balance_xai_team_id",)
+BALANCE_PERSON_ONLY_TEXT = ("{key} says whose xAI account the expert's balance is read from. Only the person sets it; "
+                            "an AI may read it, never change it.")
 PERSON_DECIDES = ("build_idle_timeout", "local_cache_ram_mib", "local_kv_cache", "framework_mode",
-                  "runtime_layer_toolbox", "ditto_archive_security") + EXPERT_SETTINGS + WEB_SEARCH_SETTINGS + \
-    DITTO_SWITCH_SETTINGS
+                  "runtime_layer_toolbox", "ditto_archive_security") + EXPERT_SETTINGS + BALANCE_SETTINGS + \
+    WEB_SEARCH_SETTINGS + DITTO_SWITCH_SETTINGS
 # The MQTT doorbell's broker, user name, topic prefix and CA file (Core/doorbell.py): an AI may not redirect or
 # silence the person's notifications.
 MQTT_SETTINGS = ("mqtt_broker_url", "mqtt_username", "mqtt_topic_prefix", "mqtt_ca_file")
@@ -120,6 +124,8 @@ def person_only_text(key: str) -> str:
         return ARCHIVE_PERSON_ONLY_TEXT.format(key=key)
     if key in EXPERT_SETTINGS:
         return EXPERT_PERSON_ONLY_TEXT.format(key=key)
+    if key in BALANCE_SETTINGS:
+        return BALANCE_PERSON_ONLY_TEXT.format(key=key)
     if key in WEB_SEARCH_SETTINGS:
         return WEB_SEARCH_PERSON_ONLY_TEXT.format(key=key)
     if key in DITTO_SWITCH_SETTINGS:
@@ -136,7 +142,7 @@ def person_only_text(key: str) -> str:
 def _person_only_title(key: str) -> str:
     if key in ("build_idle_timeout", "runtime_layer_toolbox"):
         return "Build"
-    if key == "ditto_archive_security" or key in EXPERT_SETTINGS:
+    if key == "ditto_archive_security" or key in EXPERT_SETTINGS or key in BALANCE_SETTINGS:
         return "Ditto's archive"
     if key in DITTO_SWITCH_SETTINGS:
         return "Ditto's switch"

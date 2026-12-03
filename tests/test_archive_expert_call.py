@@ -254,12 +254,13 @@ class TestTheCall:
         the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check())
         for actor in ("mcp", "framework", "", None):
             with pytest.raises(PermissionError):
-                call.ask(fw, the_plan, actor)
+                call.ask(fw, the_plan, actor, without_balance=True)
 
     def test_knowledge_only_with_the_json_task_its_effort_and_the_person_s_limit(self, archive):
         client = FakeClient([verdict_result(VERDICT)])
         fw = framework(archive, client)
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 3_000, expert_check=usable_check()), "gui")
+        the_plan = call.plan(fw, entry_of(archive), 3_000, expert_check=usable_check())
+        result = call.ask(fw, the_plan, "gui", without_balance=True)
         request, = client.requests
         assert (request.task, request.effort, request.max_tokens) == ("json", "high", 3_000)
         assert request.output_model is call.ExpertVerdict and not request.tools and request.server_search is None
@@ -273,7 +274,8 @@ class TestTheCall:
         client = FakeClient([search_turn(), verdict_result(VERDICT)])
         fw = framework(archive, client, web_search_ways=["searxng"])
         searched = []
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 3, expert_check=usable_check()), "cli",
+        the_plan = call.plan(fw, entry_of(archive), 2_000, 3, expert_check=usable_check())
+        result = call.ask(fw, the_plan, "cli", without_balance=True,
                           execute_tool=lambda name, args: searched.append((name, args))
                           or "1. RK3588 datasheet https://example5.org/datasheet/ (2026)")
         assert searched == [("web_search", {"query": "RK3588 NPU INT8 TOPS 0"})]
@@ -286,7 +288,8 @@ class TestTheCall:
         client = FakeClient([search_turn(3), verdict_result(VERDICT)])
         fw = framework(archive, client, web_search_ways=["searxng"])
         searched = []
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 2, expert_check=usable_check()), "gui",
+        the_plan = call.plan(fw, entry_of(archive), 2_000, 2, expert_check=usable_check())
+        result = call.ask(fw, the_plan, "gui", without_balance=True,
                           execute_tool=lambda name, args: searched.append(args) or "nothing found")
         assert len(searched) == 2 and result.searches == 2
         refused = [m for m in client.requests[1].messages if m.role == "tool" and m.is_error]
@@ -297,7 +300,8 @@ class TestTheCall:
         client = FakeClient([verdict_result(VERDICT.model_copy(update={"new_sources": [
             "https://example5.org/datasheet", "https://made-up.example/never-found"]}), searches=3, found=found)])
         fw = framework(archive, client)
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 4, expert_check=provider_check()), "gui")
+        the_plan = call.plan(fw, entry_of(archive), 2_000, 4, expert_check=provider_check())
+        result = call.ask(fw, the_plan, "gui", without_balance=True)
         request, = client.requests
         assert request.server_search.tool == "web_search_20260318" and request.server_search.max_uses == 4
         assert not request.tools and client.fallbacks == [False]
@@ -312,23 +316,56 @@ class TestTheCall:
     def test_a_model_that_claims_a_search_it_did_not_make_is_corrected(self, archive):
         client = FakeClient([verdict_result(VERDICT, searches=0)])
         fw = framework(archive, client)
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 2, expert_check=provider_check()), "gui")
+        the_plan = call.plan(fw, entry_of(archive), 2_000, 2, expert_check=provider_check())
+        result = call.ask(fw, the_plan, "gui", without_balance=True)
         assert result.verdict.searched is False and result.verdict.new_sources == []
 
     def test_without_an_executor_it_answers_from_knowledge(self, archive):
         client = FakeClient([verdict_result(VERDICT)])
         fw = framework(archive, client, web_search_ways=["searxng"])
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 2_000, 2, expert_check=usable_check()), "gui")
+        the_plan = call.plan(fw, entry_of(archive), 2_000, 2, expert_check=usable_check())
+        result = call.ask(fw, the_plan, "gui", without_balance=True)
         assert result.web == call.WEB_NONE and not client.requests[0].tools
 
     def test_no_verdict_is_said_as_such(self, archive):
         client = FakeClient([ChatResult(text="", stop="max_tokens", usage=Usage(input_tokens=10, output_tokens=10),
                                         message=Message(role="assistant", content=""))])
         fw = framework(archive, client)
-        result = call.ask(fw, call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check()), "gui")
+        the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check())
+        result = call.ask(fw, the_plan, "gui", without_balance=True)
         assert result.verdict is None and "max_tokens" in result.lines()[0]
         with pytest.raises(ValueError, match="no verdict"):
             call.accept(fw, "x", result, "gui")
+
+
+class TestTheBalance:
+
+    def test_without_a_confirmed_balance_the_call_needs_the_person_s_yes(self, archive):
+        client = FakeClient([verdict_result(VERDICT)])
+        fw = framework(archive, client)
+        the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check())
+        assert the_plan.coverage == "unknown" and the_plan.needs_consent
+        assert "needs your yes to ask without a confirmed balance" in "\n".join(the_plan.preview_lines())
+        with pytest.raises(ValueError, match="without a confirmed balance"):
+            call.ask(fw, the_plan, "gui")
+        assert client.requests == [], "nothing is sent without the yes"
+
+    def test_a_balance_that_covers_the_call_needs_no_extra_yes(self, archive, monkeypatch):
+        from orchestrator.Core import account_balance, ecb_rates
+        from orchestrator.Core.account_balance import Amount, Balance
+        from orchestrator.Core.ecb_rates import Rates
+        from decimal import Decimal
+        monkeypatch.setattr(account_balance, "balances_for", lambda fw, actor, refresh=False: [Balance(
+            "ok", "DeepSeek", [Amount("USD", Decimal("5.00"), "total")], "GET https://api.deepseek.com/user/balance",
+            "https://api-docs.deepseek.com/api/get-user-balance", fetched="2026-12-02T20:00:00+00:00")])
+        monkeypatch.setattr(ecb_rates, "rates_for", lambda *a, **k: Rates())
+        monkeypatch.setattr("orchestrator.Core.model_ranking.state_dir_of", lambda fw: archive)
+        client = FakeClient([verdict_result(VERDICT)])
+        fw = framework(archive, client)
+        the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check(), actor="gui")
+        assert the_plan.coverage == "covers" and not the_plan.needs_consent
+        assert "total: 5.00 USD" in "\n".join(the_plan.preview_lines())
+        assert call.ask(fw, the_plan, "gui").verdict is not None
 
 
 class TestAcceptance:

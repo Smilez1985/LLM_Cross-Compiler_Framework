@@ -104,6 +104,15 @@ class ExpertPlan:
     estimate: Any                   # llm/model_prices.Cost
     max_searches: int = 0           # the most searches the person allows (0 without a web search)
     notes: List[str] = field(default_factory=list)
+    balances: List[Any] = field(default_factory=list)   # Core/account_balance.Balance of the expert's account
+    rates: Any = None               # Core/ecb_rates.Rates for the euro values
+    coverage: str = "unknown"       # covers, short or unknown (account_balance.coverage)
+    coverage_line: str = "The balance of the expert's account was not read."
+
+    @property
+    def needs_consent(self) -> bool:
+        """Whether asking needs the person's explicit yes to ask without a confirmed balance (step 3d)."""
+        return self.coverage != "covers"
 
     def preview_lines(self) -> List[str]:
         """What the person reads before the yes: the expert, what leaves this computer, the search, the cost."""
@@ -118,7 +127,14 @@ class ExpertPlan:
         else:
             out.append("Web search: none (the web search is off and the provider has none here): the expert answers "
                        "from its knowledge alone.")
-        return out + list(self.estimate.lines) + list(self.notes)
+        out += list(self.estimate.lines) + list(self.notes) + [""]
+        if self.balances:
+            from orchestrator.Core.account_balance import lines as balance_lines
+            out += balance_lines(self.balances, self.rates)
+        out.append(self.coverage_line)
+        if self.needs_consent:
+            out.append("Asking the expert needs your yes to ask without a confirmed balance.")
+        return out
 
 
 @dataclass
@@ -227,9 +243,11 @@ class _ExpertOnly:
 
 
 def plan(framework: Any, entry: Any, max_output: int, max_searches: int = 0, *,
-         expert_check: Any = None) -> ExpertPlan:
+         expert_check: Any = None, actor: Optional[str] = None, refresh_balance: bool = False) -> ExpertPlan:
     """The call to the expert about `entry` with the person's output limit `max_output` and, where the expert can
-    search, the most searches `max_searches` (ValueError when no usable expert is set or a number is out of range)."""
+    search, the most searches `max_searches` (ValueError when no usable expert is set or a number is out of range).
+    With `actor` (gui or cli: the person) the balance of the expert's account is read and compared with the most the
+    call can cost (Core/account_balance, Core/ecb_rates; `refresh_balance`: the person asked for a fresh one)."""
     from orchestrator.Core import archive_expert
     from orchestrator.llm import model_prices
     from orchestrator.llm.privacy import PrivacyFilter
@@ -268,7 +286,23 @@ def plan(framework: Any, entry: Any, max_output: int, max_searches: int = 0, *,
         notes.append(f"No web search: {no_search}.")
     if check.state == "warn":
         notes += check.notes
-    return ExpertPlan(entry, check, EXPERT_SYSTEM, prompt, sent, web, max_output, cost, max_searches, notes)
+    the_plan = ExpertPlan(entry, check, EXPERT_SYSTEM, prompt, sent, web, max_output, cost, max_searches, notes)
+    if actor is not None:
+        read_balance(framework, the_plan, actor, refresh=refresh_balance)
+    return the_plan
+
+
+def read_balance(framework: Any, the_plan: ExpertPlan, actor: str, *, refresh: bool = False) -> ExpertPlan:
+    """The balance of the expert's account, its euro values and whether it covers the most the call can cost, put into
+    `the_plan` (the person's request: `actor`)."""
+    from orchestrator.Core import account_balance, ecb_rates
+    from orchestrator.Core.model_ranking import state_dir_of
+    balances = account_balance.balances_for(framework, actor, refresh=refresh)
+    rates = ecb_rates.rates_for(state_dir_of(framework), account_balance.currencies_of(balances) + ["USD"],
+                                config=getattr(framework, "config", None))
+    the_plan.balances, the_plan.rates = balances, rates
+    the_plan.coverage, the_plan.coverage_line = account_balance.coverage(balances, the_plan.estimate.dollars, rates)
+    return the_plan
 
 
 def _found_in(texts: Iterable[str]) -> Set[str]:
@@ -282,11 +316,14 @@ def _same_page(url: str) -> str:
 
 def ask(framework: Any, the_plan: ExpertPlan, actor: str, *,
         execute_tool: Optional[Callable[[str, dict], Any]] = None,
-        cancelled: Optional[Callable[[], bool]] = None) -> ExpertResult:
+        cancelled: Optional[Callable[[], bool]] = None, without_balance: bool = False) -> ExpertResult:
     """The call, on the person's yes (`actor` gui or cli). With the provider's search it runs on the provider's side;
     with the framework's search `execute_tool` runs each search (the registry's executor with the person's confirm)
-    up to the plan's number; without either the expert answers from its knowledge."""
+    up to the plan's number; without either the expert answers from its knowledge. A plan whose balance does not
+    cover the call, or is not known, needs `without_balance`: the person's explicit yes (step 3d)."""
     require_person(actor, "Asking the expert")
+    if the_plan.needs_consent and not without_balance:
+        raise ValueError(f"{the_plan.coverage_line} Asking needs your yes to ask without a confirmed balance.")
     from orchestrator.llm import model_prices
     from orchestrator.llm.tool_loop import run_tool_loop, tool_specs_from_registry
     from orchestrator.llm.types import ChatRequest, Message, ServerSearch
@@ -358,4 +395,4 @@ def accept(framework: Any, entry_id: str, result: ExpertResult, actor: str, *, u
 
 __all__ = ["EXPERT_SYSTEM", "ExpertPlan", "ExpertResult", "ExpertVerdict", "MAX_OUTPUT_LIMIT", "MAX_SEARCHES",
            "MIN_OUTPUT_LIMIT", "SearchLimitReached", "WEB_FRAMEWORK", "WEB_NONE", "WEB_PROVIDER", "accept", "ask",
-           "claim_text", "framework_search_refusal", "framework_searcher", "plan", "web_mode"]
+           "claim_text", "framework_search_refusal", "framework_searcher", "plan", "read_balance", "web_mode"]

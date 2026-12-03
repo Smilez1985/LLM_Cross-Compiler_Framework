@@ -160,6 +160,18 @@ class DittoArchiveWindow(QDialog):
         self.lbl_expert.setObjectName("lbl_archive_expert")
         layout.addWidget(self.lbl_expert)
 
+        # the balance of the expert's account (`ditto archive balance`; Core/account_balance.py, Core/ecb_rates.py)
+        balance = QHBoxLayout()
+        balance.addWidget(plain_label(self._t("archive.balance.label"), self, wrap=False))
+        balance.addStretch(1)
+        self.btn_balance_refresh = self._button("archive.balance.refresh", "btn_archive_balance_refresh",
+                                                lambda: self.show_balance(refresh=True))
+        balance.addWidget(self.btn_balance_refresh)
+        layout.addLayout(balance)
+        self.lbl_balance = plain_label("", self)
+        self.lbl_balance.setObjectName("lbl_archive_balance")
+        layout.addWidget(self.lbl_balance)
+
         row = QHBoxLayout()
         self.btn_confirm = self._button("archive.confirm", "btn_archive_confirm", self.confirm)
         self.btn_unconfirm = self._button("archive.unconfirm", "btn_archive_unconfirm", self.unconfirm)
@@ -178,6 +190,7 @@ class DittoArchiveWindow(QDialog):
         worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
         self.refresh()
         self.show_expert()   # after the relay is connected: its answer comes through it
+        self.show_balance()
 
     # --- building blocks ----------------------------------------------------------------------------------------------
 
@@ -396,6 +409,27 @@ class DittoArchiveWindow(QDialog):
         self._start(lambda: archive_expert.check_for(self.framework),
                     lambda ok, value: self.lbl_expert.setText("\n".join(value.lines()) if ok else one_line(value)))
 
+    def show_balance(self, refresh: bool = False) -> None:
+        """The balance of the expert's account with its euro value (off the GUI thread: it may ask the provider and
+        the ECB); Refresh is the person's request for a fresh one, at most as often as the rules allow."""
+        from orchestrator.Core import account_balance, ecb_rates
+        from orchestrator.Core.model_ranking import state_dir_of
+        framework = self.framework
+        self.btn_balance_refresh.setEnabled(False)
+        self.lbl_balance.setText(self._t("archive.balance.reading"))
+
+        def read():
+            balances = account_balance.balances_for(framework, "gui", refresh=refresh)
+            rates = ecb_rates.rates_for(state_dir_of(framework), account_balance.currencies_of(balances),
+                                        config=getattr(framework, "config", None), refresh=refresh)
+            return account_balance.lines(balances, rates)
+
+        def finished(ok: bool, value: Any) -> None:
+            self.btn_balance_refresh.setEnabled(True)
+            self.lbl_balance.setText("\n".join(value) if ok else self._t("archive.balance.failed",
+                                                                          reason=one_line(value)))
+        self._start(read, finished)
+
     def set_expert(self) -> None:
         """Set Expert: the model typed (empty: none) and the effort chosen, through the one writer the CLI uses."""
         from orchestrator.Core import archive_expert
@@ -407,6 +441,7 @@ class DittoArchiveWindow(QDialog):
             if not ok:
                 self._tell("warning", self._t("archive.expert.refused", reason=one_line(value)))
             self.show_expert()
+            self.show_balance()   # the new expert's account
         self._start(lambda: archive_expert.set_expert(self.framework, model, effort, "gui"), finished)
 
     # --- the level (`ditto archive level`) -----------------------------------------------------------------------------

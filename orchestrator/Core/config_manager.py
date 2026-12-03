@@ -606,6 +606,10 @@ class ConfigManager:
             ConfigSchema("archive_expert_effort", str, False, "", "The expert's reasoning effort: low, medium, "
                          "high, xhigh, max; empty = medium. Only the person sets it",
                          ["regex:^(low|medium|high|xhigh|max)?$"]),
+            ConfigSchema("balance_xai_team_id", str, False, "", "Your xAI team id, for reading the prepaid balance "
+                         "of the expert's xAI account through xAI's Management API (with the secret "
+                         "xai_management_key); empty = not read. Only the person sets it",
+                         ["regex:^[A-Za-z0-9_-]{0,80}$"]),
             ConfigSchema("web_search_ways", list, False, [], "The ways Ditto's web search uses, in parallel: "
                          "searxng, api, html. Empty = the web search is off. Only the person sets it"),
             ConfigSchema("web_search_apis", list, False, [], "The search APIs Ditto's web search asks when the way "
@@ -914,7 +918,7 @@ class ConfigManager:
                 "trash_retention_days", "output_dir",
                 "ai_provider", "ai_model", "ai_base_url", "ai_effort", "ai_fallback_chain",
                 "ai_anthropic_workspace_id", "ai_context_window", "ai_cache_ttl", "ai_cache_cost_limit",
-                "ditto_archive_security", "archive_expert", "archive_expert_effort",
+                "ditto_archive_security", "archive_expert", "archive_expert_effort", "balance_xai_team_id",
                 "web_search_ways", "web_search_apis", "web_search_url", "web_search_brightdata_zone",
                 "web_search_engine",
                 # v2.0
