@@ -135,6 +135,18 @@ optimization_frameworks:
     integration_status: "LEARN_FROM"
     note: "Learn: AutoScheduler, hardware optimization, config caching patterns"
   
+  littlebit:
+    repo_url: "https://github.com/SamsungLabs/LittleBit"
+    commit: "8d119d30b64c25f8750f82cceeb7bd0044221b78"
+    docs_workflow: "https://github.com/SamsungLabs/LittleBit#readme"
+    docs_paper: "https://arxiv.org/abs/2506.13771"
+    docs_paper_littlebit2: "https://arxiv.org/abs/2603.00042"
+    docs_license: "https://github.com/SamsungLabs/LittleBit/blob/main/LICENSE"
+    license: "CC BY-NC 4.0 (non-commercial only; never copied or shipped by llmcf)"
+    priority: "MEDIUM"
+    integration_status: "PLANNED"
+    note: "Ultra low-bit QAT (binarized low-rank factors, down to ~0.1 bpw); fetched by the installer from Samsung's repository on the person's yes; docs/recherche/LittleBit.md"
+
   onnx_mlir:
     repo_url: "https://github.com/onnx/onnx-mlir"
     commit: "main"
