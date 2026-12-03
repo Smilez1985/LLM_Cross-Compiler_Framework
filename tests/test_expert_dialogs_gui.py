@@ -28,19 +28,22 @@ def expert(monkeypatch):
     """The expert usable; plan, ask and accept recorded with the thread they ran on."""
     calls = []
     gui = threading.get_ident()
-    state = SimpleNamespace(web=expert_call.WEB_NONE, calls=calls)
+    state = SimpleNamespace(web=expert_call.WEB_NONE, calls=calls, coverage="covers")
 
     def note(*what):
         calls.append((*what, threading.get_ident() == gui))
     monkeypatch.setattr(archive_expert, "check_for", lambda fw, *a, **k: check())
     monkeypatch.setattr(expert_call, "web_mode", lambda fw, c: state.web)
 
-    def plan(fw, the_entry, max_output, max_searches=0, expert_check=None):
+    def plan(fw, the_entry, max_output, max_searches=0, expert_check=None, actor=None, refresh_balance=False):
         note("plan", max_output, max_searches)
-        return plan_of(the_entry, state.web)
+        the_plan = plan_of(the_entry, state.web)
+        the_plan.coverage = state.coverage
+        return the_plan
 
-    def ask(fw, the_plan, actor, execute_tool=None, cancelled=None):
+    def ask(fw, the_plan, actor, execute_tool=None, cancelled=None, without_balance=False):
         note("ask", actor, execute_tool is not None)
+        state.without_balance = without_balance
         return expert_call.ExpertResult(VERDICT, Cost(0.01, ["Cost: $0.0100."]))
 
     def accept(fw, entry_id, result, actor, use_corrected=False):
@@ -127,6 +130,22 @@ class TestTheDialog:
         finally:
             dialog.close()
 
+    def test_without_a_confirmed_balance_the_person_ticks_it_first(self, qapp, expert):
+        expert.coverage = "unknown"
+        dialog = dialog_of(qapp)
+        try:
+            dialog.spin_output.setValue(1_000)
+            wait_until(qapp, lambda: dialog.plan is not None)
+            assert dialog.chk_without_balance.isVisibleTo(dialog) and not dialog.btn_ask.isEnabled()
+            assert "needs your yes to ask without a confirmed balance" in dialog.lbl_plan.text()
+            dialog.chk_without_balance.setChecked(True)
+            assert dialog.btn_ask.isEnabled()
+            dialog.btn_ask.click()
+            wait_until(qapp, lambda: dialog.result is not None)
+            assert expert.without_balance is True
+        finally:
+            dialog.close()
+
     def test_the_dialog_comes_in_german_too(self, qapp, expert):
         dialog = dialog_of(qapp, lang="de")
         try:
@@ -204,3 +223,22 @@ def test_the_archive_window_opens_it_for_an_unconfirmed_entry(qapp, make_window,
     assert opened and by_id[opened[0]].status == "unconfirmed", "read again after the acceptance"
     select(qapp, window, 1 - unconfirmed)
     assert not window.btn_ask_expert.isEnabled(), "a confirmed entry needs no expert"
+
+
+def test_the_archive_window_shows_the_balance_and_refreshes_it_off_the_gui_thread(qapp, make_window,  # noqa: F811
+                                                                                 monkeypatch):
+    from orchestrator.Core import account_balance
+    asked = []
+    gui = threading.get_ident()
+
+    def balances_for(fw, actor, refresh=False, **_):
+        asked.append((actor, refresh, threading.get_ident() == gui))
+        return [account_balance.Balance("no_endpoint", "Anthropic", docs="https://platform.claude.com/docs/x",
+                                        reason="Anthropic offers no balance over its API.")]
+    monkeypatch.setattr(account_balance, "balances_for", balances_for)
+    window = make_window(FakeArchive([make_entry(1)]))
+    wait_until(qapp, lambda: "offers no balance" in window.lbl_balance.text())
+    assert asked[0] == ("gui", False, False) and "Source: https://platform.claude.com" in window.lbl_balance.text()
+    window.btn_balance_refresh.click()
+    wait_until(qapp, lambda: len(asked) == 2 and window.btn_balance_refresh.isEnabled())
+    assert asked[1] == ("gui", True, False)

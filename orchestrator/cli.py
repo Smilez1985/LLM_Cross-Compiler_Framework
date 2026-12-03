@@ -1511,19 +1511,25 @@ def _ask_expert_in_terminal(ctx: FrameworkContext, entry, max_output: Optional[i
         if max_searches is None and check.usable and expert_call.web_mode(fm, check) != expert_call.WEB_NONE:
             max_searches = click.prompt(f"The most web searches for this call (1 to {expert_call.MAX_SEARCHES})",
                                         type=int)
-        plan = expert_call.plan(fm, entry, max_output, max_searches or 0, expert_check=check)
+        plan = expert_call.plan(fm, entry, max_output, max_searches or 0, expert_check=check, actor="cli")
     except Exception as e:  # noqa: BLE001 - no usable expert, a number out of range, offline: said
         console.print(f"[red]The expert cannot be asked: {escape(_printable(e))}[/red]")
         return None
     for line in plan.preview_lines():
         click.echo(visible(line))
+    without_balance = False
+    if plan.needs_consent:
+        without_balance = click.confirm("Ask without a confirmed balance?", default=False)
+        if not without_balance:
+            console.print("Nothing was sent.")
+            return None
     if not click.confirm("Send this to the expert?", default=False):
         console.print("Nothing was sent.")
         return None
     searcher = (expert_call.framework_searcher(fm, _expert_confirm)
                 if plan.web == expert_call.WEB_FRAMEWORK else None)
     try:
-        result = expert_call.ask(fm, plan, "cli", execute_tool=searcher)
+        result = expert_call.ask(fm, plan, "cli", execute_tool=searcher, without_balance=without_balance)
     except Exception as e:  # noqa: BLE001 - the provider refused or failed: said, nothing changed
         console.print(f"[red]The expert's call failed: {escape(_printable(e))}[/red]")
         return None
@@ -5685,6 +5691,31 @@ def ditto_archive_ask_expert(ctx: FrameworkContext, entry_id: str, max_output: i
         console.print("[red]There is no such archive entry (a copy is not asked about).[/red]")
         sys.exit(1)
     _ask_expert_in_terminal(ctx, entry, max_output, max_searches)
+
+
+@ditto_archive.command('balance')
+@click.option('--refresh', is_flag=True, help="Read the balance now, not the one kept for up to 10 minutes")
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def ditto_archive_balance(ctx: FrameworkContext, refresh: bool, as_json: bool):
+    """The balance of the expert's account, as its provider's API tells it, with the euro value from the ECB's rate;
+    a provider without a balance endpoint is named with the page that shows it"""
+    from orchestrator.Core import account_balance, ecb_rates
+    from orchestrator.Core.model_ranking import state_dir_of
+    from orchestrator.tools.confirmation import visible
+    ctx.require_framework()
+    fm = ctx.framework_manager
+    balances = account_balance.balances_for(fm, "cli", refresh=refresh)
+    rates = ecb_rates.rates_for(state_dir_of(fm), account_balance.currencies_of(balances),
+                                config=getattr(fm, "config", None), refresh=refresh)
+    if as_json:
+        click.echo(json.dumps({"balances": [b.as_json() for b in balances],
+                               "rates": {c: {"per_euro": str(r.per_euro), "date": r.date}
+                                         for c, r in rates.rates.items()},
+                               "rates_problem": rates.problem}, indent=2, ensure_ascii=False))
+        return
+    for line in account_balance.lines(balances, rates):
+        click.echo(visible(line))
 
 
 @ditto_archive.command('unconfirm')

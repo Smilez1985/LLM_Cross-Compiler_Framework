@@ -110,6 +110,11 @@ TEXTS = {
         "expert.accepted": "Accepted: {entry}, confirmed by you.",
         "expert.accept_failed": "The verdict could not be accepted: {reason}",
         "expert.close": "Close",
+        "expert.without_balance": "Ask without a confirmed balance",
+        "archive.balance.label": "Balance of the expert's account:",
+        "archive.balance.refresh": "Refresh",
+        "archive.balance.reading": "Reading the balance ...",
+        "archive.balance.failed": "The balance could not be read: {reason}",
     },
     "de": {
         "archive.menu": "Dittos Archiv ...",
@@ -216,6 +221,11 @@ TEXTS = {
         "expert.accepted": "Angenommen: {entry}, von dir bestätigt.",
         "expert.accept_failed": "Das Urteil konnte nicht angenommen werden: {reason}",
         "expert.close": "Schließen",
+        "expert.without_balance": "Ohne bestätigtes Guthaben fragen",
+        "archive.balance.label": "Guthaben des Kontos des Experten:",
+        "archive.balance.refresh": "Aktualisieren",
+        "archive.balance.reading": "Das Guthaben wird gelesen ...",
+        "archive.balance.failed": "Das Guthaben konnte nicht gelesen werden: {reason}",
     },
 }
 

@@ -37,6 +37,14 @@ TEXTS = {
         "secrets.what.artificial_analysis_api_key": "Your key for Artificial Analysis' free API: its ranking of "
                                                     "models, which decides whether the expert is stronger than "
                                                     "Ditto's model",
+        "secrets.what.openrouter_management_key": "Optional: an OpenRouter management key, only for reading the "
+                                                  "whole account's credits beside the expert's key",
+        "secrets.what.xai_management_key": "Optional: an xAI management key, only for reading the prepaid balance "
+                                           "of the expert's xAI account (with the setting balance_xai_team_id)",
+        "secrets.what.deepinfra_billing_token": "Optional: a DeepInfra token with the scope billing:read, only for "
+                                                "reading the balance of the expert's DeepInfra account",
+        "secrets.what.cloudflare_api_token": "Optional: a Cloudflare API token with an AI Gateway read permission, "
+                                             "only for reading the gateway's credit balance",
         "secrets.what.qdrant_api_key": "API key of a remote Qdrant server for the knowledge base (setting "
                                        "qdrant_url)",
         "secrets.what.community_signing_key": "Your signing key for community packs (created on first use; set it "
@@ -187,6 +195,16 @@ TEXTS = {
         "secrets.what.artificial_analysis_api_key": "Dein Key für die kostenlose API von Artificial Analysis: ihre "
                                                     "Rangliste der Modelle, die entscheidet, ob der Experte stärker "
                                                     "ist als Dittos Modell",
+        "secrets.what.openrouter_management_key": "Optional: ein Management-Key von OpenRouter, nur um das "
+                                                  "Guthaben des ganzen Kontos neben dem Key des Experten zu lesen",
+        "secrets.what.xai_management_key": "Optional: ein Management-Key von xAI, nur um das Prepaid-Guthaben des "
+                                           "xAI-Kontos des Experten zu lesen (mit der Einstellung "
+                                           "balance_xai_team_id)",
+        "secrets.what.deepinfra_billing_token": "Optional: ein Token von DeepInfra mit der Berechtigung "
+                                                "billing:read, nur um das Guthaben des DeepInfra-Kontos des "
+                                                "Experten zu lesen",
+        "secrets.what.cloudflare_api_token": "Optional: ein API-Token von Cloudflare mit Lese-Berechtigung für AI "
+                                             "Gateway, nur um das Guthaben des Gateways zu lesen",
         "secrets.what.qdrant_api_key": "API-Schlüssel eines entfernten Qdrant-Servers für die Wissensbasis "
                                        "(Einstellung qdrant_url)",
         "secrets.what.community_signing_key": "Dein Signaturschlüssel für Community-Pakete (beim ersten Gebrauch "
