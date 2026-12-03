@@ -795,6 +795,12 @@ rust:
   registry: https://crates.io/crates/aead/0.5.2
   repository: https://github.com/RustCrypto/traits
   license: MIT OR Apache-2.0
+- name: ascii
+  version: 1.1.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/ascii/1.1.0
+  repository: https://github.com/tomprogrammer/rust-ascii
+  license: Apache-2.0 OR MIT
 - name: asn1-rs
   version: 0.7.2
   source: rust/Cargo.lock
@@ -891,6 +897,12 @@ rust:
   registry: https://crates.io/crates/chacha20poly1305/0.10.1
   repository: https://github.com/RustCrypto/AEADs
   license: Apache-2.0 OR MIT
+- name: chunked_transfer
+  version: 1.5.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/chunked_transfer/1.5.0
+  repository: https://github.com/frewsxcv/rust-chunked-transfer
+  license: MIT OR Apache-2.0
 - name: cipher
   version: 0.4.4
   source: rust/Cargo.lock
@@ -1148,6 +1160,12 @@ rust:
   source: rust/Cargo.lock
   registry: https://crates.io/crates/libc/0.2.191
   repository: https://github.com/rust-lang/libc
+  license: MIT OR Apache-2.0
+- name: log
+  version: 0.4.35
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/log/0.4.35
+  repository: https://github.com/rust-lang/log
   license: MIT OR Apache-2.0
 - name: memchr
   version: 2.8.3
@@ -1466,6 +1484,12 @@ rust:
   source: rust/Cargo.lock
   registry: https://crates.io/crates/time-macros/0.2.32
   repository: https://github.com/time-rs/time
+  license: MIT OR Apache-2.0
+- name: tiny_http
+  version: 0.12.0
+  source: rust/Cargo.lock
+  registry: https://crates.io/crates/tiny_http/0.12.0
+  repository: https://github.com/tiny-http/tiny-http
   license: MIT OR Apache-2.0
 - name: tokio
   version: 1.53.3
