@@ -63,6 +63,8 @@ EXPECTED_PAIRS: List[Tuple[str, str]] = [
     ("docs/recherche/LittleBit.md", "docs/recherche/LittleBit_DE.md"),
     # research: Ditto reading the upstream projects' issues and pull requests, tokens, and their contribution rules
     ("docs/recherche/GitHub_Access.md", "docs/recherche/GitHub_Access_DE.md"),
+    # research: tool sets for MCP clients (the 40-tool cap, list_changed) instead of a second server for the wizard
+    ("docs/recherche/MCP_Tool_Sets.md", "docs/recherche/MCP_Tool_Sets_DE.md"),
     ("configs/SSOT_ARCHITECTURE.md", "configs/SSOT_ARCHITECTURE_DE.md"),
     ("data/calibration/README.md", "data/calibration/README_DE.md"),
     ("data/evaluation/README.md", "data/evaluation/README_DE.md"),
