@@ -11,7 +11,7 @@ could not be checked against a primary source.
 The maintainer asked whether the module wizard should get an MCP server of its own, since the framework's 40 listed
 tools are full: that server would offer only what the wizard needs, and, if a client takes at most 40 tools across all
 its servers, the framework would unplug the one server and plug in the other when the wizard starts and ends. The
-maintainer asked for research first; nothing is decided or built yet.
+maintainer asked for research first; the decision is in section 6.
 
 ## 1. Where the 40 comes from, and the clients' limits today
 
@@ -105,6 +105,10 @@ the set the client sees at its next start or reconnect.
 
 Option 2, optionally with 3, would also end the rule that every new function must become an optional tool once the 40
 are full: a set has room of its own.
+
+**Decided 2026-12-03** ([decision](../DESIGN.md#decision-round-137)): no second server; option 2 with option 3 as an
+opt-in per caller; `MAX_LISTED_TOOLS = 40` stays only as the threshold of a warning for Cursor, and the catalogue may
+grow beyond it. Cursor's own limit is accepted as Cursor's.
 
 ## 7. Open points
 
