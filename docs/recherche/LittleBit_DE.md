@@ -97,6 +97,9 @@ größeres Modell auf einem Board mit wenig RAM), nicht bei der Qualität.
     Samsung auf den Rechner der Person, nach ihrem Ja zur Lizenz (nur nicht-kommerzielle Nutzung), in einen eigenen
     Ordner; wo etwas neu gebaut werden muss (die Laufzeit des Boards), ist es eine eigene Umsetzung von llmcf nach dem
     Paper.
+  - Zur Version: „ja, hybrid, der jeweils neueste Commit von main: immer aktuell und ab dem ersten offiziellen
+    Release das neueste Release“. Gelesen als: der neueste Commit von `main`, bis Samsung ein Release veröffentlicht,
+    danach das neueste Release.
 
 ## 6. Bewertung für llmcf
 
@@ -106,12 +109,11 @@ größeres Modell auf einem Board mit wenig RAM), nicht bei der Qualität.
 | Ein Modell machen | Ein QAT-Job auf der NVIDIA-GPU des Build-Rechners, geholt aus dem Original-Repository; llmcf ergänzt den Job, den Fortschritt und das Ergebnis wie bei jedem Build. |
 | Auf dem Board ausführen | Heute nicht möglich: Es gibt keine Laufzeit für ARM oder NPU. Das ist der größte Teil der Arbeit und eigener Code von llmcf. |
 | Lizenz | Nur nicht-kommerziell. Geholt auf dem Rechner der Person, mit gezeigter Lizenz und ihrem Ja; nie im Repository oder in den Paketen von llmcf. |
-| Bezug | Es gibt keine Releases; „die neueste Release-Version“ ist nicht verfügbar. Entweder der neueste Commit von `main` (llmcf kann ihn vorher nicht prüfen) oder ein von llmcf geprüfter Commit, festgelegt mit seinem Hash (die Regel des Frameworks für Downloads). |
+| Bezug | Es gibt noch keine Releases. Entschieden: der neueste Commit von `main`, ab dem ersten offiziellen Release das neueste Release; das Ja der Person nennt ihn und dass llmcf ihn nicht geprüft hat, und Hash und Datum werden gehalten. |
 | Risiko | Eine Forschungs-Codebasis mit zehn Commits; CUDA und exakte torch-Pins; ob Samsung Patente auf das Verfahren hält, ist nicht bekannt **[Unbestätigt]**. |
 
 ## 7. Offene Punkte
 
-- Welche Version der Installer nimmt, solange es kein Release gibt (Abschnitt 6, Bezug).
 - GPU-Typ, Speicher und Stunden, die ein QAT-Lauf eines Board-großen Modells (0,5B bis 3B) braucht: zu messen.
 - Ob veröffentlichte LittleBit-Checkpoints existieren (Hugging Face wurde nicht geprüft).
 - Patente auf das Verfahren.

@@ -94,6 +94,9 @@ where quality is.
   - Read as: llmcf never copies, forks or ships LittleBit; the installer fetches it from Samsung's own repository on the
     person's computer, after the person's yes to its licence (non-commercial use only), into a folder of its own; where
     something has to be built anew (the board's runtime), it is llmcf's own implementation from the paper.
+  - On the version: "ja, hybrid, der jeweils neueste Commit von main: immer aktuell und ab dem ersten offiziellen
+    Release das neueste Release". Read as: the newest commit of `main` until Samsung publishes a release, then the
+    newest release.
 
 ## 6. Assessment for llmcf
 
@@ -103,12 +106,11 @@ where quality is.
 | Making a model | A QAT job on the build host's NVIDIA GPU, fetched from the original repository; llmcf adds the job, the progress and the result like any build. |
 | Running on a board | Not possible today: no ARM or NPU runtime exists. This is the largest part of the work and llmcf's own code. |
 | Licence | Non-commercial only. Fetched on the person's computer with the licence shown and their yes; never in llmcf's repository or packages. |
-| Delivery | No releases exist; "the newest release" is not available. Either the newest commit of `main` (llmcf cannot check it in advance) or a commit llmcf has checked, pinned with its hash (the framework's rule for downloads). |
+| Delivery | No releases exist yet. Decided: the newest commit of `main`, from the first official release on the newest release; the person's yes names it and that llmcf has not checked it, and its hash and date are kept. |
 | Risk | A research codebase with ten commits; CUDA and exact torch pins; whether Samsung holds patents on the method is not known **[Unconfirmed]**. |
 
 ## 7. Open points
 
-- Which version the installer takes while no release exists (section 6, delivery).
 - GPU type, memory and hours a QAT run of a board-sized model (0.5B to 3B) needs: to be measured.
 - Whether published LittleBit checkpoints exist (Hugging Face was not checked).
 - Patents on the method.
