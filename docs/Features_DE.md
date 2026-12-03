@@ -1427,8 +1427,9 @@ mit ihrer Quelle, ihrem Datum, ihrer Lizenz und der Quellenangabe gezeigt. Den E
 (**Experte** mit **Experten setzen**) oder mit `llm-cli ditto archive expert PROVIDER:MODELL`: nie Dittos eigenes
 Modell, nie eines, das die Rangliste gleich oder tiefer setzt als Dittos; ein Modell, das die Rangliste nicht führt,
 bekommt eine Warnung, und du entscheidest. Der Experte nutzt die eigene Websuche seines Anbieters, wo das Framework
-sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist noch in der Beta für einen anderen Endpunkt), sonst die des Frameworks. Sein Preis je Million Tokens wird mit Quelle und Prüfdatum
-gezeigt; ein Modell ohne bekannten Preis sagt das, statt zu raten.
+sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist noch in der Beta für einen anderen Endpunkt), sonst
+die des Frameworks. Sein Preis je Million Tokens wird mit Quelle und Prüfdatum gezeigt; ein Modell ohne bekannten Preis
+sagt das, statt zu raten.
 
 **Experten fragen ...** steht im Archiv-Fenster für einen gewählten Eintrag, den niemand bestätigt hat, und in der
 Rückfrage des Modul-Wizards, bevor eine unbestätigte Aussage verwendet wird (`llm-cli ditto archive ask-expert ID
@@ -1444,6 +1445,19 @@ zurückholen kannst. Im Modul-Wizard kommt danach die Rückfrage mit dem Urteil 
 verwendet wird. Der Experte nutzt nur sein eigenes Modell, nie die Fallback-Kette; sucht er mit der Websuche des
 Frameworks, dann unter eigenen Berechtigungen (**Tools > Tool Permissions (Ditto / MCP)...**, **Wessen
 Berechtigungen**: der Experte von Dittos Archiv), sodass die Berechtigungen von Ditto getrennt bleiben.
+
+Der Dialog zeigt auch das Guthaben des Kontos des Experten, wo sein Anbieter es über die API nennt, mit dem Euro-Wert in
+Klammern nach dem Referenzkurs der Europäischen Zentralbank und dessen Datum, und ob es das Höchste deckt, was der
+Aufruf kosten kann; die Zeile **Guthaben** mit **Aktualisieren** im Archiv-Fenster und `llm-cli ditto archive balance`
+zeigen es ebenfalls. DeepSeek, OpenRouter, Moonshot/Kimi, SiliconFlow, Novita, Venice, AI/ML API und Hyperbolic werden
+mit dem eigenen Key des Experten gelesen; das ganze Konto bei OpenRouter, xAI, DeepInfra und Cloudflare AI Gateway
+brauchen einen eigenen Key, den du unter den Geheimnissen (**Sicherheit > Geheimnisse...**) speicherst, wenn du willst.
+Anthropic, OpenAI, Google, Mistral, Groq und andere Anbieter bieten kein Guthaben über ihre API: Der Dialog sagt das, mit
+ihrer Seite als Quelle. Wo das Guthaben den Aufruf nicht deckt oder nicht bekannt ist, wartet **Experten fragen**, bis du
+**Ohne bestätigtes Guthaben fragen** ankreuzt: Du entscheidest, ob du ohne Prüfung des Guthabens fragst. Eine Zahl,
+deren Einheit oder Vorzeichen die Seite des Anbieters nicht nennt, ist als unsicher markiert und zählt nie als geprüftes
+Guthaben. Das Guthaben wird 10 Minuten gehalten, der Kurs 12 Stunden; beides wird im Offline-Modus nicht geholt, und
+ohne Kurs gibt es überhaupt keine Euro-Zahl.
 
 Das Archiv liegt in einer eigenen Collection im Speicher der Wissensbasis, braucht sie also eingeschaltet
 (`enable_rag_knowledge`) und nutzt ihr Embedding-Modell; ein neues Embedding-Modell füllt das Archiv aus den gespeicherten

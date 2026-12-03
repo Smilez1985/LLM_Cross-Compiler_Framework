@@ -25,6 +25,11 @@ KNOWN_SECRETS: Dict[str, str] = {
     "community_age_identity": "secrets.what.community_age_identity",
     "mqtt_password": "secrets.what.mqtt_password",
     "artificial_analysis_api_key": "secrets.what.artificial_analysis_api_key",
+    # optional keys for reading the expert's balance (Core/account_balance.py), the person's choice
+    "openrouter_management_key": "secrets.what.openrouter_management_key",
+    "xai_management_key": "secrets.what.xai_management_key",
+    "deepinfra_billing_token": "secrets.what.deepinfra_billing_token",
+    "cloudflare_api_token": "secrets.what.cloudflare_api_token",
 }
 PROVIDER_PREFIX = "cred/"
 KIND_KNOWN, KIND_PROVIDER, KIND_OTHER = "known", "provider", "other"

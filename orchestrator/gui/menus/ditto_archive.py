@@ -39,6 +39,8 @@ CLI_PATHS: Dict[str, str] = {
     "ditto archive expert": "lbl_archive_expert",            # the expert, its check and its web search
     "ditto archive expert --effort": "cb_archive_expert_effort",
     "ditto archive expert --clear": "btn_archive_expert_set",   # the field left empty, then Set Expert
+    "ditto archive balance": "lbl_archive_balance",          # the expert's account, with the euro from the ECB
+    "ditto archive balance --refresh": "btn_archive_balance_refresh",
     "ditto archive ask-expert": "btn_archive_ask_expert",    # the selected unconfirmed entry: the expert's dialog
     # the two numbers are fields of the dialog Ask the Expert... opens (spin_expert_max_output, spin_expert_max_searches)
     "ditto archive ask-expert --max-output": "btn_archive_ask_expert",
@@ -59,6 +61,7 @@ MACHINE_ONLY: Dict[str, str] = {
     "ditto archive level --json": "machine output for scripts; the level box shows the same level",
     "ditto archive ranking --json": "machine output for scripts; the ranking line shows the same ranking",
     "ditto archive expert --json": "machine output for scripts; the expert line shows the same check",
+    "ditto archive balance --json": "machine output for scripts; the balance line shows the same balance",
     "ditto archive delete --yes": "skips the question; the GUI always asks (No by default)",
     "ditto archive undo --yes": "skips the question; the GUI always asks (No by default)",
 }

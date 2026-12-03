@@ -18,7 +18,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
 from orchestrator.gui.plain import button_text, one_line, plain_label
 from orchestrator.gui.worker_relay import worker_relay
@@ -84,6 +84,12 @@ class ExpertDialog(QDialog):
         self.lbl_plan = plain_label(self._t("expert.plan.waiting"), self)
         self.lbl_plan.setObjectName("lbl_expert_plan")
         layout.addWidget(self.lbl_plan, stretch=1)
+        # a balance that does not cover the call, or is not known: the person's explicit yes (step 3d)
+        self.chk_without_balance = QCheckBox(button_text(self._t("expert.without_balance")), self)
+        self.chk_without_balance.setObjectName("chk_expert_without_balance")
+        self.chk_without_balance.setVisible(False)
+        self.chk_without_balance.toggled.connect(lambda _=False: self._ask_allowed())
+        layout.addWidget(self.chk_without_balance)
         self.lbl_result = plain_label("", self)
         self.lbl_result.setObjectName("lbl_expert_result")
         layout.addWidget(self.lbl_result, stretch=1)
@@ -172,6 +178,7 @@ class ExpertDialog(QDialog):
     def _numbers_changed(self) -> None:
         self.plan = None
         self.btn_ask.setEnabled(False)
+        self.chk_without_balance.setVisible(False)
         self._plan_generation += 1
         self._timer.start()
 
@@ -204,9 +211,18 @@ class ExpertDialog(QDialog):
                 return
             self.plan = value
             self.lbl_plan.setText("\n".join(value.preview_lines()))
-            self.btn_ask.setEnabled(True)
+            self.chk_without_balance.setChecked(False)
+            self.chk_without_balance.setVisible(value.needs_consent)
+            self._ask_allowed()
         self._start(lambda: self._call.plan(self.framework, self.entry, numbers[0], numbers[1],
-                                            expert_check=self.check), done)
+                                            expert_check=self.check, actor="gui"), done)
+
+    def _ask_allowed(self) -> None:
+        """Ask the Expert is enabled while a plan stands and, where its balance does not cover the call or is not
+        known, the person ticked Ask without a confirmed balance."""
+        plan = self.plan
+        self.btn_ask.setEnabled(plan is not None and self.result is None
+                                and (not plan.needs_consent or self.chk_without_balance.isChecked()))
 
     # --- the call and the verdict -------------------------------------------------------------------------------------
 
@@ -215,7 +231,8 @@ class ExpertDialog(QDialog):
         plan = self.plan
         if plan is None:
             return
-        for widget in (self.btn_ask, self.spin_output, self.spin_searches):
+        without_balance = self.chk_without_balance.isChecked()
+        for widget in (self.btn_ask, self.spin_output, self.spin_searches, self.chk_without_balance):
             widget.setEnabled(False)
         self.lbl_result.setText(self._t("expert.asking"))
         searcher = (self._call.framework_searcher(self.framework, self._confirmation.confirm)
@@ -224,8 +241,9 @@ class ExpertDialog(QDialog):
         def done(ok: bool, value: Any) -> None:
             if not ok:
                 self.lbl_result.setText(self._t("expert.failed", reason=one_line(value)))
-                for widget in (self.btn_ask, self.spin_output, self.spin_searches):
+                for widget in (self.btn_ask, self.spin_output, self.spin_searches, self.chk_without_balance):
                     widget.setEnabled(True)
+                self._ask_allowed()
                 return
             self.result = value
             self.verdict_lines = list(value.lines())
@@ -233,7 +251,8 @@ class ExpertDialog(QDialog):
             verdict = value.verdict
             self.btn_accept.setEnabled(verdict is not None)
             self.btn_accept_corrected.setEnabled(verdict is not None and bool(verdict.corrected_value))
-        self._start(lambda: self._call.ask(self.framework, plan, "gui", execute_tool=searcher), done)
+        self._start(lambda: self._call.ask(self.framework, plan, "gui", execute_tool=searcher,
+                                           without_balance=without_balance), done)
 
     def accept_verdict(self, corrected: bool) -> None:
         """Accept (the entry confirmed with the expert's new sources) or Accept the Corrected Value (off the GUI

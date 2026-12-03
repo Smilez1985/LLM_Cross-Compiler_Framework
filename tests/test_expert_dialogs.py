@@ -6,6 +6,7 @@ the expert while one is usable and asks the question again after an acceptance, 
 expert's framework search is the caller `expert` with permissions of its own, apart from Ditto's.
 """
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -113,12 +114,12 @@ def terminal(monkeypatch):
     monkeypatch.setattr(archive_expert, "check_for", lambda fw, *a, **k: check())
     monkeypatch.setattr(expert_call, "web_mode", lambda fw, c: expert_call.WEB_NONE)
 
-    def plan(fw, the_entry, max_output, max_searches=0, expert_check=None):
-        calls.append(("plan", the_entry.id, max_output, max_searches))
+    def plan(fw, the_entry, max_output, max_searches=0, expert_check=None, actor=None, refresh_balance=False):
+        calls.append(("plan", the_entry.id, max_output, max_searches, actor))
         return plan_of(the_entry)
 
-    def ask(fw, the_plan, actor, execute_tool=None, cancelled=None):
-        calls.append(("ask", actor))
+    def ask(fw, the_plan, actor, execute_tool=None, cancelled=None, without_balance=False):
+        calls.append(("ask", actor, without_balance))
         return expert_call.ExpertResult(VERDICT, Cost(0.01, ["Cost: $0.0100."]))
 
     def accept(fw, entry_id, result, actor, use_corrected=False):
@@ -153,14 +154,16 @@ class TestTheCommand:
         assert [c[0] for c in terminal.calls] == ["plan"]
 
     def test_the_verdict_and_the_corrected_value_on_the_person_s_answer(self, terminal):
-        out = invoke(terminal, "11111111", "--max-output", "1000", input="y\ncorrected\n")
+        out = invoke(terminal, "11111111", "--max-output", "1000", input="y\ny\ncorrected\n")
         assert out.exit_code == 0, out.output
+        assert "Ask without a confirmed balance?" in out.output, "no balance read: the person's explicit yes"
         assert "Verdict: doubtful" in out.output and "Corrected value: int8" in out.output
-        assert ("ask", "cli") in terminal.calls
+        assert ("ask", "cli", True) in terminal.calls
+        assert ("plan", terminal.claim.id, 1000, 0, "cli") in terminal.calls, "the balance is read for the person"
         assert ("accept", terminal.claim.id, "cli", True) in terminal.calls and "Accepted:" in out.output
 
     def test_no_is_the_default_after_the_verdict(self, terminal):
-        out = invoke(terminal, "11111111", "--max-output", "1000", input="y\n\n")
+        out = invoke(terminal, "11111111", "--max-output", "1000", input="y\ny\n\n")
         assert out.exit_code == 0, out.output
         assert not any(c[0] == "accept" for c in terminal.calls)
 
@@ -176,10 +179,34 @@ def test_propose_values_offers_the_expert_and_asks_again(terminal, monkeypatch, 
     probe = tmp_path / "probe.txt"
     probe.write_text(PROBE)
     out = CliRunner().invoke(cli.cli, ["module", "propose-values", str(probe)],
-                             input="expert\n1000\ny\ncorrected\nuse\n")
+                             input="expert\n1000\ny\ny\ncorrected\nuse\n")
     assert out.exit_code == 0, out.output
     assert "ask the expert" in out.output and "An unconfirmed claim" in out.output
     assert "A confirmed claim of Ditto's archive" in out.output, "asked again with the entry as accepted"
     assert ("accept", terminal.claim.id, "cli", True) in terminal.calls
     draft, = proposal.drafts
     assert draft.values["quantizations"] == "int8" and "confirmed by you" in draft.notes["quantizations"].source
+
+
+def test_the_balance_command_shows_the_expert_s_account(terminal, monkeypatch):
+    from click.testing import CliRunner
+    from decimal import Decimal
+    from orchestrator.Core import account_balance, ecb_rates, model_ranking
+    from orchestrator.Core.ecb_rates import Rate, Rates
+    asked = []
+
+    def balances_for(fw, actor, refresh=False, **_):
+        asked.append((actor, refresh))
+        return [account_balance.Balance("ok", "DeepSeek", [account_balance.Amount("CNY", Decimal("110"), "total")],
+                                        "GET https://api.deepseek.com/user/balance",
+                                        "https://api-docs.deepseek.com/api/get-user-balance")]
+    monkeypatch.setattr(account_balance, "balances_for", balances_for)
+    monkeypatch.setattr(ecb_rates, "rates_for", lambda *a, **k: Rates({"CNY": Rate("CNY", Decimal("7.2306"),
+                                                                                   "2026-12-02")}))
+    monkeypatch.setattr(model_ranking, "state_dir_of", lambda fw: ".")
+    runner = CliRunner()
+    out = runner.invoke(terminal.cli.cli, ["ditto", "archive", "balance", "--refresh"])
+    assert out.exit_code == 0, out.output
+    assert "total: 110.00 CNY (about 15.21 EUR)" in out.output and asked == [("cli", True)]
+    data = json.loads(runner.invoke(terminal.cli.cli, ["ditto", "archive", "balance", "--json"]).stdout)
+    assert data["balances"][0]["amounts"][0]["value"] == "110" and data["rates"]["CNY"]["per_euro"] == "7.2306"

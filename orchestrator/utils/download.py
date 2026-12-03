@@ -34,7 +34,10 @@ ProgressFn = Callable[[str, int, Optional[int]], None]
 
 
 class DownloadError(Exception):
-    """A download problem; the message is safe to show to the user."""
+    """A download problem; the message is safe to show to the user. `status` and `retry_after`: the HTTP status and
+    the server's Retry-After of a refused request (get_bytes), else None."""
+    status = None
+    retry_after = None
 
 
 class IntegrityError(DownloadError):
@@ -323,7 +326,10 @@ class PinnedDownloader:
                 if not str(r.url).startswith("https://"):
                     raise self.error(f"Refusing a download that was redirected away from HTTPS: {r.url}")
                 if r.status_code != 200:
-                    raise self.error(f"Download of {name} failed: HTTP {r.status_code}")
+                    error = self.error(f"Download of {name} failed: HTTP {r.status_code}")
+                    error.status = r.status_code                       # a caller tells 401 from 429 by it
+                    error.retry_after = r.headers.get("Retry-After")   # the server's wait, as it sent it
+                    raise error
                 data = bytearray()
                 for chunk in r.iter_content(chunk_size=1 << 16):
                     data += chunk

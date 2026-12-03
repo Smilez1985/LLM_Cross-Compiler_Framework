@@ -1301,8 +1301,8 @@ mode, kept on this computer only and shown with its source, its date, its licenc
 the expert in the same window (**Expert** with **Set Expert**) or with `llm-cli ditto archive expert PROVIDER:MODEL`:
 never Ditto's own model, never one the ranking places below or equal to Ditto's; a model the ranking does not list
 gets a warning and you decide. The expert uses its provider's own web search where the framework can switch it on
-(Anthropic, OpenAI; OpenRouter's is still in beta for another endpoint), else the framework's. Its price per million tokens is shown with its source and the date it was checked
-; a model without a known price says so instead of a guess.
+(Anthropic, OpenAI; OpenRouter's is still in beta for another endpoint), else the framework's. Its price per million
+tokens is shown with its source and the date it was checked; a model without a known price says so instead of a guess.
 
 **Ask the Expert...** sits in the archive window for a selected entry nobody confirmed, and in the module wizard's
 question before an unconfirmed claim is used (`llm-cli ditto archive ask-expert ID --max-output N`, and the choice
@@ -1317,6 +1317,18 @@ wizard the question then comes back with the verdict, and you choose whether to 
 model only, never the fallback chain; when it searches with the framework's web search, it does so under tool
 permissions of its own (**Tools > Tool Permissions (Ditto / MCP)...**, **Whose permissions**: the expert of Ditto's
 archive), so Ditto's permissions stay apart.
+
+The dialog also shows the balance of the expert's account, where its provider tells it over the API, with the euro
+value in brackets from the European Central Bank's reference rate and its date, and whether it covers the most the
+call can cost; the archive window's **Balance** line with **Refresh** and `llm-cli ditto archive balance` show it too.
+DeepSeek, OpenRouter, Moonshot/Kimi, SiliconFlow, Novita, Venice, AI/ML API and Hyperbolic are read with the expert's
+own key; OpenRouter's whole account, xAI, DeepInfra and Cloudflare AI Gateway need a key of their own, which you store
+among the secrets (**Security > Secrets...**) if you want it. Anthropic, OpenAI, Google, Mistral, Groq and other
+providers offer no balance over their API: the dialog says so, with their page as the source. Where the balance does
+not cover the call, or is not known, **Ask the Expert** waits until you tick **Ask without a confirmed balance**: you
+decide whether to ask without a balance check. A number whose unit or sign the provider's page does not state is marked
+uncertain and never counts as a checked balance. The balance is kept for 10 minutes, the rate for 12 hours; neither is
+fetched in offline mode, and without a rate there is no euro number at all.
 
 The archive lives in its own collection of the knowledge base's storage, so it needs the knowledge base to be on
 (`enable_rag_knowledge`) and uses its embedding model; a new embedding model fills the archive again from the stored
