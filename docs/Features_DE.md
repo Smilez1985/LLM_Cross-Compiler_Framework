@@ -1386,6 +1386,21 @@ Möglichkeiten (die kürzere Lebensdauer, Chat leeren, eine höhere Grenze), und
 **Cloud-Cache** unter dem Kontextfenster, `llm-cli ditto context cache --ttl ... --cost-limit ...` und
 `llmcf config set` setzen beides; KI-Apps lesen es in `get_status` und ändern es nie.
 
+### Die Projekte, die Ditto nachschlagen kann
+
+Ditto und KI-Apps können jedes externe Projekt nachschlagen, das llmcf nutzt: llama.cpp, Qdrant, die Toolkits der
+Hersteller, whisper.cpp, Piper, LittleBit, die Werkzeuge, auf denen llmcf aufbaut, jedes Python-Paket und Rust-Crate der
+Lock-Dateien (mit ihren Unterabhängigkeiten), die Python-Pakete, die die Target-Images installieren, und die GitHub
+Actions der CI. Jedes kommt mit seinem Repository, der Version, die llmcf nutzt, seinen Links (Dokumentation, das
+Repository eines Clients, ein Model Zoo), seiner Lizenz, seinem Status und einer Notiz. Ditto findet sie mit
+`search_knowledge` und `scope` `projects`, wofür keine Wissensbasis nötig ist; KI-Apps lesen die ganze Liste auch als
+Ressource `lcf://knowledge/projects`. Die Seiten eines Projekts in die Wissensbasis aufzunehmen bleibt
+`crawl_docs_site`, das dich vorher fragt. Die Liste ist `configs/project_sources.yml` (von Hand geschrieben) und
+`configs/project_dependencies.yml` (geschrieben von `python scripts/dependency_manifest.py` aus den Lock-Dateien, den
+Dockerfiles und den Workflows, mit Lizenz und Repository, wie jede Paketquelle sie nennt; was eine Paketquelle nicht
+nennt, bleibt leer). Ein Test schlägt fehl, wenn ein GitHub-Repository, das llmcf nennt, in der Liste fehlt oder sich
+die Lock-Dateien geändert haben und die erzeugte Liste nicht.
+
 ### Dittos Archiv
 
 Ditto führt ein durchsuchbares Archiv dessen, was es über llmcf und das Bauen gelernt hat, und alle, die den Harness
@@ -1682,7 +1697,7 @@ Im Chat (GUI) und mit `llm-cli ditto ask` kann Ditto dieselben Tools wie MCP-Cli
 | `check_build_request` | lesen | Probelauf von `start_build`: Commit, Downloadgröße, Speicherplatz, Hardware-Schätzung, Lizenz, Zugangsbeschränkung; startet nichts |
 | `run_mojo_oracle` | lesen | Der Gesundheitscheck (Mojo Oracle): jeder Befund mit Ort (eine Bezeichnung), warum er wichtig ist und was Mojo Miracle dagegen tun kann ([Einzelheiten](#gesundheitscheck-mojo)) |
 | `run_mojo_miracle` | lokal schreiben | Repariert ein Problem, das Mojo Oracle als reparierbar meldet (eine harmlose Reparatur); immer mit Frage, löscht nie, keine Vollmacht |
-| `search_knowledge` | lesen | In der Wissensbasis suchen; jeder Auszug mit Quellen-ID, Adresse oder Pack, Art (`web`, `pack`, `docs`), Vertrauensstufe, Aufnahmedatum und Position; `kind` grenzt die Suche ein |
+| `search_knowledge` | lesen | In der Wissensbasis suchen; jeder Auszug mit Quellen-ID, Adresse oder Pack, Art (`web`, `pack`, `docs`), Vertrauensstufe, Aufnahmedatum und Position; `kind` grenzt die Suche ein; `scope` `archive` oder `both` durchsucht Dittos Archiv, `projects` die externen Projekte, die llmcf nutzt (Repository, Version, Links, Lizenz) |
 | `list_knowledge_sources` | lesen | Was die Wissensbasis enthält: jede Quelle mit ID, Titel, Art, Vertrauensstufe, Aufnahmedatum, Zahl der Auszüge, ihrer Lizenz und dem, was ein Wissenspaket von ihr enthielte (50 je Seite) |
 | `read_knowledge_source` | lesen | Die Auszüge einer Quelle in ihrer Reihenfolge, über die Quellen-ID (höchstens 20 je Aufruf) |
 | `list_packs` | lesen | Community-Packs des signierten Index und die installierten mit Vertrauensstufe; Details, Prüfung installierter Packs ([Details](#packs-für-ki-clients)) |
@@ -3203,7 +3218,8 @@ wurde.
   `lcf://packs/index` (der zwischengespeicherte Community-Index und die installierten Packs, wie `list_packs`),
   `lcf://knowledge/doc-sources` und `lcf://knowledge/doc-sources/<Probe-ID>` (die Dokumentations-Links des
   Quellenkatalogs, alle oder die für Hersteller und SDK einer Probe; nur lesend, ein Crawl bleibt `crawl_docs_site`
-  mit seiner Frage) sowie die Dokumente der Installation
+  mit seiner Frage), `lcf://knowledge/projects` (jedes externe Projekt, das llmcf nutzt, mit Repository, Version,
+  Links und Lizenz) sowie die Dokumente der Installation
   `lcf://docs/<Name>` (`CLI_Usage`, `Features`, `Module_Developer_Guide`, `DESIGN`, `ROADMAP`, `BLUEPRINT` (das
   Verzeichnis des Bauplans) und ihre deutschen
   `_DE`-Zwillinge; aufgeführt werden nur die vorhandenen). Eine Ressource liefert, was ihr Lese-Tool liefert, und wird

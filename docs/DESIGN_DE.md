@@ -265,20 +265,36 @@ anderen PCs den CPU-Merkmalen seiner Probe, so wie das Build-Rezept sie plant, `
 Build-Rechners selbst. Siehe den
 [Leitfaden für Modulentwickler](Module_Developer_Guide_DE.md#6-die-stufen-des-builds).
 
-`configs/project_sources.yml` ist ein Katalog vorgelagerter Projekte und Dokumentationslinks. Zur Laufzeit liest
-das Framework nur seine Dokumentationslinks für Hardware (sie füllen das Deep-Ingest-Fenster für Hersteller und SDK
-einer Probe); wofür jede Datei in `configs/` da ist, steht in
-[SSOT_ARCHITECTURE_DE.md](../configs/SSOT_ARCHITECTURE_DE.md).
-Geplant ([Entscheidung](#decision-round-134)): Der Katalog wird das Manifest jedes externen Projekts mit Repository, das
-das Framework nutzt, holt oder von dem es lernt (llama.cpp, Qdrant, die Toolkits der Hersteller, whisper.cpp, Piper,
-LittleBit, die direkten Python- und Rust-Abhängigkeiten und jedes andere), jeweils mit Repository, der Version, die das
-Framework nutzt, Dokumentation, Papers und Lizenz; Ditto liest den ganzen Katalog, nicht nur die Hardware-Links, über die
-schreibgeschützte Ressource und ihr Lese-Werkzeug, damit es nachschlagen kann, wie ein Verfahren trainiert wird oder
-welche Einstellungen der Modul-Wizard dafür braucht, und anbieten kann, die Seiten eines Projekts nach dem Ja der Person
-in die Wissensbasis aufzunehmen; ein Test hält den Katalog vollständig gegenüber dem, was das Framework festlegt (die
-Dockerfiles der Targets, `llama_cpp_version`, `llama_runtime.yml` und die Python- und Rust-Lock-Dateien, deren Abhängigkeiten
-und Unterabhängigkeiten ein Skript in einen erzeugten Teil des Manifests schreibt).
-Der Bau: Der von Hand geschriebene Teil bleibt `configs/project_sources.yml`, jeder Eintrag mit `repo_url`, der Version, auf die er sich bezieht, seinen `docs_*`-Links, seinen Papers und seiner `license`, und er bekommt die Projekte dazu, die das Framework nennt, die dem Katalog aber fehlen; der erzeugte Teil ist `configs/project_dependencies.yml`, geschrieben von `scripts/dependency_manifest.py` aus `uv.lock`, `rust/Cargo.lock` und den Python-Paketen, die die Dockerfiles der Target-Vorlagen installieren, jedes mit Ökosystem, Version (oder „unpinned“), Seite der Paketquelle, Repository und Lizenz, wie seine Paketquelle sie nennt (die JSON-API von PyPI, die API von crates.io mit dem User-Agent des Frameworks und einer Anfrage je Sekunde); das Skript läuft auf Anfrage, nie in einem Build oder in der CI. `Core/project_manifest.py` liest beide Teile (`search` nach Wörtern in Name, Abschnitt, Notiz und Repository; `entry` nach Name). Ditto liest es über `search_knowledge` mit dem neuen Scope `projects`, der `projects` liefert (Name, Teil, Repository, Version, Dokumentationslinks, Lizenz, Status, Notiz) und keine Wissensbasis braucht, sodass die 40 Kern-Werkzeuge der Clients bleiben, wie sie sind; KI-Clients auch über die schreibgeschützte Ressource `lcf://knowledge/projects`. `tests/test_project_manifest.py` prüft, dass jedes GitHub-Repository, das Code, Targets, Konfiguration, Skripte, der Rust-Workspace und die Workflows des Frameworks nennen, im von Hand geschriebenen Teil steht (außer dem eigenen Repository von llmcf und den eigenen Seiten von GitHub), und dass der erzeugte Teil genau die Pakete und Versionen der Lock-Dateien und der Dockerfiles führt.
+`configs/project_sources.yml` ist der von Hand geschriebene Teil des Manifests jedes externen Projekts mit Repository,
+das das Framework nutzt, holt oder von dem es lernt ([Entscheidung](#decision-round-134)): llama.cpp, Qdrant, die
+Toolkits der Hersteller, whisper.cpp, Piper, LittleBit und die Werkzeuge, auf denen das Framework aufbaut (ggml,
+KleidiAI, SearXNG, hadolint, die SPDX-Lizenzliste), jedes mit `repo_url` (oder `url`), der Version, auf die es sich
+bezieht (`commit`), seinen Links (die `docs_*` der Dokumentation und jede andere Adresse, die es nennt, etwa das
+Repository eines Clients oder einen Model Zoo), Status, Notiz und `license`, gelesen aus der LICENSE-Datei oder der
+Paketseite des Projekts selbst. Die Einträge der Entwickler-Referenz `configs/detailed_project_sources.yml`, die der
+Katalog nicht hat, kommen als Abschnitt `reference.<Abschnitt>` dazu. Zur Laufzeit füllen die Dokumentationslinks für
+Hardware außerdem das Deep-Ingest-Fenster für Hersteller und SDK einer Probe; wofür jede Datei in `configs/` da ist,
+steht in [SSOT_ARCHITECTURE_DE.md](../configs/SSOT_ARCHITECTURE_DE.md).
+Der erzeugte Teil ist `configs/project_dependencies.yml`, geschrieben von `scripts/dependency_manifest.py` (auf Anfrage,
+nie in einem Build oder in der CI; `--offline` schreibt nur die Listen, `--check` endet mit 1, wenn sie veraltet sind)
+aus `uv.lock` (jedes Python-Paket mit seinen Unterabhängigkeiten), `rust/Cargo.lock` (jedes Crate), den Python-Paketen,
+die die Dockerfiles der Target-Vorlagen beim Namen installieren (ohne feste Version), und den GitHub Actions der
+Workflows (per Commit festgelegt), jedes mit Version, Seite der Paketquelle, Repository und Lizenz, wie die Paketquelle
+sie nennt: die JSON-API von PyPI, die API von crates.io mit dem User-Agent des Frameworks und einer Anfrage je Sekunde,
+und für eine Action die REST-API von GitHub, wo sie erreichbar ist. Was die Paketquelle nicht nennt, bleibt leer und
+wird nie geraten; die Lizenzen der Actions bleiben leer, bis das Skript dort läuft, wo die API von GitHub antwortet.
+`Core/project_manifest.py` liest beide Teile (`search` nach den Wörtern der Anfrage in Name 3, Repository und Abschnitt
+2, Notiz 1, bei Gleichstand die von Hand geschriebenen Einträge zuerst; `entry` nach Name, ohne Rücksicht auf Groß- und
+Kleinschreibung und `_`/`-`), und nichts davon geht ins Netz. Ditto liest es über `search_knowledge` mit dem Scope
+`projects`, der `projects` liefert (Name, Teil, Abschnitt, Repository, Version, Links, Lizenz, Status, Notiz, Seite der
+Paketquelle) und keine Wissensbasis braucht, sodass die 40 Kern-Werkzeuge der Clients bleiben, wie sie sind; die Seiten
+eines Projekts in die Wissensbasis aufzunehmen bleibt `crawl_docs_site`, nach dem Ja der Person. KI-Clients lesen das
+ganze Manifest auch über die schreibgeschützte Ressource `lcf://knowledge/projects`.
+`tests/test_project_manifest.py` prüft, dass jedes GitHub-Repository, das Code, Targets, Konfiguration, Skripte, der
+Rust-Workspace und die Workflows des Frameworks nennen, im Katalog oder in der Referenz steht, als Repository oder als
+Link (außer dem eigenen Repository von llmcf und dem Index von crates.io, den cargo-deny nennt), dass jeder Eintrag des
+Katalogs mit Repository seine Lizenz nennt und dass der erzeugte Teil genau die Pakete, Crates und Actions mit den
+Versionen führt, die die Lock-Dateien, die Dockerfiles und die Workflows enthalten.
 
 ### Wo was liegt
 

@@ -12,6 +12,10 @@
 #   crawled until a person starts it) and the sections models and tiny_models (the model suggestions of the Builder,
 #   of `llm-cli models suggestions` and of the resource lcf://models/suggestions). The file is not turned into
 #   environment variables for the build containers.
+# - orchestrator/Core/project_manifest.py reads every entry with a repository or a link as the manifest of the
+#   external projects Ditto reads (search_knowledge with scope projects, resource lcf://knowledge/projects), beside the
+#   generated configs/project_dependencies.yml; tests/test_project_manifest.py fails when a GitHub repository the
+#   framework names is missing here or an entry with a repository has no license line.
 # - scripts/validate_ssot.py checks it, and scripts/sync_ssot.py copies its pinned values (commit, version,
 #   pypi_package, docker_tag, metadata) into detailed_project_sources.yml.
 # - Its versions are references, not the versions builds use: builds use what a target's Dockerfile pins and the
@@ -24,6 +28,7 @@
 # - commit: the version this catalogue refers to
 # - docs_workflow: the main documentation link
 # - docs_*: further documentation links
+# - license: the licence, read from the project's own LICENSE file or registry page
 # - priority: CRITICAL/HIGH/MEDIUM/LOW
 # - integration_status: ACTIVE/PLANNED/LEARN_FROM/REFERENCE
 # - note: Brief context (1-2 sentences max)
@@ -52,6 +57,7 @@ metadata:
 build_tools:
   uv:
     url: "https://github.com/astral-sh/uv"
+    license: "MIT OR Apache-2.0 (as its PyPI page states)"
     docs_workflow: "https://docs.astral.sh/uv/"
     note: "Python dependency lock (uv.lock) and the hash-pinned requirements export the installers use"
   
@@ -73,17 +79,19 @@ build_tools:
 inference_backends:
   llama_cpp:
     repo_url: "https://github.com/ggml-org/llama.cpp"
+    license: "MIT"
     commit: "b11429"            # the llama.cpp pin of llama_runtime.yml (llama_cpp.source.tag)
     docs_workflow: "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md"
     docs_quantization: "https://github.com/ggml-org/llama.cpp/blob/master/examples/quantize/README.md"
     docs_backends: "https://github.com/ggml-org/llama.cpp/blob/master/docs/backend.md"
-    docs_gguf_spec: "https://github.com/ggerganov/ggml/blob/master/docs/gguf.md"
+    docs_gguf_spec: "https://github.com/ggml-org/ggml/blob/master/docs/gguf.md"
     priority: "CRITICAL"
     integration_status: "ACTIVE"
     note: "Universal CPU/GPU inference. GGUF format standard. Primary fallback backend."
   
   vllm:
     repo_url: "https://github.com/vllm-project/vllm"
+    license: "Apache-2.0"
     commit: "v0.6.3"
     docs_workflow: "https://docs.vllm.ai/en/latest/getting_started/installation.html"
     docs_optimization: "https://docs.vllm.ai/en/latest/models/performance.html"
@@ -94,6 +102,7 @@ inference_backends:
   
   ncnn:
     repo_url: "https://github.com/Tencent/ncnn"
+    license: "BSD-3-Clause"
     commit: "20240820"
     docs_workflow: "https://github.com/Tencent/ncnn/wiki/how-to-build"
     docs_android: "https://github.com/Tencent/ncnn/wiki/how-to-build#build-for-android"
@@ -104,6 +113,7 @@ inference_backends:
   
   onnxruntime:
     repo_url: "https://github.com/microsoft/onnxruntime"
+    license: "not read (its repository could not be read here)"
     commit: "v1.19.2"
     docs_workflow: "https://onnxruntime.ai/docs/get-started/with-python.html"
     docs_execution_providers: "https://onnxruntime.ai/docs/execution-providers/"
@@ -118,6 +128,7 @@ inference_backends:
 optimization_frameworks:
   mlc_llm:
     repo_url: "https://github.com/mlc-ai/mlc-llm"
+    license: "Apache-2.0"
     commit: "v0.1.1"
     docs_workflow: "https://llm.mlc.ai/docs/get_started/quick_start.html"
     docs_compilation: "https://llm.mlc.ai/docs/compilation/compile_models.html"
@@ -128,6 +139,7 @@ optimization_frameworks:
   
   tvm:
     repo_url: "https://github.com/apache/tvm"
+    license: "Apache-2.0"
     commit: "v0.17.0"
     docs_workflow: "https://tvm.apache.org/docs/tutorial/introduction.html"
     docs_autoscheduler: "https://tvm.apache.org/docs/how_to/tune_with_autoscheduler/index.html"
@@ -149,6 +161,7 @@ optimization_frameworks:
 
   onnx_mlir:
     repo_url: "https://github.com/onnx/onnx-mlir"
+    license: "Apache-2.0"
     commit: "main"
     docs_workflow: "https://github.com/onnx/onnx-mlir/blob/main/docs/BuildOnLinux.md"
     priority: "HIGH"
@@ -156,15 +169,80 @@ optimization_frameworks:
     note: "Universal IR patterns. ONNX → optimized code compilation."
 
 # ============================================================================
+# TOOLS AND DATA THE FRAMEWORK ITSELF FETCHES, RUNS OR ADAPTS
+# ============================================================================
+# Every GitHub repository the framework's code, targets, configuration, scripts and Rust workspace name stands in this
+# catalogue (tests/test_project_manifest.py); the Python and Rust packages and the CI's actions are in the generated
+# configs/project_dependencies.yml (scripts/dependency_manifest.py).
+framework_tools:
+  ggml:
+    repo_url: "https://github.com/ggml-org/ggml"
+    license: "MIT"
+    commit: "master"
+    docs_workflow: "https://github.com/ggml-org/ggml/blob/master/docs/gguf.md"
+    priority: "HIGH"
+    integration_status: "ACTIVE"
+    note: "The tensor library under llama.cpp and whisper.cpp; its GGUF specification is the file format of every CPU build."
+  kleidiai:
+    repo_url: "https://github.com/ARM-software/kleidiai"
+    license: "Apache-2.0 (and BSD-3-Clause for parts, in its LICENSES folder)"
+    commit: "v1.24.0"   # orchestrator/runtime/build/deps.py, KLEIDIAI (the archive llama.cpp's CMake names)
+    docs_workflow: "https://github.com/ARM-software/kleidiai#readme"
+    priority: "MEDIUM"
+    integration_status: "ACTIVE"
+    note: "Arm's optimized CPU kernels, fetched ahead for a llama.cpp build with GGML_CPU_KLEIDIAI (no download during the build)."
+  searxng:
+    repo_url: "https://github.com/searxng/searxng"
+    license: "AGPL-3.0"
+    commit: "b99cf7496eeb837e4c60a17eacaa60fe946fc4e4"   # orchestrator/Core/searxng_native.py, COMMIT
+    docs_workflow: "https://docs.searxng.org/"
+    priority: "MEDIUM"
+    integration_status: "ACTIVE"
+    note: "The search engine of Ditto's web search on this computer (way searxng), installed at a pinned commit on the person's request."
+  hadolint:
+    repo_url: "https://github.com/hadolint/hadolint"
+    license: "GPL-3.0"
+    commit: "releases"
+    docs_workflow: "https://github.com/hadolint/hadolint#rules"
+    priority: "LOW"
+    integration_status: "ACTIVE"
+    note: "The Dockerfile linter the module wizard's check runs where the person installed it (orchestrator/utils/hadolint.py); the CI uses its action."
+  spdx_license_list_data:
+    repo_url: "https://github.com/spdx/license-list-data"
+    license: "not stated at the repository's root (llmcf's orchestrator/data/licenses/licenses.json records CC0-1.0 for the data)"
+    commit: "v3.29.0"   # orchestrator/data/licenses/licenses.json
+    docs_workflow: "https://github.com/spdx/license-list-data#readme"
+    priority: "LOW"
+    integration_status: "ACTIVE"
+    note: "The unchanged licence texts a knowledge pack ships with pages or code under such a licence."
+  chimera:
+    repo_url: "https://github.com/Smilez1985/chimera"
+    license: "MIT"
+    commit: "entwicklung"
+    docs_workflow: "https://github.com/Smilez1985/chimera#readme"
+    priority: "MEDIUM"
+    integration_status: "LEARN_FROM"
+    note: "The maintainer's own project: the balance view's rules, the synchronous Rust gateway without tokio, prebuilt binaries in git; a block location of the board harness."
+  rag4ll:
+    repo_url: "https://github.com/Smilez1985/rag4ll"
+    license: "MIT (as llmcf's adapted code states; the repository could not be read anonymously)"
+    commit: "main"
+    docs_workflow: "https://github.com/Smilez1985/rag4ll"
+    priority: "LOW"
+    integration_status: "REFERENCE"
+    note: "The maintainer's own project: the community packs' manifest and redaction are adapted from it (orchestrator/Core/community_pack.py)."
+
+# ============================================================================
 # MODEL FORMATS & CONVERSION
 # ============================================================================
 model_formats:
   gguf:
-    docs_spec: "https://github.com/ggerganov/ggml/blob/master/docs/gguf.md"
+    docs_spec: "https://github.com/ggml-org/ggml/blob/master/docs/gguf.md"
     note: "Binary format for LLM inference. llama.cpp standard."
   
   onnx:
     repo_url: "https://github.com/onnx/onnx"
+    license: "Apache-2.0"
     commit: "v1.16.2"
     docs_workflow: "https://onnx.ai/onnx/intro/converters.html"
     docs_operators: "https://onnx.ai/onnx/operators/"
@@ -174,6 +252,7 @@ model_formats:
   
   optimum:
     repo_url: "https://github.com/huggingface/optimum"
+    license: "Apache-2.0"
     docs_workflow: "https://huggingface.co/docs/optimum/index"
     note: "HuggingFace optimization & export tools. PyTorch → ONNX/IR."
 
@@ -183,6 +262,7 @@ model_formats:
 fine_tuning_tools:
   peft:
     repo_url: "https://github.com/huggingface/peft"
+    license: "Apache-2.0"
     commit: "v0.13.2"
     docs_workflow: "https://huggingface.co/docs/peft/index"
     docs_lora: "https://huggingface.co/docs/peft/conceptual_guides/lora"
@@ -193,6 +273,7 @@ fine_tuning_tools:
   
   axolotl:
     repo_url: "https://github.com/axolotl-ai-cloud/axolotl"
+    license: "Apache-2.0"
     docs_workflow: "https://docs.axolotl.ai/"
     priority: "LOW"
     integration_status: "REFERENCE"
@@ -204,6 +285,7 @@ fine_tuning_tools:
 core:
   transformers:
     repo_url: "https://github.com/huggingface/transformers"
+    license: "Apache-2.0"
     commit: "v4.46.0"
     docs_workflow: "https://huggingface.co/docs/transformers/index"
     docs_onnx_export: "https://huggingface.co/docs/transformers/serialization"
@@ -215,6 +297,7 @@ core:
 vector_database:
   qdrant:
     repo_url: "https://github.com/qdrant/qdrant"
+    license: "Apache-2.0"
     docker_image: "qdrant/qdrant"
     docker_tag: "v1.12.0"
     docs_workflow: "https://qdrant.tech/documentation/"
@@ -225,6 +308,7 @@ vector_database:
   
   chromadb:
     repo_url: "https://github.com/chroma-core/chroma"
+    license: "Apache-2.0"
     docs_workflow: "https://docs.trychroma.com/"
     priority: "LOW"
     note: "Lightweight alternative to Qdrant. Smaller footprint."
@@ -232,17 +316,20 @@ vector_database:
 knowledge_ingestion:
   langchain:
     repo_url: "https://github.com/langchain-ai/langchain"
+    license: "MIT"
     commit: "v0.3.14"
     docs_workflow: "https://python.langchain.com/docs/integrations/document_loaders/recursive_url/"
     note: "Document loading, recursive URL crawling."
   
   beautifulsoup4:
     repo_url: "https://git.launchpad.net/beautifulsoup"
+    license: "MIT (as its PyPI page states)"
     docs_workflow: "https://www.crummy.com/software/BeautifulSoup/bs4/doc/"
     note: "HTML parsing for crawler."
   
   pypdf:
     repo_url: "https://github.com/py-pdf/pypdf"
+    license: "BSD-style (its LICENSE file names two conditions and no endorsement clause)"
     docs_workflow: "https://pypdf.readthedocs.io/en/stable/"
     note: "PDF parsing for documentation extraction."
 
@@ -257,6 +344,7 @@ hardware_targets:
   rockchip:
     rkllm_toolkit:
       repo_url: "https://github.com/airockchip/rknn-llm"
+      license: "Rockchip's BSD-style licence with a fourth clause on the open-source parts it contains"
       commit: "release-v1.2.1b1"
       docs_workflow: "https://github.com/airockchip/rknn-llm/blob/main/README.md"
       docs_api: "https://github.com/airockchip/rknn-llm/blob/main/doc/RKLLM_API_Reference.md"
@@ -267,6 +355,7 @@ hardware_targets:
     
     rknn_toolkit2:
       repo_url: "https://github.com/airockchip/rknn-toolkit2"
+      license: "RKNN SDK License (Rockchip's own agreement; no redistribution)"
       commit: "v2.0.0-beta0"
       docs_workflow: "https://github.com/airockchip/rknn-toolkit2/tree/master/doc"
       docs_quantization: "https://github.com/airockchip/rknn-toolkit2/blob/master/doc/02_Rockchip_RKNPU_API_Reference_RKNN_API_V2.0.0beta0_EN.pdf"
@@ -274,12 +363,14 @@ hardware_targets:
     
     rknn_model_zoo:
       repo_url: "https://github.com/airockchip/rknn_model_zoo"
+      license: "Apache-2.0"
       note: "Reference models for RKNN. Example implementations."
   
   # --- NVIDIA JETSON ---
   nvidia:
     tensorrt_llm:
       repo_url: "https://github.com/NVIDIA/TensorRT-LLM"
+      license: "Apache-2.0, with some kernel directories under the NVIDIA Software License Agreement"
       commit: "v0.10.0"
       docs_workflow: "https://nvidia.github.io/TensorRT-LLM/quick-start-guide.html"
       docs_architecture: "https://nvidia.github.io/TensorRT-LLM/architecture/workflow.html"
@@ -292,11 +383,13 @@ hardware_targets:
     
     jetson_inference:
       repo_url: "https://github.com/dusty-nv/jetson-inference"
+      license: "MIT"
       docs_workflow: "https://github.com/dusty-nv/jetson-inference/blob/master/docs/building-repo-2.md"
       note: "Vision pipeline examples. Reference implementations."
     
     jetson_containers:
       repo_url: "https://github.com/dusty-nv/jetson-containers"
+      license: "MIT"
       docs_workflow: "https://github.com/dusty-nv/jetson-containers/tree/master/docs"
       note: "Pre-built Docker containers for Jetson. Development environment."
   
@@ -304,6 +397,7 @@ hardware_targets:
   intel:
     openvino:
       repo_url: "https://github.com/openvinotoolkit/openvino"
+      license: "Apache-2.0"
       commit: "2025.4.0"
       pypi_package: "openvino==2025.4.0"
       
@@ -339,6 +433,7 @@ hardware_targets:
     
     optimum_intel:
       repo_url: "https://github.com/huggingface/optimum-intel"
+      license: "Apache-2.0"
       docs_workflow: "https://huggingface.co/docs/optimum-intel/openvino/inference"
       priority: "CRITICAL"
       integration_status: "ACTIVE"
@@ -346,6 +441,7 @@ hardware_targets:
     
     ipex_llm:
       repo_url: "https://github.com/intel/ipex-llm"
+      license: "Apache-2.0"
       commit: "v2.2.0"
       docs_workflow: "https://github.com/intel/ipex-llm/blob/main/docs/mddocs/Quickstart/install_linux.md"
       docs_optimization: "https://github.com/intel/ipex-llm/blob/main/docs/mddocs/Overview/KeyFeatures/optimize_model.md"
@@ -357,6 +453,7 @@ hardware_targets:
   amd:
     rocm:
       repo_url: "https://github.com/ROCm/ROCm"
+      license: "MIT"
       docs_workflow: "https://rocm.docs.amd.com/en/latest/"
       supported_platforms: ["AMD Radeon RX", "AMD Instinct"]
       priority: "MEDIUM"
@@ -365,6 +462,7 @@ hardware_targets:
     
     rocm_docker:
       repo_url: "https://github.com/ROCm/ROCm-docker"
+      license: "MIT"
       docs_workflow: "https://rocm.docs.amd.com/en/latest/deploy/docker.html"
       note: "Docker containers for ROCm environment."
   
@@ -372,6 +470,7 @@ hardware_targets:
   hailo:
     hailort:
       repo_url: "https://github.com/hailo-ai/hailort"
+      license: "MIT (hailort/LICENSE; third-party parts in hailort/LICENSE-3RD-PARTY.md)"
       commit: "v4.17.0"
       docs_workflow: "https://hailo.ai/developer-zone/documentation/hailort-v4-17-0/"
       supported_platforms: ["Hailo-8", "Hailo-8L", "Raspberry Pi 5 + Hailo"]
@@ -382,6 +481,7 @@ hardware_targets:
     
     hailo_model_zoo:
       repo_url: "https://github.com/hailo-ai/hailo_model_zoo"
+      license: "MIT"
       docs_workflow: "https://github.com/hailo-ai/hailo_model_zoo/blob/master/docs/public_models/HAILO8/HAILO8_inference_guide.rst"
       note: "Reference models for Hailo hardware."
   
@@ -406,6 +506,7 @@ hardware_targets:
   riscv:
     gnu_toolchain:
       repo_url: "https://github.com/riscv-collab/riscv-gnu-toolchain"
+      license: "several (each component under its own licence, listed in its LICENSE file)"
       docs_workflow: "https://github.com/riscv-collab/riscv-gnu-toolchain/blob/master/README.md"
       priority: "LOW"
       integration_status: "PLANNED"
@@ -413,6 +514,7 @@ hardware_targets:
     
     visionfive2:
       repo_url: "https://github.com/starfive-tech/VisionFive2"
+      license: "not stated (no licence file at the repository's root)"
       docs_workflow: "https://doc-en.rvspace.org/VisionFive2/PDF/VisionFive2_SDK_Quick_Start_Guide.pdf"
       note: "StarFive VisionFive 2 SDK. Example RISC-V platform."
 
@@ -443,6 +545,7 @@ mobile_platforms:
   embedded_linux:
     buildroot:
       repo_url: "https://github.com/buildroot/buildroot"
+      license: "GPL-2.0-or-later, with the exceptions its COPYING file names"
       docs_workflow: "https://buildroot.org/docs.html"
       note: "Embedded Linux build system."
     
@@ -456,17 +559,22 @@ mobile_platforms:
 voice_tts:
   piper:
     repo_url: "https://github.com/rhasspy/piper"
+    license: "MIT"
     commit: "9c3066d"
     docs_workflow: "https://github.com/rhasspy/piper/blob/master/README.md"
     note: "Fast local TTS. Offline-capable."
   
   whisper_cpp:
-    repo_url: "https://github.com/ggerganov/whisper.cpp"
-    docs_workflow: "https://github.com/ggerganov/whisper.cpp/blob/master/README.md"
-    note: "Efficient STT. C++ implementation. Multi-language."
+    repo_url: "https://github.com/ggml-org/whisper.cpp"
+    license: "MIT"
+    commit: "d1be6fde11ac6e0407606b4e42fe72d34add8037"   # v1.9.5, the pin of configs/llama_runtime.yml (whisper_cpp)
+    docs_workflow: "https://github.com/ggml-org/whisper.cpp/blob/master/README.md"
+    integration_status: "ACTIVE"
+    note: "Efficient STT. C++ implementation. Multi-language. The board bundle's speech recognition (block stt-whisper-cpp)."
   
   vosk:
     repo_url: "https://github.com/alphacep/vosk-api"
+    license: "Apache-2.0"
     commit: "0a1b2c3"
     docs_workflow: "https://alphacephei.com/vosk/install"
     note: "Offline speech recognition."
@@ -714,6 +822,7 @@ tiny_models:
 deployment_tools:
   llama_index:
     repo_url: "https://github.com/run-llama/llama_index"
+    license: "MIT"
     commit: "v0.11.23"
     docs_workflow: "https://docs.llamaindex.ai/en/stable/getting_started/installation/"
     docs_local_models: "https://docs.llamaindex.ai/en/stable/module_guides/models/llms/usage_custom/"
@@ -722,12 +831,14 @@ deployment_tools:
   
   mlem:
     repo_url: "https://github.com/iterative/mlem"
+    license: "Apache-2.0"
     docs_workflow: "https://mlem.ai/doc/get-started"
     integration_status: "REFERENCE"
     note: "Model versioning. Users can add if needed."
   
   glide:
     repo_url: "https://github.com/EinStack/glide"
+    license: "Apache-2.0"
     docs_workflow: "https://github.com/EinStack/glide/blob/develop/docs/README.md"
     integration_status: "REFERENCE"
     note: "Multi-model router. Optional user integration."
@@ -741,12 +852,14 @@ quality_tools:
   fiddler:
     url: "https://www.fiddler.ai/llmops"
     repo_url: "https://github.com/fiddler-labs"
+    license: "not a repository (an organisation page)"
     integration_status: "REFERENCE"
     note: "MLOps monitoring. Reference only."
   
   nightfall:
     url: "https://help.nightfall.ai/"
     repo_url: "https://github.com/nightfallai"
+    license: "not a repository (an organisation page)"
     integration_status: "REFERENCE"
     note: "Security scanning. Reference only."
 

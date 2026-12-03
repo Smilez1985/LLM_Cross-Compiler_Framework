@@ -37,7 +37,9 @@ SOURCE_ID_PATTERN = r"^ks_[0-9a-f]{16}$"
 # = Core/community_pack.TOPIC_PATTERN (a topic or target name; tests/test_knowledge_order.py keeps them equal)
 TOPIC_PATTERN = r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9_-])?$"
 KINDS = ("web", "pack", "docs", "private", "any")
-SCOPES = ("knowledge", "archive", "both")
+SCOPES = ("knowledge", "archive", "both", "projects")
+PROJECTS_NOTE = ("The manifest of the external projects the framework uses (configs/project_sources.yml and the "
+                 "generated configs/project_dependencies.yml). Registry facts are external text.")
 PAGE_SIZE = 50                 # sources per page (the limits table: lists)
 MAX_CHUNKS = 20                # chunks per read, hits per search (the limits table)
 SEARCH_POOL = 60               # candidates a search with a kind filter looks at
@@ -123,11 +125,14 @@ class SearchKnowledgeIn(BaseModel):
                                              "topic, or a target id such as Rockchip); null: all. Excerpts an "
                                              "earlier version imported without their topic are not found by it "
                                              "until their pack is imported again (Mojo Oracle names those packs)")
-    scope: Literal["knowledge", "archive", "both"] = Field(
+    scope: Literal["knowledge", "archive", "both", "projects"] = Field(
         default="knowledge", description="Where to search: knowledge (the pages and packs, as before), archive (what "
                                          "Ditto learned from tool results: builds that passed their functional test, "
-                                         "manufacturers' own pages) or both. kind and topic narrow the knowledge "
-                                         "excerpts only")
+                                         "manufacturers' own pages), both, or projects (the manifest of every "
+                                         "external project the framework uses: llama.cpp, Qdrant, the vendors' "
+                                         "toolkits, LittleBit, the Python and Rust packages and the CI's actions, "
+                                         "each with its repository, version, links and licence; "
+                                         "needs no knowledge base). kind and topic narrow the knowledge excerpts only")
 
 
 class KnowledgeHit(BaseModel):
@@ -190,12 +195,31 @@ class ProposeClaimOut(ToolOutput):
     competing_values: List[untrusted_text(400)] = Field(default_factory=list)
 
 
+class ProjectHit(BaseModel):
+    """One external project of the manifest (Core/project_manifest.py): its repository, the version the framework
+    uses, its documentation links and its licence. Read a page of it with crawl_docs_site, which the person
+    confirms."""
+    name: str
+    part: Literal["catalogue", "python", "rust", "target image", "github action"]
+    section: str = ""
+    repository: untrusted_text(300) = ""
+    version: untrusted_text(120) = ""
+    links: List[untrusted_text(300)] = Field(default_factory=list, description="key: address of each link (docs_* are "
+                                                                               "the documentation)")
+    license: untrusted_text(200) = ""
+    status: str = ""
+    note: untrusted_text(400) = ""
+    registry: untrusted_text(300) = ""
+
+
 class SearchOut(ToolOutput):
     note: str = EXCERPT_NOTE
     results: List[KnowledgeHit]
     knowledge_chunks: Optional[int] = Field(default=None, description="Excerpts the knowledge base holds in all")
     archive: List[ArchiveHit] = Field(default_factory=list, description="Entries of Ditto's archive (scope archive or "
                                                                         "both), confirmed ones first")
+    projects: List[ProjectHit] = Field(default_factory=list, description="External projects of the manifest (scope "
+                                                                         "projects), the best match first")
 
 
 class ListSourcesIn(BaseModel):
@@ -305,6 +329,8 @@ def _source_out(entry: Dict[str, Any], packs: Dict[str, str]) -> SourceOut:
 # --- the tools ----------------------------------------------------------------------------------------------------------
 
 def _search_summary(out: SearchOut) -> str:
+    if out.note == PROJECTS_NOTE:
+        return count(len(out.projects), "project", "projects") + " of the manifest (repository, version, licence)."
     if out.archive:
         return (count(len(out.results), "excerpt", "excerpts") + " from the knowledge base and "
                 + count(len(out.archive), "archive entry", "archive entries") + " (external text).")
@@ -313,6 +339,8 @@ def _search_summary(out: SearchOut) -> str:
 
 
 def _search_notes(out: SearchOut) -> List[str]:
+    if out.note == PROJECTS_NOTE:
+        return [] if out.projects else ["No project of the manifest matched; try the project's or the package's name."]
     notes = [ARCHIVE_NOTE] if out.archive else []
     if out.results or out.archive:
         return notes
@@ -342,6 +370,13 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                               "with the knowledge base.")
 
     def search_knowledge(inp: SearchKnowledgeIn) -> SearchOut:
+        if inp.scope == "projects":   # the manifest needs no knowledge base
+            from orchestrator.Core import project_manifest
+            found = project_manifest.search(inp.query, limit=inp.limit)
+            return SearchOut(note=PROJECTS_NOTE, results=[], projects=[ProjectHit(
+                name=p.name, part=p.part, section=p.section, repository=p.repository, version=p.version,
+                links=[f"{k}: {v}" for k, v in p.links.items()], license=p.license, status=p.status, note=p.note,
+                registry=p.registry) for p in found])
         rag = knowledge_base()
         out = knowledge_excerpts(inp, rag) if inp.scope in ("knowledge", "both") else SearchOut(results=[])
         if inp.scope in ("archive", "both"):

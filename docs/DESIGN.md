@@ -259,18 +259,34 @@ that would switch one on, `recipe.refused_option`), and for an x86_64 profile of
 probe as the build recipe plans them, `-march=native` only for a profile of the build machine itself.
 See the [Module Developer Guide](Module_Developer_Guide.md#6-the-build-stages).
 
-`configs/project_sources.yml` is a catalogue of upstream projects and documentation links. At runtime the
-framework reads only its hardware documentation links (they fill the Deep Ingest window for a probe's vendor and
-SDK); see [SSOT_ARCHITECTURE.md](../configs/SSOT_ARCHITECTURE.md) for what each file in `configs/` is for.
-Planned ([decision](#decision-round-134)): the catalogue becomes the manifest of every external project with a
-repository that the framework uses, fetches or learns from (llama.cpp, Qdrant, the vendors' toolkits, whisper.cpp,
-Piper, LittleBit, the direct Python and Rust dependencies and every other), each with its repository, the version the
-framework uses, its documentation, its papers and its licence; Ditto reads the whole catalogue, not only the hardware
-links, through the read-only resource and its read tool, so it can look up how a method is trained or which settings
-the module wizard needs for it, and offer to add a project's pages to the knowledge base on the person's yes; a test
-keeps the catalogue complete against what the framework pins (the targets' Dockerfiles, `llama_cpp_version`,
-`llama_runtime.yml`, and the Python and Rust lock files, whose dependencies and sub-dependencies a script writes into a generated part of the manifest).
-The build: the hand-written part stays `configs/project_sources.yml`, every entry with `repo_url`, the version it refers to, its `docs_*` links, its papers and its `license`, and gains the projects the framework names but the catalogue lacks; the generated part is `configs/project_dependencies.yml`, written by `scripts/dependency_manifest.py` from `uv.lock`, `rust/Cargo.lock` and the Python packages the target templates' Dockerfiles install, each with its ecosystem, version (or "unpinned"), registry page, repository and licence as its registry states them (PyPI's JSON API, crates.io's API with the framework's user agent and one request a second); the script runs on request, never in a build or CI. `Core/project_manifest.py` reads both parts (`search` by words over name, section, note and repository; `entry` by name). Ditto reads it through `search_knowledge` with the new scope `projects`, which returns `projects` (name, part, repository, version, documentation links, licence, status, note) and needs no knowledge base, so the clients' 40 core tools stay as they are; AI clients also through the read-only resource `lcf://knowledge/projects`. `tests/test_project_manifest.py` checks that every GitHub repository named by the framework's code, targets, configuration, scripts, Rust workspace and workflows is in the hand-written part (llmcf's own repository and GitHub's own pages excepted) and that the generated part lists exactly the packages and versions of the lock files and the Dockerfiles.
+`configs/project_sources.yml` is the hand-written part of the manifest of every external project with a repository
+that the framework uses, fetches or learns from ([decision](#decision-round-134)): llama.cpp, Qdrant, the vendors'
+toolkits, whisper.cpp, Piper, LittleBit and the tools the framework builds on (ggml, KleidiAI, SearXNG, hadolint, the
+SPDX licence list), each with its `repo_url` (or `url`), the version it refers to (`commit`), its links (the
+documentation's `docs_*` and every other address it names, such as a client's repository or a model zoo), its status,
+its note and its `license`, read from the project's own LICENSE file or registry page. The entries of the developer
+reference `configs/detailed_project_sources.yml` the catalogue does not hold join it as section `reference.<section>`.
+At runtime the hardware documentation links also fill the Deep Ingest window for a probe's vendor and SDK; see
+[SSOT_ARCHITECTURE.md](../configs/SSOT_ARCHITECTURE.md) for what each file in `configs/` is for.
+The generated part is `configs/project_dependencies.yml`, written by `scripts/dependency_manifest.py` (on request,
+never in a build or the CI; `--offline` writes the lists only, `--check` exits 1 when they are out of date) from
+`uv.lock` (every Python package with its sub-dependencies), `rust/Cargo.lock` (every crate), the Python packages the
+target templates' Dockerfiles install by name (unpinned) and the GitHub Actions of the workflows (pinned by commit),
+each with its version, its registry page, its repository and its licence as the registry states them: PyPI's JSON
+API, crates.io's API with the framework's user agent and one request a second, and GitHub's REST API for an Action
+where it is reachable. A fact the registry does not give stays empty, never guessed; the Actions' licences are empty
+until the script runs where GitHub's API answers.
+`Core/project_manifest.py` reads both parts (`search` by the query's words in name 3, repository and section 2, note
+1, the hand-written entries first on a tie; `entry` by name, case and `_`/`-` ignored) and nothing there reaches the
+network. Ditto reads it through `search_knowledge` with the scope `projects`, which returns `projects` (name, part,
+section, repository, version, links, licence, status, note, registry page) and needs no knowledge base, so the
+clients' 40 core tools stay as they are; adding a project's pages to the knowledge base stays `crawl_docs_site`, on
+the person's yes. AI clients also read the whole manifest through the read-only resource `lcf://knowledge/projects`.
+`tests/test_project_manifest.py` checks that every GitHub repository named by the framework's code, targets,
+configuration, scripts, Rust workspace and workflows is in the catalogue or the reference, as a repository or a link
+(llmcf's own repository and the crates.io index cargo-deny names excepted), that every catalogue entry with a
+repository states its licence, and that the generated part lists exactly the packages, crates and Actions with the
+versions the lock files, the Dockerfiles and the workflows hold.
 
 ### Where things are stored
 
