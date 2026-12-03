@@ -1,0 +1,118 @@
+"""
+Texts of the window for the projects' issues and pull requests on GitHub (Ditto > Upstream Issues...;
+`llm-cli upstream`), English and German. LocalizationManager merges them (localization.TEXT_MODULES); a key that
+exists already is refused there. Every key has the same {placeholders} in both languages. No German text addresses the
+person with "du", so there is no FORMAL table. Imports nothing.
+"""
+
+TEXTS = {
+    "en": {
+        "upstream.menu": "Upstream Issues...",
+        "upstream.title": "Issues and pull requests of the projects the framework uses",
+        "upstream.intro": "Before a problem is solved again, look whether it is known or already fixed upstream. Only "
+                          "the GitHub repositories of the manifest are read. A search question goes through the "
+                          "privacy filter first; every text that comes back is a stranger's and is shown as plain "
+                          "text. Nothing is written to GitHub and nothing is stored.",
+        "upstream.token.saved": "A GitHub token is saved: GitHub's higher limits apply.",
+        "upstream.token.none": "No GitHub token is saved: GitHub's limits for anonymous reads apply (10 searches a "
+                               "minute). A token goes into {path:act_signin_secrets} (name: github_token).",
+        "upstream.offline": "Offline mode is on: GitHub is not asked.",
+        "upstream.repository": "Repository:",
+        "upstream.repository.ranked": "The three the manifest ranks first for the question",
+        "upstream.query.placeholder": "What to search for, e.g. the words of an error message",
+        "upstream.state": "State:",
+        "upstream.state.all": "Open and closed",
+        "upstream.state.open": "Open",
+        "upstream.state.closed": "Closed",
+        "upstream.kind": "Kind:",
+        "upstream.kind.both": "Issues and pull requests",
+        "upstream.kind.issue": "Issues",
+        "upstream.kind.pr": "Pull requests",
+        "upstream.limit": "Most hits",
+        "upstream.search": "Search",
+        "upstream.number": "Number:",
+        "upstream.issue": "Read Issue",
+        "upstream.pull": "Read Pull Request Diff",
+        "upstream.rules": "Read Contribution Rules",
+        "upstream.col.repository": "Repository",
+        "upstream.col.number": "#",
+        "upstream.col.kind": "Kind",
+        "upstream.col.state": "State",
+        "upstream.col.title": "Title",
+        "upstream.col.updated": "Updated",
+        "upstream.col.address": "Address",
+        "upstream.kind.name.issue": "Issue",
+        "upstream.kind.name.pr": "Pull request",
+        "upstream.searching": "Asking GitHub...",
+        "upstream.found": "{n} of {total} hits in {repositories}.",
+        "upstream.nohit": "No issue or pull request matched in {repositories}; try other words or open and closed.",
+        "upstream.read": "Read from {repository}.",
+        "upstream.needs.query": "Enter what to search for first.",
+        "upstream.needs.repository": "Choose a repository first.",
+        "upstream.failed": "GitHub could not be read: {reason}",
+        "upstream.text.issue": "{kind} #{number} ({state}) by {author}, {created}\n{title}\n{address}\n\n{text}",
+        "upstream.text.merged": "merged",
+        "upstream.text.comment": "--- {author}, {created}\n{text}",
+        "upstream.text.more": "({shown} of {total} comments shown)",
+        "upstream.text.pull": "Pull request #{number} ({state}): {title}\n{files} files changed",
+        "upstream.text.cut": "(the diff is cut; the list of changed files above is complete)",
+        "upstream.text.missing": "Not in the repository: {paths}",
+        "upstream.text.norules": "The repository has none of the usual rules files; its README may say more.",
+    },
+    "de": {
+        "upstream.menu": "Upstream-Issues...",
+        "upstream.title": "Issues und Pull Requests der Projekte, die das Framework nutzt",
+        "upstream.intro": "Bevor ein Problem noch einmal gelöst wird: nachsehen, ob es upstream bekannt oder schon "
+                          "behoben ist. Gelesen werden nur die GitHub-Repositories des Manifests. Eine Suchfrage geht "
+                          "zuerst durch den Datenschutzfilter; jeder Text, der zurückkommt, stammt von Fremden und "
+                          "wird als reiner Text gezeigt. Nichts wird nach GitHub geschrieben und nichts gespeichert.",
+        "upstream.token.saved": "Ein GitHub-Token ist gespeichert: Es gelten GitHubs höhere Grenzen.",
+        "upstream.token.none": "Kein GitHub-Token gespeichert: Es gelten GitHubs Grenzen für anonymes Lesen (10 "
+                               "Suchen pro Minute). Ein Token gehört in {path:act_signin_secrets} (Name: "
+                               "github_token).",
+        "upstream.offline": "Der Offline-Modus ist an: GitHub wird nicht gefragt.",
+        "upstream.repository": "Repository:",
+        "upstream.repository.ranked": "Die drei, die das Manifest für die Frage zuerst nennt",
+        "upstream.query.placeholder": "Wonach gesucht wird, z. B. die Wörter einer Fehlermeldung",
+        "upstream.state": "Zustand:",
+        "upstream.state.all": "Offen und geschlossen",
+        "upstream.state.open": "Offen",
+        "upstream.state.closed": "Geschlossen",
+        "upstream.kind": "Art:",
+        "upstream.kind.both": "Issues und Pull Requests",
+        "upstream.kind.issue": "Issues",
+        "upstream.kind.pr": "Pull Requests",
+        "upstream.limit": "Höchstens Treffer",
+        "upstream.search": "Suchen",
+        "upstream.number": "Nummer:",
+        "upstream.issue": "Issue lesen",
+        "upstream.pull": "Diff des Pull Requests lesen",
+        "upstream.rules": "Beitragsregeln lesen",
+        "upstream.col.repository": "Repository",
+        "upstream.col.number": "#",
+        "upstream.col.kind": "Art",
+        "upstream.col.state": "Zustand",
+        "upstream.col.title": "Titel",
+        "upstream.col.updated": "Geändert",
+        "upstream.col.address": "Adresse",
+        "upstream.kind.name.issue": "Issue",
+        "upstream.kind.name.pr": "Pull Request",
+        "upstream.searching": "GitHub wird gefragt...",
+        "upstream.found": "{n} von {total} Treffern in {repositories}.",
+        "upstream.nohit": "Kein Issue und kein Pull Request passte in {repositories}; andere Wörter oder offen und "
+                          "geschlossen versuchen.",
+        "upstream.read": "Aus {repository} gelesen.",
+        "upstream.needs.query": "Zuerst eingeben, wonach gesucht wird.",
+        "upstream.needs.repository": "Zuerst ein Repository wählen.",
+        "upstream.failed": "GitHub konnte nicht gelesen werden: {reason}",
+        "upstream.text.issue": "{kind} #{number} ({state}) von {author}, {created}\n{title}\n{address}\n\n{text}",
+        "upstream.text.merged": "gemergt",
+        "upstream.text.comment": "--- {author}, {created}\n{text}",
+        "upstream.text.more": "({shown} von {total} Kommentaren gezeigt)",
+        "upstream.text.pull": "Pull Request #{number} ({state}): {title}\n{files} Dateien geändert",
+        "upstream.text.cut": "(der Diff ist gekürzt; die Liste der geänderten Dateien oben ist vollständig)",
+        "upstream.text.missing": "Nicht im Repository: {paths}",
+        "upstream.text.norules": "Das Repository hat keine der üblichen Regeldateien; sein README sagt vielleicht "
+                                 "mehr.",
+    },
+}

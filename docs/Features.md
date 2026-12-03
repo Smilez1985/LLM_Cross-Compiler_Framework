@@ -1276,6 +1276,30 @@ Dockerfiles and the workflows, with the licence and repository each registry sta
 stays empty). A test fails when a GitHub repository llmcf names is missing from the list or the lock files changed and
 the generated list did not.
 
+### The projects' issues and pull requests
+
+Before a problem is solved again, Ditto and you can look whether it is known or already fixed upstream: the issues and
+pull requests of the manifest's GitHub repositories, read over GitHub's REST API ([decision](DESIGN.md#decision-round-135),
+[decision](DESIGN.md#decision-round-136), [research](recherche/GitHub_Access.md)). **Ditto > Upstream Issues...** and
+[`llm-cli upstream`](CLI_Usage.md#upstream) search them (one repository, or the three the manifest ranks first for the
+question), show an issue with its comments, a pull request's changed files and diff, and a repository's contribution
+rules (CONTRIBUTING, AGENTS, the pull-request template).
+
+- **Only the manifest's repositories** are read; nothing is written to GitHub and nothing is stored.
+- **The question stays private:** it goes through the privacy filter; a question with a path of this computer or a
+  secret is refused before it is sent. Offline mode asks no one.
+- **A stranger's text stays data:** every title, text, comment, diff and rule is shown as plain text and reaches an AI
+  marked as untrusted.
+- **GitHub's limits are kept:** without a token its lower limits for anonymous reads apply; when GitHub asks to wait, no
+  call goes out before then. A token raises the limits: `github_token` in **Security > Secrets...** (a fine-grained
+  token with read-only access to public repositories is enough).
+- **An AI can ask, you decide:** the optional tool `search_upstream` is hidden until you enable it; then it asks before
+  each call, showing the question, the repositories and that it goes to GitHub, or you allow it for good in the tool
+  permissions.
+
+Proposing a fix upstream as a pull request (fork, push and open, each confirmed by you) is planned
+([decision](DESIGN.md#decision-round-136)).
+
 ### Ditto's archive
 
 Ditto keeps a searchable archive of what it learned about llmcf and about building, and everyone who uses the harness
@@ -1579,6 +1603,7 @@ In the chat (GUI) and with `llm-cli ditto ask`, Ditto can use the same tools as 
 | `start_tuning` | local write, optional | Auto-Tuning of a model for a board (a build that measures its quantization types; no model is kept); hidden until you enable it, and you answer every run: no standing approval covers it |
 | `get_tuning_report` | read, optional | The finished tuning runs and one run's report: per type the size, the memory verdict, the KL divergence, the top-1 agreement and the speed measured on the board, and the recommendation; hidden until you enable it |
 | `web_search` | external, optional | Ditto's web search for an AI: addresses, titles and short texts of strangers with their origin (manufacturer, repository, forum, other), never a page; hidden until you enable it, and you answer every search with the exact words that leave this computer (after the privacy filter) and where they go; a question with a path of this computer or a secret is refused before it is shown; no standing approval covers it; at most 60 a day |
+| `search_upstream` | external, optional | The issues and pull requests of the manifest's GitHub repositories: `search` (open, closed or both; one repository or the three the manifest ranks first), `issue` (its text and first comments), `pull` (changed files and diff, capped) and `rules` (CONTRIBUTING, AGENTS, the pull-request template); every text a stranger's; the question through the privacy filter; hidden until you enable it, then asked before each call or allowed for good by you; at most 200 a day |
 | `propose_archive_claim` | local write, optional | Proposes one claim for Ditto's archive about a web page already in the knowledge base: key, typed value, sentence, the page's address and a quote; fixed rules check it against the stored page, the framework sets the ground, a claim that fails a rule is not stored and says why; hidden until you enable it, then no question per claim |
 | `read_framework_log` | read, optional | The newest entries of the framework's log (`llmcf logs show`): level, the last minutes, the part of the framework and how many; each with its time, level, part, program, message and an error's type and last trace lines; paths only as folder labels or file names, secrets redacted; hidden until you enable it (the known errors in it reach `run_mojo_oracle` without it) |
 | `remove_pack` | external, optional | Ask to uninstall one installed community pack: you see its folder, its import notes and the excerpts only it holds in the framework's own window and decide; it goes to the trash; hidden until you enable it, always asked |
