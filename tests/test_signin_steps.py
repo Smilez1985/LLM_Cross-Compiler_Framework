@@ -90,7 +90,7 @@ class TestSecretEntries:
         vault = open_vault(home)
         vault.set_secret("hf_token", HF_TOKEN)
         vault.set_secret("openai_api_key", OPENAI_KEY)  # an old provider key name: listed under its vault name
-        vault.set_secret("github_token", "g")
+        vault.set_secret("my_service_token", "g")   # a name the framework does not read
         entries = secret_entries(vault)
         assert [e.name for e in entries[:len(KNOWN_SECRETS)]] == list(KNOWN_SECRETS)
         by_name = {e.name: e for e in entries}
@@ -98,7 +98,7 @@ class TestSecretEntries:
         assert not by_name["qdrant_api_key"].stored
         provider = by_name["cred/openai/api_key"]
         assert provider.kind == KIND_PROVIDER and provider.provider == "openai" and provider.stored
-        assert by_name["github_token"].kind == KIND_OTHER and by_name["github_token"].stored
+        assert by_name["my_service_token"].kind == KIND_OTHER and by_name["my_service_token"].stored
         assert stored_names(vault) == vault.list_secrets()
         text = repr(entries) + repr([e.to_dict() for e in entries])
         assert HF_TOKEN not in text and OPENAI_KEY not in text

@@ -30,6 +30,8 @@ KNOWN_SECRETS: Dict[str, str] = {
     "xai_management_key": "secrets.what.xai_management_key",
     "deepinfra_billing_token": "secrets.what.deepinfra_billing_token",
     "cloudflare_api_token": "secrets.what.cloudflare_api_token",
+    # optional: GitHub's higher limits for Ditto's reading of the projects' issues and pull requests (search_upstream)
+    "github_token": "secrets.what.github_token",
 }
 PROVIDER_PREFIX = "cred/"
 KIND_KNOWN, KIND_PROVIDER, KIND_OTHER = "known", "provider", "other"
