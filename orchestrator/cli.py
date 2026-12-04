@@ -4232,6 +4232,191 @@ def tools_folders_remove(ctx: FrameworkContext, label: str):
     console.print(f"[green]'{escape(label)}' removed.[/green]")
 
 
+# --- tool sets (DESIGN round 137): which of its tools an MCP client lists -------------------------------------------
+
+@tools.group('sets')
+def tools_sets():
+    """Tool sets: named lists of tools an MCP client lists (a set only narrows, never allows a tool)"""
+
+
+def _tool_sets(ctx: FrameworkContext):
+    from orchestrator.tools.tool_sets import ToolSetError, store_of
+    registry = _tool_registry(ctx)
+    try:
+        return registry, store_of(registry)
+    except ToolSetError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+
+
+def _known_tool_set(ctx: FrameworkContext, name: str) -> None:
+    """Exits with the list of sets when `name` is none of them."""
+    _, store = _tool_sets(ctx)
+    if store.get(name) is None:
+        console.print(f"[red]There is no tool set named '{escape(name)}' (the sets: "
+                      f"{escape(', '.join(store.all()))}).[/red]")
+        sys.exit(2)
+
+
+def _print_set_problem(store) -> None:
+    problem = store.own_problem()
+    if problem:
+        Console(stderr=True).print(f"[yellow]Your own tool sets are not used: {escape(problem)}[/yellow]")
+
+
+@tools_sets.command('list')
+@click.option('--json', 'as_json', is_flag=True, help='Print the sets as JSON')
+@pass_context
+def tools_sets_list(ctx: FrameworkContext, as_json: bool):
+    """The framework's tool sets and your own: tools, windows, and the tokens that chose each"""
+    from orchestrator.tools.tool_sets import tokens_using
+    registry, store = _tool_sets(ctx)
+    sets = list(store.all().values())
+    if as_json:
+        click.echo(json.dumps([{**s.as_dict(), "tokens": tokens_using(registry, s.name)} for s in sets], indent=2,
+                              ensure_ascii=False))
+        return
+    _print_set_problem(store)
+    table = Table(title="Tool sets (what an MCP client lists; its permissions still decide)")
+    for column in ("Name", "Kind", "Title", "Tools", "Windows", "Tokens"):
+        table.add_column(column)
+    for s in sets:
+        tools_text = "all" if s.tools is None else str(len(s.listing()))
+        table.add_row(s.name, "framework" if s.builtin else "own", escape(s.title), tools_text,
+                      ", ".join(s.windows) or "-", ", ".join(tokens_using(registry, s.name)) or "-")
+    console.print(table)
+    console.print("Choose a client's set with 'llm-cli mcp token set NAME --tool-set SET' or "
+                  "'llm-cli mcp config --tool-set SET'; 'llm-cli tools sets show SET' lists its tools.")
+
+
+@tools_sets.command('show')
+@click.argument('name')
+@click.option('--json', 'as_json', is_flag=True, help='Print the set as JSON')
+@pass_context
+def tools_sets_show(ctx: FrameworkContext, name: str, as_json: bool):
+    """The tools and windows of one tool set"""
+    _, store = _tool_sets(ctx)
+    found = store.get(name)
+    if found is None:
+        _known_tool_set(ctx, name)
+    if as_json:
+        click.echo(json.dumps(found.as_dict(), indent=2, ensure_ascii=False))
+        return
+    console.print(f"[bold]{escape(found.title)}[/bold] ({escape(found.name)}, "
+                  f"{'the framework' if found.builtin else 'your own'})")
+    if found.description:
+        console.print(escape(found.description))
+    console.print(f"Tools: {escape(', '.join(found.listing()))}")
+    console.print(f"Windows: {escape(', '.join(found.windows) or '-')}")
+
+
+def _set_change_failed(e: Exception) -> None:
+    console.print(f"[red]{escape(str(e))}[/red]")
+    sys.exit(1)
+
+
+@tools_sets.command('create')
+@click.argument('name')
+@click.option('--tool', 'tools_', multiple=True, metavar='TOOL', help='A tool of the set (repeat it)')
+@click.option('--from', 'from_set', metavar='SET', help="Start with the tools and windows of this set")
+@click.option('--title', default='', help='Shown in the GUI and in the list')
+@click.option('--description', default='', help='What the set is for')
+@click.option('--window', 'windows', multiple=True, metavar='WINDOW',
+              help='A framework window whose set this is, for clients that follow the open window (repeat it)')
+@pass_context
+def tools_sets_create(ctx: FrameworkContext, name: str, tools_: Tuple[str, ...], from_set: Optional[str],
+                      title: str, description: str, windows: Tuple[str, ...]):
+    """Create a tool set of your own"""
+    from orchestrator.tools.tool_sets import ToolSetError, save_own_set
+    _require_terminal("llm-cli tools sets create")
+    registry, store = _tool_sets(ctx)
+    tools_list_ = list(tools_)
+    windows_list = list(windows)
+    if from_set:
+        source = store.get(from_set)
+        if source is None:
+            _known_tool_set(ctx, from_set)
+        tools_list_ = (["all"] if source.tools is None else sorted(source.tools)) + tools_list_
+        windows_list = windows_list or list(source.windows)
+    if not tools_list_:
+        console.print("[red]Name the tools with --tool (or start from a set with --from).[/red]")
+        sys.exit(2)
+    if "all" in tools_list_:
+        tools_list_ = ["all"]
+    try:
+        made, problem = save_own_set(registry, name, list(dict.fromkeys(tools_list_)), "cli", title=title,
+                                     description=description, windows=windows_list)
+    except ToolSetError as e:
+        _set_change_failed(e)
+    _audit_problem(problem)
+    console.print(f"[green]Tool set '{escape(made.name)}' saved: {escape(', '.join(made.listing()))}.[/green]")
+
+
+@tools_sets.command('edit')
+@click.argument('name')
+@click.option('--add', 'add', multiple=True, metavar='TOOL', help='Add a tool (repeat it)')
+@click.option('--remove', 'remove', multiple=True, metavar='TOOL', help='Remove a tool (repeat it)')
+@click.option('--title', default=None, help='A new title')
+@click.option('--description', default=None, help='A new description')
+@click.option('--window', 'windows', multiple=True, metavar='WINDOW', help='The windows of the set (replaces them)')
+@click.option('--no-windows', is_flag=True, help='The set follows no window')
+@pass_context
+def tools_sets_edit(ctx: FrameworkContext, name: str, add: Tuple[str, ...], remove: Tuple[str, ...],
+                    title: Optional[str], description: Optional[str], windows: Tuple[str, ...], no_windows: bool):
+    """Change a tool set of your own (the framework's sets cannot be changed)"""
+    from orchestrator.tools.tool_sets import BASE, ToolSetError, save_own_set
+    _require_terminal("llm-cli tools sets edit")
+    registry, store = _tool_sets(ctx)
+    current = store.own().get(name)
+    if current is None:
+        _set_change_failed(ToolSetError(f"There is no tool set of yours named '{name}'."
+                                        + (" The framework's sets cannot be changed." if store.get(name) else "")))
+    kept = [t for t in BASE if t in remove]
+    if kept:
+        console.print(f"[yellow]{escape(', '.join(kept))} stay in every set.[/yellow]")
+    if current.tools is None:
+        if remove:
+            _set_change_failed(ToolSetError("This set holds every tool; create a set with the tools you want."))
+        tools_now = ["all"]
+    else:
+        tools_now = sorted((set(current.tools) | set(add)) - set(remove))
+    new_windows = [] if no_windows else (list(windows) or list(current.windows))
+    try:
+        made, problem = save_own_set(registry, name, tools_now, "cli",
+                                     title=current.title if title is None else title,
+                                     description=current.description if description is None else description,
+                                     windows=new_windows, create=False)
+    except ToolSetError as e:
+        _set_change_failed(e)
+    _audit_problem(problem)
+    console.print(f"[green]Tool set '{escape(made.name)}' saved: {escape(', '.join(made.listing()))}.[/green]")
+
+
+@tools_sets.command('delete')
+@click.argument('name')
+@pass_context
+def tools_sets_delete(ctx: FrameworkContext, name: str):
+    """Delete a tool set of your own; tokens that chose it then list only get_status and report_cannot_do"""
+    from orchestrator.tools.tool_sets import ToolSetError, delete_own_set, tokens_using
+    _require_terminal("llm-cli tools sets delete")
+    registry, store = _tool_sets(ctx)
+    if name not in store.own():
+        _set_change_failed(ToolSetError(f"There is no tool set of yours named '{name}'."
+                                        + (" The framework's sets cannot be deleted." if store.get(name) else "")))
+    users = tokens_using(registry, name)
+    if users:
+        console.print(f"[yellow]The tokens {escape(', '.join(users))} chose this set: their clients then list only "
+                      "get_status and report_cannot_do until you choose another set for them.[/yellow]")
+    if not click.confirm(f"Delete your tool set '{name}'?", default=False):
+        return
+    try:
+        _, problem = delete_own_set(registry, name, "cli")
+    except ToolSetError as e:
+        _set_change_failed(e)
+    _audit_problem(problem)
+    console.print(f"[green]Tool set '{escape(name)}' deleted.[/green]")
+
+
 @tools.command('crawl-notice')
 @pass_context
 def tools_crawl_notice(ctx: FrameworkContext):
@@ -8671,8 +8856,15 @@ def mcp():
 @click.option('--container', is_flag=True,
               help='HTTP inside a container only: bind the container\'s interfaces (publish the port to the host\'s '
                    'loopback: -p 127.0.0.1:PORT:PORT); a named token and the origin check still apply')
+@click.option('--tool-set', 'tool_set', default=None, metavar='SET',
+              help="The tool set the clients of this server list (default: all; 'llm-cli tools sets list'). A "
+                   "token's own set wins; a set only narrows what the permissions list")
+@click.option('--follow-window', is_flag=True,
+              help="While you have a framework window open that a tool set names (e.g. the module wizard), the "
+                   "clients list that window's set")
 @pass_context
-def mcp_serve(ctx: FrameworkContext, transport: str, host: str, port: int, container: bool):
+def mcp_serve(ctx: FrameworkContext, transport: str, host: str, port: int, container: bool,
+              tool_set: Optional[str], follow_window: bool):
     """Run the MCP server (stdout carries the protocol; logs go to stderr)"""
     import contextlib
     from orchestrator import mcp_server
@@ -8709,7 +8901,9 @@ def mcp_serve(ctx: FrameworkContext, transport: str, host: str, port: int, conta
         stdio_token["channel"] = channel
     try:
         mcp_server.serve(ctx.framework_manager, transport=transport, host=host, port=port, **stdio_token,
-                         **({"container": True} if container else {}))
+                         **({"container": True} if container else {}),
+                         **({"tool_set": tool_set} if tool_set else {}),
+                         **({"follow_window": True} if follow_window else {}))
     except ValueError as e:
         Console(stderr=True).print(f"[red]{escape(str(e))}[/red]")
         sys.exit(2)
@@ -8718,16 +8912,26 @@ def mcp_serve(ctx: FrameworkContext, transport: str, host: str, port: int, conta
 @mcp.command('config')
 @click.option('--write', 'write_client', type=click.Choice(['claude-desktop']),
               help='Add the server to this client\'s configuration (other entries are kept, a backup is written)')
+@click.option('--tool-set', 'tool_set', default=None, metavar='SET',
+              help="Put this tool set into the launch lines ('llm-cli tools sets list'); Cursor's entry uses compact "
+                   "unless you name another")
+@click.option('--follow-window', is_flag=True,
+              help="Put --follow-window into the launch lines: the clients list the set of the window you have open")
 @pass_context
-def mcp_config(ctx: FrameworkContext, write_client: Optional[str]):
-    """Show how to connect Claude Code, Claude Desktop or VS Code to this framework"""
+def mcp_config(ctx: FrameworkContext, write_client: Optional[str], tool_set: Optional[str], follow_window: bool):
+    """Show how to connect Claude Code, Claude Desktop, VS Code, Zed or Cursor to this framework"""
     from orchestrator import mcp_server
     app_root = mcp_server.installation_root()
+    if tool_set:
+        _known_tool_set(ctx, tool_set)
     try:
         if write_client == 'claude-desktop':
-            path = mcp_server.write_claude_desktop_config(app_root)
+            path = mcp_server.write_claude_desktop_config(
+                app_root, serve_args=mcp_server.serve_arguments(tool_set, follow_window))
         else:
-            snippets = mcp_server.client_snippets(app_root)
+            chosen = {"tool_set": tool_set, "follow_window": True} if follow_window else (
+                {"tool_set": tool_set} if tool_set else {})
+            snippets = mcp_server.client_snippets(app_root, **chosen)
     except (ValueError, OSError) as e:  # OSError: unwritable folder, read-only dotfile target, ...
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(1)
@@ -8739,7 +8943,8 @@ def mcp_config(ctx: FrameworkContext, write_client: Optional[str]):
                 (f"Claude Desktop ({mcp_server.claude_desktop_config_path()}), "
                  "or: llm-cli mcp config --write claude-desktop", snippets["claude-desktop"]),
                 ("VS Code (.vscode/mcp.json)", snippets["vscode"]),
-                ("Zed (settings.json, context_servers)", snippets["zed"])]
+                ("Zed (settings.json, context_servers)", snippets["zed"]),
+                ("Cursor (.cursor/mcp.json; Cursor takes at most 40 tools over all its servers)", snippets["cursor"])]
     for title, text in sections:
         click.echo(f"# {title}")
         click.echo(text)
@@ -8988,12 +9193,51 @@ def mcp_token_list(ctx: FrameworkContext):
         console.print("No MCP tokens. Create one with 'llm-cli mcp token add NAME'.")
         return
     table = Table(title="MCP tokens")
-    for column in ("Name", "Audit actor", "Permissions", "Created", "Rotated"):
+    for column in ("Name", "Audit actor", "Permissions", "Tool set", "Created", "Rotated"):
         table.add_column(column)
     for record in records:
         permissions = f"linked to {record.link}" if record.link else _policy_summary(record.policy)
-        table.add_row(record.name, f"mcp:{record.name}", permissions, record.created, record.rotated or "-")
+        table.add_row(record.name, f"mcp:{record.name}", permissions, _token_tool_set_text(record), record.created,
+                      record.rotated or "-")
     console.print(table)
+
+
+def _token_tool_set_text(record) -> str:
+    """A token's tool set in the list: its own choice, or the launch line's (shown as 'all' here)."""
+    text = record.tool_set or "all"
+    return text + (", follows the open window" if record.follow_window else "")
+
+
+@mcp_token.command('set')
+@click.argument('name')
+@click.option('--tool-set', 'tool_set', default=None, metavar='SET',
+              help="The tool set this token's client lists ('all': every tool its permissions list; "
+                   "'llm-cli tools sets list')")
+@click.option('--follow-window/--no-follow-window', 'follow_window', default=None,
+              help="Whether its client lists the set of the framework window you have open (e.g. the module wizard)")
+@pass_context
+def mcp_token_set(ctx: FrameworkContext, name: str, tool_set: Optional[str], follow_window: Optional[bool]):
+    """Choose a token's tool set and whether its client follows the open window"""
+    from orchestrator.tools.mcp_tokens import TokenStoreError, set_token_tool_set
+    _at_a_terminal("Choosing a token's tool set")
+    if tool_set is None and follow_window is None:
+        console.print("[red]Name --tool-set SET, --follow-window or --no-follow-window.[/red]")
+        sys.exit(2)
+    registry = _tool_registry(ctx)
+    tokens = _token_store(registry)
+    record = tokens.get(name)
+    if record is None:
+        console.print(f"[red]There is no token named '{escape(name)}'.[/red]")
+        sys.exit(1)
+    chosen = record.tool_set if tool_set is None else tool_set
+    try:
+        problem = set_token_tool_set(registry, name, chosen, "cli", follow_window=follow_window)
+    except TokenStoreError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+    _audit_problem(problem)
+    console.print(f"[green]Token '{escape(name)}': tool set {escape(_token_tool_set_text(tokens.get(name)))}. "
+                  "A client that acts on list_changed sees it at once, any other at its next start.[/green]")
 
 
 @mcp_token.command('rotate')

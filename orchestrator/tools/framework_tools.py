@@ -16,7 +16,7 @@ from orchestrator.schemas.jobs import CancelJobOut, JobErrorOut, JobIn, JobProgr
 from orchestrator.schemas.targets import TargetCapabilities, TargetIn  # noqa: F401
 from orchestrator.tools.audit import AuditLog
 from orchestrator.tools.mcp_tokens import TokenStore
-from orchestrator.tools import tools_status
+from orchestrator.tools import tool_names, tools_status
 from orchestrator.tools.output import ToolOutput, count, fact
 from orchestrator.tools.policy import Decision, PolicyStore, ToolTier
 from orchestrator.tools.registry import (ToolContext, ToolError, ToolRegistry, ToolSpec, current_actor,
@@ -121,6 +121,8 @@ class PermissionsStatus(BaseModel):
     standing_approvals: List[StandingApprovalOut] = Field(default_factory=list)
     no_tool_actions: List[NoToolAction]
     warning: str = ""
+    tool_set: str = Field(default="", description="The tool set this caller lists (DESIGN round 137): its name, and "
+                                                  "why it applies; empty for a caller that keeps every tool")
 
 
 class StatusOut(ToolOutput):
@@ -160,34 +162,14 @@ NO_TOOL_ACTIONS = [
                     "framework (File > Trash..., Tools > Framework Build Images..., 'llm-cli trash empty' or "
                     "'llm-cli doctor --fix --tier 2' in a terminal), always with the full list; no tool does."),
 ]
-MAX_LISTED_TOOLS = 40  # some clients cap the number of tools (Cursor: 40)
+# Some clients cap the number of tools (Cursor: 40, over all its servers). Only the threshold of a warning (get_status,
+# the permissions view) that names the tool set `compact` (at most this many tools; DESIGN round 137): the catalogue
+# itself may grow beyond it.
+MAX_LISTED_TOOLS = 40
 
-# Every tool name of this framework's catalogue (design section 2.1: the core, optional and later tools; pinned by
-# tests/test_tool_catalogue.py). A new tool joins this set and the test, so the catalogue stays one deliberate list.
-KNOWN_TOOLS = frozenset({
-    # core
-    "list_build_requests", "get_build_status", "read_build_log", "list_artifacts", "get_artifact_details",
-    "check_build_request", "start_build", "cancel_build", "resolve_healing", "propose_healing_fix",
-    "get_job_status", "cancel_job", "search_hf_models", "get_hf_model_info", "download_hf_file", "list_local_files",
-    "search_knowledge", "list_knowledge_sources", "read_knowledge_source", "crawl_docs_site", "index_framework_docs",
-    "list_targets", "get_target_capabilities", "get_hardware_probe", "probe_local_hardware", "create_target_module",
-    "list_devices", "create_deploy_package", "deploy_to_device",
-    "list_packs", "add_pack_from_index", "export_pack", "start_recipe_build",
-    "run_mojo_oracle", "run_mojo_miracle", "get_status", "get_settings", "update_settings", "report_cannot_do",
-    # the AI's hands in the open window (DESIGN round 8, W4): one tool with an action field, the same for Ditto and
-    # MCP clients (orchestrator/tools/tools_gui.py)
-    "gui",
-    # hidden: the 3.0.0 name of run_mojo_oracle, callable but never listed
-    "run_doctor",
-    # optional (default deny until the person enables them)
-    "delete_artifact", "restore_knowledge_snapshot", "build_local_runtime", "start_local_runtime",
-    "stop_local_runtime", "run_benchmark", "deploy_device_runtime", "list_trash", "restore_from_trash",
-    "remove_pack", "bundle_plan", "bundle_deploy", "harness_report", "propose_bundle_block",
-    "read_framework_log",
-    "start_tuning", "get_tuning_report", "web_search", "propose_archive_claim", "search_upstream",
-    # later
-    "probe_remote_device", "run_device_benchmark",
-})
+# Every tool name of this framework's catalogue: tool_names.KNOWN_TOOLS (a leaf module, so the tool sets read it
+# without importing the tool definitions); kept here under its old name for every caller.
+KNOWN_TOOLS = tool_names.KNOWN_TOOLS
 
 
 # --- notes and summary lines (framework facts only: ids the framework issued, states, counts) ------------------
@@ -457,8 +439,7 @@ def register_framework_tools(registry: ToolRegistry, framework) -> ToolRegistry:
             damaged=bool(getattr(running.policy_store, "problem", None)), listed=listed,
             tools=[ToolPermission(**{k: r[k] for k in ToolPermission.model_fields}) for r in rows],
             standing_approvals=standing, no_tool_actions=[NoToolAction(action=a, where=w) for a, w in NO_TOOL_ACTIONS],
-            warning=(f"{client_listed} tools are listed for MCP clients; some clients take at most "
-                     f"{MAX_LISTED_TOOLS}." if client_listed > MAX_LISTED_TOOLS else ""))
+            warning=listed_warning(client_listed), tool_set=tool_set_text(running, caller))
 
     specs = [
         ToolSpec("get_build_status", "Build status",
@@ -583,6 +564,26 @@ def _revision_anchor(kind: str, state_dir: Optional[Path] = None) -> RevisionAnc
     return revision_anchor(kind, state_dir)
 
 
+def listed_warning(listed: int) -> str:
+    """The warning when a client lists more than MAX_LISTED_TOOLS tools ("" otherwise): Cursor's own limit."""
+    if listed <= MAX_LISTED_TOOLS:
+        return ""
+    return (f"{listed} tools are listed for this MCP client; Cursor takes at most {MAX_LISTED_TOOLS} over all its "
+            "servers. The person can give the client the tool set compact (Tool Sets... in the framework's "
+            "Ditto menu).")
+
+
+def tool_set_text(registry: ToolRegistry, caller: str) -> str:
+    """The tool set `caller` lists and why, in one line ("" for a caller that keeps every tool)."""
+    resolver = getattr(registry, "tool_sets", None)
+    if resolver is None or not caller:
+        return ""
+    current = resolver.effective(caller)
+    if current is None:
+        return ""
+    return f"{current.tool_set.name} ({current.reason})"
+
+
 def build_tool_registry(framework) -> ToolRegistry:
     """The registry with the user's policy, the audit log and all framework tools."""
     state_dir = Path(framework.config.user_state_dir)
@@ -596,6 +597,9 @@ def build_tool_registry(framework) -> ToolRegistry:
                                         anchor=_revision_anchor("tool_policy", state_dir) if key else None), audit,
                             tokens=TokenStore(state_dir, key=key, refuse_unkeyed=refuse_unkeyed,
                                               anchor=_revision_anchor("mcp_tokens", state_dir) if key else None))
+    # Tool sets: which of its tools an MCP client lists (DESIGN round 137); the MCP server sets the launch line's.
+    from orchestrator.tools.tool_sets import resolver_for
+    registry.attach_tool_sets(resolver_for(state_dir, registry.tokens))
     # Tools, resources and prompts all go through this one registry: the same policy, limits and audit (design S10/S11).
     from orchestrator.tools.framework_prompts import register_framework_prompts
     from orchestrator.tools.framework_resources import register_framework_resources

@@ -74,6 +74,7 @@ TEXTS = {
         "tmcp.tokens.col.name": "Name",
         "tmcp.tokens.col.actor": "Audit actor",
         "tmcp.tokens.col.permissions": "Permissions",
+        "tmcp.tokens.col.tool_set": "Tool set",
         "tmcp.tokens.col.created": "Created",
         "tmcp.tokens.col.rotated": "Rotated",
         "tmcp.tokens.add": "Add...",
@@ -197,6 +198,10 @@ TEXTS = {
         "tmcp.mcp.claude_desktop": "Claude Desktop (its configuration file: {path})",
         "tmcp.mcp.vscode": "VS Code (.vscode/mcp.json in your project)",
         "tmcp.mcp.zed": "Zed (context_servers in its settings.json; Zed may pass it on to the ACP agents it runs)",
+        "tmcp.mcp.cursor": "Cursor (.cursor/mcp.json; Cursor takes at most 40 tools over all its servers, so this "
+                           "entry uses the tool set compact unless another set is chosen above)",
+        "tmcp.mcp.tool_set": "Tool set of these entries:",
+        "tmcp.mcp.follow_window": "Follow the window I have open",
         "tmcp.mcp.copy": "Copy",
         "tmcp.mcp.copied": "Copied to the clipboard.",
         "tmcp.mcp.snippets_failed": "The connection entries cannot be shown: {reason}",
@@ -298,6 +303,7 @@ TEXTS = {
         "tmcp.tokens.col.name": "Name",
         "tmcp.tokens.col.actor": "Akteur im Prüfprotokoll",
         "tmcp.tokens.col.permissions": "Berechtigungen",
+        "tmcp.tokens.col.tool_set": "Werkzeugsatz",
         "tmcp.tokens.col.created": "Angelegt",
         "tmcp.tokens.col.rotated": "Rotiert",
         "tmcp.tokens.add": "Hinzufügen...",
@@ -423,6 +429,10 @@ TEXTS = {
         "tmcp.mcp.vscode": "VS Code (.vscode/mcp.json in deinem Projekt)",
         "tmcp.mcp.zed": "Zed (context_servers in seiner settings.json; Zed kann ihn an die ACP-Agenten weitergeben, "
                         "die es startet)",
+        "tmcp.mcp.cursor": "Cursor (.cursor/mcp.json; Cursor nimmt höchstens 40 Tools über alle seine Server, daher "
+                           "nutzt dieser Eintrag den Werkzeugsatz compact, solange oben kein anderer Satz gewählt ist)",
+        "tmcp.mcp.tool_set": "Werkzeugsatz dieser Einträge:",
+        "tmcp.mcp.follow_window": "Dem Fenster folgen, das ich offen habe",
         "tmcp.mcp.copy": "Kopieren",
         "tmcp.mcp.copied": "In die Zwischenablage kopiert.",
         "tmcp.mcp.snippets_failed": "Die Verbindungs-Einträge lassen sich nicht zeigen: {reason}",

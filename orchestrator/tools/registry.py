@@ -755,6 +755,7 @@ class ToolRegistry:
         self.policy_store = policy_store
         self.audit = audit
         self.tokens = tokens  # named MCP tokens, each with its own policy
+        self.tool_sets = None  # ToolSetResolver (attach_tool_sets): which tools an MCP client lists; None: every tool
         self.approvals = None  # ApprovalService: pending approvals for callers that cannot ask (attach_approvals)
         # The registry-wide rows of the limits table and the per-client counters (rates, quotas, questions, "no").
         self.limits = limits
@@ -802,6 +803,10 @@ class ToolRegistry:
             raise ValueError(f"Tool '{spec.name}' cannot be told apart from {clashes[0][0]} by a spelling variant.")
         self._tools[spec.name] = spec
         return spec
+
+    def attach_tool_sets(self, resolver) -> None:
+        """Tool sets (DESIGN round 137): an MCP client lists only the tools of its set; a set never widens."""
+        self.tool_sets = resolver
 
     def attach_approvals(self, service) -> None:
         """Pending approvals (design 6.9) for callers whose client cannot ask the person."""
@@ -1062,10 +1067,19 @@ class ToolRegistry:
 
     def hidden_reason(self, spec: ToolSpec, ctx: "ToolContext") -> str:
         """Why this session is not offered the tool at all ("" when it is): the tool is for other callers (checked
-        against the real actor, never a token's link), or its `visible_when` says no now (a check that fails hides
-        it)."""
+        against the real actor, never a token's link), it is outside the caller's tool set (DESIGN round 137), or its
+        `visible_when` says no now (a check that fails hides it)."""
         if not caller_allowed(spec.callers, ctx.actor):
             return "it is only for other callers"
+        if self.tool_sets is not None:
+            try:
+                outside = self.tool_sets.hidden(spec.name, ctx.actor)
+            except Exception as e:  # noqa: BLE001 - a set that cannot be decided offers nothing but the base tools
+                self.logger.warning(f"The tool set of {ctx.actor} cannot be decided: {redact_secrets(str(e))}")
+                from orchestrator.tools.tool_sets import BASE
+                outside = "" if spec.name in BASE else "its tool set cannot be read"
+            if outside:
+                return outside
         if spec.visible_when is not None:
             try:
                 shown = bool(spec.visible_when(ctx))
@@ -1252,8 +1266,11 @@ class ToolRegistry:
                 raise refusal
         hidden = self.hidden_reason(spec, work)  # the real actor: a token linked to Ditto is not Ditto
         if hidden:
+            nxt = "Use only the tools listed for you; tell the person what you wanted to do."
+            if self.tool_sets is not None and "tool set" in hidden:
+                nxt = self.tool_sets.refusal_next(spec.name)
             error = ToolError(f"'{spec.name}' is not available to this caller ({hidden}).", code="not_supported",
-                              next="Use only the tools listed for you; tell the person what you wanted to do.")
+                              next=nxt)
             self._audit(work, spec, decision(), "denied", arguments, detail=error.message, reason_code="not_supported")
             raise self._failed(work, spec.name, arguments, error)
         failure: Optional[NormalizeError] = None

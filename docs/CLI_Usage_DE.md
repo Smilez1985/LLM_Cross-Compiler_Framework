@@ -2723,6 +2723,51 @@ In der GUI: **Tools > Folders the AI May Use...**: **Add folder...** fragt nach 
 liegt (`--kind`: Modell-Dateien, Datensatz-Dateien oder beides), dann folgt dieselbe Warnung; **Remove** für
 `remove`.
 
+### tools sets
+
+```
+llm-cli tools sets list [--json]
+llm-cli tools sets show SET [--json]
+llm-cli tools sets create NAME [--tool TOOL]... [--from SET] [--title TEXT] [--description TEXT] [--window WINDOW]...
+llm-cli tools sets edit NAME [--add TOOL]... [--remove TOOL]... [--title TEXT] [--description TEXT] [--window WINDOW]... [--no-windows]
+llm-cli tools sets delete NAME
+```
+
+Ein Werkzeugsatz ist eine benannte Liste von Tools. Eine über MCP verbundene KI-App listet nur die Tools ihres
+Satzes, die ihre Berechtigungen listen: Ein Satz schränkt ein, was die App sieht, und erlaubt nie ein Tool. Ein
+Aufruf eines Tools außerhalb des Satzes wird abgelehnt (`not_supported`), und die Antwort nennt die Sätze, die es
+haben. `get_status` und `report_cannot_do` sind in jedem Satz. Ditto behält alle Tools.
+
+Die Sätze des Frameworks stehen in `configs/tool_sets.yml` und lassen sich nicht ändern: `all` (der Standard),
+`compact` (die 40 Kern-Tools; für Cursor, das höchstens 40 Tools über alle seine Server nimmt), `wizard` (der
+Modul-Assistent), `upstream` (Issues und Pull Requests der Projekte) und `board` (Boards und Geräte). Deine eigenen
+Sätze stehen in `tool_sets.yml` in deinem benutzereigenen Ordner. Welcher Satz gilt: die eigene Wahl eines benannten
+Tokens (`mcp token set`), sonst die der Startzeile (`mcp serve --tool-set`), sonst `all`. Ein Satz, den es nicht mehr
+gibt, lässt nur `get_status` und `report_cannot_do`.
+
+Ein Satz kann Fenster nennen (`--window module_wizard`): Ein Client, der dem offenen Fenster folgt, listet diesen
+Satz, solange du eines davon offen hast. Das Fenster des Frameworks schreibt das offene Fenster dann in
+`gui_window.json` in deinem benutzereigenen Ordner; der Server meldet die Änderung mit
+`notifications/tools/list_changed`. Apps, die darauf reagieren (Claude Code), sehen sie sofort, jede andere App bei
+ihrem nächsten Start.
+
+`create`, `edit` und `delete` brauchen eine Person am Terminal und werden protokolliert (`tool_set.create`,
+`tool_set.edit`, `tool_set.delete`). `delete` nennt die Tokens, die den Satz gewählt haben, und fragt zuerst. Kein
+Tool ändert einen Satz oder eine Wahl.
+
+```bash
+llm-cli tools sets list
+llm-cli tools sets create mine --from wizard --tool search_upstream
+llm-cli mcp token set laptop --tool-set mine --follow-window
+```
+
+`get_status` warnt, wenn eine App mehr als 40 Tools listet, und nennt `compact`; 40 ist keine Grenze des Frameworks.
+
+In der GUI: **Ditto > Werkzeugsätze...** öffnet den Reiter **Werkzeugsätze** auf der Ditto-Seite der Einstellungen
+(neben den Tool-Berechtigungen); er zeigt die Sätze (Art, Titel, Tools, Fenster, die Tokens, die jeden gewählt haben) mit **Neuer Satz...**,
+**Bearbeiten...** und **Löschen...** sowie den Kasten „Welchen Satz eine KI-App listet“ (Token, **Werkzeugsatz**,
+**Dem Fenster folgen, das ich offen habe**, **Übernehmen**). Die Token-Listen zeigen den Satz jedes Tokens.
+
 ### tools crawl-notice
 
 ```
@@ -2771,7 +2816,7 @@ Einrichtungsanleitung](Editors_and_Agents_DE.md#c-agenten-im-eigenen-fenster-des
 ### mcp serve
 
 ```
-llm-cli mcp serve [--transport stdio|http] [--host HOST] [--port PORT] [--container]
+llm-cli mcp serve [--transport stdio|http] [--host HOST] [--port PORT] [--container] [--tool-set SET] [--follow-window]
 ```
 
 Betreibt den MCP-Server. Normalerweise startet ihn der KI-Client für dich (siehe `mcp config`). stdout trägt das
@@ -2791,6 +2836,8 @@ du nichts einrichten.
 | `--host TEXT` | Nur HTTP; nur Loopback-Adressen (Standard `127.0.0.1`; außerdem `::1`, `localhost`). |
 | `--port INTEGER` | Nur HTTP (Standard 8765). |
 | `--container` | Nur HTTP in einem Container (Docker, Podman): bindet die Schnittstellen des Containers statt Loopback; außerhalb eines Containers abgelehnt. Veröffentliche den Port nur auf dem Loopback des Hosts (`-p 127.0.0.1:8765:8765`); benanntes Token, `Host`- und `Origin`-Prüfung gelten wie ohne die Option. |
+| `--tool-set SET` | Der [Werkzeugsatz](#tools-sets), den die Clients dieses Servers listen (Standard `all`). Der eigene Satz eines benannten Tokens hat Vorrang. Ein Satz, den es nicht gibt, hält den Server vor dem Start an. |
+| `--follow-window` | Solange du ein Framework-Fenster offen hast, das ein Satz nennt (der Modul-Assistent: `wizard`), listen die Clients den Satz dieses Fensters; schließt es, wieder ihren eigenen. |
 
 Mit `--transport http` lauscht der Server auf `http://<Host>:<Port>/mcp`, und jede Anfrage braucht
 `Authorization: Bearer <Token>` mit einem [benannten Token](#mcp-token); der Server startet nicht, bevor es eins gibt,
@@ -2825,13 +2872,13 @@ stoppt den Server wie Strg+C, nach 15 Sekunden sofort). Den stdio-Transport star
 ### mcp config
 
 ```
-llm-cli mcp config [--write claude-desktop]
+llm-cli mcp config [--write claude-desktop] [--tool-set SET] [--follow-window]
 ```
 
 Zeigt, wie du Claude Code (ein Befehl `claude mcp add ...`), Claude Desktop (JSON für dessen Konfigurationsdatei),
-VS Code (JSON für `.vscode/mcp.json`) und Zed (JSON für `context_servers` in seiner `settings.json`; Zed kann den
+VS Code (JSON für `.vscode/mcp.json`), Zed (JSON für `context_servers` in seiner `settings.json`; Zed kann den
 Server an die ACP-Agenten weitergeben, die es startet, siehe die [Einrichtungsanleitung](Editors_and_Agents_DE.md))
-verbindest, jeweils mit dem Python und dem Ordner dieser Installation. Ruf es
+und Cursor (JSON für `.cursor/mcp.json`, mit dem Werkzeugsatz `compact`) verbindest, jeweils mit dem Python und dem Ordner dieser Installation. Ruf es
 mit dem Python des Frameworks auf, damit der ausgegebene Befehl dieses verwendet. Der Befehl startet Python mit `-P`,
 sodass nichts aus dem Ordner importiert wird, in dem der Client den Server startet. Unter Windows ist die
 Befehlszeile so gequotet, dass cmd und PowerShell sie unverändert lassen; enthält ein Pfad `%`, `!`, `$`, einen
@@ -2839,6 +2886,8 @@ Backtick oder ein doppeltes Anführungszeichen, wird nur das JSON gezeigt.
 
 | Option | Bedeutung |
 |---|---|
+| `--tool-set SET` | Schreibt `--tool-set SET` in jede Startzeile (auch die, die `--write` schreibt). Der Eintrag für Cursor nutzt `compact`, solange du keinen anderen Satz nennst: Cursor nimmt höchstens 40 Tools über alle seine Server. |
+| `--follow-window` | Schreibt `--follow-window` in jede Startzeile. |
 | `--write [claude-desktop]` | Den Server in die Konfiguration von Claude Desktop eintragen (der Pfad steht in der Ausgabe; unter Linux wird `XDG_CONFIG_HOME` beachtet). Andere Einträge bleiben erhalten, und eine Sicherung (`.bak`) wird geschrieben. Lässt sich die Datei nicht schreiben, nennt der Befehl den Grund und endet mit Exit-Code 1. Danach Claude Desktop neu starten. |
 
 ```bash
@@ -2848,8 +2897,10 @@ llm-cli mcp config --write claude-desktop
 
 An diesen Clients meldest du dich mit deinem eigenen Konto oder Schlüssel an; das Framework sieht das nie.
 
-In der GUI: **Security > Verbindungen zu KI-Apps (MCP)...** zeigt die vier Einträge, jeden mit einer Schaltfläche
-**Kopieren**, und den Pfad der Konfigurationsdatei von Claude Desktop. **In Claude Desktop eintragen...** (`--write
+In der GUI: **Security > Verbindungen zu KI-Apps (MCP)...** zeigt die fünf Einträge, jeden mit einer Schaltfläche
+**Kopieren**, und den Pfad der Konfigurationsdatei von Claude Desktop. **Werkzeugsatz dieser Einträge** und **Dem
+Fenster folgen, das ich offen habe** (`--tool-set`, `--follow-window`) ändern jeden Eintrag, **In Claude Desktop
+eintragen...** und den dort gestarteten HTTP-Server. **In Claude Desktop eintragen...** (`--write
 claude-desktop`) zeigt die Datei, ob es sie gibt, die Änderung, die Einträge, die bleiben, und die Sicherung, fragt
 zuerst („Nein“ ist vorgewählt) und schreibt genau das; eine inzwischen geänderte Datei wird nicht überschrieben.
 
@@ -2858,6 +2909,7 @@ zuerst („Nein“ ist vorgewählt) und schreibt genau das; eine inzwischen geä
 ```
 llm-cli mcp token add NAME [--policy-from CALLER | --link ditto]
 llm-cli mcp token list
+llm-cli mcp token set NAME [--tool-set SET] [--follow-window | --no-follow-window]
 llm-cli mcp token rotate NAME
 llm-cli mcp token revoke NAME
 ```
@@ -2876,7 +2928,9 @@ Akteur `gui`).
 | `add NAME` | Legt ein Token an, das nur lesen darf, bis du mit `tools permissions --token NAME` mehr erlaubst. |
 | `--policy-from CALLER` | Beginnt mit einer Kopie der Berechtigungen eines anderen Aufrufers: `mcp` (lokale stdio-Clients), `ditto` oder ein Token-Name; `mcp:NAME` meint immer ein Token, auch eins namens `mcp` oder `ditto`. Spätere Änderungen der Quelle gelten nicht. |
 | `--link ditto` | Nutzt Dittos Berechtigungen per Verweis, für einen Client, der genau Dittos Berechtigungen haben soll: Eine Änderung an Dittos Berechtigungen gilt sofort. |
-| `list` | Namen, Audit-Akteure, Berechtigungen, Zeit des Anlegens und Rotierens; nie ein Token oder sein Hash. |
+| `list` | Namen, Audit-Akteure, Berechtigungen, Werkzeugsatz, Zeit des Anlegens und Rotierens; nie ein Token oder sein Hash. |
+| `set NAME --tool-set SET` | Der [Werkzeugsatz](#tools-sets), den der Client dieses Tokens listet (`all`: der Satz der Startzeile, sonst jedes Tool). Braucht eine Person am Terminal; protokolliert als `mcp_token.tool_set`. |
+| `--follow-window` / `--no-follow-window` | Ob der Client den Satz des Framework-Fensters listet, das du offen hast (standardmäßig aus). Ein `--follow-window` der Startzeile gilt auch für ihre Tokens. |
 | `rotate NAME` | Ein neues Token für denselben Namen und dieselben Berechtigungen; das alte funktioniert sofort nicht mehr. |
 | `revoke NAME` | Löscht das Token, seine Berechtigungen und seine dauerhaften Freigaben nach einer Rückfrage; sein Client verliert sofort den Zugang. |
 
