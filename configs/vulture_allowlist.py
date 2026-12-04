@@ -51,6 +51,7 @@ ALLOWED = {
     "orchestrator/gui/knowledge_sources_window.py::dragEnterEvent": PROTOCOL,
     "orchestrator/gui/knowledge_sources_window.py::dropEvent": PROTOCOL,
     "orchestrator/gui/menus/tools_mcp.py::eventFilter": PROTOCOL,
+    "orchestrator/gui/open_window.py::eventFilter": PROTOCOL,
     "orchestrator/gui/settings_pages.py::tabText": PROTOCOL,
     "orchestrator/gui/wizards.py::validatePage": PROTOCOL,
     "orchestrator/llm/types.py::model_post_init": PROTOCOL,

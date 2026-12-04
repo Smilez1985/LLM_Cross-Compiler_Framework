@@ -342,6 +342,8 @@ def test_text_modules_are_merged_and_never_replace_a_key(monkeypatch):
                                              "orchestrator.utils.l10n_archive",
                                              # Ditto's web search window
                                              "orchestrator.utils.l10n_websearch", "orchestrator.utils.l10n_upstream",
+                                             # the tool sets of MCP clients
+                                             "orchestrator.utils.l10n_tool_sets",
                                              # wave 6: chain a0 pre-registers every planned module (a missing one is
                                              # skipped): the menu bar, the shell, the activity, Hugging Face, the
                                              # Ditto setup guide and the glossary

@@ -140,6 +140,19 @@ WINDOW_OPENERS: Dict[str, str] = {
     "module_wizard": "act_tools_module_wizard",
     "chat": CHAT_DOCK,
 }
+# The framework windows a tool set can follow (DESIGN round 137): the objectName of the dialog that is the window, or
+# the main window's tab. The GUI's open-window tracker (gui/open_window.py) writes the newest of them that is open into
+# gui_window.json; tests/test_tool_sets.py checks that every window a framework set names is here.
+WINDOW_DIALOGS: Dict[str, str] = {
+    "dlg_module_wizard": "module_wizard",     # gui/wizards.py ModuleCreationWizard
+    "dlg_ditto_upstream": "github_upstream",  # gui/ditto_upstream_window.py
+    "dlg_boards": "boards",                   # gui/boards_window.py
+    "dlg_bundle": "board_bundle",             # gui/bundle_window.py
+}
+WINDOW_TABS: Dict[str, str] = {
+    "deployment_window": "deployment",        # the main window's Deployment tab (DEPLOYMENT_TAB)
+}
+
 # QActions an opener names before they exist (none since chain a0 named every entry where it is created).
 PLANNED_OPENERS: FrozenSet[str] = frozenset()
 TAB_OPENERS: FrozenSet[str] = frozenset({BUILDER_TAB, DEPLOYMENT_TAB})
@@ -200,5 +213,6 @@ def activity_problems(registry: Any) -> List[str]:
 
 __all__ = ["WINDOW_IDS", "WINDOW_ID_RE", "STEP_ID_RE", "MAX_STEPS", "REPORTED_READ_TOOLS", "TOOL_WINDOWS",
            "JOB_KIND_WINDOWS", "REASON_WINDOWS", "ACTION_WINDOWS", "WINDOW_OPENERS", "PLANNED_OPENERS",
-           "TAB_OPENERS", "BUILDER_TAB", "DEPLOYMENT_TAB", "CHAT_DOCK", "is_window", "is_step_id",
+           "TAB_OPENERS", "BUILDER_TAB", "DEPLOYMENT_TAB", "CHAT_DOCK", "WINDOW_DIALOGS", "WINDOW_TABS",
+           "is_window", "is_step_id",
            "window_for_tool", "activity_problems"]

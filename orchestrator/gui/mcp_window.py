@@ -22,7 +22,7 @@ import subprocess  # nosec B404 - runs the framework's own CLI entry with an arg
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, Optional
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence
 
 from PySide6.QtCore import QCoreApplication, QObject, Qt, Signal
 from PySide6.QtGui import QGuiApplication
@@ -35,7 +35,7 @@ from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 
 SNIPPETS = (("claude-code", "tmcp.mcp.claude_code"), ("claude-desktop", "tmcp.mcp.claude_desktop"),
-            ("vscode", "tmcp.mcp.vscode"), ("zed", "tmcp.mcp.zed"))
+            ("vscode", "tmcp.mcp.vscode"), ("zed", "tmcp.mcp.zed"), ("cursor", "tmcp.mcp.cursor"))
 LOOPBACK_CHOICES = ("127.0.0.1", "::1", "localhost")
 DEFAULT_PORT = 8765           # the CLI's --port default
 STOP_WAIT = 15.0              # seconds the server gets to end its sessions before it is stopped at once
@@ -99,9 +99,10 @@ class McpHttpServer(QObject):
 
     # --- start and stop -----------------------------------------------------------------------------------------------
 
-    def start(self, host: str, port: int, container: bool = False) -> Optional[str]:
+    def start(self, host: str, port: int, container: bool = False, serve_args: Sequence[str] = ()) -> Optional[str]:
         """Starts the server unless it runs already or the CLI would refuse; returns why it did not start, or None.
-        The child gets this environment without LCF_MCP_TOKEN (each HTTP client sends its own token)."""
+        The child gets this environment without LCF_MCP_TOKEN (each HTTP client sends its own token). `serve_args`:
+        the tool set options of `mcp serve` (mcp_server.serve_arguments)."""
         from orchestrator import mcp_server
         from orchestrator.tools.mcp_env import ENV_VAR
         if self.running:
@@ -113,6 +114,8 @@ class McpHttpServer(QObject):
             command = self.command(host, port, container)
         except ValueError as e:   # e.g. an installation path that PYTHONPATH cannot hold (launch_command)
             return str(e)
+        if serve_args:
+            command = {**command, "args": [*command["args"], *serve_args]}
         env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
         env.update(command.get("env") or {})
         env[mcp_server.STOP_ON_EOF_ENV] = "1"   # Stop closes the child's input (Ctrl+Break needs a console on Windows)
@@ -276,6 +279,22 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
         layout = QVBoxLayout(self)
         layout.addWidget(plain_label(self._t("tmcp.mcp.intro")))
 
+        # The tool set the entries, Write to Claude Desktop... and the HTTP server put into their launch line
+        # (`mcp config --tool-set SET [--follow-window]`, `mcp serve --tool-set`; DESIGN round 137).
+        sets_row = QHBoxLayout()
+        sets_row.addWidget(plain_label(self._t("tmcp.mcp.tool_set"), wrap=False, selectable=False))
+        self.cb_tool_set = QComboBox()
+        self.cb_tool_set.setObjectName("cb_mcp_tool_set")
+        for name, title in self._tool_set_choices():
+            self.cb_tool_set.addItem(f"{name} - {title}", name)
+        sets_row.addWidget(self.cb_tool_set, 1)
+        self.chk_follow_window = QCheckBox(self._t("tmcp.mcp.follow_window"))
+        self.chk_follow_window.setObjectName("chk_mcp_follow_window")
+        sets_row.addWidget(self.chk_follow_window)
+        layout.addLayout(sets_row)
+        self.cb_tool_set.currentIndexChanged.connect(lambda _=0: self.refresh_snippets())
+        self.chk_follow_window.toggled.connect(lambda _=False: self.refresh_snippets())
+
         self.snippet_fields: Dict[str, QPlainTextEdit] = {}
         try:
             snippets = mcp_server.client_snippets(self.app_root)
@@ -369,6 +388,34 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
         QGuiApplication.clipboard().setText(self.snippet_fields[key].toPlainText())
         self.copied.setText(self._t("tmcp.mcp.copied"))
 
+    def _tool_set_choices(self) -> List[tuple]:
+        """(name, title) of every tool set; only `all` when the sets cannot be read."""
+        resolver = getattr(self.registry, "tool_sets", None)
+        try:
+            return [(s.name, s.title) for s in resolver.store.all().values()] if resolver is not None else []
+        except Exception:  # noqa: BLE001 - the default set only
+            return [("all", "Every tool")]
+
+    def tool_set(self) -> Optional[str]:
+        """The chosen tool set (None for the default, all)."""
+        name = self.cb_tool_set.currentData()
+        return None if name in (None, "", "all") else name
+
+    def serve_args(self) -> List[str]:
+        from orchestrator import mcp_server
+        return mcp_server.serve_arguments(self.tool_set(), self.chk_follow_window.isChecked())
+
+    def refresh_snippets(self) -> None:
+        """The entries again, with the chosen tool set in their launch line."""
+        from orchestrator import mcp_server
+        try:
+            snippets = mcp_server.client_snippets(self.app_root, tool_set=self.tool_set(),
+                                                  follow_window=self.chk_follow_window.isChecked())
+        except (ValueError, OSError):
+            return
+        for key, field in self.snippet_fields.items():
+            field.setPlainText(snippets.get(key, ""))
+
     def write_desktop(self, path: Optional[Path] = None) -> bool:
         """`mcp config --write claude-desktop`: shows the file and what changes, asks ("No" is the default), writes
         exactly that (a file changed meanwhile is refused) and keeps the CLI's backup."""
@@ -377,7 +424,7 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
         from orchestrator import mcp_server
         title = self.windowTitle()
         try:
-            plan = mcp_server.plan_claude_desktop_config(self.app_root, path)
+            plan = mcp_server.plan_claude_desktop_config(self.app_root, path, self.serve_args())
         except (ValueError, OSError) as e:
             plain_box(self, "warning", title, self._t("tmcp.mcp.write.failed", reason=one_line(str(e))))
             return False
@@ -406,7 +453,8 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
     # --- `mcp serve --transport http` ------------------------------------------------------------------------------------
 
     def start_server(self) -> bool:
-        problem = self.server.start(self.host.currentText().strip(), self.port.value(), self.container.isChecked())
+        problem = self.server.start(self.host.currentText().strip(), self.port.value(), self.container.isChecked(),
+                                    serve_args=self.serve_args())
         if problem:
             plain_box(self, "warning", self.windowTitle(), self._t("tmcp.http.refused", reason=one_line(problem)))
             return False

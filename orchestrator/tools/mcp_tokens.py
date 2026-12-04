@@ -71,6 +71,10 @@ class TokenRecord(BaseModel):
     policy: Optional[ToolPolicy] = None      # its own policy (None when linked)
     # Tells this token apart from an earlier one of the same name (its standing approvals name it); kept on rotation.
     uid: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{16}$")
+    # The tool set this client lists (orchestrator/tools/tool_sets.py; None: the launch line's, else all) and whether
+    # it follows the framework window the person has open (DESIGN round 137). A set only narrows what is listed.
+    tool_set: Optional[str] = Field(default=None, pattern=NAME_RE.pattern)
+    follow_window: bool = False
 
     @model_validator(mode="after")
     def _one_policy(self):
@@ -342,6 +346,17 @@ class TokenStore:
             records[name] = record.model_copy(update={"policy": policy, "link": None})
         self._change(change)
 
+    def set_tool_set(self, name: str, tool_set: Optional[str], follow_window: Optional[bool] = None) -> None:
+        """The tool set the token's client lists (None: the default) and, unless None, whether it follows the open
+        window. The set's existence is checked by the caller (set_token_tool_set); an unknown set lists only BASE."""
+        def change(records):
+            record = self._existing(records, name)
+            update = {"tool_set": tool_set}
+            if follow_window is not None:
+                update["follow_window"] = bool(follow_window)
+            records[name] = TokenRecord.model_validate({**record.model_dump(), **update})
+        self._change(change)
+
     @staticmethod
     def _existing(records: Dict[str, TokenRecord], name: str) -> TokenRecord:
         if name not in records:
@@ -435,6 +450,28 @@ def reset_token_policy(registry, name: str, actor: str, via: Optional[str] = Non
     may read and never more than your shared setting for a tool or the tool's own default), not a token with
     hand-set Allow/Deny. Returns why the audit could not record it, or None."""
     return set_token_policy(registry, name, read_only_policy(), actor, via)
+
+
+def set_token_tool_set(registry, name: str, tool_set: Optional[str], actor: str,
+                       follow_window: Optional[bool] = None, via: Optional[str] = None) -> Optional[str]:
+    """Chooses the tool set of the token `name` (None or "all": the default) and whether its client follows the open
+    window (None: unchanged), audited as mcp_token.tool_set with the choice before and after. Returns why the audit
+    could not record it, or None. TokenStoreError when there is no such token or no such set (nothing changed)."""
+    from orchestrator.tools.tool_sets import DEFAULT_SET, ToolSetStore
+    record = registry.tokens.get(name)
+    if record is None:
+        raise TokenStoreError(f"There is no token named '{name}' (the token list shows them).")
+    chosen = None if tool_set in (None, "", DEFAULT_SET) else tool_set
+    if chosen is not None:
+        sets = getattr(registry, "tool_sets", None)
+        store = sets.store if sets is not None else ToolSetStore(Path(registry.tokens.path).parent)
+        if store.get(chosen) is None:
+            raise TokenStoreError(f"There is no tool set named '{chosen}' (the sets: {', '.join(store.all())}).")
+    registry.tokens.set_tool_set(name, chosen, follow_window)
+    after_follow = record.follow_window if follow_window is None else bool(follow_window)
+    return person_change(registry, actor, "mcp_token.tool_set",
+                         {"token": name, "before": record.tool_set or DEFAULT_SET, "after": chosen or DEFAULT_SET,
+                          "follow_window_before": record.follow_window, "follow_window": after_follow, **_via(via)})
 
 
 @dataclass

@@ -55,7 +55,7 @@ from orchestrator.utils.localization import current_language, ui_text
 
 # The pages by name (open_settings(window, page, section)) and the sections of the pages that have some.
 PAGES = ("general", "ditto", "language_model", "update", "local_network", "doorbell", "acp", "repos", "effective")
-SECTIONS = {"ditto": ("ai", "permissions", "folders"),
+SECTIONS = {"ditto": ("ai", "permissions", "tool_sets", "folders"),
             "language_model": ("runtime", "context", "sign_in", "secrets", "key_storage")}
 
 
@@ -198,6 +198,7 @@ class SettingsDialog(QDialog):
         tabs = QTabWidget(content)
         tabs.setObjectName(f"tabs_settings_{name}")
         builders = {"ai": self._ai_section, "permissions": self._permissions_section,
+                    "tool_sets": self._tool_sets_section,
                     "folders": self._folders_section, "runtime": self._runtime_section,
                     "context": self._context_section,
                     "sign_in": self._sign_in_section, "secrets": self._secrets_section,
@@ -252,6 +253,13 @@ class SettingsDialog(QDialog):
         from orchestrator.gui.dialogs import ToolPermissionsDialog
         self.tool_permissions = ToolPermissionsDialog(self._registry(), page, lang=self.lang)
         return self._embed(page, self.tool_permissions, "permissions")
+
+    def _tool_sets_section(self, page: QWidget) -> QWidget:
+        """The tool sets of MCP clients and each token's choice (`llm-cli tools sets`, `mcp token set`; DESIGN round
+        137)."""
+        from orchestrator.gui.tool_sets_page import ToolSetsPage
+        self.tool_sets = ToolSetsPage(self._registry(), page, lang=self.lang)
+        return self._scrolled(page, self.tool_sets)
 
     def _folders_section(self, page: QWidget) -> QWidget:
         """Ditto > Folders the AI May Use... (`llm-cli tools folders`)."""

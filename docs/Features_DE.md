@@ -1699,7 +1699,7 @@ lesen kann, bevor etwas gesendet wird. Ein Programm eines anderen Kontos auf dem
 kein Framework-Fenster offen, antwortet `gui` mit dem Blocker `gui_not_open` und bittet dich, das Framework-Fenster zu
 öffnen; das Tool bleibt aufgeführt, damit die App dir sagen kann, warum. Das Fenster, das zuerst geöffnet wird, bedient
 die KI-Apps; wird es geschlossen, übernimmt ein anderes offenes Framework-Fenster innerhalb weniger Sekunden. Es ist
-das vierzigste Tool, das ein Client aufführt, so bekommen Clients, die höchstens 40 Tools nehmen, trotzdem alle.
+eines der 40 Kern-Tools des Werkzeugsatzes `compact`, so bekommt es auch ein Client, der höchstens 40 Tools nimmt.
 
 ---
 
@@ -3466,6 +3466,18 @@ wurde.
   einem Tool-Ergebnis, einer Logzeile oder einem Audit-Eintrag. Der Server liest den Token-Speicher bei jeder Prüfung
   und merkt ihn sich anhand des SHA-256 der Dateibytes, sodass er eine Änderung auch dann sieht, wenn sie Größe und
   Zeitstempel der Datei beibehält.
+- **Werkzeugsätze:** Ein Client listet nur die Tools seines Werkzeugsatzes, die seine Berechtigungen listen; ein Satz
+  schränkt ein, er erlaubt nie ein Tool, und ein Aufruf außerhalb des Satzes wird mit den Sätzen abgelehnt, die das
+  Tool haben. Die Sätze des Frameworks (`configs/tool_sets.yml`): `all` (der Standard), `compact` (die 40 Kern-Tools,
+  für Cursor, das höchstens 40 Tools über alle seine Server nimmt), `wizard`, `upstream` und `board`; deine eigenen
+  Sätze in `tool_sets.yml` in deinem benutzereigenen Ordner. Ein benanntes Token bekommt seinen Satz mit
+  `llm-cli mcp token set NAME --tool-set SET`, ein lokaler stdio-Client über seine Startzeile
+  (`llm-cli mcp serve --tool-set SET`, geschrieben von `llm-cli mcp config --tool-set SET`; der Eintrag für Cursor
+  nutzt `compact`). Wahlweise pro Token oder Startzeile folgt ein Client dem Fenster, das du offen hast: Solange der
+  Modul-Assistent offen ist, listet er `wizard`, und der Server meldet die Änderung mit
+  `notifications/tools/list_changed` (Claude Code reagiert sofort darauf, andere Apps bei ihrem nächsten Start). Ditto
+  behält alle Tools; `get_status` warnt, wenn ein Client mehr als 40 Tools listet, und nennt `compact`. In der GUI:
+  **Ditto > Werkzeugsätze...** (der Reiter **Werkzeugsätze** der Einstellungen) ([CLI](CLI_Usage_DE.md#tools-sets)).
 - **Arbeitsordner:** Der Server liest nie Einstellungen und importiert nie Code aus dem Ordner, in dem er gestartet
   wird (der Client startet ihn mit `python -P`), und unter Windows startet er von dort keine Programme wie `docker`
   oder `git`. Ein Projektordner kann sein Verhalten nicht ändern.
@@ -4747,7 +4759,7 @@ Server läuft und sein Speicherbudget; die Anmeldung jedes Anbieters mit seinen 
 die Geheimnisse; der Schlüsselspeicher), **Update** (nach neuen Commits suchen, nur den getesteten
 Abhängigkeitsstand, **Framework aktualisieren...**, der Starteintrag), danach **Lokales Netz**, **Build-Türklingel**, **Ditto in
 Editoren**, **Quell-Repositorys** und **Wirksame Einstellungen**. Die alten Einträge funktionieren weiter und öffnen
-ihre Seite: **Ditto > KI-Einstellungen...**, **Tool-Berechtigungen...**, **Ordner, die die KI nutzen darf...**,
+ihre Seite: **Ditto > KI-Einstellungen...**, **Tool-Berechtigungen...**, **Werkzeugsätze...**, **Ordner, die die KI nutzen darf...**,
 **Sicherheit > Geheimnisse...**, **Anmeldeübersicht...**, **Schlüsselspeicher...**, **OpenAI-API-Key festlegen...**
 (die Anmeldung mit OpenAI ausgewählt) und **Extras > Wartung > Framework aktualisieren...**. Eine Seite, die speichert
 (die KI-Einstellungen, die Berechtigungen), bleibt offen und sagt in der unteren Zeile des Fensters, was gespeichert
