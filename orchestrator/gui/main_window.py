@@ -204,6 +204,8 @@ class MainOrchestrator(QMainWindow):
                                               self._open_ai_config)
         self.act_tools_permissions = self._entry(ditto_menu, "act_tools_permissions", "main.ditto.permissions",
                                                  self._open_tool_permissions)
+        # which tools each AI app lists (DESIGN round 137)
+        self.act_tools_sets = self._entry(ditto_menu, "act_tools_sets", "main.ditto.tool_sets", self._open_tool_sets)
         self.act_tools_folders = self._entry(ditto_menu, "act_tools_folders", "main.ditto.folders",
                                              self._open_ai_folders)
         # calls of AI apps that could not ask you
@@ -354,6 +356,9 @@ class MainOrchestrator(QMainWindow):
         # The tab titles from ui_text keys (menus/place.py TAB_TITLES): the emoji in front, the text alone for screen
         # readers; they follow a language change with the menus (retranslate_menus).
         menu_place.retitle_tabs(self)
+        # The window the person has open, for AI apps whose tool set follows it (DESIGN round 137).
+        from orchestrator.gui import open_window
+        self.open_window_tracker = open_window.install(self)
 
     def _show_build_in_deployment(self, path: str) -> None:
         """The Models tab's Deploy...: the Deployment tab with this build selected in its list."""
@@ -817,6 +822,10 @@ class MainOrchestrator(QMainWindow):
         except Exception as e:  # plain text (SEC-M2)
             plain_box(self, "critical", "Framework Build Images", str(e))
 
+    def _open_tool_sets(self):
+        """Ditto > Tool Sets...: File > Settings... at Ditto > Tool sets (`llm-cli tools sets`)."""
+        menu_build.open_settings(self, "ditto", "tool_sets")
+
     def _open_ai_folders(self):
         """Ditto > Folders the AI May Use...: File > Settings... at Ditto > Folders the AI may use."""
         menu_build.open_settings(self, "ditto", "folders")
@@ -1005,6 +1014,9 @@ class MainOrchestrator(QMainWindow):
 
     def closeEvent(self, event):
         close_gui(getattr(self, "gui_surface", None))  # the GUI tools are hidden again
+        tracker = getattr(self, "open_window_tracker", None)
+        if tracker is not None:  # no framework window is open any more (gui_window.json is removed)
+            tracker.stop()
         chat = getattr(self, "chat_window", None)
         if chat is not None:
             self._save_gui_state()

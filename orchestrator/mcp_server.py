@@ -65,7 +65,7 @@ import uuid
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any, Callable, Dict, List, Optional, Tuple
+from typing import Annotated, Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -73,8 +73,8 @@ from orchestrator.tools.confirmation import MAX_ELICITATION, CallTooLong
 # The stdio helpers live in the bottom layer, shared with Ditto as an ACP agent (`llm-cli acp`); their names here
 # stay for every caller and test of the MCP server.
 from orchestrator.utils.stdio_programs import (_WINDOWS_QUOTED, _WINDOWS_UNSAFE, installation_root,  # noqa: F401
-                                               launch_command, no_programs_from_the_working_directory,
-                                               shell_command)
+                                               MCP_SERVE, launch_command,
+                                               no_programs_from_the_working_directory, shell_command)
 from orchestrator.utils.stdio_programs import logging_to_stderr as _logging_to_stderr  # noqa: F401
 from orchestrator.utils.stdio_programs import sigterm_ends_the_session as _sigterm_ends_the_session  # noqa: F401
 from orchestrator.utils.stdio_programs import windows_argument as _windows_argument  # noqa: F401
@@ -1262,6 +1262,12 @@ class ServerEvents:
                 digest.update(hashlib.sha256(Path(path).read_bytes()).digest() if path else b"-")
             except OSError:
                 digest.update(b"missing")
+        sets = getattr(self.registry, "tool_sets", None)  # own tool sets and the open window (DESIGN round 137)
+        if sets is not None:
+            try:
+                digest.update(sets.store.signature().encode("utf-8"))
+            except Exception:  # noqa: BLE001 - an unreadable state is a state too
+                digest.update(b"tool-sets-unreadable")
         return digest.hexdigest()
 
     def _builds(self) -> Dict[str, tuple]:
@@ -1828,13 +1834,16 @@ def stop_when_input_ends(server, stream) -> threading.Thread:
 
 
 def serve(framework, transport: str = "stdio", host: str = "127.0.0.1", port: int = 8765,
-          stdio_token: Optional[str] = None, container: bool = False, channel: str = "") -> None:
+          stdio_token: Optional[str] = None, container: bool = False, channel: str = "",
+          tool_set: Optional[str] = None, follow_window: bool = False) -> None:
     """Runs the server until the client (stdio) or the process (HTTP) ends it. The session's builds and jobs are
     cancelled by the lifespan; afterwards the framework is shut down, so nothing is left without an owner.
     `stdio_token`: the value of LCF_MCP_TOKEN (read and removed from the environment by the CLI before the framework
     starts). `channel`: the value of LCF_MCP_CHANNEL (the framework's label of a server it handed one of its ACP
-    agents; stdio only). ValueError when the server must not start."""
+    agents; stdio only). `tool_set`, `follow_window`: the launch line's tool set and whether its clients follow the
+    open window (DESIGN round 137; a token's own choice wins). ValueError when the server must not start."""
     try:
+        launch_tool_set(framework, tool_set, follow_window)
         if transport == "stdio":
             caller, still_valid = stdio_caller(_token_store(framework), stdio_token) if stdio_token is not None \
                 else ("mcp", None)
@@ -1881,6 +1890,35 @@ def serve(framework, transport: str = "stdio", host: str = "127.0.0.1", port: in
                 logger.warning(f"Framework shutdown after the MCP server failed: {e}")
 
 
+def launch_tool_set(framework, tool_set: Optional[str], follow_window: bool = False) -> None:
+    """Sets the tool set of this process's launch line (`mcp serve --tool-set SET [--follow-window]`) on the
+    registry's resolver. ValueError for a set that does not exist (the server does not start: a typo would otherwise
+    leave the client with the base tools only)."""
+    from orchestrator.tools.tool_sets import DEFAULT_SET, Choice
+    registry = getattr(framework, "tool_registry", None)
+    resolver = getattr(registry, "tool_sets", None)
+    if resolver is None:
+        if tool_set not in (None, "", DEFAULT_SET) or follow_window:
+            raise ValueError("Tool sets are not available (no tool registry); start without --tool-set.")
+        return
+    chosen = None if tool_set in (None, "", DEFAULT_SET) else tool_set
+    if chosen is not None and resolver.store.get(chosen) is None:
+        names = ", ".join(resolver.store.all())
+        raise ValueError(f"There is no tool set named '{chosen}' (the sets: {names}).")
+    resolver.launch = Choice(chosen, bool(follow_window))
+
+
+def serve_arguments(tool_set: Optional[str] = None, follow_window: bool = False) -> List[str]:
+    """The options of `mcp serve` that a client entry adds for a tool set (none for the default)."""
+    from orchestrator.tools.tool_sets import DEFAULT_SET, check_name
+    args: List[str] = []
+    if tool_set and tool_set != DEFAULT_SET:
+        args += ["--tool-set", check_name(tool_set)]
+    if follow_window:
+        args.append("--follow-window")
+    return args
+
+
 # --- Client configuration -----------------------------------------------------------------------
 
 def claude_desktop_config_path() -> Path:
@@ -1893,9 +1931,19 @@ def claude_desktop_config_path() -> Path:
     return (Path(xdg) if os.path.isabs(xdg) else Path.home() / ".config") / "Claude" / "claude_desktop_config.json"
 
 
-def client_snippets(app_root: Path, windows: Optional[bool] = None) -> Dict[str, str]:
-    launch = launch_command(app_root, windows)
+CURSOR_TOOL_SET = "compact"  # Cursor takes at most 40 tools over all its servers (DESIGN round 137)
+
+
+def client_snippets(app_root: Path, windows: Optional[bool] = None, tool_set: Optional[str] = None,
+                    follow_window: bool = False) -> Dict[str, str]:
+    """The clients' entries; `tool_set`/`follow_window` go into every launch line (`mcp config --tool-set SET`).
+    Cursor's entry uses the tool set compact unless another set is named."""
+    extra = serve_arguments(tool_set, follow_window)
+    launch = launch_command(app_root, windows, command=(*MCP_SERVE, *extra))
+    cursor_launch = launch_command(app_root, windows, command=(
+        *MCP_SERVE, *serve_arguments(tool_set or CURSOR_TOOL_SET, follow_window)))
     desktop = {"mcpServers": {SERVER_NAME: launch}}
+    cursor = {"mcpServers": {SERVER_NAME: {k: cursor_launch[k] for k in ("command", "args", "env")}}}
     vscode = {"servers": {SERVER_NAME: {"type": "stdio", **launch}}}
     # Zed's settings.json: a context_servers entry has no working folder; -P and PYTHONPATH are all the launch needs.
     # Zed may forward it to the ACP agents it runs (docs/Editors_and_Agents.md).
@@ -1915,6 +1963,7 @@ def client_snippets(app_root: Path, windows: Optional[bool] = None) -> Dict[str,
         "claude-desktop": json.dumps(desktop, indent=2),
         "vscode": json.dumps(vscode, indent=2),
         "zed": json.dumps(zed, indent=2),
+        "cursor": json.dumps(cursor, indent=2),
         "claude-code": claude_code,
     }
 
@@ -1954,7 +2003,8 @@ class DesktopConfigPlan:
         return self.target.with_name(self.target.name + ".bak") if self.original is not None else None
 
 
-def plan_claude_desktop_config(app_root: Path, path: Optional[Path] = None) -> DesktopConfigPlan:
+def plan_claude_desktop_config(app_root: Path, path: Optional[Path] = None,
+                               serve_args: Sequence[str] = ()) -> DesktopConfigPlan:
     """Reads Claude Desktop's config and works out the change that adds this server, keeping every other entry;
     writes nothing. ValueError when the file cannot be changed safely (not JSON, not an object), OSError when it
     cannot be read."""
@@ -1973,7 +2023,7 @@ def plan_claude_desktop_config(app_root: Path, path: Optional[Path] = None) -> D
     servers = data.setdefault("mcpServers", {})
     if not isinstance(servers, dict):
         raise ValueError(f"'mcpServers' in {path} is not an object.")
-    entry = launch_command(app_root)
+    entry = launch_command(app_root, command=(*MCP_SERVE, *serve_args))
     previous = servers.get(SERVER_NAME)
     servers[SERVER_NAME] = entry
     return DesktopConfigPlan(path=path, target=target, original=original, data=data, entry=entry,
@@ -1982,13 +2032,13 @@ def plan_claude_desktop_config(app_root: Path, path: Optional[Path] = None) -> D
 
 
 def write_claude_desktop_config(app_root: Path, path: Optional[Path] = None,
-                                plan: Optional[DesktopConfigPlan] = None) -> Path:
+                                plan: Optional[DesktopConfigPlan] = None, serve_args: Sequence[str] = ()) -> Path:
     """Adds this server to Claude Desktop's config, keeping every other entry; the old file is backed up.
     A symlinked config (dotfile managers) is updated at its target, so the link stays. With `plan` (what the person
     was shown), the file must still be as it was then: a file changed meanwhile is refused (ValueError) instead of
     being overwritten with a change nobody saw."""
     if plan is None:
-        plan = plan_claude_desktop_config(app_root, path)
+        plan = plan_claude_desktop_config(app_root, path, serve_args)
     else:
         current = plan.target.read_bytes() if plan.target.exists() else None
         if current != plan.original:

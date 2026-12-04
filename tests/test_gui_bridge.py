@@ -568,13 +568,13 @@ def test_ditto_in_the_window_never_goes_over_the_bridge(booted_framework, window
 
 def test_an_mcp_client_fills_the_window_through_the_real_server(booted_framework, window):
     """The whole path: the MCP SDK, the server's question (elicitation), the registry, the bridge and the window; the
-    tool is listed for the client inside the cap, and the window marks the client by the name it gives itself."""
+    tool is listed for the client and is in the tool set compact (Cursor's cap), and the window marks the client by the name it gives itself."""
     pytest.importorskip("mcp")
     import asyncio
     from mcp import Client
     from mcp_types import ElicitResult, Implementation
     from orchestrator import mcp_server
-    from orchestrator.tools.framework_tools import MAX_LISTED_TOOLS
+    from orchestrator.tools.tool_sets import COMPACT_SET, load_builtin
     asked = []
 
     async def accept(ctx, params):
@@ -590,7 +590,7 @@ def test_an_mcp_client_fills_the_window_through_the_real_server(booted_framework
                                                     "values": {"use_gpu": False}})
             return [t.name for t in tools.tools], result
     names, result = asyncio.run(go())
-    assert "gui" in names and len(names) <= MAX_LISTED_TOOLS
+    assert "gui" in names and load_builtin()[COMPACT_SET].holds("gui")
     assert not result.is_error, result
     assert result.structured_content["filled"] == ["use_gpu"] and window.state["use_gpu"] is False
     assert len(asked) == 1 and "Claude Code" in asked[0] and "this AI app" in asked[0]

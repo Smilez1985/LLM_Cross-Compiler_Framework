@@ -1471,6 +1471,7 @@ class TestMainWindowWiring:
             menus = {m.objectName(): [a.text() for a in m.actions() if not a.isSeparator()]
                      for m in win.findChildren(QMenu) if m.objectName()}
             assert menus["menu_ditto"] == ["Set up Ditto...", "AI Settings...", "Tool Permissions...",
+                                           "Tool Sets...",   # DESIGN round 137: the tab Tool sets of the settings
                                            "Folders the AI May Use...", "Pending Approvals...",
                                            "Fix Proposals from AI Apps...",
                                            "Agents...",   # acp-client: the ACP agents the person picks

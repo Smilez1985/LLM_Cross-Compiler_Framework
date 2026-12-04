@@ -938,7 +938,7 @@ class TokenListMixin:
                   ("mcp", "A copy of the local stdio clients' permissions"),
                   ("ditto", "A copy of Ditto's permissions"),
                   ("link", "Ditto's permissions by reference (a change to Ditto's applies at once)"))
-    TOKEN_COLUMNS = ("name", "actor", "permissions", "created", "rotated")
+    TOKEN_COLUMNS = ("name", "actor", "permissions", "tool_set", "created", "rotated")
 
     def _lang(self) -> str:
         return getattr(self, "lang", None) or current_language()
@@ -996,7 +996,10 @@ class TokenListMixin:
         for i, record in enumerate(records):
             summary = self._tt("tmcp.tokens.linked_to", link=record.link) if record.link \
                 else policy_summary(record.policy)
-            for col, text in enumerate((record.name, f"mcp:{record.name}", summary, record.created,
+            tool_set = record.tool_set or "all"   # its own choice; "all": the launch line's or every tool
+            if record.follow_window:
+                tool_set = self._tt("tsets.token.follows", set=tool_set)
+            for col, text in enumerate((record.name, f"mcp:{record.name}", summary, tool_set, record.created,
                                         record.rotated or "-")):
                 self.token_table.setItem(i, col, QTableWidgetItem(text))
 
@@ -1265,6 +1268,10 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         layout.addWidget(self.table)
         self.callers_note = plain_label("")
         layout.addWidget(self.callers_note)
+        # More tools listed for an MCP client than Cursor takes (DESIGN round 137): only a warning naming compact.
+        self.listed_warning = plain_label("")
+        self.listed_warning.setObjectName("lbl_permissions_listed_warning")
+        layout.addWidget(self.listed_warning)
         if not token:
             layout.addWidget(self._token_section())
 
@@ -1346,6 +1353,12 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         self.callers_note.setText(self._t("tmcp.perm.callers_note", names=", ".join(names))
                                   if names and not self.token and not self.caller else "")
         self.callers_note.setVisible(bool(self.callers_note.text()))
+        from orchestrator.tools.framework_tools import MAX_LISTED_TOOLS
+        actor = self._actor()
+        listed = sum(1 for fact in facts.values() if fact.get("listed")) if actor.startswith("mcp") else 0
+        self.listed_warning.setText(self._t("tsets.listed_warning", n=listed, limit=MAX_LISTED_TOOLS)
+                                    if listed > MAX_LISTED_TOOLS else "")
+        self.listed_warning.setVisible(bool(self.listed_warning.text()))
         self._shown = self._values()
 
     def _values(self):

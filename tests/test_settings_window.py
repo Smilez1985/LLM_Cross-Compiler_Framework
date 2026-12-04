@@ -274,6 +274,7 @@ def window(qapp, tmp_path, monkeypatch, memory_keyring):
 
 ENTRIES = {"act_file_settings": ("general", None), "act_ditto_settings": ("ditto", "ai"),
            "act_tools_permissions": ("ditto", "permissions"), "act_tools_folders": ("ditto", "folders"),
+           "act_tools_sets": ("ditto", "tool_sets"),
            "act_signin_secrets": ("language_model", "secrets"), "act_signin_overview": ("language_model", "sign_in"),
            "act_signin_key_storage": ("language_model", "key_storage"),
            "act_signin_openai_key": ("language_model", "sign_in"), "act_tools_update": ("update", None)}

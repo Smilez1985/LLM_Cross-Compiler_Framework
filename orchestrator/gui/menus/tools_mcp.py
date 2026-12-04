@@ -33,6 +33,7 @@ APPROVALS_TEXT = "Pending Approvals..."
 
 ACT_PERMISSIONS = "act_tools_permissions"
 ACT_FOLDERS = "act_tools_folders"
+ACT_SETS = "act_tools_sets"
 ACT_APPROVALS = "act_tools_approvals"
 ACT_AUDIT = "act_tools_mcp_audit"
 ACT_CONNECTIONS = "act_tools_mcp_connections"
@@ -87,6 +88,32 @@ CLI_PATHS: Dict[str, str] = {
     "mcp token add --link": "btn_tokens_add",
     "mcp token rotate": "btn_tokens_rotate",
     "mcp token revoke": "btn_tokens_revoke",
+    # tool sets (DESIGN round 137): Ditto > Tool Sets... (File > Settings..., page Ditto, tab Tool sets), and the
+    # launch lines in AI App Connections (MCP)...
+    "tools sets": ACT_SETS,
+    "tools sets list": "tbl_tool_sets",
+    "tools sets show": "txt_tool_set_tools",
+    "tools sets create": "btn_tool_sets_new",
+    "tools sets create --tool": "btn_tool_sets_new",
+    "tools sets create --from": "btn_tool_sets_new",       # New set... starts from the selected set
+    "tools sets create --title": "btn_tool_sets_new",
+    "tools sets create --description": "btn_tool_sets_new",
+    "tools sets create --window": "btn_tool_sets_new",
+    "tools sets edit": "btn_tool_sets_edit",
+    "tools sets edit --add": "btn_tool_sets_edit",
+    "tools sets edit --remove": "btn_tool_sets_edit",
+    "tools sets edit --title": "btn_tool_sets_edit",
+    "tools sets edit --description": "btn_tool_sets_edit",
+    "tools sets edit --window": "btn_tool_sets_edit",
+    "tools sets edit --no-windows": "btn_tool_sets_edit",
+    "tools sets delete": "btn_tool_sets_delete",
+    "mcp token set": "btn_tool_sets_apply",
+    "mcp token set --tool-set": "cb_tool_sets_choice",
+    "mcp token set --follow-window": "chk_tool_sets_follow",
+    "mcp serve --tool-set": "cb_mcp_tool_set",               # the HTTP server started there
+    "mcp serve --follow-window": "chk_mcp_follow_window",
+    "mcp config --tool-set": "cb_mcp_tool_set",
+    "mcp config --follow-window": "chk_mcp_follow_window",
 }
 # Objects that live in a window, and the menu action that opens it. The token buttons exist in Tool Permissions
 # (Ditto / MCP)... as well; the folder buttons in Folders the AI May Use....
@@ -114,9 +141,21 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "combo_mcp_host": ACT_CONNECTIONS,
     "spin_mcp_port": ACT_CONNECTIONS,
     "chk_mcp_container": ACT_CONNECTIONS,
+    "tbl_tool_sets": ACT_SETS,
+    "txt_tool_set_tools": ACT_SETS,
+    "btn_tool_sets_new": ACT_SETS,
+    "btn_tool_sets_edit": ACT_SETS,
+    "btn_tool_sets_delete": ACT_SETS,
+    "btn_tool_sets_apply": ACT_SETS,
+    "cb_tool_sets_choice": ACT_SETS,
+    "chk_tool_sets_follow": ACT_SETS,
+    "cb_mcp_tool_set": ACT_CONNECTIONS,
+    "chk_mcp_follow_window": ACT_CONNECTIONS,
 }
 MACHINE_ONLY: Dict[str, str] = {
     "mcp serve": "stdio: the AI app starts the server itself with the entry from AI App Connections (MCP)...",
+    "tools sets list --json": "for scripts: the window shows the same list",
+    "tools sets show --json": "for scripts: the window shows the same set",
 }
 
 

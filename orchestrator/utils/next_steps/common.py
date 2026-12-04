@@ -40,6 +40,7 @@ MENU_LAYOUT = (
         "-",
         ("act_ditto_settings", "main.ditto.settings"),
         ("act_tools_permissions", "main.ditto.permissions"),
+        ("act_tools_sets", "main.ditto.tool_sets"),
         ("act_tools_folders", "main.ditto.folders"),
         ("act_tools_approvals", "main.ditto.approvals"),
         ("act_tools_proposals", "main.ditto.proposals"),

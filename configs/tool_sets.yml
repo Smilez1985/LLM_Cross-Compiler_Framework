@@ -1,0 +1,114 @@
+# Tool sets for MCP clients (DESIGN, MCP server, tools and permissions; decision round 137).
+#
+# What a client lists is the tools of its set that its permissions list: a set only narrows, never widens. The person
+# chooses a set per named token (`llm-cli mcp token set NAME --tool-set SET`) and per stdio launch line
+# (`llm-cli mcp serve --tool-set SET`); Ditto keeps every tool. Every set also holds get_status and
+# report_cannot_do (orchestrator/tools/tool_sets.py adds them), so an AI can always say what it lacks.
+#
+# A set that names `windows` is the set of those framework windows: a caller that follows the open window lists it
+# while the person has one of them open (the window ids of orchestrator/tools/tool_windows.py).
+#
+# These sets are read-only; the person's own sets live in the per-user folder (tool_sets.yml there). A test checks
+# that every name here is a tool of the catalogue and that `compact` has at most 40 tools (Cursor's own limit).
+
+version: 1
+sets:
+  all:
+    title: "Every tool"
+    description: "Every tool the caller's permissions list (the default)."
+    tools: all
+
+  compact:
+    title: "Compact (for Cursor)"
+    description: "The 40 core tools; for Cursor and every client that takes at most 40 tools."
+    tools:
+      - list_build_requests
+      - get_build_status
+      - read_build_log
+      - list_artifacts
+      - get_artifact_details
+      - check_build_request
+      - start_build
+      - cancel_build
+      - resolve_healing
+      - propose_healing_fix
+      - get_job_status
+      - cancel_job
+      - search_hf_models
+      - get_hf_model_info
+      - download_hf_file
+      - list_local_files
+      - search_knowledge
+      - list_knowledge_sources
+      - read_knowledge_source
+      - crawl_docs_site
+      - index_framework_docs
+      - list_targets
+      - get_target_capabilities
+      - get_hardware_probe
+      - probe_local_hardware
+      - create_target_module
+      - list_devices
+      - create_deploy_package
+      - deploy_to_device
+      - list_packs
+      - add_pack_from_index
+      - export_pack
+      - start_recipe_build
+      - run_mojo_oracle
+      - run_mojo_miracle
+      - get_status
+      - get_settings
+      - update_settings
+      - report_cannot_do
+      - gui
+
+  wizard:
+    title: "Module wizard"
+    description: "A new target module: the wizard in the window, the targets, the hardware and a first build."
+    windows: [module_wizard]
+    tools:
+      - gui
+      - list_targets
+      - get_target_capabilities
+      - create_target_module
+      - get_hardware_probe
+      - probe_local_hardware
+      - search_knowledge
+      - list_knowledge_sources
+      - read_knowledge_source
+      - check_build_request
+      - start_build
+      - get_build_status
+      - read_build_log
+
+  upstream:
+    title: "Upstream projects"
+    description: "The issues and pull requests of the projects the framework uses, with the builds they concern."
+    windows: [github_upstream]
+    tools:
+      - search_upstream
+      - search_knowledge
+      - read_knowledge_source
+      - list_build_requests
+      - get_build_status
+      - read_build_log
+
+  board:
+    title: "Boards"
+    description: "Boards and devices: probes, packages, deployment, the board bundle and the device runtime."
+    windows: [boards, board_bundle, deployment]
+    tools:
+      - list_devices
+      - get_hardware_probe
+      - list_artifacts
+      - get_artifact_details
+      - create_deploy_package
+      - deploy_to_device
+      - bundle_plan
+      - bundle_deploy
+      - probe_remote_device
+      - deploy_device_runtime
+      - run_device_benchmark
+      - get_job_status
+      - cancel_job

@@ -253,6 +253,7 @@ class ModuleCreationWizard(QWizard):
             self.framework_manager = getattr(parent, 'framework_manager', None) or getattr(parent, 'framework', None)
             
         self.setWindowTitle(ui_text("wiz.title"))
+        self.setObjectName("dlg_module_wizard")   # tool_windows.WINDOW_DIALOGS: the window a tool set follows
         self.setWizardStyle(QWizard.ModernStyle)
         self.setMinimumSize(900, 700)
         

@@ -115,6 +115,7 @@ def test_every_entry_is_reachable_from_the_menu_bar_and_named(qapp, tmp_path, mo
     from orchestrator.gui import main_window
     from orchestrator.gui.approvals_window import ApprovalsDialog
     from orchestrator.gui.dialogs import AIFoldersDialog, ToolPermissionsDialog
+    from orchestrator.gui.tool_sets_page import ToolSetsPage
     from orchestrator.gui.menus import tools_mcp
 
     (tmp_path / "configs").mkdir()
@@ -149,13 +150,14 @@ def test_every_entry_is_reachable_from_the_menu_bar_and_named(qapp, tmp_path, mo
         windows = {tools_mcp.ACT_AUDIT: win.audit_window, tools_mcp.ACT_CONNECTIONS: win.mcp_window,
                    tools_mcp.ACT_PERMISSIONS: ToolPermissionsDialog(registry),
                    tools_mcp.ACT_FOLDERS: AIFoldersDialog(win.framework, registry),
-                   tools_mcp.ACT_APPROVALS: ApprovalsDialog(registry)}
+                   tools_mcp.ACT_APPROVALS: ApprovalsDialog(registry),
+                   tools_mcp.ACT_SETS: ToolSetsPage(registry)}
         opened += list(windows.values())[2:]
         for name in in_window:
             window = windows[tools_mcp.WINDOW_OBJECTS[name]]
             assert window.findChild(QObject, name) is not None, name
         assert win.audit_window.isVisible() and win.mcp_window.isVisible()
-        assert set(tools_mcp.MACHINE_ONLY) == {"mcp serve"}
+        assert set(tools_mcp.MACHINE_ONLY) == {"mcp serve", "tools sets list --json", "tools sets show --json"}
 
         # Closing while the HTTP server still serves asks first; "No" (the default) keeps the window open.
         stopped = []

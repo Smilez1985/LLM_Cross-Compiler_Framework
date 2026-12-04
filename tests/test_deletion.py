@@ -31,6 +31,8 @@ OWN_BRIDGE = ("bookkeeping: the endpoint and key file of the framework's own GUI
               "account in the bridge's own folders, its own temporary folder, or the key file it wrote itself")
 OWN_NOTE = ("bookkeeping: the note of an open Mojo Oracle run that the framework wrote itself next to Mojo Miracle's "
             "lock, removed when a person's Miracle run ends or after an hour")
+OPEN_WINDOW = ("bookkeeping: the state file of the open framework window (gui_window.json) that the GUI wrote itself, "
+               "removed when no tracked window is open or the GUI ends (DESIGN round 137)")
 NAME_ONLY = "never deletes an image: drops the per-build name once the image carries its last-build name"
 MOVED = ("a move the person chose (save dialog, Save..., llm-cli build save): the build folder's copy goes only after "
          "every file arrived and matched its original by sha256; the artifact itself is kept (eighth round, answer 3)")
@@ -211,6 +213,7 @@ DELETION_SITES = {
     ("orchestrator/tools/audit.py", "AuditLog._archive_in_place"): TEMP,  # undoes a failed archive
     ("orchestrator/tools/local_files.py", "_write_private_json"): TEMP,
     ("orchestrator/tools/mcp_tokens.py", "TokenStore._write"): TEMP,
+    ("orchestrator/tools/tool_sets.py", "ToolSetStore.set_open_window"): OPEN_WINDOW,
     ("orchestrator/tools/policy.py", "PolicyStore._save_locked"): TEMP,
     ("orchestrator/tools/tools_community.py", "register_community_tools.run_export"): TEMP,  # its own new export
     ("orchestrator/tools/tools_deploy.py", "register_deploy_tools.create_deploy_package.work"): TEMP,  # cancelled

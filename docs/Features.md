@@ -1544,8 +1544,8 @@ same code as for Ditto does the work. Only you can reach this bridge: it is a so
 prove a random key from a file only your account can read before anything is sent. A program of another account on
 the same computer gets nothing. When no framework window is open, `gui` answers with the blocker `gui_not_open` and
 asks you to open the framework window; the tool stays listed, so the app can tell you why. The window that opens
-first serves the AI apps; when it closes, another open framework window takes over within a few seconds. It is the
-fortieth tool a client lists, so clients that take at most 40 tools still get all of them.
+first serves the AI apps; when it closes, another open framework window takes over within a few seconds. It is one
+of the 40 core tools of the tool set `compact`, so a client that takes at most 40 tools still gets it.
 
 ---
 
@@ -3134,6 +3134,17 @@ with the token's standing approvals, Back to read only). A token is shown once, 
   audited with actor `gui`): no tool can create, read or change them, and no token appears in a tool result, log line
   or audit entry. The server reads the token store on every check and caches it by the SHA-256 of the file's bytes,
   so a change is seen even when it keeps the file's size and time.
+- **Tool sets:** a client lists only the tools of its tool set that its permissions list; a set narrows, it never
+  allows a tool, and a call outside the set is refused with the sets that have the tool. The framework's sets
+  (`configs/tool_sets.yml`): `all` (the default), `compact` (the 40 core tools, for Cursor, which takes at most 40
+  tools over all its servers), `wizard`, `upstream` and `board`; your own sets in `tool_sets.yml` in your per-user
+  folder. A named token gets its set with `llm-cli mcp token set NAME --tool-set SET`, a local stdio client through
+  its launch line (`llm-cli mcp serve --tool-set SET`, written by `llm-cli mcp config --tool-set SET`; the Cursor
+  entry uses `compact`). Opt in per token or launch line, a client follows the window you have open: while the module
+  wizard is open it lists `wizard`, and the server announces the change with `notifications/tools/list_changed`
+  (Claude Code acts on it at once, other apps at their next start). Ditto keeps every tool; `get_status` warns when a
+  client lists more than 40 tools and names `compact`. In the GUI: **Ditto > Tool Sets...** (the tab
+  **Tool sets** of the settings) ([CLI](CLI_Usage.md#tools-sets)).
 - **Working folder:** the server never reads settings or imports code from the folder it is started in (the client
   starts it with `python -P`), and on Windows it does not run programs such as `docker` or `git` from there. A
   project folder cannot change its behaviour.
@@ -4285,7 +4296,7 @@ folders the AI may use), **Language model** (the local runtime: where Ditto's lo
 budget; the sign-in of every provider with its keys and server address; the secrets; the key storage), **Update**
 (check for new commits, only the tested dependency set, **Update Framework...**, the start entry), then **Local network**, **Build
 doorbell**, **Ditto in editors**, **Source repositories** and **Effective settings**. The old entries still work and
-open their page: **Ditto > AI Settings...**, **Tool Permissions...**, **Folders the AI May Use...**, **Security >
+open their page: **Ditto > AI Settings...**, **Tool Permissions...**, **Tool Sets...**, **Folders the AI May Use...**, **Security >
 Secrets...**, **Sign-in Overview...**, **Key Storage...**, **Set OpenAI API Key...** (the sign-in with OpenAI
 selected) and **Tools > Maintenance > Update Framework...**. A page that saves (the AI settings, the permissions)
 stays open and says on the window's bottom line what was saved. A new language applies at once to the menus, the tab

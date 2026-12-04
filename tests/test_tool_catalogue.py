@@ -14,7 +14,8 @@ from orchestrator.Core import disk_plan, hf_hub, hf_lookup
 # adds two optional tools. Mojo (round 7 item 11') replaces run_doctor by run_mojo_oracle and adds run_mojo_miracle;
 # run_doctor stays registered under its 3.0.0 name, callable but never listed (HIDDEN). index_framework_docs (N12)
 # adds one core tool. The GUI tool `gui` (W4: one tool with an action field instead of the five GUI tools, never released, of
-# wave 3) is the fortieth core tool, the same for Ditto and MCP clients, so a client lists exactly MAX_LISTED_TOOLS.
+# wave 3) is the fortieth core tool, the same for Ditto and MCP clients. Since DESIGN round 137 MAX_LISTED_TOOLS is only
+# the threshold of a warning: the tool set `compact` (configs/tool_sets.yml) is the core and holds at most that many.
 CORE = {
     "list_build_requests", "get_build_status", "read_build_log", "list_artifacts", "get_artifact_details",
     "check_build_request", "start_build", "cancel_build", "resolve_healing", "propose_healing_fix",
@@ -62,18 +63,22 @@ def test_known_tools_is_exactly_the_pinned_catalogue():
     assert GUI_TOOLS == GUI and not GUI_BEFORE & KNOWN_TOOLS
 
 
-def test_the_gui_tool_fits_the_client_cap(booted_framework):
-    """W4: MCP clients get the GUI tool too, so it is one tool with an action field: a client lists exactly
-    MAX_LISTED_TOOLS tools, the GUI tool among them, and get_status warns about no caller."""
+def test_the_gui_tool_is_one_tool_and_the_compact_set_fits_cursor(booted_framework):
+    """W4: MCP clients get the GUI tool too, so it is one tool with an action field. DESIGN round 137: the tool set
+    `compact` is exactly the core and holds at most MAX_LISTED_TOOLS (Cursor's limit), and by default a client lists
+    the core (the optional tools are off), so get_status warns about no caller."""
     from orchestrator.tools.framework_tools import MAX_LISTED_TOOLS
     from orchestrator.tools.registry import ToolContext
+    from orchestrator.tools.tool_sets import COMPACT_SET, load_builtin
     from orchestrator.tools.tools_gui import register_gui_tools
     registry = booted_framework.tool_registry
     register_gui_tools(registry, booted_framework)   # the window opening registers nothing twice
     names = [s.name for s in registry.list()]
     assert names.count("gui") == 1 and not GUI_BEFORE & set(names)
+    compact = load_builtin()[COMPACT_SET]
+    assert compact.tools == frozenset(CORE) and len(compact.tools) <= MAX_LISTED_TOOLS
     listed = {c: {r["tool"] for r in registry.permissions(c) if r["listed"]} for c in ("mcp", "ditto")}
-    assert listed["mcp"] == BUILT and len(listed["mcp"]) == MAX_LISTED_TOOLS
+    assert listed["mcp"] == BUILT
     assert GUI <= {s.name for s in registry.visible("mcp")} and GUI <= {s.name for s in registry.visible("ditto")}
     for caller in ("mcp", "ditto"):
         status = registry.call("get_status", {"sections": ["permissions"]}, ToolContext(caller))
