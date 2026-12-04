@@ -525,6 +525,8 @@ def register_framework_tools(registry: ToolRegistry, framework) -> ToolRegistry:
     register_web_tools(registry, framework)
     from orchestrator.tools.tools_upstream import register_upstream_tools  # the projects' issues (optional, asked)
     register_upstream_tools(registry, framework)
+    from orchestrator.tools.tools_upstream_pr import register_upstream_pr_tools  # a pull request upstream (optional,
+    register_upstream_pr_tools(registry, framework)                             # asked on every call)
     from orchestrator.tools.tools_community import register_community_tools  # community zoo (T9)
     register_community_tools(registry, framework, jobs)
     # Building an installed recipe through start_build's two-phase path, and the cached index as a resource (T9).

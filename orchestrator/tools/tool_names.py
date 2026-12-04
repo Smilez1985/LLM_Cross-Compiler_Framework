@@ -31,6 +31,7 @@ KNOWN_TOOLS: FrozenSet[str] = frozenset({
     "remove_pack", "bundle_plan", "bundle_deploy", "harness_report", "propose_bundle_block",
     "read_framework_log",
     "start_tuning", "get_tuning_report", "web_search", "propose_archive_claim", "search_upstream",
+    "upstream_pull_request",
     # later
     "probe_remote_device", "run_device_benchmark",
 })

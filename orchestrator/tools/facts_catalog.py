@@ -312,6 +312,9 @@ TOOL_FACTS: Dict[str, ToolFacts] = {
     "web_search": ToolFacts(delegable="never", undo="nothing to undo"),
     # reading GitHub's issues of the manifest's projects: the question leaves the computer, nothing is written
     "search_upstream": ToolFacts(delegable="never", undo="nothing to undo"),
+    # a pull request upstream: public, in the person's GitHub account; asked every call, never delegated
+    "upstream_pull_request": ToolFacts(delegable="never",
+                                       undo="the person deletes the branch or closes the pull request on GitHub"),
     "propose_archive_claim": ToolFacts(delegable="not_needed", undo="the person deletes the entry in the archive window"),
     "crawl_docs_site": ToolFacts(
         _FS({"ingest_notice_unread", "offline_mode", "knowledge_off", "url_not_public", "crawl_caps", "crawl_quota",

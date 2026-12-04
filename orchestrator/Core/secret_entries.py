@@ -32,6 +32,8 @@ KNOWN_SECRETS: Dict[str, str] = {
     "cloudflare_api_token": "secrets.what.cloudflare_api_token",
     # optional: GitHub's higher limits for Ditto's reading of the projects' issues and pull requests (search_upstream)
     "github_token": "secrets.what.github_token",
+    # optional: a classic token with public_repo for a pull request upstream (upstream_pull_request, upstream pr)
+    "github_pr_token": "secrets.what.github_pr_token",
 }
 PROVIDER_PREFIX = "cred/"
 KIND_KNOWN, KIND_PROVIDER, KIND_OTHER = "known", "provider", "other"

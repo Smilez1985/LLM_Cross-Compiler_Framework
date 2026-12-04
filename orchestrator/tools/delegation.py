@@ -51,7 +51,8 @@ class ToolScope:
 # delegation away), signing a pack with the person's key and deleting (round 5 f: the person confirms every deletion
 # in the framework's own window).
 NEVER_DELEGATE: FrozenSet[str] = frozenset({"answer_approval", "export_pack", "delete_artifact", "remove_pack",
-                                            "bundle_deploy"})   # a board bundle: the person decides each deploy
+                                            "bundle_deploy",    # a board bundle: the person decides each deploy
+                                            "upstream_pull_request"})   # public, in the person's GitHub account
 
 # The scope of each tool (WP11 fills it for every tool that is not a read tool, and the registry refuses a tool without
 # one from then on). Until then an entry is only read to check that a tool which deletes is the person's alone.
@@ -65,6 +66,9 @@ DELEGATION_SCOPE: Dict[str, ToolScope] = {
                                                  "window, with every item listed"),
     "bundle_deploy": ToolScope("person", reason="a board bundle: you confirm every deploy to a board in the "
                                                 "framework's own window"),
+    "upstream_pull_request": ToolScope("person", reason="a pull request upstream: you confirm every step (fork, "
+                                                        "push, open) in the framework's own window; it is public and "
+                                                        "in your GitHub account's name"),
 }
 
 
