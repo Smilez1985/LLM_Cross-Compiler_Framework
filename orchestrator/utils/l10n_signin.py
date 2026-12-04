@@ -45,6 +45,9 @@ TEXTS = {
                                                 "reading the balance of the expert's DeepInfra account",
         "secrets.what.cloudflare_api_token": "Optional: a Cloudflare API token with an AI Gateway read permission, "
                                              "only for reading the gateway's credit balance",
+        "secrets.what.github_pr_token": "Optional: a classic GitHub token with public_repo, for proposing a pull "
+                                        "request to a project the framework uses (your fork, the commit, the pull "
+                                        "request; each step after your yes).",
         "secrets.what.github_token": "Optional: a GitHub token for reading the issues and pull requests of the "
                                      "projects the framework uses with GitHub's higher limits (a fine-grained token with "
                                      "read-only access to public repositories is enough); without it GitHub's lower "
@@ -209,6 +212,9 @@ TEXTS = {
                                                 "Experten zu lesen",
         "secrets.what.cloudflare_api_token": "Optional: ein API-Token von Cloudflare mit Lese-Berechtigung für AI "
                                              "Gateway, nur um das Guthaben des Gateways zu lesen",
+        "secrets.what.github_pr_token": "Optional: ein klassisches GitHub-Token mit public_repo, um einem Projekt, "
+                                        "das das Framework nutzt, einen Pull Request vorzuschlagen (Ihr Fork, der "
+                                        "Commit, der Pull Request; jeder Schritt nach Ihrem Ja).",
         "secrets.what.github_token": "Optional: ein GitHub-Token, um die Issues und Pull Requests der Projekte, die "
                                      "das Framework nutzt, mit GitHubs höheren Grenzen zu lesen (ein fein abgestuftes Token "
                                      "mit reinem Lesezugriff auf öffentliche Repositories genügt); ohne es gelten "

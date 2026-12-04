@@ -54,6 +54,7 @@ TOOL_WINDOWS: Dict[str, str] = {
     "crawl_docs_site": "knowledge_sources",
     "web_search": "web_search",             # Ditto > Web Search...: its ways, keys and a test search
     "search_upstream": "github_upstream",   # Ditto > Upstream Issues...: the same search, issue, pull and rules
+    "upstream_pull_request": "github_upstream",  # its tab Propose a pull request: the same fork, push and open
     "propose_archive_claim": "ditto_archive",  # Ditto > Ditto's Archive...: the entry, its sources and its competing values
     "index_framework_docs": "knowledge_sources",
     "add_pack_from_index": "community_hub",

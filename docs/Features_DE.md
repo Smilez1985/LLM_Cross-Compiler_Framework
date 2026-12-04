@@ -1411,7 +1411,7 @@ die Issues und Pull Requests der GitHub-Repositories des Manifests, gelesen übe
 Frage zuerst nennt), zeigen ein Issue mit seinen Kommentaren, die geänderten Dateien und den Diff eines Pull Requests und
 die Beitragsregeln eines Repositories (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage).
 
-- **Nur die Repositories des Manifests** werden gelesen; nichts wird nach GitHub geschrieben und nichts gespeichert.
+- **Nur die Repositories des Manifests** werden gelesen; das Lesen schreibt nichts nach GitHub und speichert nichts.
 - **Die Frage bleibt privat:** Sie geht durch den Datenschutzfilter; eine Frage mit einem Pfad dieses Rechners oder einem
   Geheimnis wird abgelehnt, bevor sie hinausgeht. Der Offline-Modus fragt niemanden.
 - **Der Text von Fremden bleibt Daten:** Jeder Titel, Text, Kommentar, Diff und jede Regel wird als reiner Text gezeigt
@@ -1423,8 +1423,24 @@ die Beitragsregeln eines Repositories (CONTRIBUTING, AGENTS, die Pull-Request-Vo
   dann fragt es vor jedem Aufruf und zeigt die Frage, die Repositories und dass sie an GitHub geht, oder du erlaubst es in
   den Werkzeugrechten dauerhaft.
 
-Einen Fix upstream als Pull Request vorzuschlagen (Fork, Push und Öffnen, jedes von dir bestätigt) ist geplant
-([Entscheidung](DESIGN_DE.md#decision-round-136)).
+Wo Ditto oder du hier ein Problem behoben habt, kann der Fix als Pull Request upstream zurückgehen, Schritt für Schritt:
+**Fork** (dein Fork), **Push** (der Diff als ein Commit auf einem neuen Branch deines Forks, über GitHubs Git-Data-API
+gegen einen genannten Upstream-Commit geschrieben) und **Öffnen** (der Pull Request) ([CLI](CLI_Usage_DE.md#upstream-pr)):
+
+- **Du bestätigst jeden Schritt:** Dittos optionales Werkzeug `upstream_pull_request` fragt bei jedem Aufruf im eigenen
+  Fenster des Frameworks, mit der Haltung des Projekts, dem ganzen Diff, der Commit-Nachricht und dem Text des Pull
+  Requests, so wie sie gesendet werden; es wird nie dauerhaft erlaubt und nie delegiert. Von Hand: der Reiter **Pull
+  Request vorschlagen** von **Ditto > Upstream-Issues...** oder `llm-cli upstream pr`.
+- **Die Regeln der Projekte entscheiden:** Die Haltung jedes Projekts zu KI-Pull-Requests steht mit ihrer Quelle im
+  Manifest. llama.cpp nimmt sie offengelegt an: Der Commit bekommt `Assisted-by: <Modell>`, der Text „AI usage
+  disclosure: YES“ und `_Written with <Modell>_`. whisper.cpp nimmt keine überwiegend von KI geschriebenen an: Dittos
+  Änderung wird abgelehnt, bevor etwas hinausgeht, und Ditto zeigt dir stattdessen seine lokale Lösung. Ein Projekt, das
+  nichts sagt (Rockchips), zeigt seine Regeldateien in der Frage.
+- **Keine Massen, keine Überraschungen:** höchstens ein offener Pull Request von dir pro Repository; ein Diff, der nicht
+  passt, eine Workflow-Datei oder eine Binärdatei wird abgelehnt, bevor etwas geschrieben wird; ein vorhandener Branch
+  wird nie verschoben.
+- **Ein Token, das schreiben darf:** ein klassisches GitHub-Token mit `public_repo`, `github_pr_token` in **Sicherheit >
+  Geheimnisse...** (oder ein klassisches Token als `github_token`).
 
 ### Dittos Archiv
 
@@ -1758,6 +1774,7 @@ Im Chat (GUI) und mit `llm-cli ditto ask` kann Ditto dieselben Tools wie MCP-Cli
 | `get_tuning_report` | lesen, optional | Die fertigen Tuning-Läufe und der Bericht eines Laufs: je Typ die Größe, das Urteil der Speicherschätzung, die KL-Divergenz, die Top-1-Übereinstimmung und die auf dem Board gemessene Geschwindigkeit, und die Empfehlung; verborgen, bis du es freigibst |
 | `web_search` | extern, optional | Dittos Websuche für eine KI: Adressen, Titel und kurze Texte von Fremden mit ihrer Herkunft (Hersteller, Repository, Forum, sonstige), nie eine Seite; verborgen, bis du es aktivierst, und du beantwortest jede Suche mit den genauen Wörtern, die diesen Rechner verlassen (nach dem Datenschutzfilter), und wohin sie gehen; eine Frage mit einem Pfad dieses Rechners oder einem Geheimnis wird abgelehnt, bevor sie gezeigt wird; keine Dauerfreigabe deckt sie ab; höchstens 60 am Tag |
 | `search_upstream` | extern, optional | Die Issues und Pull Requests der GitHub-Repositories des Manifests: `search` (offen, geschlossen oder beides; ein Repository oder die drei, die das Manifest zuerst nennt), `issue` (sein Text und die ersten Kommentare), `pull` (geänderte Dateien und Diff, begrenzt) und `rules` (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage); jeder Text von Fremden; die Frage durch den Datenschutzfilter; verborgen, bis du es aktivierst, dann vor jedem Aufruf gefragt oder von dir dauerhaft erlaubt; höchstens 200 am Tag |
+| `upstream_pull_request` | extern, optional | Ein Fix, den Ditto hier gemacht hat, upstream vorgeschlagen, ein Schritt pro Aufruf: `fork` (der Fork der Person), `push` (ein Unified Diff gegen einen genannten Upstream-Commit, als ein Commit auf einem neuen Branch des Forks) und `open` (der Pull Request); ein Projekt, das KI-Pull-Requests ablehnt, wird abgelehnt, bevor etwas hinausgeht; `Assisted-by:` und die KI-Offenlegung werden ergänzt; ein offener Pull Request pro Repository; verborgen, bis du es aktivierst, dann bei jedem Aufruf im eigenen Fenster des Frameworks gefragt, nie dauerhaft erlaubt, nie delegiert; höchstens 10 Schritte am Tag |
 | `propose_archive_claim` | lokal schreibend, optional | Schlägt eine Aussage für Dittos Archiv über eine Webseite vor, die schon in der Wissensbasis liegt: Schlüssel, typisierter Wert, Satz, die Adresse der Seite und ein Zitat; feste Regeln prüfen sie gegen die gespeicherte Seite, das Framework setzt die Grundlage, eine Aussage, die eine Regel nicht besteht, wird nicht gespeichert und sagt warum; verborgen, bis du es freischaltest, dann keine Frage je Aussage |
 | `read_framework_log` | lesen, optional | Die neuesten Einträge des Logs des Frameworks (`llmcf logs show`): Stufe, die letzten Minuten, der Teil des Frameworks und wie viele; jeder mit Zeit, Stufe, Teil, Programm, Meldung und Typ und letzten Verlaufszeilen eines Fehlers; Pfade nur als Ordner-Bezeichnungen oder Dateinamen, Geheimnisse geschwärzt; verborgen, bis du es freischaltest (die bekannten Fehler darin erreichen `run_mojo_oracle` auch ohne es) |
 | `remove_pack` | extern, optional | Bitten, ein installiertes Community-Paket zu deinstallieren: Du siehst seinen Ordner, seine Import-Notizen und die Auszüge, die nur es hält, im eigenen Fenster des Frameworks und entscheidest; es geht in den Papierkorb; verborgen, bis du es freigibst, immer mit Frage |

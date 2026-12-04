@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Ditto > Upstream Issues...: `llm-cli upstream` by mouse (GUI parity): the issues and pull requests of the projects
-llmcf uses, read from GitHub (gui/ditto_upstream_window.py; DESIGN, the round-135 row).
+llmcf uses, read from GitHub, and a pull request upstream (gui/ditto_upstream_window.py, gui/upstream_pr_page.py;
+DESIGN, the round-135 row).
 
 install() puts the entry into the menu bar's Ditto menu (found by its object name "menu_ditto") and keeps the action and
 the window on the main window (act_ditto_upstream, ditto_upstream_window). The window is not modal; a second click shows
@@ -29,6 +30,22 @@ CLI_PATHS: Dict[str, str] = {
     "upstream issue": "btn_upstream_issue",                    # the repository box and the number
     "upstream pull": "btn_upstream_pull",
     "upstream rules": "btn_upstream_rules",
+    # a pull request upstream (DESIGN round 135): the tab Propose a pull request of the same window
+    "upstream pr": "page_upstream_pr",
+    "upstream pr fork": "btn_upstream_pr_fork",               # with the repository box of the tab
+    "upstream pr fork --assistant": "edt_upstream_pr_assistant",
+    "upstream pr push": "btn_upstream_pr_push",
+    "upstream pr push --base": "edt_upstream_pr_base",
+    "upstream pr push --diff": "txt_upstream_pr_diff",        # pasted, or Load Diff File...
+    "upstream pr push --message": "edt_upstream_pr_message",
+    "upstream pr push --branch": "edt_upstream_pr_branch",
+    "upstream pr push --assistant": "edt_upstream_pr_assistant",
+    "upstream pr open": "btn_upstream_pr_open",
+    "upstream pr open --branch": "edt_upstream_pr_branch",
+    "upstream pr open --title": "edt_upstream_pr_title",
+    "upstream pr open --body": "txt_upstream_pr_body",
+    "upstream pr open --base-branch": "edt_upstream_pr_base_branch",
+    "upstream pr open --assistant": "edt_upstream_pr_assistant",
 }
 WINDOW_OBJECTS: Dict[str, str] = {
     **{name: UPSTREAM_ACTION for name in CLI_PATHS.values()},
@@ -38,6 +55,11 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "txt_upstream_text": UPSTREAM_ACTION,
     "lbl_upstream_token": UPSTREAM_ACTION,    # the token: Security > Secrets... (llm-cli secrets set github_token)
     "lbl_upstream_result": UPSTREAM_ACTION,
+    "cb_upstream_pr_repo": UPSTREAM_ACTION,
+    "lbl_upstream_pr_stance": UPSTREAM_ACTION,
+    "lbl_upstream_pr_token": UPSTREAM_ACTION,   # the token: Security > Secrets... (github_pr_token)
+    "btn_upstream_pr_diff_file": UPSTREAM_ACTION,
+    "lbl_upstream_pr_result": UPSTREAM_ACTION,
 }
 MACHINE_ONLY: Dict[str, str] = {
     "upstream search --json": "machine output for scripts; the table shows the same hits",

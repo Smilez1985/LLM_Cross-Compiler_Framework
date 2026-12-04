@@ -58,6 +58,46 @@ TEXTS = {
         "upstream.text.cut": "(the diff is cut; the list of changed files above is complete)",
         "upstream.text.missing": "Not in the repository: {paths}",
         "upstream.text.norules": "The repository has none of the usual rules files; its README may say more.",
+        "upstream.tab.read": "Read",
+        "upstream.pr.tab": "Propose a pull request",
+        "upstream.pr.intro": "Propose a fix to a project of the manifest, one step at a time: Fork makes your fork, "
+                             "Push writes the diff as one commit on a new branch of your fork, Open opens the pull "
+                             "request. Each step shows what is sent and asks first. Read the project's contribution "
+                             "rules first (tab Read); a fix belongs upstream only when it is solved and tested here.",
+        "upstream.pr.token.saved": "A token that may write is saved: steps are sent in your GitHub account's name.",
+        "upstream.pr.token.none": "No token that may write is saved: a pull request needs a classic GitHub token with "
+                                  "public_repo in {path:act_signin_secrets} (name: github_pr_token, or a classic "
+                                  "token as github_token).",
+        "upstream.pr.stance": "AI pull requests:",
+        "upstream.pr.assistant": "AI that wrote the change:",
+        "upstream.pr.fork": "Fork",
+        "upstream.pr.base": "Upstream commit:",
+        "upstream.pr.branch": "New branch:",
+        "upstream.pr.message": "Commit message:",
+        "upstream.pr.diff": "Diff:",
+        "upstream.pr.diff_file": "Load Diff File...",
+        "upstream.pr.diff_filter": "Diffs (*.diff *.patch);;All files (*)",
+        "upstream.pr.push": "Push",
+        "upstream.pr.title": "Title:",
+        "upstream.pr.base_branch": "Into branch:",
+        "upstream.pr.base_branch.default": "the repository's default branch",
+        "upstream.pr.body": "Text:",
+        "upstream.pr.open": "Open Pull Request",
+        "upstream.pr.named": "Named as the AI that wrote the change: {assistant} (Assisted-by in the commit, the AI "
+                             "disclosure in the pull request).",
+        "upstream.pr.own": "No AI is named: the change counts as your own (no Assisted-by, no AI disclosure).",
+        "upstream.pr.cut": "(cut here; the field holds all of it and all of it is sent)",
+        "upstream.pr.ask.fork": "Step: your fork of the repository (only its default branch). Send it to GitHub?",
+        "upstream.pr.ask.push": "Step: one commit on the new branch {branch} of your fork, on upstream commit {base}. "
+                                "The branch is public. Send it to GitHub?",
+        "upstream.pr.ask.open": "Step: a public pull request from your branch {branch} into {into}; the maintainers "
+                                "see it at once. Send it to GitHub?",
+        "upstream.pr.nothing": "Nothing was sent.",
+        "upstream.pr.forked": "Your fork: {fork} ({address}). A new fork takes GitHub a minute.",
+        "upstream.pr.pushed": "Commit {commit} is on {address}.",
+        "upstream.pr.opened": "Pull request #{number} is open: {address}",
+        "upstream.pr.failed": "The step was not taken: {reason}",
+        "upstream.pr.audit_problem": "Done, but the audit log could not record it: {reason}",
     },
     "de": {
         "upstream.menu": "Upstream-Issues...",
@@ -114,5 +154,48 @@ TEXTS = {
         "upstream.text.missing": "Nicht im Repository: {paths}",
         "upstream.text.norules": "Das Repository hat keine der üblichen Regeldateien; sein README sagt vielleicht "
                                  "mehr.",
+        "upstream.tab.read": "Lesen",
+        "upstream.pr.tab": "Pull Request vorschlagen",
+        "upstream.pr.intro": "Schlagen Sie einem Projekt des Manifests eine Korrektur vor, Schritt für Schritt: Fork "
+                             "legt Ihren Fork an, Push schreibt den Diff als einen Commit auf einen neuen Branch "
+                             "Ihres Forks, Pull Request öffnen öffnet ihn. Jeder Schritt zeigt, was gesendet wird, "
+                             "und fragt zuerst. Lesen Sie vorher die Beitragsregeln des Projekts (Reiter Lesen); eine "
+                             "Korrektur gehört erst upstream, wenn sie hier gelöst und getestet ist.",
+        "upstream.pr.token.saved": "Ein Token, das schreiben darf, ist gespeichert: Schritte gehen im Namen Ihres "
+                                   "GitHub-Kontos.",
+        "upstream.pr.token.none": "Kein Token gespeichert, das schreiben darf: Ein Pull Request braucht ein "
+                                  "klassisches GitHub-Token mit public_repo in {path:act_signin_secrets} (Name: "
+                                  "github_pr_token, oder ein klassisches Token als github_token).",
+        "upstream.pr.stance": "KI-Pull-Requests:",
+        "upstream.pr.assistant": "KI, die die Änderung schrieb:",
+        "upstream.pr.fork": "Fork",
+        "upstream.pr.base": "Upstream-Commit:",
+        "upstream.pr.branch": "Neuer Branch:",
+        "upstream.pr.message": "Commit-Nachricht:",
+        "upstream.pr.diff": "Diff:",
+        "upstream.pr.diff_file": "Diff-Datei laden...",
+        "upstream.pr.diff_filter": "Diffs (*.diff *.patch);;Alle Dateien (*)",
+        "upstream.pr.push": "Push",
+        "upstream.pr.title": "Titel:",
+        "upstream.pr.base_branch": "In den Branch:",
+        "upstream.pr.base_branch.default": "den Standard-Branch des Repositorys",
+        "upstream.pr.body": "Text:",
+        "upstream.pr.open": "Pull Request öffnen",
+        "upstream.pr.named": "Als KI genannt, die die Änderung schrieb: {assistant} (Assisted-by im Commit, die "
+                             "KI-Offenlegung im Pull Request).",
+        "upstream.pr.own": "Keine KI genannt: Die Änderung gilt als Ihre eigene (kein Assisted-by, keine "
+                           "KI-Offenlegung).",
+        "upstream.pr.cut": "(hier gekürzt; das Feld enthält alles, und alles wird gesendet)",
+        "upstream.pr.ask.fork": "Schritt: Ihr Fork des Repositorys (nur sein Standard-Branch). An GitHub senden?",
+        "upstream.pr.ask.push": "Schritt: ein Commit auf dem neuen Branch {branch} Ihres Forks, auf dem "
+                                "Upstream-Commit {base}. Der Branch ist öffentlich. An GitHub senden?",
+        "upstream.pr.ask.open": "Schritt: ein öffentlicher Pull Request von Ihrem Branch {branch} in {into}; die "
+                                "Maintainer sehen ihn sofort. An GitHub senden?",
+        "upstream.pr.nothing": "Nichts wurde gesendet.",
+        "upstream.pr.forked": "Ihr Fork: {fork} ({address}). Ein neuer Fork braucht bei GitHub eine Minute.",
+        "upstream.pr.pushed": "Commit {commit} liegt auf {address}.",
+        "upstream.pr.opened": "Pull Request #{number} ist offen: {address}",
+        "upstream.pr.failed": "Der Schritt wurde nicht ausgeführt: {reason}",
+        "upstream.pr.audit_problem": "Erledigt, aber das Audit-Log konnte es nicht festhalten: {reason}",
     },
 }

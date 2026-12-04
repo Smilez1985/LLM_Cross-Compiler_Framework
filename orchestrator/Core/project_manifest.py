@@ -54,6 +54,8 @@ class Project:
     status: str = ""                # the catalogue's integration_status
     note: str = ""
     registry: str = ""              # the package's page at its registry (generated part)
+    ai_pull_requests: str = ""      # the catalogue's stance on AI pull requests: allowed, refused, not stated ("")
+    ai_pull_requests_source: str = ""   # where the project says it
 
     def words(self) -> Dict[str, Set[str]]:
         return {"name": set(_WORD.findall(self.name.lower().replace("_", "-"))) | {self.name.lower()},
@@ -103,11 +105,13 @@ def load_catalogue(path: Path = CATALOGUE, prefix: str = "") -> List[Project]:
         repository = _text(entry.get("repo_url")) or (_text(entry.get("url")) if "github.com/" in _text(
             entry.get("url")) else "")
         links = {str(k): _text(v) for k, v in entry.items()
-                 if k != "repo_url" and _is_address(v) and _text(v) != repository}
+                 if k not in ("repo_url", "ai_pull_requests_source") and _is_address(v) and _text(v) != repository}
         if repository or links:
             out.append(Project(name, "catalogue", prefix + section, repository, _text(entry.get("commit")),
                                links, _text(entry.get("license")), _text(entry.get("integration_status")),
-                               _text(entry.get("note"))))
+                               _text(entry.get("note")),
+                               ai_pull_requests=_text(entry.get("ai_pull_requests")),
+                               ai_pull_requests_source=_text(entry.get("ai_pull_requests_source"))))
         for key, value in entry.items():
             if isinstance(value, dict):
                 walk(f"{section}.{name}", str(key), value)   # the vendor stays in it: hardware_targets.rockchip

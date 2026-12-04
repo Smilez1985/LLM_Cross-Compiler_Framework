@@ -5537,8 +5537,9 @@ def ditto_console(ctx: FrameworkContext, follow: bool, source: str, search: str,
 
 @cli.group('upstream')
 def upstream():
-    """The issues and pull requests of the projects llmcf uses, read from GitHub (only the manifest's repositories;
-    nothing is written). A GitHub token raises GitHub's limits: llm-cli secrets set github_token"""
+    """The issues and pull requests of the projects llmcf uses, read from GitHub (only the manifest's repositories), and
+    a pull request where you fixed something (upstream pr). A GitHub token raises GitHub's limits: llm-cli secrets set
+    github_token"""
 
 
 def _upstream_run(ctx: FrameworkContext, repository: str, question: str, read: Callable[[Any, str, List[str]], Any]):
@@ -5656,6 +5657,130 @@ def upstream_rules(ctx: FrameworkContext, repository: str, as_json: bool):
     if rules.missing:
         console.print(f"Not in the repository: {escape(', '.join(rules.missing))}")
 
+
+@upstream.group('pr')
+def upstream_pr():
+    """Propose a fix to a project of the manifest yourself, one step at a time: fork, push (a unified diff as one
+    commit on a new branch of your fork) and open (the pull request). Each step shows what is sent and asks first. It
+    needs a classic GitHub token with public_repo: llm-cli secrets set github_pr_token"""
+
+
+_ASSISTANT_HELP = ("The AI that wrote the change (e.g. the model Ditto used): the commit gets 'Assisted-by:' and the "
+                   "pull request the AI disclosure, and a project that refuses AI pull requests is refused. Leave it "
+                   "out only for a change you wrote yourself")
+
+
+def _upstream_pr_step(ctx: FrameworkContext, action: str, repository: str, shown: List[str], assistant: str,
+                      **values: str):
+    """The one way of the pr steps: the stance and what is sent, the question (No is the default), then the step,
+    audited; a refusal or GitHub's answer said in one plain line."""
+    from orchestrator.Core import github_pull_request as pr
+    from orchestrator.Core import github_upstream as gh
+    from orchestrator.tools.tools_upstream_pr import person_step
+    _require_terminal("A pull-request step")
+    ctx.require_framework()
+    try:
+        said = pr.require_stance(repository, pr.check_assistant(assistant))
+        console.print(f"[bold]{escape(said.repository)}[/bold]: {escape(said.text())}")
+        if not assistant:
+            console.print("No AI is named: the change counts as your own (no Assisted-by, no AI disclosure).")
+        for line in shown:
+            click.echo(_printable(line))
+        if not click.confirm("Send this step to GitHub?", default=False):
+            console.print("Nothing was sent.")
+            return None
+        registry = getattr(ctx.framework_manager, "tool_registry", None)
+        result, problem = person_step(ctx.framework_manager, registry, "cli", action, said.repository,
+                                      assistant=assistant, **values)
+    except gh.UpstreamError as e:
+        console.print(f"[red]{escape(_printable(str(e)))}[/red]")
+        sys.exit(1)
+    if problem:
+        console.print(f"[yellow]Done, but the audit log could not record it: {escape(problem)}[/yellow]")
+    return result
+
+
+@upstream_pr.command('fork')
+@click.argument('repository')
+@click.option('--assistant', default='', help=_ASSISTANT_HELP)
+@pass_context
+def upstream_pr_fork(ctx: FrameworkContext, repository: str, assistant: str):
+    """Make your fork of the repository (only its default branch), or name the one you have"""
+    forked = _upstream_pr_step(ctx, "fork", repository, ["Step: your fork of the repository."], assistant)
+    if forked is not None:
+        console.print(f"Your fork: {escape(forked.fork)} ({escape(forked.address)}). A new fork takes GitHub a "
+                      "minute; then: llm-cli upstream pr push")
+
+
+@upstream_pr.command('push')
+@click.argument('repository')
+@click.option('--base', required=True, help='The full upstream commit id the diff is made against')
+@click.option('--diff', 'diff_file', required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="The change as a unified diff file ('--- a/path' and '+++ b/path', paths from the repository's "
+                   "root)")
+@click.option('--message', required=True, help="The commit message, a short first line in the project's style")
+@click.option('--branch', required=True, help='The new branch of your fork (an existing one is never moved)')
+@click.option('--assistant', default='', help=_ASSISTANT_HELP)
+@pass_context
+def upstream_pr_push(ctx: FrameworkContext, repository: str, base: str, diff_file: Path, message: str, branch: str,
+                     assistant: str):
+    """Write the diff as one commit on a new branch of your fork"""
+    from orchestrator.Core import github_pull_request as pr
+    from orchestrator.Core import github_upstream as gh
+    try:
+        diff = diff_file.read_text(encoding="utf-8")
+        planned, _ = pr.plan_diff(diff)
+        text = pr.commit_message(message, pr.check_assistant(assistant))
+        pr.check_sha(base)
+        pr.check_branch(branch)
+    except (OSError, UnicodeDecodeError) as e:
+        console.print(f"[red]The diff file could not be read: {escape(type(e).__name__)}[/red]")
+        sys.exit(1)
+    except gh.UpstreamError as e:
+        console.print(f"[red]{escape(_printable(str(e)))}[/red]")
+        sys.exit(1)
+    shown = [f"Step: one commit on the new branch {branch} of your fork, on upstream commit {base}.",
+             *[f"  {f.change:8} +{f.added} -{f.removed}  {f.path}" for f in planned],
+             "--- commit message", text, "--- diff", diff]
+    pushed = _upstream_pr_step(ctx, "push", repository, shown, assistant, base=base, diff=diff, message=message,
+                               branch=branch)
+    if pushed is not None:
+        console.print(f"Commit {escape(pushed.commit[:12])} is on {escape(pushed.address)}. Then: "
+                      "llm-cli upstream pr open")
+
+
+@upstream_pr.command('open')
+@click.argument('repository')
+@click.option('--branch', required=True, help='The branch of your fork to propose')
+@click.option('--title', required=True, help="The pull request's title, one line")
+@click.option('--body', 'body_file', required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="A file with the pull request's text, following the project's pull-request template (llm-cli "
+                   "upstream rules shows it)")
+@click.option('--base-branch', default='', help="The repository's branch to merge into (default: its default branch)")
+@click.option('--assistant', default='', help=_ASSISTANT_HELP)
+@pass_context
+def upstream_pr_open(ctx: FrameworkContext, repository: str, branch: str, title: str, body_file: Path,
+                     base_branch: str, assistant: str):
+    """Open the pull request from your branch (at most one open pull request of yours per repository)"""
+    from orchestrator.Core import github_pull_request as pr
+    from orchestrator.Core import github_upstream as gh
+    try:
+        body = body_file.read_text(encoding="utf-8")
+        text = pr.pull_body(body, pr.check_assistant(assistant))
+        pr.check_text(title, "title", pr.TITLE_CAP)
+    except (OSError, UnicodeDecodeError) as e:
+        console.print(f"[red]The text file could not be read: {escape(type(e).__name__)}[/red]")
+        sys.exit(1)
+    except gh.UpstreamError as e:
+        console.print(f"[red]{escape(_printable(str(e)))}[/red]")
+        sys.exit(1)
+    shown = [f"Step: a public pull request from your branch {branch} into "
+             f"{base_branch or 'the default branch'}; the maintainers see it at once.",
+             "--- title", title, "--- text", text]
+    opened = _upstream_pr_step(ctx, "open", repository, shown, assistant, branch=branch, title=title, body=body,
+                               base_branch=base_branch)
+    if opened is not None:
+        console.print(f"Pull request #{opened.number} is open: {escape(opened.address)}")
 
 @ditto.group('context', invoke_without_command=True)
 @click.option('--refresh', is_flag=True, help="Ask the provider's server for the window again instead of the cache")

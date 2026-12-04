@@ -1285,7 +1285,7 @@ pull requests of the manifest's GitHub repositories, read over GitHub's REST API
 question), show an issue with its comments, a pull request's changed files and diff, and a repository's contribution
 rules (CONTRIBUTING, AGENTS, the pull-request template).
 
-- **Only the manifest's repositories** are read; nothing is written to GitHub and nothing is stored.
+- **Only the manifest's repositories** are read; reading writes nothing to GitHub and stores nothing.
 - **The question stays private:** it goes through the privacy filter; a question with a path of this computer or a
   secret is refused before it is sent. Offline mode asks no one.
 - **A stranger's text stays data:** every title, text, comment, diff and rule is shown as plain text and reaches an AI
@@ -1297,8 +1297,23 @@ rules (CONTRIBUTING, AGENTS, the pull-request template).
   each call, showing the question, the repositories and that it goes to GitHub, or you allow it for good in the tool
   permissions.
 
-Proposing a fix upstream as a pull request (fork, push and open, each confirmed by you) is planned
-([decision](DESIGN.md#decision-round-136)).
+Where Ditto or you fixed a problem here, the fix can go back upstream as a pull request, one step at a time: **Fork**
+(your fork), **Push** (the diff as one commit on a new branch of your fork, written through GitHub's Git data API
+against a stated upstream commit) and **Open** (the pull request) ([CLI](CLI_Usage.md#upstream-pr)):
+
+- **You confirm every step:** Ditto's optional tool `upstream_pull_request` asks on every call in the framework's own
+  window, with the project's stance, the whole diff, the commit message and the pull request's text as they are sent;
+  it is never allowed for good and never delegated. By hand: the tab **Propose a pull request** of **Ditto > Upstream
+  Issues...**, or `llm-cli upstream pr`.
+- **The projects' rules decide:** each project's stance on AI pull requests is in the manifest with its source.
+  llama.cpp accepts them disclosed: the commit gets `Assisted-by: <model>`, the text "AI usage disclosure: YES" and
+  `_Written with <model>_`. whisper.cpp does not accept predominantly AI-written ones: Ditto's change is refused before
+  anything is sent, and Ditto shows you its local solution instead. A project that says nothing (Rockchip's) shows its
+  rules files in the question.
+- **No bulk, no surprises:** at most one open pull request of yours per repository; a diff that does not apply, a
+  workflow file or a binary file is refused before anything is written; an existing branch is never moved.
+- **A token that may write:** a classic GitHub token with `public_repo`, `github_pr_token` in **Security >
+  Secrets...** (or a classic token as `github_token`).
 
 ### Ditto's archive
 
@@ -1604,6 +1619,7 @@ In the chat (GUI) and with `llm-cli ditto ask`, Ditto can use the same tools as 
 | `get_tuning_report` | read, optional | The finished tuning runs and one run's report: per type the size, the memory verdict, the KL divergence, the top-1 agreement and the speed measured on the board, and the recommendation; hidden until you enable it |
 | `web_search` | external, optional | Ditto's web search for an AI: addresses, titles and short texts of strangers with their origin (manufacturer, repository, forum, other), never a page; hidden until you enable it, and you answer every search with the exact words that leave this computer (after the privacy filter) and where they go; a question with a path of this computer or a secret is refused before it is shown; no standing approval covers it; at most 60 a day |
 | `search_upstream` | external, optional | The issues and pull requests of the manifest's GitHub repositories: `search` (open, closed or both; one repository or the three the manifest ranks first), `issue` (its text and first comments), `pull` (changed files and diff, capped) and `rules` (CONTRIBUTING, AGENTS, the pull-request template); every text a stranger's; the question through the privacy filter; hidden until you enable it, then asked before each call or allowed for good by you; at most 200 a day |
+| `upstream_pull_request` | external, optional | A fix Ditto made here, proposed upstream one step per call: `fork` (the person's fork), `push` (a unified diff against a stated upstream commit, as one commit on a new branch of the fork) and `open` (the pull request); a project that refuses AI pull requests is refused before anything is sent; `Assisted-by:` and the AI disclosure added; one open pull request per repository; hidden until you enable it, then asked on every call in the framework's own window, never allowed for good, never delegated; at most 10 steps a day |
 | `propose_archive_claim` | local write, optional | Proposes one claim for Ditto's archive about a web page already in the knowledge base: key, typed value, sentence, the page's address and a quote; fixed rules check it against the stored page, the framework sets the ground, a claim that fails a rule is not stored and says why; hidden until you enable it, then no question per claim |
 | `read_framework_log` | read, optional | The newest entries of the framework's log (`llmcf logs show`): level, the last minutes, the part of the framework and how many; each with its time, level, part, program, message and an error's type and last trace lines; paths only as folder labels or file names, secrets redacted; hidden until you enable it (the known errors in it reach `run_mojo_oracle` without it) |
 | `remove_pack` | external, optional | Ask to uninstall one installed community pack: you see its folder, its import notes and the excerpts only it holds in the framework's own window and decide; it goes to the trash; hidden until you enable it, always asked |

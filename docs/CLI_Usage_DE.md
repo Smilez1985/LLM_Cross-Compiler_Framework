@@ -2515,15 +2515,16 @@ des KV-Caches und **Übernehmen**; über der weichen Grenze dieselbe Frage).
 
 ```
 llm-cli upstream search|issue|pull|rules
+llm-cli upstream pr fork|push|open
 ```
 
 Liest die Issues und Pull Requests der Projekte, die llmcf nutzt, auf GitHub, um zu sehen, ob ein Problem upstream
 bekannt oder schon behoben ist, bevor es noch einmal gelöst wird. Gelesen werden nur die GitHub-Repositories des
 Manifests (`search_knowledge` mit `scope` `projects`, oder
 [Die Projekte, die Ditto nachschlagen kann](Features_DE.md#die-projekte-die-ditto-nachschlagen-kann)); ein Repository
-wird als `owner/name`, mit seiner Adresse oder dem Namen des Manifest-Eintrags (`llama_cpp`) genannt. Nichts wird nach
-GitHub geschrieben und nichts gespeichert. Jeder Text, der zurückkommt, stammt von Fremden und wird als reiner Text
-ausgegeben.
+wird als `owner/name`, mit seiner Adresse oder dem Namen des Manifest-Eintrags (`llama_cpp`) genannt. Das Lesen schreibt
+nichts nach GitHub und speichert nichts. Jeder Text, der zurückkommt, stammt von Fremden und wird als reiner Text
+ausgegeben. `upstream pr` schlägt einen Fix upstream vor ([unten](#upstream-pr)).
 
 | Befehl | Bedeutung |
 |---|---|
@@ -2543,6 +2544,39 @@ KI-Apps und Ditto erreichen dasselbe Lesen über das optionale Werkzeug `search_
 In der GUI: **Ditto > Upstream-Issues...** (das Repository, die Frage, Zustand, Art und höchstens Treffer; **Suchen**;
 ein in der Tabelle gewählter Treffer setzt die Nummer für **Issue lesen** und **Diff des Pull Requests lesen**;
 **Beitragsregeln lesen**).
+
+### upstream pr
+
+Schlägt einem Projekt des Manifests einen Fix vor, den du hier gemacht hast, Schritt für Schritt. Jeder Schritt gibt
+die Haltung des Projekts zu KI-Pull-Requests und alles, was er sendet, vollständig aus und fragt zuerst (Nein ist die
+Vorgabe); er braucht ein Terminal und wird im Audit-Log festgehalten (`upstream_pr.fork`, `.push`, `.open`).
+
+| Befehl | Bedeutung |
+|---|---|
+| `fork REPOSITORY` | Dein Fork des Repositorys (nur sein Standard-Branch), oder der, den du hast. GitHub legt einen neuen Fork im Hintergrund an: Warte eine Minute vor `push`. |
+| `push REPOSITORY --base SHA --diff FILE --message TEXT --branch NAME` | Der Unified Diff in `FILE` (`--- a/pfad`, `+++ b/pfad`, Pfade ab dem Wurzelverzeichnis des Repositorys), angewendet auf die Dateien beim vollständigen Upstream-Commit `SHA` und als ein Commit auf den neuen Branch `NAME` deines Forks geschrieben, über GitHubs Git-Data-API (kein git, kein Klon). Alles wird zuerst gelesen und angewendet; ein Diff, der nicht passt, eine umbenannte, binäre oder verlinkte Datei, ein Pfad außerhalb des Repositorys oder eine Workflow-Datei (`.github/workflows/`) wird abgelehnt, bevor etwas geschrieben wird, und ein vorhandener Branch wird nie verschoben. Höchstens 50 Dateien und 200.000 Zeichen. |
+| `open REPOSITORY --branch NAME --title TEXT --body FILE` | Der Pull Request von deinem Branch, sein Text aus `FILE` (folge der Pull-Request-Vorlage des Projekts: `llm-cli upstream rules`); `--base-branch` (Standard: der Standard-Branch des Repositorys). Abgelehnt, solange du im Repository einen offenen Pull Request hast: einer nach dem anderen. |
+
+`--assistant NAME` (jeder Schritt) nennt die KI, die die Änderung schrieb, zum Beispiel das Modell, das Ditto nutzte: Der
+Commit bekommt `Assisted-by: NAME` (nie `Co-authored-by:`, das eine Commit-Nachricht nicht enthalten darf), der Text des
+Pull Requests bekommt „AI usage disclosure: YES“ (sofern er es nicht schon sagt) und endet mit `_Written with NAME_`, und
+ein Projekt, das KI-Pull-Requests ablehnt, wird sofort abgelehnt. Lass es nur bei einer Änderung weg, die du selbst
+geschrieben hast.
+
+Die Haltung kommt aus dem Manifest (`ai_pull_requests` in `configs/project_sources.yml`, mit ihrer Quelle): llama.cpp
+nimmt offengelegte KI-Pull-Requests an, whisper.cpp keine überwiegend von KI geschriebenen, Rockchips Repositories sagen
+nichts (lies zuerst ihre Regeln). Ein Schritt braucht ein klassisches GitHub-Token mit `public_repo` (GitHub lässt nur
+klassische Tokens in öffentliche Repositories schreiben, die dir nicht gehören): `llm-cli secrets set github_pr_token`,
+oder ein klassisches Token (`ghp_...`) in `github_token` dient für beides. Der Offline-Modus lehnt ihn ab.
+
+Ditto schlägt einen Fix selbst über das optionale Werkzeug `upstream_pull_request` vor (aktiviere es in
+[`tools permissions`](#tools-permissions)): Du bestätigst jeden Aufruf im eigenen Fenster des Frameworks, mit dem ganzen
+Diff und Text; es wird nie dauerhaft erlaubt und nie delegiert. Eine KI-App über MCP nennt ihr Modell in `assistant`.
+
+In der GUI: **Ditto > Upstream-Issues...**, Reiter **Pull Request vorschlagen** (das Repository mit seiner Haltung,
+**KI, die die Änderung schrieb** mit Dittos Modell vorausgefüllt, **Fork**; der Upstream-Commit, der neue Branch, die
+Commit-Nachricht und der Diff, eingefügt oder über **Diff-Datei laden...**, **Push**; der Titel, der Ziel-Branch und der
+Text, **Pull Request öffnen**).
 
 ---
 
@@ -3041,6 +3075,7 @@ Namen, die das Framework verwendet:
 | `qdrant_api_key` | Ein entfernter Qdrant-Server für die Wissensbasis (Einstellung `qdrant_url`) |
 | `community_signing_key`, `community_age_identity` | Deine Schlüssel für Community-Pakete, beim ersten Mal von [`llm-cli zoo`](#zoo-keys) oder vom Community-Export und -Import der GUI angelegt; nicht von Hand setzen |
 | `github_token` | Optional: GitHubs höhere Grenzen beim Lesen der Issues und Pull Requests der Upstream-Projekte ([`llm-cli upstream`](#upstream), das Werkzeug `search_upstream`); ein fein abgestuftes Token mit reinem Lesezugriff auf öffentliche Repositories genügt |
+| `github_pr_token` | Optional: ein klassisches GitHub-Token mit `public_repo` für einen Pull Request upstream ([`llm-cli upstream pr`](#upstream-pr), das Werkzeug `upstream_pull_request`); das Lesen nutzt es auch, wenn kein `github_token` gespeichert ist, und ein klassisches Token in `github_token` dient für beides |
 
 ```bash
 llm-cli secrets set hf_token

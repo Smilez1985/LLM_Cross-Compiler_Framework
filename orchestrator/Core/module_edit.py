@@ -37,6 +37,7 @@ from typing import Dict, Iterable, List, Optional
 
 import yaml
 
+from orchestrator.utils import unified_diff
 from orchestrator.utils.logging import get_logger
 from orchestrator.Core.module_generator import (SHIPPED_TEMPLATE, STAGE_MODULES, module_slug, target_name_collision,
                                                 validate_target_folder)
@@ -366,75 +367,9 @@ def discard_staged(folder: Optional[Path]) -> None:
 
 # --- unified diffs ----------------------------------------------------------------------------------------------------
 
-_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-
-
-def _strip_prefix(name: str) -> str:
-    name = name.split("\t", 1)[0].strip()
-    if name == "/dev/null":
-        return name
-    return name[2:] if name[:2] in ("a/", "b/") else name
-
-
-def _parse_diff(text: str) -> List[tuple]:
-    """[(old name, new name, [(old start, [hunk lines])])] of a unified diff."""
-    patches: List[tuple] = []
-    lines = str(text).splitlines(keepends=True)
-    i = 0
-    while i < len(lines):
-        line = lines[i]
-        if line.startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ "):
-            old, new = _strip_prefix(line[4:]), _strip_prefix(lines[i + 1][4:])
-            hunks: List[tuple] = []
-            i += 2
-            while i < len(lines) and lines[i].startswith("@@"):
-                m = _HUNK.match(lines[i])
-                if not m:
-                    raise ValueError(f"not a hunk header: {lines[i].strip()[:80]}")
-                old_count = int(m.group(2)) if m.group(2) is not None else 1
-                new_count = int(m.group(4)) if m.group(4) is not None else 1
-                body: List[str] = []
-                i += 1
-                seen_old = seen_new = 0
-                while i < len(lines) and (seen_old < old_count or seen_new < new_count or
-                                          lines[i].startswith("\\")):
-                    current = lines[i]
-                    if current.startswith("\\"):
-                        if body:   # "\ No newline at end of file": the line before has no line end
-                            body[-1] = body[-1].rstrip("\n").rstrip("\r")
-                        i += 1
-                        continue
-                    tag = current[:1]
-                    if tag not in (" ", "-", "+") and current.strip() == "":
-                        current, tag = " " + current, " "   # an empty context line some tools write without a space
-                    if tag not in (" ", "-", "+"):
-                        raise ValueError(f"the hunk at line {m.group(1)} of {old} is cut short")
-                    seen_old += tag in (" ", "-")
-                    seen_new += tag in (" ", "+")
-                    body.append(current)
-                    i += 1
-                hunks.append((int(m.group(1)), body))
-            patches.append((old, new, hunks))
-            continue
-        i += 1
-    return patches
-
-
-def _apply_hunks(rel: str, text: str, hunks: Iterable[tuple]) -> str:
-    lines = text.splitlines(keepends=True)
-    offset = 0
-    for start, body in hunks:
-        old = [b[1:] for b in body if b[:1] in (" ", "-")]
-        new = [b[1:] for b in body if b[:1] in (" ", "+")]
-        at = max(start - 1, 0) + offset if old else start + offset
-        if lines[at:at + len(old)] != old:
-            found = [k for k in range(len(lines) - len(old) + 1) if lines[k:k + len(old)] == old] if old else []
-            if len(found) != 1:
-                raise ValueError(f"{rel}: the diff does not match the file's current text near line {start}")
-            at = found[0]
-        lines[at:at + len(old)] = new
-        offset += len(new) - len(old)
-    return "".join(lines)
+# The unified diff's parser and hunk applier are shared with the upstream pull request (utils/unified_diff.py).
+_parse_diff = unified_diff.parse
+_apply_hunks = unified_diff.apply_hunks
 
 
 __all__ = ["EditRefused", "MARKS", "ModuleEdit", "RUNNER_FILES", "commit_staged", "discard_staged", "editable_files",

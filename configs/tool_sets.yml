@@ -84,10 +84,13 @@ sets:
 
   upstream:
     title: "Upstream projects"
-    description: "The issues and pull requests of the projects the framework uses, with the builds they concern."
+    description: >-
+      The issues and pull requests of the projects the framework uses, with the builds they concern, and a pull
+      request where a fix was made here.
     windows: [github_upstream]
     tools:
       - search_upstream
+      - upstream_pull_request
       - search_knowledge
       - read_knowledge_source
       - list_build_requests

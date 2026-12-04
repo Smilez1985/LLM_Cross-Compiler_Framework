@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Validate configs/project_sources.yml (the source catalogue): its YAML, its top-level keys, the docs_workflow link of
 every entry with an address, and the model suggestions (sections models and tiny_models, read by the Builder, the CLI
-and the MCP resource lcf://models/suggestions: orchestrator/Core/doc_sources.model_problems). Without PATH it also
+and the MCP resource lcf://models/suggestions: orchestrator/Core/doc_sources.model_problems), and each stance on AI pull
+requests (ai_pull_requests with its source; DESIGN round 135). Without PATH it also
 checks configs/tool_sets.yml, the framework's tool sets for MCP clients (every tool a tool of the catalogue, every
 window a framework window, compact at most MAX_LISTED_TOOLS; DESIGN round 137). Exit code 1 on an error.
 
@@ -29,6 +30,26 @@ def check_docs(d, path=""):
                     issues.append(f"Missing docs_workflow: {current_path}")
             issues.extend(check_docs(v, current_path))
     return issues
+
+
+def stance_problems(d, path=""):
+    """Entries whose stance on AI pull requests is not one the pull-request steps know, or has no source (errors;
+    orchestrator/Core/github_pull_request.STANCES, DESIGN round 135)."""
+    from orchestrator.Core.github_pull_request import STANCES
+    problems = []
+    for k, v in d.items():
+        current_path = f"{path}.{k}" if path else k
+        if not isinstance(v, dict):
+            continue
+        if "ai_pull_requests" in v:
+            if v["ai_pull_requests"] not in STANCES:
+                problems.append(f"{current_path}: ai_pull_requests is one of {', '.join(STANCES)}")
+            if not str(v.get("ai_pull_requests_source") or "").startswith("https://"):
+                problems.append(f"{current_path}: ai_pull_requests needs ai_pull_requests_source, an https address")
+        elif "ai_pull_requests_source" in v:
+            problems.append(f"{current_path}: ai_pull_requests_source without ai_pull_requests")
+        problems.extend(stance_problems(v, current_path))
+    return problems
 
 
 def validate_ssot(path: Path = DEFAULT) -> int:
@@ -69,6 +90,14 @@ def validate_ssot(path: Path = DEFAULT) -> int:
         for problem in problems:
             print(f"   - {problem}")
         return 1
+    stances = stance_problems(data)
+    if stances:
+        print("ERROR: the stances on AI pull requests are not valid:")
+        for problem in stances:
+            print(f"   - {problem}")
+        return 1
+    print("Stances on AI pull requests valid")
+
     count = sum(len(data.get(s) or {}) for s in ("tiny_models", "models"))
     print(f"Model suggestions valid ({count} entries)")
 

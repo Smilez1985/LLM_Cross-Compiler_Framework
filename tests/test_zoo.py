@@ -1216,8 +1216,11 @@ def test_mcp_and_ditto_have_no_zoo_or_upload_tools(booted_framework):
     names = {spec.name for spec in booted_framework.tool_registry.list()}
     assert not any(word in name for name in names for word in ("zoo", "community", "upload", "install"))
     # Packs reach AI callers only from the signed index and only to a local file (MCP design T9; DESIGN round 1
-    # item 3): never a pull request, never a publication, never a pack from a file.
-    assert not any(word in name for name in names for word in ("submit", "publish", "pull_request"))
+    # item 3): never a pull request, never a publication, never a pack from a file. The one pull-request tool is the
+    # fix proposed to an upstream project of the manifest (DESIGN round 135 and 136), which refuses the community
+    # repository (tests/test_github_pull_request.py).
+    upstream = {"upstream_pull_request"}
+    assert not any(word in name for name in names - upstream for word in ("submit", "publish", "pull_request"))
     assert {"list_packs", "add_pack_from_index", "export_pack"} <= names
     for name in ("add_pack_from_index", "export_pack"):
         fields = set(booted_framework.tool_registry.get(name).input_model.model_fields)
