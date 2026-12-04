@@ -41,7 +41,9 @@ def test_the_wizard_shows_it_per_format_off_the_gui_thread(wizard, qapp):  # noq
         return LargestModel(disk=10 ** 12, memory=int(7e9))
     wizard.framework_manager = SimpleNamespace(build_service=SimpleNamespace(largest_model=largest_for))
     wizard.formats_edit.setPlainText("- id: rkllm\n  label: RKLLM\n")
+    assert wizard._capacity_timer.isActive()   # the typed change waits for its pause
     assert wizard.refresh_capacity() is True
+    assert not wizard._capacity_timer.isActive()   # the direct check answers it: no second check of the same text
     tab = wizard.formats_form.tabs.widget(0)
     assert "checking" in tab.capacity.text() and tab.capacity.isVisibleTo(wizard.formats_form)
     deadline = time.monotonic() + 10
