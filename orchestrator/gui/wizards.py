@@ -1375,7 +1375,11 @@ class ModuleCreationWizard(QWizard):
     def refresh_capacity(self) -> bool:
         """This computer's largest model per format of the form (BuildService.largest_model: the pre-build check
         searched by size, with this computer's hardware probe), off the GUI thread; each tab says "checking" until
-        the answer comes (on_capacity). False when there is no format or no build service to ask."""
+        the answer comes (on_capacity). False when there is no format or no build service to ask. It also answers a
+        typed change still waiting for its pause (the timer of formats_edit), so that check does not run twice."""
+        timer = getattr(self, "_capacity_timer", None)
+        if timer is not None:
+            timer.stop()
         formats = [f for f in self.formats_form.formats() if str(f.get("id") or "")]
         service = getattr(self.framework_manager, "build_service", None)
         if not formats or service is None or not hasattr(service, "largest_model"):
