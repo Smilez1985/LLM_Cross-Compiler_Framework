@@ -32,6 +32,9 @@
 # - priority: CRITICAL/HIGH/MEDIUM/LOW
 # - integration_status: ACTIVE/PLANNED/LEARN_FROM/REFERENCE
 # - note: Brief context (1-2 sentences max)
+# - ai_pull_requests: allowed / refused / not stated, whether the project accepts pull requests written with AI, and
+#   ai_pull_requests_source: where it says so (orchestrator/Core/github_pull_request.py reads both; an entry without
+#   them counts as not stated)
 
 # ============================================================================
 # METADATA
@@ -85,6 +88,8 @@ inference_backends:
     docs_quantization: "https://github.com/ggml-org/llama.cpp/blob/master/examples/quantize/README.md"
     docs_backends: "https://github.com/ggml-org/llama.cpp/blob/master/docs/backend.md"
     docs_gguf_spec: "https://github.com/ggml-org/ggml/blob/master/docs/gguf.md"
+    ai_pull_requests: "allowed"   # disclosed, Assisted-by, the person confirms each step, one open PR (checked 2026-12-04)
+    ai_pull_requests_source: "https://github.com/ggml-org/llama.cpp/blob/master/AGENTS.md"
     priority: "CRITICAL"
     integration_status: "ACTIVE"
     note: "Universal CPU/GPU inference. GGUF format standard. Primary fallback backend."
@@ -348,6 +353,8 @@ hardware_targets:
       commit: "release-v1.2.1b1"
       docs_workflow: "https://github.com/airockchip/rknn-llm/blob/main/README.md"
       docs_api: "https://github.com/airockchip/rknn-llm/blob/main/doc/RKLLM_API_Reference.md"
+      ai_pull_requests: "not stated"   # no contribution guide; feedback through Rockchip's Redmine (checked 2026-12-03)
+      ai_pull_requests_source: "https://github.com/airockchip/rknn-llm"
       supported_platforms: ["RK3566", "RK3568", "RK3588", "RK3576"]
       priority: "CRITICAL"
       integration_status: "ACTIVE"
@@ -358,6 +365,8 @@ hardware_targets:
       license: "RKNN SDK License (Rockchip's own agreement; no redistribution)"
       commit: "v2.0.0-beta0"
       docs_workflow: "https://github.com/airockchip/rknn-toolkit2/tree/master/doc"
+      ai_pull_requests: "not stated"   # no contribution guide (checked 2026-12-03)
+      ai_pull_requests_source: "https://github.com/airockchip/rknn-toolkit2"
       docs_quantization: "https://github.com/airockchip/rknn-toolkit2/blob/master/doc/02_Rockchip_RKNPU_API_Reference_RKNN_API_V2.0.0beta0_EN.pdf"
       note: "Vision/general models on Rockchip NPU. Quantization toolkit."
     
@@ -569,6 +578,8 @@ voice_tts:
     license: "MIT"
     commit: "d1be6fde11ac6e0407606b4e42fe72d34add8037"   # v1.9.5, the pin of configs/llama_runtime.yml (whisper_cpp)
     docs_workflow: "https://github.com/ggml-org/whisper.cpp/blob/master/README.md"
+    ai_pull_requests: "refused"   # not fully or predominantly AI-generated, no AI-written texts (checked 2026-12-04)
+    ai_pull_requests_source: "https://github.com/ggml-org/whisper.cpp/blob/master/CONTRIBUTING.md"
     integration_status: "ACTIVE"
     note: "Efficient STT. C++ implementation. Multi-language. The board bundle's speech recognition (block stt-whisper-cpp)."
   

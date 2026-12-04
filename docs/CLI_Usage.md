@@ -2410,13 +2410,15 @@ choice and **Apply**; above the soft cap the same question).
 
 ```
 llm-cli upstream search|issue|pull|rules
+llm-cli upstream pr fork|push|open
 ```
 
 Reads the issues and pull requests of the projects llmcf uses on GitHub, to see whether a problem is known or already
 fixed upstream before it is solved again. Only the GitHub repositories of the manifest are read (`search_knowledge` with
 `scope` `projects`, or [The projects Ditto can look up](Features.md#the-projects-ditto-can-look-up)); a repository is
-named as `owner/name`, its address or the manifest entry's name (`llama_cpp`). Nothing is written to GitHub and nothing
-is stored. Every text that comes back is a stranger's and is printed as plain text.
+named as `owner/name`, its address or the manifest entry's name (`llama_cpp`). Reading writes nothing to GitHub and
+stores nothing. Every text that comes back is a stranger's and is printed as plain text. `upstream pr` proposes a fix
+upstream ([below](#upstream-pr)).
 
 | Command | Meaning |
 |---|---|
@@ -2434,6 +2436,38 @@ AI apps and Ditto reach the same reading through the optional tool `search_upstr
 
 In the GUI: **Ditto > Upstream Issues...** (the repository, the question, state, kind and the most hits; **Search**; a
 hit chosen in the table sets the number for **Read Issue** and **Read Pull Request Diff**; **Read Contribution Rules**).
+
+### upstream pr
+
+Proposes a fix you made here to a project of the manifest, one step at a time. Each step prints the project's stance
+on AI pull requests and everything it sends, whole, and asks first (No is the default); it needs a terminal and is
+recorded in the audit log (`upstream_pr.fork`, `.push`, `.open`).
+
+| Command | Meaning |
+|---|---|
+| `fork REPOSITORY` | Your fork of the repository (only its default branch), or the one you have. GitHub makes a new fork in the background: wait a minute before `push`. |
+| `push REPOSITORY --base SHA --diff FILE --message TEXT --branch NAME` | The unified diff in `FILE` (`--- a/path`, `+++ b/path`, paths from the repository's root), applied to the files at the full upstream commit `SHA` and written as one commit on the new branch `NAME` of your fork, through GitHub's Git data API (no git, no clone). Everything is read and applied first; a diff that does not apply, a renamed, binary or linked file, a path outside the repository or a workflow file (`.github/workflows/`) is refused before anything is written, and an existing branch is never moved. At most 50 files and 200,000 characters. |
+| `open REPOSITORY --branch NAME --title TEXT --body FILE` | The pull request from your branch, with its text from `FILE` (follow the project's pull-request template: `llm-cli upstream rules`); `--base-branch` (default: the repository's default branch). Refused while you have an open pull request in the repository: one at a time. |
+
+`--assistant NAME` (each step) names the AI that wrote the change, for example the model Ditto used: the commit gets
+`Assisted-by: NAME` (never `Co-authored-by:`, which a commit message may not hold), the pull request's text gets
+"AI usage disclosure: YES" (unless it says so already) and ends with `_Written with NAME_`, and a project that refuses AI
+pull requests is refused at once. Leave it out only for a change you wrote yourself.
+
+The stance comes from the manifest (`ai_pull_requests` in `configs/project_sources.yml`, with its source): llama.cpp
+accepts AI pull requests that are disclosed, whisper.cpp does not accept predominantly AI-written ones, Rockchip's
+repositories say nothing (read their rules first). A step needs a classic GitHub token with `public_repo` (GitHub lets
+only classic tokens write to public repositories you do not own): `llm-cli secrets set github_pr_token`, or a classic
+token (`ghp_...`) in `github_token` serves both. Offline mode refuses it.
+
+Ditto proposes a fix itself through the optional tool `upstream_pull_request` (enable it in
+[`tools permissions`](#tools-permissions)): you confirm every call in the framework's own window, with the whole diff and
+text; it is never allowed for good and never delegated. An AI app over MCP names its model in `assistant`.
+
+In the GUI: **Ditto > Upstream Issues...**, tab **Propose a pull request** (the repository with its stance, **AI that
+wrote the change** with Ditto's model filled in, **Fork**; the upstream commit, the new branch, the commit message and
+the diff, pasted or from **Load Diff File...**, **Push**; the title, the branch to merge into and the text,
+**Open Pull Request**).
 
 ---
 
@@ -2909,6 +2943,7 @@ Names the framework uses:
 | `qdrant_api_key` | A remote Qdrant server for the knowledge base (setting `qdrant_url`) |
 | `community_signing_key`, `community_age_identity` | Your keys for community packs, created on first use by [`llm-cli zoo`](#zoo-keys) or the GUI's community export and import; do not set them by hand |
 | `github_token` | Optional: GitHub's higher limits for reading the upstream projects' issues and pull requests ([`llm-cli upstream`](#upstream), the tool `search_upstream`); a fine-grained token with read-only access to public repositories is enough |
+| `github_pr_token` | Optional: a classic GitHub token with `public_repo` for a pull request upstream ([`llm-cli upstream pr`](#upstream-pr), the tool `upstream_pull_request`); reading uses it too when no `github_token` is stored, and a classic token in `github_token` serves both |
 
 ```bash
 llm-cli secrets set hf_token

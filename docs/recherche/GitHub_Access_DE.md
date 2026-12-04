@@ -1,4 +1,4 @@
-Version 3.4.0 · Zuletzt aktualisiert 2026-12-03
+Version 3.4.0 · Zuletzt aktualisiert 2026-12-04
 
 # Ditto und die vorgelagerten Projekte auf GitHub: Recherche
 
@@ -52,6 +52,15 @@ andere Schlüssel. Die Entscheidungen stehen in Abschnitt 4.
 | Qdrant | Nicht gelesen (seine CONTRIBUTING.md antwortete mit 404) **[Unbestätigt]** | |
 | GitHub | Seine Nutzungsrichtlinie verbietet „automated excessive bulk activity and coordinated inauthentic activity“ [15] | |
 
+Am 2026-12-04 erneut gelesen, bevor das Pull-Request-Werkzeug gebaut wurde: Die AGENTS.md von llama.cpp verlangt den
+Trailer in der Form `Assisted-by: MODEL-NAME`, dass jeder öffentliche Text, den ein Agent schreibt, mit einer Fußzeile
+endet, die ihn nennt („e.g. `_Written with <assistant name>_`“), und dass das Feld „AI usage disclosure“ der
+Pull-Request-Vorlage wahrheitsgemäß ausgefüllt wird („YES / NO - if yes, describe how AI was used“) [10][16]; ihre
+CONTRIBUTING.md sagt neuen Beitragenden „Limit your open PRs to 1“ [9]. Die CONTRIBUTING.md von whisper.cpp ist
+unverändert: Es „does **not** accept pull requests that are fully or predominantly AI-generated“, Code, der zuerst von
+KI erzeugt und dann bearbeitet wurde, gilt weiter als KI-erzeugt, und KI darf die Beiträge nicht schreiben, auch nicht
+die Beschreibung eines Pull Requests [11].
+
 ## 4. Entscheidungen
 
 Anfrage und Antworten des Maintainers vom 2026-12-03 ([Entscheidung](../DESIGN_DE.md#decision-round-135)):
@@ -94,3 +103,4 @@ Anfrage und Antworten des Maintainers vom 2026-12-03 ([Entscheidung](../DESIGN_D
 13. airockchip/rknn-toolkit2, https://github.com/airockchip/rknn-toolkit2
 14. airockchip/rknn-llm, https://github.com/airockchip/rknn-llm
 15. GitHub, „Acceptable Use Policies“, https://docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies
+16. ggml-org/llama.cpp, Pull-Request-Vorlage, https://github.com/ggml-org/llama.cpp/blob/master/.github/pull_request_template.md

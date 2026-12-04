@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-Ditto > Upstream Issues...: `llm-cli upstream search`, `issue`, `pull` and `rules` by mouse (GUI parity; DESIGN, the
-round-135 row, DESIGN round 136).
+Ditto > Upstream Issues...: `llm-cli upstream search`, `issue`, `pull`, `rules` and `pr` by mouse (GUI parity;
+DESIGN, the round-135 row, DESIGN round 136).
 
 The person searches the issues and pull requests of the manifest's GitHub repositories (one chosen, or the three the
 manifest ranks first for the question), reads one issue with its comments, a pull request's changed files and diff, or a
@@ -10,8 +10,9 @@ tool search_upstream (github_upstream.target: the question through the privacy f
 repositories). Every text that comes back is a stranger's and is shown as plain text, never as rich text or a page.
 
 Each read runs in a plain worker thread whose result comes back on the application's worker relay; the window stays
-usable. Nothing is written to GitHub and nothing is stored. The token is entered in Security > Secrets...
-(github_token); the window only says whether one is saved.
+usable. The tab Read writes nothing to GitHub and stores nothing. The token is entered in Security > Secrets...
+(github_token); the window only says whether one is saved. The tab Propose a pull request (gui/upstream_pr_page.py) is
+`llm-cli upstream pr` by mouse: fork, push and open, each after the person's yes.
 """
 
 import threading
@@ -19,11 +20,12 @@ from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLineEdit,
-                               QPlainTextEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout,
-                               QWidget)
+                               QPlainTextEdit, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QTabWidget,
+                               QVBoxLayout, QWidget)
 
 from orchestrator.Core import github_upstream as gh
 from orchestrator.gui.plain import button_text, one_line, plain_box, plain_label
+from orchestrator.gui.upstream_pr_page import UpstreamPullRequestPage
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 
@@ -45,7 +47,14 @@ class DittoUpstreamWindow(QDialog):
         self.setWindowTitle(self._t("upstream.title"))
         self.resize(1000, 720)
 
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        self.tabs = QTabWidget(self)
+        self.tabs.setObjectName("tabs_upstream")
+        outer.addWidget(self.tabs)
+        read_page = QWidget(self)
+        read_page.setObjectName("page_upstream_read")
+        self.tabs.addTab(read_page, self._t("upstream.tab.read"))
+        layout = QVBoxLayout(read_page)
         layout.addWidget(plain_label(self._t("upstream.intro"), self))
         self.lbl_token = plain_label("", self)
         self.lbl_token.setObjectName("lbl_upstream_token")
@@ -120,6 +129,10 @@ class DittoUpstreamWindow(QDialog):
         self.lbl_result.setObjectName("lbl_upstream_result")
         layout.addWidget(self.lbl_result)
 
+        # A pull request where the person (or Ditto, through its tool) fixed something (`llm-cli upstream pr`).
+        self.pr_page = UpstreamPullRequestPage(framework, self, lang=self.lang)
+        self.tabs.addTab(self.pr_page, self._t("upstream.pr.tab"))
+
         worker_relay().done.connect(self._done, Qt.QueuedConnection)
         self.refresh()
 
@@ -191,6 +204,9 @@ class DittoUpstreamWindow(QDialog):
         if offline_mode(getattr(self.framework, "config", None)):
             text += " " + self._t("upstream.offline")
         self.lbl_token.setText(text)
+        page = getattr(self, "pr_page", None)
+        if page is not None:
+            page.refresh()
 
     def _take_selected(self) -> None:
         """A hit chosen in the table sets the repository and the number for Read Issue and Read Pull Request Diff."""
