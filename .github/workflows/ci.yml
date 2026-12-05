@@ -85,8 +85,8 @@ jobs:
   test:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # Windows runs the whole suite in one process (about 55 minutes); Linux runs it on every core with pytest-xdist,
-    # as the suite is run locally (serially it had grown to 45 to 55 minutes there, close to the limit).
+    # Every job runs the suite on every core with pytest-xdist, as it is run locally: serially it had grown to 45 to
+    # 55 minutes on Linux and to about 90 on Windows, where a run was cancelled at its limit with 99% done.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 60 }}
     strategy:
       fail-fast: false
@@ -121,7 +121,7 @@ jobs:
         run: python -m pip install --no-deps -r requirements-gui.txt -r requirements-dev.txt
 
       - name: Run tests
-        run: python -m pytest -ra --junitxml=test-results.xml ${{ runner.os == 'Linux' && '-n auto' || '' }}
+        run: python -m pytest -ra --junitxml=test-results.xml -n auto
 
       - name: Upload test results
         if: always()
