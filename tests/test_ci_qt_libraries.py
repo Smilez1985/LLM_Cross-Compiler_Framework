@@ -37,13 +37,14 @@ def _job(text, name):
     return "\n".join(lines[start:end])
 
 
-def test_linux_runs_the_suite_on_every_core_and_a_failed_report_upload_never_fails_a_job():
-    """Serially the Linux suite had grown to 45 to 55 minutes against a limit of 60 and was cancelled; it runs on
-    every core with pytest-xdist, as it is run locally. The test report is for reading only: GitHub's artifact service
-    answering with an error page must not turn a job whose tests passed red."""
+def test_every_job_runs_the_suite_on_every_core_and_a_failed_report_upload_never_fails_a_job():
+    """Serially the suite had grown to 45 to 55 minutes on Linux against a limit of 60, and to about 90 on Windows
+    against a limit of 90; both were cancelled with their tests passing. Every job runs it on every core with
+    pytest-xdist, as it is run locally. The test report is for reading only: GitHub's artifact service answering with
+    an error page must not turn a job whose tests passed red."""
     text = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     test_job = _job(text, "test")
-    assert "--junitxml=test-results.xml ${{ runner.os == 'Linux' && '-n auto' || '' }}" in test_job
+    assert "--junitxml=test-results.xml -n auto" in test_job, "Windows too: serially it reached its limit"
     assert "--junitxml=test-results-headless.xml -n auto" in _job(text, "test-headless"), "the non-GUI suite too"
     uploads = re.findall(r"- name: Upload test results\n(?:\s+#[^\n]*\n)*?\s+if: always\(\)\n(?:\s+#[^\n]*\n)*"
                          r"\s+continue-on-error: true", text)
