@@ -10,6 +10,12 @@
 #            of its websites, the target ids (targets/<id>) it speaks for and the chips (SoCs and NPUs, as closed words:
 #            letters, digits, dot, dash, underscore) its boards or accelerators build on, as its own pages say. A row
 #            needs at least one target or one chip. A new vendor is a row, not code.
+#            repositories (optional): the vendor's own GitHub owners; everything under github.com/<owner>/ counts as
+#            the vendor, issues and pull requests included (maintainer, 2026-12-05). Taken on 2026-12-06 from the
+#            repositories configs/project_sources.yml already names for the vendor's toolkits (Rockchip's RKNN and
+#            RKLLM, Hailo's HailoRT, Axelera's models, NVIDIA's TensorRT-LLM, AMD's ROCm, Intel's OpenVINO and IPEX-LLM).
+#            The vendor of an archive key is a row whose chips or targets name the key's subject (or whose name it
+#            is); its page about another subject is a source like any other (orchestrator/Core/archive_origins.py).
 #            Researched on 2026-11-13 and 2026-11-14 (the vendors the maintainer named, rounds 94 and 95; the chips of
 #            Orange Pi are the ones its own hardware page names). The pages of SunFounder, Kneron (www.kneron.com and
 #            doc.kneron.com) were given by the maintainer. The NPU of Amlogic's A311D2 is not confirmed by its own pages:
@@ -46,6 +52,7 @@ vendors:
     chips: [RK3588, CD8180]
   - vendor: Rockchip
     domains: [rock-chips.com]
+    repositories: [airockchip]
     targets: [Rockchip]
     chips: [RK3588, RK3576, RK3566]
   - vendor: Orange Pi
@@ -58,18 +65,22 @@ vendors:
     chips: [CD8180, CD8160, Zhouyi-Z3]
   - vendor: Hailo
     domains: [hailo.ai]
+    repositories: [hailo-ai]
     chips: [Hailo-8L, Hailo-8, Hailo-8R, Hailo-10H, Hailo-15H, Hailo-15L]
   - vendor: Axelera AI
     domains: [axelera.ai]
+    repositories: [axelera-ai]
     chips: [Metis, RK3588]
   - vendor: SunFounder
     domains: [sunfounder.com]
     chips: [BCM2712, BCM2711]
   - vendor: NVIDIA
     domains: [nvidia.com]
+    repositories: [NVIDIA]
     chips: [GeForce-RTX, Jetson-Orin, Jetson-Thor]
   - vendor: AMD
     domains: [amd.com]
+    repositories: [ROCm]
     chips: [Radeon-RX-9000, Radeon-RX-7000, Radeon-AI-PRO, Instinct-MI300, Instinct-MI350, Ryzen-AI-XDNA]
   - vendor: Apple
     domains: [apple.com]
@@ -82,6 +93,7 @@ vendors:
     chips: [Hexagon, Dragonwing, IQ-9075, IQ-8275, IQ-X]
   - vendor: Intel
     domains: [intel.com, openvino.ai]
+    repositories: [intel, openvinotoolkit]
     chips: [Core-Ultra-NPU, Meteor-Lake]
   - vendor: NXP
     domains: [nxp.com, nxp.com.cn, nxp.jp]

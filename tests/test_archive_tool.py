@@ -41,6 +41,7 @@ class TestScope:
         (hit,) = out.archive
         assert (hit.entry_id, hit.key, hit.ground, hit.status) == (entry.id, entry.key, "tested", "unconfirmed")
         assert hit.text == NPU and hit.evidence == ["build:a_0123456789abcdef"] and hit.independent_sources == 0
+        assert hit.origins == {"build:a_0123456789abcdef": "build"} and hit.manufacturer == ""   # part 3, step 3a
         assert any("not confirmed is a claim" in n for n in out.notes)
 
     def test_scope_both_returns_excerpts_and_entries(self, world):
