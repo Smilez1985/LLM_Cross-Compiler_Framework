@@ -74,7 +74,7 @@ def test_show_takes_the_first_characters_of_an_id(archive):
     entry = learn(archive)
     shown = invoke("ditto", "archive", "show", entry.id[:8])
     assert shown.exit_code == 0 and "Ground: sources; 2 independent source(s)" in shown.output
-    assert PAGES[0] in shown.output
+    assert f"Evidence: other: {PAGES[0]}" in shown.output          # each source with its origin (part 3, step 3a)
     assert invoke("ditto", "archive", "show", "abc").exit_code == 1               # too short
     assert invoke("ditto", "archive", "show", "ffffffff").exit_code == 1          # nothing begins with it
 

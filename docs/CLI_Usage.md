@@ -1794,7 +1794,7 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 |---|---|
 | `ditto archive` / `list` | The entries, newest first, with the level and the numbers. `--status` narrows by status, `--copies` lists the copies kept of replaced, confirmed entries, `--json` prints them as JSON. |
 | `search QUERY` | Searches meaning and words together; a copy is never returned. `--confirmed-only` leaves out entries nobody confirmed. |
-| `show ID` | One entry or copy in full with its evidence. `ID` is the id or its first six characters or more. |
+| `show ID` | One entry or copy in full with its evidence, each source with its origin (`Evidence: vendor: <address>`; manufacturer, repository, issue, pull request, forum, other page, build or test), whether the value is the manufacturer's own, and the other values of the key kept apart with their sources. `ID` is the id or its first six characters or more. |
 | `confirm ID` / `unconfirm ID` | You confirm an entry, whatever its ground, or take that back (the entry stays). |
 | `delete ID` | Deletes an entry or a copy after a question (No by default; `--yes` skips it). Nothing else deletes an entry but a newer one replacing it. |
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |

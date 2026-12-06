@@ -178,6 +178,18 @@ class TestDetail:
         assert "target:rk3588/p1" in text and "Sentence number 1." in text and "passed a test" in text
         assert "https://example1.org/a" in text and "Confirmed by: none" in text
 
+    def test_each_source_shows_its_origin_and_the_manufacturer_s_value_is_named(self, qapp, make_window):
+        from orchestrator.schemas.archive import CompetingClaim
+        other = CompetingClaim(value_type="number", value="8 tops", text="It has 8 TOPS.",
+                               evidence=["https://example2.org/b"])
+        window = make_window(FakeArchive([make_entry(
+            1, ground="vendor", evidence=["https://maker.example.com/a"], value_type="number", value="6 tops",
+            origins={"https://maker.example.com/a": "vendor"}, manufacturer="Example Maker", competing=[other])]))
+        select(qapp, window, 0)
+        text = window.lbl_detail.text()
+        assert "manufacturer: https://maker.example.com/a" in text
+        assert "The value is the manufacturer's own: Example Maker" in text and "kept apart: 8 tops" in text
+
     def test_a_copy_says_it_was_kept_and_how_to_get_it_back(self, qapp, make_window):
         copy = make_entry(2, kind="copy", status="confirmed", confirmed_by="person", copied_at="2026-11-13T10:00:09+00:00")
         window = make_window(FakeArchive([copy]))

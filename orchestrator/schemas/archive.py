@@ -120,6 +120,14 @@ def valid_evidence(item: object) -> bool:
 
 
 COMPETING_MAX = 5                  # competing claims kept per key (phase 2, part 2)
+# where a source comes from (phase 2, part 3: orchestrator/Core/archive_origins.py works it out, never Ditto)
+SOURCE_ORIGINS = ("vendor", "repository", "issue", "pull_request", "forum", "other", "build", "test")
+
+
+def _known_origins(value: Dict[str, str]) -> Dict[str, str]:
+    if any(v not in SOURCE_ORIGINS for v in value.values()):
+        raise ValueError(f"an origin is one of {', '.join(SOURCE_ORIGINS)}")
+    return value
 
 
 class CompetingClaim(BaseModel):
@@ -133,6 +141,12 @@ class CompetingClaim(BaseModel):
     evidence: List[str] = Field(default_factory=list, max_length=EVIDENCE_MAX)
     passages: Dict[str, str] = Field(default_factory=dict)
     independent_sources: int = 0
+    origins: Dict[str, str] = Field(default_factory=dict)   # evidence address -> origin (phase 2, part 3)
+
+    @field_validator("origins")
+    @classmethod
+    def _origins_are_known(cls, value: Dict[str, str]) -> Dict[str, str]:
+        return _known_origins(value)
 
     @field_validator("evidence")
     @classmethod
@@ -166,6 +180,14 @@ class ArchiveEntry(BaseModel):
     # different domains with the same passage are one source, a mirror), and the competing claims of the key
     passages: Dict[str, str] = Field(default_factory=dict)
     competing: List[CompetingClaim] = Field(default_factory=list, max_length=COMPETING_MAX)
+    # phase 2, part 3: where each evidence item comes from, and whether the value is the manufacturer's of the key
+    origins: Dict[str, str] = Field(default_factory=dict)
+    manufacturer: str = ""   # the manufacturer whose own source states the entry's value ("" when none does)
+
+    @field_validator("origins")
+    @classmethod
+    def _origins_are_known(cls, value: Dict[str, str]) -> Dict[str, str]:
+        return _known_origins(value)
 
     @field_validator("evidence")
     @classmethod
@@ -176,6 +198,7 @@ class ArchiveEntry(BaseModel):
         return value
 
 
-__all__ = ["ARCHIVE_ALIAS", "ArchiveEntry", "COMPETING_MAX", "CONFIRMERS", "CompetingClaim", "DEFAULT_LEVEL", "EVIDENCE_MAX", "GROUNDS", "KEY_PATTERN",
-           "KINDS", "LEVELS", "LEVEL_SOURCES", "SETTING", "STATUSES", "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES",
+__all__ = ["ARCHIVE_ALIAS", "ArchiveEntry", "COMPETING_MAX", "CONFIRMERS", "CompetingClaim", "DEFAULT_LEVEL",
+           "EVIDENCE_MAX", "GROUNDS", "KEY_PATTERN", "KINDS", "LEVELS", "LEVEL_SOURCES", "SETTING", "SOURCE_ORIGINS",
+           "STATUSES", "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES",
            "comparable_text", "confirm_needed", "normalize_level", "normalize_value", "valid_evidence", "valid_key"]

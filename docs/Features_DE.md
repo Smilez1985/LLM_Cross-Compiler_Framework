@@ -1528,8 +1528,26 @@ in der Wissensbasis liegt: Feste Regeln prüfen sie gegen die gespeicherte Seite
 Zitat, eine öffentliche Webseite), und das Framework, nie das Modell, setzt ihre Grundlage. Eine Seite kommt unbestätigt
 hinein und wartet auf weitere; zwei Seiten verschiedener Domains mit demselben Abschnitt zählen einmal (ein Spiegel).
 Geben Seiten für denselben Schlüssel einen anderen Wert, wird er als Gegenaussage gehalten, ersetzt den Eintrag nie, und
-Ditto bestätigt keine der beiden, auch über der Zahl der Stufe. Dich zu fragen, bevor eine unbestätigte Aussage genutzt
-wird, mit einem Experten-Modell auf Wunsch, und die Recherche ab der Hardware-Probe sind geplant (siehe Roadmap).
+Ditto bestätigt keine der beiden, auch über der Zahl der Stufe. Bevor Ditto eine unbestätigte Aussage ins Formular des
+Modul-Assistenten einträgt, fragt es dich, auf Wunsch mit dem Experten (oben); die Hardware-Probe gibt die Fragen, nach
+denen Ditto sucht (`research_questions` von `get_hardware_probe`).
+
+Jede Quelle eines Eintrags hat ihre Herkunft, die das Framework aus ihrer Adresse bestimmt, nie Ditto: der Hersteller,
+ein Repository, ein Issue, ein Pull Request, ein Forum, eine andere Seite, ein Build oder ein Test. Der Hersteller ist
+der Standard ([Entscheidung](DESIGN_DE.md#decision-round-138)): Für einen Schlüssel über ein Projekt
+(`project:llama.cpp/...`) ist es das Repository dieses Projekts im Projekt-Manifest, mit allem darin; für einen Chip
+oder ein Target ist es der Hersteller aus `configs/archive_sources.yml`, dessen Chips oder Targets den Gegenstand des
+Schlüssels nennen, mit seinen Websites und seinen GitHub-Ownern (`repositories:`). Eine Herstellerseite über einen
+anderen Chip zählt für diesen Schlüssel als andere Seite. Gibt die eigene Seite des Herstellers einen Wert für einen
+Schlüssel, dessen Eintrag auf keiner Quelle des Herstellers beruht, wird ihr Wert der Eintrag, und der alte wird als
+anderer Wert getrennt aufbewahrt, nie verloren (ein Wert, den du bestätigt hattest, bleibt außerdem als Kopie mit
+**Ersetzung rückgängig ...**). Ein anderer Wert neben dem des Herstellers hält Dittos Bestätigung nicht mehr auf;
+zwei Werte, die beide vom Hersteller kommen, tun es weiter, und du entscheidest. Das Archiv-Fenster,
+`llm-cli ditto archive show` und `search_knowledge` zeigen jede Quelle mit ihrer Herkunft, ob der Wert der eigene des
+Herstellers ist, und die getrennt aufbewahrten anderen Werte. Die Herkünfte werden bei jedem Lesen eines Eintrags neu
+bestimmt, so gilt eine neue Zeile der Tabelle für jeden gespeicherten Eintrag. Der Grund jedes anderen Werts, wofür er
+gilt und ob er noch funktioniert, Issues und Pull Requests, gespeichert wie bei Deep Ingest, und Forks mit ihren
+Unterschieden und einem Weg, sie nachzubauen, folgen (siehe Roadmap).
 
 ### Der Chat-Bereich
 
