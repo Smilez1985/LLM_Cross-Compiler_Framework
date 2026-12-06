@@ -5,7 +5,9 @@ Ditto's archive: what counts as a source (DESIGN, Ditto, the archive's rows).
 Independent sources are sources of different registrable domains: a host name without its sub-domains, with the small
 table of two-part public suffixes of `configs/archive_sources.yml` (co.uk, com.cn, ...). Mirrors, sub-domains and
 several pages of one domain count once. A manufacturer's website is one whose registrable domain the same file lists for
-a vendor; it counts as one source like any other. Standard library and PyYAML only; the table is data.
+a vendor, and so is everything under a GitHub owner the file lists for it (`repositories:`); it counts as one source
+like any other (github.com is one domain, however many owners a source names). Standard library and PyYAML only; the
+table is data.
 """
 
 import ipaddress
@@ -109,12 +111,27 @@ def independent_sources(evidence: Iterable[str], suffixes: Iterable[str] = (),
     return len({root(d) for d in domains})
 
 
+def github_owner(address: str) -> str:
+    """The owner (lower case) of a github.com address with at least an owner in its path, or ""."""
+    host = host_of(address)
+    if host not in ("github.com", "www.github.com"):
+        return ""
+    segments = [s for s in urlsplit(str(address)).path.split("/") if s]
+    return segments[0].lower() if segments else ""
+
+
 def vendor_of(address: str, table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The vendor row whose website `address` is (by registrable domain), or None."""
+    """The vendor row whose website (by registrable domain) or whose GitHub owner (`repositories:`, everything under
+    github.com/<owner>/) `address` is, or None."""
     domain = registrable_domain(host_of(address), suffixes_of(table))
     if not domain:
         return None
+    owner = github_owner(address)
     for row in table.get("vendors") or []:
-        if isinstance(row, dict) and domain in {str(d).lower() for d in (row.get("domains") or [])}:
+        if not isinstance(row, dict):
+            continue
+        if domain in {str(d).lower() for d in (row.get("domains") or [])}:
+            return row
+        if owner and owner in {str(r).lower() for r in (row.get("repositories") or [])}:
             return row
     return None

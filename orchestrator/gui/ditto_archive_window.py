@@ -298,14 +298,25 @@ class DittoArchiveWindow(QDialog):
         else:
             who = (self._t(f"archive.who.{entry.confirmed_by}") if entry.confirmed_by
                    else self._t("archive.detail.nothing"))
-            evidence = "\n".join(one_line(item) for item in entry.evidence) or self._t("archive.detail.nothing")
+            evidence = "\n".join(self._evidence_line(entry, item) for item in entry.evidence) \
+                or self._t("archive.detail.nothing")
             text = self._t("archive.detail", entry=one_line(entry.key), text=one_line(entry.text),
                            ground=self._t(f"archive.ground.{entry.ground}"), sources=entry.independent_sources,
                            who=who, evidence=evidence)
+            if entry.manufacturer:
+                text += "\n" + self._t("archive.detail.maker", maker=one_line(entry.manufacturer))
+            if entry.competing:
+                text += "\n" + self._t("archive.detail.others",
+                                        values=", ".join(one_line(c.value) for c in entry.competing))
             if entry.kind == "copy":
                 text += "\n" + self._t("archive.detail.copy", when=one_line(entry.copied_at or ""))
             self.lbl_detail.setText(text)
         self._enable()
+
+    def _evidence_line(self, entry: Any, item: str) -> str:
+        """One evidence item with its origin (step 3a of the archive's part 3): "manufacturer: https://..."."""
+        origin = entry.origins.get(item)
+        return f"{self._t(f'archive.origin.{origin}')}: {one_line(item)}" if origin else one_line(item)
 
     def _enable(self) -> None:
         entry = self.selected_entry()

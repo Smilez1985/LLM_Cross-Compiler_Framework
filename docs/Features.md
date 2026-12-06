@@ -1394,9 +1394,24 @@ the knowledge base with the optional tool `propose_archive_claim`, hidden until 
 against the stored page (the quote is on it, the value is in the quote, a public web page), and the framework, never the
 model, sets its ground. One page enters unconfirmed and waits for more; two pages of different domains with the same
 passage count once (a mirror). When pages give another value for the same key, it is kept as a competing claim, never
-replacing the entry, and Ditto confirms neither, also above the level's number. Asking you before an unconfirmed claim
-is used, with an expert model on request, and the research that starts from the hardware probe are planned (see the
-roadmap).
+replacing the entry, and Ditto confirms neither, also above the level's number. Before Ditto fills an unconfirmed claim
+into the module wizard's form, it asks you, with the expert on request (above); the hardware probe gives the questions
+Ditto searches for (`research_questions` of `get_hardware_probe`).
+
+Every source of an entry has its origin, worked out by the framework from its address, never by Ditto: the
+manufacturer, a repository, an issue, a pull request, a forum, another page, a build or a test. The manufacturer is the
+standard ([decision](DESIGN.md#decision-round-138)): for a key about a project (`project:llama.cpp/...`) it is that
+project's repository in the project manifest, with everything in it; for a chip or a target it is the vendor of
+`configs/archive_sources.yml` whose chips or targets name the key's subject, with its websites and its GitHub owners
+(`repositories:`). A manufacturer's page about another chip counts as another page for that key. When the
+manufacturer's own page gives a value for a key whose entry rests on no source of the manufacturer, its value becomes
+the entry and the old one is kept apart as another value, never lost (a value you had confirmed is also kept as a copy
+with **Undo Replacement...**). Another value beside the manufacturer's no longer holds back Ditto's confirmation; two
+values that both come from the manufacturer still do, and you decide. The archive window, `llm-cli ditto archive show`
+and `search_knowledge` show each source with its origin, whether the value is the manufacturer's own, and the other
+values kept apart. The origins are worked out again whenever an entry is read, so a new row of the table applies to
+every stored entry. Each other value's reason, what it applies to and whether it still works, issues and pull requests
+stored like Deep Ingest, and forks with their differences and a way to rebuild them follow (see the roadmap).
 
 ### The chat panel
 

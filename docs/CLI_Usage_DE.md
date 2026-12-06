@@ -1870,7 +1870,7 @@ herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag mit demselben Schlü
 |---|---|
 | `ditto archive` / `list` | Die Einträge, neueste zuerst, mit der Stufe und den Zahlen. `--status` grenzt nach Status ein, `--copies` listet die aufbewahrten Kopien ersetzter, bestätigter Einträge, `--json` gibt sie als JSON aus. |
 | `search ANFRAGE` | Sucht Bedeutung und Wörter zusammen; eine Kopie kommt nie zurück. `--confirmed-only` lässt Einträge weg, die niemand bestätigt hat. |
-| `show ID` | Ein Eintrag oder eine Kopie ganz, mit den Belegen. `ID` ist die ID oder ihre ersten sechs Zeichen oder mehr. |
+| `show ID` | Ein Eintrag oder eine Kopie ganz, mit den Belegen, jede Quelle mit ihrer Herkunft (`Evidence: vendor: <Adresse>`; Hersteller, Repository, Issue, Pull Request, Forum, andere Seite, Build oder Test), ob der Wert der eigene des Herstellers ist, und die getrennt aufbewahrten anderen Werte des Schlüssels mit ihren Quellen. `ID` ist die ID oder ihre ersten sechs Zeichen oder mehr. |
 | `confirm ID` / `unconfirm ID` | Du bestätigst einen Eintrag, welche Grundlage er auch hat, oder nimmst das zurück (der Eintrag bleibt). |
 | `delete ID` | Löscht einen Eintrag oder eine Kopie nach einer Frage (Vorgabe Nein; `--yes` überspringt sie). Nur ein neuerer Eintrag, der ihn ersetzt, löscht sonst einen Eintrag. |
 | `undo SCHLÜSSEL_ODER_ID` | Holt nach einer Frage den Text der neuesten Ersetzung dieses Schlüssels zurück: Dein bestätigter Text wird wieder der Eintrag, und der neuere Text wird die Kopie. |

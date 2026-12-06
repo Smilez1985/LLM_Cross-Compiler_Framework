@@ -6005,7 +6005,8 @@ def ditto_archive_search(ctx: FrameworkContext, query: str, confirmed_only: bool
 @click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
 @pass_context
 def ditto_archive_show(ctx: FrameworkContext, entry_id: str, as_json: bool):
-    """One entry or copy in full: its sentence, ground, evidence and who confirmed it (the id or its first characters)"""
+    """One entry or copy in full: its sentence, ground, evidence with each source's origin, the other values of its key
+    and who confirmed it (the id or its first characters)"""
     archive = _archive(ctx)
     entry = _archive_run(lambda: archive.get(archive.resolve_id(entry_id)))
     if entry is None:
@@ -6019,7 +6020,12 @@ def ditto_archive_show(ctx: FrameworkContext, entry_id: str, as_json: bool):
              f"Confirmed by: {entry.confirmed_by or '-'}; created {entry.created}; updated {entry.updated}"]
     if entry.kind == "copy":
         lines.append(f"Kept when a newer entry replaced it ({entry.copied_at}); undoing the replacement brings it back.")
-    lines += [f"Evidence: {item}" for item in entry.evidence]
+    lines += [f"Evidence: {entry.origins.get(item, 'other').replace('_', ' ')}: {item}" for item in entry.evidence]
+    if entry.manufacturer:
+        lines.append(f"The value is the manufacturer's own: {entry.manufacturer}")
+    for claim in entry.competing:
+        lines.append(f"Other value, kept apart: {claim.value} ({claim.independent_sources} independent source(s))")
+        lines += [f"  {claim.origins.get(item, 'other').replace('_', ' ')}: {item}" for item in claim.evidence]
     for line in lines:
         console.print(escape(_printable(line)))
 

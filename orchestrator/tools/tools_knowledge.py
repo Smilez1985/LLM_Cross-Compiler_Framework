@@ -167,8 +167,14 @@ class ArchiveHit(BaseModel):
     score: float = 0.0
     value: Optional[untrusted_text(400)] = None          # the claim's normalized value (phase 2), if it has one
     competing_values: List[untrusted_text(400)] = Field(  # other values pages give for the same key: not confirmed
-        default_factory=list, description="Other values of the same key from web pages; while there is one, Ditto "
-                                          "confirms neither and the person decides")
+        default_factory=list, description="Other values of the same key from web pages, kept apart; while there is "
+                                          "one, Ditto confirms neither and the person decides, unless the entry's "
+                                          "value is the manufacturer's own and no other value is")
+    origins: Dict[str, str] = Field(
+        default_factory=dict, description="Where each evidence item comes from: vendor (the key's manufacturer), "
+                                          "repository, issue, pull_request, forum, other, build or test")
+    manufacturer: str = Field("", description="The manufacturer whose own source states the value; the manufacturer "
+                                              "is the one source of truth, other values are deviations")
 
 
 class ProposeClaimIn(BaseModel):
@@ -193,6 +199,8 @@ class ProposeClaimOut(ToolOutput):
     independent_sources: int = 0
     needed: int = 0
     competing_values: List[untrusted_text(400)] = Field(default_factory=list)
+    manufacturer: str = Field("", description="The manufacturer whose own page states the entry's value (\"\" when "
+                                              "none does): its value is the entry's, other values are kept apart")
 
 
 class ProjectHit(BaseModel):
@@ -403,7 +411,8 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                            status=h.entry.status, confirmed_by=h.entry.confirmed_by,
                            independent_sources=h.entry.independent_sources, created=h.entry.created,
                            evidence=list(h.entry.evidence), score=h.score, value=h.entry.value,
-                           competing_values=[c.value for c in h.entry.competing]) for h in hits[:inp.limit]]
+                           competing_values=[c.value for c in h.entry.competing], origins=dict(h.entry.origins),
+                           manufacturer=h.entry.manufacturer) for h in hits[:inp.limit]]
 
     def propose_archive_claim(inp: ProposeClaimIn) -> ProposeClaimOut:
         """A claim about a page of the knowledge base, checked by the fixed rules of Core/archive_claims.py and, when
@@ -432,9 +441,17 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
         return ProposeClaimOut(outcome=result.outcome if result.outcome != "replaced" else "created",
                                entry_id=entry.id, status=entry.status, confirmed_by=entry.confirmed_by,
                                independent_sources=entry.independent_sources, needed=archive.needed(),
-                               competing_values=[c.value for c in entry.competing])
+                               competing_values=[c.value for c in entry.competing],
+                               manufacturer=entry.manufacturer)
 
     def claim_notes(out: ProposeClaimOut) -> List[str]:
+        if out.competing_values and out.manufacturer and out.status == "confirmed":
+            return [f"The value is {out.manufacturer}'s own; other values ({', '.join(out.competing_values)}) are kept "
+                    "apart as deviations: name them to the person when they may fit the case."]
+        if out.competing_values and out.manufacturer:
+            return [f"The value is {out.manufacturer}'s own; other values ({', '.join(out.competing_values)}) are kept "
+                    f"apart. {count(out.independent_sources, 'independent source', 'independent sources')} of "
+                    f"{out.needed} needed: ask the person before you use it, or find more pages."]
         if out.competing_values:
             return [f"Pages disagree on this key ({', '.join(out.competing_values)}): Ditto confirms neither; ask the "
                     "person before you use it."]

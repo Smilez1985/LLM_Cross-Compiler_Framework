@@ -21,6 +21,13 @@ knowledge base has. Everyone who uses the harness may read it; only the person c
   replaces an entry: another value of the key is kept as a competing claim with its own evidence, and while a key has
   one, Ditto confirms neither (a confirmation of Ditto's own is taken back; the person's stays). Two addresses of
   different domains whose stored passage around the quote is the same count as one source (a mirror).
+- Phase 2, part 3, step 3a: every evidence item has its origin (Core/archive_origins.py: the key's manufacturer,
+  a repository, an issue, a pull request, a forum, another page, a build or a test). The manufacturer is the one source
+  of truth: a page of the key's manufacturer whose value differs from an entry that rests on no source of the
+  manufacturer takes the entry's place, and the old value stays as a competing claim (a variant) with its evidence;
+  nothing is dropped (an old value without a typed value, or one the person confirmed, is also kept as a copy). While
+  the entry's value is the manufacturer's and no other value is, the other values do not stop Ditto from confirming it;
+  two values of the manufacturer that differ stay side by side and the person decides.
 - Ditto confirms an entry only when enough independent sources (different registrable domains) say the same: 3, 5 or 7
   by the person's level `ditto_archive_security`. A manufacturer's page or a passed test lets an entry in and never
   confirms it alone.
@@ -35,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from orchestrator.Core.archive_origins import Origins
 from orchestrator.rag.embeddings import check_vectors
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.archive import (
@@ -151,10 +159,12 @@ class DittoArchive:
     the archive is then unavailable), `config` the person's settings."""
 
     def __init__(self, rag_source: Callable[[], Optional[Any]], config: Any = None,
-                 table: Optional[Dict[str, Any]] = None, clock: Optional[Callable[[], str]] = None):
+                 table: Optional[Dict[str, Any]] = None, clock: Optional[Callable[[], str]] = None,
+                 projects: Optional[Callable[[], List[Any]]] = None):
         self._rag_source = rag_source
         self.config = config
         self.table = table if table is not None else archive_sources.load_table()
+        self.origins = Origins(self.table, projects)   # the origin of each source and the manufacturer of a key
         self._clock = clock or (lambda: datetime.now(timezone.utc).isoformat(timespec="seconds"))
         self.logger = get_logger("DittoArchive")
         self.dropped = 0
@@ -202,7 +212,7 @@ class DittoArchive:
     def _entry(self, record: Any) -> ArchiveEntry:
         payload = dict(getattr(record, "payload", None) or {})
         evidence = [e for e in (payload.get("evidence") or []) if valid_evidence(e)]
-        return ArchiveEntry(
+        entry = ArchiveEntry(
             id=str(record.id), key=str(payload.get("key") or ""), text=str(payload.get("content") or ""),
             ground=payload.get("ground") if payload.get("ground") in GROUNDS else "sources", evidence=evidence,
             status="confirmed" if payload.get("status") == "confirmed" else "unconfirmed",
@@ -213,6 +223,16 @@ class DittoArchive:
             independent_sources=self.independent(evidence, self._stored_passages(payload.get("passages"), evidence)),
             passages=self._stored_passages(payload.get("passages"), evidence),
             competing=self._stored_competing(payload.get("competing")), **self._stored_value(payload))
+        return self._with_origins(entry)
+
+    def _with_origins(self, entry: ArchiveEntry) -> ArchiveEntry:
+        """`entry` with the origins of its evidence and of its competing claims' evidence and the manufacturer whose
+        own source states its value, worked out with the current table and manifest (step 3a)."""
+        key = entry.key
+        makers = [m for m in (self.origins.manufacturer(e, key) for e in entry.evidence) if m]
+        claims = [c.model_copy(update={"origins": self.origins.of(c.evidence, key)}) for c in entry.competing]
+        return entry.model_copy(update={"origins": self.origins.of(entry.evidence, key),
+                                        "manufacturer": makers[0] if makers else "", "competing": claims})
 
     @staticmethod
     def _stored_passages(raw: Any, evidence: List[str]) -> Dict[str, str]:
@@ -249,7 +269,7 @@ class DittoArchive:
                 "created": entry.created, "updated": entry.updated, "copied_from": entry.copied_from,
                 "copied_at": entry.copied_at, "value_type": entry.value_type, "value": entry.value,
                 "passages": dict(entry.passages), "competing": [c.model_dump() for c in entry.competing],
-                "embedding_model": model_id}
+                "origins": dict(entry.origins), "manufacturer": entry.manufacturer, "embedding_model": model_id}
 
     @staticmethod
     def _passage(key: str, text: str) -> str:
@@ -257,6 +277,7 @@ class DittoArchive:
 
     def _put(self, rag: Any, store: Any, entry: ArchiveEntry) -> None:
         """Writes `entry` under its id: its sentence is embedded again, so a changed sentence is found by its new words."""
+        entry = self._with_origins(entry)
         embedder, sparse = rag.models()
         passage = [self._passage(entry.key, entry.text)]
         dense = check_vectors(embedder.embed_passages(passage), 1, embedder.dim, embedder.model_id)[0]
@@ -367,6 +388,10 @@ class DittoArchive:
                     update.update(value_type=candidate.value_type, value=candidate.value)
                 entry = old.model_copy(update=update)
                 outcome = "merged" if entry != old else "unchanged"
+            elif old is not None and candidate.origin == "web" and self._takes_over(old, candidate):
+                # the key's manufacturer says another value than an entry no source of the manufacturer backs: its value
+                # becomes the entry's, the old one a competing claim (a variant), nothing dropped (step 3a)
+                entry, outcome = self._promote(rag, store, old, candidate, pid, now), "replaced"
             elif old is not None and candidate.origin == "web":
                 # another value from a web page never replaces: it is a competing claim of the key
                 entry, outcome = self._compete(old, candidate), "contested"
@@ -388,15 +413,57 @@ class DittoArchive:
             if entry.ground == "sources" and sources < (1 if candidate.origin == "web" else 2):
                 return self._drop("the ground 'sources' needs at least two independent sources")
             by_person = entry.status == "confirmed" and entry.confirmed_by == "person"
-            if entry.competing and not by_person:
+            if self._contested(entry) and not by_person:
                 entry = entry.model_copy(update={"status": "unconfirmed", "confirmed_by": None})
             elif sources >= self.needed() and not by_person:
                 entry = entry.model_copy(update={"status": "confirmed", "confirmed_by": "ditto"})
             if outcome == "unchanged" and entry.status == old.status and entry.confirmed_by == old.confirmed_by:
                 return RecordResult("unchanged", entry=old)
-            entry = entry.model_copy(update={"updated": now, "independent_sources": sources})
+            entry = self._with_origins(entry.model_copy(update={"updated": now, "independent_sources": sources}))
             self._put(rag, store, entry)
             return RecordResult(outcome if outcome != "unchanged" else "merged", entry=entry)
+
+    def _takes_over(self, old: ArchiveEntry, candidate: Candidate) -> bool:
+        """Whether `candidate` is the manufacturer's own claim of its key and `old` rests on no source of the manufacturer."""
+        return (self.origins.from_manufacturer(candidate.evidence, candidate.key)
+                and not self.origins.from_manufacturer(old.evidence, old.key))
+
+    def _contested(self, entry: ArchiveEntry) -> bool:
+        """Whether another value stops Ditto from confirming `entry`: any competing claim, unless the entry's value is
+        the manufacturer's and no competing value is (the manufacturer is the standard, step 3a)."""
+        if not entry.competing:
+            return False
+        ours = self.origins.from_manufacturer(entry.evidence, entry.key)
+        rival = any(self.origins.from_manufacturer(c.evidence, entry.key) for c in entry.competing)
+        return not ours or rival
+
+    def _promote(self, rag: Any, store: Any, old: ArchiveEntry, candidate: Candidate, pid: str,
+                 now: str) -> ArchiveEntry:
+        """The entry of `candidate`, the manufacturer's value, with `old` among its competing claims: a competing claim
+        with the manufacturer's value joins the entry with its evidence; the old value is kept as a competing claim
+        when it has a typed value and there is room, and as a copy when it has none, when there is no room or when the
+        person had confirmed it, so nothing is dropped."""
+        evidence, passages = list(candidate.evidence), dict(candidate.passages)
+        claims: List[CompetingClaim] = []
+        for claim in old.competing:
+            if claim.value_type == candidate.value_type and claim.value == candidate.value:
+                evidence = list(dict.fromkeys(evidence + claim.evidence))[:EVIDENCE_MAX]
+                passages = {**claim.passages, **passages}
+            else:
+                claims.append(claim)
+        kept = old.value_type is not None and old.value is not None and len(claims) < COMPETING_MAX
+        if kept:
+            claims.append(CompetingClaim(value_type=old.value_type, value=old.value, text=old.text,
+                                         evidence=list(old.evidence), passages=dict(old.passages),
+                                         independent_sources=self.independent(old.evidence, old.passages)))
+        if not kept or (old.status == "confirmed" and old.confirmed_by == "person"):
+            copy = old.model_copy(update={"id": entry_id(old.key, now), "kind": "copy", "copied_from": old.id,
+                                          "copied_at": now, "competing": []})
+            self._put(rag, store, copy)
+        return ArchiveEntry(id=pid, key=candidate.key, text=candidate.text, ground=candidate.ground,
+                            evidence=evidence, created=now, value_type=candidate.value_type or None,
+                            value=candidate.value or None, passages=_merge_passages({}, passages, evidence),
+                            competing=claims)
 
     def _compete(self, old: ArchiveEntry, candidate: Candidate) -> ArchiveEntry:
         """`old` with `candidate` among its competing claims: the same value as one of them adds its evidence there, a
@@ -561,7 +628,8 @@ class DittoArchive:
                 entry = old.model_copy(update={"text": sentence[:TEXT_MAX], "value": normal, "evidence": public,
                                                "passages": {}, "competing": [], "status": "confirmed",
                                                "confirmed_by": "person"})
-            entry = entry.model_copy(update={"updated": now, "independent_sources": self.independent(entry.evidence)})
+            entry = self._with_origins(entry.model_copy(update={"updated": now, "independent_sources": self.independent(
+                entry.evidence)}))
             self._put(rag, store, entry)
             return entry
         return self._run(write)

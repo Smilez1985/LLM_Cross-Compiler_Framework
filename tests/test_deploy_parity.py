@@ -60,7 +60,10 @@ def told(monkeypatch):
     return shown
 
 
-def wait_for(qapp, condition, seconds=5.0):
+def wait_for(qapp, condition, seconds=30.0):
+    """Processes the GUI's events until `condition()` holds or `seconds` passed; returns as soon as it holds, so the
+    limit costs time only on a failure. 30 s, not 5: on a loaded machine (the full suite on every core) a worker
+    thread's result reached the GUI thread after up to 6.5 s, late but never lost (measured 2026-12-06)."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         qapp.processEvents()
