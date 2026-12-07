@@ -7,8 +7,9 @@
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256, Sha512};
@@ -115,7 +116,34 @@ struct Board {
     uid: u32,
 }
 
+/// Writing a file and starting a process never overlap between the test threads. A child forked by one thread holds
+/// the write descriptor of a script another thread is writing until it runs exec, and running that script then fails
+/// with "Text file busy" (ETXTBSY; rust-lang/rust#114554). The fake systemctl failed to run once in a full workspace
+/// run (2026-12-07), which this race explains; it did not come back in 40 runs under load. `spawn` returns only after
+/// the child ran exec (its descriptors are closed then), so the lock covers the start only, never the wait.
+static FILES_AND_STARTS: Mutex<()> = Mutex::new(());
+
+fn files_and_starts() -> std::sync::MutexGuard<'static, ()> {
+    FILES_AND_STARTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Command::output with the start under FILES_AND_STARTS (stdin closed, stdout and stderr captured, as output does).
+trait RunLocked {
+    fn run_locked(&mut self) -> Output;
+}
+
+impl RunLocked for Command {
+    fn run_locked(&mut self) -> Output {
+        let child = {
+            let _guard = files_and_starts();
+            self.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+        };
+        child.wait_with_output().unwrap()
+    }
+}
+
 fn write_mode(path: &Path, data: &[u8], mode: u32) {
+    let _guard = files_and_starts();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, data).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
@@ -240,8 +268,7 @@ impl Board {
             .args(["--root", self.root.to_str().unwrap(), action, BID])
             .env_clear()
             .env("SUDO_USER", "board")
-            .output()
-            .unwrap();
+            .run_locked();
         (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
@@ -463,23 +490,20 @@ fn hostile_folders_and_values_are_refused() {
     let out = Command::new(env!("CARGO_BIN_EXE_llmcf-install"))
         .args(["--root", b.root.to_str().unwrap(), "apply", "../etc"])
         .env("SUDO_USER", "board")
-        .output()
-        .unwrap();
+        .run_locked();
     assert_eq!(out.status.code(), Some(2));
     for user in ["", "root", "bo ard", "nobody-here"] {
         let out = Command::new(env!("CARGO_BIN_EXE_llmcf-install"))
             .args(["--root", b.root.to_str().unwrap(), "apply", BID])
             .env_clear()
             .env("SUDO_USER", user)
-            .output()
-            .unwrap();
+            .run_locked();
         assert_eq!(out.status.code(), Some(3), "{user}");
     }
     let out = Command::new(env!("CARGO_BIN_EXE_llmcf-install"))
         .args(["--root", b.root.to_str().unwrap(), "run-shell", BID])
         .env("SUDO_USER", "board")
-        .output()
-        .unwrap();
+        .run_locked();
     assert_eq!(out.status.code(), Some(2));
 }
 
@@ -592,8 +616,7 @@ impl Board {
             .args(&args[1..])
             .env_clear()
             .env("SUDO_USER", "board")
-            .output()
-            .unwrap();
+            .run_locked();
         (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
@@ -891,8 +914,7 @@ impl Board {
             .args(["--root", self.root.to_str().unwrap(), "clock", arg])
             .env_clear()
             .env("SUDO_USER", "board")
-            .output()
-            .unwrap();
+            .run_locked();
         (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
@@ -954,16 +976,14 @@ fn a_stamp_out_of_range_or_any_other_argument_is_refused_before_anything_runs() 
         .args(["--root", b.root.to_str().unwrap(), "clock", "2026-11-10T12:30:05Z", "extra"])
         .env_clear()
         .env("SUDO_USER", "board")
-        .output()
-        .unwrap();
+        .run_locked();
     assert_eq!(out.status.code(), Some(2));
     // root itself (no board account through sudo) is refused
     let out = Command::new(env!("CARGO_BIN_EXE_llmcf-install"))
         .args(["--root", b.root.to_str().unwrap(), "clock", "keep"])
         .env_clear()
         .env("SUDO_USER", "root")
-        .output()
-        .unwrap();
+        .run_locked();
     assert_eq!(out.status.code(), Some(3));
 }
 
@@ -1062,8 +1082,7 @@ impl Board {
             .args(&all)
             .env_clear()
             .env("SUDO_USER", "board")
-            .output()
-            .unwrap();
+            .run_locked();
         (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
