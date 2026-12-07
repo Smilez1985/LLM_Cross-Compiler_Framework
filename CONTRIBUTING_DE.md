@@ -143,11 +143,12 @@ Danach pip-audit ([Abschnitt 5](#5-lint--und-sicherheitsprüfungen)) und die Tes
 schlägt fehl, wenn eine Datei abweicht.
 
 Der geplante Update-Lauf (`.github/workflows/deps-update.yml`, dienstags und von Hand) bringt das ganze Lock voran:
-`uv lock --upgrade` mit der Wartezeit, die vier Exporte, pip-audit und die ganze Testmatrix; nur wenn alles grün ist,
-pusht er `deps/update` und öffnet einen Pull-Request nach `development`. Nichts wird automatisch gemergt: Prüfe und
-merge ihn wie jeden anderen Pull-Request. Ein Pull-Request, den der Token des Workflows öffnet, startet keinen anderen
-Workflow; die CI darauf läuft, wenn du sie von Hand startest (oder auf den Branch pushst); der Lauf, der ihn geöffnet
-hat, hat dieselben Tests bestanden.
+`uv lock --upgrade` mit der Wartezeit, die vier Exporte, das erzeugte Manifest der Abhängigkeiten
+(`configs/project_dependencies.yml`, `scripts/dependency_manifest.py`), pip-audit und die ganze Testmatrix; nur wenn
+alles grün ist, pusht er `deps/update` und öffnet einen Pull-Request nach `development`. Nichts wird automatisch
+gemergt: Prüfe und merge ihn wie jeden anderen Pull-Request. Ein Pull-Request, den der Token des Workflows öffnet,
+startet keinen anderen Workflow; die CI darauf läuft, wenn du sie von Hand startest (oder auf den Branch pushst); der
+Lauf, der ihn geöffnet hat, hat dieselben Tests bestanden.
 
 Dependabot öffnet wöchentlich Pull-Requests für Python-Pakete (`pyproject.toml` und `uv.lock`, mit derselben Wartezeit
 von 5 Tagen), GitHub Actions und die Dockerfiles der Targets. Es ändert nur `uv.lock`: Führe die vier Export-Befehle

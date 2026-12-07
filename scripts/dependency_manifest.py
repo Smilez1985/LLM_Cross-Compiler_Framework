@@ -12,7 +12,8 @@ version, its registry page, its repository and its licence as its registry state
 Registry facts come from PyPI's JSON API (`https://pypi.org/pypi/<name>/<version>/json`), crates.io's API
 (`https://crates.io/api/v1/crates/<name>`, one request a second, with the framework's user agent as crates.io's
 policy asks) and, for an Action, GitHub's REST API where it is reachable; a fact the registry does not give is left
-empty, never guessed. It runs on request, never in a build or the CI.
+empty, never guessed. It runs on request, never in a build or the CI; the one exception is the weekly dependency update
+run (.github/workflows/deps-update.yml), which writes it again after `uv lock --upgrade` (DESIGN round 139).
 """
 
 from __future__ import annotations

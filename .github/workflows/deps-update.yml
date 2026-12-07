@@ -53,11 +53,21 @@ jobs:
           uv export --frozen --format requirements-txt --only-group dev --no-emit-project -o requirements-dev.txt
           uv export --frozen --format requirements-txt --only-group resolve --no-emit-project -o requirements-resolve.txt
 
+      # DESIGN round 139: the generated manifest Ditto reads lists what the locks hold, so it is written again here
+      # (tests/test_project_manifest.py fails otherwise). It needs PyYAML only, installed hash-pinned from the export
+      # just made; the registries are asked for the facts of new entries only.
+      - name: The generated manifest of the dependencies (configs/project_dependencies.yml)
+        run: |
+          awk '/^pyyaml==/{p=1} p{print} p&&!/\\$/{exit}' requirements.txt > "$RUNNER_TEMP/pyyaml.txt"
+          python -m pip install --require-hashes --no-deps -r "$RUNNER_TEMP/pyyaml.txt"
+          python scripts/dependency_manifest.py
+          python scripts/dependency_manifest.py --check
+
       - name: Anything new?
         id: diff
         run: |
           if git diff --quiet -- pyproject.toml uv.lock requirements.txt requirements-gui.txt requirements-dev.txt \
-              requirements-resolve.txt; then
+              requirements-resolve.txt configs/project_dependencies.yml; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "Nothing newer inside the ranges after the cooldown."
           else
@@ -77,6 +87,7 @@ jobs:
             requirements-gui.txt
             requirements-dev.txt
             requirements-resolve.txt
+            configs/project_dependencies.yml
           if-no-files-found: error
 
   audit:
@@ -178,7 +189,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c deps/update
           git add pyproject.toml uv.lock requirements.txt requirements-gui.txt requirements-dev.txt \
-            requirements-resolve.txt
+            requirements-resolve.txt configs/project_dependencies.yml
           git commit -m "Dependencies: the newest compatible versions (5-day cooldown, tests and pip-audit green)"
           # The token only for this push, never stored in the checkout (persist-credentials: false).
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
