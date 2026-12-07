@@ -269,7 +269,8 @@ reference `configs/detailed_project_sources.yml` the catalogue does not hold joi
 At runtime the hardware documentation links also fill the Deep Ingest window for a probe's vendor and SDK; see
 [SSOT_ARCHITECTURE.md](../configs/SSOT_ARCHITECTURE.md) for what each file in `configs/` is for.
 The generated part is `configs/project_dependencies.yml`, written by `scripts/dependency_manifest.py` (on request,
-never in a build or the CI; `--offline` writes the lists only, `--check` exits 1 when they are out of date) from
+never in a build or the CI, except the weekly dependency update run, which writes it again after `uv lock
+--upgrade` ([decision](#decision-round-139)); `--offline` writes the lists only, `--check` exits 1 when they are out of date) from
 `uv.lock` (every Python package with its sub-dependencies), `rust/Cargo.lock` (every crate), the Python packages the
 target templates' Dockerfiles install by name (unpinned) and the GitHub Actions of the workflows (pinned by commit),
 each with its version, its registry page, its repository and its licence as the registry states them: PyPI's JSON
@@ -5172,6 +5173,13 @@ Now in: [MCP server, tools and permissions](#mcp-server-tools-and-permissions)
 Decided 2026-12-05, on part 3 of Ditto's archive, phase 2 (origin and variants). On a manufacturer's value against an entry that rests only on forums or repositories: the manufacturer's value becomes the entry's value, and the old one stays as a variant. On when a differing value is a variant and when a contradiction: "jede abweichung vom standart hat einen grund, zb gibt es einen fork von llama.cpp der auf raspberry pi5 targets abzielt und einiges anders macht, seit einem llama.cpp update ist er aber leider nicht emhr brauchbar, ditto muss das herausfinden und die unetrschiede finden damit er es wenn nötig nachbauen kann...". On issues and pull requests as sources: stored as Deep Ingest stores a page. On a manufacturer's own GitHub repositories: everything in them counts, issues and pull requests included. On software: the repository of a project of the manifest counts as the manufacturer for keys about that project. Read as: the manufacturer's value is the standard; every value that differs is a variant with a reason, never a mistake by default, and Ditto researches the reason, what it holds for and whether it still works; a fork's differences from its upstream are recorded so that Ditto can rebuild it on llmcf's current version when it is needed; an issue or pull request Ditto uses as a source is stored in the knowledge base with its state (searching and reading still store nothing); a manufacturer's GitHub owners join its row of the source table.
 
 Now in: [Ditto, the local runtime and the LLM layer](#ditto-the-local-runtime-and-the-llm-layer)
+
+### Round 139
+
+<a id="decision-round-139"></a>
+Decided 2026-12-07, after the weekly dependency update had failed since 2026-11-17: besides a test that read too little of a newer openai release, every update changes `uv.lock` while the generated manifest `configs/project_dependencies.yml` stays as it was, so `tests/test_project_manifest.py` fails and the run never opens its pull request. Asked whether the run should write the manifest again (online, with the registries' facts), write it offline (names and versions only) or leave it to be written by hand, the maintainer chose: the run writes it again, online. `scripts/dependency_manifest.py` keeps running on request everywhere else; the weekly update run is its one scheduled caller.
+
+Now in: [Installer, platforms and dependencies](#installer-platforms-and-dependencies)
 
 ## Versioning and documentation policy
 

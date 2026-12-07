@@ -135,10 +135,12 @@ Then run pip-audit ([section 5](#5-lint-and-security-checks)) and the tests, and
 and the four requirements files together. The CI job "Lock files" runs the same commands and fails when a file differs.
 
 The scheduled update run (`.github/workflows/deps-update.yml`, Tuesdays and by hand) takes the whole lock forward:
-`uv lock --upgrade` with the cooldown, the four exports, pip-audit and the whole test matrix; only when all are green
-does it push `deps/update` and open a pull request to `development`. Nothing is merged automatically: review and merge
-it like any other pull request. A pull request opened with the workflow's token starts no other workflow, so CI on
-it runs when you start it by hand (or push to the branch); the run that opened it has passed the same tests.
+`uv lock --upgrade` with the cooldown, the four exports, the generated manifest of the dependencies
+(`configs/project_dependencies.yml`, `scripts/dependency_manifest.py`), pip-audit and the whole test matrix; only when
+all are green does it push `deps/update` and open a pull request to `development`. Nothing is merged automatically:
+review and merge it like any other pull request. A pull request opened with the workflow's token starts no other
+workflow, so CI on it runs when you start it by hand (or push to the branch); the run that opened it has passed the same
+tests.
 
 Dependabot opens weekly pull requests for Python packages (`pyproject.toml` and `uv.lock`, with the same 5-day
 cooldown), GitHub Actions and the target Dockerfiles. It changes only `uv.lock`: run the four export commands on its

@@ -326,6 +326,14 @@ def test_the_scheduled_update_run_lands_only_when_green():
     assert "--exclude-newer" not in text, "the cooldown comes from pyproject.toml, so uv lock --check agrees"
     for name in ("requirements.txt", "requirements-gui.txt", "requirements-dev.txt", "requirements-resolve.txt"):
         assert f"-o {name}" in lock
+    # DESIGN round 139: the generated manifest follows the new lock (tests/test_project_manifest.py checks it), written
+    # after the exports with PyYAML installed hash-pinned from the new export, and it travels with the update
+    assert lock.index("uv export") < lock.index("python scripts/dependency_manifest.py\n")
+    assert "pip install --require-hashes --no-deps -r \"$RUNNER_TEMP/pyyaml.txt\"" in lock
+    assert "python scripts/dependency_manifest.py --check" in lock
+    manifest = "configs/project_dependencies.yml"
+    upload = next(step for step in jobs["lock"]["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
+    assert manifest in upload["with"]["path"] and manifest in lock.split("Nothing newer")[0]
     ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     assert jobs["test"]["strategy"]["matrix"] == ci["jobs"]["test"]["strategy"]["matrix"], "the full test matrix"
     assert "python -m pytest -ra" in [s.get("run") for s in jobs["test"]["steps"]]
@@ -337,6 +345,7 @@ def test_the_scheduled_update_run_lands_only_when_green():
     assert propose["permissions"] == {"contents": "write", "pull-requests": "write"}
     run = propose["steps"][-1]["run"]
     assert "gh pr create --base development" in run and "push --force origin HEAD:refs/heads/deps/update" in run
+    assert "requirements-resolve.txt configs/project_dependencies.yml" in run.split("git commit")[0]
     assert "merge" not in run.replace("merged automatically", "").replace("Review and merge by hand", "")
     assert re.findall(r"\$\{\{ secrets\.(\w+)", text) == []
     for job in jobs.values():
