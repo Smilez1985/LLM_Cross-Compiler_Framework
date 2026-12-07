@@ -276,7 +276,8 @@ Katalog nicht hat, kommen als Abschnitt `reference.<Abschnitt>` dazu. Zur Laufze
 Hardware außerdem das Deep-Ingest-Fenster für Hersteller und SDK einer Probe; wofür jede Datei in `configs/` da ist,
 steht in [SSOT_ARCHITECTURE_DE.md](../configs/SSOT_ARCHITECTURE_DE.md).
 Der erzeugte Teil ist `configs/project_dependencies.yml`, geschrieben von `scripts/dependency_manifest.py` (auf Anfrage,
-nie in einem Build oder in der CI; `--offline` schreibt nur die Listen, `--check` endet mit 1, wenn sie veraltet sind)
+nie in einem Build oder in der CI, außer im wöchentlichen Update der Abhängigkeiten, das sie nach `uv lock
+--upgrade` neu schreibt ([Entscheidung](#decision-round-139)); `--offline` schreibt nur die Listen, `--check` endet mit 1, wenn sie veraltet sind)
 aus `uv.lock` (jedes Python-Paket mit seinen Unterabhängigkeiten), `rust/Cargo.lock` (jedes Crate), den Python-Paketen,
 die die Dockerfiles der Target-Vorlagen beim Namen installieren (ohne feste Version), und den GitHub Actions der
 Workflows (per Commit festgelegt), jedes mit Version, Seite der Paketquelle, Repository und Lizenz, wie die Paketquelle
@@ -5469,6 +5470,13 @@ Steht jetzt in: [MCP-Server, Tools und Berechtigungen](#mcp-server-tools-und-ber
 Entschieden am 2026-12-05, zu Teil 3 von Dittos Archiv, Phase 2 (Herkunft und Varianten). Zum Wert eines Herstellers gegen einen Eintrag, der sich nur auf Foren oder Repositories stützt: Der Wert des Herstellers wird der Wert des Eintrags, und der alte bleibt als Variante. Dazu, wann ein abweichender Wert eine Variante und wann ein Widerspruch ist: „jede abweichung vom standart hat einen grund, zb gibt es einen fork von llama.cpp der auf raspberry pi5 targets abzielt und einiges anders macht, seit einem llama.cpp update ist er aber leider nicht emhr brauchbar, ditto muss das herausfinden und die unetrschiede finden damit er es wenn nötig nachbauen kann...“. Zu Issues und Pull Requests als Quellen: gespeichert, wie Deep Ingest eine Seite speichert. Zu den eigenen GitHub-Repositories eines Herstellers: Alles darin zählt, auch Issues und Pull Requests. Zu Software: Das Repository eines Projekts des Manifests zählt für Schlüssel über dieses Projekt als Hersteller. Gelesen als: Der Wert des Herstellers ist der Standard; jeder Wert, der abweicht, ist eine Variante mit einem Grund, nie von vornherein ein Fehler, und Ditto recherchiert den Grund, wofür sie gilt und ob sie noch funktioniert; die Unterschiede eines Forks zu seinem Upstream werden festgehalten, damit Ditto ihn bei Bedarf auf der aktuellen Version von llmcf nachbauen kann; ein Issue oder Pull Request, das Ditto als Quelle nutzt, wird mit seinem Stand in der Wissensbasis gespeichert (Suchen und Lesen speichern weiterhin nichts); die GitHub-Besitzer eines Herstellers kommen in seine Zeile der Quellentabelle.
 
 Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-lokale-laufzeit-und-die-llm-schicht)
+
+### Runde 139
+
+<a id="decision-round-139"></a>
+Entschieden am 2026-12-07, nachdem das wöchentliche Update der Abhängigkeiten seit 2026-11-17 gescheitert war: Neben einem Test, der von einer neueren openai-Version zu wenig las, ändert jedes Update `uv.lock`, während das erzeugte Manifest `configs/project_dependencies.yml` bleibt, wie es war; so schlägt `tests/test_project_manifest.py` fehl, und der Lauf öffnet nie seinen Pull Request. Gefragt, ob der Lauf das Manifest neu schreiben soll (online, mit den Angaben der Paketquellen), offline (nur Namen und Versionen) oder ob es von Hand geschrieben wird, entschied der Maintainer: Der Lauf schreibt es neu, online. `scripts/dependency_manifest.py` läuft überall sonst weiter auf Anfrage; der wöchentliche Update-Lauf ist sein einziger geplanter Aufrufer.
+
+Steht jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattformen-und-abhängigkeiten)
 
 ## Versionierung und Dokumentationsregeln
 
