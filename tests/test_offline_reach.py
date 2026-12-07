@@ -191,11 +191,13 @@ def test_offline_mode_gives_every_local_server_the_pinned_client(tmp_path, names
 
 
 def test_a_refused_connection_reads_as_the_plain_refusal():
+    import httpx2
     import openai
     from orchestrator.llm.errors import NotConfigured, map_openai_error
     refused = LocalityRefused(locality.Locality("public.lan", False, "public", ("203.0.113.66",), ("203.0.113.66",)),
                               "the AI provider's server")
-    err = openai.APIConnectionError(request=SimpleNamespace(method="POST", url="http://public.lan/v1"))
+    # a real request of the SDK's HTTP library: newer SDKs read more of it (its headers) than method and address
+    err = openai.APIConnectionError(request=httpx2.Request("POST", "http://public.lan/v1"))
     err.__cause__ = refused
     mapped = map_openai_error(err, preset=load_catalog().get("ollama"), base_url="http://public.lan/v1")
     assert isinstance(mapped, NotConfigured) and "public.lan" in str(mapped) and "on the internet" in str(mapped)
