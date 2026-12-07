@@ -139,11 +139,7 @@ override-dependencies = ["soupsieve>=4.0 ; python_full_version >= '3.11.5'"]
 # Versions taken inside their cooldown on purpose, each up to the second after its upload. An entry ends once the
 # cooldown has passed its date (then it would only hold the package back): scripts/fresh_deps.py drops it in the
 # scheduled update run and in every installer run.
-# pypdf 7.0.0 (security fixes, the person's decision in round 65); filelock 4.2.9 (Dependabot); openai 3.45.0 (the
-# version in the lock before, younger than 5 days on the day of this update).
-pypdf = "2026-11-06T12:10:04Z"
-filelock = "2026-11-04T18:37:11Z"
-openai = "2026-11-04T02:24:11Z"
+# None at the moment (the last ones, pypdf 7.0.0, filelock 4.2.9 and openai 3.45.0, ended on 2026-12-07).
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.14"]
