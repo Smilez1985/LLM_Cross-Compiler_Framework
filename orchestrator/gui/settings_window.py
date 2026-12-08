@@ -136,7 +136,7 @@ class SettingsDialog(QDialog):
         self.lbl_status.setObjectName("lbl_settings_status")
         self.lbl_status.setWordWrap(True)
         bottom.addWidget(self.lbl_status, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         bottom.addWidget(buttons)
         layout.addLayout(bottom)
@@ -326,7 +326,7 @@ class SettingsDialog(QDialog):
 
     def _page_done(self, name: str, dialog: QDialog, result: int) -> None:
         """An embedded page finished: Save keeps it open and says so on the status line; Escape closes the window."""
-        if result != QDialog.Accepted:
+        if result != QDialog.DialogCode.Accepted:
             self.reject()
             return
         if name == "ai":
@@ -581,9 +581,9 @@ class SettingsDialog(QDialog):
         self.table_effective.setHorizontalHeaderLabels([self._t("bld.settings.col.name"),
                                                         self._t("bld.settings.col.value"),
                                                         self._t("bld.settings.col.source")])
-        self.table_effective.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table_effective.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table_effective.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table_effective.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table_effective.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table_effective.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table_effective.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table_effective)
         return page
@@ -620,10 +620,10 @@ class SettingsDialog(QDialog):
         self.table_repos.setObjectName("table_settings_repos")
         self.table_repos.setHorizontalHeaderLabels([self._t("bld.settings.col.repo"), self._t("bld.settings.col.url"),
                                                     self._t("bld.settings.col.variable")])
-        self.table_repos.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table_repos.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table_repos.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table_repos.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table_repos.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table_repos.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table_repos.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table_repos.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table_repos.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table_repos)
         form = QFormLayout()
@@ -730,11 +730,11 @@ class SettingsDialog(QDialog):
         self.table_net.setObjectName("table_settings_local_network")
         self.table_net.setHorizontalHeaderLabels([self._t("net.col.kind"), self._t("net.col.value"),
                                                   self._t("net.col.means")])
-        self.table_net.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table_net.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table_net.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table_net.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table_net.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table_net.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table_net.setWordWrap(True)
-        self.table_net.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table_net.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table_net.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table_net)
         form = QFormLayout()
@@ -778,7 +778,7 @@ class SettingsDialog(QDialog):
         layout.addStretch(1)
         self._net_requests = {}
         self._relay = worker_relay()
-        self._relay.done.connect(self._on_net_result, Qt.QueuedConnection)
+        self._relay.done.connect(self._on_net_result, Qt.ConnectionType.QueuedConnection)
         self._vpn_checked = False   # checked when the tab is first shown (it may run the tailscale command)
         return page
 

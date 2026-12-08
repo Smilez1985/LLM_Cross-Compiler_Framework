@@ -76,7 +76,7 @@ class UpstreamPullRequestPage(QWidget):
         self.txt_diff = self._text("txt_upstream_pr_diff", "upstream.pr.diff", 140)
         diff_row.addWidget(self.txt_diff, stretch=1)
         self.btn_diff_file = self._button("upstream.pr.diff_file", "btn_upstream_pr_diff_file", self.load_diff)
-        diff_row.addWidget(self.btn_diff_file, alignment=Qt.AlignTop)
+        diff_row.addWidget(self.btn_diff_file, alignment=Qt.AlignmentFlag.AlignTop)
         push.addRow(self._t("upstream.pr.diff"), diff_row)
         layout.addLayout(push)
         push_row = QHBoxLayout()
@@ -105,7 +105,7 @@ class UpstreamPullRequestPage(QWidget):
         layout.addWidget(self.lbl_result)
         layout.addStretch(1)
 
-        worker_relay().done.connect(self._done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._done, Qt.ConnectionType.QueuedConnection)
         self.refresh()
 
     # --- helpers ------------------------------------------------------------------------------------------------

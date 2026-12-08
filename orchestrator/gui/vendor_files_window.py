@@ -47,12 +47,12 @@ class LicenceDialog(QDialog):
         self.tick = QCheckBox(ui_text("bld.vendor.accept_tick", self.lang), self)
         self.tick.setObjectName("chk_vendor_accept")
         layout.addWidget(self.tick)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
         self.btn_accept = QPushButton(button_text(ui_text("bld.vendor.accept", self.lang)), self)
         self.btn_accept.setObjectName("btn_vendor_accept")
         self.btn_accept.setEnabled(False)
         self.btn_accept.setAutoDefault(False)
-        buttons.addButton(self.btn_accept, QDialogButtonBox.AcceptRole)
+        buttons.addButton(self.btn_accept, QDialogButtonBox.ButtonRole.AcceptRole)
         self.tick.toggled.connect(self.btn_accept.setEnabled)
         self.btn_accept.clicked.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -84,15 +84,15 @@ class VendorFilesDialog(QDialog):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("table_vendor_files")
         self.table.setHorizontalHeaderLabels([self._t(c) for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
         self.result = plain_label("")
         layout.addWidget(self.result)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_fetch = QPushButton(button_text(self._t("bld.vendor.fetch")), self)
         self.btn_fetch.setObjectName("btn_vendor_fetch")
         self.btn_page = QPushButton(button_text(self._t("bld.vendor.open_page")), self)
@@ -105,7 +105,7 @@ class VendorFilesDialog(QDialog):
                              (self.btn_add, self.add_file), (self.btn_download, self.download)):
             button.setAutoDefault(False)
             button.clicked.connect(lambda *_a, s=slot: s())
-            buttons.addButton(button, QDialogButtonBox.ActionRole)
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.table.itemSelectionChanged.connect(self._enable)
@@ -161,7 +161,7 @@ class VendorFilesDialog(QDialog):
             self._problem(e)
             return False
         dialog = LicenceDialog(asked, self, self.lang)
-        accepted = dialog.exec() == QDialog.Accepted and dialog.tick.isChecked()
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted and dialog.tick.isChecked()
         if not accepted:
             return False
         vf.accept(self.state_dir, asked, actor="gui", accepted=True)
@@ -213,6 +213,6 @@ class VendorFilesDialog(QDialog):
 
 def open_vendor_files(parent: Optional[QWidget], folder: Path, state_dir: Any) -> Optional[VendorFilesDialog]:
     dialog = VendorFilesDialog(folder, state_dir, parent)
-    dialog.setAttribute(Qt.WA_DeleteOnClose, False)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
     dialog.exec()
     return dialog

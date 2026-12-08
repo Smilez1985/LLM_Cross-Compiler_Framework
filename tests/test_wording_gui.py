@@ -64,19 +64,19 @@ def test_the_card_shows_after_resting_stays_on_the_card_and_hides_after_leaving(
     from PySide6.QtCore import QEvent, Qt
     holder, label = _shown_label("Quantization:", "quantization")
     controller = explain.hover_controller()
-    _send(label, QEvent.Enter)
+    _send(label, QEvent.Type.Enter)
     assert controller.show_timer.isActive() and controller.pending is label and controller.card is None
     controller.show_timer.timeout.emit()
     card = controller.card
     assert card is not None and card.isVisible() and card.terms == ["quantization"]
-    assert card.windowFlags() & Qt.ToolTip and not card.pinned, "a hover card, never a focus-taking window"
-    assert card.testAttribute(Qt.WA_ShowWithoutActivating)
+    assert card.windowFlags() & Qt.WindowType.ToolTip and not card.pinned, "a hover card, never a focus-taking window"
+    assert card.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
     assert opened == [], "nothing opens before the person clicks"
-    _send(label, QEvent.Leave)
+    _send(label, QEvent.Type.Leave)
     assert controller.hide_timer.isActive()
-    _send(card, QEvent.Enter)
+    _send(card, QEvent.Type.Enter)
     assert not controller.hide_timer.isActive(), "the card stays while the mouse is on it"
-    _send(card, QEvent.Leave)
+    _send(card, QEvent.Type.Leave)
     assert controller.hide_timer.isActive()
     controller.hide_timer.timeout.emit()
     assert controller.card is None
@@ -87,16 +87,18 @@ def test_leaving_before_the_delay_shows_nothing_and_a_click_closes_the_card(open
     from PySide6.QtCore import QEvent
     holder, label = _shown_label("KV cache", "kv_cache")
     controller = explain.hover_controller()
-    _send(label, QEvent.Enter)
-    _send(label, QEvent.Leave)
+    _send(label, QEvent.Type.Enter)
+    _send(label, QEvent.Type.Leave)
     assert not controller.show_timer.isActive() and controller.pending is None and controller.card is None
     controller.show_for(label)
     assert controller.owner is label
     from PySide6.QtCore import QPointF, Qt
     from PySide6.QtGui import QMouseEvent
     from PySide6.QtWidgets import QApplication
-    QApplication.sendEvent(label, QMouseEvent(QEvent.MouseButtonPress, QPointF(2, 2), label.mapToGlobal(QPointF(2, 2)),
-                                              Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+    QApplication.sendEvent(label, QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(2, 2),
+                                              label.mapToGlobal(QPointF(2, 2)),
+                                              Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                                              Qt.KeyboardModifier.NoModifier))
     assert controller.card is None, "clicking the control itself puts the card away"
     holder.close()
 
@@ -106,7 +108,7 @@ def test_a_widget_deleted_while_waiting_or_showing_is_forgotten(opened):
     from PySide6.QtCore import QEvent
     controller = explain.hover_controller()
     holder, label = _shown_label("GGUF", "gguf")
-    _send(label, QEvent.Enter)
+    _send(label, QEvent.Type.Enter)
     assert controller.pending is label
     shiboken6.delete(holder)   # the window closes while the card waits for the delay
     assert controller.pending is None and not controller.show_timer.isActive()
@@ -131,7 +133,7 @@ def test_the_card_of_a_field_in_a_modal_dialog_can_be_used(opened):
     main.resize(300, 200)
     main.show()
     dialog = QDialog(main)
-    dialog.setWindowModality(Qt.ApplicationModal)
+    dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
     label = explain.term_label("Quantization:", "quantization", parent=dialog)
     QVBoxLayout(dialog).addWidget(label)
     dialog.show()
@@ -139,12 +141,14 @@ def test_the_card_of_a_field_in_a_modal_dialog_can_be_used(opened):
     controller = explain.hover_controller()
     card = controller.show_for(label)
     assert QTest.qWaitForWindowExposed(card)
-    assert card.window() is card and card.windowFlags() & Qt.ToolTip, "still a hover card, not part of the dialog"
+    assert card.window() is card and card.windowFlags() & Qt.WindowType.ToolTip, \
+        "still a hover card, not part of the dialog"
     assert card.windowHandle().transientParent() is dialog.windowHandle(), \
         "it belongs to the dialog, so the dialog's modality does not block it (mouse, Enter and Leave)"
     link = card.links[0]
     center = link.mapTo(card, link.rect().center())
-    QTest.mouseClick(card.windowHandle(), Qt.LeftButton, Qt.NoModifier, QPoint(center.x(), center.y()))
+    QTest.mouseClick(card.windowHandle(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(center.x(),
+                                                                                                            center.y()))
     assert opened == [TERMS["quantization"].link], "its link opens on a click, also over a modal dialog"
     dialog.close()
     main.close()
@@ -170,7 +174,7 @@ def test_the_card_speaks_the_persons_language_and_shows_text_literally(opened):
     card = explain.HoverCard(["npu"], context=MARKUP, lang="de")
     texts = [label.text() for label in card.findChildren(QLabel)]
     assert texts[0] == MARKUP and texts[1] == "NPU" and texts[2].startswith("Neural Processing Unit: ein Teil")
-    assert all(label.textFormat() == Qt.PlainText for label in card.findChildren(QLabel))
+    assert all(label.textFormat() == Qt.TextFormat.PlainText for label in card.findChildren(QLabel))
     link = card.findChild(QPushButton, "glossary_link_npu")
     assert link.property(explain.URL_PROPERTY) == "https://de.wikipedia.org/wiki/KI-Beschleuniger"
     assert link.text().startswith("Mehr dazu: de.wikipedia.org")
@@ -185,7 +189,7 @@ def test_the_card_replaces_the_tooltip_and_keeps_its_text(opened):
     combo.setToolTip(plain.plain_tooltip("Pick a type <b>now</b>"))
     explain.explain(combo, "q4_k_m")
     combo.show()
-    QApplication.sendEvent(combo, QHelpEvent(QEvent.ToolTip, QPoint(2, 2), combo.mapToGlobal(QPoint(2, 2))))
+    QApplication.sendEvent(combo, QHelpEvent(QEvent.Type.ToolTip, QPoint(2, 2), combo.mapToGlobal(QPoint(2, 2))))
     card = explain.hover_controller().card
     assert card is not None and card.terms == ["q4_k_m"]
     assert card.findChildren(QLabel)[0].text() == "Pick a type <b>now</b>", "the widget's own tooltip comes first"
@@ -202,7 +206,7 @@ def test_the_card_shows_a_plain_tooltip_exactly_as_the_tooltip_did(opened):
     combo.setToolTip("Size < 4 GB and <model> name")
     explain.explain(combo, "gguf")
     combo.show()
-    QApplication.sendEvent(combo, QHelpEvent(QEvent.ToolTip, QPoint(2, 2), combo.mapToGlobal(QPoint(2, 2))))
+    QApplication.sendEvent(combo, QHelpEvent(QEvent.Type.ToolTip, QPoint(2, 2), combo.mapToGlobal(QPoint(2, 2))))
     card = explain.hover_controller().card
     assert card.findChildren(QLabel)[0].text() == "Size < 4 GB and <model> name"
     combo.setToolTip("<b>bold</b> words")   # rich text, as Qt itself reads it
@@ -255,14 +259,15 @@ def test_only_plain_f1_opens_the_card(opened):
     combo = QComboBox()
     explain.explain(combo, "gguf")
     combo.show()
-    for modifier in (Qt.ShiftModifier, Qt.ControlModifier, Qt.AltModifier):
-        QApplication.sendEvent(combo, QKeyEvent(QEvent.KeyPress, Qt.Key_F1, modifier))
+    for modifier in (Qt.KeyboardModifier.ShiftModifier, Qt.KeyboardModifier.ControlModifier,
+                     Qt.KeyboardModifier.AltModifier):
+        QApplication.sendEvent(combo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F1, modifier))
         assert explain.hover_controller().card is None, modifier
-        override = QKeyEvent(QEvent.ShortcutOverride, Qt.Key_F1, modifier)
+        override = QKeyEvent(QEvent.Type.ShortcutOverride, Qt.Key.Key_F1, modifier)
         override.ignore()
         QApplication.sendEvent(combo, override)
         assert not override.isAccepted(), modifier
-    QApplication.sendEvent(combo, QKeyEvent(QEvent.KeyPress, Qt.Key_F1, Qt.KeypadModifier))
+    QApplication.sendEvent(combo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F1, Qt.KeyboardModifier.KeypadModifier))
     assert explain.hover_controller().card is not None, "F1 itself, wherever the key sits"
     explain.hover_controller().close_card()
     combo.close()
@@ -277,15 +282,15 @@ def test_f1_and_the_help_button_open_a_pinned_card_for_the_keyboard(opened):
     assert label.buddy() is combo and combo.accessibleName() == "Format"
     assert "GGUF runs with llama.cpp" in combo.accessibleDescription()
     combo.show()
-    QApplication.sendEvent(combo, QKeyEvent(QEvent.KeyPress, Qt.Key_F1, Qt.NoModifier))
+    QApplication.sendEvent(combo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F1, Qt.KeyboardModifier.NoModifier))
     card = explain.hover_controller().card
-    assert card is not None and card.pinned and card.windowFlags() & Qt.Popup == Qt.Popup
+    assert card is not None and card.pinned and card.windowFlags() & Qt.WindowType.Popup == Qt.WindowType.Popup
     assert card.terms == ["model_format"]
-    QApplication.sendEvent(card, QKeyEvent(QEvent.KeyPress, Qt.Key_Escape, Qt.NoModifier))
+    QApplication.sendEvent(card, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
     assert not card.isVisible()
     button = explain.help_button("kv_cache")
     assert button.text() == "?" and button.accessibleName() == "Explain KV cache"
-    assert button.focusPolicy() == Qt.StrongFocus
+    assert button.focusPolicy() == Qt.FocusPolicy.StrongFocus
     button.show()
     button.click()
     card = explain.hover_controller().card
@@ -311,20 +316,20 @@ def test_f1_on_a_marked_field_wins_over_a_windows_f1_shortcut(opened):
     layout.addWidget(label)
     helped = []
     action = QAction("Manual", window)
-    action.setShortcut(QKeySequence(Qt.Key_F1))
-    action.setShortcutContext(Qt.WindowShortcut)
+    action.setShortcut(QKeySequence(Qt.Key.Key_F1))
+    action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
     action.triggered.connect(lambda: helped.append("manual"))
     window.addAction(action)
     window.show()
     window.activateWindow()
     QTest.qWaitForWindowActive(window, 2000)   # a window shortcut needs the active window
     other.setFocus()
-    QTest.keyClick(other, Qt.Key_F1)
+    QTest.keyClick(other, Qt.Key.Key_F1)
     if helped != ["manual"]:
         window.close()
         pytest.skip("this platform plugin does not deliver window shortcuts to an offscreen window")
     combo.setFocus()
-    QTest.keyClick(combo, Qt.Key_F1)
+    QTest.keyClick(combo, Qt.Key.Key_F1)
     card = explain.hover_controller().card
     assert card is not None and card.pinned and card.terms == ["quantization"], "the field's F1 opens its card"
     assert helped == ["manual"], "and the Help shortcut did not fire for it"
@@ -357,11 +362,11 @@ def test_the_keyboard_reaches_a_marked_group_box_and_the_lint_finds_unreachable_
     outer.addWidget(loose)
     assert explain.mark_terms_in(window) == 2
     window.show()
-    QApplication.sendEvent(field, QKeyEvent(QEvent.KeyPress, Qt.Key_F1, Qt.NoModifier))
+    QApplication.sendEvent(field, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F1, Qt.KeyboardModifier.NoModifier))
     card = explain.hover_controller().card
     assert card is not None and card.pinned and card.terms == ["ssh_host_key"]
     explain.hover_controller().close_card()
-    QApplication.sendEvent(own, QKeyEvent(QEvent.KeyPress, Qt.Key_F1, Qt.NoModifier))
+    QApplication.sendEvent(own, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F1, Qt.KeyboardModifier.NoModifier))
     assert explain.hover_controller().card.terms == ["port"], "a field marked itself: its own card"
     explain.hover_controller().close_card()
     assert field.accessibleDescription() == "", "the group's explanation is not read again for every field"
@@ -381,7 +386,7 @@ def test_explain_marks_the_widget_for_screen_readers_and_refuses_unknown_terms()
     assert label.property(explain.TERMS_PROPERTY) == ["gguf"]
     assert TERMS["gguf"].link in label.accessibleDescription()
     assert label.accessibleDescription().startswith("The file format llama.cpp uses")
-    assert label.cursor().shape() == Qt.WhatsThisCursor
+    assert label.cursor().shape() == Qt.CursorShape.WhatsThisCursor
     explain.explain(label, "llama_cpp", "gguf")
     assert label.property(explain.TERMS_PROPERTY) == ["gguf", "llama_cpp"], "each term once"
     with pytest.raises(KeyError):
@@ -496,7 +501,7 @@ def test_the_error_box_says_what_happened_and_folds_the_redacted_details_away(bo
                             details=f"ConnectionError: timed out\n token={token}\n see {home_file}", lang="en")
     box = boxes[-1]
     assert box.windowTitle() == "Something did not work"
-    assert box.summary.text() == MARKUP and box.summary.textFormat() == Qt.PlainText, "never HTML from data"
+    assert box.summary.text() == MARKUP and box.summary.textFormat() == Qt.TextFormat.PlainText, "never HTML from data"
     assert box.why.text() == "The board did not answer." and box.next.text() == "Next step: Check its network cable."
     assert box.btn_details.text() == "Technical details" and not box.btn_details.isChecked()
     assert box.details.isHidden(), "the details are folded away"
@@ -702,10 +707,10 @@ def test_the_first_run_hook_asks_saves_and_applies(tmp_path, monkeypatch, langua
     def answer(dialog):
         dialog.combo_language.setCurrentIndex(dialog.combo_language.findData("de"))
         dialog.chooser.set_form("sie")
-        return QDialog.Accepted
+        return QDialog.DialogCode.Accepted
 
     config = ConfigManager(tmp_path / "cfg")
-    monkeypatch.setattr(form_of_address, "_exec", lambda dialog: QDialog.Rejected)
+    monkeypatch.setattr(form_of_address, "_exec", lambda dialog: QDialog.DialogCode.Rejected)
     assert form_of_address.first_run_language_and_form(config) is None
     assert not (tmp_path / "cfg" / "config.yml").exists() and localization.form_of_address() == "du", \
         "Cancel changes nothing"
@@ -767,7 +772,8 @@ def test_the_builders_format_and_quantization_labels_explain_their_terms(booted_
     assert tab.lbl_format.buddy() is tab.format_combo and tab.lbl_quant.buddy() is tab.quant_combo
     assert tab.lbl_quant.text() == "Quantization:", "technical terms stay English"
     tab.show()
-    QApplication.sendEvent(tab.quant_combo, QKeyEvent(QEvent.KeyPress, Qt.Key_F1, Qt.NoModifier))
+    QApplication.sendEvent(tab.quant_combo, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F1,
+                                                      Qt.KeyboardModifier.NoModifier))
     card = explain.hover_controller().card
     assert card is not None and card.terms == ["quantization"] and opened == []
     explain.hover_controller().close_card()

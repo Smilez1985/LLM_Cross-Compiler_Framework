@@ -115,7 +115,7 @@ def window_framework(make_framework, tmp_path):
 def told(monkeypatch):
     from orchestrator.gui import plain
     shown = []
-    monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or plain.QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or plain.QMessageBox.StandardButton.No)
     return shown
 
 
@@ -133,7 +133,7 @@ def tab(qapp, window_framework, monkeypatch):
 def rows(win):
     from PySide6.QtCore import Qt
     table = win.table_docker
-    return [(table.item(r, 0).text(), table.item(r, 0).checkState() == Qt.Checked, table.item(r, 1).text(),
+    return [(table.item(r, 0).text(), table.item(r, 0).checkState() == Qt.CheckState.Checked, table.item(r, 1).text(),
              table.item(r, 2).text()) for r in range(table.rowCount())]
 
 
@@ -158,7 +158,7 @@ def test_the_table_follows_the_profile_and_keeps_an_untick(tab, window_framework
     win.cb_profiles.setCurrentIndex(win.cb_profiles.findText("Rockchip"))
     win._fill_containers()
     assert rows(win)[0][3] == "--device /dev/rknpu --device /dev/rga"
-    win.table_docker.item(0, 0).setCheckState(Qt.Unchecked)
+    win.table_docker.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
     win.cb_profiles.addItem("Other")
     win.cb_profiles.setCurrentIndex(win.cb_profiles.findText("Other"))
     assert rows(win)[0][1:] == (False, rows(win)[0][2], "none (it runs on the CPU)"), "the untick stays"
@@ -204,7 +204,7 @@ def test_no_container_ticked_packs_nothing_and_says_why(tab, window_framework, m
     from orchestrator.gui import deployment_window
     win, calls = package_window(tab, window_framework, monkeypatch, tmp_path)
     win.grp_docker.setChecked(True)
-    win.table_docker.item(0, 0).setCheckState(Qt.Unchecked)
+    win.table_docker.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
     win._on_package()
     assert calls == [] and "No container is ticked" in told[-1]
     started = []

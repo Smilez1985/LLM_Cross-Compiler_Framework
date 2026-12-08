@@ -29,8 +29,8 @@ from orchestrator.utils.localization import current_language, ui_text
 from orchestrator.utils.wording import technical_details
 
 DETAILS_LIMIT = 20000   # the end of a longer detail is kept (a traceback's last lines matter most)
-ICONS = {"critical": QStyle.SP_MessageBoxCritical, "warning": QStyle.SP_MessageBoxWarning,
-         "information": QStyle.SP_MessageBoxInformation}
+ICONS = {"critical": QStyle.StandardPixmap.SP_MessageBoxCritical, "warning": QStyle.StandardPixmap.SP_MessageBoxWarning,
+         "information": QStyle.StandardPixmap.SP_MessageBoxInformation}
 
 
 def _shown(text: Any) -> str:
@@ -157,7 +157,7 @@ class ErrorDialog(QDialog):
         top = QHBoxLayout()
         icon = QLabel(self)
         icon.setPixmap(self.style().standardIcon(ICONS.get(kind, ICONS["critical"])).pixmap(32, 32))
-        icon.setAlignment(Qt.AlignTop)
+        icon.setAlignment(Qt.AlignmentFlag.AlignTop)
         top.addWidget(icon)
         self.summary = plain_label(_shown(summary) or ui_text("words.error.title", self.lang), self)
         self.summary.setObjectName("error_summary")
@@ -193,9 +193,9 @@ class ErrorDialog(QDialog):
         self.btn_details = self.btn_copy = self.details = self.details_hint = self.copied = None
         if self.details_text:
             self._details_part(layout, details_open)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
-        close = buttons.button(QDialogButtonBox.Close)
+        close = buttons.button(QDialogButtonBox.StandardButton.Close)
         close.setDefault(True)
         close.setFocus()
         layout.addWidget(buttons)
@@ -206,8 +206,8 @@ class ErrorDialog(QDialog):
         self.btn_details.setObjectName("btn_error_details")
         self.btn_details.setText(button_text(ui_text("words.error.details", self.lang)))
         self.btn_details.setCheckable(True)
-        self.btn_details.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.btn_details.setFocusPolicy(Qt.StrongFocus)
+        self.btn_details.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_details.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.btn_details.toggled.connect(self._toggle_details)
         row.addWidget(self.btn_details)
         row.addStretch(1)
@@ -233,7 +233,7 @@ class ErrorDialog(QDialog):
         self._toggle_details(details_open)
 
     def _toggle_details(self, shown: bool) -> None:
-        self.btn_details.setArrowType(Qt.DownArrow if shown else Qt.RightArrow)
+        self.btn_details.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
         self.details.setVisible(shown)
         self.details_hint.setVisible(shown)
         self.adjustSize()

@@ -44,7 +44,7 @@ class GuiInvoker(QObject):
 
     def __init__(self, parent: Optional[QObject] = None):
         super().__init__(parent)
-        self._queued.connect(self._execute, Qt.QueuedConnection)
+        self._queued.connect(self._execute, Qt.ConnectionType.QueuedConnection)
 
     @staticmethod
     def _execute(job: Callable[[], None]) -> None:
@@ -287,7 +287,7 @@ class FillBanner(QFrame):
         self.binding = binding
         self._audit = audit
         self.setObjectName("dittoFillBanner")
-        self.setFrameShape(QFrame.StyledPanel)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setStyleSheet(f"QFrame#dittoFillBanner {{ border: 1px solid {MARK_COLOUR}; border-radius: 3px; }}")
         row = QHBoxLayout(self)
         row.setContentsMargins(6, 3, 6, 3)

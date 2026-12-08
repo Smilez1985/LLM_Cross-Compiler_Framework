@@ -73,9 +73,9 @@ def mark(field: QPlainTextEdit, stretches: Sequence[Tuple[int, int, str]]) -> in
     for start, end, _kind in stretches:
         cursor = QTextCursor(field.document())
         cursor.setPosition(_units(text, start))   # Qt counts UTF-16 code units, Python counts characters
-        cursor.setPosition(_units(text, end), QTextCursor.KeepAnchor)
+        cursor.setPosition(_units(text, end), QTextCursor.MoveMode.KeepAnchor)
         fmt = QTextCharFormat()
-        fmt.setUnderlineStyle(QTextCharFormat.WaveUnderline)
+        fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
         selection = QTextEdit.ExtraSelection()
         selection.cursor, selection.format = cursor, fmt
         selections.append(selection)
@@ -96,12 +96,12 @@ class MarkedText(QPlainTextEdit):
         super().__init__(parent)
         self.setPlainText(value)
         self.setReadOnly(True)
-        self.setFrameShape(QFrame.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.setStyleSheet("QPlainTextEdit { background: transparent; }")
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
         self.document().documentLayout().documentSizeChanged.connect(lambda _size: self._fit())
         self._fit()
 

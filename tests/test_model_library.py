@@ -306,7 +306,7 @@ def test_the_models_tab_and_the_benchmark_window_in_the_main_window(qapp, tmp_pa
     monkeypatch.setattr(mojo_package, "Mojo", FakeMojo)
     monkeypatch.setattr(mojo_package, "offers", lambda framework, report: [])
     monkeypatch.setattr(QDialog, "exec", lambda self: (self.show(), 0)[1])
-    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.StandardButton.No)
     monkeypatch.setattr(main_window.MainOrchestrator, "_open_tool_permissions", lambda self, first_run=False: None)
     from conftest import REPO_ROOT
     win = main_window.MainOrchestrator(REPO_ROOT)

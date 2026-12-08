@@ -1212,8 +1212,9 @@ class TestChatWindow:
         window._on_ai_response(ChatReply(question="q", text=markup, new_messages=[]))
         assert markup in window.feed_view.plain_text()
         labels = [label for label in window.feed_view.findChildren(QLabel) if "evil.example" in label.text()]
-        assert labels and all(label.textFormat() == Qt.PlainText and not label.openExternalLinks()
-                              and not label.textInteractionFlags() & Qt.LinksAccessibleByMouse for label in labels)
+        assert labels and all(label.textFormat() == Qt.TextFormat.PlainText and not label.openExternalLinks()
+                              and not label.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse
+                              for label in labels)
 
 
 # --- no LiteLLM ---------------------------------------------------------------------------------------------------

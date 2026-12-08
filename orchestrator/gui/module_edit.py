@@ -84,7 +84,7 @@ class ModuleEditPanel(QWidget):
         box.addWidget(plain_label(self._t("bld.edit.variables")))
         self.variables_edit = QPlainTextEdit(self.variables_box)
         self.variables_edit.setObjectName("text_module_edit_variables")
-        self.variables_edit.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.variables_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         # a form per value over the YAML (gui/format_form.py), the YAML kept as its advanced view
         from orchestrator.gui.format_form import FormatsForm
         self.variables_form = FormatsForm(self.variables_edit, self.variables_box, lang=self.lang)
@@ -144,7 +144,7 @@ class ModuleEditPanel(QWidget):
         self.deps_runner: Any = None        # a check's runner (tests); None: this computer (HostRunner)
         self._deps_thread: Optional[_DependencyCheck] = None
         layout.addWidget(self.deps_box)
-        split = QSplitter(Qt.Horizontal, self)
+        split = QSplitter(Qt.Orientation.Horizontal, self)
         self.file_list = QListWidget(split)
         self.file_list.setObjectName("list_module_edit_files")
         self.tabs = QTabWidget(split)
@@ -152,7 +152,7 @@ class ModuleEditPanel(QWidget):
         self.diff_view = QPlainTextEdit(self.tabs)
         self.diff_view.setObjectName("text_module_edit_diff")
         self.diff_view.setReadOnly(True)
-        self.diff_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.diff_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.tabs.addTab(self.stack, self._t("bld.edit.text"))
         self.tabs.addTab(self.diff_view, self._t("bld.edit.diff"))
         split.setStretchFactor(1, 4)
@@ -195,7 +195,7 @@ class ModuleEditPanel(QWidget):
         for rel in edit.files:
             editor = QPlainTextEdit(self.stack)
             editor.setObjectName(f"text_module_edit_{rel}")
-            editor.setLineWrapMode(QPlainTextEdit.NoWrap)
+            editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
             editor.setPlainText(edit.text(rel))   # shell code and YAML: never rich text
             editor.textChanged.connect(lambda r=rel, e=editor: self._edited(r, e))
             self.editors[rel] = editor
@@ -300,7 +300,7 @@ class ModuleEditPanel(QWidget):
         self.local_list.clear()
         for name in sorted(values):
             self.local_list.addItem(f"{name} = {self._t('bld.local.hidden')}")
-            self.local_list.item(self.local_list.count() - 1).setData(Qt.UserRole, name)
+            self.local_list.item(self.local_list.count() - 1).setData(Qt.ItemDataRole.UserRole, name)
             if name == keep:
                 self.local_list.setCurrentRow(self.local_list.count() - 1)
         holds = self.edit is not None and any("${LOCAL_" in self.edit.text(rel) for rel in self.edit.files)
@@ -311,7 +311,7 @@ class ModuleEditPanel(QWidget):
 
     def _picked_local(self) -> Optional[str]:
         item = self.local_list.currentItem() or (self.local_list.item(0) if self.local_list.count() == 1 else None)
-        return item.data(Qt.UserRole) if item is not None else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def _store_local(self, name: str, value: str) -> bool:
         from orchestrator.Core import modules_env
@@ -328,7 +328,7 @@ class ModuleEditPanel(QWidget):
         if not ok or not name.strip():
             return
         value, ok = QInputDialog.getText(self, self._t("bld.local.add"), self._t("bld.local.value", name=name.strip()),
-                                         QLineEdit.Password)
+                                         QLineEdit.EchoMode.Password)
         if ok:
             self._store_local(name.strip(), value)
 
@@ -337,7 +337,7 @@ class ModuleEditPanel(QWidget):
         if name is None:
             return
         value, ok = QInputDialog.getText(self, self._t("bld.local.change"), self._t("bld.local.value", name=name),
-                                         QLineEdit.Password)
+                                         QLineEdit.EchoMode.Password)
         if ok:
             self._store_local(name, value)
 
@@ -353,8 +353,9 @@ class ModuleEditPanel(QWidget):
         if name is None:
             return
         answer = plain_box(self, "question", self._t("bld.local.remove"), self._t("bld.local.confirm_remove", name=name),
-                           buttons=QMessageBox.Yes | QMessageBox.No, default=QMessageBox.No)
-        if answer == QMessageBox.Yes:
+                           buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                           default=QMessageBox.StandardButton.No)
+        if answer == QMessageBox.StandardButton.Yes:
             modules_env.remove_value(self._local_state(), self._local_target(), name)
             self.refresh_local_values()
 
@@ -645,7 +646,7 @@ class ModuleEditDialog(QDialog):
         self.repair_view = QPlainTextEdit(self)
         self.repair_view.setObjectName("text_module_repair")
         self.repair_view.setReadOnly(True)
-        self.repair_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.repair_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.repair_view.setMaximumHeight(170)
         layout.addWidget(self.repair_view)
         repair_row = QHBoxLayout()
@@ -661,12 +662,12 @@ class ModuleEditDialog(QDialog):
         layout.addLayout(repair_row)
         self.panel = ModuleEditPanel(self, registry=registry, lang=self.lang)
         layout.addWidget(self.panel, 1)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_save = QPushButton(button_text(ui_text("bld.edit.save", self.lang)), self)
         self.btn_save.setObjectName("btn_module_edit_save")
         self.btn_save.setAutoDefault(False)
         self.btn_save.clicked.connect(lambda *_a: self.save())
-        buttons.addButton(self.btn_save, QDialogButtonBox.AcceptRole)
+        buttons.addButton(self.btn_save, QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.panel.load(ModuleEdit(self.folder))
@@ -796,8 +797,9 @@ class ModuleEditDialog(QDialog):
         from PySide6.QtWidgets import QMessageBox
         answer = QMessageBox.question(self, ui_text("bld.repair.retry_title", self.lang),
                                       ui_text("bld.repair.retry", self.lang, target=one_line(self.folder.name)),
-                                      QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-        if answer != QMessageBox.Yes:
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                      QMessageBox.StandardButton.Yes)
+        if answer != QMessageBox.StandardButton.Yes:
             return False
         self.on_retry(dict(settings, target=self.folder.name))
         return True

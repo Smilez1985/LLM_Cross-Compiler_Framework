@@ -37,7 +37,7 @@ class ModelArchiveDialog(QDialog):
         self.resize(760, 560)
         self._requests: Dict[str, object] = {}
         self._relay = worker_relay()
-        self._relay.done.connect(self._on_result, Qt.QueuedConnection)
+        self._relay.done.connect(self._on_result, Qt.ConnectionType.QueuedConnection)
         self.stop = threading.Event()
 
         layout = QVBoxLayout(self)
@@ -141,19 +141,19 @@ class ModelArchiveDialog(QDialog):
             found = []
         if not found:
             item = QListWidgetItem(self._t("models.archive.none"))
-            item.setFlags(Qt.NoItemFlags)
+            item.setFlags(Qt.ItemFlag.NoItemFlags)
             self.list_archives.addItem(item)
         for archive in found:
             item = QListWidgetItem(self._t("models.archive.row", label=archive.label,
                                            size=format_size(archive.size_bytes, self.lang),
                                            taken=str(archive.taken.get("taken") or "")[:16].replace("T", " ")))
-            item.setData(Qt.UserRole, str(archive.folder))
+            item.setData(Qt.ItemDataRole.UserRole, str(archive.folder))
             self.list_archives.addItem(item)
         self._update_buttons()
 
     def _selected_folder(self) -> Optional[str]:
         items = self.list_archives.selectedItems()
-        return items[0].data(Qt.UserRole) if items else None
+        return items[0].data(Qt.ItemDataRole.UserRole) if items else None
 
     def _update_buttons(self) -> None:
         self.btn_delete.setEnabled(self._selected_folder() is not None)

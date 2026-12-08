@@ -16,12 +16,12 @@ def ask_preflight(parent, result, anyway_key: str = "bld.preflight.anyway") -> b
     """True only when the person goes on anyway, for this one build."""
     box = QMessageBox(parent if isinstance(parent, QWidget) else None)
     box.setWindowTitle(ui_text("bld.preflight.title"))
-    box.setIcon(QMessageBox.Warning)
-    box.setTextFormat(Qt.PlainText)
+    box.setIcon(QMessageBox.Icon.Warning)
+    box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(ui_text("bld.preflight.question", lines="\n".join(result.lines())))
     box.setObjectName("box_builder_preflight")
-    anyway = box.addButton(ui_text(anyway_key), QMessageBox.DestructiveRole)
-    cancel = box.addButton(QMessageBox.Cancel)
+    anyway = box.addButton(ui_text(anyway_key), QMessageBox.ButtonRole.DestructiveRole)
+    cancel = box.addButton(QMessageBox.StandardButton.Cancel)
     box.setDefaultButton(cancel)
     box.exec()
     return box.clickedButton() is anyway

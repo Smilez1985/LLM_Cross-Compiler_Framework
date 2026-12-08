@@ -343,7 +343,7 @@ def open_settings(window, page: Optional[str] = None, section: Optional[str] = N
         except Exception as e:  # noqa: BLE001 - plain text (SEC-M2)
             plain_box(window, "critical", ui_text("bld.settings.title"), one_line(str(e)))
             return None
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.exec()
         if not dialog.reopen:
             break

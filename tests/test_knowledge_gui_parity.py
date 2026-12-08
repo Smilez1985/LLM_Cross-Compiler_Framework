@@ -523,8 +523,9 @@ def test_import_a_passphrase_pack_by_mouse(qapp, world, tmp_path, monkeypatch):
     calls = spy(monkeypatch, world.cm, "prepare_install_file")
     asked = []
     monkeypatch.setattr(community_hub.QMessageBox, "exec",
-                        lambda self: asked.append((self.text(), self.defaultButton() is self.button(QMessageBox.No)))
-                        or QMessageBox.No)
+                        lambda self: asked.append((self.text(),
+                                                   self.defaultButton() is self.button(QMessageBox.StandardButton.No)))
+                        or QMessageBox.StandardButton.No)
     seen = import_dialog_answers(monkeypatch, (tmp_path / "p.lcfpack", "", []), (tmp_path / "p.lcfpack", secret, []))
     hub = hub_for(world)
     try:
@@ -559,7 +560,7 @@ def test_import_only_from_the_senders_in_key_files(qapp, world, tmp_path, monkey
     (tmp_path / "stranger.keys").write_text(cp.public_key_text(stranger.public_key()) + "\n", encoding="utf-8")
     (tmp_path / "bin.keys").write_bytes(b"\xff\xfe\x00\x81")
     calls = spy(monkeypatch, world.cm, "prepare_install_file")
-    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
     shown = errors(monkeypatch)
     seen = import_dialog_answers(monkeypatch, (tmp_path / "plain.zip", "", [tmp_path / "sender.keys"]),
                                  (tmp_path / "p.lcfpack", "", [tmp_path / "bin.keys"]),

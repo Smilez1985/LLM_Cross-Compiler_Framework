@@ -101,7 +101,8 @@ class LanguageAndFormDialog(QDialog):
         layout.addLayout(rows)
         self.chooser = FormOfAddressChooser(form, self, start)
         layout.addWidget(self.chooser)
-        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, self)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+                                        self)
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
@@ -131,7 +132,7 @@ def ask_language_and_form(parent: Optional[QWidget] = None, *, language: Optiona
                           form: Optional[str] = None) -> Optional[Tuple[str, str]]:
     """Asks for the language and the German form of address; (language, form) or None when cancelled."""
     dialog = LanguageAndFormDialog(parent, language=language, form=form)
-    if _exec(dialog) != QDialog.Accepted:
+    if _exec(dialog) != QDialog.DialogCode.Accepted:
         return None
     return dialog.language(), dialog.form()
 

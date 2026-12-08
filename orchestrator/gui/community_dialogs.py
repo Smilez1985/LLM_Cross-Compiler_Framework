@@ -25,6 +25,7 @@ are data and never rendered as markup.
 from pathlib import Path
 from typing import Any, List, Optional, Sequence, Tuple
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QGroupBox, QHBoxLayout, QHeaderView, QLineEdit, QListWidget, QListWidgetItem,
@@ -39,7 +40,7 @@ KEY_FILE_FILTER = "Key files (*.keys *.txt *.pub);;All files (*)"
 
 def _mono(widget: QPlainTextEdit) -> QPlainTextEdit:
     widget.setReadOnly(True)
-    widget.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+    widget.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
     return widget
 
 
@@ -117,7 +118,7 @@ class PackDetailsDialog(_Dialog):
         inner.addStretch()
         scroll.setWidget(body)
         layout.addWidget(scroll)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -143,7 +144,7 @@ class ImportPackDialog(_Dialog):
         form.addRow(plain_label(self._t("zoo.import.file"), wrap=False), row)
         self.passphrase = QLineEdit(self)
         self.passphrase.setObjectName("edt_zoo_import_passphrase")
-        self.passphrase.setEchoMode(QLineEdit.Password)
+        self.passphrase.setEchoMode(QLineEdit.EchoMode.Password)
         self.passphrase.setPlaceholderText(self._t("zoo.import.passphrase.hint"))
         form.addRow(plain_label(self._t("zoo.import.passphrase"), wrap=False), self.passphrase)
         senders = QHBoxLayout()
@@ -155,8 +156,8 @@ class ImportPackDialog(_Dialog):
         layout.addLayout(form)
         self.problem = plain_label("")
         layout.addWidget(self.problem)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel, self)
-        self.btn_ok = buttons.addButton(button_text(self._t("zoo.import.ok")), QDialogButtonBox.AcceptRole)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
+        self.btn_ok = buttons.addButton(button_text(self._t("zoo.import.ok")), QDialogButtonBox.ButtonRole.AcceptRole)
         self.btn_ok.setObjectName("btn_zoo_import_ok")
         buttons.accepted.connect(self._check)
         buttons.rejected.connect(self.reject)
@@ -238,8 +239,8 @@ class VerifyResultsDialog(_Dialog):
         self.table = QTableWidget(len(results), len(VERIFY_COLUMNS), self)
         self.table.setObjectName("tbl_zoo_verify")
         self.table.setHorizontalHeaderLabels([self._t(c) for c in VERIFY_COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         for row, (folder, prov, trust, problems) in enumerate(results):
             result = "; ".join(problems) if problems else (
@@ -247,7 +248,7 @@ class VerifyResultsDialog(_Dialog):
             for column, value in enumerate((prov.kind, prov.id, prov.version, str(folder), result)):
                 self.table.setItem(row, column, QTableWidgetItem(one_line(value)))
         layout.addWidget(self.table)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -273,11 +274,11 @@ class PublicKeysDialog(_Dialog):
         layout.addWidget(self.view, 1)
         self.status = plain_label("")
         layout.addWidget(self.status)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_copy = self._button("zoo.keys.copy", self.copy, "btn_zoo_keys_copy")
         self.btn_save = self._button("zoo.keys.save", self.save, "btn_zoo_keys_save")
-        buttons.addButton(self.btn_copy, QDialogButtonBox.ActionRole)
-        buttons.addButton(self.btn_save, QDialogButtonBox.ActionRole)
+        buttons.addButton(self.btn_copy, QDialogButtonBox.ButtonRole.ActionRole)
+        buttons.addButton(self.btn_save, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -353,8 +354,9 @@ class ExportSourceDialog(_Dialog):
         layout.addWidget(self.stack)
         self.problem = plain_label("")
         layout.addWidget(self.problem)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel, self)
-        self.btn_next = buttons.addButton(button_text(self._t("zoo.export.next")), QDialogButtonBox.AcceptRole)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
+        self.btn_next = buttons.addButton(button_text(self._t("zoo.export.next")),
+                                          QDialogButtonBox.ButtonRole.AcceptRole)
         self.btn_next.setObjectName("btn_zoo_export_next")
         buttons.accepted.connect(self._check)
         buttons.rejected.connect(self.reject)
@@ -441,7 +443,7 @@ class SortKnowledgeDialog(_Dialog):
         self.files.setObjectName("lst_zoo_loose")
         for item in loose:
             entry = QListWidgetItem(one_line(f"{item.label} ({self._t('zoo.value.bytes', size=item.size)})"))
-            entry.setData(256, item.label)   # Qt.UserRole
+            entry.setData(Qt.ItemDataRole.UserRole, item.label)
             self.files.addItem(entry)
         if self.files.count():
             self.files.setCurrentRow(0)
@@ -455,8 +457,9 @@ class SortKnowledgeDialog(_Dialog):
         layout.addLayout(form)
         self.problem = plain_label("")
         layout.addWidget(self.problem)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel, self)
-        self.btn_check = buttons.addButton(button_text(self._t("zoo.sort.check")), QDialogButtonBox.AcceptRole)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
+        self.btn_check = buttons.addButton(button_text(self._t("zoo.sort.check")),
+                                           QDialogButtonBox.ButtonRole.AcceptRole)
         self.btn_check.setObjectName("btn_zoo_sort_check")
         self.btn_check.setEnabled(bool(loose))
         buttons.accepted.connect(self._check)
@@ -477,7 +480,7 @@ class SortKnowledgeDialog(_Dialog):
     def values(self) -> Tuple[str, Optional[str], Optional[str]]:
         item = self.files.currentItem()
         topic, target = self.chooser.values()
-        return (str(item.data(256)) if item is not None else ""), topic, target
+        return (str(item.data(Qt.ItemDataRole.UserRole)) if item is not None else ""), topic, target
 
 
 __all__ = ["EXPORT_KINDS", "ExportSourceDialog", "ImportPackDialog", "PackDetailsDialog", "PublicKeysDialog",

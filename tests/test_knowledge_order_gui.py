@@ -41,18 +41,19 @@ def test_sort_loose_knowledge_checks_off_the_gui_thread_and_moves_only_after_yes
     seen = {}
 
     def choose(dialog):
-        seen["files"] = [dialog.files.item(i).data(256) for i in range(dialog.files.count())]
+        from PySide6.QtCore import Qt
+        seen["files"] = [dialog.files.item(i).data(Qt.ItemDataRole.UserRole) for i in range(dialog.files.count())]
         seen["targets"] = []
         dialog.chooser.scope.setCurrentIndex(dialog.chooser.scope.findData("target"))
         seen["targets"] = [dialog.chooser.name.itemText(i) for i in range(dialog.chooser.name.count())]
         dialog._check()
         return dialog.result()
     monkeypatch.setattr(community_dialogs.SortKnowledgeDialog, "exec", choose)
-    answers = [QMessageBox.No, QMessageBox.Yes]
+    answers = [QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes]
     asked = []
 
     def answer(box):
-        asked.append((box.windowTitle(), box.text(), box.defaultButton() == box.button(QMessageBox.No)))
+        asked.append((box.windowTitle(), box.text(), box.defaultButton() == box.button(QMessageBox.StandardButton.No)))
         return answers.pop(0)
     monkeypatch.setattr(community_hub.QMessageBox, "exec", answer)
     hub = hub_for(world)

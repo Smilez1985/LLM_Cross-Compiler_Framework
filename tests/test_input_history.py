@@ -386,7 +386,7 @@ class TestDeploymentWindow:
 
         win = DeploymentWindow(framework)
         item = QListWidgetItem("build")
-        item.setData(Qt.UserRole, str(tmp_path / "build"))
+        item.setData(Qt.ItemDataRole.UserRole, str(tmp_path / "build"))
         win.list_artifacts.addItem(item)
         win.list_artifacts.setCurrentItem(item)
         return win

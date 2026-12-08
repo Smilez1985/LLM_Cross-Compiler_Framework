@@ -94,8 +94,8 @@ class AllowCommandDialog(QDialog):
             for name in prop.secrets:
                 field = QLineEdit(self)
                 field.setObjectName(f"txt_allow_secret_{name}")
-                field.setEchoMode(QLineEdit.Password)
-                field.setAttribute(Qt.WA_InputMethodEnabled, False)
+                field.setEchoMode(QLineEdit.EchoMode.Password)
+                field.setAttribute(Qt.WidgetAttribute.WA_InputMethodEnabled, False)
                 field.textChanged.connect(self._update_buttons)
                 form.addRow(plain_label(_t("allow.secret", self.lang,
                                            secret=_secret_name(step.params[name], self.lang)), wrap=False), field)
@@ -108,7 +108,7 @@ class AllowCommandDialog(QDialog):
         self.output.setObjectName("txt_allow_output")
         self.output.setReadOnly(True)
         self.output.setMaximumBlockCount(500)
-        self.output.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.output.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.output.setVisible(False)
         layout.addWidget(self.output, stretch=1)
         self.lbl_status = plain_label("")
@@ -130,7 +130,7 @@ class AllowCommandDialog(QDialog):
             button.setAutoDefault(False)
             buttons.addWidget(button)
         self.btn_no.setDefault(True)   # Enter is a No; only a click on Yes runs anything
-        self.btn_no.setFocus(Qt.OtherFocusReason)
+        self.btn_no.setFocus(Qt.FocusReason.OtherFocusReason)
         layout.addLayout(buttons)
         self.btn_yes.clicked.connect(self.allow)
         self.btn_no.clicked.connect(self.decline)
@@ -312,7 +312,7 @@ def ask_to_run(window: Any, step: Any, parent: Optional[QWidget] = None, lang: O
             open_object(window, prop.target)
         return None
     dialog = AllowCommandDialog(prop, window, parent=parent, runner=runner)
-    dialog.setAttribute(Qt.WA_DeleteOnClose, False)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
     if window is not None:
         window.allow_command_dialog = dialog   # kept alive while it runs
     dialog.show()

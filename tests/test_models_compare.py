@@ -68,7 +68,7 @@ def test_the_dialog_measures_the_ticked_models_against_the_base(qapp):
     try:
         assert dialog.list_compare_models.count() == 2   # only GGUF files
         assert dialog.run() is False and calls == []      # nothing ticked
-        dialog.list_compare_models.item(1).setCheckState(Qt.Checked)
+        dialog.list_compare_models.item(1).setCheckState(Qt.CheckState.Checked)
         dialog.cmb_compare_base.setCurrentIndex(1)        # model-F16.gguf
         assert dialog.run()
         import time

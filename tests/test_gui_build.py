@@ -20,6 +20,7 @@ import yaml
 from conftest import REPO_ROOT
 
 pytest.importorskip("PySide6")
+from PySide6.QtWidgets import QMessageBox  # noqa: E402
 
 ROCKCHIP_YML = REPO_ROOT / "targets" / "Rockchip" / "target.yml"
 DIGEST = "sha256:" + "cd" * 32
@@ -35,11 +36,12 @@ class Boxes:
         from PySide6.QtWidgets import QMessageBox
         from orchestrator.gui import plain
         self.shown = []
-        self.answer = QMessageBox.No if answer is None else answer
+        self.answer = QMessageBox.StandardButton.No if answer is None else answer
 
         def fake_exec(box):
             self.shown.append((box.icon(), box.windowTitle(), box.text(),
-                               box.defaultButton() is not None and box.defaultButton() is box.button(QMessageBox.No)))
+                               box.defaultButton() is not None
+                               and box.defaultButton() is box.button(QMessageBox.StandardButton.No)))
             return self.answer
         monkeypatch.setattr(plain, "_exec", fake_exec)
 
@@ -508,7 +510,7 @@ def test_removing_an_override_asks_first_with_no_as_the_default(qapp, settings_f
     assert "REDACTED" in question and settings_framework.password not in question
     assert str(Path(settings_framework.config.config_dir) / "config.yml") in question
     assert "llama_cpp" in settings_framework.config.get("source_repositories"), "No keeps it"
-    boxes.answer = QMessageBox.Yes
+    boxes.answer = QMessageBox.StandardButton.Yes
     dialog.table_repos.selectRow(0)
     dialog.btn_repo_remove.click()
     assert "llama_cpp" not in settings_framework.config.get("source_repositories")
@@ -520,8 +522,9 @@ def test_the_removal_question_has_no_as_its_default_button(qapp, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     from orchestrator.gui import plain
     seen = []
-    monkeypatch.setattr(plain, "_exec", lambda box: seen.append(box.defaultButton() is box.button(QMessageBox.No))
-                        or QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec",
+                        lambda box: seen.append(box.defaultButton() is box.button(QMessageBox.StandardButton.No))
+                        or QMessageBox.StandardButton.No)
     assert plain.ask(None, "t", "q") is False and seen == [True]
 
 
@@ -534,8 +537,9 @@ MODULE = {"module_name": "Orange_Pi_5", "architecture": "aarch64", "sdk": "rknn-
 
 
 class WizardBox:
-    """wizards.QMessageBox without windows: every box is recorded."""
-    Information, Critical, Ok, Yes, No = 1, 2, 1, 16384, 65536
+    """wizards.QMessageBox without windows: every box is recorded. Its enums are the real ones (the code reads their
+    full names, QMessageBox.Icon.Information)."""
+    Icon, StandardButton = QMessageBox.Icon, QMessageBox.StandardButton
     shown = []
 
     def __init__(self, icon, title, text, buttons=None, parent=None):
@@ -729,7 +733,7 @@ def pin_lookup(monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     from orchestrator.gui import plain, wizards
     from orchestrator.utils import image_registry
-    state = SimpleNamespace(asked=[], threads=[], boxes=[], answer=QMessageBox.Yes, fail=None)
+    state = SimpleNamespace(asked=[], threads=[], boxes=[], answer=QMessageBox.StandardButton.Yes, fail=None)
 
     def inspect(reference, offline=False, client=None):
         state.asked.append((reference, offline))
@@ -775,7 +779,7 @@ def test_an_unpinned_base_image_an_ai_filled_is_pinned_before_the_module_is_save
 
 def test_no_to_the_pinned_image_saves_nothing(qapp, wizard, pin_lookup):
     from PySide6.QtWidgets import QMessageBox
-    pin_lookup.answer = QMessageBox.No
+    pin_lookup.answer = QMessageBox.StandardButton.No
     assert wizard.gui_form.fill({"base_image": "python:3.12-slim"}).filled == ["base_image"]
     wizard.name_edit.setText("Board_N")
     wizard.accept()
@@ -920,7 +924,7 @@ def test_a_community_target_install_is_checked_and_shown(qapp, tmp_path, monkeyp
                         lambda parent, framework, name, lang=None, intro="": checks.append((name, intro)))
 
     class Box:
-        Warning, Question, Yes, No = 1, 2, 16384, 65536
+        Icon, StandardButton = QMessageBox.Icon, QMessageBox.StandardButton   # the real enums
 
         def __init__(self, *args):
             pass
@@ -932,7 +936,7 @@ def test_a_community_target_install_is_checked_and_shown(qapp, tmp_path, monkeyp
             pass
 
         def exec(self):
-            return Box.Yes
+            return Box.StandardButton.Yes
 
     monkeypatch.setattr(community_hub, "QMessageBox", Box)
     tm = SimpleNamespace(initialize=lambda: None)

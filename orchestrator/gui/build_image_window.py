@@ -55,7 +55,7 @@ class BuildImageDialog(QDialog):
         self.resize(760, 620)
         self._requests = {}
         self._relay = worker_relay()
-        self._relay.done.connect(self._on_result, Qt.QueuedConnection)
+        self._relay.done.connect(self._on_result, Qt.ConnectionType.QueuedConnection)
 
         layout = QVBoxLayout(self)
         layout.addWidget(plain_label(self._t("bimg.intro"), self))
@@ -145,7 +145,7 @@ class BuildImageDialog(QDialog):
         self.txt_result.setObjectName("txt_bimg_result")
         self.txt_result.setReadOnly(True)
         layout.addWidget(self.txt_result, 1)
-        close = QDialogButtonBox(QDialogButtonBox.Close, self)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         close.rejected.connect(self.reject)
         layout.addWidget(close)
         self.refresh_images()
@@ -392,7 +392,7 @@ class PreloadDialog(QDialog):
         self.needed = None   # None: not known yet; False: nothing to do
         self._token = None
         self._relay = worker_relay()
-        self._relay.done.connect(self._on_result, Qt.QueuedConnection)
+        self._relay.done.connect(self._on_result, Qt.ConnectionType.QueuedConnection)
         layout = QVBoxLayout(self)
         self.txt_info = QPlainTextEdit(self)
         self.txt_info.setObjectName("txt_preload_info")
@@ -408,9 +408,9 @@ class PreloadDialog(QDialog):
         browse.clicked.connect(self.browse)
         row.addWidget(browse)
         layout.addLayout(row)
-        self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel, self)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
         self.btn_go = self.buttons.addButton(button_text(ui_text("bimg.preload.go", self.lang)),
-                                             QDialogButtonBox.AcceptRole)
+                                             QDialogButtonBox.ButtonRole.AcceptRole)
         self.btn_go.setObjectName("btn_preload_go")
         self.btn_go.setEnabled(False)
         self.buttons.rejected.connect(self.reject)

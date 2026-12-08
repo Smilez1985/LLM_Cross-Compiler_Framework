@@ -808,7 +808,7 @@ def test_the_tabs_trust_of_a_new_host_key_is_audited_as_the_cli_audits_it(qapp, 
     from orchestrator.Core.vault_key import audit_key
     from orchestrator.gui import host_key, plain
     from orchestrator.tools.audit import AuditLog
-    monkeypatch.setattr(plain, "_exec", lambda box: plain.QMessageBox.Yes)
+    monkeypatch.setattr(plain, "_exec", lambda box: plain.QMessageBox.StandardButton.Yes)
     state = tmp_path / "state"
     state.mkdir()
     bare = SimpleNamespace(config=SimpleNamespace(user_state_dir=str(state)))

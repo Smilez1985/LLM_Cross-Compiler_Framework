@@ -109,8 +109,8 @@ class FeedView(QScrollArea):
         self.lang, self.names = lang, names
         self.filter = "all"
         self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFocusPolicy(Qt.NoFocus)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.container = QWidget(self)
         self.container.setObjectName("feedContainer")
         self.list_layout = QVBoxLayout(self.container)
@@ -119,7 +119,7 @@ class FeedView(QScrollArea):
         self.btn_earlier = make_button(text("chat.view.earlier", lang))
         self.btn_earlier.setVisible(False)
         self.btn_earlier.clicked.connect(self.earlier_requested.emit)
-        self.list_layout.addWidget(self.btn_earlier, alignment=Qt.AlignHCenter)
+        self.list_layout.addWidget(self.btn_earlier, alignment=Qt.AlignmentFlag.AlignHCenter)
         self.list_layout.addStretch(1)
         self.empty = text_label(text("chat.view.empty", lang), lang, caption=True)
         self.list_layout.addWidget(self.empty)
@@ -334,7 +334,7 @@ class FeedView(QScrollArea):
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 4, 0, 4)
         title = text_label(text("chat.view.since", self.lang), self.lang)
-        title.setAlignment(Qt.AlignHCenter)
+        title.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(title)
         layout.addWidget(text_label(summary, self.lang, caption=True))
         self._separator = _Row(separator=box, parent=self.container)
@@ -422,7 +422,7 @@ class FeedView(QScrollArea):
         return bool(chain)
 
     def focus_bubble(self, bubble: Bubble) -> None:
-        bubble.setFocus(Qt.OtherFocusReason)
+        bubble.setFocus(Qt.FocusReason.OtherFocusReason)
         self.ensureWidgetVisible(bubble)
 
     def at_bottom(self) -> bool:

@@ -518,7 +518,7 @@ class TestBuilderTabCancel:
         tab._submit_build()
         (rid,) = tab.framework.orchestrator._workflows
         assert tab.btn_cancel.isEnabled() and tab._active_request == rid
-        asked = self.answer(monkeypatch, QMessageBox.Yes)
+        asked = self.answer(monkeypatch, QMessageBox.StandardButton.Yes)
         tab.btn_cancel.click()
         self.finish(tab)
         assert len(asked) == 1 and rid in asked[0][2]
@@ -529,7 +529,7 @@ class TestBuilderTabCancel:
     def test_declining_the_confirmation_cancels_nothing(self, tab, monkeypatch):
         from orchestrator.gui.builder_tab import QMessageBox
         tab._submit_build()
-        self.answer(monkeypatch, QMessageBox.No)
+        self.answer(monkeypatch, QMessageBox.StandardButton.No)
         tab.btn_cancel.click()
         assert tab.framework.orchestrator.cancelled == [] and tab.btn_cancel.isEnabled()
 

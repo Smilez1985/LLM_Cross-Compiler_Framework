@@ -1039,10 +1039,10 @@ def test_hub_maintainer_tab(qapp, world, monkeypatch, tmp_path):
     from orchestrator.gui import community_hub, community_maintainer as panel_module, plain
 
     asked = []
-    answers = {"publish": QMessageBox.No}
+    answers = {"publish": QMessageBox.StandardButton.No}
 
     def fake_exec(box):
-        asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.No)))
+        asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.StandardButton.No)))
         return answers["publish"]
     monkeypatch.setattr(plain, "_exec", fake_exec)
     monkeypatch.setattr(panel_module, "_maintainer", lambda framework, progress: world.m.__setattr__(
@@ -1078,7 +1078,7 @@ def test_hub_maintainer_tab(qapp, world, monkeypatch, tmp_path):
         assert asked and asked[-1][1] and "Publish?" in asked[-1][0]
         wait_tasks(panel, qapp)
         assert world.github.merges == []
-        answers["publish"] = QMessageBox.Yes
+        answers["publish"] = QMessageBox.StandardButton.Yes
         panel.publish()
         wait_tasks(panel, qapp)
         assert world.github.merges == [7, 8], panel.log.toPlainText()

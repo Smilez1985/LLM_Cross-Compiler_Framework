@@ -55,12 +55,12 @@ def _pick_stt(dialog, board):
     from PySide6.QtCore import Qt
     for i in range(dialog.lst_blocks.count()):
         item = dialog.lst_blocks.item(i)
-        if item.data(Qt.UserRole) == "stt-whisper-cpp-program":
-            item.setCheckState(Qt.Checked)
+        if item.data(Qt.ItemDataRole.UserRole) == "stt-whisper-cpp-program":
+            item.setCheckState(Qt.CheckState.Checked)
     dialog._fill_components()
     files = {}
     for r in range(dialog.tbl_files.rowCount()):
-        files[dialog.tbl_files.item(r, 0).data(0x0100)[1]] = r   # Qt.UserRole
+        files[dialog.tbl_files.item(r, 0).data(Qt.ItemDataRole.UserRole)[1]] = r
     dialog.tbl_files.item(files["model"], 3).setText(str(board.wmodel))
     dialog.tbl_files.item(files["model"], 6).setText("MIT")
     dialog.tbl_files.item(files["program"], 3).setText(str(board.prog))
@@ -71,7 +71,8 @@ def test_the_window_lists_the_board_presets_and_blocks_templates_not_choosable(b
     dialog, _board = bundle
     assert dialog.cmb_board.count() == 1 and dialog.selected_board() == DEVICE
     assert dialog.cmb_preset.findData("voice") >= 0
-    states = {dialog.lst_blocks.item(i).data(Qt.UserRole): bool(dialog.lst_blocks.item(i).flags() & Qt.ItemIsEnabled)
+    states = {dialog.lst_blocks.item(i).data(Qt.ItemDataRole.UserRole):
+              bool(dialog.lst_blocks.item(i).flags() & Qt.ItemFlag.ItemIsEnabled)
               for i in range(dialog.lst_blocks.count())}
     assert states["stt-whisper-cpp-program"] and not states["tts-sherpa-onnx"]
 
@@ -363,11 +364,11 @@ def test_build_offers_the_missing_board_package_once_and_builds_it_off_the_gui_t
     dialog, board = bundle
     for i in range(dialog.lst_blocks.count()):
         item = dialog.lst_blocks.item(i)
-        if item.data(Qt.UserRole) == "stt-whisper-cpp":
-            item.setCheckState(Qt.Checked)
+        if item.data(Qt.ItemDataRole.UserRole) == "stt-whisper-cpp":
+            item.setCheckState(Qt.CheckState.Checked)
     dialog._fill_components()
     for r in range(dialog.tbl_files.rowCount()):
-        if dialog.tbl_files.item(r, 0).data(0x0100)[1] == "model":
+        if dialog.tbl_files.item(r, 0).data(Qt.ItemDataRole.UserRole)[1] == "model":
             dialog.tbl_files.item(r, 3).setText(str(board.wmodel))
             dialog.tbl_files.item(r, 6).setText("MIT")
     calls = []

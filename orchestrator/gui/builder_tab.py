@@ -82,13 +82,13 @@ class SSHConnectDialog(QDialog):
         layout = QFormLayout(self)
         self.ip_input = QComboBox()
         self.ip_input.setEditable(True)
-        self.ip_input.setInsertPolicy(QComboBox.NoInsert)
+        self.ip_input.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         fill_recent(self.ip_input, recent)
         self.ip_input.lineEdit().setPlaceholderText("192.168.1.X")
         self.user_input = QLineEdit()
         self.user_input.setPlaceholderText("root / pi / rock")
         self.pass_input = QLineEdit()
-        self.pass_input.setEchoMode(QLineEdit.Password)
+        self.pass_input.setEchoMode(QLineEdit.EchoMode.Password)
         
         layout.addRow("Target IP:", self.ip_input)
         layout.addRow("Username:", self.user_input)
@@ -96,7 +96,7 @@ class SSHConnectDialog(QDialog):
         layout.addRow("Password:", self.pass_input)
         self._add_port_and_label(layout)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -383,7 +383,7 @@ class SpriteAnimationWidget(QLabel):
         self.interval = interval
         self.current_frame = 0
         self.setFixedSize(120, 120)
-        self.setAlignment(Qt.AlignCenter)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if image_path.exists():
             self.sprite_sheet = QPixmap(str(image_path))
         else:
@@ -406,7 +406,8 @@ class SpriteAnimationWidget(QLabel):
         if self.frame_width <= 1: return
         x = self.current_frame * self.frame_width
         frame = self.sprite_sheet.copy(QRect(x, 0, self.frame_width, self.frame_height))
-        self.setPixmap(frame.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.setPixmap(frame.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                    Qt.TransformationMode.SmoothTransformation))
         self.current_frame = (self.current_frame + 1) % self.frame_count
 
 class BuilderTab(QWidget):
@@ -440,7 +441,7 @@ class BuilderTab(QWidget):
         self.model_input = QComboBox()
         self.model_input.setObjectName("combo_builder_model")
         self.model_input.setEditable(True)
-        self.model_input.setInsertPolicy(QComboBox.NoInsert)
+        self.model_input.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.model_input.setPlaceholderText("HuggingFace ID or Path")
         self.model_input.lineEdit().setPlaceholderText("HuggingFace ID or Path")
         recent = self._recent("model")
@@ -633,7 +634,7 @@ class BuilderTab(QWidget):
         self.dataset_combo = QComboBox()
         self.dataset_combo.setObjectName("combo_builder_dataset")
         self.dataset_combo.setEditable(True)
-        self.dataset_combo.setInsertPolicy(QComboBox.NoInsert)
+        self.dataset_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.dataset_combo.lineEdit().setPlaceholderText(self._dataset_placeholder())
         self.dataset_combo.setAccessibleName("Calibration dataset")
         fill_recent(self.dataset_combo, self._recent("dataset"), text="")
@@ -747,7 +748,7 @@ class BuilderTab(QWidget):
         self.log_area = QPlainTextEdit()
         self.log_area.setReadOnly(True)
         self.log_area.setStyleSheet("font-family: Consolas; background: #222; color: #0f0;")
-        self.log_area.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.log_area.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.log_area.customContextMenuRequested.connect(self._log_context_menu)
         right_col.addWidget(self.log_area, 1)
         # The running build: stage and percent, and its live log with search and a level filter
@@ -773,10 +774,11 @@ class BuilderTab(QWidget):
             else:
                 wid = QLabel()
                 if path.exists():
-                    wid.setPixmap(QPixmap(str(path)).scaled(100, 100, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                    wid.setPixmap(QPixmap(str(path)).scaled(100, 100, Qt.AspectRatioMode.KeepAspectRatio,
+                                                            Qt.TransformationMode.SmoothTransformation))
                 else:
                     wid.setText(state)
-                    wid.setAlignment(Qt.AlignCenter)
+                    wid.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.avatar_stack.addWidget(wid)
             self.avatars[state] = wid
         self.avatar_stack.setCurrentWidget(self.avatars["default"])
@@ -838,13 +840,13 @@ class BuilderTab(QWidget):
             if not folder:
                 return
         if pair is None:
-            box = QMessageBox(QMessageBox.Question, ui_text("deploy.kit.title"), ui_text("deploy.kit.question"),
-                              QMessageBox.Ok | QMessageBox.Cancel, self)
+            box = QMessageBox(QMessageBox.Icon.Question, ui_text("deploy.kit.title"), ui_text("deploy.kit.question"),
+                              QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel, self)
             check = QCheckBox(ui_text("deploy.kit.pair"), box)
             check.setObjectName("chk_deploy_kit_pair")
             check.setChecked(True)
             box.setCheckBox(check)
-            if box.exec() != QMessageBox.Ok:
+            if box.exec() != QMessageBox.StandardButton.Ok:
                 return
             pair = check.isChecked()
         home = state_dir(self.framework)
@@ -956,7 +958,7 @@ class BuilderTab(QWidget):
             # a board that cannot take the root-owned key line: the person's questions, asked in the GUI thread
             self._tier_token = object()
             if not getattr(self, "_tier_relay", False):
-                worker_relay().done.connect(self._on_tier_question, Qt.QueuedConnection)
+                worker_relay().done.connect(self._on_tier_question, Qt.ConnectionType.QueuedConnection)
                 self._tier_relay = True
             worker = self.probe_worker
             worker.chooser = GuiTierChooser(self._tier_token, tell=lambda text: worker.line.emit(text))
@@ -1151,7 +1153,7 @@ class BuilderTab(QWidget):
         else:
             # A target without capabilities (e.g. from the module wizard): no board, or one the user types.
             self.board_combo.setEditable(True)
-            self.board_combo.setInsertPolicy(QComboBox.NoInsert)
+            self.board_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
             self.board_combo.addItem("(none)", None)
             for board in self._recent("board"):
                 self.board_combo.addItem(board, board)
@@ -1166,7 +1168,7 @@ class BuilderTab(QWidget):
         self._update_quant_options()
 
     # The chip of an entry of `capabilities.variants` (its value is the board it points to)
-    CHIP_ROLE = Qt.UserRole + 1
+    CHIP_ROLE = Qt.ItemDataRole.UserRole + 1
 
     def _add_board_entries(self, caps, fmt) -> None:
         """The target's boards for the format, each with its profile's guidance on model sizes as the tooltip, and
@@ -1179,7 +1181,7 @@ class BuilderTab(QWidget):
             sizes = board_tooltip(data, board)
             if sizes:
                 self.board_combo.setItemData(self.board_combo.count() - 1,
-                                             ui_text("bld.board.sizes.tip", text=sizes), Qt.ToolTipRole)
+                                             ui_text("bld.board.sizes.tip", text=sizes), Qt.ItemDataRole.ToolTipRole)
             for chip in caps.variants_of(board):
                 entry = caps.variants[chip]
                 tip = ui_text("bld.board.variant.tip", chip=chip, board=board, reason=entry.reason)
@@ -1187,7 +1189,7 @@ class BuilderTab(QWidget):
                     tip += "\n" + ui_text("bld.board.variant.source", source=entry.source)
                 self.board_combo.addItem(entry.label, board)
                 index = self.board_combo.count() - 1
-                self.board_combo.setItemData(index, tip, Qt.ToolTipRole)
+                self.board_combo.setItemData(index, tip, Qt.ItemDataRole.ToolTipRole)
                 self.board_combo.setItemData(index, chip, self.CHIP_ROLE)
 
     def _selected_chip(self):
@@ -1413,7 +1415,7 @@ class BuilderTab(QWidget):
                     tip = self._build_test_line(t.get('id'))
                     if tip:   # a generated module's build test (tested, untested, needs rework) as the tooltip
                         self.target_combo.setItemData(self.target_combo.count() - 1,
-                                                      ui_text("bld.test.tip", line=tip), Qt.ToolTipRole)
+                                                      ui_text("bld.test.tip", line=tip), Qt.ItemDataRole.ToolTipRole)
             idx = self.target_combo.findData(previous)
             if idx >= 0:
                 self.target_combo.setCurrentIndex(idx)
@@ -1453,8 +1455,9 @@ class BuilderTab(QWidget):
         if status != "error" or test.state != "needs_rework":
             return
         answer = QMessageBox.question(self, ui_text("bld.repair.ask_title"), ui_text("bld.repair.ask", target=target),
-                                      QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-        if answer == QMessageBox.Yes:
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                      QMessageBox.StandardButton.Yes)
+        if answer == QMessageBox.StandardButton.Yes:
             self.open_repair(target)
 
     def open_repair(self, target):
@@ -1995,11 +1998,11 @@ class BuilderTab(QWidget):
         from PySide6.QtWidgets import QCheckBox
         box = QMessageBox(self)
         box.setWindowTitle(ui_text("bld.flags.title"))
-        box.setIcon(QMessageBox.Warning)
+        box.setIcon(QMessageBox.Icon.Warning)
         box.setText(question.text())
-        allow = box.addButton(ui_text("bld.flags.allow"), QMessageBox.AcceptRole)
-        standard = box.addButton(ui_text("bld.flags.standard"), QMessageBox.AcceptRole)
-        box.addButton(QMessageBox.Cancel)
+        allow = box.addButton(ui_text("bld.flags.allow"), QMessageBox.ButtonRole.AcceptRole)
+        standard = box.addButton(ui_text("bld.flags.standard"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
         box.setDefaultButton(standard)
         remember = QCheckBox(ui_text("bld.flags.remember"))
         box.setCheckBox(remember)
@@ -2280,8 +2283,8 @@ class BuilderTab(QWidget):
         answer = QMessageBox.question(
             self, "Cancel build",
             f"Cancel build {rid}? Its container is stopped and nothing is written to the output folder.",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if answer != QMessageBox.Yes:
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
             return
         self.btn_cancel.setEnabled(False)
         self._log(f"Cancelling build {rid} ...")

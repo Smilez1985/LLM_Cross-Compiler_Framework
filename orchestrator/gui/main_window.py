@@ -73,10 +73,10 @@ class DittoAvatar(QLabel):
     def __init__(self, asset_dir: Path):
         super().__init__()
         self.asset_dir = asset_dir
-        self.setTextFormat(Qt.PlainText)
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setFixedSize(64, 64)
         self.setScaledContents(True)
-        self.setCursor(Qt.PointingHandCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         
         # Load Sprites
         self.sprites = {
@@ -96,7 +96,7 @@ class DittoAvatar(QLabel):
             self.setText(f"[{state.upper()}]") # Fallback text
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton:
+        if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mousePressEvent(event)
 
@@ -297,7 +297,7 @@ class MainOrchestrator(QMainWindow):
         
         # Spacer to push Ditto to the right
         spacer = QWidget()
-        spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         toolbar.addWidget(spacer)
         
         # The chat panel on the right: unread messages plus questions that wait, as text (no colour alone)
@@ -367,7 +367,7 @@ class MainOrchestrator(QMainWindow):
         window.refresh_data()
         for i in range(window.list_artifacts.count()):
             item = window.list_artifacts.item(i)
-            if item.data(Qt.UserRole) == path:
+            if item.data(Qt.ItemDataRole.UserRole) == path:
                 window.list_artifacts.setCurrentItem(item)
                 break
         self.tabs.setCurrentWidget(window)
@@ -382,14 +382,14 @@ class MainOrchestrator(QMainWindow):
         from orchestrator.gui.gui_state import GuiState
         self.chat_window = ChatWindow(self.framework)
         self.chat_dock = ChatDock(self.chat_window, self, lang=self.chat_window.lang)
-        self.addDockWidget(Qt.RightDockWidgetArea, self.chat_dock)
-        self.resizeDocks([self.chat_dock], [DEFAULT_WIDTH], Qt.Horizontal)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.chat_dock)
+        self.resizeDocks([self.chat_dock], [DEFAULT_WIDTH], Qt.Orientation.Horizontal)
         self.chat_dock.toggleViewAction().setObjectName("act_view_chat")   # mouse paths name it (MENU_LAYOUT)
         self.view_menu.addAction(self.chat_dock.toggleViewAction())
         self.act_focus_chat = QAction(ui_text("chat.view.focus"), self)
         self.act_focus_chat.setObjectName("act_view_focus_chat")
         self.act_focus_chat.setShortcut(QKeySequence("Ctrl+Shift+C"))
-        self.act_focus_chat.setShortcutContext(Qt.ApplicationShortcut)
+        self.act_focus_chat.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
         self.act_focus_chat.triggered.connect(self._focus_chat)
         self.view_menu.addAction(self.act_focus_chat)
         self._setup_console_dock()
@@ -427,8 +427,8 @@ class MainOrchestrator(QMainWindow):
         from orchestrator.gui.chat_panel.console import ConsoleDock, DittoConsole
         self.ditto_console = DittoConsole(self.framework, lang=self.chat_window.lang)
         self.console_dock = ConsoleDock(self.ditto_console, self, lang=self.chat_window.lang)
-        self.addDockWidget(Qt.RightDockWidgetArea, self.console_dock)
-        self.splitDockWidget(self.chat_dock, self.console_dock, Qt.Horizontal)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.console_dock)
+        self.splitDockWidget(self.chat_dock, self.console_dock, Qt.Orientation.Horizontal)
         self.console_dock.hide()   # hidden at the first start; gui_state.json remembers the person's choice
         self.view_menu.addAction(self.console_dock.toggleViewAction())
         self.console_dock.visibilityChanged.connect(self._console_shown)
@@ -447,7 +447,7 @@ class MainOrchestrator(QMainWindow):
             self._console_sized = True
             if not (getattr(self, "gui_state", None) and self.gui_state.console_sized):
                 from orchestrator.gui.chat_panel.console import DEFAULT_WIDTH
-                self.resizeDocks([self.console_dock], [DEFAULT_WIDTH], Qt.Horizontal)
+                self.resizeDocks([self.console_dock], [DEFAULT_WIDTH], Qt.Orientation.Horizontal)
 
     def _chat_language_changed(self, lang: str):
         self.chat_dock.retranslate(lang)

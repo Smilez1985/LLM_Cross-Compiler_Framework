@@ -133,8 +133,8 @@ class HarnessWindow(BoardSteps, QDialog):
         self.edt_answer.returnPressed.connect(self._on_send)
         self.chk_hidden = QCheckBox(self._t("harness.hidden"), self)
         self.chk_hidden.setObjectName("chk_harness_hidden")
-        self.chk_hidden.toggled.connect(lambda on: self.edt_answer.setEchoMode(QLineEdit.Password if on
-                                                                               else QLineEdit.Normal))
+        self.chk_hidden.toggled.connect(lambda on: self.edt_answer.setEchoMode(QLineEdit.EchoMode.Password if on
+                                                                               else QLineEdit.EchoMode.Normal))
         self.btn_send = QPushButton(button_text(self._t("harness.btn.send")), self)
         self.btn_send.setObjectName("btn_harness_send")
         self.btn_send.setAutoDefault(False)
@@ -148,7 +148,7 @@ class HarnessWindow(BoardSteps, QDialog):
         self.txt_report.setObjectName("txt_harness_report")
         self.txt_report.setReadOnly(True)
         layout.addWidget(self.txt_report, stretch=2)
-        close = QDialogButtonBox(QDialogButtonBox.Close, self)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         close.rejected.connect(self.reject)
         layout.addWidget(close)
         self._init_steps()
@@ -192,7 +192,7 @@ class HarnessWindow(BoardSteps, QDialog):
                 runs = []
             for s in runs:
                 item = QListWidgetItem(one_line(f"{s.run}  {s.mode}  {s.status}  {s.outcome or '-'}  {s.started}"))
-                item.setData(Qt.UserRole, s.run)
+                item.setData(Qt.ItemDataRole.UserRole, s.run)
                 self.lst_runs.addItem(item)
                 if s.run == chosen:
                     item.setSelected(True)
@@ -200,7 +200,7 @@ class HarnessWindow(BoardSteps, QDialog):
 
     def selected_run(self) -> Optional[str]:
         items = self.lst_runs.selectedItems() if hasattr(self, "lst_runs") else []
-        return items[0].data(Qt.UserRole) if items else None
+        return items[0].data(Qt.ItemDataRole.UserRole) if items else None
 
     def _update_buttons(self) -> None:
         busy = self.running
@@ -336,20 +336,20 @@ class HarnessWindow(BoardSteps, QDialog):
             self._say(result)
             return
         if token is not None and token is self._progress_token and isinstance(result, OutputChunk):
-            self.output.moveCursor(QTextCursor.End)
+            self.output.moveCursor(QTextCursor.MoveOperation.End)
             self.output.insertPlainText(str(result))
-            self.output.moveCursor(QTextCursor.End)
+            self.output.moveCursor(QTextCursor.MoveOperation.End)
             return
         super()._finished(token, result)
 
     def _say(self, text: str) -> None:
         """A line of the window between the installer's output: on a line of its own."""
-        self.output.moveCursor(QTextCursor.End)
+        self.output.moveCursor(QTextCursor.MoveOperation.End)
         current = self.output.toPlainText()
         if current and not current.endswith("\n"):
             self.output.insertPlainText("\n")
         self.output.insertPlainText((one_line(text) if "\n" not in text else text) + "\n")
-        self.output.moveCursor(QTextCursor.End)
+        self.output.moveCursor(QTextCursor.MoveOperation.End)
 
     def _chunk(self, data: bytes) -> None:
         from orchestrator.runtime.bundle import harness_run as hr
@@ -621,7 +621,7 @@ class HarnessWindow(BoardSteps, QDialog):
         dialog, form = _form_dialog(self, self._t("harness.take.title"), text)
         field = QLineEdit(dialog)
         field.setObjectName("edt_harness_take_password")
-        field.setEchoMode(QLineEdit.Password)
+        field.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow("", field)
         return field.text() if _exec(dialog) else ""
 

@@ -816,7 +816,7 @@ def pytest_unconfigure(config):
     from PySide6.QtCore import QCoreApplication, QEvent
     for widget in app.topLevelWidgets():
         widget.deleteLater()
-    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     gc.collect()
     app.shutdown()
 

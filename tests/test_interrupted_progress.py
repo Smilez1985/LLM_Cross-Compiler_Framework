@@ -237,7 +237,7 @@ def test_the_gui_continue_follows_the_build_in_the_builder(qapp, tmp_path, monke
             return 0
 
         def clickedButton(self):
-            return next(b for b in self.buttons() if self.buttonRole(b) == QMessageBox.AcceptRole)
+            return next(b for b in self.buttons() if self.buttonRole(b) == QMessageBox.ButtonRole.AcceptRole)
     monkeypatch.setattr(dialog_module, "QMessageBox", ContinueBox)
     monkeypatch.setattr(dialog_module, "plain_box", lambda *a, **k: boxes.append(a[3]))
     outcome = dialog_module.ask_interrupted(None, framework, BUILD_ID, "en", on_continued=followed.append)
@@ -265,7 +265,7 @@ def test_the_gui_continue_without_a_build_service_hands_no_build_id_to_the_build
             return 0
 
         def clickedButton(self):
-            return next(b for b in self.buttons() if self.buttonRole(b) == QMessageBox.AcceptRole)
+            return next(b for b in self.buttons() if self.buttonRole(b) == QMessageBox.ButtonRole.AcceptRole)
     monkeypatch.setattr(dialog_module, "QMessageBox", ContinueBox)
     monkeypatch.setattr(dialog_module, "plain_box", lambda *a, **k: boxes.append(a[3]))
     outcome = dialog_module.ask_interrupted(None, framework, BUILD_ID, "en", on_continued=followed.append)

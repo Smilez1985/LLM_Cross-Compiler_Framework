@@ -24,22 +24,23 @@ class ChatDock(QDockWidget):
     def __init__(self, panel: QWidget, parent: Optional[QWidget] = None, lang: str = "en"):
         super().__init__(text("chat.panel.title", lang), parent)
         self.setObjectName(OBJECT_NAME)
-        self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
-        self.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable
-                         | QDockWidget.DockWidgetClosable)
+        self.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
+        self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable
+                         | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+                         | QDockWidget.DockWidgetFeature.DockWidgetClosable)
         panel.setMinimumWidth(MIN_WIDTH)
         self.setWidget(panel)
         self.panel = panel
         toggle = self.toggleViewAction()
         toggle.setText(text("chat.view.toggle", lang))
         toggle.setShortcut(QKeySequence(TOGGLE_SHORTCUT))
-        toggle.setShortcutContext(Qt.ApplicationShortcut)
+        toggle.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
 
     def show_without_focus(self) -> bool:
         """Shows a hidden dock without activating it (a new question); False when it was shown already."""
         if not self.isHidden():
             return False
-        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.show()
         self.raise_()
         return True

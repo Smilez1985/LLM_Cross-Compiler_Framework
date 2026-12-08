@@ -143,7 +143,7 @@ def boxes(monkeypatch):
     shown = []
 
     class Box:
-        Critical = Information = Ok = 0
+        Icon, StandardButton = wizards.QMessageBox.Icon, wizards.QMessageBox.StandardButton   # the real enums
 
         def __init__(self, *a, **k):
             shown.append(("box",) + a[1:])

@@ -49,9 +49,9 @@ COLUMNS = ("snapshots.col.name", "snapshots.col.taken", "snapshots.col.size", "s
 
 def _plain(text: str) -> QLabel:
     label = QLabel(text)
-    label.setTextFormat(Qt.PlainText)
+    label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
-    label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     return label
 
 
@@ -75,9 +75,9 @@ class KnowledgeSnapshotsDialog(QDialog):
         layout.addWidget(self.disk)
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setHorizontalHeaderLabels([self._t(c) for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
         self.note = _plain(self._t("snapshots.note"))
@@ -85,7 +85,7 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.storage = _plain("")
         self.storage.setObjectName("lbl_knowledge_storage")
         layout.addWidget(self.storage)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_delete = QPushButton(self._t("snapshots.delete").replace("&", "&&"), self)
         self.btn_export = QPushButton(self._t("snapshots.export").replace("&", "&&"), self)
         self.open_folder = QPushButton(self._t("snapshots.open").replace("&", "&&"), self)
@@ -101,7 +101,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             button.setObjectName(name)   # menus/knowledge.py names them in CLI_PATHS
             button.setAutoDefault(False)
             button.clicked.connect(slot)
-            buttons.addButton(button, QDialogButtonBox.ActionRole)
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.snapshots = []
@@ -109,7 +109,7 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.storage_status = None  # the last storage line's facts (migration.StorageStatus)
         self._convert_token: Optional[object] = None  # the running conversion's (one at a time)
         from orchestrator.gui.worker_relay import worker_relay
-        worker_relay().done.connect(self._converted, Qt.QueuedConnection)
+        worker_relay().done.connect(self._converted, Qt.ConnectionType.QueuedConnection)
         self.reload()
 
     def _t(self, key: str, **values) -> str:
@@ -131,8 +131,8 @@ class KnowledgeSnapshotsDialog(QDialog):
                                             str(snap.path))):
                 cell = QTableWidgetItem(value)   # plain text, never rich text
                 if column == 0:
-                    cell.setFlags(cell.flags() | Qt.ItemIsUserCheckable)
-                    cell.setCheckState(Qt.Unchecked)   # nothing is preselected
+                    cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    cell.setCheckState(Qt.CheckState.Unchecked)   # nothing is preselected
                 self.table.setItem(row, column, cell)
         has = bool(self.snapshots)
         self.btn_delete.setEnabled(has and self.framework is not None)
@@ -258,7 +258,7 @@ class KnowledgeSnapshotsDialog(QDialog):
 
     def ticked(self) -> List[str]:
         return [self.snapshots[r].name for r in range(self.table.rowCount())
-                if self.table.item(r, 0).checkState() == Qt.Checked]
+                if self.table.item(r, 0).checkState() == Qt.CheckState.Checked]
 
     def _box(self, kind: str, text: str) -> None:
         from orchestrator.gui.plain import plain_box
@@ -416,8 +416,9 @@ def offer_snapshot_list(parent, framework: Any, text: str, lang: Optional[str] =
     lang = lang or current_language()
     answer = plain_box(parent, "warning", ui_text("snapshots.no_room.title", lang),
                        f"{text}\n\n{ui_text('snapshots.no_room.offer', lang)}",
-                       buttons=QMessageBox.Open | QMessageBox.Close, default=QMessageBox.Close)
-    if answer != QMessageBox.Open:
+                       buttons=QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Close,
+                       default=QMessageBox.StandardButton.Close)
+    if answer != QMessageBox.StandardButton.Open:
         return False
     state = getattr(getattr(framework, "config", None), "user_state_dir", None)
     if state is None:

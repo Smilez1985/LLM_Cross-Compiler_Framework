@@ -141,17 +141,17 @@ class CommunityHubWindow(QMainWindow):
 
         self.table = QTableWidget(0, 7)
         self.table.setObjectName("tbl_zoo_packs")
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.cellDoubleClicked.connect(lambda _row, _column: self.show_details())
         self.table.setHorizontalHeaderLabels(["Name", "Kind", "Version", "Trust", "Author", "Status", "Action"])
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.setStyleSheet("QTableWidget { background-color: #1e1e1e; color: #eee; gridline-color: #333; } "
                                  "QHeaderView::section { background-color: #333; color: white; }")
         layout.addWidget(self.table)
         self.status_label = QLabel(tr("status.ready", "Ready."))
-        self.status_label.setTextFormat(Qt.PlainText)  # errors quote pack contents
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)  # errors quote pack contents
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
         from orchestrator.gui.community_maintainer import MaintainerPanel
@@ -216,7 +216,8 @@ class CommunityHubWindow(QMainWindow):
             self.table.insertRow(row)
             name = QTableWidgetItem(item.title)
             # The description comes from the index or the pack: plain text, never rendered as HTML.
-            name.setToolTip(QtText.convertFromPlainText(item.description or item.id, Qt.WhiteSpaceNormal))
+            name.setToolTip(QtText.convertFromPlainText(item.description or item.id,
+                                                        Qt.WhiteSpaceMode.WhiteSpaceNormal))
             trust = QTableWidgetItem(item.trust.value)
             trust.setForeground(QColor(TRUST_COLORS.get(item.trust.value, "#eee")))
             status = (f"revoked: {item.revoked}" if item.revoked else
@@ -487,12 +488,12 @@ class CommunityHubWindow(QMainWindow):
         local = prepared.trust == TrustLevel.LOCAL
         title = (ui_text("zoo.sort.title", self.lang) if getattr(prepared, "loose_file", None) is not None
                  else "Install community pack")
-        box = QMessageBox(QMessageBox.Warning if local else QMessageBox.Question, title,
-                          prepared.summary(), QMessageBox.Yes | QMessageBox.No, self)
+        box = QMessageBox(QMessageBox.Icon.Warning if local else QMessageBox.Icon.Question, title,
+                          prepared.summary(), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
         # The summary quotes the pack (author, notes): as HTML it could hide the trust level and the warning.
-        box.setTextFormat(Qt.PlainText)
-        box.setDefaultButton(QMessageBox.No)  # deny by default
-        if box.exec() != QMessageBox.Yes:
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setDefaultButton(QMessageBox.StandardButton.No)  # deny by default
+        if box.exec() != QMessageBox.StandardButton.Yes:
             self.comm_manager.discard(prepared)
             self.status_label.setText("Not installed.")
             return
@@ -630,11 +631,11 @@ class CommunityExportDialog(QDialog):
         form.addRow(plain_label(self._t("zoo.export.recipients"), wrap=False), keys_row)
         self.passphrase_edit = QLineEdit()
         self.passphrase_edit.setObjectName("edt_zoo_export_passphrase")
-        self.passphrase_edit.setEchoMode(QLineEdit.Password)
+        self.passphrase_edit.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow(plain_label(self._t("zoo.export.passphrase"), wrap=False), self.passphrase_edit)
         self.passphrase2_edit = QLineEdit()
         self.passphrase2_edit.setObjectName("edt_zoo_export_passphrase2")
-        self.passphrase2_edit.setEchoMode(QLineEdit.Password)
+        self.passphrase2_edit.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow(plain_label(self._t("zoo.export.passphrase2"), wrap=False), self.passphrase2_edit)
         folder_row = QHBoxLayout()
         self.folder_label = plain_label(str(self.out_dir or ""))
