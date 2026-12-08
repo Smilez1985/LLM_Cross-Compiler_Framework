@@ -225,7 +225,7 @@ class TestScanDevice:
         assert scan.output_file is None and ssh["paired"] == [], "no password: no key is installed"
 
     def test_a_failed_login_carries_its_reason_and_is_recorded_for_mojo(self, tmp_path, ssh):
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.runtime.device.trusted import TrustedDevices
         from orchestrator.runtime.scan_steps import DeviceScanError, scan_device
         state = tmp_path / "state"

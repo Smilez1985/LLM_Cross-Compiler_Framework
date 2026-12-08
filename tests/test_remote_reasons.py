@@ -16,7 +16,7 @@ import pytest
 
 paramiko = pytest.importorskip("paramiko")
 
-from orchestrator.runtime.device import reasons  # noqa: E402
+from orchestrator.remote import reasons  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
 
 from test_board_deploy import TARGET, board, manager, package, run  # noqa: E402,F401 - the fake board of the N5 tests

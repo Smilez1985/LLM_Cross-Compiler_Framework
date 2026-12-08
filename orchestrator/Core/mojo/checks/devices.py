@@ -15,7 +15,7 @@ there is a problem to find there"). It reports what the framework recorded, from
 A board with such a recorded problem is offered for a check (Finding.board_check): at a terminal "Check <board> now?
 [y/N]", for an AI the request it can make. A board is contacted only on request, for that one board (`contact`:
 `llmcf mojo --oracle --board NAME`, run_mojo_oracle {"board": "NAME"}): one TCP connection to its SSH port
-(runtime/device/reasons.check_port: no login, no password, no key, no ICMP). Mojo never logs in to a board, so a
+(remote/reasons.check_port: no login, no password, no key, no ICMP). Mojo never logs in to a board, so a
 wrong password or a framework key that is gone (device_auth_failed) shows at the next deploy or benchmark only. The
 device account is never named.
 """
@@ -34,7 +34,7 @@ NO_CONTACT = "Mojo did not contact the board."
 
 def _reason(device, code: str) -> Tuple[str, str]:
     """The person's title and next step for a reason code (address and port, never the account)."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     return (reasons.person_title(code, "en", address=device.host, port=device.port),
             reasons.person_next(code, "en", address=device.host, port=device.port))
 
@@ -132,7 +132,7 @@ def _key_missing(device) -> Finding:
 
 def _from_records(store, device, key: str, name: str) -> Optional[Finding]:
     """The finding of one board from the records only (no network), or None when nothing points to a problem."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     code = f"devices.{device.device_id}"
     if key == "changed":
         title, hint = _reason(device, reasons.HOST_KEY_CHANGED)
@@ -156,7 +156,7 @@ def _from_records(store, device, key: str, name: str) -> Optional[Finding]:
 
 def _checked_now(store, device, key: str, answer: Optional[str]) -> Finding:
     """The finding of one board checked on request: its host key (file) and one connection to its SSH port."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     code = f"devices.{device.device_id}"
     problem = store.reach_problem(device)
     recorded = (f" Recorded: {_recorded(problem)}; that record stays until a deploy, verify or benchmark reaches the "
@@ -191,7 +191,7 @@ def check_devices(framework, contact: Sequence[str] = ()) -> List[Finding]:
     board): no network contact. `contact`: the device IDs of the boards the person or an AI asked to check now (one
     TCP connection to each one's SSH port). Changes nothing, logs in nowhere."""
     from orchestrator.remote import transport
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.runtime.device.trusted import TrustedDevices, board_name
     state_dir = getattr(getattr(framework, "config", None), "user_state_dir", None)
     if state_dir is None:

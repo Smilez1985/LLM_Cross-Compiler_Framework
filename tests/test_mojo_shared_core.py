@@ -22,7 +22,7 @@ from test_mojo_boards import board, counted_port_checks, framework_at, record
 
 def test_boards_to_offer_lists_each_recorded_board_once_by_the_persons_label(tmp_path):
     from orchestrator.Core.mojo.boards import BoardOffer, boards_to_offer
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     state = tmp_path / "state"
     state.mkdir()
     garage = board(state, "192.0.2.11", label="Garage board")
@@ -68,7 +68,7 @@ def test_find_board_takes_a_label_a_device_id_or_an_address_and_says_why_not(tmp
 
 def test_check_board_contacts_only_that_board_once_and_returns_its_finding(tmp_path, monkeypatch):
     from orchestrator.Core.mojo.boards import check_board, trusted_boards
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     state = tmp_path / "state"
     state.mkdir()
     garage = board(state, "192.0.2.11", label="Garage board")

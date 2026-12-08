@@ -61,7 +61,7 @@ def no_network(monkeypatch):
     """Every network connection (IPv4 or IPv6, also the board check's own) is recorded and refused: a check that
     crashes is a Mojo finding, so the test reads the list instead of relying on the exception."""
     import socket
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     attempts = []
     real_connect, real_connect_ex = socket.socket.connect, socket.socket.connect_ex
 
@@ -90,7 +90,7 @@ def test_a_default_oracle_run_opens_no_socket(booted_framework, no_network):
     problems with them; it reports those facts and offers the check."""
     from orchestrator.Core.mojo import Mojo
     from orchestrator.Core.mojo.runner import DEFAULT_CHECKS
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     state = Path(booted_framework.config.user_state_dir)
     off = board(state, "192.0.2.11", label="Garage")
     board(state, "192.0.2.10", label="Kitchen")
@@ -108,7 +108,7 @@ def test_a_default_oracle_run_opens_no_socket(booted_framework, no_network):
 
 def test_recorded_facts_are_reported_with_the_check_offered_without_the_network(state, no_network):
     paramiko = pytest.importorskip("paramiko")
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.utils import ssh_trust
     off = board(state, "192.0.2.11", label="Garage")
     locked = board(state, "192.0.2.12", port=2222, label="Desk")
@@ -140,7 +140,7 @@ def test_recorded_facts_are_reported_with_the_check_offered_without_the_network(
 
 
 def test_a_contact_that_reaches_the_board_ends_its_record_and_a_newer_trust_outdates_it(state):
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.runtime.device.trusted import TrustedDevices
     off = board(state, "192.0.2.11", label="Garage")
     store = TrustedDevices(state)
@@ -159,7 +159,7 @@ def test_a_contact_that_reaches_the_board_ends_its_record_and_a_newer_trust_outd
 
 def test_on_request_only_the_named_board_gets_one_connection(state, monkeypatch):
     from orchestrator.Core.mojo import Mojo
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     off = board(state, "192.0.2.11", label="Garage")
     locked = board(state, "192.0.2.12", port=2222, label="Desk")
     other = board(state, "192.0.2.13", label="Kitchen")
@@ -189,7 +189,7 @@ def test_on_request_only_the_named_board_gets_one_connection(state, monkeypatch)
 
 
 def test_mojo_never_logs_in_to_a_board_and_checks_no_board_without_records(state, monkeypatch):
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     monkeypatch.setattr(reasons, "check_port", lambda *a, **k: pytest.fail("no board was trusted"))
     assert devices_check.check_devices(framework_at(state)) == []
     source = (REPO / "orchestrator/Core/mojo/checks/devices.py").read_text(encoding="utf-8")
@@ -203,7 +203,7 @@ def test_every_board_contact_records_what_it_found(state, monkeypatch, tmp_path)
     the GUI and the deploy tool), the device runtime steps (service.read_key/connect) and the CLI's connection."""
     from types import SimpleNamespace as NS
     from orchestrator.Core.deployment_manager import DeploymentManager, DeployResult
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.runtime.device import service as dev
     from orchestrator.runtime.device.trusted import TrustedDevices
     from orchestrator.utils import ssh_trust
@@ -286,7 +286,7 @@ def test_the_cli_records_in_its_own_state_folder_and_a_verify_rewrites_no_trust(
 # --- on request: the tool for an AI and the person's command ---------------------------------------------------------
 
 def counted_port_checks(monkeypatch, answer=None):
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     asked = []
     monkeypatch.setattr(reasons, "check_port",
                         lambda host, port=22, timeout=reasons.CONNECT_TIMEOUT: asked.append((host, port)) or answer)
@@ -301,7 +301,7 @@ def only_board_checks(monkeypatch):
 
 def test_the_tool_contacts_no_board_names_the_request_and_checks_one_board_by_its_label(booted_framework,
                                                                                     monkeypatch):
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.tools.registry import ToolContext, ToolError
     only_board_checks(monkeypatch)
     state = Path(booted_framework.config.user_state_dir)
@@ -337,7 +337,7 @@ def test_a_board_without_a_label_is_named_to_the_ai_by_its_device_id_never_by_it
     names its device ID, and an address is refused from an AI also when it is such a label; the person's question
     still shows the board's name, and the person's command names the device ID."""
     from test_mojo_cli import run_cli
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.tools.registry import ToolContext, ToolError
     only_board_checks(monkeypatch)
     state = Path(booted_framework.config.user_state_dir)
@@ -361,7 +361,7 @@ def test_a_board_without_a_label_is_named_to_the_ai_by_its_device_id_never_by_it
 
 def test_the_command_contacts_no_board_and_asks_before_checking_one(booted_framework, monkeypatch):
     from test_mojo_cli import run_cli
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     only_board_checks(monkeypatch)
     state = Path(booted_framework.config.user_state_dir)
     off = board(state, "192.0.2.11", label="Garage board")

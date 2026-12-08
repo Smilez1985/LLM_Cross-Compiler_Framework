@@ -179,7 +179,7 @@ class TrustedDevices:
         verify, benchmark, ... that failed with one of the SSH reason codes), or None. A record older than the
         person's last trust of the board (they trusted or paired it again since) is no longer a problem. Reads only
         the file, never the network."""
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         row = (self.last_deploys().get(device.device_id) or {}).get("reach")
         if not isinstance(row, dict):
             return None
@@ -284,7 +284,7 @@ class TrustedDevices:
         is asked to check that one): `code` one of the SSH reason codes records the problem of the step (deploy,
         runtime_deploy, verify, benchmark, probe); "" says the step reached the board and logged in, which ends a
         recorded problem. Never fails the caller's work."""
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         if not DEVICE_ID_RE.fullmatch(device_id or "") or step not in REACH_STEPS \
                 or (code and code not in reasons.REASONS):
             return

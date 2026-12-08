@@ -117,7 +117,7 @@ BLOCKERS: Dict[str, BlockerSpec] = {
     "artifact_busy": BlockerSpec("limit_reached"),
     "device_not_trusted": BlockerSpec("needs_person", person_action=_PAIR, step="board.trust"),
     "host_key_unknown": BlockerSpec("needs_person", person_action=_PAIR, step="board.trust"),
-    # why a board cannot be reached over SSH (eighth round N6; orchestrator/runtime/device/reasons.py)
+    # why a board cannot be reached over SSH (eighth round N6; orchestrator/remote/reasons.py)
     "device_host_key_changed": BlockerSpec("needs_person", person_action="action.check_device",
                                            step="board.forget_key"),
     "device_host_down": BlockerSpec("hardware_unavailable", person_action="action.device_on", step="board.power_on"),

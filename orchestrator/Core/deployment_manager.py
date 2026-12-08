@@ -707,7 +707,7 @@ class DeploymentManager:
         # jump host, so its SSH port is not checked from here: OpenSSH's login through the jump tells.
         proxied = needs_proxy(self._state_dir(), host)
         if not proxied and not self._check_conn(host, port):
-            from orchestrator.runtime.device import reasons
+            from orchestrator.remote import reasons
             down = reasons.check_port(host, port) or reasons.HOST_DOWN
             return DeployResult(False, code=down, reason=f"Target {host} not reachable on port {port} ({down}).")
 
@@ -733,7 +733,7 @@ class DeploymentManager:
 
     def _check_conn(self, ip, port=22) -> bool:
         """Whether the board's SSH port opens (reasons.check_port says why not)."""
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         return reasons.check_port(ip, port, timeout=2) is None
 
     @staticmethod

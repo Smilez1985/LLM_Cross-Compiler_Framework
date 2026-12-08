@@ -111,7 +111,7 @@ class TestTrustedBoards:
         deploy, never "None (failed)" (review of wave 5a)."""
         from click.testing import CliRunner
         from orchestrator import cli as cli_module
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.runtime.device.trusted import TrustedDevices
         state = tmp_path / "state"
         device = trusted(state, paramiko_key)
@@ -159,7 +159,7 @@ class TestTrustedBoards:
         assert person_steps.check_board_entry("fe80::1", "dietpi", None) is None
 
     def test_reading_the_host_key_names_the_reason_when_the_board_does_not_answer(self, tmp_path, monkeypatch):
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.utils import ssh_trust
         monkeypatch.setattr(ssh_trust, "fetch_host_key", lambda host, port: (_ for _ in ()).throw(
             ConnectionRefusedError("refused")))
@@ -461,7 +461,7 @@ class TestConnect:
 
     def test_a_refused_login_keeps_its_reason_for_mojo(self, tmp_path, monkeypatch):
         paramiko = pytest.importorskip("paramiko")
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         self.fake(monkeypatch, login=paramiko.AuthenticationException("no"))
         noted = self.notes(monkeypatch)
         device_id = device_id_of(FakeHostKey())
@@ -471,7 +471,7 @@ class TestConnect:
         assert noted == [(device_id, "verify", reasons.AUTH_FAILED)]
 
     def test_a_board_that_does_not_answer(self, tmp_path, monkeypatch):
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.utils import ssh_trust
         self.fake(monkeypatch)
         noted = self.notes(monkeypatch)
