@@ -1396,7 +1396,7 @@ class ModuleGenerator:
         for note in files.notes():
             self.logger.info(f"Knowledge snapshot: {note}")
 
-    def _process_template(self, filename: str, target_dir: Path, data: Dict[str, Any], target_filename: str = None):
+    def _process_template(self, filename: str, target_dir: Path, data: Dict[str, Any], target_filename: Optional[str] = None):
         """
         Reads a template file, replaces placeholders with data, and writes to target.
         """

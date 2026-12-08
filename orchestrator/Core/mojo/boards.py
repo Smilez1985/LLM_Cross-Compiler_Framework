@@ -16,9 +16,12 @@ An AI names a board by its label or device ID only (tools_mojo.run_mojo_oracle);
 """
 
 from dataclasses import dataclass
-from typing import Dict, List, NamedTuple, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, NamedTuple, Optional, Tuple
 
 from orchestrator.Core.mojo.findings import Finding, MojoReport
+
+if TYPE_CHECKING:   # imported where it is used (the store reads files): only the type here
+    from orchestrator.runtime.device.trusted import TrustedDevice
 
 
 class BoardOffer(NamedTuple):
@@ -34,10 +37,10 @@ class BoardLookup:
     instead (`boards`: those that match, or every trusted board when none does)."""
     device_id: str
     problem: str
-    boards: Tuple[object, ...]   # runtime.device.trusted.TrustedDevice
+    boards: Tuple["TrustedDevice", ...]
 
 
-def trusted_boards(framework) -> List[object]:
+def trusted_boards(framework) -> List["TrustedDevice"]:
     """The trusted boards of this user (label, device ID, address), by label; [] when none can be read."""
     from orchestrator.runtime.device.trusted import TrustedDevices
     try:

@@ -724,12 +724,12 @@ class CommunityExportDialog(QDialog):
             if not self.recipient_files:
                 self._warn(self._t("zoo.export.no_recipients"))
                 return
-            from pyrage.x25519 import Recipient
+            import pyrage
 
             from orchestrator.Core.community_pack import KeyFileError, PackError, read_public_key_files
             from orchestrator.gui.community_dialogs import key_file_problem
             try:
-                recipients = read_public_key_files(self.recipient_files, Recipient)
+                recipients = read_public_key_files(self.recipient_files, pyrage.x25519.Recipient)
             except KeyFileError as e:
                 self._warn(key_file_problem(e, self.lang))
                 return

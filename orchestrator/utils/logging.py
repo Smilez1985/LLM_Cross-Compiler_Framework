@@ -372,7 +372,7 @@ class LoggingMetrics:
         self.stats = LoggingStats()
         self._lock = threading.Lock()
     
-    def record_message(self, level: str, logger_name: str, execution_time_ms: float = None):
+    def record_message(self, level: str, logger_name: str, execution_time_ms: Optional[float] = None):
         """Record a log message for metrics"""
         with self._lock:
             self.stats.total_messages += 1

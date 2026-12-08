@@ -14,7 +14,10 @@ Updates v2.3.0:
 """
 
 from collections import ChainMap
-from typing import Any, Dict, FrozenSet, Mapping, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, Mapping, Optional, Sequence
+
+if TYPE_CHECKING:   # the GUI's class (Qt), for the type checker only: this module never imports PySide6
+    from orchestrator.gui.localization import LocalizationManager
 
 # Qt-free (DESIGN round 11, A3): the command line, the MCP server and the core read their texts here without
 # PySide6. The GUI's Qt object (LocalizationManager with the language_changed signal that makes the windows
@@ -476,11 +479,11 @@ class TextTable:
     def language_set(self, lang_code: str) -> None:
         """Called after every switch to a known language; the GUI's LocalizationManager emits language_changed."""
 
-    def t(self, key: str, default: str = None) -> str:
+    def t(self, key: str, default: Optional[str] = None) -> str:
         """Alias für get_text (kürzer in GUI Code)."""
         return self.get_text(key, default)
 
-    def get_text(self, key: str, default: str = None) -> str:
+    def get_text(self, key: str, default: Optional[str] = None) -> str:
         """Gibt den übersetzten Text für einen Key zurück."""
         # Fallback auf Englisch, falls Key im Deutschen fehlt
         text = text_tables().get(self.current_lang, {}).get(key)
@@ -497,10 +500,10 @@ TRANSLATIONS = TextTable.TRANSLATIONS   # the one text table; the GUI's Qt objec
 
 # The GUI's instance (orchestrator/gui/localization.get_instance makes it when the window starts); tr() and
 # current_language() follow it. None in the command line and the MCP server.
-_instance = None
+_instance: Optional["LocalizationManager"] = None
 
 # Helper für einfachen Zugriff (wie Qt's tr())
-def tr(key: str, default: str = None) -> str:
+def tr(key: str, default: Optional[str] = None) -> str:
     if _instance:
         return _instance.get_text(key, default)
     return default if default else key

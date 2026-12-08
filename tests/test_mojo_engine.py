@@ -69,7 +69,8 @@ def test_class_is_derived_never_declared():
     assert classify(plan_of("vault", "delete")) == "person_here"
     assert classify(plan_of("chmod", "system", "delete")) == "manual", "the strongest step decides"
     with pytest.raises(ValueError):
-        RepairPlan(repair_id="test.repair", finding_code="test.code", summary="x", steps=(), repair_class="delegable")
+        RepairPlan.model_validate({"repair_id": "test.repair", "finding_code": "test.code", "summary": "x", "steps": (),
+                                    "repair_class": "delegable"})
 
 
 def test_every_repair_of_the_table_is_harmless():

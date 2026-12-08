@@ -64,7 +64,7 @@ def test_a_failed_proposal_is_told_and_the_button_comes_back(wizard, qapp, monke
     monkeypatch.setattr(wizard, "_run_problem", problems.append)
 
     class Failing(WizardDitto):
-        def _structured(self, *args):
+        def _structured(self, task, system, prompt, output_model):
             raise DittoError("the provider is down")
 
     monkeypatch.setattr(wizard, "_ditto", lambda: Failing())

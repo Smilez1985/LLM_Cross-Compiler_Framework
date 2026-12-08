@@ -25,7 +25,7 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, TypedDict
 
 import yaml
 
@@ -233,7 +233,15 @@ def github_actions(root: Path = ROOT) -> List[Tuple[str, str, str]]:
     return sorted(found)
 
 
-def inventory(root: Path = ROOT) -> Dict[str, List[Tuple[str, ...]]]:
+class Inventory(TypedDict):
+    """What the lock files, the Dockerfiles and the workflows pin now, per part of the generated list."""
+    python: List[Tuple[str, str]]           # (name, version)
+    rust: List[Tuple[str, str]]             # (name, version)
+    target_images: List[Tuple[str, str]]    # (package, Dockerfile)
+    github_actions: List[Tuple[str, str, str]]   # (owner/repo, version comment, commit)
+
+
+def inventory(root: Path = ROOT) -> Inventory:
     return {"python": python_lock(root), "rust": rust_lock(root), "target_images": target_image_packages(root),
             "github_actions": github_actions(root)}
 

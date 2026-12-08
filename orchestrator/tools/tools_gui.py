@@ -678,7 +678,9 @@ def gui_tool_specs(registry: ToolRegistry, framework: Any) -> List[ToolSpec]:
     def prepare(inp: GuiIn, ctx: ToolContext) -> CallFacts:
         check_input(inp)
         if inp.action in READ_ACTIONS:   # reading needs no look before the call; the call says when nothing is open
-            return plain_facts(inp, filler_of(ctx))
+            facts = plain_facts(inp, filler_of(ctx))
+            if facts is not None:
+                return facts
         return access().facts(inp, filler_of(ctx))
 
     def handler(inp: GuiIn, ctx: ToolContext) -> GuiOut:

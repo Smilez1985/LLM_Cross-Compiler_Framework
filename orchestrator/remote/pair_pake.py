@@ -36,6 +36,7 @@ import struct
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
+from orchestrator.utils.fields import dict_field
 
 # --- the protocol's constants (rust/llmcf-pair/src/proto.rs and mdns.rs) -----------------------------------------------
 
@@ -281,7 +282,7 @@ class PakeResult:
 
 
 def _facts(board: FoundBoard, value: Dict[str, Any]) -> PakeResult:
-    identity = value.get("identity") if isinstance(value.get("identity"), dict) else {}
+    identity = dict_field(value, "identity")
     keys = []
     for entry in value.get("host_keys") or []:
         if not isinstance(entry, dict):

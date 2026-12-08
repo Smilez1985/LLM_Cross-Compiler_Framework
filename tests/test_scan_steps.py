@@ -12,6 +12,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -142,7 +143,7 @@ class TestScanDevice:
     def ssh(self, monkeypatch):
         from orchestrator.runtime import remote_probe as rp
         from orchestrator.utils import ssh_trust
-        seen = {"connect": [], "paired": [], "closed": 0, "fail": None, "probe_fail": None}
+        seen: Dict[str, Any] = {"connect": [], "paired": [], "closed": 0, "fail": None, "probe_fail": None}
 
         class Client:
             def close(self):

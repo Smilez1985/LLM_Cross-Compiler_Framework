@@ -158,7 +158,7 @@ class PageList(QWidget):
         self.setCurrentIndex(self.indexOf(widget))
 
     def pages(self) -> List[QWidget]:
-        return [self.stack.widget(i) for i in range(self.count())]
+        return [w for i in range(self.count()) if (w := self.stack.widget(i)) is not None]
 
 
 __all__ = ["LazyPage", "PageList", "embed", "embedded", "page_done", "release"]

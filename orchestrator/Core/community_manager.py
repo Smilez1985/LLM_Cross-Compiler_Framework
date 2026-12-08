@@ -1080,7 +1080,7 @@ class CommunityManager:
             (root / KNOWLEDGE_FILE).write_bytes(data)
             notes: List[str] = []
             problems = self._check_knowledge(root)
-            if not problems:   # the licence texts its full-text pages need, as an export writes them
+            if not problems and isinstance(parsed, list):   # a pack that passed is a list of pages; the licence texts its full-text pages need, as an export writes them
                 files = pack_licences.write(root, [e for e in parsed if isinstance(e, dict)])
                 notes += files.notes()
             manifest = build_manifest(root, kind="knowledge", id=pack_id, version="1.0.0", author=LOOSE_AUTHOR,

@@ -92,6 +92,7 @@ class FakeRuntime:
         model = self._model(tier)
         if not model.pinned:
             raise IntegrityError(f"No sha256 and size pinned for {model.repo}/{model.file}; refusing to download it.")
+        assert progress is not None
         progress(model.file, model.size // 2, model.size)
         if self.block:
             stop.wait(10)

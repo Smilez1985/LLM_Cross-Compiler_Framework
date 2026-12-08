@@ -156,7 +156,7 @@ class TokenProvider:
         self.store.save_record(self.provider, self.method, new, origin=self.origin,
                                metadata={"expires_at": _iso(_number(new.get("expires_at"))), "state": None,
                                          "refreshed_at": _iso(now)})
-        return new["access_token"]
+        return fresh["access_token"]   # checked above: a non-empty str
 
 
 def sign_out(store: Any, provider: str, method: str, *, origin: Optional[str] = None,

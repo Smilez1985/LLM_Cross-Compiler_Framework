@@ -238,7 +238,7 @@ class ToolSpec:
     tier: ToolTier
     input_model: Type[BaseModel]
     output_model: Type[BaseModel]
-    handler: Callable[[BaseModel], BaseModel]
+    handler: Callable[..., BaseModel]   # handler(inp), or handler(inp, ctx) when takes_context
     idempotent: bool = False
     open_world: bool = False  # talks to services outside this computer
     # Framework notes for a result (e.g. "nothing found, the source is reachable"); built from framework facts only.
@@ -2019,8 +2019,10 @@ class ToolRegistry:
                     source = spec.uri
                 text = (wrap_untrusted(body, source=f"resource:{source}", max_len=len(body) + 1) if external
                         else body)
-            else:
+            elif spec.read is not None:
                 text, external = framework_text(spec.read(params)), False
+            else:  # register_resource refuses a resource without either; a registered tool is never removed
+                raise ToolError(f"{spec.title} has no read tool and no read function.", code="not_supported")
         except ResultTooLarge as e:
             end("error", str(e), "limit_reached")
             raise ToolError(f"{spec.title}: {e}", code="limit_reached") from None

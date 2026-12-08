@@ -117,7 +117,8 @@ class ResourceCheck:
 
     @property
     def state(self) -> str:
-        parts = [self.disk_state, self.memory_state] + ([self.gpu_state] if self.gpu is not None else [])
+        gpu = self.gpu_state
+        parts = [self.disk_state, self.memory_state] + ([gpu] if gpu is not None else [])
         return max(parts, key=lambda v: ORDER.get(v, 1))
 
     @property

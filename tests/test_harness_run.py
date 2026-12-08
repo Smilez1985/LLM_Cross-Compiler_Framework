@@ -178,8 +178,9 @@ class FlakyShell:
 
     def run(self, script, **kw):
         from orchestrator.runtime.device.remote import RemoteError
-        args = getattr(script, "args", ())
-        if getattr(script, "verb", "") == "bundle-harness" and args[0] == "harness-records" and args[4] != "index":
+        args: tuple = tuple(getattr(script, "args", ()))
+        part = len(args) > 4 and args[0] == "harness-records" and args[4] != "index"
+        if getattr(script, "verb", "") == "bundle-harness" and part:
             if self.parts is not None and self.parts <= 0:
                 raise RemoteError("the connection dropped", kind="dropped")
             if self.parts is not None:

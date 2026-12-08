@@ -120,6 +120,16 @@ def _weaker_keys(store, boards, mode: str = "private") -> List[Finding]:
     return findings
 
 
+def _key_missing(device) -> Finding:
+    """The board's trusted host key is no longer in the framework's known_hosts."""
+    return Finding("devices", f"devices.{device.device_id}", Severity.WARN,
+                   f"Board {device.label} ({device.address}): the host key you trusted is no longer in the "
+                   "framework's known_hosts.",
+                   "Trust the board again: the Deployment window in the GUI, or 'llm-cli deploy run' or 'llm-cli "
+                   "scan --device' in a terminal (only you compare the fingerprint).", where=device.address,
+                   why=BOARD_WHY, cannot="person")
+
+
 def _from_records(store, device, key: str, name: str) -> Optional[Finding]:
     """The finding of one board from the records only (no network), or None when nothing points to a problem."""
     from orchestrator.runtime.device import reasons
@@ -131,12 +141,7 @@ def _from_records(store, device, key: str, name: str) -> Optional[Finding]:
                        f"records it. {NO_CONTACT}", hint, where=device.address, why=BOARD_WHY, cannot="person",
                        board_check=device.device_id, board_name=name)
     if key == "missing":
-        return Finding("devices", code, Severity.WARN,
-                       f"Board {device.label} ({device.address}): the host key you trusted is no longer in the "
-                       "framework's known_hosts.",
-                       "Trust the board again: the Deployment window in the GUI, or 'llm-cli deploy run' or 'llm-cli "
-                       "scan --device' in a terminal (only you compare the fingerprint).", where=device.address,
-                       why=BOARD_WHY, cannot="person")
+        return _key_missing(device)
     problem = store.reach_problem(device)
     if problem is None:
         return None
@@ -162,7 +167,7 @@ def _checked_now(store, device, key: str, answer: Optional[str]) -> Finding:
                        f"({reasons.HOST_KEY_CHANGED}).{recorded}", hint, where=device.address, why=BOARD_WHY,
                        cannot="person")
     if key == "missing":
-        found = _from_records(store, device, key, "")
+        found = _key_missing(device)
         found.message += recorded
         return found
     if answer is not None:

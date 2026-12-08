@@ -36,6 +36,7 @@ from orchestrator.remote import gate
 from orchestrator.remote.gate import define
 from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.gate_ops import _FIXED_FNS, places_sh
+from orchestrator.utils.fields import dict_field
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +158,7 @@ class PackageFacts:
 
     @classmethod
     def from_record(cls, record: Dict[str, Any]) -> "PackageFacts":
-        installed = record.get("installed") if isinstance(record.get("installed"), dict) else {}
+        installed = dict_field(record, "installed")
         return cls(str(record.get("id") or ""), str(record.get("like") or ""), str(record.get("codename") or ""),
                    str(record.get("arch") or ""), str(record.get("manager") or ""), bool(record.get("armbian")),
                    tuple(str(s) for s in record.get("sources") or ()), tuple(str(s) for s in record.get("taken") or ()),
@@ -705,7 +706,7 @@ def state(state_dir: Path, device_id: str, bundle_ids: Sequence[str] = ()) -> Di
             "arch": facts.arch if facts else "", "manager": facts.manager if facts else "",
             "archives": list(facts.archives) if facts else [], "sources": list(facts.sources) if facts else [],
             "taken": list(facts.taken) if facts else [], "wanted": wanted, "missing": missing,
-            "last_run": record.get("last_run") if isinstance(record.get("last_run"), dict) else {}}
+            "last_run": dict_field(record, "last_run")}
 
 
 def state_lines(state_dir: Path, device_id: str, bundle_ids: Sequence[str] = ()) -> List[str]:

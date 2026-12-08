@@ -374,8 +374,10 @@ class TestTheSearchEngineForASearch:
         assert ws.engine_for(framework("")) is None
         assert ws.engine_for(SimpleNamespace(config=None)) is None
         own = ws.engine_for(framework("own"))
+        assert own is not None
         assert isinstance(own(), searxng_native.Running) and own() is own()          # one shared object per folder and way
-        assert isinstance(ws.engine_for(framework("container"))(), searxng_setup.ContainerRunning)
+        container = ws.engine_for(framework("container"))
+        assert container is not None and isinstance(container(), searxng_setup.ContainerRunning)
         assert ws.engine_for(framework("bogus")) is None
         assert (tmp_path / "searxng" / "secret").is_file() and not (tmp_path / "searxng" / "native").exists()
 

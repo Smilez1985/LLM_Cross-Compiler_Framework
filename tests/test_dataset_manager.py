@@ -253,7 +253,7 @@ class Engine(ContainerEngine):
     def pull(self, *a, **k):  # pragma: no cover - never called
         pytest.fail("nothing is ever pulled")
 
-    def run(self, image, command, *, mounts, env, options, log, timeout):
+    def run(self, image, command, *, mounts, env, options, log, timeout, stop=None):
         self.runs.append({"image": image, "command": list(command), "mounts": list(mounts), "env": dict(env),
                           "options": dict(options)})
         log.write_text(OUTPUT)

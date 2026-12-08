@@ -53,7 +53,7 @@ class _Server:
                 self.end_headers()
                 self.wfile.write(outer.body)
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
         self.httpd = http.server.HTTPServer(("127.0.0.1", 0), Handler)

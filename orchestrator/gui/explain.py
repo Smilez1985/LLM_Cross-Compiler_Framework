@@ -28,7 +28,7 @@ The widget's own tooltip stays its first line in the card (the card replaces the
 """
 
 import logging
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, TypeVar
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, QUrl
 from PySide6.QtGui import QCursor, QDesktopServices, QFont, QGuiApplication, QPalette, QTextDocument
@@ -42,6 +42,7 @@ from orchestrator.utils.l10n_glossary import TERMS
 from orchestrator.utils.localization import current_language, ui_text
 
 logger = logging.getLogger(__name__)
+_Widget = TypeVar("_Widget", bound=QWidget)   # explain() returns the widget it was given, with its own type
 
 SHOW_DELAY_MS = 500     # the mouse rests this long on a marked widget before the card shows
 HIDE_DELAY_MS = 400     # time to move the mouse from the widget onto the card
@@ -341,7 +342,7 @@ def _reset_controller(*_args) -> None:
     _controller = None
 
 
-def explain(widget: QWidget, *terms: str, lang: Optional[str] = None) -> QWidget:
+def explain(widget: _Widget, *terms: str, lang: Optional[str] = None) -> _Widget:
     """Marks `widget` with glossary terms (ids from utils/l10n_glossary.py; an unknown id raises KeyError): the hover
     card on mouse-over, the popup card on F1, the explanation in its accessible description. Returns the widget."""
     if not terms:

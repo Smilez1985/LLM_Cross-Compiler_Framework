@@ -322,8 +322,9 @@ class RemoteSession:
             self.ended = False   # the owner opens it (again)
         if self.openssh is None:
             self._proxy_through_openssh()
-        if self.openssh is not None:
-            self._open_openssh(waiting)
+        openssh = self.openssh
+        if openssh is not None:
+            self._open_openssh(waiting, openssh)
             return
         from orchestrator.remote import reasons
         from orchestrator.remote.trust import HostKeyChanged, TrustStore
@@ -413,7 +414,7 @@ class RemoteSession:
         from orchestrator.remote.transport import SystemSshTransport
         self.openssh = SystemSshTransport
 
-    def _open_openssh(self, waiting: bool) -> None:
+    def _open_openssh(self, waiting: bool, openssh: Callable[[Endpoint, str, Path], Any]) -> None:
         """open() over OpenSSH: one `true` on the board (SystemSshTransport.login), in which OpenSSH checks the host key
         against the framework's known_hosts and logs in with the framework key. Its failures in the words of the
         paramiko login: a changed key (key_changed), a key not trusted yet (not_trusted), the login (login, with the
@@ -430,7 +431,7 @@ class RemoteSession:
                                  "checks the host key against known_hosts only).", "needs_paramiko")
         if self.cancel.cancelled:
             raise Stopped()
-        transport = self.openssh(self.endpoint, self.user, self.state_dir)
+        transport = openssh(self.endpoint, self.user, self.state_dir)
         try:
             transport.login()
         except SshFailed as e:

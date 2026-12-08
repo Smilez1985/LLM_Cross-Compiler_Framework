@@ -11,7 +11,6 @@ The version shown by --help, --version and the banner is orchestrator.__version_
 import re
 import sys
 import json
-import asyncio
 import os
 import time
 import shutil
@@ -149,13 +148,6 @@ class FrameworkContext:
             
             # Deployment Manager (NEU: v2.0 Integration)
             self.deployment_manager = self.framework_manager.get_component("deployment_manager")
-            
-            # Synchrone Initialisierung für CLI
-            if self.orchestrator and not getattr(self.orchestrator, 'build_engine', None):
-                 loop = asyncio.new_event_loop()
-                 asyncio.set_event_loop(loop)
-                 loop.run_until_complete(self.orchestrator.initialize())
-                 loop.close()
             
             # Build Engine ist über Orchestrator verfügbar
             if self.orchestrator:
@@ -6345,9 +6337,9 @@ def ditto_eval(ctx: FrameworkContext, cases_file: Optional[Path], provider: Opti
                     "reranker": f"Loading the reranker {values.get('model')} (downloaded on first use) ..."}[step]
             return console.status(text)
 
-        def run_started(self, label, name, run_model, count, times):
-            what = f"{escape(name)} / {escape(run_model)}" if name is not None else escape(run_model)
-            console.print(f"[bold]{escape(label)}[/bold]: {what}, {count} cases x {times}")
+        def run_started(self, label, name, model, cases, repeat):   # the names of EvalEvents (called by keyword too)
+            what = f"{escape(name)} / {escape(model)}" if name is not None else escape(model)
+            console.print(f"[bold]{escape(label)}[/bold]: {what}, {cases} cases x {repeat}")
 
         def result(self, result):
             mark = "[green]pass[/green]" if result.pass_rate == 1 else (
@@ -6360,8 +6352,8 @@ def ditto_eval(ctx: FrameworkContext, cases_file: Optional[Path], provider: Opti
                 note = "" if result.outcome == "xpass" else note
             console.print(f"  {mark} {escape(result.case.id)} ({result.seconds:.1f}s){note}")
 
-        def server_replaced(self, served):
-            console.print(f"[yellow]Your llama-server ({escape(served)}) was replaced for the evaluation; "
+        def server_replaced(self, model):
+            console.print(f"[yellow]Your llama-server ({escape(model)}) was replaced for the evaluation; "
                           "start it again with: llm-cli ditto runtime start[/yellow]")
 
         def unused_options(self):
@@ -13522,7 +13514,7 @@ def zoo_export(ctx: FrameworkContext, kind: str, source: Optional[str], author: 
     knowledge base (on a --topic or a --target) as a scrubbed pack signed with your key. Shows what the privacy scrub
     changed. Data that is private to this computer never stays in a pack: what a replacement would change in a script
     stops the export with a proposal (--accept-proposals takes them)."""
-    from pyrage.x25519 import Recipient
+    import pyrage
     from orchestrator.Core.community_manager import PackReviewNeeded, submit_contribution
     from orchestrator.Core.community_pack import PackError
     if kind in ("target", "recipe", "block") and not source:
@@ -13542,7 +13534,8 @@ def zoo_export(ctx: FrameworkContext, kind: str, source: Optional[str], author: 
         if use_passphrase else None
     try:
         result = cm.export_pack(kind, source, author=author, license=license_, pack_id=pack_id,
-                                model_license=model_license, recipients=_public_keys(recipients, Recipient),
+                                model_license=model_license,
+                                recipients=_public_keys(recipients, pyrage.x25519.Recipient),
                                 passphrase=passphrase, out_dir=out, topic=topic, target=target,
                                 accept_proposals=accept_proposals)
     except PackReviewNeeded as e:

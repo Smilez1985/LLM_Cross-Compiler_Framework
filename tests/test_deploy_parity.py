@@ -526,7 +526,7 @@ class TestDeploymentTab:
         from orchestrator.gui.deployment_window import PackageWorker
         seen = []
         monkeypatch.setattr(window_framework, "get_component", lambda name: SimpleNamespace(
-            create_package=lambda *a, cancelled=None, **k: seen.append(cancelled()) or tmp_path / "p.zip"))
+            create_package=lambda *a, cancelled, **k: seen.append(cancelled()) or tmp_path / "p.zip"))
         worker = PackageWorker(window_framework, tmp_path, "Rockchip", False, tmp_path)
         worker.cancel()
         worker.run()

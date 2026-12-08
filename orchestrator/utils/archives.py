@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
@@ -48,11 +49,13 @@ PROGRAMS = ("script", "elf", "macho")
 PROGRAM_MAGIC = {b"#!": "script", b"\x7fELF": "elf", b"\xfe\xed\xfa\xce": "macho", b"\xfe\xed\xfa\xcf": "macho",
                  b"\xce\xfa\xed\xfe": "macho", b"\xcf\xfa\xed\xfe": "macho"}
 
-try:   # Python 3.14 reads zstd itself (tarfile too)
-    from compression import zstd as _zstd  # type: ignore[import-not-found]  # noqa: F401
-    ZSTD_STDLIB = True
-except ImportError:
-    ZSTD_STDLIB = False
+ZSTD_STDLIB = False   # Python 3.14 reads zstd itself (tarfile too), unless it was built without zstd
+if sys.version_info >= (3, 14):
+    try:
+        from compression import zstd as _zstd  # noqa: F401
+        ZSTD_STDLIB = True
+    except ImportError:
+        pass
 
 
 class SevenZipMissing(Exception):

@@ -154,7 +154,9 @@ def test_a_tokens_case_records_each_turn_from_usage_and_the_cache_read_share(tmp
     report = ditto_eval.EvalReport([ditto_eval.CaseResult(case("tokens-boards-on-the-network"), [attempt])])
     data = report.to_dict()
     assert data["tokens"][0]["cache_read_share"] == conv["cache_read_share"]
-    columns, rows = eval_run.tokens_table([report])
+    table = eval_run.tokens_table([report])
+    assert table is not None
+    columns, rows = table
     assert columns[-1] == "Cache-read share" and rows[0][1] == "tokens-boards-on-the-network"
 
 

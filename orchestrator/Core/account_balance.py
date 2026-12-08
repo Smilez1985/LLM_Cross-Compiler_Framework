@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from orchestrator.utils.actors import require_person
+from orchestrator.utils.fields import dict_field
 
 BALANCE_FILE = "account_balance.json"
 FRESH = timedelta(seconds=600)
@@ -384,7 +385,7 @@ def read_way(state_dir: Path, way: Way, key: str, *, account: str = "", team: st
                        reason=f"Not read: {missing} is not stored among the framework's secrets.")
     slot = f"{way.id}:{hashlib.sha256((url + chr(0) + key).encode()).hexdigest()[:16]}"   # never the key itself
     data = _load(state_dir)
-    kept = data.get(slot) if isinstance(data.get(slot), dict) else {}
+    kept = dict_field(data, slot)
     fetched, retry_at = _when(kept.get("fetched")), _when(kept.get("retry_at"))
     amounts = _amounts_of(kept.get("amounts"))
     due = fetched is None or refresh or now - fetched >= FRESH

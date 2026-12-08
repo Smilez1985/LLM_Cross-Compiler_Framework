@@ -391,8 +391,9 @@ def object_problems(qapp, win, tables: SimpleNamespace, names: Optional[Iterable
                 continue
             if name in tables.panel_objects:
                 for w in windows:
-                    if hasattr(w, "select_provider"):
-                        w.select_provider(tables.panel_objects[name])
+                    select_provider = getattr(w, "select_provider", None)
+                    if callable(select_provider):
+                        select_provider(tables.panel_objects[name])
                         panel = getattr(w, "panel", None)
                         for _ in range(500):
                             if panel is None or not getattr(panel, "busy", False):

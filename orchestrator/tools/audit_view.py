@@ -14,6 +14,7 @@ The column names are the CLI's; the GUI shows its own translated headers over th
 """
 
 from typing import Any, Dict, Iterable, Iterator, List
+from orchestrator.utils.fields import dict_field, list_field
 
 ENTRY_COLUMNS = ("Time", "Who", "Tool", "Decision", "Confirmed", "Outcome", "Reason", "Asked / answer")
 DETAIL_COLUMNS = ("Repairs", "ms", "Result", "Links", "Session")
@@ -49,8 +50,8 @@ def audit_rows(registry, entries: Iterable[Dict[str, Any]], details: bool = Fals
                {None: "-", 0: "no", 1: "yes"}.get(entry.get("approved"), "?"), str(entry.get("outcome", "")),
                str(entry.get("reason_code") or ""), asked or "-"]
         if details:
-            repairs = entry.get("repairs") if isinstance(entry.get("repairs"), list) else []
-            result = entry.get("result") if isinstance(entry.get("result"), dict) else {}
+            repairs = list_field(entry, "repairs")
+            result = dict_field(entry, "result")
             row += [", ".join(f"{r.get('kind')}:{r.get('field') or '-'}" for r in repairs if isinstance(r, dict)),
                     str(entry.get("duration_ms") or ""),
                     (f"{str(result.get('sha256', ''))[:12]} {result.get('bytes', '')} B" if result else ""),

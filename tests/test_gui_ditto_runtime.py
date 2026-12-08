@@ -379,6 +379,7 @@ class TestEnsure:
 
         def download(tier, progress=None, stop=None):
             downloads.append((tier, stop, on_gui_thread()))
+            assert progress is not None
             progress(model.file, GIB, 2 * GIB)
             return tmp_path / "m" / model.file
         rt.download_model = download
@@ -429,6 +430,7 @@ class TestBuild:
                                    needs_source=needs_source, placement="native")
 
         def install(plan, jobs=None, log=None, fetch_source=None, cancelled=None):
+            assert fetch_source is not None and cancelled is not None
             fetched = fetch_source()
             rt.record("install", jobs=jobs, fetched=fetched, cancelled=cancelled())
             if not fetched:

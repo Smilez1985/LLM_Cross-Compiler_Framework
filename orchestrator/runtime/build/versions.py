@@ -105,9 +105,8 @@ def distribution_release(ref: str) -> Optional[Tuple[str, Tuple[int, ...]]]:
         if re.fullmatch(r"\d{1,2}(\.\d+)?", head):
             return "debian", (int(head.split(".")[0]),)
         return None
-    if re.fullmatch(r"\d{2}\.\d{2}", head):
-        return "ubuntu", version_tuple(head)
-    return None
+    release = version_tuple(head) if re.fullmatch(r"\d{2}\.\d{2}", head) else None
+    return ("ubuntu", release) if release is not None else None
 
 
 def _catalogue_releases(catalog: RuntimeCatalog) -> Dict[str, Tuple[Tuple[int, ...], str]]:

@@ -29,6 +29,7 @@ from orchestrator.Core.builder import (BuildEngine, BuildStatus, OptimizationLev
 from orchestrator.utils.calibration import CalibrationDataError, write_calibration_dataset
 from orchestrator.Core.module_generator import ModuleGenerator
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.fields import dict_field
 
 # Optional Imports for Dependency Injection
 try:
@@ -309,16 +310,6 @@ class LLMOrchestrator:
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         # Strong references: the event loop keeps only weak references to tasks.
         self._worker_tasks: set = set()
-
-    async def initialize(self) -> bool:
-        """Asynchrone Initialisierung"""
-        self.logger.info("Initializing Orchestrator...")
-        # Check Docker connectivity via BuildEngine
-        if hasattr(self.build_engine, 'check_docker'):
-             if not self.build_engine.check_docker():
-                self.logger.error("Docker not ready. Orchestrator functionality limited.")
-                return False
-        return True
 
     # --- PUBLIC API ---
 
@@ -809,7 +800,7 @@ class LLMOrchestrator:
         except (OSError, ValueError):
             return
         for record in records:   # newest first
-            summary = record.get("summary") if isinstance(record.get("summary"), dict) else {}
+            summary = dict_field(record, "summary")
             if record.get("request_id") == state.request_id or record.get("end_reason") in ("done", "cancelled"):
                 continue
             if record.get("status") not in ("error", "completed", "interrupted"):

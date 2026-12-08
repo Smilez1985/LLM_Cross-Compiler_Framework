@@ -82,6 +82,7 @@ from typing import (
     Union,
 )
 from urllib.parse import urlsplit
+from orchestrator.utils.fields import dict_field
 
 IPAddress = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 IPNetwork = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
@@ -864,7 +865,7 @@ def _tailnet(status: Any) -> Optional[Tuple[bool, FrozenSet[str], Tuple[IPNetwor
     if not isinstance(status, dict) or not isinstance(status.get("Peer") or {}, dict):
         return None
     peers = [p for p in (status.get("Peer") or {}).values() if isinstance(p, dict)]
-    me = status.get("Self") if isinstance(status.get("Self"), dict) else {}
+    me = dict_field(status, "Self")
     members = set()
     for text in _listed(status.get("TailscaleIPs")) + [a for node in [me, *peers]
                                                        for a in _listed(node.get("TailscaleIPs"))]:

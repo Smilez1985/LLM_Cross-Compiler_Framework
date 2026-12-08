@@ -213,12 +213,13 @@ class Param:
     private: bool = False
 
     def allowed(self) -> Tuple[str, ...]:
-        if callable(self.choices):
-            try:
-                return tuple(str(c) for c in self.choices())
-            except Exception:   # noqa: BLE001 - a list that cannot be read allows nothing
-                return ()
-        return tuple(self.choices or ())
+        choices = self.choices
+        if choices is None or isinstance(choices, (tuple, list)):   # a list given for the tuple reads the same
+            return tuple(choices or ())
+        try:
+            return tuple(str(c) for c in choices())
+        except Exception:   # noqa: BLE001 - a list that cannot be read allows nothing
+            return ()
 
 
 PARAM_KINDS = ("choice", "label", "id", "int", "secret", "path")
@@ -1121,7 +1122,7 @@ def run_proposal(prop: CommandProposal, on_line: Optional[Callable[[str], Any]] 
 
     def read():
         try:
-            for raw in proc.stdout:
+            for raw in proc.stdout or ():   # stdout=PIPE: always a stream
                 lines.put(raw)
         finally:
             lines.put(None)

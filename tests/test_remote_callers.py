@@ -17,6 +17,7 @@ RemoteSession:
 import io
 import socket
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -187,7 +188,7 @@ def trusted_board(monkeypatch):
     trusted_fp = "SHA256:" + "A" * 43
     device = TrustedDevice(device_id_for_host_key(trusted_fp), "Shelf board", "192.0.2.20", 22, "dietpi",
                            "ssh-ed25519", trusted_fp, True, "2026-10-12T00:00:00Z", "cli")
-    presented = {"fp": trusted_fp, "status": "known", "login": None}
+    presented: Dict[str, Any] = {"fp": trusted_fp, "status": "known", "login": None}
     logins = []
 
     def connect(host, user, state, port=22, password=None):

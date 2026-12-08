@@ -35,7 +35,7 @@ def entry_text(entry: Any, lang: str) -> str:
 
 
 class ExpertDialog(QDialog):
-    """One entry, one call. After an acceptance `accepted` holds (the accepted entry, the corrected value or None) and
+    """One entry, one call. After an acceptance `accepted_entry` holds (the accepted entry, the corrected value or None) and
     `verdict_lines` the verdict as shown."""
 
     def __init__(self, framework: Any, entry: Any, parent: Optional[QWidget] = None, lang: Optional[str] = None):
@@ -50,7 +50,8 @@ class ExpertDialog(QDialog):
         self.web = expert_call.WEB_NONE
         self.plan: Any = None
         self.result: Any = None
-        self.accepted: Optional[Tuple[Any, Optional[str]]] = None
+        # not `accepted`: that name is QDialog's signal, which an attribute would hide
+        self.accepted_entry: Optional[Tuple[Any, Optional[str]]] = None
         self.verdict_lines: List[str] = []
         self._plan_generation = 0
         self._searching = False   # whether the expert can search (the second number is asked)
@@ -270,7 +271,7 @@ class ExpertDialog(QDialog):
                 self.btn_accept.setEnabled(True)
                 self.btn_accept_corrected.setEnabled(bool(result.verdict.corrected_value))
                 return
-            self.accepted = (value, result.verdict.corrected_value if corrected else None)
+            self.accepted_entry = (value, result.verdict.corrected_value if corrected else None)
             self.lbl_result.setText("\n".join(self.verdict_lines + ["", self._t("expert.accepted",
                                                                                 entry=one_line(value.key))]))
         self._start(lambda: self._call.accept(self.framework, self.entry.id, result, "gui", use_corrected=corrected),
@@ -282,7 +283,7 @@ class ExpertDialog(QDialog):
 
 
 def ask_expert(parent: Any, framework: Any, entry: Any, lang: Optional[str] = None) -> ExpertDialog:
-    """Opens the dialog for `entry` and returns it once closed (its `accepted` and `verdict_lines`)."""
+    """Opens the dialog for `entry` and returns it once closed (its `accepted_entry` and `verdict_lines`)."""
     dialog = ExpertDialog(framework, entry, parent, lang)
     dialog.exec()
     return dialog

@@ -471,7 +471,7 @@ class TestConnectionPinning:
                 self.end_headers()
                 self.wfile.write(b"internal secret")
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
         server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
@@ -1242,7 +1242,7 @@ class TestCrawlerLimits:
                 except OSError:
                     pass  # the crawler gave up on this response
 
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)

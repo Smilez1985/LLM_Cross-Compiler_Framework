@@ -28,6 +28,7 @@ from orchestrator.llm.providers.base import (DEFAULT_MAX_TOKENS, ProviderAdapter
                                              strict_object_schema)
 from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, TokenCount, ToolCall,
                                     Usage)
+from orchestrator.utils.fields import dict_field
 
 _STOP = {"stop": "end", "tool_calls": "tool_use", "function_call": "tool_use", "length": "max_tokens",
          "content_filter": "refusal"}
@@ -380,7 +381,7 @@ class OpenAICompatAdapter(ProviderAdapter):
                     length, field = extra.get("max_model_len"), "max_model_len"   # vLLM, when it sends it
                 if not (isinstance(length, int) and not isinstance(length, bool) and length > 0):
                     length, field = None, ""
-                top = extra.get("top_provider") if isinstance(extra.get("top_provider"), dict) else {}
+                top = dict_field(extra, "top_provider")
                 most = top.get("max_completion_tokens")
                 caps = {k: extra[k] for k in ("supported_parameters",) if k in extra}
                 if field:

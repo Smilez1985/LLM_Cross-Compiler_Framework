@@ -454,6 +454,7 @@ class TestBoard:
         monkeypatch.setattr(job_service.JobService, "update", recording)
 
         def probe(d, s, fp, on_client=None, on_event=None, mode="private"):
+            assert on_event is not None
             for event in (RemoteEvent("waiting", elapsed=5, limit=300, step="command"),
                           RemoteEvent("waiting", elapsed=5, limit=300, step="command"),
                           RemoteEvent("back", step="command")):

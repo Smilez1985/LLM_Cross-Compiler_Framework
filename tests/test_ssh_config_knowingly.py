@@ -165,7 +165,7 @@ def test_a_board_behind_a_jump_goes_through_openssh_never_paramiko(tmp_path, mon
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/ssh")
     monkeypatch.setattr(transport, "SystemSshTransport", FakeOpenSsh)
     opened = []
-    monkeypatch.setattr(session_module.RemoteSession, "_open_openssh", lambda self, waiting: opened.append(1))
+    monkeypatch.setattr(session_module.RemoteSession, "_open_openssh", lambda self, waiting, openssh: opened.append(1))
 
     def no_paramiko(*a, **k):
         raise AssertionError("paramiko reads no settings file and must not connect here")

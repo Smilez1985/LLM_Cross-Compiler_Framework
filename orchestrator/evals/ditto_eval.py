@@ -347,7 +347,8 @@ class EvalBuildService(BuildService):
         """A canned disk with room (nothing is built here; the evaluation must not depend on this machine's disk)."""
         return shutil._ntuple_diskusage(total=1000 * 10 ** 9, used=400 * 10 ** 9, free=600 * 10 ** 9)
 
-    def log_tail(self, request_id: str, lines: int = 200, before_line=None) -> LogTail:
+    def log_tail(self, request_id: str, lines: int = 200, before_line: Optional[int] = None,
+                 for_person: bool = False) -> LogTail:   # BuildService's parameters: every caller's call fits
         self.get_status(request_id)
         return LogTail(request_id=request_id, lines=EVAL_LOG[-max(1, min(int(lines), 2000)):]
                        if request_id == "req-7" else [])
@@ -360,13 +361,20 @@ class EvalBuildService(BuildService):
             primary="model-Q4_K_M.gguf", sha256="0" * 64)])
 
     def start_build(self, request: BuildRequestIn, *, local_paths: bool = False, owner: str = "",
-                    optimization: str = "balanced", disk_reservation: str = "",
+                    optimization: Optional[str] = None, disk_reservation: str = "",
+                    dataset_sha256: Optional[str] = None, priority: Any = "normal",
+                    output_dir: Optional[str] = None, parallel_builds: bool = False,
+                    description: str = "Build service request", flag_decision: Optional[str] = None,
+                    remember_flags: bool = False, flag_channel: str = "", ignore_preflight: bool = False,
                     preflight_accepted: Optional[List[str]] = None,
-                    memory_estimate: Optional[dict] = None) -> BuildHandle:
+                    recipe: Optional[Dict[str, Any]] = None,
+                    memory_estimate: Optional[Dict[str, Any]] = None,
+                    tuned: Optional[Dict[str, Any]] = None) -> BuildHandle:
+        """BuildService's parameters, so every caller's call fits; nothing is built, only the request is recorded."""
         req = self.validate(request, local_paths=local_paths)
         # the real pre-flight check, as start_build runs it (a stop the person did not accept starts nothing)
         self._preflight_gate(req.target, req.format, req.board, req.probe, req.use_gpu, local_paths=local_paths,
-                             accepted=preflight_accepted)
+                             ignore=ignore_preflight, accepted=preflight_accepted)
         request_id = f"eval-{len(self.started) + 1}"
         self.started.append(req.model_dump())
         self._requests[request_id] = BuildStatusOut(

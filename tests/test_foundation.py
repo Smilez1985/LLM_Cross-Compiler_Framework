@@ -151,7 +151,7 @@ class TestBuildService:
 
     def test_extra_fields_are_rejected(self):
         with pytest.raises(ValidationError):
-            BuildRequestIn(model="a/b", target="Rockchip", format="gguf", shell="rm -rf /")
+            BuildRequestIn.model_validate({"model": "a/b", "target": "Rockchip", "format": "gguf", "shell": "rm -rf /"})
 
     def test_status_cancel_and_redacted_log(self, service):
         rid = service.start_build(self.request()).request_id

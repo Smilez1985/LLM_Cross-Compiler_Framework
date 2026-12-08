@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Callable, Dict, Literal, Mapping, Optional, Tuple, Union
 
-from orchestrator.llm.auth.errors import auth_error
+from orchestrator.llm.auth.errors import AuthError, auth_error
 from orchestrator.llm.auth.spec import KEY_TYPES, OAUTH_TYPES, AuthMethodSpec
 from orchestrator.llm.auth.store import CredentialStore, display_origin
 from orchestrator.llm.auth.tokens import Refresher, TokenProvider
@@ -155,7 +155,7 @@ class CredentialResolver:
                 return spec
         raise self.not_signed_in(preset)
 
-    def not_signed_in(self, preset: Any, spec: Optional[AuthMethodSpec] = None) -> NotConfigured:
+    def not_signed_in(self, preset: Any, spec: Optional[AuthMethodSpec] = None) -> AuthError:
         """No usable credential. When the vault cannot be read, that is the answer (a key may be stored there)."""
         problem = self.store.storage_problem(preset.id)
         if problem is not None:

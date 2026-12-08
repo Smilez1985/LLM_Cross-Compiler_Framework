@@ -60,6 +60,7 @@ from orchestrator.gui.menus import logs as menu_logs
 from orchestrator.gui.menus import place as menu_place
 from orchestrator.gui.menus import signin as menu_signin
 from orchestrator.gui.menus import tools_mcp as menu_tools_mcp
+from orchestrator.utils.fields import dict_field
 
 # ============================================================================
 # DITTO AVATAR WIDGET
@@ -937,7 +938,7 @@ class MainOrchestrator(QMainWindow):
             return
         if running:
             latest = running[0]
-            summary = latest.get("summary") if isinstance(latest.get("summary"), dict) else {}
+            summary = dict_field(latest, "summary")
             self.status.showMessage(
                 f"{len(running)} build(s) in other framework processes; newest: {summary.get('model') or '?'} for "
                 f"{summary.get('target') or '?'} ({latest.get('status')}, {latest.get('program')}). "

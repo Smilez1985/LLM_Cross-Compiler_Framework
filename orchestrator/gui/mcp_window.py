@@ -137,7 +137,7 @@ class McpHttpServer(QObject):
         relay = worker_relay()
 
         def read() -> None:  # the child's output, line by line, until it ends
-            for line in process.stdout:
+            for line in process.stdout or ():   # stdout=PIPE: always a stream
                 relay.done.emit(token, ("line", line.rstrip("\r\n")))
             relay.done.emit(token, ("exit", process.wait()))
         threading.Thread(target=read, name="mcp-http-output", daemon=True).start()

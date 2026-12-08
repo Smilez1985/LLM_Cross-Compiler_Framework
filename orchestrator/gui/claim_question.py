@@ -10,7 +10,7 @@ how many the archive's security level needs; the answers are FormatProposal.deci
 unconfirmed), "confirm" (the person checked it: DittoArchive.confirm, then used) and "skip" (the field stays empty;
 also the answer of Escape and of closing the window). With the framework given, *Ask the Expert...* opens the
 expert's dialog (gui/expert_dialog.py, step 3c-4c): after an acceptance the answer is "expert" with the accepted entry
-and value in `accepted`, and the caller asks again with the verdict shown (decision round 130); nothing is filled by
+and value in `accepted_entry`, and the caller asks again with the verdict shown (decision round 130); nothing is filled by
 the acceptance itself. Every text is plain text.
 """
 
@@ -45,7 +45,7 @@ class ClaimQuestionDialog(QDialog):
         self.decision = "skip"
         self.pending = pending
         self.framework = framework
-        self.accepted: Optional[Tuple[Any, Optional[str]]] = None   # after "expert": (entry, corrected value or None)
+        self.accepted_entry: Optional[Tuple[Any, Optional[str]]] = None   # not `accepted` (QDialog's signal); after "expert": (entry, corrected value or None)
         self.verdict_lines: List[str] = []
         self.setObjectName("claim_question_dialog")
         self.setWindowTitle(ui_text("pilot.claim.title", self.lang))
@@ -82,8 +82,8 @@ class ClaimQuestionDialog(QDialog):
         asks again with the entry as accepted and the verdict shown."""
         from orchestrator.gui.expert_dialog import ask_expert
         dialog = ask_expert(self, self.framework, self.pending.entry, self.lang)
-        if dialog.accepted is not None:
-            self.accepted, self.verdict_lines = dialog.accepted, list(dialog.verdict_lines)
+        if dialog.accepted_entry is not None:
+            self.accepted_entry, self.verdict_lines = dialog.accepted_entry, list(dialog.verdict_lines)
             self._answer("expert")
 
     def _answer(self, decision: str) -> None:
@@ -105,7 +105,7 @@ def ask_claim(parent: Any, pending: Any, lang: Optional[str] = None, *, can_conf
 def claim_answer(parent: Any, pending: Any, framework: Any, lang: Optional[str] = None, *, can_confirm: bool = True,
                  verdict: Optional[List[str]] = None) -> ClaimQuestionDialog:
     """The question with *Ask the Expert...* (`framework` given); the closed dialog holds `decision` ("use",
-    "confirm", "skip" or "expert"), and after "expert" `accepted` and `verdict_lines`."""
+    "confirm", "skip" or "expert"), and after "expert" `accepted_entry` and `verdict_lines`."""
     dialog = ClaimQuestionDialog(pending, parent, lang, can_confirm=can_confirm, framework=framework, verdict=verdict)
     dialog.exec()
     return dialog

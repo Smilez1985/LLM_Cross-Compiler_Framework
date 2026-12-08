@@ -550,7 +550,9 @@ def test_tables_and_the_json_report(tmp_path):
     assert columns == ["Run", "Model", "Passed", "chat", "healing", "retrieval", "Avg s/case"]
     assert rows[0] == ["tier small", "m", "50%", "0%", "100%", "-", "2.0"]
     assert rows[1] == ["retrieval fused", "m", "100%", "-", "-", "100%", "1.0"]
-    columns, rows = eval_run.retrieval_table(runs)
+    table = eval_run.retrieval_table(runs)
+    assert table is not None
+    columns, rows = table
     assert columns[0] == "Run" and rows == [["retrieval fused", "50%", "100%", "100%", "0.750", "-", "12"]]
     assert eval_run.retrieval_table(runs[:1]) is None
     assert eval_run.summary_table([], ["chat"]) == (["Run", "Model", "Passed", "chat", "Avg s/case"], [])

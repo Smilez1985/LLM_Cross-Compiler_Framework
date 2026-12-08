@@ -1478,9 +1478,9 @@ class ModuleCreationWizard(QWizard):
             while True:
                 answer = claim_question.claim_answer(self, pending, self.framework_manager,
                                                      can_confirm=archive is not None, verdict=verdict)
-                decision = answer.decision
-                if decision == "expert":   # accepted: asked again with the entry as accepted (round 130)
-                    proposal.accept_expert(pending, *answer.accepted)
+                decision, accepted = answer.decision, answer.accepted_entry
+                if decision == "expert" and accepted is not None:   # asked again with the entry as accepted (round 130)
+                    proposal.accept_expert(pending, *accepted)
                     verdict = answer.verdict_lines
                     continue
                 try:

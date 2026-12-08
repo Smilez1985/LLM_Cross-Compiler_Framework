@@ -44,10 +44,11 @@ class LocalizationManager(QObject, TextTable):
 
 def get_instance(initial_lang: str = "en") -> LocalizationManager:
     """The window's LocalizationManager; the first call makes it in `initial_lang` (later calls return it as it is)."""
-    if texts._instance is None:
-        texts._instance = LocalizationManager(initial_lang)
-        install_qt_translation(texts._instance.current_lang)
-    return texts._instance
+    instance = texts._instance
+    if instance is None:
+        instance = texts._instance = LocalizationManager(initial_lang)
+        install_qt_translation(instance.current_lang)
+    return instance
 
 
 def install_qt_translation(lang: str) -> bool:

@@ -17,7 +17,7 @@ import sys
 import tarfile
 from dataclasses import replace
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 import pytest
 
@@ -389,7 +389,7 @@ class FakeEngine(ContainerEngine):
         self.built.append({"tag": tag, "args": dict(buildargs), "labels": dict(labels),
                            "dockerfile": (Path(context) / "Dockerfile").read_text()})
 
-    def run(self, image, command, *, mounts, env, options, log, timeout):
+    def run(self, image, command, *, mounts, env, options, log, timeout, stop=None):
         self.runs.append({"image": image, "command": list(command), "mounts": list(mounts), "env": dict(env),
                           "options": dict(options)})
         build = next(m.source for m in mounts if m.target == "/work/build")
@@ -579,7 +579,7 @@ BENCH_JSON = """[
 """
 
 
-def system_elf(*needs: str) -> Path:
+def system_elf(*needs: str) -> Optional[Path]:
     """A system program that needs the given libraries (None when this machine has none)."""
     for name in ("true", "ls", "cmake", "ninja", "c++filt", "gdb", "python3"):
         path = shutil.which(name)
@@ -632,6 +632,7 @@ class TestParsers:
 
     def test_devices(self):
         cuda = parse_devices(DEVICES_CUDA)
+        assert cuda is not None
         assert [d.name for d in cuda] == ["CUDA0", "CUDA1"] and cuda[0].total_mib == 24135
         assert parse_devices("Available devices:\n  (none)\n") == []
         assert parse_devices("error: unknown argument") is None

@@ -63,6 +63,8 @@ class _PinnedConnectionMixin:
             self._dns_host = original
         if self._forget is not None:
             self._forget(original)   # the next connection asks the resolver again (another network, a new answer)
+        if failed is None:   # no address was tried (the check above rules it out): never `raise None`
+            raise PermissionError(f"{original} has no checked address")
         raise failed
 
 
@@ -157,6 +159,8 @@ def pinned_transport(settings: Any, what: str, *, httpx: Any, httpcore: Any, off
                 except (httpcore.ConnectError, httpcore.ConnectTimeout) as e:   # the next checked address
                     failed = e
             forget(host)   # every checked address failed: the next connection asks the resolver again
+            if failed is None:   # connect_addresses refuses rather than give none: never `raise None`
+                raise httpcore.ConnectError(f"{host} has no checked address")
             raise failed
 
         def connect_unix_socket(self, path, timeout=None, socket_options=None):  # pragma: no cover - never used

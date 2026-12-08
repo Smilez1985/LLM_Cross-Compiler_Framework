@@ -639,7 +639,7 @@ def is_public_ip(addr: Union[str, ipaddress.IPv4Address, ipaddress.IPv6Address])
 def resolve_public_addresses(host: str, port: int) -> List[str]:
     """Resolves host and returns its addresses; raises PermissionError if any of them is not public."""
     infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-    addresses = [info[4][0] for info in infos]
+    addresses = [str(info[4][0]) for info in infos]   # the host of (host, port[, flow, scope])
     for address in addresses:
         if not is_public_ip(address):
             raise PermissionError(f"{host} resolves to non-public address {address}")

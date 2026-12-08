@@ -889,7 +889,8 @@ class TestSignInMethod:
 
     def test_opt_in_methods_must_be_offered(self):
         with pytest.raises(ValueError):
-            ProviderPreset(id="x", label="X", adapter="anthropic", auth=["api_key"], opt_in_auth=["ant_profile"])
+            ProviderPreset.model_validate({"id": "x", "label": "X", "adapter": "anthropic", "auth": ["api_key"],
+                                          "opt_in_auth": ["ant_profile"]})
 
     def test_ant_profile_is_opt_in_even_when_a_catalog_forgets_to_say_so(self):
         preset = ProviderPreset(id="x", label="X", adapter="anthropic", auth=["ant_profile", "api_key"])

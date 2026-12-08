@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.utils.helpers import sha256_file
+from orchestrator.utils.fields import dict_field
 
 OPTIONS_VERSION = 1
 MANIFEST_KEY = "build_options"
@@ -162,7 +163,7 @@ class EarlierBuild:
 
     @property
     def revision(self) -> str:
-        options = self.info.get(MANIFEST_KEY) if isinstance(self.info.get(MANIFEST_KEY), dict) else {}
+        options = dict_field(self.info, MANIFEST_KEY)
         return str(options.get("revision") or "")
 
 

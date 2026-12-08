@@ -22,7 +22,7 @@ class Answer(io.BytesIO):
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, exc_type, exc_val, exc_tb):   # the names of io.IOBase.__exit__
         return False
 
 

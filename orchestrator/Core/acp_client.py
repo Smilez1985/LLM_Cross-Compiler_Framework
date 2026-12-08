@@ -573,7 +573,7 @@ def run_login_attached(spec: LaunchSpec, method: AuthMethod, store: Any,
     return int(getattr(result, "returncode", 1) or 0)
 
 
-def console_argv(argv: Sequence[str], which: Callable[[str], Optional[str]] = None,
+def console_argv(argv: Sequence[str], which: Optional[Callable[[str], Optional[str]]] = None,
                  system: Optional[str] = None) -> Optional[List[str]]:
     """How a console window the person sees runs `argv` (Linux: the first terminal program found; macOS: Terminal
     through a script; Windows: a new console of its own, see open_console). None when no terminal program is found."""

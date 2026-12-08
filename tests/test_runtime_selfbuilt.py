@@ -83,7 +83,7 @@ class H(BaseHTTPRequestHandler):
         if self.headers.get("Authorization", "").removeprefix("Bearer ") not in keys:
             return self.reply(401, {})
         return self.reply(200, {"data": [{"id": opt("--alias")}]})
-    def log_message(self, *a):
+    def log_message(self, format, *args):
         pass
 ThreadingHTTPServer((opt("--host"), int(opt("--port"))), H).serve_forever()
 '''

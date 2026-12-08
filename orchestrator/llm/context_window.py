@@ -29,6 +29,7 @@ import yaml
 from pydantic import BaseModel
 
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.fields import dict_field
 
 logger = get_logger("ContextWindow")
 
@@ -116,7 +117,7 @@ def pinned_window(provider: str, model: str, table: Optional[Dict[str, Any]] = N
 
 def default_window(table: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     table = load_table() if table is None else table
-    entry = table.get("default") if isinstance(table.get("default"), dict) else {}
+    entry = dict_field(table, "default")
     tokens = entry.get("tokens") if isinstance(entry.get("tokens"), int) else DEFAULT_TOKENS
     return {"tokens": tokens, "source": str(entry.get("source") or SOURCE_WORDS["default"])}
 
