@@ -666,6 +666,21 @@ def _fetch(url: str, dest: Path, sha256: str = "", size: int = 0) -> None:
     os.replace(part, dest)
 
 
+def _fetch_any(addresses: "list[str]", dest: Path, sha256: str) -> None:
+    """The pinned file from the first of `addresses` that gives exactly it (its url, then its mirrors; DESIGN round
+    141): an address that fails or gives other bytes is told and the next one is tried."""
+    problems = []
+    for url in addresses:
+        try:
+            _fetch(url, dest, sha256)
+            return
+        except PreloadError as error:
+            problems.append(str(error))
+            if url != addresses[-1]:
+                say(f"{error}; trying the next address")
+    raise PreloadError("; ".join(problems))
+
+
 def raw_base(repo: str, commit: str) -> str:
     """Where llama.cpp's files of `commit` are read one by one (GitHub's raw address of the repository)."""
     match = re.fullmatch(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", repo or "")
@@ -792,12 +807,15 @@ def _gather_toolbox(toolbox: dict, platform_name: str, folder: Path) -> dict:
     (folder / "sources").mkdir()
     for pin in toolbox.get("sources") or []:
         name = str(pin.get("file") or "")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name) or not str(pin.get("url", "")).startswith(
-                "https://") or not re.fullmatch(r"[0-9a-f]{64}", str(pin.get("sha256", ""))):
-            raise PreloadError(f"the recipe names a source of the runtime layer's tools without a file name, an https "
-                               f"address and a sha256: {name or '?'}")
+        mirrors = pin.get("mirrors") or []
+        addresses = [str(pin.get("url", "")), *(str(m) for m in mirrors if isinstance(mirrors, list))]
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", name) or not isinstance(mirrors, list) \
+                or not all(a.startswith("https://") for a in addresses) \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(pin.get("sha256", ""))):
+            raise PreloadError(f"the recipe names a source of the runtime layer's tools without a file name, https "
+                               f"addresses and a sha256: {name or '?'}")
         say(f"fetching {name} (sha256 pinned)...")
-        _fetch(pin["url"], folder / "sources" / name, pin["sha256"])
+        _fetch_any(addresses, folder / "sources" / name, pin["sha256"])
     if not toolbox.get("apt"):
         return {}
     found = _gather_packages(toolbox["apt"], {base: folder / "base" / "image.tar"}, folder)
