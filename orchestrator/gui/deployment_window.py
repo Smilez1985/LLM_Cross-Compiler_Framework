@@ -18,7 +18,7 @@ Board deployment (eighth round N4-N7):
 - When the network drops during the deploy (a Wi-Fi board), the window shows that it waits for the board, how long
   it has waited and the limit, with a Cancel button; the upload then continues where it stopped
   (DeploymentManager.deploy_package).
-- A board that cannot be reached or logged in to says why and what to do (orchestrator/runtime/device/reasons.py).
+- A board that cannot be reached or logged in to says why and what to do (orchestrator/remote/reasons.py).
 - The KV-cache type of the board's server: automatic (q8_0 for a board with little RAM next to the model, from its
   probe) or the person's choice; it is named in the start command of the package and kept in the board's deploy
   settings.
@@ -198,7 +198,7 @@ class DeploymentWorker(QThread):
 
     def _failure_text(self, result) -> str:
         """Why the deploy failed, for the person: the reason code's title and next step first, then the details."""
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         parts = []
         if result.code in reasons.CODES:
             parts.append(reasons.person_text(result.code, address=self.target_ip, port=self.port))
@@ -317,7 +317,7 @@ class BoardBenchWorker(QThread):
                                      "loaded.") from None
 
     def run(self):
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.runtime.device import service as dev
         from orchestrator.runtime.device.settings import SettingsError, check_model_path
         from orchestrator.runtime.device.trusted import TrustedDevices

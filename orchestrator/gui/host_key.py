@@ -74,7 +74,7 @@ def ask_trust(parent: Any, framework: Any, host: str, port: int, key: Any, statu
     from orchestrator.remote import pairing
     from orchestrator.remote.address import Endpoint
     from orchestrator.remote.trust import KeyCheck, TrustStore
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.utils import ssh_trust
     if status == "known":
         return True

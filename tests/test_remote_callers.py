@@ -217,7 +217,8 @@ class TestServiceLogin:
 
     def test_a_refused_login_needs_the_person(self, tmp_path, trusted_board):
         paramiko = pytest.importorskip("paramiko")
-        from orchestrator.runtime.device import reasons, service
+        from orchestrator.remote import reasons
+        from orchestrator.runtime.device import service
         device, _logins, presented = trusted_board
         presented["login"] = paramiko.AuthenticationException("no")
         with pytest.raises(service.DeviceRuntimeError) as e:
@@ -226,7 +227,8 @@ class TestServiceLogin:
         assert "pair the device once" in e.value.next
 
     def test_a_board_that_does_not_answer_at_the_login(self, tmp_path, trusted_board):
-        from orchestrator.runtime.device import reasons, service
+        from orchestrator.remote import reasons
+        from orchestrator.runtime.device import service
         device, _logins, presented = trusted_board
         presented["login"] = ConnectionRefusedError(111, "refused")
         with pytest.raises(service.DeviceRuntimeError) as e:
@@ -235,7 +237,8 @@ class TestServiceLogin:
 
     def test_another_key_than_the_trusted_or_the_shown_one_is_refused_before_any_login(self, tmp_path,
                                                                                          trusted_board):
-        from orchestrator.runtime.device import reasons, service
+        from orchestrator.remote import reasons
+        from orchestrator.runtime.device import service
         device, logins, presented = trusted_board
         presented["fp"] = "SHA256:" + "B" * 43
         with pytest.raises(service.DeviceRuntimeError) as e:

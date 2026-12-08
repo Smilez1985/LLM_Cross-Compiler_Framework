@@ -281,7 +281,7 @@ class BoardSteps:
     def _error_text(self, error: BaseException, address: str = "", port: int = 22, user: str = "",
                     device_id: str = "") -> str:
         """The person's words for a failed step (an SSH reason code with its next step when there is one)."""
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.runtime.device.person_steps import BoardStepError
         t = self._t
         if isinstance(error, BoardStepError):
@@ -830,7 +830,7 @@ class BoardsWindow(BoardSteps, QDialog):
         part of the framework (LockTimeout: the data move was undone, nothing changed), what failed on this computer
         (an OSError, its file's name) or the error itself. None for a BoardStepError, which keeps the shared step
         text (_error_text), as every other step's error does."""
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.runtime.device.person_steps import BoardStepError
         from orchestrator.utils.file_lock import LockTimeout
         if isinstance(error, BoardStepError):
@@ -1056,7 +1056,7 @@ class BoardsWindow(BoardSteps, QDialog):
         self._info(self._t("boards.ssh.imported", host=host, lines="\n".join(found)))
 
     def _ssh_file_failed(self, error: BaseException) -> None:
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         self._info(self._t("boards.ssh.err.file", reason=reasons.local_detail(error)), "warning")
 
     def set_ssh_block(self, host: str, lines: List[str]) -> bool:

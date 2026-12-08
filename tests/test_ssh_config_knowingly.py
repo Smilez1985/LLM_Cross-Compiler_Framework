@@ -228,7 +228,7 @@ def test_a_board_without_a_jump_still_gets_the_direct_port_check(tmp_path, monke
     package.write_bytes(b"PK")
     manager = dmod.DeploymentManager(_Framework(folder))
     monkeypatch.setattr(manager, "_check_conn", lambda *a, **k: False)
-    monkeypatch.setattr("orchestrator.runtime.device.reasons.check_port", lambda *a, **k: "host_down")
+    monkeypatch.setattr("orchestrator.remote.reasons.check_port", lambda *a, **k: "host_down")
     monkeypatch.setattr(manager, "_deploy_system", lambda *a, **k: pytest.fail("not reachable: no deploy"))
     result = manager._deploy_package(package, BOARD, "pi")
     assert not result.success and result.code == "host_down"

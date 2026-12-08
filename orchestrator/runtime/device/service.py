@@ -24,7 +24,7 @@ from orchestrator.utils.next_steps import WithSteps
 
 class DeviceRuntimeError(WithSteps, RemoteFailure):
     """A device step that cannot be done; `code` is a tool reason code, `next` the step that helps, `reason` one of the
-    SSH reason codes of orchestrator/runtime/device/reasons.py when the board could not be reached or logged in to.
+    SSH reason codes of orchestrator/remote/reasons.py when the board could not be reached or logged in to.
     `external_text` holds what the device answered (its stderr, a check's output): never part of the message,
     returned to AI callers marked as external text. `error` is the exception behind a failed contact (the person's
     windows name what failed on this computer from it; an AI never gets it)."""
@@ -49,7 +49,7 @@ def unreachable(device: TrustedDevice, reason: str, state_dir: Optional[Path] = 
                 step: str = "", error: Optional[BaseException] = None) -> DeviceRuntimeError:
     """The refusal for a board that could not be reached or logged in to, with its SSH reason code (N6); recorded for
     Mojo when the step is named."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     if state_dir is not None:
         note_reach(state_dir, device, step, reason)
     return DeviceRuntimeError(f"The device {device.label} cannot be used now ({reason}).",
