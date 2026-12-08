@@ -107,8 +107,8 @@ def test_no_runs_nothing_and_escape_is_a_no(qapp, main_window, monkeypatch):  # 
     dialog.btn_no.click()
     assert dialog.decided is False and dialog.thread is None and not dialog.isVisible()
     again = ask_to_run(win, "trash.show", lang="en")
-    QTest.keyClick(again, Qt.Key_Escape)
-    QTest.keyClick(again, Qt.Key_Return)   # Enter on the question is the default button: No
+    QTest.keyClick(again, Qt.Key.Key_Escape)
+    QTest.keyClick(again, Qt.Key.Key_Return)   # Enter on the question is the default button: No
     assert again.decided is False and again.thread is None
     assert [e["outcome"] for e in decisions(win)] == ["not_confirmed", "not_confirmed"]
     assert wait_for(qapp, lambda: win.ditto_console.shown_text().count("declined: llmcf trash list") == 2, 5)

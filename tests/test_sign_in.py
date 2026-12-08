@@ -823,7 +823,7 @@ class TestSignInPanel:
         assert form.txt_key.text() == "" and "...CCCC" in form.txt_key.placeholderText()
         assert CLAUDE_KEY not in panel.lbl_status.text() + panel.lbl_result.text()
         from orchestrator.gui import sign_in
-        monkeypatch.setattr(sign_in.QMessageBox, "question", lambda *a, **k: sign_in.QMessageBox.Yes)
+        monkeypatch.setattr(sign_in.QMessageBox, "question", lambda *a, **k: sign_in.QMessageBox.StandardButton.Yes)
         panel.sign_out("api_key")
         assert wait_for(qapp, lambda: not panel.busy and panel.lbl_status.text() == "Not signed in")
         assert "https://platform.claude.com/settings/keys" in panel.lbl_result.text()
@@ -912,7 +912,7 @@ class TestSignInPanel:
         panel = self.panel(tmp_path, vault, "custom", http, ai_provider="custom",
                            ai_base_url_custom="http://192.0.2.10:8000/v1")
         assert wait_for(qapp, lambda: not panel.busy)
-        asked, answers = [], [sign_in.QMessageBox.No]
+        asked, answers = [], [sign_in.QMessageBox.StandardButton.No]
 
         def question(parent, title, text, *args):
             asked.append((threading.current_thread() is threading.main_thread(), text))
@@ -925,7 +925,7 @@ class TestSignInPanel:
         assert not panel.busy and "Cancelled" in panel.lbl_result.text()
         assert http.requests == [] and vault.list_secrets() == []
         assert len(asked) == 2 and all(on_gui for on_gui, _ in asked) and "192.0.2.10:8000" in asked[0][1]
-        answers.append(sign_in.QMessageBox.Yes)
+        answers.append(sign_in.QMessageBox.StandardButton.Yes)
         panel.check("api_key")
         assert wait_for(qapp, lambda: not panel.busy) and panel.lbl_result.text() == "Valid, 2 models"
         panel.save("api_key")  # the address was confirmed once

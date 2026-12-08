@@ -422,7 +422,7 @@ def told(monkeypatch):
     shown = []
     monkeypatch.setattr(plain, "_exec", lambda box: shown.append(
         (box.text(), box.standardButton(box.defaultButton()) if box.defaultButton() else None)) or
-        plain.QMessageBox.No)
+        plain.QMessageBox.StandardButton.No)
     return shown
 
 
@@ -508,7 +508,7 @@ class TestDeploymentWindow:
         monkeypatch.setattr(deployment_window, "BoardBenchWorker", Worker)
         win._on_bench()
         question, default = told[-1]
-        assert "outside a sandbox" in question and default == deployment_window.QMessageBox.No
+        assert "outside a sandbox" in question and default == deployment_window.QMessageBox.StandardButton.No
         assert "Radxa on the shelf" in question and "models/smol-q4_0.gguf" in question, \
             "the question names the board and the model it is about"
         assert started == [(device.device_id, "models/smol-q4_0.gguf", False)], "No: only a catalog model runs"

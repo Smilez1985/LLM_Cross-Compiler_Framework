@@ -173,7 +173,7 @@ class BundleWindow(BoardSteps, QDialog):
         self.output.setObjectName("txt_bundle_output")
         self.output.setReadOnly(True)
         layout.addWidget(self.output, stretch=2)
-        close = QDialogButtonBox(QDialogButtonBox.Close, self)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         close.rejected.connect(self.reject)
         layout.addWidget(close)
         self._init_steps()
@@ -190,11 +190,11 @@ class BundleWindow(BoardSteps, QDialog):
         table = QTableWidget(0, len(columns), self)
         table.setObjectName(name)
         table.setHorizontalHeaderLabels([self._t(c) for c in columns])
-        table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        table.setSelectionMode(QAbstractItemView.SingleSelection)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         if not editable:
-            table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+            table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         table.horizontalHeader().setStretchLastSection(True)
         return table
 
@@ -209,9 +209,9 @@ class BundleWindow(BoardSteps, QDialog):
     def _cell(text: Any, editable: bool = False, data: Any = None) -> QTableWidgetItem:
         item = QTableWidgetItem(one_line(str(text)))   # plain text, never rich text
         if not editable:
-            item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
         if data is not None:
-            item.setData(Qt.UserRole, data)
+            item.setData(Qt.ItemDataRole.UserRole, data)
         return item
 
     # --- what the window reads (files only; no board is contacted) ---------------------------------------------------
@@ -270,12 +270,12 @@ class BundleWindow(BoardSteps, QDialog):
             key = "bundle.block.row" if block.ready else "bundle.block.template"
             item = QListWidgetItem(one_line(self._t(key, title=block.title, id=block.id, kind=block.kind,
                                                     trust=block.trust)))
-            item.setData(Qt.UserRole, block.id)
+            item.setData(Qt.ItemDataRole.UserRole, block.id)
             if block.ready:
-                item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-                item.setCheckState(Qt.Checked if block.id in checked else Qt.Unchecked)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Checked if block.id in checked else Qt.CheckState.Unchecked)
             else:   # a documented template is listed, never chosen
-                item.setFlags(item.flags() & ~Qt.ItemIsEnabled)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             self.lst_blocks.addItem(item)
         self.lst_blocks.blockSignals(False)
 
@@ -301,8 +301,8 @@ class BundleWindow(BoardSteps, QDialog):
         out = []
         for i in range(self.lst_blocks.count()):
             item = self.lst_blocks.item(i)
-            if item.checkState() == Qt.Checked:
-                out.append(item.data(Qt.UserRole))
+            if item.checkState() == Qt.CheckState.Checked:
+                out.append(item.data(Qt.ItemDataRole.UserRole))
         return out
 
     def chosen_blocks(self) -> List[str]:
@@ -350,7 +350,7 @@ class BundleWindow(BoardSteps, QDialog):
         """A value the person typed, checked against its variable's type at once (the plan checks it again)."""
         if item.column() != 3:
             return
-        cid, name = self.tbl_vars.item(item.row(), 0).data(Qt.UserRole)
+        cid, name = self.tbl_vars.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
         text = item.text().strip()
         self._values[(cid, name)] = text
         block = dict(self._components()).get(cid)
@@ -369,7 +369,7 @@ class BundleWindow(BoardSteps, QDialog):
     def _file_changed(self, item: QTableWidgetItem) -> None:
         if item.column() < 3:
             return
-        cid, role = self.tbl_files.item(item.row(), 0).data(Qt.UserRole)
+        cid, role = self.tbl_files.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
         key = ("source", "sha256", "size", "licence")[item.column() - 3]
         self._files.setdefault((cid, role), {})[key] = item.text().strip()
 
@@ -418,7 +418,7 @@ class BundleWindow(BoardSteps, QDialog):
         if len(rows) != 1:
             return None
         item = self.tbl_store.item(rows.pop(), 0)
-        return item.data(Qt.UserRole) if item is not None else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def _update_buttons(self) -> None:
         running = self._token is not None
@@ -633,7 +633,7 @@ class BundleWindow(BoardSteps, QDialog):
         dialog, form = _form_dialog(self, self._t("bundle.title"), self._t(intro))
         txt = QLineEdit(dialog)
         txt.setObjectName("txt_bundle_sudo_password")
-        txt.setEchoMode(QLineEdit.Password)
+        txt.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow(self._t("bundle.root.password"), txt)
         return txt.text() if _exec(dialog) else ""
 
@@ -1088,12 +1088,13 @@ class BundleWindow(BoardSteps, QDialog):
             ai.setPlainText("\n\n".join(sanitize_untrusted(f"{n.created} {n.proposed_by}: {n.note}", 1200)
                                           for n in notes))
             layout.addWidget(ai, stretch=1)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel, dialog)
-        save = buttons.addButton(button_text(self._t("bundle.propose.review.save")), QDialogButtonBox.AcceptRole)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, dialog)
+        save = buttons.addButton(button_text(self._t("bundle.propose.review.save")),
+                                 QDialogButtonBox.ButtonRole.AcceptRole)
         save.setObjectName("btn_bundle_propose_save")
         buttons.accepted.connect(dialog.accept)
         buttons.rejected.connect(dialog.reject)
-        buttons.button(QDialogButtonBox.Cancel).setDefault(True)
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
         layout.addWidget(buttons)
         if not _exec(dialog):
             return

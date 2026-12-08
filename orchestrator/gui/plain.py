@@ -36,11 +36,11 @@ TOOLTIP_SUFFIX = "</p>"
 _MARKUP = str.maketrans({"<": "\u2039", ">": "\u203a", "&": "\uff06"})   # look-alikes: never markup on any system
 
 KINDS = {
-    "question": QMessageBox.Question,
-    "information": QMessageBox.Information,
-    "warning": QMessageBox.Warning,
-    "critical": QMessageBox.Critical,
-    "none": QMessageBox.NoIcon,
+    "question": QMessageBox.Icon.Question,
+    "information": QMessageBox.Icon.Information,
+    "warning": QMessageBox.Icon.Warning,
+    "critical": QMessageBox.Icon.Critical,
+    "none": QMessageBox.Icon.NoIcon,
 }
 
 
@@ -62,10 +62,11 @@ def plain_label(text: str = "", parent: Optional[QWidget] = None, *, wrap: bool 
                 selectable: bool = True) -> QLabel:
     """A label that shows `text` literally: plain text, never a link, selectable with mouse and keyboard."""
     label = QLabel(parent)
-    label.setTextFormat(Qt.PlainText)
+    label.setTextFormat(Qt.TextFormat.PlainText)
     label.setOpenExternalLinks(False)
     label.setWordWrap(wrap)
-    flags = Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard if selectable else Qt.NoTextInteraction
+    flags = Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard \
+        if selectable else Qt.TextInteractionFlag.NoTextInteraction
     label.setTextInteractionFlags(flags)
     label.setText(text)
     return label
@@ -77,31 +78,32 @@ def _exec(box: QMessageBox) -> int:
 
 
 def plain_box(parent: Optional[QWidget], kind: str, title: str, text: str, *,
-              buttons: QMessageBox.StandardButton = QMessageBox.Ok,
+              buttons: QMessageBox.StandardButton = QMessageBox.StandardButton.Ok,
               default: Optional[QMessageBox.StandardButton] = None, details: str = "") -> QMessageBox.StandardButton:
     """A message box whose text is plain text, whatever it contains. `kind`: question, information, warning,
     critical or none. Returns the button the person chose (the Escape button when the box was closed)."""
     box = QMessageBox(KINDS[kind], title, "", buttons, parent if isinstance(parent, QWidget) else None)
-    box.setTextFormat(Qt.PlainText)
+    box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(text)
     if details:
         box.setDetailedText(details)   # always plain text in Qt
     if default is not None:
         box.setDefaultButton(default)
-        if default == QMessageBox.No and buttons & QMessageBox.No:
-            box.setEscapeButton(QMessageBox.No)
+        if default == QMessageBox.StandardButton.No and buttons & QMessageBox.StandardButton.No:
+            box.setEscapeButton(QMessageBox.StandardButton.No)
     result = _exec(box)
     try:
         return QMessageBox.StandardButton(result)
     except ValueError:
-        return QMessageBox.NoButton
+        return QMessageBox.StandardButton.NoButton
 
 
 def ask(parent: Optional[QWidget], title: str, text: str) -> bool:
     """A yes/no question in plain text with "No" as the default and the Escape answer; True only for "Yes"."""
-    answer = plain_box(parent, "question", title, text, buttons=QMessageBox.Yes | QMessageBox.No,
-                       default=QMessageBox.No)
-    return answer == QMessageBox.Yes
+    answer = plain_box(parent, "question", title, text, buttons=QMessageBox.StandardButton.Yes
+                       | QMessageBox.StandardButton.No,
+                       default=QMessageBox.StandardButton.No)
+    return answer == QMessageBox.StandardButton.Yes
 
 
 def plain_tooltip(text: Any) -> str:

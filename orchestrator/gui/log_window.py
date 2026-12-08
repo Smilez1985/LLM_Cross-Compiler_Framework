@@ -74,7 +74,7 @@ class FrameworkLogWindow(QDialog):
         self.txt_log_entries = QPlainTextEdit(self)
         self.txt_log_entries.setObjectName("txt_log_entries")
         self.txt_log_entries.setReadOnly(True)
-        self.txt_log_entries.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.txt_log_entries.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         layout.addWidget(self.txt_log_entries, stretch=1)
         row = QHBoxLayout()
         self.btn_log_refresh = self._button("btn_log_refresh", "logs.refresh", self.refresh)
@@ -87,7 +87,7 @@ class FrameworkLogWindow(QDialog):
         layout.addLayout(row)
         if self.config is not None:
             layout.addLayout(self._part_level_row())
-        worker_relay().done.connect(self._done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._done, Qt.ConnectionType.QueuedConnection)
         self.refresh()
 
     def _t(self, key: str, **values: Any) -> str:

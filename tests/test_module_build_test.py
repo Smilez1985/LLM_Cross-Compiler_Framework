@@ -296,7 +296,7 @@ def test_the_edit_step_shows_the_error_applies_the_proposal_and_only_the_persons
     rel = "modules/config_module.sh"
     before = (module / rel).read_text()
     retried = []
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     dialog = ModuleEditDialog(module, framework=framework_with(None), on_retry=retried.append, lang="en")
     try:
         assert dialog.rework and "vendor_tool: command not found" in dialog.repair_view.toPlainText()
@@ -485,7 +485,7 @@ def test_the_builder_logs_the_state_and_offers_the_repair_after_a_failed_build(q
     logged, opened = [], []
     fake = SimpleNamespace(_build_service=lambda: service, _log=logged.append, open_repair=opened.append)
     fake._build_test = lambda target: builder_tab.BuilderTab._build_test(fake, target)
-    monkeypatch.setattr(builder_tab.QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    monkeypatch.setattr(builder_tab.QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     builder_tab.BuilderTab._module_after_build(fake, "req_1", "error")
     assert any("needs rework: build b_fail" in line or "Nacharbeit" in line for line in logged)
     assert opened == [module.name]

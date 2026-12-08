@@ -99,7 +99,7 @@ def _focus(widget: Optional[QWidget]) -> None:
         top = widget.window()
         if top is not None and not top.isVisible():
             top.show()
-        widget.setFocus(Qt.OtherFocusReason)
+        widget.setFocus(Qt.FocusReason.OtherFocusReason)
 
 
 class StepsRow(QWidget):
@@ -127,9 +127,9 @@ class StepsRow(QWidget):
         for row, next_step in zip(self.rows, self.next_steps):
             line = QHBoxLayout()
             label = QLabel(row.text, self)
-            label.setTextFormat(Qt.PlainText)
+            label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
-            label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             line.addWidget(label, 1)
             if row.target:
                 line.addWidget(self._button("steps.open", row.step_id, row.text,
@@ -156,7 +156,7 @@ class StepsRow(QWidget):
         button.setAccessibleName(_t(f"{key}.name", self.lang, step=text))
         button.setToolTip(_t(f"{key}.name", self.lang, step=text))
         button.setAutoDefault(False)
-        button.setFocusPolicy(Qt.StrongFocus)
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         button.clicked.connect(slot)
         self.buttons.append(button)
         return button

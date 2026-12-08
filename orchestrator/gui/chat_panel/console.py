@@ -99,11 +99,12 @@ class DittoConsole(QWidget):
         self.view.setObjectName("txt_console")
         self.view.setReadOnly(True)
         self.view.setUndoRedoEnabled(False)
-        self.view.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        self.view.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
         self.view.setMaximumBlockCount(MAX_LINES)
-        self.view.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.view.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.view.setPlaceholderText(text("console.empty", lang))
-        self.view.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+        self.view.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse
+                                          | Qt.TextInteractionFlag.TextSelectableByKeyboard)
         layout.addWidget(self.view, stretch=1)
         self.lbl_status = plain_label("", wrap=True, selectable=True)
         self.lbl_status.setObjectName("lbl_console_status")
@@ -185,7 +186,7 @@ class DittoConsole(QWidget):
         bar = self.view.verticalScrollBar()
         keep = bar.value()
         cursor = QTextCursor(self.view.document())
-        cursor.movePosition(QTextCursor.End)
+        cursor.movePosition(QTextCursor.MoveOperation.End)
         if not self.view.document().isEmpty():
             cursor.insertBlock()
         cursor.insertText("\n".join(texts))
@@ -235,9 +236,10 @@ class ConsoleDock(QDockWidget):
     def __init__(self, console: DittoConsole, parent: Optional[QWidget] = None, lang: str = "en"):
         super().__init__(text("console.title", lang), parent)
         self.setObjectName(OBJECT_NAME)
-        self.setAllowedAreas(Qt.LeftDockWidgetArea | Qt.RightDockWidgetArea)
-        self.setFeatures(QDockWidget.DockWidgetMovable | QDockWidget.DockWidgetFloatable
-                         | QDockWidget.DockWidgetClosable)
+        self.setAllowedAreas(Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea)
+        self.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable
+                         | QDockWidget.DockWidgetFeature.DockWidgetFloatable
+                         | QDockWidget.DockWidgetFeature.DockWidgetClosable)
         console.setMinimumWidth(MIN_WIDTH)
         self.setWidget(console)
         self.console = console
@@ -245,7 +247,7 @@ class ConsoleDock(QDockWidget):
         toggle.setObjectName("act_view_console")   # mouse paths name it (MENU_LAYOUT)
         toggle.setText(text("console.view.toggle", lang))
         toggle.setShortcut(QKeySequence(TOGGLE_SHORTCUT))
-        toggle.setShortcutContext(Qt.ApplicationShortcut)
+        toggle.setShortcutContext(Qt.ShortcutContext.ApplicationShortcut)
 
     def retranslate(self, lang: str) -> None:
         self.setWindowTitle(text("console.title", lang))

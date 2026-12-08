@@ -100,7 +100,7 @@ class FieldRow(QWidget):
                 header = self.table.horizontalHeaderItem(i)
                 if header is not None:
                     header.setToolTip(c.help)
-            self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+            self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
             self.table.setMinimumHeight(90)
             self.table.itemChanged.connect(lambda _item: self._on_change())
             col.addWidget(self.table)

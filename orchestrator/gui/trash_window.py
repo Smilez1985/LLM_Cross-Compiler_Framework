@@ -38,12 +38,12 @@ class TrashDialog(QDialog):
         layout.addWidget(self.intro)
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setHorizontalHeaderLabels([self._t(c) for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_restore = QPushButton(button_text(self._t("trash.restore")), self)
         self.btn_delete = QPushButton(button_text(self._t("trash.delete")), self)
         self.btn_keep = QPushButton(button_text(self._t("trash.keep")), self)
@@ -54,7 +54,7 @@ class TrashDialog(QDialog):
             button.setObjectName(name)
             button.setAutoDefault(False)
             button.clicked.connect(slot)
-            buttons.addButton(button, QDialogButtonBox.ActionRole)
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.entries = []
@@ -83,17 +83,17 @@ class TrashDialog(QDialog):
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(one_line(value))   # plain text, never rich text
                 if column == 0:
-                    cell.setFlags(cell.flags() | Qt.ItemIsUserCheckable)
-                    cell.setCheckState(Qt.Unchecked)   # nothing is preselected
-                    cell.setData(Qt.UserRole, entry.id)
+                    cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    cell.setCheckState(Qt.CheckState.Unchecked)   # nothing is preselected
+                    cell.setData(Qt.ItemDataRole.UserRole, entry.id)
                 self.table.setItem(row, column, cell)
         has = bool(self.entries)
         for button in (self.btn_restore, self.btn_delete, self.btn_keep):
             button.setEnabled(has)
 
     def ticked(self) -> List[str]:
-        return [self.table.item(r, 0).data(Qt.UserRole) for r in range(self.table.rowCount())
-                if self.table.item(r, 0).checkState() == Qt.Checked]
+        return [self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) for r in range(self.table.rowCount())
+                if self.table.item(r, 0).checkState() == Qt.CheckState.Checked]
 
     def _need_ticks(self) -> Optional[List[str]]:
         ids = self.ticked()

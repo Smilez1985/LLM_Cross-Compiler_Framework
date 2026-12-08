@@ -111,10 +111,10 @@ class DittoUpstreamWindow(QDialog):
         self.table = QTableWidget(0, len(HIT_COLUMNS), self)
         self.table.setObjectName("tbl_upstream_hits")
         self.table.setHorizontalHeaderLabels([self._t(f"upstream.col.{c}") for c in HIT_COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._take_selected)
         self.table.cellDoubleClicked.connect(lambda *_: self.read_issue())
@@ -133,7 +133,7 @@ class DittoUpstreamWindow(QDialog):
         self.pr_page = UpstreamPullRequestPage(framework, self, lang=self.lang)
         self.tabs.addTab(self.pr_page, self._t("upstream.pr.tab"))
 
-        worker_relay().done.connect(self._done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._done, Qt.ConnectionType.QueuedConnection)
         self.refresh()
 
     # --- helpers ------------------------------------------------------------------------------------------------

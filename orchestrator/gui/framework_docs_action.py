@@ -48,7 +48,7 @@ class FrameworkDocsAction(QObject):
         super().__init__(window)
         self.window, self.framework = window, framework
         self._token: Optional[object] = None
-        worker_relay().done.connect(self._finished, Qt.QueuedConnection)
+        worker_relay().done.connect(self._finished, Qt.ConnectionType.QueuedConnection)
 
     @property
     def running(self) -> bool:
@@ -76,14 +76,15 @@ class FrameworkDocsAction(QObject):
                       "is indexed: " + "; ".join(c.sentence() for c in short) + ".\n\nFree space first; Tools > "
                       "Knowledge Snapshots... lists the snapshots with their sizes.")
             return False
-        box = QMessageBox(QMessageBox.Question, TITLE, "", QMessageBox.Yes | QMessageBox.No, self.window)
-        box.setTextFormat(Qt.PlainText)
+        box = QMessageBox(QMessageBox.Icon.Question, TITLE, "", QMessageBox.StandardButton.Yes
+                          | QMessageBox.StandardButton.No, self.window)
+        box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(question_text(docs, code, "; ".join(c.sentence() for c in checks)))
         check = QCheckBox("Also index the code and configuration", box)
         box.setCheckBox(check)
-        box.setDefaultButton(QMessageBox.No)
-        box.setEscapeButton(QMessageBox.No)
-        if box.exec() != QMessageBox.Yes:
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        box.setEscapeButton(QMessageBox.StandardButton.No)
+        if box.exec() != QMessageBox.StandardButton.Yes:
             return False
         self.start(rag, check.isChecked())
         return True

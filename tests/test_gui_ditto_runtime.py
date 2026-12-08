@@ -744,11 +744,12 @@ class TestTextsAndQuestions:
         from PySide6.QtWidgets import QMessageBox
         from orchestrator.gui import plain
         boxes = []
-        monkeypatch.setattr(plain, "_exec", lambda box: boxes.append(box) or QMessageBox.No)
+        monkeypatch.setattr(plain, "_exec", lambda box: boxes.append(box) or QMessageBox.StandardButton.No)
         monkeypatch.setattr(ui.module, "ask", plain.ask)
         assert ui.win._ask_from_worker("Fetch it now?") is False
         box = boxes[-1]
-        assert box.defaultButton() is box.button(QMessageBox.No) and box.escapeButton() is box.button(QMessageBox.No)
+        assert box.defaultButton() is box.button(QMessageBox.StandardButton.No) \
+            and box.escapeButton() is box.button(QMessageBox.StandardButton.No)
 
     def test_every_text_exists_in_english_and_german_with_the_same_placeholders(self):
         from orchestrator.utils.l10n_ditto_runtime import TEXTS

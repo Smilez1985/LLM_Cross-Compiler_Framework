@@ -21,7 +21,7 @@ from orchestrator.tools.tool_windows import WINDOW_DIALOGS, WINDOW_TABS
 from orchestrator.utils.logging import get_logger
 
 logger = get_logger("OpenWindow")
-WATCHED = (QEvent.Show, QEvent.Hide, QEvent.Close)
+WATCHED = (QEvent.Type.Show, QEvent.Type.Hide, QEvent.Type.Close)
 
 
 class OpenWindowTracker(QObject):
@@ -38,7 +38,7 @@ class OpenWindowTracker(QObject):
 
     def eventFilter(self, obj, event):  # noqa: N802 - Qt's name
         if event.type() in WATCHED and isinstance(obj, QWidget) and obj.objectName() in WINDOW_DIALOGS:
-            if event.type() == QEvent.Show:
+            if event.type() == QEvent.Type.Show:
                 self._forget(obj)
                 self._open.append(obj)
                 obj.destroyed.connect(lambda _=None, o=obj: self._gone(o))

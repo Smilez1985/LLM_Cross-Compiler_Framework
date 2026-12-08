@@ -171,7 +171,7 @@ def test_the_builder_lists_the_chips_with_their_reason_and_builds_them_as_their_
         assert set(chips) == set(CHIPS)
         index = chips["rk3582"]
         assert combo.itemData(index) == "rk3588"
-        tip = combo.itemData(index, Qt.ToolTipRole)
+        tip = combo.itemData(index, Qt.ItemDataRole.ToolTipRole)
         assert "rk3582" in tip and "rk3588" in tip and "Radxa" in tip and "docs.radxa.com" in tip
         combo.setCurrentIndex(index)
         assert tab._selected_board() == "rk3588" and tab._selected_chip() == "rk3582"
@@ -181,8 +181,8 @@ def test_the_builder_lists_the_chips_with_their_reason_and_builds_them_as_their_
         select(tab.target_combo, "ARM64")
         select(tab.format_combo, "gguf")
         zero = tab.board_combo.findData("bcm2837")
-        assert "135M to 360M" in tab.board_combo.itemData(zero, Qt.ToolTipRole)
-        assert not tab.board_combo.itemData(tab.board_combo.findData("bcm2712"), Qt.ToolTipRole)
+        assert "135M to 360M" in tab.board_combo.itemData(zero, Qt.ItemDataRole.ToolTipRole)
+        assert not tab.board_combo.itemData(tab.board_combo.findData("bcm2712"), Qt.ItemDataRole.ToolTipRole)
     finally:
         tab._build_timer.stop()
 

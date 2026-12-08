@@ -126,7 +126,7 @@ class HostKeyCheck(QObject):
         self._pending: Optional[tuple] = None
         self.thread: Optional[threading.Thread] = None
         self.key: Any = None   # the key of the last check that went on (known or trusted now), else None
-        worker_relay().done.connect(self._done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._done, Qt.ConnectionType.QueuedConnection)
 
     @property
     def running(self) -> bool:

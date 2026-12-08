@@ -65,7 +65,7 @@ class ClaimQuestionDialog(QDialog):
         self.btn_expert.setAutoDefault(False)
         self.btn_expert.clicked.connect(lambda _=False: self.ask_expert())
         self.btn_expert.setEnabled(can_confirm and framework is not None and not confirmed)
-        buttons.addButton(self.btn_expert, QDialogButtonBox.ActionRole)
+        buttons.addButton(self.btn_expert, QDialogButtonBox.ButtonRole.ActionRole)
         self.btn_skip.setDefault(True)   # "No" by default: nothing of an unconfirmed claim without a choice
         layout.addWidget(buttons)
 
@@ -74,7 +74,7 @@ class ClaimQuestionDialog(QDialog):
         button.setObjectName(name)
         button.setAutoDefault(False)
         button.clicked.connect(lambda _=False, d=decision: self._answer(d))
-        box.addButton(button, QDialogButtonBox.ActionRole)
+        box.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         return button
 
     def ask_expert(self) -> None:

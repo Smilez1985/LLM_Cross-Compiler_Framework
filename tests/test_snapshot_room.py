@@ -378,10 +378,11 @@ def test_the_gui_offers_the_snapshot_list_and_shows_the_free_space(tmp_path, dis
     dialog.close()
     boxes, opened = [], []
     monkeypatch.setattr(window.KnowledgeSnapshotsDialog, "exec", lambda self: opened.append(self.folder) or 0)
-    monkeypatch.setattr(plain, "_exec", lambda box: boxes.append(box) or QMessageBox.Close)
+    monkeypatch.setattr(plain, "_exec", lambda box: boxes.append(box) or QMessageBox.StandardButton.Close)
     framework = SimpleNamespace(config=SimpleNamespace(user_state_dir=tmp_path))
     assert window.offer_snapshot_list(None, framework, "Not enough disk space <b>x</b>", "en") is False
-    assert opened == [] and boxes[0].defaultButton() == boxes[0].button(QMessageBox.Close), "Close is the default"
-    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.Open)
+    assert opened == [] and boxes[0].defaultButton() == boxes[0].button(QMessageBox.StandardButton.Close), \
+        "Close is the default"
+    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.StandardButton.Open)
     assert window.offer_snapshot_list(None, framework, "Not enough disk space", "en") is True
     assert opened == [folder] and files_of(folder) == ["pre_ingest_1.jsonl.gz"], "nothing is deleted by itself"

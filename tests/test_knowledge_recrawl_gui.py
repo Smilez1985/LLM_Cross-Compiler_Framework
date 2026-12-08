@@ -18,7 +18,7 @@ def test_the_topic_field_is_checked_and_passed_to_the_crawl(qapp, monkeypatch):
     assert warnings == ["Topic"] and dlg.result() == 0
     dlg.txt_topic.setText(" npu-guide ")
     dlg.validate_and_accept()
-    assert dlg.result() == dialogs.QDialog.Accepted and dlg.get_topic() == "npu-guide"
+    assert dlg.result() == dialogs.QDialog.DialogCode.Accepted and dlg.get_topic() == "npu-guide"
 
     calls = []
 

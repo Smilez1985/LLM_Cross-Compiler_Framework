@@ -108,7 +108,7 @@ class GrantChoiceDialog(QDialog):
         layout = QVBoxLayout(self)
         warning = QLabel(offer.warning)
         warning.setWordWrap(True)
-        warning.setTextFormat(Qt.PlainText)
+        warning.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(warning)
         self.widths = {}
         for width, summary in offer.summaries.items():
@@ -120,8 +120,8 @@ class GrantChoiceDialog(QDialog):
         for key in offer.durations:
             self.duration.addItem(DURATION_LABELS[key], key)
         layout.addWidget(self.duration)
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        buttons.button(QDialogButtonBox.Ok).setText("Do not ask again")
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Do not ask again")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -178,7 +178,7 @@ class ApprovalsDialog(QDialog):
         buttons.addWidget(self.always_button)
         buttons.addWidget(self.decline_button)
         buttons.addStretch()
-        close = QDialogButtonBox(QDialogButtonBox.Close)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         buttons.addWidget(close)
         layout.addLayout(buttons)
@@ -194,7 +194,7 @@ class ApprovalsDialog(QDialog):
         self.list.clear()
         for record in self.records:
             item = QListWidgetItem(f"{record.title}\n{record.caller_class}")
-            item.setData(Qt.UserRole, record.id)
+            item.setData(Qt.ItemDataRole.UserRole, record.id)
             self.list.addItem(item)
         ids = [r.id for r in self.records]
         if current is not None:

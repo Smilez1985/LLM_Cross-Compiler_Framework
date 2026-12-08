@@ -43,7 +43,7 @@ class ContextWindowBox(QGroupBox):
         self.lbl_info = plain_label(self._t("context.loading"), self)
         self.lbl_info.setObjectName("lbl_context_info")
         self.lbl_info.setWordWrap(True)
-        self.lbl_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.lbl_info)
         row = QHBoxLayout()
         self.btn_refresh = self._button("context.refresh", "btn_context_refresh", lambda: self.refresh(True))
@@ -53,7 +53,7 @@ class ContextWindowBox(QGroupBox):
             row.addWidget(button)
         row.addStretch(1)
         layout.addLayout(row)
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.refresh()
 
     def _t(self, key: str, **values: Any) -> str:
@@ -165,11 +165,11 @@ class ContextWindowBox(QGroupBox):
         view.setReadOnly(True)
         view.setPlainText(text)
         layout.addWidget(view)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, dialog)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, dialog)
         buttons.rejected.connect(dialog.reject)
         layout.addWidget(buttons)
         dialog.resize(760, 520)
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.show()
         return dialog
 

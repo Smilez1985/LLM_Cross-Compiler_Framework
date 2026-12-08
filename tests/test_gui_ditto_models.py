@@ -321,13 +321,13 @@ class TestModelsDownload:
         seen = []
 
         def answer(box):
-            seen.append((box.defaultButton() is box.button(QMessageBox.No),
-                         box.escapeButton() is box.button(QMessageBox.No), box.textFormat()))
-            return QMessageBox.No
+            seen.append((box.defaultButton() is box.button(QMessageBox.StandardButton.No),
+                         box.escapeButton() is box.button(QMessageBox.StandardButton.No), box.textFormat()))
+            return QMessageBox.StandardButton.No
         monkeypatch.setattr(plain, "_exec", answer)
         assert models_ui.win.download_recommended() is False
         from PySide6.QtCore import Qt
-        assert seen == [(True, True, Qt.PlainText)] and models_ui.rt.called("download_model") == []
+        assert seen == [(True, True, Qt.TextFormat.PlainText)] and models_ui.rt.called("download_model") == []
 
     def test_yes_downloads_the_recommended_tier_off_the_gui_thread_with_progress(self, models_ui):
         win, rt = models_ui.win, models_ui.rt
@@ -656,8 +656,8 @@ def eval_ui(qapp, tmp_path, monkeypatch):
 def tick(widget, data):
     from PySide6.QtCore import Qt
     for i in range(widget.count()):
-        if widget.item(i).data(Qt.UserRole) == data:
-            widget.item(i).setCheckState(Qt.Checked)
+        if widget.item(i).data(Qt.ItemDataRole.UserRole) == data:
+            widget.item(i).setCheckState(Qt.CheckState.Checked)
             return
     raise AssertionError(data)
 
@@ -713,7 +713,7 @@ class TestEvaluation:
         monkeypatch.setattr(eval_ui.module, "ask", plain.ask)
         seen = []
         monkeypatch.setattr(plain, "_exec", lambda box: seen.append(
-            box.defaultButton() is box.button(QMessageBox.No)) or QMessageBox.No)
+            box.defaultButton() is box.button(QMessageBox.StandardButton.No)) or QMessageBox.StandardButton.No)
         assert eval_ui.win.start() is False and seen == [True] and eval_ui.run.calls == []
 
     def test_a_run_with_tiers_kinds_and_repeat_goes_off_the_gui_thread(self, eval_ui):

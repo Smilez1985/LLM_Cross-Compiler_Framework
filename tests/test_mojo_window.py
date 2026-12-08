@@ -54,11 +54,11 @@ def answers(monkeypatch):
     from PySide6.QtWidgets import QMessageBox
 
     from orchestrator.gui import plain
-    state = SimpleNamespace(answer=QMessageBox.No, shown=[])
+    state = SimpleNamespace(answer=QMessageBox.StandardButton.No, shown=[])
 
     def answer(box):
         default = box.defaultButton()
-        state.shown.append((box.text(), default is not None and default is box.button(QMessageBox.No)))
+        state.shown.append((box.text(), default is not None and default is box.button(QMessageBox.StandardButton.No)))
         return state.answer
     monkeypatch.setattr(plain, "_exec", answer)
     return state
@@ -269,7 +269,7 @@ def test_mojo_miracle_runs_with_the_gui_as_the_persons_channel(qapp, tmp_path, e
     monkeypatch.setattr(mojo_window, "ask_deletion", ask_deletion)
     window = opened(qapp, framework)
     try:
-        answers.answer = QMessageBox.Yes
+        answers.answer = QMessageBox.StandardButton.Yes
         window.btn_miracle.click()
         wait_for(qapp, lambda: window._token is None)
         (call,) = engine.miracles
@@ -307,7 +307,7 @@ def test_mojo_miracles_image_list_is_the_real_deletion_dialog_with_no_as_the_def
     monkeypatch.setattr(deletion_dialog.DeletionConfirmDialog, "exec", exec_no)
     window = opened(qapp, framework)
     try:
-        answers.answer = QMessageBox.Yes
+        answers.answer = QMessageBox.StandardButton.Yes
         window.btn_miracle.click()
         wait_for(qapp, lambda: window._token is None)
         ((no_default, ticked, multiple, text),) = shown
@@ -334,7 +334,7 @@ def test_mojo_miracle_deletes_exactly_what_the_person_ticked_and_shows_what_beca
                         lambda parent, plan, **kwargs: accept(choose(plan, [0]), "gui", "permanent"))
     window = opened(qapp, framework)
     try:
-        answers.answer = QMessageBox.Yes
+        answers.answer = QMessageBox.StandardButton.Yes
         window.btn_miracle.click()
         wait_for(qapp, lambda: window._token is None)
         assert engine.freed == [(1, "")] and len(deletions(client)) == 1, "exactly the ticked image"
@@ -388,7 +388,7 @@ def test_a_closed_window_answers_the_waiting_list_with_nothing(qapp, tmp_path, e
     engine.report, engine.offered = problems()
     monkeypatch.setattr(mojo_window, "ask_deletion", lambda *a, **k: pytest.fail("the window was closed"))
     window = opened(qapp, gui_framework(tmp_path, client))
-    answers.answer = QMessageBox.Yes
+    answers.answer = QMessageBox.StandardButton.Yes
     window.btn_miracle.click()
     window.close()   # before the GUI thread delivered the list
     deadline = time.monotonic() + 10
@@ -410,7 +410,7 @@ def test_the_window_repairs_with_the_real_engine_as_the_cli_does(qapp, booted_fr
         plan = [c[2] for children in rows.values() for c in children if c[1] == "Plan"]
         assert plan == [f"the state folder ({open_state}): 0755 → 0700, can be undone"]
         assert (os.stat(open_state).st_mode & 0o777) == 0o755, "Mojo Oracle only looks"
-        answers.answer = QMessageBox.Yes
+        answers.answer = QMessageBox.StandardButton.Yes
         window.btn_miracle.click()
         wait_for(qapp, lambda: window._token is None, timeout=30)
         assert (os.stat(open_state).st_mode & 0o777) == 0o700

@@ -29,7 +29,7 @@ class EmptyState(QWidget):
         layout.addStretch(1)
         self.sentence = plain_label(sentence, self)
         self.sentence.setObjectName("empty_state_sentence")
-        self.sentence.setAlignment(Qt.AlignCenter)
+        self.sentence.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.sentence)
         row = QHBoxLayout()
         row.addStretch(1)

@@ -79,7 +79,7 @@ def job_running() -> bool:
 
 def _label(text: str = "") -> QLabel:
     label = QLabel(text)
-    label.setTextFormat(Qt.PlainText)
+    label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
     return label
 
@@ -193,7 +193,7 @@ class RuntimeModeBox(QGroupBox):
         self.lbl_progress = _label()
         self.lbl_progress.setStyleSheet("color: #888;")
         layout.addWidget(self.lbl_progress)
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.refresh()
 
     def _options_row(self) -> QHBoxLayout:

@@ -361,11 +361,11 @@ class TestTheBrowsersTakeOver:
             or real(*a, **k)
         framework.model_manager = manager
         boxes, asked = [], []
-        answers = {"question": plain.QMessageBox.Yes}
+        answers = {"question": plain.QMessageBox.StandardButton.Yes}
 
         def box(parent, kind, title, text, **kwargs):
             boxes.append((kind, text, kwargs.get("default")))
-            return answers.get(kind, plain.QMessageBox.Ok)
+            return answers.get(kind, plain.QMessageBox.StandardButton.Ok)
 
         monkeypatch.setattr(plain, "plain_box", box)
         decision = {"accepted": None}
@@ -395,7 +395,7 @@ class TestTheBrowsersTakeOver:
         window.win.takeover_btn.click()
         self.settle(qapp, window.win)
         (kind, question, default), *rest = window.boxes
-        assert kind == "question" and default == plain.QMessageBox.No
+        assert kind == "question" and default == plain.QMessageBox.StandardButton.No
         assert f"{REPO} / tiny-q4_k_m.gguf" in question and f"{REPO} / config.json" in question
         assert window.threads == [False], "the copy runs in a worker thread"
         assert new_place(area, "tiny-q4_k_m.gguf").read_bytes() == WEIGHTS
@@ -405,10 +405,10 @@ class TestTheBrowsersTakeOver:
     def test_the_question_says_no_by_default_and_no_copies_nothing(self, qapp, area, window):
         from orchestrator.gui import plain
         two_files(area)
-        window.answers["question"] = plain.QMessageBox.No
+        window.answers["question"] = plain.QMessageBox.StandardButton.No
         window.win.take_over()
         self.settle(qapp, window.win)
-        assert window.boxes[0][2] == plain.QMessageBox.No
+        assert window.boxes[0][2] == plain.QMessageBox.StandardButton.No
         assert not (area.models / "hf").exists() and window.asked == []
 
     def test_a_yes_to_the_list_removes_exactly_the_old_copies(self, qapp, area, window):

@@ -213,7 +213,7 @@ class AskTokenDialog(QDialog):
         layout.addWidget(lbl)
         
         self.token_input = QLineEdit()
-        self.token_input.setEchoMode(QLineEdit.Password)
+        self.token_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.token_input.setPlaceholderText("hf_...")
         layout.addWidget(self.token_input)
         
@@ -230,7 +230,7 @@ class AskTokenDialog(QDialog):
                 self.token_input.setText(stored)
                 self.chk_save.setChecked(True)
         
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.validate)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -329,9 +329,9 @@ class HuggingFaceWindow(QMainWindow):
         # Table
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Model ID", "Downloads", "Likes", "Access"])
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.cellDoubleClicked.connect(self.on_download_request)
         self.table.setStyleSheet("QTableWidget { background-color: #1e1e1e; color: #eee; gridline-color: #333; } QHeaderView::section { background-color: #333; color: white; }")
         layout.addWidget(self.table)
@@ -455,10 +455,11 @@ class HuggingFaceWindow(QMainWindow):
 
     def show_file_selection(self, model_id, files, token, licence=None):
         if licence and licence.get("is_restrictive"):
-            box = QMessageBox(QMessageBox.Warning, "License Warning",
-                              f"{licence.get('message', '')}\nContinue anyway?", QMessageBox.Yes | QMessageBox.No, self)
-            box.setTextFormat(Qt.PlainText)  # the licence name comes from the model card
-            if box.exec() != QMessageBox.Yes:
+            box = QMessageBox(QMessageBox.Icon.Warning, "License Warning",
+                              f"{licence.get('message', '')}\nContinue anyway?", QMessageBox.StandardButton.Yes
+                              | QMessageBox.StandardButton.No, self)
+            box.setTextFormat(Qt.TextFormat.PlainText)  # the licence name comes from the model card
+            if box.exec() != QMessageBox.StandardButton.Yes:
                 self.status_label.setText("Ready.")
                 return
         self.status_label.setText("Select file to download...")
@@ -543,8 +544,9 @@ class HuggingFaceWindow(QMainWindow):
         text = self._t("hf.takeover.ask", n=len(new), size=format_size(sum(f.size for f in new), self.lang),
                        files="\n".join(lines))
         answer = plain_box(self, "question", self._t("hf.takeover.title"), text,
-                           buttons=QMessageBox.Yes | QMessageBox.No, default=QMessageBox.No)
-        if answer != QMessageBox.Yes:
+                           buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                           default=QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
             self.status_label.setText(tr("status.ready", "Ready."))
             return
         self._offered = len(new)

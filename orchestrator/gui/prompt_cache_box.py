@@ -68,7 +68,7 @@ class PromptCacheBox(QGroupBox):
         row.addWidget(self.btn_refresh)
         row.addStretch(1)
         layout.addLayout(row)
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self._fill_saved()
         self.refresh()
 

@@ -99,4 +99,4 @@ def test_unknown_says_why_and_offers_the_probe_only_on_yes(wizard, qapp, monkeyp
 
 def wizard_box_answer(word):
     from PySide6.QtWidgets import QMessageBox
-    return QMessageBox.Yes if word == "yes" else QMessageBox.No
+    return QMessageBox.StandardButton.Yes if word == "yes" else QMessageBox.StandardButton.No

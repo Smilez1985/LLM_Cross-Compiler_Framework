@@ -147,7 +147,7 @@ class EvaluationWindow(QDialog):
         row.addWidget(self.btn_cancel)
         row.addWidget(self.btn_close)
         outer.addLayout(row)
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.fill_cases()
         self.fill_tiers()
 
@@ -216,7 +216,7 @@ class EvaluationWindow(QDialog):
         box.addWidget(plain_label(self._t("ditto_eval.cases_label"), group))
         self.lst_cases = QListWidget(group)
         self.lst_cases.setObjectName("lst_ditto_eval_cases")
-        self.lst_cases.setSelectionMode(QAbstractItemView.NoSelection)
+        self.lst_cases.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.lst_cases.setMinimumHeight(150)
         box.addWidget(self.lst_cases)
         form = QFormLayout()
@@ -243,7 +243,7 @@ class EvaluationWindow(QDialog):
         box.addWidget(plain_label(self._t("ditto_eval.tiers"), group))
         self.lst_tiers = QListWidget(group)
         self.lst_tiers.setObjectName("lst_ditto_eval_tiers")
-        self.lst_tiers.setSelectionMode(QAbstractItemView.NoSelection)
+        self.lst_tiers.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.lst_tiers.setMaximumHeight(130)
         self.lst_tiers.itemChanged.connect(lambda _item: self._tiers_changed())
         box.addWidget(self.lst_tiers)
@@ -303,8 +303,9 @@ class EvaluationWindow(QDialog):
         starts the run)."""
         for i in range(self.lst_tiers.count()):
             item = self.lst_tiers.item(i)
-            if item.data(Qt.UserRole):
-                item.setCheckState(Qt.Checked if item.data(Qt.UserRole) == tier else Qt.Unchecked)
+            if item.data(Qt.ItemDataRole.UserRole):
+                item.setCheckState(Qt.CheckState.Checked if item.data(Qt.ItemDataRole.UserRole) == tier
+                                   else Qt.CheckState.Unchecked)
         self.chk_measure.setChecked(True)
 
     def _results_group(self) -> QGroupBox:
@@ -342,8 +343,8 @@ class EvaluationWindow(QDialog):
     def _table(parent: QWidget, name: str) -> QTableWidget:
         table = QTableWidget(0, 0, parent)
         table.setObjectName(name)
-        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         table.horizontalHeader().setStretchLastSection(True)
         table.setMinimumHeight(110)
         return table
@@ -361,9 +362,9 @@ class EvaluationWindow(QDialog):
         for case in cases:
             item = QListWidgetItem(one_line(self._t("ditto_eval.case_item", id=case.id, kind=case.kind,
                                                     description=case.description)))
-            item.setData(Qt.UserRole, case.id)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, case.id)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             self.lst_cases.addItem(item)
         return True
 
@@ -381,9 +382,9 @@ class EvaluationWindow(QDialog):
             item = QListWidgetItem(one_line(self._t("ditto_eval.tier_item", tier=model.tier, file=model.file,
                                                     size=gib(model.size),
                                                     state=self._t(f"ditto_models.state.{state}"))))
-            item.setData(Qt.UserRole, model.tier)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, model.tier)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             self.lst_tiers.addItem(item)
         self.lst_tiers.blockSignals(False)
 
@@ -405,8 +406,9 @@ class EvaluationWindow(QDialog):
 
     @staticmethod
     def _checked(widget: QListWidget) -> List[str]:
-        return [widget.item(i).data(Qt.UserRole) for i in range(widget.count())
-                if widget.item(i).data(Qt.UserRole) and widget.item(i).checkState() == Qt.Checked]
+        return [widget.item(i).data(Qt.ItemDataRole.UserRole) for i in range(widget.count())
+                if widget.item(i).data(Qt.ItemDataRole.UserRole) and widget.item(i).checkState()
+                == Qt.CheckState.Checked]
 
     def tiers(self) -> List[str]:
         return self._checked(self.lst_tiers)

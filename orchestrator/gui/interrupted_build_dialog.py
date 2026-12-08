@@ -38,16 +38,16 @@ def ask_interrupted(parent: Optional[QWidget], framework: Any, build_id: str, la
     if item is None:
         plain_box(parent, "information", title, ui_text("bld.interrupted.none", lang))
         return "none"
-    box = QMessageBox(QMessageBox.Question, title, "", QMessageBox.NoButton,
+    box = QMessageBox(QMessageBox.Icon.Question, title, "", QMessageBox.StandardButton.NoButton,
                       parent if isinstance(parent, QWidget) else None)
     from PySide6.QtCore import Qt
-    box.setTextFormat(Qt.PlainText)
+    box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(ui_text("bld.interrupted.question", lang, done=one_line(item.done_text()),
                         target=one_line(item.target)))
     box.setObjectName("box_interrupted_build")
-    continue_button = box.addButton(ui_text("bld.interrupted.continue", lang), QMessageBox.AcceptRole)
-    delete_button = box.addButton(ui_text("bld.interrupted.delete", lang), QMessageBox.DestructiveRole)
-    later_button = box.addButton(ui_text("bld.interrupted.later", lang), QMessageBox.RejectRole)
+    continue_button = box.addButton(ui_text("bld.interrupted.continue", lang), QMessageBox.ButtonRole.AcceptRole)
+    delete_button = box.addButton(ui_text("bld.interrupted.delete", lang), QMessageBox.ButtonRole.DestructiveRole)
+    later_button = box.addButton(ui_text("bld.interrupted.later", lang), QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(later_button)
     box.exec()
     clicked = box.clickedButton()
