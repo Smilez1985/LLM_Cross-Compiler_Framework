@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.fields import list_field
 
 KINDS = ("download", "ditto", "copy", "archive", "input", "f16", "build")
 WHERE_CODES = ("models_folder", "folder", "build_cache", "earlier_build", "cache", "output", "builds", "saved",
@@ -235,7 +236,7 @@ def _builds(framework: Any) -> List[LibraryRow]:
             continue
         folder = Path(str(info.get("path") or ""))
         primary = str(info.get("primary") or "")
-        artifacts = info.get("artifacts") if isinstance(info.get("artifacts"), list) else []
+        artifacts = list_field(info, "artifacts")
         sha = next((str(a.get("sha256") or "") for a in artifacts if isinstance(a, dict) and a.get("file") == primary),
                    "")
         model_file = folder / primary if primary else None

@@ -1081,7 +1081,10 @@ def check_archive(archive: Path, out: Path, expected: str = "") -> dict:
                     target.mkdir(parents=True, exist_ok=True)
                 else:
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    with tar.extractfile(member) as source, open(target, "wb") as sink:
+                    source = tar.extractfile(member)   # a file, checked above: never None
+                    if source is None:
+                        raise PreloadError(f"the preload's {member.name} cannot be read")
+                    with source, open(target, "wb") as sink:
                         sink.write(source.read())
     except (tarfile.TarError, EOFError, OSError) as error:
         raise PreloadError(f"{archive} is not a readable .tar.gz ({error})")

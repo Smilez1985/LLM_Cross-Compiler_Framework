@@ -195,7 +195,9 @@ def probe_npu(profile: Any) -> Optional[str]:
     flag = getattr(profile, "flag", None)
     if callable(flag) and flag("SUPPORTS_RKNN") == "ON":
         return "rockchip"
-    vendor = str(get("NPU_VENDOR") or "").lower() if callable(get) else ""
+    if not callable(get):
+        return None
+    vendor = str(get("NPU_VENDOR") or "").lower()
     if vendor and vendor != "rockchip" and get("NPU_DEVICE"):
         return vendor
     return None

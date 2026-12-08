@@ -389,7 +389,10 @@ class DependencyCache:
             if rid and self.ledger is not None:
                 self.ledger.release(rid)
                 rid = ""
-            return self.entry(dep)
+            entry = self.entry(dep)
+            if entry is None:   # the folder and its pin were just written; gone again means another process removed it
+                raise DependencyError(f"{dep.what} was fetched but is no longer in the cache; run the build again.")
+            return entry
         finally:
             remove_tree(work)
             if rid and self.ledger is not None:

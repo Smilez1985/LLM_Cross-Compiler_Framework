@@ -45,7 +45,8 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass
-from multiprocessing.connection import AuthenticationError, Client, Listener, answer_challenge, deliver_challenge
+from multiprocessing import AuthenticationError
+from multiprocessing.connection import Client, Listener, answer_challenge, deliver_challenge
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 

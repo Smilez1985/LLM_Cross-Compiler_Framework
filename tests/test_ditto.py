@@ -865,6 +865,7 @@ class TestConfirmations:
 
             def chat(self, question, confirm=None, use_tools=True, on_tool=None):
                 calls.append((question, confirm, use_tools))
+                assert on_tool is not None
                 on_tool(ToolUse("list_targets", "List targets", True))
                 return ChatReply(question=question, text="Rockchip and more.", new_messages=[])
 
@@ -932,6 +933,7 @@ class TestConfirmations:
             client = SimpleNamespace(catalog=SimpleNamespace(get=lambda p: object(), ids=lambda: ["ollama"]))
 
             def chat(self, question, confirm=None, use_tools=True, on_tool=None):
+                assert on_tool is not None
                 on_tool(ToolUse("list_targets", "List targets", True))
                 on_tool(ToolUse("x\x1b[31m", "Made‮ up\x1b[2J", False, "handler said \x1b]52;c;evil\x07"))
                 return ChatReply(question=question, text=hostile, new_messages=[])

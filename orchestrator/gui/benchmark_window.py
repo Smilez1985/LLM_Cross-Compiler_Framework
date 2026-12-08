@@ -282,8 +282,9 @@ class BenchmarkWindow(QMainWindow):
         worker.start()
 
     def cancel(self) -> None:
-        if self.worker is not None and hasattr(self.worker, "cancel"):
-            self.worker.cancel()
+        cancel = getattr(self.worker, "cancel", None)   # a board's run (BoardBenchWorker) cannot be stopped
+        if callable(cancel):
+            cancel()
 
     def _finished(self, text: str) -> None:
         self.btn_run.setEnabled(True)

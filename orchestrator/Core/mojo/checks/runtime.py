@@ -9,6 +9,7 @@ from typing import List
 
 from orchestrator.Core.mojo.findings import Finding, Severity, _ok
 from orchestrator.utils.next_steps import NextStep
+from orchestrator.utils.fields import dict_field
 
 
 RUNTIME_WHY = "Ditto's local model server cannot start without an intact build."
@@ -31,7 +32,7 @@ def _docker_mode(root: Path, pin) -> List[Finding]:
         return []
     if not isinstance(record, dict) or record.get("mode") != "docker":
         return []
-    saved = record.get("docker") if isinstance(record.get("docker"), dict) else {}
+    saved = dict_field(record, "docker")
     image_id = str(saved.get("image_id") or "")
     name = str(saved.get("tag") or image_id[7:19] or "not recorded")
     try:

@@ -24,6 +24,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional
+from orchestrator.utils.fields import list_field
 
 DEVICE_TESTS = "device_tests.json"
 SCHEMA = "llm-framework.device-test/1"
@@ -89,7 +90,7 @@ def builds_with_model(output_dirs: Iterable[Path], model_sha256: str) -> List[Pa
         except OSError:
             continue
         for info in builds:
-            artifacts = info.get("artifacts") if isinstance(info.get("artifacts"), list) else []
+            artifacts = list_field(info, "artifacts")
             if any(isinstance(a, dict) and a.get("sha256") == model_sha256 for a in artifacts):
                 path = Path(info["path"])
                 if path not in found:

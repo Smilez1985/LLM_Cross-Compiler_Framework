@@ -184,7 +184,7 @@ class HealingProposal:
 SCOPE_KEYS = {"HOST": "healing.scope.host", "DEVICE": "healing.scope.device"}
 
 
-def scope_text(scope: str, lang: str = None) -> str:
+def scope_text(scope: str, lang: Optional[str] = None) -> str:
     """"This computer" for HOST, "the board" for DEVICE (ui_text); another value as it is."""
     from orchestrator.utils.localization import ui_text
     key = SCOPE_KEYS.get(str(scope or "").upper())

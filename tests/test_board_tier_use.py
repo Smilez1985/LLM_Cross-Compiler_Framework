@@ -323,6 +323,7 @@ def test_a_deploy_records_the_tier_its_pairing_set_up_and_stops_after_the_switch
 
     class PairingSession(_Session):
         def pair(self, bundle=None, *, mode="private", pairer=None):
+            assert pairer is not None
             return pairer("client", bundle, "pw-once")
     monkeypatch.setattr("orchestrator.remote.session.RemoteSession", PairingSession)
     package = tmp_path / "pkg.zip"

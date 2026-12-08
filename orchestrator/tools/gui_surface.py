@@ -279,6 +279,8 @@ class GuiForm:
 
     @staticmethod
     def _choices(f: GuiField) -> List[str]:
+        if f.choices is None:
+            return []
         try:
             return [str(c) for c in (f.choices() or [])]
         except Exception:  # noqa: BLE001
@@ -357,8 +359,9 @@ class GuiForm:
                 if f.id not in values:
                     continue
                 why = self._refusal(f, values[f.id], allowed_ids)
-                if why:
-                    outcome.refused.append((f.id, why))
+                setter = f.set   # None: _refusal names it read-only
+                if why or setter is None:
+                    outcome.refused.append((f.id, why or "this field is read-only for an AI"))
                     continue
                 value = values[f.id]
                 if convert is not None:
@@ -384,7 +387,7 @@ class GuiForm:
                     outcome.unchanged.append(f.id)
                     continue
                 try:
-                    f.set(value)
+                    setter(value)
                     taken = f.get()
                 except Exception as e:  # noqa: BLE001
                     outcome.refused.append((f.id, f"the form did not take the value ({type(e).__name__})"))

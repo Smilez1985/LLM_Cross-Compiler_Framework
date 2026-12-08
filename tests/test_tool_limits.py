@@ -217,7 +217,7 @@ class TestGlobalQueue:
         from orchestrator.Core.orchestrator import BuildQueueFull
 
         class Full(BuildService):
-            def _validated(self, request, local_paths):
+            def _validated(self, request, local_paths, check_here=True):
                 return request, None
 
             def _preflight_gate(self, *args, **kwargs):   # no target registry in this stand-in: nothing compared

@@ -14,6 +14,7 @@ sent anywhere: the values are shown to the person (full paths included).
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from orchestrator.utils.fields import dict_field
 
 # The fields of a request summary and of a build record, in the order they are shown; each front end labels them
 # (the CLI in English, the GUI in the person's language).
@@ -48,7 +49,7 @@ def client_proposals(config: Any, request_id: Optional[str] = None) -> list:
 
 
 def _summary(request: Dict[str, Any]) -> Dict[str, Any]:
-    return request.get("summary") if isinstance(request.get("summary"), dict) else {}
+    return dict_field(request, "summary")
 
 
 def request_rows(request: Dict[str, Any]) -> List[Tuple[str, Any]]:

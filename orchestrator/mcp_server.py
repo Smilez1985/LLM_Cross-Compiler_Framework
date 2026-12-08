@@ -436,6 +436,9 @@ async def _long_poll(spec: ToolSpec, registry: ToolRegistry, arguments: Dict[str
                      mcp_ctx) -> None:
     """Runs the tool's wait on the event loop (no worker thread) before the registry call. Only the wait is ever
     cancelled by the client; the build or job goes on. The handler is told not to wait again."""
+    long_poll = spec.long_poll
+    if long_poll is None:
+        return  # a tool without a wait
     try:
         seconds = int(arguments.get("wait_seconds") or 0)
     except (TypeError, ValueError):
@@ -458,7 +461,7 @@ async def _long_poll(spec: ToolSpec, registry: ToolRegistry, arguments: Dict[str
     if session is not None:
         session.waits[owner] = session.waits.get(owner, 0) + 1
     try:
-        await spec.long_poll(inp, min(seconds, MAX_WAIT_SECONDS), report)
+        await long_poll(inp, min(seconds, MAX_WAIT_SECONDS), report)
     except (ToolError, ValueError):
         pass  # an unknown id: the registry call reports it with the next step
     finally:
@@ -1233,7 +1236,10 @@ class CallerBus:
     def subscribe(self, listener: Callable[[Any], None]) -> Callable[[], None]:
         token = object()
         self._listeners[token] = (current_caller(), listener)
-        return lambda: self._listeners.pop(token, None)
+
+        def unsubscribe() -> None:
+            self._listeners.pop(token, None)
+        return unsubscribe
 
     def callers(self) -> List[str]:
         return [caller for caller, _ in self._listeners.values()]

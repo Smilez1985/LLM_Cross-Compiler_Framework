@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from orchestrator.llm.context_window import load_table
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.fields import dict_field, list_field
 
 logger = get_logger("TokenCount")
 
@@ -46,8 +47,8 @@ class Family(BaseModel):
 
 def _families(table: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
     table = load_table() if table is None else table
-    estimates = table.get("estimates") if isinstance(table.get("estimates"), dict) else {}
-    families = estimates.get("families") if isinstance(estimates.get("families"), list) else []
+    estimates = dict_field(table, "estimates")
+    families = list_field(estimates, "families")
     return [f for f in families if isinstance(f, dict)]
 
 
@@ -59,8 +60,8 @@ def family_of(model: str, table: Optional[Dict[str, Any]] = None) -> Family:
         if any(str(word).lower() in name for word in entry.get("match") or []):
             return Family(family=str(entry.get("family")), chars_per_token=float(entry["chars_per_token"]),
                           max_overestimate_pct=entry.get("max_overestimate_pct"), source=str(entry.get("source", "")))
-    estimates = table.get("estimates") if isinstance(table.get("estimates"), dict) else {}
-    fallback = estimates.get("fallback") if isinstance(estimates.get("fallback"), dict) else {}
+    estimates = dict_field(table, "estimates")
+    fallback = dict_field(estimates, "fallback")
     return Family(family="other", chars_per_token=float(fallback.get("chars_per_token") or FALLBACK_RATIO),
                   source=str(fallback.get("source") or ""))
 
@@ -148,7 +149,7 @@ class Calibration:
         with self._lock:
             data = self._read()
             key = self.key(provider, model)
-            old = data.get(key) if isinstance(data.get(key), dict) else {}
+            old = dict_field(data, key)
             ratio = actual / estimated
             answers = int(old.get("answers") or 0)
             factor = ratio if answers == 0 else (1 - WEIGHT) * float(old.get("factor") or 1.0) + WEIGHT * ratio

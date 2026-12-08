@@ -41,7 +41,7 @@ import time
 import weakref
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
-from typing import Any, Callable, Deque, Dict, List, Mapping, Optional, Tuple, Union
+from typing import Any, Callable, Collection, Deque, Dict, List, Mapping, Optional, Tuple, Union
 
 from orchestrator.Core.chat_feed import (CALLER_RE, REQUEST_ID_RE, TEXTS, FeedRefs, FeedStore, FeedWriter,
                                          StoredEntry)
@@ -184,7 +184,7 @@ class Row:
     asked_in: str = ""
 
 
-def _text_key(preferred: str, fallback: str, needs: Tuple[str, ...] = (), params: Mapping[str, str] = ()) -> str:
+def _text_key(preferred: str, fallback: str, needs: Tuple[str, ...] = (), params: Collection[str] = ()) -> str:
     """`preferred` when the feed has its text and every placeholder it needs has a value, else `fallback`."""
     if preferred in TEXTS["en"] and all(name in params for name in needs):
         return preferred
@@ -371,7 +371,7 @@ class ActivityProducer:
 
     def program(self) -> str:
         """The feed's program of this process, resolved now (the entry point may name it after the boot)."""
-        kind = self._program() if callable(self._program) else self._program
+        kind = self._program if isinstance(self._program, str) else self._program()
         return kind if kind in ("gui", "cli", "mcp", "ditto") else feed_program(kind)
 
     # --- events ----------------------------------------------------------------------------------------------------

@@ -79,6 +79,10 @@ _ARCHES = ("x86_64", "x86", "arm64", "armv7", "armv6", "riscv64", "ppc64le", "s3
 _X86 = ("x86_64", "x86")
 _ARM = ("arm64", "armv7", "armv6")
 
+# One OpenCL platform as "<short name>:<major>.<minor>", and how many are kept (KEYS and opencl_platforms read both).
+_OPENCL_ITEM = r"^[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?:\d{1,2}\.\d{1,2}$"
+_OPENCL_MAX = 16
+
 KEYS = {
     "PROBE_SCHEMA": ("enum", ("2",), 1, (), ()),
     "PROBE_TOOL": ("enum", ("python", "sh", "ps1"), 1, (), ()),
@@ -208,7 +212,7 @@ KEYS = {
     "VULKAN": ("bool", None, 1, (), ()),
     "VULKAN_DEVICES": ("int", (0, 64), 0, (), ()),
     "VULKAN_INSTANCE_VERSION": ("version", r"^\d{1,2}\.\d{1,3}\.\d{1,5}$", 0, (), ()),
-    "OPENCL_PLATFORMS": ("list", (r"^[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?:\d{1,2}\.\d{1,2}$", 16), 0, (), ()),
+    "OPENCL_PLATFORMS": ("list", (_OPENCL_ITEM, _OPENCL_MAX), 0, (), ()),
     "HIP_RUNTIME": ("bool", None, 1, (), ("linux",)),
     "ROCM_VERSION": ("version", _VERSION, 0, (), ("linux",)),
     "ROCM_GFX_TARGETS": ("list", ("^gfx[0-9a-f]{3,5}$", 16), 0, (), ("linux",)),
@@ -693,9 +697,9 @@ def parse_clinfo(output):
         if match and name:
             short = opencl_name(name)
             item = f"{short}:{match.group(1)}" if short else None
-            if item and _regex(KEYS["OPENCL_PLATFORMS"][1][0]).fullmatch(item) and item not in items:
+            if item and _regex(_OPENCL_ITEM).fullmatch(item) and item not in items:
                 items.append(item)
-    return items[:KEYS["OPENCL_PLATFORMS"][1][1]]
+    return items[:_OPENCL_MAX]
 
 
 def probe_opencl(run):

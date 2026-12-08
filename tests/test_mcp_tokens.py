@@ -495,6 +495,7 @@ class TestStdioToken:
         token = tokens.add("desk")
         tokens.set_policy("desk", ToolPolicy(configured=True, overrides={"write": Decision.ALLOW}))
         caller, still_valid = mcp_server.stdio_caller(tokens, token + "\n")
+        assert still_valid is not None
         assert caller == "mcp:desk" and still_valid()
         server = mcp_server.build_mcp_server(framework_for(registry, tmp_path), caller=caller, still_valid=still_valid)
 
@@ -530,6 +531,7 @@ class TestStdioToken:
         token = tokens.add("gone")
         caller, still_valid = mcp_server.stdio_caller(tokens, token)
         tokens.revoke("gone")
+        assert still_valid is not None
         assert not still_valid()
         assert registry.decide(registry.get("echo"), caller=caller) == Decision.DENY
 

@@ -184,7 +184,7 @@ class TestFirstRunLanguage:
         # Its settings were not loaded, so the language would be asked again; saving it must not replace the file
         # with nothing but the language (the old first-run code refused to write such a file, too).
         pytest.importorskip("PySide6")
-        from orchestrator.main import save_language
+        from orchestrator.gui.app import save_language
         config_file = tmp_path / "configs" / "config.yml"
         config_file.parent.mkdir()
         config_file.write_text(content)

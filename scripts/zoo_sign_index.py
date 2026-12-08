@@ -23,6 +23,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -43,7 +44,7 @@ def entry(pack: Path, url: str, trust: str, title: str) -> int:
     return 0
 
 
-def sign(index_path: Path, name: str, previous: Path = None) -> int:
+def sign(index_path: Path, name: str, previous: Optional[Path] = None) -> int:
     index, signer, sig_path = maintainer.sign_index_file(index_path, name, previous)
     print(f"Signed index version {index.version} ({len(index.entries)} entries, {len(index.revoked)} revoked) "
           f"with key {signer}: {sig_path}")

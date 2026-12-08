@@ -16,6 +16,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 
 import pytest
 
@@ -52,7 +53,7 @@ class PgpKey:
     def framed(self):
         return b"\x99" + len(self.body).to_bytes(2, "big") + self.body
 
-    def signature(self, data: bytes, sig_type: int = 0x00, issuer: "PgpKey" = None, flags: bytes = b"") -> bytes:
+    def signature(self, data: bytes, sig_type: int = 0x00, issuer: Optional["PgpKey"] = None, flags: bytes = b"") -> bytes:
         from cryptography.hazmat.primitives import hashes
         from cryptography.hazmat.primitives.asymmetric import padding
         signer = issuer or self
@@ -67,7 +68,7 @@ class PgpKey:
         body = hashed + b"\x00\x00" + digest[:2] + _mpi(int.from_bytes(value, "big"))
         return _packet(2, body)
 
-    def public(self, subkey: "PgpKey" = None) -> bytes:
+    def public(self, subkey: Optional["PgpKey"] = None) -> bytes:
         out = _packet(6, self.body) + _packet(13, b"test archive key")
         if subkey is not None:
             binding = self.signature(self.framed() + subkey.framed(), 0x18, flags=b"\x02")

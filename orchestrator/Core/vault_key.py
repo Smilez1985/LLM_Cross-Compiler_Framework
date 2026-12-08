@@ -29,15 +29,28 @@ import unicodedata
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
-try:
+if TYPE_CHECKING:   # the type checker reads cryptography's own types
     from cryptography.fernet import Fernet, InvalidToken
-except ImportError:  # SecretsManager reports the missing package (SecurityError) when it is created
-    Fernet = None
+else:
+    try:
+        from cryptography.fernet import Fernet, InvalidToken
+    except ImportError:  # SecretsManager reports the missing package (SecurityError) when it is created
 
-    class InvalidToken(Exception):
-        pass
+        class Fernet:
+            """Stands in for cryptography's Fernet when the package is missing: any use says so (SecurityError),
+            never a bare "'NoneType' object is not callable"."""
+
+            def __init__(self, *args: Any, **kwargs: Any):
+                raise SecurityError("CRITICAL: 'cryptography' missing. Install via: pip install cryptography keyring")
+
+            @staticmethod
+            def generate_key() -> bytes:
+                raise SecurityError("CRITICAL: 'cryptography' missing. Install via: pip install cryptography keyring")
+
+        class InvalidToken(Exception):
+            pass
 
 # The private atomic writer and the Windows replace retry live in orchestrator/utils/atomic.py (consolidation chain
 # c1-imports); the old names stay importable here.
@@ -164,7 +177,6 @@ def check_matches(keys: List[VaultKey], token: str) -> bool:
 # OS keyring: probe and entries
 # ----------------------------------------------------------------------------------------------------------
 
-_MISSING = object()
 _probe_results: "weakref.WeakKeyDictionary[Any, Optional[str]]" = weakref.WeakKeyDictionary()
 _probe_lock = threading.Lock()
 _backend_problem: Optional[str] = None  # finding the backend itself did not answer (cached like a probe)
@@ -252,11 +264,12 @@ def keyring_problem() -> Optional[str]:
     except Exception as e:
         return f"no keyring backend ({type(e).__name__})"
     with _probe_lock:
-        try:
-            cached = _probe_results.get(backend, _MISSING)
+        try:  # a backend that takes no weak reference (TypeError) is probed every time
+            known = backend in _probe_results
+            cached = _probe_results.get(backend) if known else None
         except TypeError:
-            cached = _MISSING
-    if cached is not _MISSING:
+            known, cached = False, None
+    if known:
         return cached
     plaintext = unencrypted_backend(backend)
     problem = f"its backend {plaintext} stores secrets without encryption" if plaintext else _probe(backend)
@@ -342,21 +355,22 @@ class KeyringHolder:
 
     def get(self, previous: bool = False) -> Optional[str]:
         value = self._backend.get_password(self.service, self._entry(previous))
-        if value or not self.legacy_service:
+        legacy = self.legacy_service
+        if value or not legacy:
             return value
         if previous and self._backend.get_password(self.service, self._entry(False)):
             return None  # the new name is in use: its previous key was dropped, the old name is not asked again
-        old = self._backend.get_password(self.legacy_service, self._entry(previous))
+        old = self._backend.get_password(legacy, self._entry(previous))
         if old and not previous:
-            self._copy_from_legacy(old)
+            self._copy_from_legacy(legacy, old)
         return old
 
-    def _copy_from_legacy(self, current: str) -> None:
+    def _copy_from_legacy(self, legacy: str, current: str) -> None:
         """The first use after the rename: the key (and a previous key still needed) under the new name too. The
         previous key first, so a reader never sees the new current key without it. A copy that fails is tried
         again on the next read; the old entries stay either way."""
         try:
-            previous = self._backend.get_password(self.legacy_service, self._entry(True))
+            previous = self._backend.get_password(legacy, self._entry(True))
             if previous:
                 self.set(previous, previous=True)
             self.set(current)
@@ -746,9 +760,10 @@ def make_provider(mode: str, *, helper: Optional[str], key_file: Path, cache_id:
     if mode == "passphrase":
         return DerivedKeyProvider("passphrase", ask_passphrase, cache_id)
     if mode == "helper":
-        if not (helper or "").strip():
+        command = helper or ""
+        if not command.strip():
             run_helper("")  # raises the explanation
-        return DerivedKeyProvider("helper", lambda new: run_helper(helper), cache_id)
+        return DerivedKeyProvider("helper", lambda new: run_helper(command), cache_id)
     if mode == "ephemeral":
         return EphemeralKeyProvider()
     raise StorageError("storage.invalid_mode",

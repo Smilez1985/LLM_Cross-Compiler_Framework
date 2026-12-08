@@ -18,6 +18,7 @@ scripts/Uninstall-LLM-Cross-Compiler-Framework.bat and scripts/uninstall.sh call
 problem for a batch file. The calls into the system (`run`, `which`, `ask`) are parameters, so the tests need none.
 """
 
+import io
 import os
 import re
 import shutil
@@ -174,7 +175,7 @@ def main(argv: Sequence[str]) -> int:
     parser.add_argument("--person", help="the person's manifest (install-manifest.json in the state folder)")
     parser.add_argument("--dry-run", action="store_true", help="show what would be asked about; remove nothing")
     args = parser.parse_args(list(argv))
-    if hasattr(sys.stdout, "reconfigure"):
+    if isinstance(sys.stdout, io.TextIOWrapper):  # a replaced stream (a test's capture) keeps its own encoding
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     machine, person = (Path(a) if a else None for a in (args.machine, args.person))
     if args.command == "list":

@@ -39,6 +39,7 @@ from orchestrator.utils.helpers import digest_matches, redact_secrets, sha256_fi
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.logtext import clean_lines
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.fields import dict_field, list_field
 
 MODEL_NEXT = ("Give a Hugging Face repo id (owner/name), or a local model file or a folder with config.json as "
               "<label>:<relative path>.")
@@ -541,7 +542,7 @@ class BuildService:
         elif record.get("awaiting_decision"):
             warnings.append(f"Waits for the person's decision on a self-healing proposal in the {self._program(record)}"
                             " that started it.")
-        summary = record.get("summary") if isinstance(record.get("summary"), dict) else {}
+        summary = dict_field(record, "summary")
         owner = str(record.get("owner") or "")
         return BuildStatusOut(
             end_reason=end_of(record),
@@ -710,7 +711,7 @@ class BuildService:
             if format and str(info.get("format") or "").lower() != format.lower():
                 continue
             primary = info.get("primary")
-            artifacts = info.get("artifacts") if isinstance(info.get("artifacts"), list) else []
+            artifacts = list_field(info, "artifacts")
             entry = next((a for a in artifacts if isinstance(a, dict) and a.get("file") == primary), {})
             size = None
             if primary:

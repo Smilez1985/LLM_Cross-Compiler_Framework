@@ -87,5 +87,6 @@ def test_the_mcp_resource_lists_them_read_only():
     from types import SimpleNamespace
     from orchestrator.tools.framework_resources import doc_source_resources
     spec = next(s for s in doc_source_resources(SimpleNamespace()) if s.uri == "lcf://models/suggestions")
+    assert spec.read is not None
     text = spec.read({})
     assert "HuggingFaceTB/SmolLM2-135M-Instruct" in text and "meta-llama" not in text

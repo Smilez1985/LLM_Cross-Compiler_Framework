@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
@@ -162,7 +163,7 @@ class RunnerBox:
     setpriv and a busybox stand-in) over a target's stage modules with stub modules, in folders the unprivileged runner
     account owns, and the runner's own end folder."""
 
-    def __init__(self, target: str, modules: Path = None):
+    def __init__(self, target: str, modules: Optional[Path] = None):
         self.root = Path(tempfile.mkdtemp(prefix="llmcf-stage-user-", dir="/tmp"))  # nosec B108 - test folder
         os.chmod(self.root, MODE_755)
         self.layer = self.root / "llmcf"

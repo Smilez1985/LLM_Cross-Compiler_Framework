@@ -36,13 +36,7 @@ from orchestrator.utils.localization import ui_text
 # SSH needs paramiko (used through orchestrator.utils.ssh_trust): true while it imports, asked when first tested.
 from orchestrator.remote.transport import PARAMIKO_AVAILABLE  # noqa: E402
 
-# Core Imports fallback
-try:
-    from orchestrator.Core.orchestrator import PriorityLevel, OptimizationLevel, ModelFormat
-except ImportError:
-    class PriorityLevel: NORMAL = "normal"
-    class OptimizationLevel: BALANCED = "balanced"
-    class ModelFormat: GGUF = "gguf"
+from orchestrator.Core.orchestrator import ModelFormat, OptimizationLevel, PriorityLevel  # noqa: E402
 
 # --- DIALOGS ---
 

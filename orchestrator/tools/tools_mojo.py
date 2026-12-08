@@ -33,6 +33,7 @@ from orchestrator.tools.output import ToolOutput, UntrustedText, count, fact, un
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta
+from orchestrator.utils.fields import dict_field
 
 CODE_PATTERN = r"^[A-Za-z0-9_.+-]{1,120}$"
 HOW = Literal["miracle", "deletion_list", "person", "admin", "not_automatic"]
@@ -228,7 +229,7 @@ def mojo_tool_specs(framework) -> List[ToolSpec]:
                                            since=framework_log.minutes_ago(inp.since_minutes), part=inp.part)
         rows = []
         for e in found[-inp.lines:]:
-            extra = e.get("extra_fields") if isinstance(e.get("extra_fields"), dict) else {}
+            extra = dict_field(e, "extra_fields")
             trace = "\n".join(str(e.get("stack_trace") or "").strip().splitlines()[-6:])
             rows.append(FrameworkLogEntry(time=str(e.get("timestamp") or "")[:19], level=str(e.get("level") or ""),
                                           part=label(e.get("logger_name") or "")[:120],

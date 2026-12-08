@@ -22,7 +22,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, TypedDict
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_CHARS = 20_000
@@ -52,8 +52,24 @@ def count_tokens(tool: str, model: str, text: str) -> int:
     return len(ids)
 
 
-def measure(tool: str, model: str) -> Dict[str, object]:
-    kinds: List[Dict[str, object]] = []
+class Kind(TypedDict):
+    """One kind of text of the corpus, measured."""
+    kind: str
+    chars: int
+    tokens: int
+    chars_per_token: float
+
+
+class Measured(TypedDict):
+    """The result: per kind, and the ratio the estimate uses (the lowest, so it never counts too few tokens)."""
+    model: str
+    kinds: List[Kind]
+    chars_per_token: float
+    max_overestimate_pct: float
+
+
+def measure(tool: str, model: str) -> Measured:
+    kinds: List[Kind] = []
     for kind, text in corpus().items():
         tokens = count_tokens(tool, model, text)
         kinds.append({"kind": kind, "chars": len(text), "tokens": tokens, "chars_per_token": len(text) / tokens})
