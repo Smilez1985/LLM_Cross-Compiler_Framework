@@ -7,10 +7,13 @@ and are AuthErrors (orchestrator/llm/auth/errors.py), which also recognizes the 
 
 import email.utils
 import time
-from typing import Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Sequence
 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.next_steps import WithSteps
+
+if TYPE_CHECKING:   # auth.errors imports this module: the name only, for the type checker
+    from orchestrator.llm.auth.errors import AuthError
 
 
 class LLMError(WithSteps, Exception):
@@ -101,7 +104,7 @@ ANTHROPIC_ADMIN_KEY = "This is an Admin API key. Ditto needs a normal API key (C
 ANTHROPIC_AUTH = "Claude rejected the key: it is wrong, was revoked, or has expired."
 
 
-def rejected_key_error(preset: Any) -> NotConfigured:
+def rejected_key_error(preset: Any) -> "AuthError":
     """The key in use is of a kind the provider refuses for chat (an admin key, the method's reject_prefixes)."""
     from orchestrator.llm.auth.errors import auth_error
     if preset.adapter == "anthropic":

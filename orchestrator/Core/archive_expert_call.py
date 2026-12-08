@@ -334,7 +334,8 @@ def ask(framework: Any, the_plan: ExpertPlan, actor: str, *,
     tools = []
     if web == WEB_FRAMEWORK:
         registry = getattr(framework, "tool_registry", None)
-        tools = tool_specs_from_registry(registry, ["web_search"]) if registry is not None and execute_tool else []
+        tools = (tool_specs_from_registry(registry, ["web_search"])
+                 if registry is not None and execute_tool is not None else [])
         web = WEB_FRAMEWORK if tools else WEB_NONE
     request = ChatRequest(system=the_plan.system, messages=[Message.user(the_plan.prompt)], tools=tools,
                           output_model=ExpertVerdict, task="json", effort=check.effort, max_tokens=the_plan.max_output,
@@ -343,14 +344,15 @@ def ask(framework: Any, the_plan: ExpertPlan, actor: str, *,
     price = model_prices.price_of(provider, model, config=getattr(framework, "config", None),
                                   web_search=check.web_search if web == WEB_PROVIDER else None)
     found: Set[str] = set()
-    if web == WEB_FRAMEWORK:
+    if web == WEB_FRAMEWORK and execute_tool is not None:  # WEB_FRAMEWORK stays only with an execute_tool (above)
         done: List[str] = []
+        run_search = execute_tool
 
         def search(name: str, arguments: dict) -> Any:
             if len(done) >= the_plan.max_searches:
                 raise SearchLimitReached(f"The person allowed {the_plan.max_searches} searches for this call; "
                                          "answer with what you found.")
-            output = execute_tool(name, arguments)
+            output = run_search(name, arguments)
             done.append(name)
             found.update(_found_in([output if isinstance(output, str) else str(output)]))
             return output

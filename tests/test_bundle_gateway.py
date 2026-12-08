@@ -463,7 +463,7 @@ def test_an_ai_cannot_choose_how_the_engines_run():
     from pydantic import ValidationError
     from orchestrator.tools.tools_bundle import BundlePlanIn
     with pytest.raises(ValidationError):
-        BundlePlanIn(device_id="0123456789abcdef", preset="voice", engines="in-turn")
+        BundlePlanIn.model_validate({"device_id": "0123456789abcdef", "preset": "voice", "engines": "in-turn"})
 
 
 def test_the_idle_stop_reaches_the_gateway_only_with_the_engines_units(tmp_path):

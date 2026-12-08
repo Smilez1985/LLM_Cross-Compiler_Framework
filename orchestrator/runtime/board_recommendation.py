@@ -21,6 +21,7 @@ fixed list, and the result is never more than a recommendation the person sees.
 import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
+from orchestrator.utils.fields import dict_field, list_field
 
 SURE, UNSURE, NONE = "sure", "unsure", "none"
 
@@ -73,8 +74,8 @@ def _boards(target_manager: Any, target: str) -> Dict[str, Tuple[str, List[str]]
     for entry in data.get("supported_boards") or []:
         if not isinstance(entry, dict) or not entry.get("name"):
             continue
-        specs = entry.get("specifications") if isinstance(entry.get("specifications"), dict) else {}
-        names = specs.get("typical_boards") if isinstance(specs.get("typical_boards"), list) else []
+        specs = dict_field(entry, "specifications")
+        names = list_field(specs, "typical_boards")
         found[str(entry["name"])] = (str(entry.get("description") or entry["name"]), [str(n) for n in names])
     return found
 

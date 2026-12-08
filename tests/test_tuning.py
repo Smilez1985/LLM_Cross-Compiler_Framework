@@ -501,6 +501,7 @@ def test_the_engine_writes_the_report_and_a_manifest_without_a_model(tmp_path, m
         return {}, {}, {}
 
     def fake_run(cfg, progress, container, prefix, end_record=None, decided=None):
+        assert decided is not None
         _sandbox, vols, variables = decided
         seen["env"], seen["vols"] = variables, vols
         results = build_temp / "tune" / "tuning"

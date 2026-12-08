@@ -45,10 +45,12 @@ from orchestrator.tools.grants import tool_rule
 from orchestrator.tools.output import ToolOutput, UntrustedText, count, fact, untrusted_text
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec
+from orchestrator.utils.fields import dict_field, list_field
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, ToolLimits
 
 # Target folders the framework ships (in its own targets folder): trust "shipped" (Core/community_manager.py).
 from orchestrator.Core.community_manager import SHIPPED_TARGET_FOLDERS, own_target_trust  # noqa: E402,F401
+
 TRUST_VALUES = ("shipped", "verified", "community", "local", "revoked", "ai-generated", "own", "unknown")
 PROBE_ID_PATTERN = r"^(local|[0-9a-f]{16})$"
 AI_TEXT = "written by the AI"
@@ -347,7 +349,7 @@ def target_marks(framework: Any, tid: str, index: Any = None) -> Dict[str, Any]:
         folder, data = tm.folder_of(tid), tm.get_target(tid) or {}
     except Exception:  # noqa: BLE001 - a stand-in framework or a target that vanished
         return out
-    meta = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+    meta = dict_field(data, "metadata")
     trust = None
     if folder is not None:
         from orchestrator.Core.community_manager import trust_of_folder
@@ -416,7 +418,7 @@ def register_target_tools(registry: ToolRegistry, framework: Any, *, service: An
         tid = service.resolve_target(inp.target)
         m = marks(tid, cache_index())
         meta = m.get("meta") or {}
-        assumptions = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
+        assumptions = list_field(meta, "assumptions")
         out = TargetDetailsOut(**caps.model_dump(), target=tid, trust=m["trust"], untested=m["untested"],
                                description=str(meta["description"]) if meta.get("description") else None,
                                assumptions=[str(a) for a in assumptions[:10]],

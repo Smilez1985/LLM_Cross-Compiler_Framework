@@ -52,6 +52,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tarfile
 import zipfile
 from dataclasses import asdict, dataclass, field, replace
@@ -585,8 +586,8 @@ def _decompress(archive: Path, kind: str, target: Path) -> None:
     import bz2
     import gzip
     import lzma
-    if kind == "zstd":
-        from compression import zstd as opener  # type: ignore[import-not-found]
+    if sys.version_info >= (3, 14) and kind == "zstd":   # zstd comes here only where ar.ZSTD_STDLIB
+        from compression import zstd as opener
     else:
         opener = {"gzip": gzip, "bzip2": bz2, "xz": lzma}[kind]
     written = 0

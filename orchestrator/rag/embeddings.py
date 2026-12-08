@@ -283,11 +283,12 @@ class _FastEmbedBase:
     def _fetched(self, offline: bool) -> Optional[Path]:
         """The model's folder in fastembed's cache, fetched through the framework (`fetch`) when it is not there yet;
         in offline mode only a copy that is there. None without `fetch` or a Hugging Face source."""
-        files = self._hub_files() if self._fetch is not None else None
-        if files is None:
+        fetch = self._fetch
+        files = self._hub_files() if fetch is not None else None
+        if fetch is None or files is None:
             return None
         repo, required, optional = files
-        return self._fetch(self.cache_dir, repo, required, optional, offline=offline)
+        return fetch(self.cache_dir, repo, required, optional, offline=offline)
 
     def _local_kwargs(self, offline: bool) -> Dict[str, object]:
         """What fastembed is given besides the model's name: the fetched folder (it then contacts nobody) or, without

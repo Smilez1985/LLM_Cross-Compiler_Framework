@@ -10,6 +10,7 @@ import pickle
 import pkgutil
 import sys
 import threading
+from typing import Any
 
 import pytest
 
@@ -828,3 +829,17 @@ def test_a_wrong_formal_text_is_a_catalogue_problem():
     assert any("step.fake.ghost (de) of fake_area has no du text" in p for p in problems), problems
     assert any("step.trash.empty (de) of fake_area has no du text" in p for p in problems), "only its own texts"
     assert ns.catalogue_problems() == []
+
+
+def test_a_parameters_choices_read_from_a_tuple_a_list_or_a_function():
+    """A tuple, a list given for it, or a function that returns them (DESIGN round 140: the type checker's finding,
+    a list must not be called); a function that fails allows nothing."""
+    assert ns.Param("choice", choices=("a", "b")).allowed() == ("a", "b")
+    a_list: Any = ["a", "b"]   # a list given for the tuple, on purpose
+    assert ns.Param("choice", choices=a_list).allowed() == ("a", "b")
+    assert ns.Param("choice", choices=lambda: iter(["c"])).allowed() == ("c",)
+    assert ns.Param("choice").allowed() == ()
+
+    def broken():
+        raise OSError("the list cannot be read")
+    assert ns.Param("choice", choices=broken).allowed() == ()

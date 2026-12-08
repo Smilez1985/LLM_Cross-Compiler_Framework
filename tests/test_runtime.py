@@ -24,6 +24,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 
 import psutil
 import pytest
@@ -607,7 +608,7 @@ def tls_server(cert: Path, key: Path, body: bytes, drops: int = 0):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
     def serve():
@@ -865,7 +866,7 @@ class TestDownloads:
 
 # --- install -----------------------------------------------------------------------------------------------------
 
-def make_tar(path: Path, files: dict, root: str, symlinks: dict = None) -> bytes:
+def make_tar(path: Path, files: dict, root: str, symlinks: Optional[dict] = None) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
         folder = tarfile.TarInfo(root)
@@ -1344,7 +1345,7 @@ def impostor_on_the_first_port(monkeypatch):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *a):
+        def log_message(self, format, *args):
             pass
 
     impostor = ThreadingHTTPServer(("127.0.0.1", 0), Impostor)

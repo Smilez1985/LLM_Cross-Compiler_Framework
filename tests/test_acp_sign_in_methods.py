@@ -18,6 +18,7 @@ from orchestrator.Core.acp_client import AgentSession  # noqa: E402
 def methods(*raw):
     """What the client reads from an agent's answer to initialize that offers these methods."""
     answer = InitializeResponse.model_validate({"protocolVersion": 1, "authMethods": list(raw)})
+    assert answer.auth_methods is not None
     return [AgentSession._method(m) for m in answer.auth_methods]
 
 

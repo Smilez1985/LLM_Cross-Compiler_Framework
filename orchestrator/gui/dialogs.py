@@ -626,8 +626,9 @@ class AIConfigurationDialog(QDialog):
 
         def show():
             owner = self.window()   # a page of File > Settings...: its page and section come forward first
-            if owner is not self and hasattr(owner, "show_section"):
-                owner.show_section(self)
+            show_section = getattr(owner, "show_section", None) if owner is not self else None
+            if callable(show_section):
+                show_section(self)
             self.show()
             self.raise_()
             self.activateWindow()
@@ -857,9 +858,10 @@ class CrawlNoticeDialog(QMessageBox):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if self._announcer and not self.announced:
+        announce, spoken = self._announcer, self._spoken
+        if announce is not None and not self.announced:
             self.announced = True
-            QTimer.singleShot(0, lambda: self._announcer(self._spoken))
+            QTimer.singleShot(0, lambda: announce(spoken))
 
 
 def show_crawl_notice_once(parent, config, announcer: Optional[Callable[[str], Any]] = None,

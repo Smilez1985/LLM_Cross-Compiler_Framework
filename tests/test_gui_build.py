@@ -743,6 +743,7 @@ def pin_lookup(monkeypatch):
             state.threads.append(name)
 
         def start(self):
+            assert self.target is not None
             self.target(*self.args)
 
     def answer(box):

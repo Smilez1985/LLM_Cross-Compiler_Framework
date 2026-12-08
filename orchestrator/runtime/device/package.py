@@ -113,7 +113,7 @@ class PackagedRuntime:
     members: Tuple[str, ...]
 
 
-def _check_build(store: BuildStore, build: StoredBuild) -> Dict[str, Any]:
+def _check_build(store: BuildStore, build: StoredBuild) -> Mapping[str, Any]:
     plan = build.plan
     if plan.get("purpose") != "device-runtime":
         raise PackageError(f"build {build.build_id[:16]} is a {plan.get('purpose')} build, not a device runtime")

@@ -387,7 +387,7 @@ class DittoArchiveWindow(QDialog):
         if entry is None:
             self._tell("information", self._t("archive.select_first"))
             return
-        if ask_expert(self, self.framework, entry, self.lang).accepted is not None:
+        if ask_expert(self, self.framework, entry, self.lang).accepted_entry is not None:
             self.refresh()
 
     # --- the model ranking (`ditto archive ranking`) ------------------------------------------------------------------

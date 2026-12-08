@@ -494,7 +494,9 @@ def person_words(code: str, numbers: Mapping[str, Any], lang: Optional[str] = No
     """The person's words for the closed words of a warning's numbers (CallWarning.person_text uses them): each word
     of a '+'-joined value by its localized text, a word without one as "something else"; {} for every other code."""
     entry = PERSON_WORDS.get(code)
-    value = numbers.get(entry[0]) if entry is not None else None
+    if entry is None:
+        return {}
+    value = numbers.get(entry[0])
     if not isinstance(value, str) or not value:
         return {}
     from orchestrator.utils.localization import ui_text

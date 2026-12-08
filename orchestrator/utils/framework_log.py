@@ -21,6 +21,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from orchestrator.utils.fields import dict_field
 
 FRAMEWORK_LOG = "framework.log"
 FRAMEWORK_LOG_BYTES = 5 * 1024 * 1024       # rotated when a process starts and the file is larger
@@ -98,7 +99,7 @@ def minutes_ago(minutes: Optional[float]) -> Optional[datetime]:
 def entry_text(entry: Dict[str, Any]) -> str:
     """One entry as one readable line: time, level, part, program and process, message, and an error's type."""
     when = str(entry.get("timestamp") or "")[:19].replace("T", " ")
-    extra = entry.get("extra_fields") if isinstance(entry.get("extra_fields"), dict) else {}
+    extra = dict_field(entry, "extra_fields")
     who = " ".join(str(v) for v in (extra.get("program"), extra.get("pid")) if v not in (None, ""))
     message = " ".join(str(entry.get("message") or "").split())
     error = entry.get("exception_type")

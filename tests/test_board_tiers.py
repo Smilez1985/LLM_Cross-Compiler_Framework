@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Optional
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -70,7 +71,7 @@ def _tarball() -> bytes:
     return buf.getvalue()
 
 
-def _gate_board(tmp_path, *, root_uid: int, signer: BoardSigner, home_signing: bool, stubs: dict = None):
+def _gate_board(tmp_path, *, root_uid: int, signer: BoardSigner, home_signing: bool, stubs: Optional[dict] = None):
     """A board running llmcf's gate as sshd would (SSH_ORIGINAL_COMMAND). `root_uid` the owner the gate trusts as
     root; `home_signing` puts the signing key into the account's home (the home gate) instead of the root place."""
     home = tmp_path / "home"

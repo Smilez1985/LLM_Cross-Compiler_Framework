@@ -41,6 +41,7 @@ from orchestrator.utils import unified_diff
 from orchestrator.utils.logging import get_logger
 from orchestrator.Core.module_generator import (SHIPPED_TEMPLATE, STAGE_MODULES, module_slug, target_name_collision,
                                                 validate_target_folder)
+from orchestrator.utils.fields import dict_field
 
 # The runner of every build is the framework's runtime layer; a target's own runner files are ignored by builds
 # (runtime_layer.own_runner_note). None of them is ever offered for editing.
@@ -229,7 +230,7 @@ class ModuleEdit:
         if missing:
             raise ValueError(f"These formats need {', '.join(missing)}, which {self.folder.name} does not have; the "
                              "edit step adds no file: make the module again with these formats.")
-        caps = meta.get("capabilities") if isinstance(meta.get("capabilities"), dict) else {}
+        caps = dict_field(meta, "capabilities")
         caps["formats"] = {f["id"]: FormatVariables.model_validate(f).capability() for f in values}
         meta["capabilities"] = caps
         record = {"schema_version": 1, "formats": values}

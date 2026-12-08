@@ -34,6 +34,7 @@ from orchestrator.remote.trust import FINGERPRINT, TrustStore
 from orchestrator.remote.trust import device_id_for as device_id_for_fp
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.fields import dict_field
 
 DEVICES_FILE = "devices.json"
 DEPLOYS_FILE = "device_deploys.json"
@@ -202,7 +203,7 @@ class TrustedDevices:
         device_id = device_id_for_host_key(fp)
         with file_lock(self.state_dir / ".devices.lock"):
             rows = self._read(self.path)
-            old = rows.get(device_id) if isinstance(rows.get(device_id), dict) else {}
+            old = dict_field(rows, device_id)
             if label is None:
                 label = old.get("label") or ProfileStore(self.state_dir).device_info(device_id).get("label") or host
             device = TrustedDevice(device_id=device_id, label=clean_label(label), host=host, port=int(port),

@@ -929,6 +929,7 @@ class TestAnswersAreBoundToTheCall:
             async with Client(server, elicitation_callback=answering("accept"), mode="auto") as client:
                 first = await client.session.call_tool("write", {"text": "harmless"}, allow_input_required=True)
                 assert isinstance(first, mcp_types.InputRequiredResult), first
+                assert first.input_requests is not None
                 answers = {key: ElicitResult(action="accept", content={"approve": True})
                            for key in first.input_requests}
                 again = await client.session.call_tool("write", {"text": "rm -rf"}, input_responses=answers,

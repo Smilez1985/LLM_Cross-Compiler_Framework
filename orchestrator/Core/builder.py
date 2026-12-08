@@ -794,8 +794,8 @@ class BuildEngine:
         reader delivers after the build moved on to its next step (the reader may lag behind the container's end)
         changes nothing."""
         band = STAGE_BANDS.get(prefix)
-        match = STAGE_LINE.match(line.strip()) if band else None
-        if match is None:
+        match = STAGE_LINE.match(line.strip()) if band is not None else None
+        if band is None or match is None:
             return
         number, total, name, state = int(match.group(1)), int(match.group(2)), match.group(3), match.group(4) or ""
         if not 1 <= number <= total or state.startswith("failed"):
@@ -1687,7 +1687,7 @@ class BuildEngine:
             self._active_processes[progress.build_id] = proc  # cancel_build terminates it
         try:
             self._check_cancelled(progress)
-            for line in proc.stdout:
+            for line in proc.stdout or ():   # stdout=PIPE: always a stream
                 line = line.rstrip()
                 if line:
                     progress.add_log(f"BUILD: {line}")

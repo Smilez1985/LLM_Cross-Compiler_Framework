@@ -398,6 +398,7 @@ class TestRuntimeEnds:
 
         def slow(*a, cancelled=None, **k):
             entered.set()
+            assert cancelled is not None
             while not cancelled():
                 time.sleep(0.02)
             raise service.DeviceRuntimeError("stopped")

@@ -107,9 +107,9 @@ class TestTheDialog:
             assert dialog.btn_accept.isEnabled() and dialog.btn_accept_corrected.isEnabled()
             assert not dialog.btn_ask.isEnabled() and not dialog.spin_output.isEnabled()
             dialog.btn_accept_corrected.click()
-            wait_until(qapp, lambda: dialog.accepted is not None)
+            wait_until(qapp, lambda: dialog.accepted_entry is not None)
             assert ("accept", "gui", True, False) in expert.calls
-            accepted_entry, value = dialog.accepted
+            accepted_entry, value = dialog.accepted_entry
             assert accepted_entry.status == "confirmed" and value == "int8"
             assert "Accepted: hailo:hailo8/quantizations" in dialog.lbl_result.text()
         finally:
@@ -163,7 +163,7 @@ class TestTheQuestion:
 
         def ask_expert(parent, framework, the_entry, lang=None):
             opened.append(the_entry.key)
-            return SimpleNamespace(accepted=(confirmed(entry()), "int8"), verdict_lines=["Verdict: doubtful"])
+            return SimpleNamespace(accepted_entry=(confirmed(entry()), "int8"), verdict_lines=["Verdict: doubtful"])
         monkeypatch.setattr(expert_dialog, "ask_expert", ask_expert)
         without = claim_question.ClaimQuestionDialog(pending, lang="en")
         try:
@@ -175,7 +175,7 @@ class TestTheQuestion:
             assert dialog.btn_expert.isEnabled() and dialog.btn_skip.isDefault()
             dialog.btn_expert.click()
             assert opened == [pending.entry.key] and dialog.decision == "expert"
-            assert dialog.accepted[1] == "int8" and dialog.verdict_lines == ["Verdict: doubtful"]
+            assert dialog.accepted_entry[1] == "int8" and dialog.verdict_lines == ["Verdict: doubtful"]
         finally:
             dialog.close()
 
@@ -193,7 +193,7 @@ class TestTheQuestion:
             dialog.close()
 
     def test_the_wizard_asks_again_after_an_acceptance(self, wizard, monkeypatch):  # noqa: F811
-        accepted = SimpleNamespace(decision="expert", accepted=(confirmed(entry()), ["int8"]),
+        accepted = SimpleNamespace(decision="expert", accepted_entry=(confirmed(entry()), ["int8"]),
                                    verdict_lines=["Verdict: doubtful"])
         wizard.framework_manager = SimpleNamespace(ditto_archive=SimpleNamespace(confirm=lambda entry_id: None))
         asked = answers(monkeypatch, accepted, "use")
@@ -209,7 +209,7 @@ def test_the_archive_window_opens_it_for_an_unconfirmed_entry(qapp, make_window,
 
     def ask_expert(parent, framework, the_entry, lang=None):
         opened.append(the_entry.id)
-        return SimpleNamespace(accepted=(the_entry, None), verdict_lines=[])
+        return SimpleNamespace(accepted_entry=(the_entry, None), verdict_lines=[])
     monkeypatch.setattr(expert_dialog, "ask_expert", ask_expert)
     archive = FakeArchive([make_entry(1), make_entry(2, status="confirmed", confirmed_by="person")])
     window = make_window(archive)

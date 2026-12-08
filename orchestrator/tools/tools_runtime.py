@@ -316,7 +316,7 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
 
     def audited(name: str, inp: BaseModel, ctx: ToolContext, work: Callable[[Any], Dict[str, Any]], what: str,
                 done: Optional[Callable[[Dict[str, Any]], tuple]] = None,
-                cancelled: Optional[Callable[[], str]] = None) -> Callable[[Any], Dict[str, Any]]:
+                cancelled: Optional[Callable[[], str]] = None) -> Callable[[Any], Optional[Dict[str, Any]]]:
         """The job's work with its end in the audit log, linked to the call's started entry (design 6.7)."""
         return audited_job(registry, name, inp.model_dump(mode="json"), ctx, work, what, done=done,
                            cancelled=cancelled)

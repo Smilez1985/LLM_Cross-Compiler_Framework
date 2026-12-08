@@ -560,6 +560,7 @@ def test_older_builds_on_the_board_are_listed_off_the_gui_thread_and_removed_onl
                 cancel=None, on_event=None, signer=None, mode="private", **tiers):
         threads(ran)()
         connected.append((device_id, host, port, user, password, step))
+        assert on_client is not None
         on_client(Client())
         return Client(), FakeHostKey()
 

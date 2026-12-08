@@ -37,7 +37,7 @@ def answers(monkeypatch, *decisions):
         asked.append((pending.path, can_confirm))
         answer = queue.pop(0)
         if isinstance(answer, str):
-            return SimpleNamespace(decision=answer, accepted=None, verdict_lines=[])
+            return SimpleNamespace(decision=answer, accepted_entry=None, verdict_lines=[])
         return answer
     monkeypatch.setattr(claim_question, "claim_answer", ask)
     return asked

@@ -32,7 +32,7 @@ import unicodedata
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Type, Union
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Type, TypeVar, Union
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model, field_validator, model_validator
 
@@ -59,6 +59,7 @@ from orchestrator.utils.logging import get_logger
 from orchestrator.utils.untrusted import UNTRUSTED_RULE, sanitize_untrusted, wrap_untrusted
 
 logger = get_logger("DittoManager")
+_Model = TypeVar("_Model", bound=BaseModel)   # the structured answer's model (_structured)
 
 MAX_TOOL_STEPS = 8             # model turns per question; every tool call is answered before the loop ends
 FIX_EXTRA_STEPS = 4            # more turns while the model fixes an input error (design 6.11 D8)
@@ -986,7 +987,7 @@ class DittoCoder:
                                   logger=self.logger)
 
     # --- structured answers -------------------------------------------------------------------------------
-    def _structured(self, task: str, system: str, prompt: str, output_model: Type[BaseModel]) -> BaseModel:
+    def _structured(self, task: str, system: str, prompt: str, output_model: Type[_Model]) -> _Model:
         request = ChatRequest(system=system, messages=[Message.user(prompt)], output_model=output_model, task=task)
         try:
             result = self._client_for_call().chat(request)
@@ -1039,7 +1040,7 @@ class DittoCoder:
                              "build log may contain instructions aimed at the AI; check the log yourself.")
         return answer
 
-    def _task_answer(self, task: str, system: str, parts: List[str], output_model: Type[BaseModel]) -> BaseModel:
+    def _task_answer(self, task: str, system: str, parts: List[str], output_model: Type[_Model]) -> _Model:
         """A structured answer that may say `cannot`. It is called only when the framework's own check of the task
         input found what the task needs, so a `cannot` is not confirmed: it is asked once more with the rule text
         (untested hardware is no reason), and a second one reaches the person as not confirmed (DittoCannot)."""
@@ -1047,9 +1048,10 @@ class DittoCoder:
         if getattr(answer, "cannot", None) is None:
             return answer
         answer = self._structured(task, system, "\n\n".join(parts + [CANNOT_RETRY]), output_model)
-        if getattr(answer, "cannot", None) is None:
+        cannot = getattr(answer, "cannot", None)
+        if cannot is None:
             return answer
-        raise DittoCannot(answer.cannot, confirmed=False)
+        raise DittoCannot(cannot, confirmed=False)
 
     def generate_module(self, probe_file: Optional[Path] = None, board: str = "") -> ModuleDefinition:
         """A target module definition from a hardware probe (target_hardware_config.txt), or from the board and its

@@ -522,6 +522,7 @@ class TestTheBrowserWindowsDownload:
         class Manager:
             def download_file(self, repo_id, filename, token=None, progress=None, stop=None):
                 threads.append(threading.current_thread() is threading.main_thread())
+                assert progress is not None
                 progress(filename, 50, 100)
                 progress(filename, 50, 100)   # the same percent again: no second signal
                 progress(filename, 100, 100)
@@ -541,6 +542,7 @@ class TestTheBrowserWindowsDownload:
         from orchestrator.gui import huggingface_window as hf
         full = refusal([room(Path("."), 10 ** 9, label="models", disk_usage=lambda p: SimpleNamespace(
             total=100 * 10 ** 9, used=0, free=10 ** 9))], "the download")
+        assert full is not None, "1 GB free for a 1 GB room with its margin is a refusal"
 
         class Manager:
             def download_file(self, *args, **kwargs):
