@@ -109,18 +109,25 @@ RUST_WORKSPACE = SHIPPED_DIR.parents[1] / "rust"
 # offline computer keeps its tools.
 TOOLBOX_VERSION = 3
 READABLE_OLD_VERSIONS = {2: "util-linux"}
-BUILD_SOURCES: Dict[str, Dict[str, str]] = {
-    "util-linux": {"url": "https://cdn.kernel.org/pub/linux/utils/util-linux/v2.40/util-linux-2.40.4.tar.xz",
-                   "sha256": "5c1daf733b04e9859afdc3bd87cc481180ee0f88b5c0946b16fdec931975fb79",
-                   "file": "util-linux-2.40.4.tar.xz"},
-    "busybox": {"url": "https://busybox.net/downloads/busybox-1.37.0.tar.bz2",
-                "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
-                "file": "busybox-1.37.0.tar.bz2"},
+# `mirrors` (DESIGN round 141): further https addresses of the same file, tried in order when the one before does not
+# answer; the one sha256 pin decides (fetch_source), so a mirror can never bring other bytes. A mirror is entered only
+# after its file was compared byte for byte with the pin: Debian's original tarballs (the upstream file unchanged).
+# libcap-ng has no second source with the same bytes (Debian's original tarball of 0.8.5 differs).
+BUILD_SOURCES: Dict[str, Dict[str, Any]] = {
+    "util-linux": {"url": "https://cdn.kernel.org/pub/linux/utils/util-linux/v2.42/util-linux-2.42.4.tar.xz",
+                   "mirrors": ["https://deb.debian.org/debian/pool/main/u/util-linux/util-linux_2.42.4.orig.tar.xz"],
+                   "sha256": "fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec",
+                   "file": "util-linux-2.42.4.tar.xz", "version": "2.42.4"},
+    "busybox": {"url": "https://busybox.net/downloads/busybox-1.38.0.tar.bz2",
+                "mirrors": ["https://deb.debian.org/debian/pool/main/b/busybox/busybox_1.38.0.orig.tar.bz2"],
+                "sha256": "34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2",
+                "file": "busybox-1.38.0.tar.bz2", "version": "1.38.0"},
     # setpriv's capability library, built static for musl (a static glibc setpriv loads the NSS modules of the
     # image's or the host's own glibc; see the Dockerfile)
     "libcap-ng": {"url": "https://people.redhat.com/sgrubb/libcap-ng/libcap-ng-0.8.5.tar.gz",
+                  "mirrors": [],
                   "sha256": "3ba5294d1cbdfa98afaacfbc00b6af9ed2b83e8a21817185dfd844cc8c7ac6ff",
-                  "file": "libcap-ng-0.8.5.tar.gz"},
+                  "file": "libcap-ng-0.8.5.tar.gz", "version": "0.8.5"},
 }
 # Prebuilt static programs of the way "fetch": ONE pinned table in the repository (orchestrator/runtime_layer/toolbox/
 # prebuilt.json), per tool and architecture its URL and sha256. Debian's busybox-static is static and pinned there.
@@ -671,11 +678,35 @@ def builder_context(work: Path, fetch: Callable[[str], bytes]) -> Path:
     # the folder the Dockerfile copies the preload's file repository from: empty here (APT_PRELOAD is not set)
     (context / "sources" / "apt").mkdir(parents=True, exist_ok=True)
     for pin in BUILD_SOURCES.values():
-        data = fetch(pin["url"])
-        if _sha_bytes(data) != pin["sha256"]:
-            raise ValueError(f"the downloaded {pin['file']} does not have its pinned sha256")
-        (context / pin["file"]).write_bytes(data)
+        (context / pin["file"]).write_bytes(fetch_source(pin, fetch))
     return context
+
+
+class SourceUnavailable(OSError):
+    """No address of a pinned source tarball gave its file: each one's reason in the message."""
+
+
+def source_addresses(pin: Dict[str, Any]) -> List[str]:
+    """The addresses of a pinned source tarball in the order they are tried: its url, then its mirrors."""
+    return [pin["url"], *pin.get("mirrors", ())]
+
+
+def fetch_source(pin: Dict[str, Any], fetch: Callable[[str], bytes]) -> bytes:
+    """The pinned tarball from the first of its addresses (source_addresses) that answers with exactly the pinned
+    bytes (DESIGN round 141): an address that fails or gives other bytes is noted and the next one is tried; when none
+    gives the file, SourceUnavailable names every address and why."""
+    problems = []
+    for url in source_addresses(pin):
+        try:
+            data = fetch(url)
+        except OSError as e:   # no answer, refused, an HTTP error (urllib's errors are OSErrors)
+            problems.append(f"{url}: {getattr(e, 'reason', None) or e}")
+            continue
+        if _sha_bytes(data) == pin["sha256"]:
+            return data
+        problems.append(f"{url}: not the pinned file (sha256 {_sha_bytes(data)[:16]}..., "
+                        f"pinned {pin['sha256'][:16]}...)")
+    raise SourceUnavailable(f"{pin['file']} could not be fetched: " + "; ".join(problems))
 
 
 def rust_context(work: Path) -> Path:
@@ -1131,4 +1162,5 @@ __all__ = ["BUILD_SOURCES", "BUILDER_BASE", "CLEANUP_ENTRYPOINT", "DEFAULT_TOOLB
            "shipped_source", "read_manifest", "read_toolbox", "ready_layer",
            "runner_owner_on_host", "shipped_problems", "stage_order", "toolbox_dir", "toolbox_way", "write_toolbox",
            "PREBUILT_MISSING", "RELEASES", "RELEASE_ARCH", "RUST_BUILDER_BASE", "RUST_WORKSPACE", "SETPRIV_KINDS",
-           "TOOLBOX_VERSION", "WAY_SETPRIV", "release_asset", "rust_context", "toolbox_setpriv"]
+           "TOOLBOX_VERSION", "WAY_SETPRIV", "release_asset", "rust_context", "toolbox_setpriv",
+           "SourceUnavailable", "fetch_source", "source_addresses"]

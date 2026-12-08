@@ -9,7 +9,8 @@ The places, read from the files that pin them, never from a list kept beside the
 - action: every `uses: owner/repo@<sha> # vX.Y.Z` of .github/workflows (pinned when the ref is a full commit SHA);
 - tool: every `<NAME>_VERSION: "x.y.z"` and `cargo install ... --version =x.y.z` of .github/workflows;
 - rust-toolchain: the channel of rust/rust-toolchain.toml;
-- source-pin: the llama.cpp and whisper.cpp pins of configs/llama_runtime.yml;
+- source-pin: the llama.cpp and whisper.cpp pins of configs/llama_runtime.yml, and the source tarballs of the runtime
+  layer's tools (BUILD_SOURCES of orchestrator/Core/runtime_layer.py, read from the file; DESIGN round 141);
 - cuda-toolkit: the newest CUDA toolkit of the catalogue;
 - build-base: every builder base of the catalogue.
 
@@ -22,6 +23,7 @@ needs the network and is a later step (ROADMAP "Step 7"). scripts/versions_repor
 `versions` reports the bases of the person's own targets that the catalogue knows a newer one of.
 """
 
+import ast
 import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -208,9 +210,46 @@ def _catalogue(catalog: RuntimeCatalog) -> Iterable[PinnedVersion]:
                             note="opt-in" if base.opt_in else "")
 
 
+RUNTIME_LAYER = "orchestrator/Core/runtime_layer.py"
+
+
+def _runtime_layer_sources(root: Path) -> Iterable[PinnedVersion]:
+    """The source tarballs the runtime layer's tools are built from: BUILD_SOURCES of runtime_layer.py as the file
+    writes it (a literal, read without importing the module), each with its version and the number of its mirrors."""
+    path = root / RUNTIME_LAYER
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign):
+            target, value = node.target, node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        else:
+            continue
+        if not (isinstance(target, ast.Name) and target.id == "BUILD_SOURCES" and value is not None):
+            continue
+        try:
+            sources = ast.literal_eval(value)
+        except ValueError:
+            return
+        if not isinstance(sources, dict):
+            return
+        for name, pin in sources.items():
+            if not isinstance(pin, dict):
+                continue
+            mirrors = len(pin.get("mirrors") or [])
+            yield PinnedVersion(RUNTIME_LAYER, f"BUILD_SOURCES.{name}", "source-pin", str(pin.get("version") or ""),
+                                bool(re.fullmatch(r"[0-9a-f]{64}", str(pin.get("sha256") or ""))),
+                                note=f"{pin.get('file', '')}, {mirrors} mirror{'' if mirrors == 1 else 's'}")
+        return
+
+
 def inventory(root: Path = REPO_ROOT, catalog: Optional[RuntimeCatalog] = None) -> List[PinnedVersion]:
     """Every pinned version under `root`, offline, in the order of KINDS, then by file, and within a file in the
     order the file names them (a stable sort)."""
     catalog = catalog or load_catalog(root / "configs" / "llama_runtime.yml")
-    places = [*_base_images(root, catalog), *_actions_and_tools(root), *_rust_toolchain(root), *_catalogue(catalog)]
+    places = [*_base_images(root, catalog), *_actions_and_tools(root), *_rust_toolchain(root), *_catalogue(catalog),
+              *_runtime_layer_sources(root)]
     return sorted(places, key=lambda p: (KINDS.index(p.kind), p.path))

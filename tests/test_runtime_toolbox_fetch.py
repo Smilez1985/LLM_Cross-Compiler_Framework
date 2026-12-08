@@ -15,7 +15,7 @@ from conftest import REPO_ROOT
 spec = importlib.util.spec_from_file_location("runtime_toolbox", REPO_ROOT / "scripts" / "runtime_toolbox.py")
 toolbox = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(toolbox)
-URL = "https://busybox.net/downloads/busybox-1.37.0.tar.bz2"
+URL = "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
 
 
 class Answer(io.BytesIO):

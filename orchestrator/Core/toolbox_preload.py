@@ -53,9 +53,10 @@ def _problem(text: str, code: str = "mismatch", next: str = ""):
     return PreloadProblem(text, code, next or "Make the preload anew with the scripts the framework wrote.")
 
 
-def sources() -> List[Dict[str, str]]:
-    """The pinned source tarballs of the way "build" (runtime_layer.BUILD_SOURCES), by file name."""
-    return sorted(({"file": p["file"], "url": p["url"], "sha256": p["sha256"]}
+def sources() -> List[Dict[str, Any]]:
+    """The pinned source tarballs of the way "build" (runtime_layer.BUILD_SOURCES), by file name, each with its url and
+    its mirrors (DESIGN round 141)."""
+    return sorted(({"file": p["file"], "url": p["url"], "mirrors": list(p.get("mirrors", ())), "sha256": p["sha256"]}
                    for p in runtime_layer.BUILD_SOURCES.values()), key=lambda p: p["file"])
 
 
