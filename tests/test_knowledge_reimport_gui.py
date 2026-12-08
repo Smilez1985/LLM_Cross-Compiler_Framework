@@ -44,8 +44,8 @@ def test_the_window_asks_the_persons_yes_with_the_plan_and_no_as_the_default(qap
                                not_repaired=[], new_problems=[])
 
     def answer(box):   # the first question is "Run Mojo Miracle now?", the second the person's yes to this repair
-        calls.append((box.text(), box.defaultButton() is box.button(QMessageBox.No)))
-        return QMessageBox.Yes if len(calls) == 1 or yes else QMessageBox.No
+        calls.append((box.text(), box.defaultButton() is box.button(QMessageBox.StandardButton.No)))
+        return QMessageBox.StandardButton.Yes if len(calls) == 1 or yes else QMessageBox.StandardButton.No
     monkeypatch.setattr(plain, "_exec", answer)
     window = opened(qapp, gui_framework(tmp_path))
     try:

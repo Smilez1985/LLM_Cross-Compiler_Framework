@@ -30,8 +30,8 @@ class F16IntermediatesDialog(QDialog):
         self.table.setObjectName("tbl_build_f16")
         self.table.setHorizontalHeaderLabels([ui_text(f"bld.f16.col.{c}") for c in
                                               ("model", "commit", "pin", "size", "kept", "used")])
-        self.table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         layout.addWidget(self.table)
         self.status = QLabel("")
         self.status.setObjectName("lbl_build_f16_status")

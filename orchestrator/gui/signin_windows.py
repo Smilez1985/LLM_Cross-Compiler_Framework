@@ -55,10 +55,10 @@ def _table(columns, lang: Optional[str], name: str, parent=None) -> QTableWidget
     table = QTableWidget(0, len(columns), parent)
     table.setObjectName(name)
     table.setHorizontalHeaderLabels([ui_text(c, lang) for c in columns])
-    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectRows)
-    table.setSelectionMode(QAbstractItemView.SingleSelection)
-    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
     table.horizontalHeader().setStretchLastSection(True)
     return table
 
@@ -66,7 +66,7 @@ def _table(columns, lang: Optional[str], name: str, parent=None) -> QTableWidget
 def _item(text: Any, data: Any = None) -> QTableWidgetItem:
     item = QTableWidgetItem(one_line(text if text is not None else ""))  # table items are plain text
     if data is not None:
-        item.setData(Qt.UserRole, data)
+        item.setData(Qt.ItemDataRole.UserRole, data)
     return item
 
 
@@ -134,8 +134,8 @@ class _Window(QDialog):
         label.setText(text)
 
     def _close_row(self, layout) -> None:
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
-        buttons.button(QDialogButtonBox.Close).setText(self._translate("signin.close", "Close"))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText(self._translate("signin.close", "Close"))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -176,7 +176,7 @@ class SecretsWindow(_Window):
         self.txt_repeat = QLineEdit(box)
         self.txt_repeat.setObjectName("txt_secrets_repeat")
         for edit in (self.txt_value, self.txt_repeat):
-            edit.setEchoMode(QLineEdit.Password)
+            edit.setEchoMode(QLineEdit.EchoMode.Password)
             edit.setPlaceholderText(self._t("secrets.value_placeholder"))
         form.addRow(self._t("secrets.name"), self.cb_name)
         form.addRow(self._t("secrets.value"), self.txt_value)
@@ -241,7 +241,7 @@ class SecretsWindow(_Window):
         if len(rows) == 1:
             item = self.table.item(rows.pop(), 0)
             if item is not None:
-                self.cb_name.setCurrentText(str(item.data(Qt.UserRole) or item.text()))
+                self.cb_name.setCurrentText(str(item.data(Qt.ItemDataRole.UserRole) or item.text()))
 
     def _name_changed(self, text: str) -> None:
         name = (text or "").strip()
@@ -469,7 +469,8 @@ class SignInOverviewWindow(_Window):
         if len(rows) != 1:
             return None
         item = self.table.item(rows.pop(), 0)
-        return str(item.data(Qt.UserRole)) if item is not None and item.data(Qt.UserRole) else None
+        return str(item.data(Qt.ItemDataRole.UserRole)) if item is not None and item.data(Qt.ItemDataRole.UserRole) \
+            else None
 
     def select_provider(self, provider: str) -> Optional[SignInPanel]:
         for row, preset in enumerate(self.presets):

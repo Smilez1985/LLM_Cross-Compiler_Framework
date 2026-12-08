@@ -590,7 +590,7 @@ def test_the_gui_lists_every_snapshot_as_plain_text_and_deletes_nothing(qapp, tm
         assert rows[0][4] == str(folder / "pre_ingest_0.jsonl.gz")
         note = dialog.note.text()
         assert "no limit" in note and "deletes no snapshot by itself" in note and "More than" not in note
-        assert all(label.textFormat() == Qt.PlainText for label in dialog.findChildren(QLabel))
+        assert all(label.textFormat() == Qt.TextFormat.PlainText for label in dialog.findChildren(QLabel))
     finally:
         dialog.close()
     assert len(list(folder.iterdir())) == 13

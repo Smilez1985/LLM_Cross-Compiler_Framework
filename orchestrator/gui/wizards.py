@@ -104,7 +104,7 @@ class SpriteAnimationWidget(QLabel):
         if self.sprite_sheet.isNull():
             # Fallback: Create dummy pixmap if image missing
             self.sprite_sheet = QPixmap(100, 100)
-            self.sprite_sheet.fill(Qt.red)
+            self.sprite_sheet.fill(Qt.GlobalColor.red)
             
         # Calculate dimensions
         self.total_width = self.sprite_sheet.width()
@@ -112,7 +112,7 @@ class SpriteAnimationWidget(QLabel):
         self.frame_height = self.sprite_sheet.height()
         
         self.setFixedSize(120, 120) # Fixed UI size
-        self.setAlignment(Qt.AlignCenter)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         
         # Timer setup
         self.timer = QTimer(self)
@@ -133,7 +133,8 @@ class SpriteAnimationWidget(QLabel):
         frame_pixmap = self.sprite_sheet.copy(QRect(x, 0, self.frame_width, self.frame_height))
         
         # Scale to widget size (keeping aspect ratio)
-        scaled = frame_pixmap.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        scaled = frame_pixmap.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                     Qt.TransformationMode.SmoothTransformation)
         self.setPixmap(scaled)
         
         # Next frame loop
@@ -254,7 +255,7 @@ class ModuleCreationWizard(QWizard):
             
         self.setWindowTitle(ui_text("wiz.title"))
         self.setObjectName("dlg_module_wizard")   # tool_windows.WINDOW_DIALOGS: the window a tool set follows
-        self.setWizardStyle(QWizard.ModernStyle)
+        self.setWizardStyle(QWizard.WizardStyle.ModernStyle)
         self.setMinimumSize(900, 700)
         
         self.module_data = {}
@@ -269,7 +270,7 @@ class ModuleCreationWizard(QWizard):
         # Ditto's AI import answers on the application's one worker relay, queued to the GUI thread (a worker never
         # emits on, or frees, a Qt object this wizard owns; gui/worker_relay.py). Only the latest request counts.
         self._ai_request: Optional[object] = None
-        worker_relay().done.connect(self._on_ai_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_ai_relay, Qt.ConnectionType.QueuedConnection)
         # The digest of a base image an AI filled in through the GUI tools is looked up the same way when the person
         # clicks Finish; the pinned image the person accepted is what the module is written with.
         self._pin_request: Optional[object] = None
@@ -277,13 +278,13 @@ class ModuleCreationWizard(QWizard):
         self._staged: Optional[Path] = None   # the module made for the edit step, in its scratch folder
         self._staged_key: Optional[str] = None   # the pages' values it was made from
         self._stage_error = ""
-        worker_relay().done.connect(self._on_pin_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_pin_relay, Qt.ConnectionType.QueuedConnection)
         self._formats_request: Optional[object] = None   # Ditto's proposal of the format values (Propose the Values)
-        worker_relay().done.connect(self._on_formats_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_formats_relay, Qt.ConnectionType.QueuedConnection)
         self._dependencies_request: Optional[object] = None   # Ditto's proposal of the dependency entries
-        worker_relay().done.connect(self._on_dependencies_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_dependencies_relay, Qt.ConnectionType.QueuedConnection)
         self._capacity_request: Optional[object] = None   # this computer's largest model per format
-        worker_relay().done.connect(self._on_capacity_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_capacity_relay, Qt.ConnectionType.QueuedConnection)
         
         # Container for Avatar (Stacked to switch widgets)
         self.avatar_container = QStackedWidget()
@@ -465,7 +466,7 @@ class ModuleCreationWizard(QWizard):
         self.combo_run_model = QComboBox()
         self.combo_run_model.setObjectName("combo_wizard_run_model")
         self.combo_run_model.setEditable(True)
-        self.combo_run_model.setInsertPolicy(QComboBox.NoInsert)
+        self.combo_run_model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.combo_run_model.lineEdit().setPlaceholderText(ui_text("bld.wizard.run_model_hint"))
         self.combo_run_model.setToolTip(plain_tooltip(ui_text("bld.wizard.run_tip")))
         self.combo_run_provider.currentIndexChanged.connect(lambda _i: self._fill_run_models())
@@ -476,8 +477,8 @@ class ModuleCreationWizard(QWizard):
 
         # Progress & Status Area
         self.status_label = QLabel(ui_text("wiz.status.waiting"))
-        self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setTextFormat(Qt.PlainText)  # shows crawled URLs
+        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)  # shows crawled URLs
         self.status_label.setWordWrap(True)
         import_layout.addWidget(self.status_label)
         
@@ -537,7 +538,7 @@ class ModuleCreationWizard(QWizard):
         
         if not path.exists():
             lbl = QLabel("Ditto")
-            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.avatar_container.addWidget(lbl)
             return
 
@@ -547,8 +548,9 @@ class ModuleCreationWizard(QWizard):
             self.avatar_container.addWidget(widget)
         else:
             lbl = QLabel()
-            lbl.setPixmap(QPixmap(str(path)).scaled(100, 100, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-            lbl.setAlignment(Qt.AlignCenter)
+            lbl.setPixmap(QPixmap(str(path)).scaled(100, 100, Qt.AspectRatioMode.KeepAspectRatio,
+                                                    Qt.TransformationMode.SmoothTransformation))
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.avatar_container.addWidget(lbl)
 
     def create_hardware_page(self):
@@ -908,7 +910,7 @@ class ModuleCreationWizard(QWizard):
         links = self.documentation_links()   # filled in for the person to check (N10)
         dlg = URLInputDialog(self, recent=history.get("url") if history else (), config=cfg,
                              **({"suggested": links} if links else {}))
-        if dlg.exec() == QDialog.Accepted:
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             urls = dlg.get_urls()
             options = dlg.get_options()
 
@@ -1117,7 +1119,7 @@ class ModuleCreationWizard(QWizard):
              return
              
         dialog = AIConfigurationDialog(self.framework_manager, self)
-        if dialog.exec() == QDialog.Accepted:
+        if dialog.exec() == QDialog.DialogCode.Accepted:
             self.ai_config = dialog.get_config()
             self._enable_ditto_button(self.btn_import_ai)
             self.status_label.setText(f"{ui_text('msg.ai_ready')}: {self.ai_config.get('provider')}")
@@ -1195,8 +1197,9 @@ class ModuleCreationWizard(QWizard):
         return bool(off)
 
     def _run_problem(self, text: str):
-        box = QMessageBox(QMessageBox.Critical, ui_text("bld.wizard.ai_error_title"), text, QMessageBox.Ok, self)
-        box.setTextFormat(Qt.PlainText)
+        box = QMessageBox(QMessageBox.Icon.Critical, ui_text("bld.wizard.ai_error_title"), text,
+                          QMessageBox.StandardButton.Ok, self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
         box.exec()
 
     def run_ai_analysis(self):
@@ -1410,9 +1413,10 @@ class ModuleCreationWizard(QWizard):
         if service is None or not hasattr(service, "probe_host_again"):
             return False
         answer = plain_box(self, "question", ui_text("bld.form.capacity.probe"),
-                           ui_text("bld.form.capacity.probe_ask"), buttons=QMessageBox.Yes | QMessageBox.No,
-                           default=QMessageBox.No)
-        if answer != QMessageBox.Yes:
+                           ui_text("bld.form.capacity.probe_ask"), buttons=QMessageBox.StandardButton.Yes
+                           | QMessageBox.StandardButton.No,
+                           default=QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
             return False
         self.formats_form.set_capacity({str(f["id"]): None for f in self.formats_form.formats() if f.get("id")})
         token = self._capacity_request = object()
@@ -1515,8 +1519,9 @@ class ModuleCreationWizard(QWizard):
         self.ai_progress.setVisible(False)
         self.status_label.setText(f"❌ {ui_text('status.error')}")
         # The error can quote the model (Ditto's stated reason for "cannot"): AI text is never rendered as rich text.
-        box = QMessageBox(QMessageBox.Critical, ui_text("bld.wizard.ai_error_title"), str(err), QMessageBox.Ok, self)
-        box.setTextFormat(Qt.PlainText)
+        box = QMessageBox(QMessageBox.Icon.Critical, ui_text("bld.wizard.ai_error_title"), str(err),
+                          QMessageBox.StandardButton.Ok, self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
         box.exec()
         if reason == "missing_information":
             self.offer_deep_ingest()
@@ -1585,8 +1590,8 @@ class ModuleCreationWizard(QWizard):
             message += "\n\n" + ui_text("bld.wizard.formats_proposed") + "\n" + "\n".join(formats_proposal.lines())
         if warnings:
             message += "\n\n" + "\n".join(warnings)
-        box = QMessageBox(QMessageBox.Information, "Ditto", message, QMessageBox.Ok, self)
-        box.setTextFormat(Qt.PlainText)  # AI text is never rendered as rich text
+        box = QMessageBox(QMessageBox.Icon.Information, "Ditto", message, QMessageBox.StandardButton.Ok, self)
+        box.setTextFormat(Qt.TextFormat.PlainText)  # AI text is never rendered as rich text
         box.exec()
         self.next()
 
@@ -1623,7 +1628,7 @@ class ModuleCreationWizard(QWizard):
         token = self._pin_request = object()
         relay, offline = worker_relay(), self._offline()
         config = getattr(self.framework_manager, "config", None)
-        for which in (QWizard.FinishButton, QWizard.NextButton):
+        for which in (QWizard.WizardButton.FinishButton, QWizard.WizardButton.NextButton):
             button = self.button(which)
             if button is not None:
                 button.setEnabled(False)   # one lookup at a time; Finish and Next come back with the answer
@@ -1643,7 +1648,7 @@ class ModuleCreationWizard(QWizard):
             return
         from orchestrator.gui.plain import ask, plain_box
         self._pin_request = None
-        for which in (QWizard.FinishButton, QWizard.NextButton):
+        for which in (QWizard.WizardButton.FinishButton, QWizard.WizardButton.NextButton):
             button = self.button(which)
             if button is not None:
                 button.setEnabled(True)

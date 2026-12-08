@@ -436,7 +436,7 @@ def test_the_gui_action_asks_with_no_as_default_and_plain_text(qapp, tmp_path, m
     from PySide6.QtWidgets import QMessageBox, QWidget
     from orchestrator.gui import framework_docs_action as module
     source = Path(module.__file__).read_text(encoding="utf-8")
-    assert "setHtml" not in source and "RichText" not in source and "setTextFormat(Qt.PlainText)" in source
+    assert "setHtml" not in source and "RichText" not in source and "setTextFormat(Qt.TextFormat.PlainText)" in source
     root = framework_tree(tmp_path / "fw")
     started = []
     rag = SimpleNamespace(app_root=root, snapshot_dir=with_a_snapshot(tmp_path / "snapshots"),
@@ -447,15 +447,16 @@ def test_the_gui_action_asks_with_no_as_default_and_plain_text(qapp, tmp_path, m
     asked = []
 
     def answer(box):
-        asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.No), box.textFormat()))
-        return QMessageBox.No
+        asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.StandardButton.No), box.textFormat()))
+        return QMessageBox.StandardButton.No
     monkeypatch.setattr(QMessageBox, "exec", answer)
     assert action.run() is False and started == []
     text, no_default, fmt = asked[0]
     assert no_default and "3 files" in text and "snapshot" in text and str(tmp_path) not in text
     assert "Disk space for the snapshot: needs about 50 MB on the knowledge snapshots disk" in text
     assert "enough, but tight" in text, "little room left is said in the question"
-    monkeypatch.setattr(QMessageBox, "exec", lambda box: (box.checkBox().setChecked(True), QMessageBox.Yes)[1])
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: (box.checkBox().setChecked(True),
+                                                          QMessageBox.StandardButton.Yes)[1])
     monkeypatch.setattr(module, "plain_box", lambda *a, **k: None)
     assert action.run() is True
     deadline = time.monotonic() + 5
@@ -509,7 +510,7 @@ def test_the_gui_action_asks_nothing_without_room_for_the_snapshot(qapp, tmp_pat
     window = QWidget()
     action = module.FrameworkDocsAction(window, SimpleNamespace(ensure_rag_manager=lambda: rag,
                                                                 build_service=SimpleNamespace(disk_usage=disk(1))))
-    monkeypatch.setattr(QMessageBox, "exec", lambda box: shown.append(box.text()) or QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: shown.append(box.text()) or QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(module, "plain_box", lambda parent, kind, title, text, **kw: shown.append((kind, text)))
     assert action.run() is False and started == []
     assert len(shown) == 1 and shown[0][0] == "warning", "only the warning, no question"

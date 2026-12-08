@@ -116,7 +116,7 @@ def main():
         get_i18n("en")
         
         dlg = LanguageSelectionDialog()
-        if dlg.exec() == QDialog.Accepted:
+        if dlg.exec() == QDialog.DialogCode.Accepted:
             language = dlg.selected_lang
             if not save_language(cfg_mgr, language):
                 print(f"Warning: Could not save language preference to {cfg_mgr.config_dir}", file=sys.stderr)

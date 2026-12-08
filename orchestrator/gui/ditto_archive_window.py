@@ -87,10 +87,10 @@ class DittoArchiveWindow(QDialog):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("tbl_archive_entries")
         self.table.setHorizontalHeaderLabels([self._t(f"archive.col.{c}") for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._selected)
         layout.addWidget(self.table, stretch=1)
@@ -187,7 +187,7 @@ class DittoArchiveWindow(QDialog):
         row.addWidget(self.btn_close)
         layout.addLayout(row)
         self._enable()
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.refresh()
         self.show_expert()   # after the relay is connected: its answer comes through it
         self.show_balance()
@@ -273,7 +273,7 @@ class DittoArchiveWindow(QDialog):
                      e.text, e.updated)
             for column, text in enumerate(cells):
                 item = QTableWidgetItem(one_line(text))
-                item.setData(Qt.UserRole, e.id)
+                item.setData(Qt.ItemDataRole.UserRole, e.id)
                 self.table.setItem(index, column, item)
         self._selected()
 
@@ -288,7 +288,7 @@ class DittoArchiveWindow(QDialog):
 
     def selected_entry(self) -> Optional[Any]:
         items = self.table.selectedItems()
-        wanted = items[0].data(Qt.UserRole) if items else None
+        wanted = items[0].data(Qt.ItemDataRole.UserRole) if items else None
         return next((e for e in self.entries if e.id == wanted), None)
 
     def _selected(self) -> None:

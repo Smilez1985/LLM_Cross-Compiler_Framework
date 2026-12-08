@@ -28,7 +28,7 @@ from orchestrator.utils.localization import current_language, ui_text
 
 def choose_folder(parent, title: str, start: str) -> str:
     """The operating system's own folder dialog, opened at `start`; "" when the person cancels (tests replace it)."""
-    return QFileDialog.getExistingDirectory(parent, title, start, QFileDialog.ShowDirsOnly)
+    return QFileDialog.getExistingDirectory(parent, title, start, QFileDialog.Option.ShowDirsOnly)
 
 
 def result_text(result: Any, lang: Optional[str] = None) -> str:
@@ -189,13 +189,14 @@ def ask_earlier(parent, found: List[Any], lang: Optional[str] = None) -> str:
     key = "earlier.identical" if first.match == "identical" else "earlier.unchecked"
     text = ui_text(key, lang, path=str(first.info.get("path") or first.label), created=first.created or "?",
                    commit=(first.revision or "?")[:12])
-    box = QMessageBox(QMessageBox.Question, ui_text("earlier.title", lang), "", QMessageBox.NoButton,
+    box = QMessageBox(QMessageBox.Icon.Question, ui_text("earlier.title", lang), "",
+                      QMessageBox.StandardButton.NoButton,
                       parent if parent is not None else None)
-    box.setTextFormat(Qt.PlainText)
+    box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(text)
-    use = box.addButton(ui_text("earlier.use", lang).replace("&", "&&"), QMessageBox.AcceptRole)
-    again = box.addButton(ui_text("earlier.again", lang).replace("&", "&&"), QMessageBox.DestructiveRole)
-    box.addButton(QMessageBox.Cancel)
+    use = box.addButton(ui_text("earlier.use", lang).replace("&", "&&"), QMessageBox.ButtonRole.AcceptRole)
+    again = box.addButton(ui_text("earlier.again", lang).replace("&", "&&"), QMessageBox.ButtonRole.DestructiveRole)
+    box.addButton(QMessageBox.StandardButton.Cancel)
     box.setDefaultButton(use)
     _exec(box)
     clicked = box.clickedButton()

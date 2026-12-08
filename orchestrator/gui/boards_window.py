@@ -93,7 +93,7 @@ def _form_dialog(parent: QWidget, title: str, intro: str) -> tuple:
         layout.addWidget(plain_label(intro))
     form = QFormLayout()
     layout.addLayout(form)
-    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dialog)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dialog)
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
@@ -123,7 +123,7 @@ class BoardSteps:
         self._cancel = CancelToken()
         self._worker: Optional[threading.Thread] = None
         from orchestrator.gui.worker_relay import worker_relay
-        worker_relay().done.connect(self._finished, Qt.QueuedConnection)
+        worker_relay().done.connect(self._finished, Qt.ConnectionType.QueuedConnection)
 
     # --- basics ---------------------------------------------------------------------------------------------------
 
@@ -354,10 +354,10 @@ class BoardsWindow(BoardSteps, QDialog):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("tbl_boards")
         self.table.setHorizontalHeaderLabels([self._t(c) for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemSelectionChanged.connect(self._update_buttons)
         layout.addWidget(self.table, stretch=2)
@@ -389,7 +389,7 @@ class BoardsWindow(BoardSteps, QDialog):
         self.output.setObjectName("txt_boards_output")
         self.output.setReadOnly(True)
         layout.addWidget(self.output, stretch=1)
-        close = QDialogButtonBox(QDialogButtonBox.Close, self)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         close.rejected.connect(self.reject)
         layout.addWidget(close)
         self.entries: List[Dict[str, Any]] = []
@@ -414,7 +414,7 @@ class BoardsWindow(BoardSteps, QDialog):
             for column, value in enumerate(self._cells(entry)):
                 cell = QTableWidgetItem(one_line(value))   # plain text, never rich text
                 if column == 0:
-                    cell.setData(Qt.UserRole, entry["device_id"])
+                    cell.setData(Qt.ItemDataRole.UserRole, entry["device_id"])
                 self.table.setItem(row, column, cell)
         self._update_buttons()
 
@@ -618,7 +618,7 @@ class BoardsWindow(BoardSteps, QDialog):
             choice.addItem(f"{board.label} {board.address}")
         code = QLineEdit(dialog)
         code.setObjectName("txt_boards_pair_code")
-        code.setEchoMode(QLineEdit.Password)
+        code.setEchoMode(QLineEdit.EchoMode.Password)
         code.setMaxLength(12)
         form.addRow(self._t("boards.pair.board"), choice)
         form.addRow(self._t("boards.pair.code"), code)
@@ -873,7 +873,7 @@ class BoardsWindow(BoardSteps, QDialog):
         for row, values in enumerate(cells):
             for column, value in enumerate(values):
                 label = plain_label(value, wrap=False)
-                label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 if row and column:
                     label.setObjectName(f"lbl_boards_edit_{('address', 'key', 'device')[row - 1]}_{names[column]}")
                 grid.addWidget(label, row, column)
@@ -886,8 +886,9 @@ class BoardsWindow(BoardSteps, QDialog):
             notes.append(t("boards.edit.new_id", new_id=plan.new_device_id, old_id=plan.old_device_id))
         notes.append(t("boards.edit.compare"))
         layout.addWidget(plain_label("\n\n".join(notes)))
-        buttons = QDialogButtonBox(QDialogButtonBox.Yes | QDialogButtonBox.No, dialog)
-        yes, no = buttons.button(QDialogButtonBox.Yes), buttons.button(QDialogButtonBox.No)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Yes | QDialogButtonBox.StandardButton.No, dialog)
+        yes = buttons.button(QDialogButtonBox.StandardButton.Yes)
+        no = buttons.button(QDialogButtonBox.StandardButton.No)
         yes.setObjectName("btn_boards_edit_yes")
         no.setObjectName("btn_boards_edit_no")
         yes.setAutoDefault(False)
@@ -1859,7 +1860,7 @@ class BoardsWindow(BoardSteps, QDialog):
         if with_password:
             txt_password = QLineEdit(dialog)
             txt_password.setObjectName("txt_boards_password")
-            txt_password.setEchoMode(QLineEdit.Password)   # never shown, never stored
+            txt_password.setEchoMode(QLineEdit.EchoMode.Password)   # never shown, never stored
             txt_password.setPlaceholderText(self._t("boards.deploy.password_hint"))
             form.addRow(self._t("boards.deploy.password"), txt_password)
         txt_model = QLineEdit(dialog)

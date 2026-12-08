@@ -517,7 +517,7 @@ class TestLifecycle:
         assert dialog.grant_table.item(0, 2).text().startswith("Install a pack: ")
         shown = []
         from orchestrator.gui import plain   # the notice is a plain-text box (design 5.2 R1, SEC-M2)
-        monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or QMessageBox.Ok)
+        monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or QMessageBox.StandardButton.Ok)
         MainOrchestrator._announce_cli_grants(window)
         assert "Install a pack for the MCP token 'laptop'" in shown[0] and "mcp:laptop" not in shown[0]
         listed = flat(cli(env.registry, "tools", "permissions", "--grants", terminal=False).output)
@@ -627,7 +627,7 @@ class TestLifecycle:
         assert grant.announced is False
         shown = []
         from orchestrator.gui import plain   # the notice is a plain-text box (design 5.2 R1, SEC-M2)
-        monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or QMessageBox.Ok)
+        monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or QMessageBox.StandardButton.Ok)
         window = SimpleNamespace(framework=SimpleNamespace(tool_registry=env.registry),
                                  status=SimpleNamespace(showMessage=lambda *a, **k: None))
         MainOrchestrator._announce_cli_grants(window)

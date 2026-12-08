@@ -214,7 +214,7 @@ def test_a_bubble_without_a_replaced_stretch_stays_a_plain_label(make_panel, fee
     bubble = panel.feed_view.bubble_of(panel._turn_person_id)
     assert _editors(bubble) == [] and any(label.text() == "how do I build llama.cpp?"
                                           for label in bubble.findChildren(QLabel))
-    assert all(label.textFormat() == Qt.PlainText for label in bubble.findChildren(QLabel))
+    assert all(label.textFormat() == Qt.TextFormat.PlainText for label in bubble.findChildren(QLabel))
 
 
 def test_an_answer_without_a_report_is_not_marked(make_panel, feed, qapp):  # noqa: F811

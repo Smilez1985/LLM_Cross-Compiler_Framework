@@ -39,16 +39,16 @@ class Boxes:
         from PySide6.QtWidgets import QMessageBox
         from orchestrator.gui import plain
         self.asked, self.answer = [], answer
-        buttons = {"yes": QMessageBox.Yes, "no": QMessageBox.No}
+        buttons = {"yes": QMessageBox.StandardButton.Yes, "no": QMessageBox.StandardButton.No}
 
         def fake(box):
             default = box.defaultButton()
             self.asked.append(SimpleNamespace(text=box.text(), title=box.windowTitle(),
                                               default_is_no=default is not None and default is box.button(
-                                                  QMessageBox.No),
-                                              question=box.button(QMessageBox.Yes) is not None))
-            if box.button(QMessageBox.Yes) is None:
-                return int(QMessageBox.Ok)
+                                                  QMessageBox.StandardButton.No),
+                                              question=box.button(QMessageBox.StandardButton.Yes) is not None))
+            if box.button(QMessageBox.StandardButton.Yes) is None:
+                return int(QMessageBox.StandardButton.Ok)
             return int(buttons[self.answer])
 
         monkeypatch.setattr(plain, "_exec", fake)
@@ -647,7 +647,7 @@ def test_deploy_asks_for_the_password_each_time_and_never_keeps_it(qapp, window,
     def fill(dialog):
         from PySide6.QtWidgets import QLineEdit
         password = dialog.findChild(QLineEdit, "txt_boards_password")
-        fields.append(password.echoMode() == QLineEdit.Password)
+        fields.append(password.echoMode() == QLineEdit.EchoMode.Password)
         password.setText("s3cret-once")
         dialog.findChild(QLineEdit, "txt_boards_bench_model").setText("models/own.gguf")
         return True
@@ -701,10 +701,12 @@ def test_the_untrusted_model_question_comes_only_for_a_model_outside_the_catalog
     answer = {"yes": False}
 
     def box(message_box):
-        yes = message_box.button(QMessageBox.Yes)
-        order.append(("asked", message_box.text(), message_box.defaultButton() is message_box.button(QMessageBox.No),
+        yes = message_box.button(QMessageBox.StandardButton.Yes)
+        order.append(("asked", message_box.text(),
+                      message_box.defaultButton() is message_box.button(QMessageBox.StandardButton.No),
                       threading.current_thread() is threading.main_thread()))
-        return int(QMessageBox.Yes if answer["yes"] else QMessageBox.No) if yes is not None else int(QMessageBox.Ok)
+        return int(QMessageBox.StandardButton.Yes if answer["yes"]
+                   else QMessageBox.StandardButton.No) if yes is not None else int(QMessageBox.StandardButton.Ok)
 
     monkeypatch.setattr(plain, "_exec", box)
     state = state_of(window)
@@ -1134,9 +1136,9 @@ def _edit_dialogs(monkeypatch, *, host=None, port=None, key_text=None, read=Fals
     def fill(dialog):
         if dialog.objectName() == "dlg_boards_edit_confirm":
             buttons = dialog.findChild(QDialogButtonBox)
-            no = buttons.button(QDialogButtonBox.No)
+            no = buttons.button(QDialogButtonBox.StandardButton.No)
             seen.questions.append(SimpleNamespace(
-                default_is_no=no.isDefault() and not buttons.button(QDialogButtonBox.Yes).isDefault(),
+                default_is_no=no.isDefault() and not buttons.button(QDialogButtonBox.StandardButton.Yes).isDefault(),
                 cells={label.objectName(): label.text() for label in dialog.findChildren(QLabel)
                        if label.objectName().startswith("lbl_boards_edit_")},
                 text="\n".join(label.text() for label in dialog.findChildren(QLabel)),
@@ -1425,7 +1427,7 @@ def test_pair_by_code_looks_off_the_gui_thread_and_pairs_with_the_typed_code(qap
         from PySide6.QtWidgets import QComboBox, QLineEdit
         assert dialog.findChild(QComboBox, "cmb_boards_pair_board").count() == 1
         code = dialog.findChild(QLineEdit, "txt_boards_pair_code")
-        assert code.echoMode() == QLineEdit.Password
+        assert code.echoMode() == QLineEdit.EchoMode.Password
         code.setText("1234 5678")
         return True
     monkeypatch.setattr(boards_window, "_exec", fill)

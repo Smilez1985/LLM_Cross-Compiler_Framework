@@ -42,8 +42,8 @@ def answers(monkeypatch, *replies):
     asked, replies = [], list(replies)
 
     def run(box):
-        asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.No)))
-        reply = replies.pop(0) if replies else QMessageBox.No
+        asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.StandardButton.No)))
+        reply = replies.pop(0) if replies else QMessageBox.StandardButton.No
         return int(reply.value) if hasattr(reply, "value") else int(reply)
     monkeypatch.setattr(plain, "_exec", run)
     return asked
@@ -57,7 +57,7 @@ def test_installing_a_pack_file_moves_it_into_place_off_the_gui_thread(qapp, wor
     from orchestrator.gui import community_hub
     (tmp_path / "p.zip").write_bytes(world.target_pack())
     finished = spy(monkeypatch, world.cm, "finish_install")
-    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
     import_dialog_answers(monkeypatch, (tmp_path / "p.zip", "", []))
     initialized, installed = [], []
     hub = hub_for(world)
@@ -90,7 +90,7 @@ def test_a_failed_install_is_shown_and_nothing_is_left(qapp, world, tmp_path, mo
         world.cm.discard(prepared)
         raise PackError(f"{prepared.destination} already exists.")
     monkeypatch.setattr(world.cm, "finish_install", refused)
-    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
     shown = errors(monkeypatch)
     import_dialog_answers(monkeypatch, (tmp_path / "p.zip", "", []))
     installed = []
@@ -121,7 +121,7 @@ def test_open_pull_request_asks_first_with_no_as_the_default(qapp, world, tmp_pa
     submitted = []
     monkeypatch.setattr(community_manager, "submit_contribution",
                         lambda *a: submitted.append((a, threading.current_thread().name)) or "Pull request opened")
-    asked = answers(monkeypatch, QMessageBox.No, QMessageBox.Yes)
+    asked = answers(monkeypatch, QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes)
     monkeypatch.setattr(community_hub, "current_language", lambda: "en")
     framework = SimpleNamespace(community_manager=world.cm, config=world.config)
     dialog = community_hub.CommunityExportDialog(framework, "target", "my-board")
@@ -253,7 +253,7 @@ def test_a_knowledge_pack_installed_by_mouse_names_the_snapshot_taken_first(qapp
     (tmp_path / "k.zip").write_bytes(pack_bytes(root, kind="knowledge", pack_id="notes", version="1.0.0"))
     taken = []
     world.rag.create_snapshot = lambda name, what: taken.append(threading.current_thread().name) or f"{name}.jsonl.gz"
-    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
     import_dialog_answers(monkeypatch, (tmp_path / "k.zip", "", []))
     hub = hub_for(world)
     try:

@@ -190,7 +190,7 @@ class LocalRuntimeWindow(QDialog):
         self.btn_close = self._button("ditto_runtime.close", "btn_ditto_runtime_close", self.close)
         busy.addWidget(self.btn_close)
         outer.addLayout(busy)
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.fill_tiers()
         self.refresh_status()
 

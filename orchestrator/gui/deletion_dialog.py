@@ -85,7 +85,7 @@ class DeletionConfirmDialog(QDialog):
         layout.addLayout(buttons)
         self._armed = False
         self._update()
-        self.btn_no.setFocus(Qt.OtherFocusReason)
+        self.btn_no.setFocus(Qt.FocusReason.OtherFocusReason)
         QTimer.singleShot(ARM_DELAY_MS, self._arm)
 
     def _t(self, key: str, **values) -> str:
@@ -93,7 +93,7 @@ class DeletionConfirmDialog(QDialog):
 
     def _item(self, item) -> QFrame:
         frame = QFrame()
-        frame.setFrameShape(QFrame.StyledPanel)
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
         box = QVBoxLayout(frame)
         top = QHBoxLayout()
         if self.multiple:
@@ -168,7 +168,7 @@ class DeletionConfirmDialog(QDialog):
 
     def accepted_deletion(self) -> Optional[AcceptedDeletion]:
         """The person's yes to exactly the chosen items in the chosen mode; None unless the dialog was accepted."""
-        if self.result() != QDialog.Accepted:
+        if self.result() != QDialog.DialogCode.Accepted:
             return None
         chosen = self.chosen_plan()
         return accept(chosen, "gui", self.mode()) if chosen is not None else None

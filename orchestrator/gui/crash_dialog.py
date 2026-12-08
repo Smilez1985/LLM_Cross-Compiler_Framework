@@ -116,7 +116,7 @@ class CrashReporter(QObject):
         self.shown = 0
         self.previous_hook = sys.excepthook
         self.previous_thread_hook = threading.excepthook
-        self.reported.connect(self._show, Qt.QueuedConnection)
+        self.reported.connect(self._show, Qt.ConnectionType.QueuedConnection)
 
     def handle(self, kind: Any, error: BaseException, trace: Any = None, where: str = "") -> None:
         """Logs the error and shows the dialog unless one is open or waiting (then it is counted)."""

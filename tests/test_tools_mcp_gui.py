@@ -66,16 +66,16 @@ class Boxes:
         from PySide6.QtWidgets import QMessageBox
         from orchestrator.gui import plain
         self.asked, self.answer, self.before = [], answer, before
-        buttons = {"yes": QMessageBox.Yes, "no": QMessageBox.No}
+        buttons = {"yes": QMessageBox.StandardButton.Yes, "no": QMessageBox.StandardButton.No}
 
         def fake(box):
             default = box.defaultButton()
-            question = box.button(QMessageBox.Yes) is not None
+            question = box.button(QMessageBox.StandardButton.Yes) is not None
             self.asked.append(SimpleNamespace(text=box.text(), title=box.windowTitle(), question=question,
                                               default_is_no=default is not None and default is box.button(
-                                                  QMessageBox.No)))
+                                                  QMessageBox.StandardButton.No)))
             if not question:
-                return int(QMessageBox.Ok)
+                return int(QMessageBox.StandardButton.Ok)
             if self.before is not None:
                 self.before()
             return int(buttons[self.answer])
@@ -377,7 +377,7 @@ def test_adding_a_folder_asks_what_it_holds(qapp, tmp_path, monkeypatch):
         return items[1], True
     monkeypatch.setattr(QInputDialog, "getItem", choose)
     asked = []
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.StandardButton.Yes)
     dialog = AIFoldersDialog(fw, fw.tool_registry)
     try:
         dialog.add_button.click()

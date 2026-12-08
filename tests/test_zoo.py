@@ -1279,7 +1279,7 @@ def test_hub_smoke(qapp, world, tmp_path, monkeypatch):
     from orchestrator.gui import community_hub
     from test_recipes import recipe_data
     monkeypatch.setattr(community_hub.QMessageBox, "warning", lambda *a: pytest.fail(f"error shown: {a}"))
-    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    monkeypatch.setattr(community_hub.QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
     world.add(world.target_pack())
     world.add(world.target_pack(name="revoked-board"), pack_id="revoked-board")
     world.revoked.append({"kind": "target", "id": "revoked-board", "reason": "broken"})
@@ -1372,14 +1372,14 @@ def test_hub_never_renders_pack_text_as_html(qapp, world, tmp_path, monkeypatch)
     assert "WARNING" not in html.toPlainText(), "the attack works when the summary is rendered as HTML"
     shown = []
     monkeypatch.setattr(community_hub.QMessageBox, "exec",
-                        lambda self: shown.append((self.textFormat(), self.text())) or QMessageBox.No)
+                        lambda self: shown.append((self.textFormat(), self.text())) or QMessageBox.StandardButton.No)
     framework = SimpleNamespace(community_manager=world.cm, target_manager=None, secrets_manager=world.secrets)
     hub = community_hub.CommunityHubWindow(framework)
     try:
         wait(hub, qapp)
         hub.confirm_install(prepared)
-        assert shown[0][0] == Qt.PlainText and "WARNING" in shown[0][1]
-        assert hub.status_label.textFormat() == Qt.PlainText
+        assert shown[0][0] == Qt.TextFormat.PlainText and "WARNING" in shown[0][1]
+        assert hub.status_label.textFormat() == Qt.TextFormat.PlainText
         warned = []
         monkeypatch.setattr(community_hub.QMessageBox, "warning", lambda parent, title, text: warned.append(text))
         hub.on_error("<b>x</b>: not in the manifest<!--")  # errors quote zip member names

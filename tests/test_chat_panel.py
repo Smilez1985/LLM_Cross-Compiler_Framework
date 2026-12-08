@@ -173,8 +173,9 @@ def test_every_text_in_the_panel_is_plain_text(make_panel, feed, tmp_path):
         found = labels(root)
         assert found, "the panel shows its texts in labels"
         for label in found:
-            assert label.textFormat() == Qt.PlainText, label.text()
-            assert not label.openExternalLinks() and not label.textInteractionFlags() & Qt.LinksAccessibleByMouse
+            assert label.textFormat() == Qt.TextFormat.PlainText, label.text()
+            assert not label.openExternalLinks() \
+                and not label.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse
         assert root.findChildren(QTextEdit) == [], "no rich-text editor anywhere"
         for button in root.findChildren(QAbstractButton):
             assert not re.search(r"(?<!&)&(?!&)", button.text().replace("&&", "")), button.text()
@@ -223,8 +224,8 @@ def test_no_rich_text_api_in_the_chat_panel_sources():
         bare = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "QLabel"]
         assert bare == [], f"{path.name} builds a QLabel without plain_label at lines {bare}"
     # The scan finds what it looks for (a rule that never fires proves nothing).
-    assert rich_api_uses("from PySide6.QtWidgets import QTextBrowser\nw.setHtml(x)\nl.setTextFormat(Qt.AutoText)\n") \
-        == ["QTextBrowser", "setHtml", "AutoText"]
+    sample = "from PySide6.QtWidgets import QTextBrowser\nw.setHtml(x)\nl.setTextFormat(Qt.TextFormat.AutoText)\n"
+    assert rich_api_uses(sample) == ["QTextBrowser", "setHtml", "AutoText"]
 
 
 # --- R2: visible characters, one line per parameter ----------------------------------------------------------------
@@ -418,7 +419,7 @@ def test_the_chat_tab_is_gone_and_the_panel_has_the_chat(main_window, qapp):
     assert not any("Chat" in t for t in tabs), tabs
     dock = win.findChild(QDockWidget, "chatDock")
     assert dock is win.chat_dock and isinstance(dock.widget(), ChatWindow) and dock.widget() is win.chat_window
-    assert win.dockWidgetArea(dock) == Qt.RightDockWidgetArea and dock.widget().minimumWidth() >= 300
+    assert win.dockWidgetArea(dock) == Qt.DockWidgetArea.RightDockWidgetArea and dock.widget().minimumWidth() >= 300
     menus = {m.title().replace("&", ""): m for m in win.findChildren(QMenu) if m.title()}   # wave 6: mnemonics
     view = [a for a in menus["View"].actions()]
     assert view[0] is dock.toggleViewAction() and view[0].shortcut() == QKeySequence("F9")
@@ -723,10 +724,10 @@ def test_links_open_only_after_the_whole_address_was_confirmed(monkeypatch):
     monkeypatch.setattr(bubbles.QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
     url = "https://example.org/a-very/long/path?with=query&and=more"
     monkeypatch.setattr(plain, "_exec", lambda box: asked.append((box.text(), box.defaultButton())) or
-                        plain.QMessageBox.No)
+                        plain.QMessageBox.StandardButton.No)
     assert bubbles.confirm_open_link(None, url) is False and opened == []
     assert url in asked[0][0] and asked[0][1] is not None
-    monkeypatch.setattr(plain, "_exec", lambda box: plain.QMessageBox.Yes)
+    monkeypatch.setattr(plain, "_exec", lambda box: plain.QMessageBox.StandardButton.Yes)
     assert bubbles.confirm_open_link(None, url) is True and opened == [url]
     for bad in ("javascript:alert(1)", "file:///etc/passwd", "ftp://x"):
         assert bubbles.confirm_open_link(None, bad) is False
@@ -779,29 +780,29 @@ def test_keyboard_moves_between_bubbles_and_back_to_the_composer(make_panel, fee
 
     chain[0].setFocus()
     assert focused() is chain[0]
-    QTest.keyClick(chain[0], Qt.Key_Down)
+    QTest.keyClick(chain[0], Qt.Key.Key_Down)
     assert focused() is chain[1]
-    QTest.keyClick(chain[1], Qt.Key_End)
+    QTest.keyClick(chain[1], Qt.Key.Key_End)
     assert focused() is chain[-1], "the question that waits is the last stop"
     opened = []
     panel.open_approvals_requested.connect(opened.append)
-    for key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+    for key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
         QTest.keyClick(chain[-1], key)
     assert opened == [] and focused() is chain[-1], "no key on a bubble opens, approves or clicks anything"
-    QTest.keyClick(chain[-1], Qt.Key_Home)
+    QTest.keyClick(chain[-1], Qt.Key.Key_Home)
     assert focused() is chain[0]
-    QTest.keyClick(chain[0], Qt.Key_Up)
+    QTest.keyClick(chain[0], Qt.Key.Key_Up)
     assert focused() is chain[0]
-    QTest.keyClick(chain[0], Qt.Key_Escape)
+    QTest.keyClick(chain[0], Qt.Key.Key_Escape)
     assert focused() is panel.txt_input
-    QTest.keyClick(panel.txt_input, Qt.Key_Up)
+    QTest.keyClick(panel.txt_input, Qt.Key.Key_Up)
     assert focused() is chain[-1], "Up in an empty composer goes to the newest bubble"
     panel.focus_composer()
     QTest.keyClicks(panel.txt_input, "line one")
-    QTest.keyClick(panel.txt_input, Qt.Key_Return, Qt.ShiftModifier)
+    QTest.keyClick(panel.txt_input, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
     QTest.keyClicks(panel.txt_input, "line two")
     assert panel.txt_input.text() == "line one\nline two"
-    QTest.keyClick(panel.txt_input, Qt.Key_Return)
+    QTest.keyClick(panel.txt_input, Qt.Key.Key_Return)
     assert FakeWorker.started == ["line one\nline two"] and panel.txt_input.text() == ""
     assert chain[0].accessibleName().startswith("You, ")
 
@@ -1137,13 +1138,13 @@ def test_clearing_the_input_history_lists_every_file_it_deletes(tmp_path, monkey
 
     def answer(reply, before=None):
         def exec_(box):
-            asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.No)))
+            asked.append((box.text(), box.defaultButton() is box.button(QMessageBox.StandardButton.No)))
             if before:
                 before()
             return reply
         return exec_
 
-    monkeypatch.setattr(plain, "_exec", answer(QMessageBox.No))
+    monkeypatch.setattr(plain, "_exec", answer(QMessageBox.StandardButton.No))
     module.MainOrchestrator._clear_input_history(window)
     text, no_is_default = asked[0]
     assert no_is_default
@@ -1155,13 +1156,15 @@ def test_clearing_the_input_history_lists_every_file_it_deletes(tmp_path, monkey
     # Yes to a list that is no longer true (the history grew while the person was asked) deletes nothing.
     warned = []
     monkeypatch.setattr(module.QMessageBox, "warning", lambda *args: warned.append(args[2]))
-    monkeypatch.setattr(plain, "_exec", answer(QMessageBox.Yes, lambda: history.add("model", "another/model")))
+    monkeypatch.setattr(plain, "_exec", answer(QMessageBox.StandardButton.Yes, lambda: history.add("model",
+                                                                                                   "another/model")))
     module.MainOrchestrator._clear_input_history(window)
     assert history.path.exists() and damaged.exists() and "changed" in warned[0]
     # Yes deletes what was listed, and only that: a copy that appeared while the person was asked stays.
     damaged.unlink()
     asked.clear()
-    monkeypatch.setattr(plain, "_exec", answer(QMessageBox.Yes, lambda: damaged.write_text("{x", encoding="utf-8")))
+    monkeypatch.setattr(plain, "_exec", answer(QMessageBox.StandardButton.Yes,
+                                               lambda: damaged.write_text("{x", encoding="utf-8")))
     module.MainOrchestrator._clear_input_history(window)
     assert "input_history.json.bad" not in asked[0][0]
     assert not history.path.exists() and damaged.exists()

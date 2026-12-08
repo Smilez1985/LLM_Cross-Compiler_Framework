@@ -75,9 +75,9 @@ class KnowledgeSourcesDialog(QDialog):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("tbl_knowledge_sources")
         self.table.setHorizontalHeaderLabels([self._t(c) for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
         self.summary = plain_label("")
@@ -106,7 +106,7 @@ class KnowledgeSourcesDialog(QDialog):
         self.btn_remove.clicked.connect(self.remove_selected)
         private.addWidget(self.btn_remove)
         layout.addLayout(private)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.entries: List[dict] = []
@@ -115,7 +115,7 @@ class KnowledgeSourcesDialog(QDialog):
         self.shown_kind = ""
         self._token: Optional[object] = None   # the newest read; an older one that arrives late is dropped
         from orchestrator.gui.worker_relay import worker_relay
-        worker_relay().done.connect(self._loaded, Qt.QueuedConnection)
+        worker_relay().done.connect(self._loaded, Qt.ConnectionType.QueuedConnection)
         self.reload()
 
     def _t(self, key: str, **values) -> str:

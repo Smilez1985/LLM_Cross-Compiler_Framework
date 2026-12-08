@@ -295,9 +295,9 @@ def window(qapp, tmp_path, monkeypatch, memory_keyring):
     monkeypatch.setattr(mojo_package, "Mojo", FakeMojo)
     monkeypatch.setattr(mojo_package, "offers", lambda framework, report: [])
     monkeypatch.setattr(QDialog, "exec", lambda self: (self.show(), 0)[1])
-    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.StandardButton.No)
     for name in ("information", "warning", "critical", "question"):
-        monkeypatch.setattr(QMessageBox, name, staticmethod(lambda *a, **k: QMessageBox.No))
+        monkeypatch.setattr(QMessageBox, name, staticmethod(lambda *a, **k: QMessageBox.StandardButton.No))
     real_open = main_window.MainOrchestrator._open_tool_permissions
     first_runs = []
 

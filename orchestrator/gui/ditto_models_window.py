@@ -68,10 +68,10 @@ class LocalModelsWindow(QDialog):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("tbl_ditto_models")
         self.table.setHorizontalHeaderLabels([self._t(f"ditto_models.col.{c}") for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table, stretch=1)
         # The server's memory budget with the KV-cache choice (`ditto cache`; the same group as in the AI settings).
@@ -104,7 +104,7 @@ class LocalModelsWindow(QDialog):
         row.addWidget(self.btn_cancel)
         row.addWidget(self.btn_close)
         layout.addLayout(row)
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.refresh()
 
     # --- building blocks --------------------------------------------------------------------------------------------
@@ -169,7 +169,7 @@ class LocalModelsWindow(QDialog):
                      ", ".join(self._t(f"ditto_models.note.{note}") for note in row.notes()))
             for column, value in enumerate(cells):
                 item = QTableWidgetItem(one_line(value))
-                item.setData(Qt.UserRole, m.tier)
+                item.setData(Qt.ItemDataRole.UserRole, m.tier)
                 self.table.setItem(index, column, item)
             if m.tier == selected:
                 self.table.selectRow(index)
@@ -178,7 +178,7 @@ class LocalModelsWindow(QDialog):
 
     def selected_tier(self) -> Optional[str]:
         items = self.table.selectedItems()
-        return items[0].data(Qt.UserRole) if items else None
+        return items[0].data(Qt.ItemDataRole.UserRole) if items else None
 
     # --- evaluate first (`ditto eval --measure --tier TIER`) ---------------------------------------------------------
 

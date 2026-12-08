@@ -69,12 +69,12 @@ def boxes(gui, monkeypatch):
     shown, asked = [], []
 
     class Boxes:
-        Yes, No = dialogs.QMessageBox.Yes, dialogs.QMessageBox.No
+        StandardButton = dialogs.QMessageBox.StandardButton   # the real enum: the code reads its full names
 
         @staticmethod
         def question(parent, title, text, *args):
             asked.append((title, text))
-            return Boxes.Yes
+            return Boxes.StandardButton.Yes
 
         @staticmethod
         def warning(parent, title, text, *args):
@@ -89,7 +89,7 @@ def boxes(gui, monkeypatch):
             shown.append(("information", title, text))
 
     monkeypatch.setattr(dialogs, "QMessageBox", Boxes)
-    return SimpleNamespace(shown=shown, asked=asked, accepted=dialogs.QDialog.Accepted)
+    return SimpleNamespace(shown=shown, asked=asked, accepted=dialogs.QDialog.DialogCode.Accepted)
 
 
 @pytest.fixture

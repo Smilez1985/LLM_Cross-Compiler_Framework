@@ -175,14 +175,15 @@ class TestHuggingFaceBrowserThreads:
                                  "message": "<a href='https://example.invalid'>cc-by-nc</a> is restrictive"})
         win = self.window(models)
         shown, dialogs = [], []
-        monkeypatch.setattr(hf.QMessageBox, "exec", lambda box: shown.append(box.textFormat()) or hf.QMessageBox.No)
+        monkeypatch.setattr(hf.QMessageBox, "exec", lambda box: shown.append(box.textFormat())
+                            or hf.QMessageBox.StandardButton.No)
         monkeypatch.setattr(hf.QMessageBox, "warning", staticmethod(
-            lambda *args, **kwargs: shown.append("rich text allowed") or hf.QMessageBox.No))
+            lambda *args, **kwargs: shown.append("rich text allowed") or hf.QMessageBox.StandardButton.No))
         monkeypatch.setattr(hf, "FileSelectionDialog", lambda *args, **kwargs: dialogs.append(args))
         win.on_download_request(0, 0)
         wait_for(getattr(win, "list_worker", None))
         qapp.processEvents()
-        assert shown == [Qt.PlainText], "the licence name comes from the model card"
+        assert shown == [Qt.TextFormat.PlainText], "the licence name comes from the model card"
         assert dialogs == [], "declined: no file selection"
 
 

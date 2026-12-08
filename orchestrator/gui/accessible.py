@@ -69,7 +69,7 @@ def _unreachable_terms(label: QLabel, root: QWidget, reachable: set) -> List[str
     parent = label.parentWidget()
     while parent is not None:
         if set(terms) <= set(_terms(parent, TERMS_PROPERTY)) and any(
-                w.focusPolicy() != Qt.NoFocus for w in parent.findChildren(QWidget)):
+                w.focusPolicy() != Qt.FocusPolicy.NoFocus for w in parent.findChildren(QWidget)):
             return []
         if parent is root:
             break
@@ -82,14 +82,14 @@ def accessibility_problems(root: QWidget) -> List[str]:
     from orchestrator.gui.explain import F1_PROPERTY, TERMS_PROPERTY
     found = []
     named = _named_by_label(root)
-    reachable = {t for w in root.findChildren(QWidget) if w.focusPolicy() != Qt.NoFocus
+    reachable = {t for w in root.findChildren(QWidget) if w.focusPolicy() != Qt.FocusPolicy.NoFocus
                  for t in _terms(w, TERMS_PROPERTY) + _terms(w, F1_PROPERTY)}
     for widget in root.findChildren(QWidget):
         name = widget.objectName() or type(widget).__name__
         if isinstance(widget, QAbstractButton):
             if not widget.text().strip() and not widget.accessibleName():
                 found.append(f"{name}: a button without text needs an accessible name")
-            if widget.focusPolicy() == Qt.NoFocus:
+            if widget.focusPolicy() == Qt.FocusPolicy.NoFocus:
                 found.append(f"{name}: a button out of the tab order")
         elif isinstance(widget, FIELDS) and widget.parent() is not None and not isinstance(widget.parent(), FIELDS):
             if not widget.accessibleName() and id(widget) not in named:

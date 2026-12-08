@@ -590,7 +590,8 @@ class TestGui:
         fw = cli_framework(tmp_path)
         (tmp_path / "mine").mkdir()
         asked = []
-        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2]) or QMessageBox.Yes)
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a[2])
+                            or QMessageBox.StandardButton.Yes)
         dialog = AIFoldersDialog(fw, fw.tool_registry)
         assert dialog.add_folder(str(tmp_path / "mine"), "mine")
         assert "community or AI-written code" in asked[0]
@@ -698,7 +699,7 @@ class TestReviewS6:
         fw = cli_framework(tmp_path)
         (tmp_path / "mine").mkdir()
         errors = []
-        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
         monkeypatch.setattr(QMessageBox, "critical", lambda *a, **k: errors.append(a[2]))
         assert not AIFoldersDialog(fw, None).add_folder(str(tmp_path / "mine"), "mine")
         assert FolderStore(tmp_path / "state").load() == [] and "not added" in errors[0]

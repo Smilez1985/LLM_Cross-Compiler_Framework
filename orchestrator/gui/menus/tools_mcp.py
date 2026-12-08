@@ -172,7 +172,7 @@ class _CloseGuard(QObject):
         self.window = window
 
     def eventFilter(self, obj, event):  # noqa: N802 - Qt's name
-        if obj is self.window and event.type() == QEvent.Close:
+        if obj is self.window and event.type() == QEvent.Type.Close:
             server = getattr(self.window, "mcp_http_server", None)
             if server is not None and server.running:
                 from orchestrator.gui.plain import ask

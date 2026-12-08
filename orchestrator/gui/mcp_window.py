@@ -68,7 +68,7 @@ class McpHttpServer(QObject):
         self.lines: Deque[str] = collections.deque(maxlen=200)
         self._token: Optional[object] = None
         self._quit_hooked = False
-        worker_relay().done.connect(self._relay_done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._relay_done, Qt.ConnectionType.QueuedConnection)
 
     # --- facts ------------------------------------------------------------------------------------------------------
 
@@ -373,7 +373,7 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
 
         if self.registry is not None:
             layout.addWidget(self._token_section())
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         server.changed.connect(self._server_changed)

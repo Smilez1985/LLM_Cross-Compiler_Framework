@@ -64,7 +64,7 @@ class ClientProposalsDialog(QDialog):
         else:
             self.text.setPlainText(proposal_text(proposals))
         layout.addWidget(self.text)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)

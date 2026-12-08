@@ -176,8 +176,8 @@ def text_label(value: str, lang: str = "en", *, caption: bool = False, mono: boo
     if caption:
         label.setObjectName("caption")
     if mono:
-        label.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
-    label.setContextMenuPolicy(Qt.CustomContextMenu)
+        label.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
+    label.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
     label.customContextMenuRequested.connect(lambda pos, lab=label: _label_menu(lab, pos, lang, reply))
     return label
 
@@ -228,7 +228,7 @@ class LongTextDialog(QDialog):
         self.view.setReadOnly(True)
         self.view.setPlainText(body)
         layout.addWidget(self.view)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -257,7 +257,7 @@ class MessageBody(QWidget):
             self.btn_original = make_button(text("chat.bubble.original_words", lang))
             self.btn_original.setCheckable(True)
             self.btn_original.toggled.connect(self.show_original)
-            self.layout_.addWidget(self.btn_original, alignment=Qt.AlignLeft)
+            self.layout_.addWidget(self.btn_original, alignment=Qt.AlignmentFlag.AlignLeft)
         self._render()
 
     def show_original(self, original: bool) -> None:
@@ -303,7 +303,7 @@ class MessageBody(QWidget):
             button = make_button(text("chat.bubble.show_all", self.lang, n=full.count("\n") + 1))
             button.clicked.connect(lambda: LongTextDialog(text("chat.bubble.full_text_title", self.lang), full,
                                                           self).exec())
-            self.content_layout.addWidget(button, alignment=Qt.AlignLeft)
+            self.content_layout.addWidget(button, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def plain_text(self) -> str:
         return "\n".join(label.text() for label in self.content.findChildren(QLabel))
@@ -358,8 +358,8 @@ class Bubble(QFrame):
         super().__init__(parent)
         self.entry, self.row_id, self.lang, self.names = entry, row_id, lang, names
         self.setObjectName("bubble")
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.setFrameShape(QFrame.StyledPanel)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
         self.style_ = sender_style(entry.sender, entry.level) if entry is not None else FRAMEWORK
         self.layout_ = QVBoxLayout(self)
         self.layout_.setContentsMargins(8, 6, 8, 6)
@@ -398,7 +398,8 @@ class Bubble(QFrame):
             avatar = plain_label("", self, selectable=False)
             pixmap = QPixmap(str(ASSETS / "Ditto.png"))
             if not pixmap.isNull():
-                avatar.setPixmap(pixmap.scaled(20, 20, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                avatar.setPixmap(pixmap.scaled(20, 20, Qt.AspectRatioMode.KeepAspectRatio,
+                                               Qt.TransformationMode.SmoothTransformation))
                 avatar.setAccessibleName(text("chat.sender.ditto", self.lang))
                 row.addWidget(avatar)
             else:
@@ -494,17 +495,17 @@ class Bubble(QFrame):
     # keyboard: moves only; nothing is ever approved from a key
     def keyPressEvent(self, event: Any) -> None:
         key = event.key()
-        if key == Qt.Key_Up:
+        if key == Qt.Key.Key_Up:
             self.navigate.emit(-1)
-        elif key == Qt.Key_Down:
+        elif key == Qt.Key.Key_Down:
             self.navigate.emit(1)
-        elif key == Qt.Key_Home:
+        elif key == Qt.Key.Key_Home:
             self.jump.emit("first")
-        elif key == Qt.Key_End:
+        elif key == Qt.Key.Key_End:
             self.jump.emit("last")
-        elif key == Qt.Key_Escape:
+        elif key == Qt.Key.Key_Escape:
             self.escape.emit()
-        elif key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
             event.accept()   # never an approval, never a click
             return
         else:

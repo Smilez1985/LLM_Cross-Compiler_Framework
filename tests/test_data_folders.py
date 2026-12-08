@@ -145,7 +145,7 @@ class TestFirstRunLanguage:
             selected_lang = "de"
 
             def exec(self):
-                return gui_main.QDialog.Accepted
+                return gui_main.QDialog.DialogCode.Accepted
 
         class App:
             def __init__(self, argv):

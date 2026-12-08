@@ -48,8 +48,8 @@ class BuildDependenciesDialog(QDialog):
         self.table.setObjectName("tbl_build_deps")
         self.table.setHorizontalHeaderLabels([ui_text(f"bld.deps.col.{c}") for c in
                                               ("name", "needed", "source", "pin", "cache", "sha")])
-        self.table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         layout.addWidget(self.table)
         self.status = QLabel("")
         layout.addWidget(self.status)

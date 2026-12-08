@@ -34,7 +34,7 @@ class TuningTab(QWidget):
         self._reports: List[Dict[str, Any]] = []
         self._build_ui()
         from orchestrator.gui.worker_relay import worker_relay
-        worker_relay().done.connect(self._on_worker_done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_worker_done, Qt.ConnectionType.QueuedConnection)
         self.refresh()
 
     # --- the service --------------------------------------------------------------------------------------------
@@ -222,7 +222,7 @@ class TuningTab(QWidget):
             row = QListWidgetItem(ui_text("tuning.run_row", model=str(report.get("model")),
                                           board=str(report.get("board") or report.get("target")), choice=choice,
                                           created=str(report.get("created") or "")))
-            row.setData(Qt.UserRole, item["id"])
+            row.setData(Qt.ItemDataRole.UserRole, item["id"])
             self.lst_tuning_runs.addItem(row)
         if self._reports:
             self.lst_tuning_runs.setCurrentRow(0)

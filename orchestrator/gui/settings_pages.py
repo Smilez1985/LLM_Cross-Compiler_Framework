@@ -31,12 +31,12 @@ _ON_DONE = "_settings_page_done"
 
 def embed(dialog: QDialog, on_done: Callable[[int], None]) -> QDialog:
     """`dialog` as a page of the settings window (see the module text); returns it."""
-    dialog.setWindowFlags(Qt.Widget)
+    dialog.setWindowFlags(Qt.WindowType.Widget)
     setattr(dialog, _ON_DONE, on_done)
-    for box in dialog.findChildren(QDialogButtonBox, options=Qt.FindDirectChildrenOnly):
+    for box in dialog.findChildren(QDialogButtonBox, options=Qt.FindChildOption.FindDirectChildrenOnly):
         shown = 0
         for button in box.buttons():
-            if box.buttonRole(button) == QDialogButtonBox.RejectRole:
+            if box.buttonRole(button) == QDialogButtonBox.ButtonRole.RejectRole:
                 button.hide()
             else:
                 shown += 1
@@ -66,7 +66,7 @@ def release(dialog: Any) -> None:
         return
     setattr(dialog, _ON_DONE, None)
     try:
-        dialog.done(QDialog.Rejected)
+        dialog.done(QDialog.DialogCode.Rejected)
     except RuntimeError:   # already destroyed with its window
         pass
 

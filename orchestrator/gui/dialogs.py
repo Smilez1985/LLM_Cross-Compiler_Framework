@@ -49,7 +49,7 @@ class LanguageSelectionDialog(QDialog):
         layout = QVBoxLayout(self)
         
         lbl = QLabel("Please select your language:\nBitte wählen Sie Ihre Sprache:")
-        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(lbl)
         
         self.cb_lang = QComboBox()
@@ -57,7 +57,7 @@ class LanguageSelectionDialog(QDialog):
         self.cb_lang.addItem("Deutsch", "de")
         layout.addWidget(self.cb_lang)
         
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -86,12 +86,12 @@ class HealingConfirmDialog(QDialog):
         
         # Plain text only: summaries and commands may come from an LLM or a build log.
         lbl_sum = QLabel(f"Issue: {proposal.summary}")
-        lbl_sum.setTextFormat(Qt.PlainText)
+        lbl_sum.setTextFormat(Qt.TextFormat.PlainText)
         lbl_sum.setWordWrap(True)
         layout.addWidget(lbl_sum)
         
         lbl_root = QLabel(f"Root cause: {proposal.root_cause}")
-        lbl_root.setTextFormat(Qt.PlainText)
+        lbl_root.setTextFormat(Qt.TextFormat.PlainText)
         lbl_root.setWordWrap(True)
         layout.addWidget(lbl_root)
 
@@ -100,7 +100,7 @@ class HealingConfirmDialog(QDialog):
         from orchestrator.utils.localization import ui_text
         self.lbl_scope = QLabel(ui_text("healing.scope", where=scope_text(getattr(proposal, "target_scope", ""))))
         self.lbl_scope.setObjectName("lbl_healing_scope")
-        self.lbl_scope.setTextFormat(Qt.PlainText)
+        self.lbl_scope.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.lbl_scope)
         
         origin = "AI suggestion" if getattr(proposal, "is_ai_generated", False) else "Known issue"
@@ -119,16 +119,16 @@ class HealingConfirmDialog(QDialog):
         
         buttons = QDialogButtonBox()
         if self.automatic:
-            buttons.addButton("Apply and retry", QDialogButtonBox.AcceptRole)
-            buttons.addButton("Dismiss", QDialogButtonBox.RejectRole)
+            buttons.addButton("Apply and retry", QDialogButtonBox.ButtonRole.AcceptRole)
+            buttons.addButton("Dismiss", QDialogButtonBox.ButtonRole.RejectRole)
         else:
-            buttons.addButton("Close", QDialogButtonBox.RejectRole)
+            buttons.addButton("Close", QDialogButtonBox.ButtonRole.RejectRole)
         # A full Docker disk: the one deletion path for the framework's images (the person ticks what goes).
         self.btn_free_docker = None
         if strategy == "docker_prune" and callable(free_docker_space):
             from orchestrator.utils.localization import ui_text
             self.btn_free_docker = buttons.addButton(ui_text("healing.free_docker").replace("&", "&&"),
-                                                     QDialogButtonBox.ActionRole)
+                                                     QDialogButtonBox.ButtonRole.ActionRole)
             self.btn_free_docker.setAutoDefault(False)
             self.btn_free_docker.clicked.connect(lambda: free_docker_space())
         buttons.accepted.connect(self.accept)
@@ -190,7 +190,7 @@ class AIConfigurationDialog(QDialog):
         self._result_config: Dict[str, Any] = {}
         self._model_request = object()  # token of the model list that may still change the combo
         # Model lists come back on the application's one worker relay (gui/worker_relay.py), queued to the GUI thread.
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.catalog = load_catalog(user_dir=getattr(self._config(), "config_dir", None))
 
         self.setWindowTitle("Configure AI Agent (Ditto)")
@@ -205,7 +205,7 @@ class AIConfigurationDialog(QDialog):
         layout.addWidget(info_lbl)
         # Ditto is optional and experimental (eighth round, Q-2): shown in its setup every time.
         self.lbl_experimental = QLabel(ui_text("chat.ditto.setup"))
-        self.lbl_experimental.setTextFormat(Qt.PlainText)
+        self.lbl_experimental.setTextFormat(Qt.TextFormat.PlainText)
         self.lbl_experimental.setWordWrap(True)
         self.lbl_experimental.setStyleSheet("color: #1e1e1e; background-color: #ffd27f; padding: 4px;")
         layout.addWidget(self.lbl_experimental)
@@ -221,7 +221,7 @@ class AIConfigurationDialog(QDialog):
         model_row = QHBoxLayout()
         self.cb_model = QComboBox()
         self.cb_model.setEditable(True)  # any model id works; the live list is only a suggestion
-        self.cb_model.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.cb_model.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         model_row.addWidget(self.cb_model)
         self.btn_refresh_models = QPushButton("Refresh")
         self.btn_refresh_models.setToolTip("Load the models this provider offers for your account")
@@ -230,13 +230,13 @@ class AIConfigurationDialog(QDialog):
         form.addRow("Model:", model_row)
         self.lbl_models = QLabel("")
         self.lbl_models.setWordWrap(True)
-        self.lbl_models.setTextFormat(Qt.PlainText)  # may contain the provider's error text
+        self.lbl_models.setTextFormat(Qt.TextFormat.PlainText)  # may contain the provider's error text
         self.lbl_models.setStyleSheet("color: #888;")
         form.addRow("", self.lbl_models)
 
         key_row = QHBoxLayout()
         self.txt_api_key = QLineEdit()
-        self.txt_api_key.setEchoMode(QLineEdit.Password)
+        self.txt_api_key.setEchoMode(QLineEdit.EchoMode.Password)
         key_row.addWidget(self.txt_api_key)
         # The provider's sign-in methods as cards, with Check, Save and Sign out (orchestrator/gui/sign_in.py).
         self.btn_sign_in = QPushButton(self.i18n.t("dlg.ai.sign_in", "Sign in...") if self.i18n else "Sign in...")
@@ -290,7 +290,7 @@ class AIConfigurationDialog(QDialog):
             layout.addWidget(self._runtime_mode_section())
             layout.addWidget(self._prompt_cache_section())
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._save_config)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -585,7 +585,8 @@ class AIConfigurationDialog(QDialog):
         return QMessageBox.question(
             self, "Unencrypted connection",
             f"{display_origin(url)} uses plain http://, so the key travels unencrypted to another computer. Save "
-            "it for this address anyway?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+            "it for this address anyway?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
     def get_config(self) -> Dict[str, Any]:
         """Selected settings after the dialog was accepted (empty otherwise); never contains a key."""
@@ -706,7 +707,7 @@ class URLInputDialog(QDialog):
         if suggested:  # nothing is crawled until the person presses OK; they may remove any link
             self.txt_urls.setPlainText("\n".join(dict.fromkeys(suggested)))
             note = QLabel(ui_text("gui.ingest.suggested", n=len(set(suggested))))
-            note.setTextFormat(Qt.PlainText)
+            note.setTextFormat(Qt.TextFormat.PlainText)
             note.setWordWrap(True)
             layout.addWidget(note)
 
@@ -715,8 +716,8 @@ class URLInputDialog(QDialog):
         self.lbl_recent = QLabel("&Recent:")
         self.cb_recent = QComboBox()
         self.cb_recent.setEditable(True)
-        self.cb_recent.setInsertPolicy(QComboBox.NoInsert)
-        self.cb_recent.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.cb_recent.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.cb_recent.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.cb_recent.setAccessibleName("Recent URLs")
         fill_recent(self.cb_recent, recent, text="")
         self.lbl_recent.setBuddy(self.cb_recent)
@@ -771,7 +772,7 @@ class URLInputDialog(QDialog):
         layout.addWidget(grp_options)
 
         # Buttons
-        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.validate_and_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -843,13 +844,13 @@ class CrawlNoticeDialog(QMessageBox):
         super().__init__(parent)
         lang = lang or current_language()
         title, text = notice_text(lang)
-        self.setIcon(QMessageBox.Information)
+        self.setIcon(QMessageBox.Icon.Information)
         self.setWindowTitle(title)
-        self.setTextFormat(Qt.PlainText)
+        self.setTextFormat(Qt.TextFormat.PlainText)
         self.setText(text)
         self.setAccessibleName(title)
         self.setAccessibleDescription(text)
-        self.understood = self.addButton(ui_text("crawl.notice.ok", lang), QMessageBox.AcceptRole)
+        self.understood = self.addButton(ui_text("crawl.notice.ok", lang), QMessageBox.ButtonRole.AcceptRole)
         self.setDefaultButton(self.understood)
         self.setEscapeButton(self.understood)
         self._announcer = announcer
@@ -904,7 +905,7 @@ class TokenShownOnceDialog(QDialog):
         text = QLabel(f"The token for '{name}' is shown only now; the framework keeps only its hash.\n"
                       "Over HTTP the client sends it as 'Authorization: Bearer <token>'. Over stdio, put it into the "
                       "client's server entry as the environment variable LCF_MCP_TOKEN.")
-        text.setTextFormat(Qt.PlainText)
+        text.setTextFormat(Qt.TextFormat.PlainText)
         text.setWordWrap(True)
         layout.addWidget(text)
         self.field = QLineEdit(token)
@@ -916,7 +917,7 @@ class TokenShownOnceDialog(QDialog):
         copy.clicked.connect(self.copy)
         row.addWidget(copy)
         row.addStretch()
-        close = QDialogButtonBox(QDialogButtonBox.Close)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         row.addWidget(close)
         layout.addLayout(row)
@@ -955,9 +956,9 @@ class TokenListMixin:
         self.token_table = QTableWidget(0, len(self.TOKEN_COLUMNS))
         self.token_table.setObjectName("table_mcp_tokens")
         self.token_table.setHorizontalHeaderLabels([self._tt(f"tmcp.tokens.col.{c}") for c in self.TOKEN_COLUMNS])
-        self.token_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.token_table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.token_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.token_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.token_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.token_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         layout.addWidget(self.token_table)
         row = QHBoxLayout()
         self.token_buttons = {}
@@ -1248,7 +1249,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         self.table.setHorizontalHeaderLabels(["Tool", "Category", "Default / max / standing approval", "New",
                                               "Permission", "Ask in the framework",
                                               self._t("tmcp.perm.col.effective")])
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.override_combos = {}
         self.framework_checks = {}  # questions always shown here (approval window), never in the client's dialog
         for row, spec in enumerate(tools):
@@ -1281,18 +1282,18 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         layout.addWidget(QLabel("Standing approvals (\"do not ask again\"), with their uses from the audit log:"))
         self.grant_table = QTableWidget(0, 5)
         self.grant_table.setHorizontalHeaderLabels(["Id", "Caller", "Covers", "State", "Uses / last use"])
-        self.grant_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.grant_table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.grant_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.grant_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.grant_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.grant_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         layout.addWidget(self.grant_table)
         revoke = QPushButton("Revoke selected standing approval")
         revoke.clicked.connect(lambda: self.revoke_grant(self._selected_grant()))
         layout.addWidget(revoke)
         self.refresh_grants()
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         reset_key = "tmcp.token.reset" if token else "tmcp.perm.reset"
-        self.btn_reset = buttons.addButton(button_text(self._t(reset_key)), QDialogButtonBox.ResetRole)
+        self.btn_reset = buttons.addButton(button_text(self._t(reset_key)), QDialogButtonBox.ButtonRole.ResetRole)
         self.btn_reset.setObjectName("btn_permissions_reset_token" if token else "btn_permissions_reset")
         self.btn_reset.setAutoDefault(False)
         self.btn_reset.clicked.connect(lambda: self.reset_token(token) if token else self.reset_shared())
@@ -1339,7 +1340,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             self.table.setItem(row, 3, QTableWidgetItem("new" if fact.get("new") else ""))
             decision = fact.get("decision", "")
             effective = QTableWidgetItem(self._t(f"tmcp.decision.{decision}") if decision else "")
-            effective.setData(Qt.UserRole, decision)
+            effective.setData(Qt.ItemDataRole.UserRole, decision)
             effective.setToolTip(plain_tooltip(fact.get("why", "")))
             self.table.setItem(row, 6, effective)
         if not self.token:
@@ -1371,7 +1372,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
     def effective(self, tool: str) -> str:
         """The decision shown in the "Effective now" column for `tool` (allow, ask or deny)."""
         row = [spec.name for spec in self.registry.list()].index(tool)
-        return self.table.item(row, 6).data(Qt.UserRole)
+        return self.table.item(row, 6).data(Qt.ItemDataRole.UserRole)
 
     def set_caller(self, caller: Optional[str]) -> bool:
         """Shows the permissions of `caller` (None: the shared ones). Unsaved changes are kept only on the person's
@@ -1550,9 +1551,9 @@ class AIFoldersDialog(QDialog):
         layout.addWidget(intro)
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["Label", "Kind", "Folder", "Status"])
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
-        self.table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         layout.addWidget(self.table)
         row = QHBoxLayout()
         self.add_button = QPushButton(ui_text("main.folders.add"))
@@ -1564,7 +1565,7 @@ class AIFoldersDialog(QDialog):
         row.addWidget(self.add_button)
         row.addWidget(self.remove_button)
         row.addStretch()
-        close = QDialogButtonBox(QDialogButtonBox.Close)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.reject)
         row.addWidget(close)
         self.close_buttons = close
@@ -1615,8 +1616,9 @@ class AIFoldersDialog(QDialog):
         answer = QMessageBox.question(
             self, "Folders the AI may use",
             f"Folder: {real}\nLabel: {label}\nKind: {kind}\n\n{FOLDER_WARNING}\n\nLet AI clients and Ditto use the "
-            "files in this folder?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if answer != QMessageBox.Yes:
+            "files in this folder?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
             return False
         try:
             entry = store.add(Path(path), label, kind, self.files.data_folders(), expected_real=real)

@@ -67,7 +67,7 @@ def choose_file(parent, title: str, start: str, filter_text: str) -> str:
 
 def choose_directory(parent, title: str, start: str) -> str:
     """The operating system's own folder dialog; "" when the person cancels (tests replace it)."""
-    return QFileDialog.getExistingDirectory(parent, title, start, QFileDialog.ShowDirsOnly)
+    return QFileDialog.getExistingDirectory(parent, title, start, QFileDialog.Option.ShowDirsOnly)
 
 
 def tested_suffix(build_dir: Path) -> str:
@@ -413,7 +413,7 @@ class DeploymentWindow(QWidget):
         # they know: an IP address or a host name such as myboard.local (N4).
         self.cb_device = QComboBox()
         self.cb_device.setEditable(True)
-        self.cb_device.setInsertPolicy(QComboBox.NoInsert)
+        self.cb_device.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.cb_device.setMinimumWidth(160)
         self.cb_device.setAccessibleName(ui_text("device.address.label").rstrip(":"))
         self.cb_device.lineEdit().setPlaceholderText(ui_text("device.address.hint"))
@@ -469,7 +469,7 @@ class DeploymentWindow(QWidget):
         self.table_docker.setHorizontalHeaderLabels([ui_text("deploy.containers.component"),
                                                      ui_text("deploy.containers.image"),
                                                      ui_text("deploy.containers.access")])
-        self.table_docker.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table_docker.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table_docker.setToolTip(plain_tooltip(ui_text("deploy.containers.tip")))
         self.table_docker.setAccessibleName(ui_text("deploy.containers.component"))
 
@@ -611,11 +611,11 @@ class DeploymentWindow(QWidget):
         its tooltip."""
         for row in range(self.list_artifacts.count()):
             item = self.list_artifacts.item(row)
-            if item.data(Qt.UserRole + 1) == "chosen" and item.data(Qt.UserRole) == chosen:
+            if item.data(Qt.ItemDataRole.UserRole + 1) == "chosen" and item.data(Qt.ItemDataRole.UserRole) == chosen:
                 return item
         item = QListWidgetItem(f"📂 {Path(chosen).name} ({ui_text('deploy.source.chosen')})")
-        item.setData(Qt.UserRole, chosen)
-        item.setData(Qt.UserRole + 1, "chosen")
+        item.setData(Qt.ItemDataRole.UserRole, chosen)
+        item.setData(Qt.ItemDataRole.UserRole + 1, "chosen")
         item.setToolTip(plain_tooltip(chosen))
         self.list_artifacts.addItem(item)
         return item
@@ -664,7 +664,8 @@ class DeploymentWindow(QWidget):
     def _ask_password(self, user: str, host: str):
         """The one-time password (never stored): (password or None, the person did not cancel)."""
         pwd, ok = QInputDialog.getText(self, ui_text("deploy.password.title"),
-                                       ui_text("deploy.password.text", user=user, address=host), QLineEdit.Password)
+                                       ui_text("deploy.password.text", user=user,
+                                               address=host), QLineEdit.EchoMode.Password)
         return (pwd or None), bool(ok)
 
     def _start_deploy(self, conn, password, *, artifact_path=None, profile_name="", docker_config=None,
@@ -684,7 +685,7 @@ class DeploymentWindow(QWidget):
         # scan asks them)
         self._tier_token = object()
         if not getattr(self, "_tier_relay", False):
-            worker_relay().done.connect(self._on_tier_question, Qt.QueuedConnection)
+            worker_relay().done.connect(self._on_tier_question, Qt.ConnectionType.QueuedConnection)
             self._tier_relay = True
         worker = self.worker
         worker.chooser = GuiTierChooser(self._tier_token, stop=lambda: worker._stop.cancelled,
@@ -760,7 +761,7 @@ class DeploymentWindow(QWidget):
         from orchestrator.Core.deployment_manager import MODEL_SUFFIXES
         item = self.list_artifacts.currentItem()
         if item is not None:
-            source = Path(item.data(Qt.UserRole))
+            source = Path(item.data(Qt.ItemDataRole.UserRole))
         else:
             out = output_folder(self.framework)
             patterns = " ".join(f"*{suffix}" for suffix in MODEL_SUFFIXES)
@@ -802,9 +803,10 @@ class DeploymentWindow(QWidget):
         from orchestrator.Core.deployment_manager import package_containers
         if not hasattr(self, "table_docker"):
             return
-        unticked = {self.table_docker.item(row, 0).data(Qt.UserRole) for row in range(self.table_docker.rowCount())
+        unticked = {self.table_docker.item(row, 0).data(Qt.ItemDataRole.UserRole)
+                    for row in range(self.table_docker.rowCount())
                     if self.table_docker.item(row, 0) is not None
-                    and self.table_docker.item(row, 0).checkState() != Qt.Checked}
+                    and self.table_docker.item(row, 0).checkState() != Qt.CheckState.Checked}
         containers = package_containers(self.framework, self.cb_profiles.currentText().strip())
         self.table_docker.setRowCount(0)
         for container in containers:
@@ -816,14 +818,14 @@ class DeploymentWindow(QWidget):
         row = self.table_docker.rowCount()
         self.table_docker.insertRow(row)
         component = QTableWidgetItem(ui_text(f"deploy.containers.{container.key}"))
-        component.setData(Qt.UserRole, container.key)
-        component.setFlags((component.flags() | Qt.ItemIsUserCheckable) & ~Qt.ItemIsEditable)
-        component.setCheckState(Qt.Checked if ticked else Qt.Unchecked)
+        component.setData(Qt.ItemDataRole.UserRole, container.key)
+        component.setFlags((component.flags() | Qt.ItemFlag.ItemIsUserCheckable) & ~Qt.ItemFlag.ItemIsEditable)
+        component.setCheckState(Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
         self.table_docker.setItem(row, 0, component)
         access = " ".join(container.flags) or ui_text("deploy.containers.access_none")
         for column, text in ((1, container.image), (2, access)):
             item = QTableWidgetItem(text)   # QTableWidgetItem shows plain text, never rich text
-            item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             item.setToolTip(plain_tooltip(text))
             self.table_docker.setItem(row, column, item)
 
@@ -835,9 +837,9 @@ class DeploymentWindow(QWidget):
             item = self.table_docker.item(row, 0)
             if item is None:
                 continue
-            keys.append(item.data(Qt.UserRole))
-            if item.checkState() == Qt.Checked:
-                ticked.append(item.data(Qt.UserRole))
+            keys.append(item.data(Qt.ItemDataRole.UserRole))
+            if item.checkState() == Qt.CheckState.Checked:
+                ticked.append(item.data(Qt.ItemDataRole.UserRole))
         return None if ticked == keys else ticked
 
     def docker_choice(self):
@@ -877,7 +879,7 @@ class DeploymentWindow(QWidget):
         if item is None:
             return None
         try:
-            return resolve_model_artifact(Path(item.data(Qt.UserRole))).stat().st_size
+            return resolve_model_artifact(Path(item.data(Qt.ItemDataRole.UserRole))).stat().st_size
         except (OSError, ValueError, TypeError):
             return None
 
@@ -937,8 +939,8 @@ class DeploymentWindow(QWidget):
             if item.where == BUILDS:
                 label += f" ({ui_text('save.not_saved')})"
             list_item = QListWidgetItem(f"📦 {label}")
-            list_item.setData(Qt.UserRole, build["path"])
-            list_item.setData(Qt.UserRole + 1, item.where)
+            list_item.setData(Qt.ItemDataRole.UserRole, build["path"])
+            list_item.setData(Qt.ItemDataRole.UserRole + 1, item.where)
             list_item.setToolTip(f"{build['path']}\n{build.get('primary')}\n{build.get('created', '')}")
             self.list_artifacts.addItem(list_item)
         for chosen in getattr(self, "_chosen_sources", []):   # a build folder or model file the person added
@@ -968,10 +970,11 @@ class DeploymentWindow(QWidget):
         from orchestrator.gui import artifact_save
         from orchestrator.gui.plain import plain_box
         item = self.list_artifacts.currentItem()
-        if item is None or item.data(Qt.UserRole + 1) != BUILDS:
+        if item is None or item.data(Qt.ItemDataRole.UserRole + 1) != BUILDS:
             plain_box(self, "information", ui_text("save.button").rstrip("…"), ui_text("save.only_build_folder"))
             return
-        worker = artifact_save.ask_and_save(self, self.framework, Path(item.data(Qt.UserRole)), self._on_saved)
+        worker = artifact_save.ask_and_save(self, self.framework, Path(item.data(Qt.ItemDataRole.UserRole)),
+                                            self._on_saved)
         if worker is not None:
             self._save_workers.append(worker)
             worker.finished.connect(lambda w=worker: self._save_workers.remove(w) if w in self._save_workers else None)
@@ -998,7 +1001,7 @@ class DeploymentWindow(QWidget):
             QMessageBox.warning(self, "Warning", "Please select a Hardware Profile.")
             return
 
-        artifact_path = Path(artifact_item.data(Qt.UserRole))
+        artifact_path = Path(artifact_item.data(Qt.ItemDataRole.UserRole))
         docker_config = self.docker_choice()   # read before any question: a choice of no container stops here
         if docker_config is None:
             return

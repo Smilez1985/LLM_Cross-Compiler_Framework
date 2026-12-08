@@ -123,14 +123,15 @@ def test_qt_standard_buttons_follow_the_language(qapp, monkeypatch):
     try:
         if gui_localization.qt_translator() is None:
             pytest.skip("this PySide6 has no qtbase_de translation")
-        box = QDialogButtonBox(QDialogButtonBox.Close | QDialogButtonBox.Cancel)
-        assert box.button(QDialogButtonBox.Close).text() == "Schließen"
-        assert box.button(QDialogButtonBox.Cancel).text() == "Abbrechen"
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close | QDialogButtonBox.StandardButton.Cancel)
+        assert box.button(QDialogButtonBox.StandardButton.Close).text() == "Schließen"
+        assert box.button(QDialogButtonBox.StandardButton.Cancel).text() == "Abbrechen"
         manager.set_language("en")
         qapp.processEvents()
         assert gui_localization.qt_translator() is None
-        assert QDialogButtonBox(QDialogButtonBox.Close).button(QDialogButtonBox.Close).text() == "Close"
-        assert box.button(QDialogButtonBox.Close).text() == "Close", "an open dialog follows the switch"
+        close = QDialogButtonBox.StandardButton.Close
+        assert QDialogButtonBox(close).button(close).text() == "Close"
+        assert box.button(QDialogButtonBox.StandardButton.Close).text() == "Close", "an open dialog follows the switch"
     finally:
         gui_localization.install_qt_translation("en")
 
@@ -150,7 +151,7 @@ def test_the_language_chosen_at_the_first_start_applies_at_once(qapp, monkeypatc
         selected_lang = "de"
 
         def exec(self):
-            return gui_main.QDialog.Accepted
+            return gui_main.QDialog.DialogCode.Accepted
     monkeypatch.setattr(gui_main, "LanguageSelectionDialog", Dialog)
     import orchestrator.gui.form_of_address as form_of_address
     monkeypatch.setattr(form_of_address, "apply_saved_form", lambda cfg: None)

@@ -39,8 +39,10 @@ from orchestrator.utils.localization import current_language, ui_text
 
 # The CLI's marks next to the severity's name and icon: the severity reads the same without colour.
 SEVERITY_MARKS = {"ok": "✔", "info": "ℹ", "warn": "!", "error": "✘"}
-SEVERITY_ICONS = {"ok": QStyle.SP_DialogApplyButton, "info": QStyle.SP_MessageBoxInformation,
-                  "warn": QStyle.SP_MessageBoxWarning, "error": QStyle.SP_MessageBoxCritical}
+SEVERITY_ICONS = {"ok": QStyle.StandardPixmap.SP_DialogApplyButton,
+                  "info": QStyle.StandardPixmap.SP_MessageBoxInformation,
+                  "warn": QStyle.StandardPixmap.SP_MessageBoxWarning,
+                  "error": QStyle.StandardPixmap.SP_MessageBoxCritical}
 # What became of a problem after Mojo Miracle (views.outcome_kind): the CLI's mark and the icon of its severity.
 OUTCOME_MARKS = {"repaired": ("✔", "ok"), "already_fixed": ("✔", "ok"), "still_present": ("!", "warn"),
                  "declined": ("-", "warn"), "not_repaired": ("✘", "error")}
@@ -115,7 +117,7 @@ class BoardCheck(QObject):
         self.on_done = on_done
         self.lang = lang
         self._tokens: Dict[object, Tuple[str, str]] = {}
-        worker_relay().done.connect(self._relayed, Qt.QueuedConnection)
+        worker_relay().done.connect(self._relayed, Qt.ConnectionType.QueuedConnection)
 
     def running(self, device_id: str) -> bool:
         return device_id in {d for d, _ in self._tokens.values()}
@@ -189,7 +191,7 @@ class MojoWindow(QDialog):
         layout.addWidget(self.results_heading)
         layout.addWidget(self.results, stretch=2)
         layout.addWidget(self.results_summary)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_check = QPushButton(button_text(self._t("mojo.check_again")), self)
         self.btn_check.setObjectName("btn_mojo_check")
         self.btn_miracle = QPushButton(button_text(self._t("mojo.miracle.button")), self)
@@ -197,11 +199,11 @@ class MojoWindow(QDialog):
         for button, slot in ((self.btn_check, self.check), (self.btn_miracle, self.run_miracle)):
             button.setAutoDefault(False)
             button.clicked.connect(lambda _=False, s=slot: s())
-            buttons.addButton(button, QDialogButtonBox.ActionRole)
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.board_check = BoardCheck(self, framework, self._board_checked, self.lang)
-        worker_relay().done.connect(self._relayed, Qt.QueuedConnection)
+        worker_relay().done.connect(self._relayed, Qt.ConnectionType.QueuedConnection)
         self._update_buttons()
         if start:
             self.check()
@@ -213,12 +215,12 @@ class MojoWindow(QDialog):
         tree = QTreeWidget(self)
         tree.setColumnCount(len(columns))
         tree.setHeaderLabels([self._t(c) for c in columns])
-        tree.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        tree.setSelectionBehavior(QAbstractItemView.SelectRows)
+        tree.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        tree.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         tree.setWordWrap(True)
         tree.setUniformRowHeights(False)
-        tree.header().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        tree.header().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        tree.header().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         tree.header().setStretchLastSection(True)
         return tree
 
@@ -396,7 +398,7 @@ class MojoWindow(QDialog):
                                                           else "mojo.miracle.nothing")))
 
     def _icon(self, severity: str):
-        return self.style().standardIcon(SEVERITY_ICONS.get(severity, QStyle.SP_MessageBoxQuestion))
+        return self.style().standardIcon(SEVERITY_ICONS.get(severity, QStyle.StandardPixmap.SP_MessageBoxQuestion))
 
     def _plan_step(self, step) -> str:
         path = self._t("mojo.plan.path", path=step.full_path) if step.full_path else ""

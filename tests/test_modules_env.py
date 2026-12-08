@@ -286,19 +286,21 @@ def test_the_box_adds_changes_shows_and_removes_a_value_and_asks_before_it_remov
         assert me.read(state, "panel_demo")[name] == "changed"
         shown = []
         from orchestrator.gui import module_edit as gui
-        monkeypatch.setattr(gui, "plain_box", lambda parent, kind, title, text, **k: shown.append((kind, text)) or QMessageBox.Yes)
+        monkeypatch.setattr(gui, "plain_box", lambda parent, kind, title, text, **k: shown.append((kind, text))
+                            or QMessageBox.StandardButton.Yes)
         panel.show_local_value()
         assert shown[-1] == ("information", f"{name} = changed")
         # asked first: No keeps it, Yes removes it
-        monkeypatch.setattr(gui, "plain_box", lambda *a, **k: QMessageBox.No)
+        monkeypatch.setattr(gui, "plain_box", lambda *a, **k: QMessageBox.StandardButton.No)
         panel.remove_local_value()
         assert name in me.read(state, "panel_demo")
-        monkeypatch.setattr(gui, "plain_box", lambda *a, **k: QMessageBox.Yes)
+        monkeypatch.setattr(gui, "plain_box", lambda *a, **k: QMessageBox.StandardButton.Yes)
         panel.remove_local_value()
         assert name not in me.read(state, "panel_demo")
         # a name that is no local name is refused with the reason and nothing is written
         told = []
-        monkeypatch.setattr(gui, "plain_box", lambda parent, kind, title, text, **k: told.append(text) or QMessageBox.Ok)
+        monkeypatch.setattr(gui, "plain_box", lambda parent, kind, title, text, **k: told.append(text)
+                            or QMessageBox.StandardButton.Ok)
         answers = iter([("PATH", True), ("x", True)])
         monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: next(answers)))
         before = me.read(state, "panel_demo")

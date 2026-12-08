@@ -41,18 +41,18 @@ class ComposerInput(QPlainTextEdit):
 
     def keyPressEvent(self, event: Any) -> None:
         key, mods = event.key(), event.modifiers()
-        if key in (Qt.Key_Return, Qt.Key_Enter):
-            if mods & Qt.ShiftModifier:
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            if mods & Qt.KeyboardModifier.ShiftModifier:
                 self.insertPlainText("\n")
             else:
                 self.submit.emit()
             event.accept()
             return
-        if key == Qt.Key_Escape:
+        if key == Qt.Key.Key_Escape:
             self.escape.emit()
             event.accept()
             return
-        if key == Qt.Key_Up and not self.toPlainText():
+        if key == Qt.Key.Key_Up and not self.toPlainText():
             self.to_feed.emit()
             event.accept()
             return
@@ -98,7 +98,7 @@ class Composer(QWidget):
         # the quiet filter symbol at the edge: hidden until the filter has something to tell
         self.btn_filter = QToolButton(self)
         self.btn_filter.setObjectName("btn_chat_filter")
-        self.btn_filter.setIcon(self.style().standardIcon(QStyle.SP_MessageBoxInformation))
+        self.btn_filter.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation))
         self.btn_filter.setAutoRaise(True)
         self.btn_filter.setAccessibleName(text("chat.filter.name", lang))
         self.btn_filter.setVisible(False)
@@ -124,7 +124,7 @@ class Composer(QWidget):
         self.btn_send.setObjectName("btn_chat_send")
         self.btn_send.clicked.connect(self.send_requested.emit)
         self.btn_send.setStyleSheet("background-color: #1565C0; color: white; font-weight: bold;")
-        row.addWidget(self.btn_send, alignment=Qt.AlignBottom)
+        row.addWidget(self.btn_send, alignment=Qt.AlignmentFlag.AlignBottom)
         layout.addLayout(row)
 
         self.lbl_reason = text_label("", lang, caption=True)

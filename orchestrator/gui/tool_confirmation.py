@@ -40,15 +40,15 @@ def long_question_dialog(parent: Optional[QWidget], title: str, text: str, offer
     buttons = QDialogButtonBox(dialog)
     allow = QPushButton("Allow", dialog)
     deny = QPushButton("Deny", dialog)
-    buttons.addButton(allow, QDialogButtonBox.AcceptRole)
-    buttons.addButton(deny, QDialogButtonBox.RejectRole)
+    buttons.addButton(allow, QDialogButtonBox.ButtonRole.AcceptRole)
+    buttons.addButton(deny, QDialogButtonBox.ButtonRole.RejectRole)
     allow.setAutoDefault(False)
     deny.setDefault(True)
     dialog.always_button = None
     if offer is not None:
         always = QPushButton("Allow and do not ask again...", dialog)
         always.setAutoDefault(False)
-        buttons.addButton(always, QDialogButtonBox.ActionRole)
+        buttons.addButton(always, QDialogButtonBox.ButtonRole.ActionRole)
         always.clicked.connect(lambda: dialog.done(ALWAYS))
         dialog.always_button = always
     buttons.accepted.connect(dialog.accept)
@@ -76,7 +76,7 @@ class ToolConfirmation(QObject):
         self.actor = actor
         self._gui_thread = threading.get_ident()
         self._closed = threading.Event()
-        self._asked.connect(self._show, Qt.QueuedConnection)
+        self._asked.connect(self._show, Qt.ConnectionType.QueuedConnection)
 
     def confirm(self, spec: Any, inp: Any):
         """The user's answer for one tool call: title and every argument are shown. Blocks until answered. True,
@@ -121,22 +121,23 @@ class ToolConfirmation(QObject):
             result = dialog.exec()
             if offer is not None and result == ALWAYS:
                 return self._always(title, text, offer)
-            return result == QDialog.Accepted
+            return result == QDialog.DialogCode.Accepted
         box = QMessageBox(parent)
-        box.setIcon(QMessageBox.Question)
+        box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle(f"Confirm: {title}")
-        box.setTextFormat(Qt.PlainText)  # arguments come from the model: never rich text
+        box.setTextFormat(Qt.TextFormat.PlainText)  # arguments come from the model: never rich text
         box.setText(text + "\n\nAllow this?")
-        box.addButton("Allow", QMessageBox.AcceptRole)
-        always = box.addButton("Allow and do not ask again...", QMessageBox.YesRole) if offer is not None else None
-        deny = box.addButton("Deny", QMessageBox.RejectRole)
+        box.addButton("Allow", QMessageBox.ButtonRole.AcceptRole)
+        always = box.addButton("Allow and do not ask again...",
+                               QMessageBox.ButtonRole.YesRole) if offer is not None else None
+        deny = box.addButton("Deny", QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(deny)
         box.setEscapeButton(deny)
         box.exec()
         clicked = box.clickedButton()
         if always is not None and clicked is always:
             return self._always(title, text, offer)
-        return clicked is not None and box.buttonRole(clicked) == QMessageBox.AcceptRole
+        return clicked is not None and box.buttonRole(clicked) == QMessageBox.ButtonRole.AcceptRole
 
     def _always(self, title: str, text: str, offer):
         """"Allow and do not ask again...": the width and duration with the warning; backing out asks once more,

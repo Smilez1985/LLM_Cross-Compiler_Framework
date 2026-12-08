@@ -53,7 +53,7 @@ def test_a_page_that_cannot_be_built_says_why_in_plain_text(qapp, tmp_path):
     dialog = settings(ConfigManager(tmp_path / "cfg"), page="ditto", section="permissions")
     shown = dialog.sections[("ditto", "permissions")].content
     assert isinstance(shown, QLabel) and "tool registry is not available" in shown.text()
-    assert shown.textFormat() == Qt.PlainText
+    assert shown.textFormat() == Qt.TextFormat.PlainText
     dialog.close()
 
 
@@ -76,7 +76,8 @@ def test_an_embedded_dialog_saves_and_stays_and_escape_closes_the_window(qapp):
     class Page(QDialog):
         def __init__(self, parent):
             super().__init__(parent)
-            self.box = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel, self)
+            self.box = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel,
+                                        self)
             self.box.accepted.connect(self.accept)
             self.box.rejected.connect(self.reject)
             self.finished_with = []
@@ -93,14 +94,16 @@ def test_an_embedded_dialog_saves_and_stays_and_escape_closes_the_window(qapp):
     seen = []
     settings_pages.embed(page, seen.append)
     assert not page.isWindow() and page.isVisible()
-    assert page.box.button(QDialogButtonBox.Cancel).isHidden() and not page.box.button(
-        QDialogButtonBox.Save).isHidden()
-    page.box.button(QDialogButtonBox.Save).click()
-    assert seen == [QDialog.Accepted] and page.isVisible() and page.finished_with == [], "Save keeps the page"
+    assert page.box.button(QDialogButtonBox.StandardButton.Cancel).isHidden() and not page.box.button(
+        QDialogButtonBox.StandardButton.Save).isHidden()
+    page.box.button(QDialogButtonBox.StandardButton.Save).click()
+    assert seen == [QDialog.DialogCode.Accepted] and page.isVisible() and page.finished_with == [], \
+        "Save keeps the page"
     page.reject()   # Escape
-    assert seen == [QDialog.Accepted, QDialog.Rejected] and page.isVisible(), "the window decides"
+    assert seen == [QDialog.DialogCode.Accepted, QDialog.DialogCode.Rejected] and page.isVisible(), "the window decides"
     settings_pages.release(page)
-    assert page.finished_with == [QDialog.Rejected] and not settings_pages.embedded(page), "ends as its dialog did"
+    assert page.finished_with == [QDialog.DialogCode.Rejected] and not settings_pages.embedded(page), \
+        "ends as its dialog did"
     holder.close()
 
 
@@ -257,7 +260,7 @@ def window(qapp, tmp_path, monkeypatch, memory_keyring):
     monkeypatch.setattr(main_window, "FrameworkManager", TmpFramework)
     shown = []
     monkeypatch.setattr(QDialog, "exec", lambda self: (self.show(), shown.append(self), 0)[2])
-    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec", lambda box: QMessageBox.StandardButton.No)
     real = main_window.MainOrchestrator._open_tool_permissions
     monkeypatch.setattr(main_window.MainOrchestrator, "_open_tool_permissions",
                         lambda self, first_run=False: None if first_run else real(self))
@@ -298,7 +301,7 @@ def test_every_old_entry_opens_its_page_of_the_one_window(qapp, window):
 def test_saving_the_ai_settings_page_keeps_it_open_and_tells_the_main_window(qapp, window, monkeypatch):
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QMessageBox
-    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: QMessageBox.Ok))
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Ok))
     told = []
     monkeypatch.setattr(window, "ai_settings_saved", told.append)
     window.findChild(QAction, "act_ditto_settings").trigger()

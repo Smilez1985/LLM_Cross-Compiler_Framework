@@ -146,7 +146,7 @@ def test_a_worker_question_is_answered_in_the_gui_thread_and_wakes_the_worker(qa
                 question.reply(lambda: question.text == "yes please")
 
     receiver = Receiver()
-    worker_relay().done.connect(receiver.take, Qt.QueuedConnection)
+    worker_relay().done.connect(receiver.take, Qt.ConnectionType.QueuedConnection)
     try:
         for text in ("yes please", "no thanks"):
             worker = threading.Thread(target=lambda t=text: results.append(ask_from_worker(token, "Title", t)))

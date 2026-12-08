@@ -53,7 +53,7 @@ def told(monkeypatch):
         pass
 
     shown = Shown()
-    state = SimpleNamespace(answer=plain.QMessageBox.No)
+    state = SimpleNamespace(answer=plain.QMessageBox.StandardButton.No)
     monkeypatch.setattr(plain, "_exec", lambda box: shown.append(
         (box.text(), box.standardButton(box.defaultButton()) if box.defaultButton() else None)) or state.answer)
     shown.state = state
@@ -203,7 +203,7 @@ class TestHostKeyCheck:
         (text, default), = told
         assert "myboard.local:2222" in text and "ssh-keygen -lf" in text and default == told.state.answer
         from orchestrator.gui.plain import QMessageBox
-        told.state.answer = QMessageBox.Yes
+        told.state.answer = QMessageBox.StandardButton.Yes
         check.start("myboard.local", 2222, answers.append, step="deploy")
         assert wait_for(qapp, lambda: len(answers) == 2)
         assert answers[1] is True and seen["trusted"] == [("myboard.local", 2222)]
@@ -248,7 +248,7 @@ class TestDeploymentTab:
         from PySide6.QtCore import Qt
         from PySide6.QtWidgets import QListWidgetItem
         item = QListWidgetItem("build")
-        item.setData(Qt.UserRole, str(build))
+        item.setData(Qt.ItemDataRole.UserRole, str(build))
         win.list_artifacts.addItem(item)
         win.list_artifacts.setCurrentItem(item)
 
@@ -561,12 +561,12 @@ class TestDeploymentTab:
         monkeypatch.setattr(deployment_window, "choose_directory", lambda parent, title, start: titles.append(title)
                             or str(other))
         win.act_add_folder.trigger()
-        assert win.list_artifacts.currentItem().data(deployment_window.Qt.UserRole) == str(other)
+        assert win.list_artifacts.currentItem().data(deployment_window.Qt.ItemDataRole.UserRole) == str(other)
         assert str(other) in win.list_artifacts.currentItem().toolTip(), "the full path"
         win._on_package()
         assert calls[-1][0] == other.resolve(), "the chosen folder, with its manifest and model card"
         win.refresh_data()
-        assert str(other) in [win.list_artifacts.item(i).data(deployment_window.Qt.UserRole)
+        assert str(other) in [win.list_artifacts.item(i).data(deployment_window.Qt.ItemDataRole.UserRole)
                               for i in range(win.list_artifacts.count())], "kept when the list is read again"
 
         model = tmp_path / "loose" / "model.gguf"
@@ -584,7 +584,8 @@ class TestDeploymentTab:
         before = len(calls)
         monkeypatch.setattr(deployment_window, "choose_directory", lambda *a: "")
         win.act_add_folder.trigger()
-        assert win.list_artifacts.currentItem().data(deployment_window.Qt.UserRole) == str(model), "Cancel adds nothing"
+        assert win.list_artifacts.currentItem().data(deployment_window.Qt.ItemDataRole.UserRole) == str(model), \
+            "Cancel adds nothing"
         win._on_save()
         assert len(calls) == before and "build folder" in told[-1][0], "Save... stays for builds in the build folder"
 

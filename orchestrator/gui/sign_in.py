@@ -67,7 +67,7 @@ class Worker(QObject):
         self._on_busy = on_busy
         self._pending: Dict[object, Callable[[Any, Optional[BaseException]], None]] = {}  # by task token
         self.threads = []
-        worker_relay().done.connect(self._finish, Qt.QueuedConnection)
+        worker_relay().done.connect(self._finish, Qt.ConnectionType.QueuedConnection)
 
     @property
     def busy(self) -> bool:
@@ -123,7 +123,7 @@ class MethodCard(QFrame):
     def __init__(self, info, parent=None):
         super().__init__(parent)
         self.spec = info.spec
-        self.setFrameShape(QFrame.StyledPanel)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 6)
         self.radio = QRadioButton(info.spec.label)
@@ -175,10 +175,10 @@ class KeyForm(QWidget):
         self.btn_key_page.setVisible(bool(spec.key_page))
         self.btn_key_page.setToolTip(spec.key_page or "")
         self.btn_key_page.clicked.connect(self.open_key_page)
-        layout.addWidget(self.btn_key_page, alignment=Qt.AlignLeft)
+        layout.addWidget(self.btn_key_page, alignment=Qt.AlignmentFlag.AlignLeft)
         form = QFormLayout()
         self.txt_key = QLineEdit()
-        self.txt_key.setEchoMode(QLineEdit.Password)
+        self.txt_key.setEchoMode(QLineEdit.EchoMode.Password)
         self.optional = spec.type == "bearer_optional"
         self.set_stored(None)
         form.addRow(_t("signin.key", "API key:"), self.txt_key)
@@ -286,7 +286,7 @@ class ManagedForm(QWidget):
         info.setWordWrap(True)
         layout.addWidget(info)
         self.btn_check = QPushButton(_t("signin.check", "Check"))
-        layout.addWidget(self.btn_check, alignment=Qt.AlignLeft)
+        layout.addWidget(self.btn_check, alignment=Qt.AlignmentFlag.AlignLeft)
 
     def buttons(self):
         return (self.btn_check,)
@@ -310,7 +310,7 @@ class CliSessionForm(QWidget):
         self.command = " ".join(spec.cli.login) if spec.cli and spec.cli.login else ""
         row = QHBoxLayout()
         self.lbl_command = QLabel(self.command)
-        self.lbl_command.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_command.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.lbl_command.setStyleSheet("font-family: monospace;")
         row.addWidget(self.lbl_command)
         self.btn_copy = QPushButton(_t("signin.copy_command", "Copy command"))
@@ -378,7 +378,7 @@ class StorageChooser(QGroupBox):
         layout = QVBoxLayout(self)
         self.lbl_problem = QLabel("")
         self.lbl_problem.setWordWrap(True)
-        self.lbl_problem.setTextFormat(Qt.PlainText)
+        self.lbl_problem.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.lbl_problem)
         self.group = QButtonGroup(self)
         self.lang = lang
@@ -417,10 +417,10 @@ class StorageChooser(QGroupBox):
         self.btn_use = QPushButton(_t("signin.button.storage_use", "Use this storage"))
         self.btn_use.setObjectName("btn_storage_use")
         self.btn_use.clicked.connect(self._choose)
-        layout.addWidget(self.btn_use, alignment=Qt.AlignLeft)
+        layout.addWidget(self.btn_use, alignment=Qt.AlignmentFlag.AlignLeft)
         self.lbl_result = QLabel("")
         self.lbl_result.setWordWrap(True)
-        self.lbl_result.setTextFormat(Qt.PlainText)
+        self.lbl_result.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.lbl_result)
 
     def show_problem(self, text: str) -> None:
@@ -471,7 +471,7 @@ class StorageChooserDialog(QDialog):
         self.chooser.show_problem(problem)
         self.chooser.chosen.connect(self._chosen)
         layout.addWidget(self.chooser)
-        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -556,7 +556,7 @@ class SignInPanel(QWidget):
             layout.addWidget(plain_label(ui_text("signin.address_hint", lang)))
         self.lbl_status = QLabel(_t("signin.status.loading", "Reading the sign-in..."))
         self.lbl_status.setWordWrap(True)
-        self.lbl_status.setTextFormat(Qt.PlainText)
+        self.lbl_status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.lbl_status)
 
         self.storage = StorageChooser(self)
@@ -581,8 +581,8 @@ class SignInPanel(QWidget):
         layout.addWidget(self.stack)
         self.lbl_result = QLabel("")
         self.lbl_result.setWordWrap(True)
-        self.lbl_result.setTextFormat(Qt.PlainText)
-        self.lbl_result.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_result.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.lbl_result)
         layout.addStretch(1)
 
@@ -747,8 +747,8 @@ class SignInPanel(QWidget):
             self, _t("signin.plain_http.title", "Unencrypted connection"),
             _t("signin.plain_http", "{origin} uses plain http://, so the key travels unencrypted to another "
                                     "computer. Send it anyway?", origin=origin),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-        if answer != QMessageBox.Yes:
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
             self._show(_t("signin.cancelled", "Cancelled: the key was not sent."), False)
             return False
         self._http_confirmed.add(origin)
@@ -871,8 +871,9 @@ class SignInPanel(QWidget):
             title = _t("signin.sign_out", "Sign out")
             question = _t("signin.confirm_sign_out", "Delete the stored sign-in of {provider} from this computer?",
                           provider=self.preset.label)
-        if confirm and QMessageBox.question(self, title, question, QMessageBox.Yes | QMessageBox.No,
-                                            QMessageBox.No) != QMessageBox.Yes:
+        if confirm and QMessageBox.question(self, title, question, QMessageBox.StandardButton.Yes
+                                            | QMessageBox.StandardButton.No,
+                                            QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
         service, preset, base_url = self.service(), self.preset, self.base_url
         self._show(_t("signin.working", "Working..."))
@@ -928,8 +929,8 @@ class SignInDialog(QDialog):
         layout = QVBoxLayout(self)
         self.panel = SignInPanel(framework, preset, base_url=base_url, parent=self)
         layout.addWidget(self.panel)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close)
-        buttons.button(QDialogButtonBox.Close).setText(_t("signin.close", "Close"))
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText(_t("signin.close", "Close"))
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -944,7 +945,7 @@ class PassphrasePrompt(QObject):
         super().__init__(parent)
         self._answer: Optional[str] = None
         self._lock = threading.Lock()
-        self._ask.connect(self._on_ask, Qt.BlockingQueuedConnection)
+        self._ask.connect(self._on_ask, Qt.ConnectionType.BlockingQueuedConnection)
 
     def __call__(self, new: bool) -> Optional[str]:
         if QThread.currentThread() == self.thread():
@@ -961,12 +962,12 @@ class PassphrasePrompt(QObject):
         title = _t("signin.passphrase.title", "Credential vault")
         label = (_t("signin.passphrase.new", "New passphrase for the credential vault (8 characters or more):") if new
                  else _t("signin.passphrase.ask", "Passphrase of the credential vault:"))
-        first, ok = QInputDialog.getText(None, title, label, QLineEdit.Password)
+        first, ok = QInputDialog.getText(None, title, label, QLineEdit.EchoMode.Password)
         if not ok or not first:
             return None
         if new:
             again, ok = QInputDialog.getText(None, title, _t("signin.passphrase.repeat", "Repeat the passphrase:"),
-                                             QLineEdit.Password)
+                                             QLineEdit.EchoMode.Password)
             if not ok:
                 return None
             if again != first:

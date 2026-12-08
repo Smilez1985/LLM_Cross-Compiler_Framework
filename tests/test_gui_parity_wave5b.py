@@ -257,7 +257,7 @@ def test_an_evaluation_of_local_tiers_waits_for_another_runtime_task_and_counts_
         assert not job_running()
         # without a tier the run starts no server: it is no runtime task, and another one does not hold it up
         for i in range(win.lst_tiers.count()):
-            win.lst_tiers.item(i).setCheckState(Qt.Unchecked)
+            win.lst_tiers.item(i).setCheckState(Qt.CheckState.Unchecked)
         assert job_begins(other)
         run.block = False
         answers.append(True)

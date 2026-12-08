@@ -135,12 +135,12 @@ class ClearChatDialog(QDialog):
         buttons.addWidget(self.btn_yes)
         buttons.addWidget(self.btn_no)
         layout.addLayout(buttons)
-        self.btn_no.setFocus(Qt.OtherFocusReason)
+        self.btn_no.setFocus(Qt.FocusReason.OtherFocusReason)
 
     @staticmethod
     def _item(name: str, path: str, file_name: str, size: str, what: str, lang: str) -> QFrame:
         frame = QFrame()
-        frame.setFrameShape(QFrame.StyledPanel)
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
         box = QVBoxLayout(frame)
         title = text_label(name, lang)
         font = QFont(title.font())
@@ -187,7 +187,7 @@ class PanelHeader(QWidget):
         self.btn_menu.setText("⋯")
         self.btn_menu.setAccessibleName(text("chat.menu.button", lang))
         self.btn_menu.setToolTip(plain_tooltip(text("chat.menu.button", lang)))
-        self.btn_menu.setPopupMode(QToolButton.InstantPopup)
+        self.btn_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.menu = QMenu(self.btn_menu)
         self.act_clear = self.menu.addAction(button_text(text("chat.menu.clear", lang)))
         self.act_approvals = self.menu.addAction(button_text(text("chat.menu.approvals", lang)))
@@ -270,7 +270,7 @@ class DittoNoticeBanner(QFrame):
     def __init__(self, state_dir: Optional[Path], lang: str = "en", parent: Optional[QWidget] = None):
         super().__init__(parent)
         from orchestrator.utils.ditto_notice import DittoNotice
-        self.setFrameShape(QFrame.StyledPanel)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
         self.setStyleSheet("DittoNoticeBanner { border: 1px solid #ffd27f; }")
         box = QVBoxLayout(self)
         self.title = text_label("", lang)
@@ -370,7 +370,7 @@ class ChatPanel(QWidget):
         self.build_turns = BuildTurns()
 
         self._access_request = object()  # token of the header text that may still change the header
-        worker_relay().done.connect(self._on_access, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_access, Qt.ConnectionType.QueuedConnection)
         self._init_ui()
         if self.ditto is None:
             self.composer.set_available(False, text("chat.composer.no_ditto", self.lang))
@@ -443,7 +443,7 @@ class ChatPanel(QWidget):
         self.reload_agents()
 
     def focus_composer(self) -> None:
-        self.composer.input.setFocus(Qt.ShortcutFocusReason)
+        self.composer.input.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
     def _reply_to(self, entry_id: str, about: str) -> None:
         """A bubble's "Reply to this": the next message refers to that row (the composer's chip "About: …", which
@@ -679,7 +679,7 @@ class ChatPanel(QWidget):
 
     def changeEvent(self, event: Any) -> None:
         super().changeEvent(event)
-        if event.type() == QEvent.ActivationChange:
+        if event.type() == QEvent.Type.ActivationChange:
             self._maybe_mark_seen()
 
     # --- the header's access line ----------------------------------------------------------------------------------

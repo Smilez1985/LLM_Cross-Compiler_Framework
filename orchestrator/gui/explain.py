@@ -121,7 +121,7 @@ def _describe(widget: QWidget, terms: List[str], lang: Optional[str]) -> None:
 
 def _plain_f1(event: QEvent) -> bool:
     """F1 itself (also from a keypad), not Shift+F1, Ctrl+F1 and the like: those stay for the window's shortcuts."""
-    return event.key() == Qt.Key_F1 and not (event.modifiers() & ~Qt.KeypadModifier)
+    return event.key() == Qt.Key.Key_F1 and not (event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
 
 
 class HoverCard(QFrame):
@@ -132,18 +132,18 @@ class HoverCard(QFrame):
 
     def __init__(self, terms: Iterable[str], *, context: str = "", lang: Optional[str] = None, pinned: bool = False,
                  owner: Optional[QWidget] = None):
-        flags = (Qt.Popup if pinned else Qt.ToolTip) | Qt.FramelessWindowHint
+        flags = (Qt.WindowType.Popup if pinned else Qt.WindowType.ToolTip) | Qt.WindowType.FramelessWindowHint
         super().__init__(owner.window() if owner is not None else None, flags)
         self.terms = [t for t in terms if t in TERMS]
         self.lang = lang or current_language()
         self.pinned = pinned
         self.setObjectName("glossary_hover_card")
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setAttribute(Qt.WA_ShowWithoutActivating, not pinned)
-        self.setFrameShape(QFrame.Box)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, not pinned)
+        self.setFrameShape(QFrame.Shape.Box)
         self.setAutoFillBackground(True)
-        self.setBackgroundRole(QPalette.ToolTipBase)
-        self.setForegroundRole(QPalette.ToolTipText)
+        self.setBackgroundRole(QPalette.ColorRole.ToolTipBase)
+        self.setForegroundRole(QPalette.ColorRole.ToolTipText)
         self.setFixedWidth(CARD_WIDTH)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
@@ -158,14 +158,14 @@ class HoverCard(QFrame):
             title.setFont(font)
             layout.addWidget(title)
             layout.addWidget(self._label(glossary.explanation(term_id, self.lang)))
-            layout.addWidget(self._link(term_id), 0, Qt.AlignLeft)
+            layout.addWidget(self._link(term_id), 0, Qt.AlignmentFlag.AlignLeft)
         names = ", ".join(glossary.term(t).shown for t in self.terms)
         self.setAccessibleName(ui_text("words.card.name", self.lang, term=names))
         self.adjustSize()
 
     def _label(self, text: str) -> QLabel:
         label = plain_label(text, self, selectable=False)
-        label.setForegroundRole(QPalette.ToolTipText)
+        label.setForegroundRole(QPalette.ColorRole.ToolTipText)
         return label
 
     def _link(self, term_id: str) -> QPushButton:
@@ -175,13 +175,13 @@ class HoverCard(QFrame):
         button.setObjectName(f"glossary_link_{term_id}")
         button.setFlat(True)
         button.setAutoDefault(False)
-        button.setCursor(Qt.PointingHandCursor)
-        button.setFocusPolicy(Qt.StrongFocus)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         font = QFont(button.font())
         font.setUnderline(True)
         button.setFont(font)
         palette = button.palette()
-        palette.setColor(QPalette.ButtonText, palette.color(QPalette.Link))
+        palette.setColor(QPalette.ColorRole.ButtonText, palette.color(QPalette.ColorRole.Link))
         button.setPalette(palette)
         button.setToolTip(plain_tooltip(ui_text("words.card.more_tip", self.lang, url=url)))
         button.setAccessibleName(shown)
@@ -196,7 +196,7 @@ class HoverCard(QFrame):
         self.close()
 
     def keyPressEvent(self, event) -> None:  # noqa: N802 - Qt's name
-        if event.key() == Qt.Key_Escape:
+        if event.key() == Qt.Key.Key_Escape:
             self.close()
             return
         super().keyPressEvent(event)
@@ -216,7 +216,7 @@ class HoverCard(QFrame):
         self.move(x, y)
         self.show()
         if self.pinned and self.links:
-            self.links[0].setFocus(Qt.PopupFocusReason)
+            self.links[0].setFocus(Qt.FocusReason.PopupFocusReason)
 
 
 class _HoverController(QObject):
@@ -283,17 +283,18 @@ class _HoverController(QObject):
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 - Qt's name
         kind = event.type()
         if self.card is not None and obj is self.card:
-            if kind == QEvent.Enter:
+            if kind == QEvent.Type.Enter:
                 self.hide_timer.stop()
-            elif kind == QEvent.Leave and not self.card.pinned:
+            elif kind == QEvent.Type.Leave and not self.card.pinned:
                 self.hide_timer.start(HIDE_DELAY_MS)
             return False
         if not isinstance(obj, QWidget):
             return False
-        if kind == QEvent.ShortcutOverride and _plain_f1(event) and (_terms_of(obj) or _terms_of(obj, F1_PROPERTY)):
+        if kind == QEvent.Type.ShortcutOverride and _plain_f1(event) \
+                and (_terms_of(obj) or _terms_of(obj, F1_PROPERTY)):
             event.accept()   # a marked field keeps F1 for its card, even when a window action (Help) uses F1
             return True
-        if kind == QEvent.KeyPress and _plain_f1(event):
+        if kind == QEvent.Type.KeyPress and _plain_f1(event):
             terms = _terms_of(obj) or _terms_of(obj, F1_PROPERTY)
             if terms:
                 self.show_for(obj, pinned=True, terms=terms)
@@ -301,22 +302,22 @@ class _HoverController(QObject):
             return False
         if not _terms_of(obj):
             return False
-        if kind == QEvent.ToolTip:   # the person rested on it: the card instead of the plain tooltip
+        if kind == QEvent.Type.ToolTip:   # the person rested on it: the card instead of the plain tooltip
             if self.owner is not obj:
                 self.show_for(obj)
             return True
-        if kind == QEvent.Enter:
+        if kind == QEvent.Type.Enter:
             self.hide_timer.stop()
             if self.owner is not obj:
                 self.pending = obj
                 self.show_timer.start(SHOW_DELAY_MS)
-        elif kind == QEvent.Leave:
+        elif kind == QEvent.Type.Leave:
             if self.pending is obj:
                 self.show_timer.stop()
                 self.pending = None
             if self.owner is obj and self.card is not None and not self.card.pinned:
                 self.hide_timer.start(HIDE_DELAY_MS)
-        elif kind in (QEvent.MouseButtonPress, QEvent.Hide, QEvent.DeferredDelete):
+        elif kind in (QEvent.Type.MouseButtonPress, QEvent.Type.Hide, QEvent.Type.DeferredDelete):
             if self.pending is obj:
                 self.show_timer.stop()
                 self.pending = None
@@ -355,7 +356,7 @@ def explain(widget: _Widget, *terms: str, lang: Optional[str] = None) -> _Widget
         widget.setProperty(LANG_PROPERTY, lang)
     _describe(widget, marked, lang or widget.property(LANG_PROPERTY) or None)
     if isinstance(widget, QLabel):
-        widget.setCursor(Qt.WhatsThisCursor)   # the usual sign that help is there
+        widget.setCursor(Qt.CursorShape.WhatsThisCursor)   # the usual sign that help is there
         buddy = widget.buddy()
         if buddy is not None:
             _mark_buddy(buddy, marked, lang)
@@ -377,7 +378,7 @@ def term_label(text: str, *terms: str, parent: Optional[QWidget] = None, buddy: 
     """A plain-text label marked with `terms`; with `buddy`, the label names that field (its mnemonic focuses it,
     F1 on the field opens the card, and the field's accessible name is the label's text)."""
     label = QLabel(parent)
-    label.setTextFormat(Qt.PlainText)
+    label.setTextFormat(Qt.TextFormat.PlainText)
     label.setText(text)
     if buddy is not None:
         label.setBuddy(buddy)
@@ -394,8 +395,8 @@ def help_button(term_id: str, parent: Optional[QWidget] = None, lang: Optional[s
     button.setText("?")
     button.setObjectName(f"help_{term_id}")
     button.setAutoRaise(True)
-    button.setFocusPolicy(Qt.StrongFocus)
-    button.setCursor(Qt.WhatsThisCursor)
+    button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+    button.setCursor(Qt.CursorShape.WhatsThisCursor)
     button.setAccessibleName(ui_text("words.help.name", lang, term=shown))
     button.setToolTip(plain_tooltip(ui_text("words.help.tip", lang, term=shown)))
     explain(button, term_id, lang=lang)

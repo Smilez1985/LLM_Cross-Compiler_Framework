@@ -36,7 +36,7 @@ class DoorbellSettings(QWidget):
         self.edit_prefix = self._edit("edit_bell_prefix", form, "bell.field.prefix")
         self.edit_ca = self._edit("edit_bell_ca_file", form, "bell.field.ca_file")
         self.edit_password = self._edit("edit_bell_password", form, "bell.field.password")
-        self.edit_password.setEchoMode(QLineEdit.Password)
+        self.edit_password.setEchoMode(QLineEdit.EchoMode.Password)
         layout.addLayout(form)
         row = QHBoxLayout()
         self.btn_save = QPushButton(self._t("bell.save"), self)

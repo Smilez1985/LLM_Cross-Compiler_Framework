@@ -110,14 +110,14 @@ class TargetsDialog(QDialog):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("table_targets")
         self.table.setHorizontalHeaderLabels([self._t(c) for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.doubleClicked.connect(lambda _index: self._check())
         layout.addWidget(self.table)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_check = QPushButton(button_text(self._t("bld.targets.check")), self)
         self.btn_check.setObjectName("btn_targets_check")
         self.btn_reload = QPushButton(button_text(self._t("bld.targets.reload")), self)
@@ -140,7 +140,7 @@ class TargetsDialog(QDialog):
                              (self.btn_delete, self._delete), (self.btn_reload, self._reload)):
             button.setAutoDefault(False)
             button.clicked.connect(slot)
-            buttons.addButton(button, QDialogButtonBox.ActionRole)
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.table.itemSelectionChanged.connect(self._update_delete)
@@ -176,7 +176,7 @@ class TargetsDialog(QDialog):
             for column, value in enumerate(values):
                 cell = QTableWidgetItem(one_line(value))   # plain text, never rich text
                 if column == 0:
-                    cell.setData(Qt.UserRole, target.id)
+                    cell.setData(Qt.ItemDataRole.UserRole, target.id)
                 self.table.setItem(row, column, cell)
             if select is not None and str(target.id).casefold() == str(select).casefold():
                 self.table.selectRow(row)
@@ -192,7 +192,7 @@ class TargetsDialog(QDialog):
         if not rows:
             return None
         item = self.table.item(rows[0].row(), 0)
-        return item.data(Qt.UserRole) if item is not None else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def _check(self) -> None:
         name = self.selected()

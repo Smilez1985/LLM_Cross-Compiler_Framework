@@ -52,7 +52,7 @@ class CloudCacheBox(QGroupBox):
         self.lbl_info = plain_label("", self)
         self.lbl_info.setObjectName("lbl_cloud_cache_info")
         self.lbl_info.setWordWrap(True)
-        self.lbl_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.lbl_info.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.lbl_info)
         row = QHBoxLayout()
         self.btn_apply = QPushButton(button_text(self._t("cloud_cache.apply")), self)

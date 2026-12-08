@@ -131,7 +131,7 @@ def test_the_ai_settings_carry_the_badge_and_the_sentence(qapp, tmp_path):
     try:
         assert dialog.lbl_experimental.text().startswith("Experimental")
         assert SENTENCE_EN in dialog.lbl_experimental.text()
-        assert dialog.lbl_experimental.textFormat() == dialogs.Qt.PlainText
+        assert dialog.lbl_experimental.textFormat() == dialogs.Qt.TextFormat.PlainText
     finally:
         dialog.close()
 

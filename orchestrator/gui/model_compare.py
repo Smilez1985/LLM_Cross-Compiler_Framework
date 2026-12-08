@@ -64,8 +64,8 @@ class ModelCompareDialog(QDialog):
         self.list_compare_models.setObjectName("list_compare_models")
         for row in self.rows:
             item = QListWidgetItem(row.name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Unchecked)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
             self.list_compare_models.addItem(item)
         layout.addWidget(self.list_compare_models, stretch=1)
         form = QFormLayout()
@@ -83,22 +83,22 @@ class ModelCompareDialog(QDialog):
         self.txt_compare_result.setObjectName("txt_compare_result")
         self.txt_compare_result.setReadOnly(True)
         layout.addWidget(self.txt_compare_result, stretch=1)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_compare_run = QPushButton(button_text(self._t("compare.run")), self)
         self.btn_compare_run.setObjectName("btn_compare_run")
         self.btn_compare_run.setAutoDefault(False)
         self.btn_compare_run.clicked.connect(lambda _=False: self.run())
-        buttons.addButton(self.btn_compare_run, QDialogButtonBox.ActionRole)
+        buttons.addButton(self.btn_compare_run, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        worker_relay().done.connect(self._done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._done, Qt.ConnectionType.QueuedConnection)
 
     def _t(self, key: str, **values: Any) -> str:
         return ui_text(key, self.lang, **values)
 
     def chosen(self) -> List[Any]:
         return [self.rows[i] for i in range(self.list_compare_models.count())
-                if self.list_compare_models.item(i).checkState() == Qt.Checked]
+                if self.list_compare_models.item(i).checkState() == Qt.CheckState.Checked]
 
     def base(self) -> Optional[Any]:
         index = self.cmb_compare_base.currentData()

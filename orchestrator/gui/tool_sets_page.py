@@ -52,10 +52,11 @@ class ToolSetEditDialog(QDialog):
         held = None if current is None else current.tools
         for spec in tools:
             item = QListWidgetItem(f"{spec.name} - {spec.title}")
-            item.setData(Qt.UserRole, spec.name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if held is None and current is not None or held and spec.name in held
-                               else Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, spec.name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if held is None and current is not None or held
+                               and spec.name in held
+                               else Qt.CheckState.Unchecked)
             self.lst_tools.addItem(item)
         layout.addWidget(self.lst_tools, 1)
         layout.addWidget(plain_label(ui_text("tsets.edit.windows", self.lang), self))
@@ -64,9 +65,9 @@ class ToolSetEditDialog(QDialog):
         shown_windows = set(current.windows) if current is not None else set()
         for window in windows:
             item = QListWidgetItem(window)
-            item.setData(Qt.UserRole, window)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked if window in shown_windows else Qt.Unchecked)
+            item.setData(Qt.ItemDataRole.UserRole, window)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked if window in shown_windows else Qt.CheckState.Unchecked)
             self.lst_windows.addItem(item)
         self.lst_windows.setMaximumHeight(140)
         layout.addWidget(self.lst_windows)
@@ -76,15 +77,16 @@ class ToolSetEditDialog(QDialog):
             if editing:
                 self.edt_name.setText(current.name)
                 self.edt_name.setReadOnly(True)
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel, parent=self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel,
+                                   parent=self)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
     @staticmethod
     def _checked(widget: QListWidget) -> List[str]:
-        return [widget.item(i).data(Qt.UserRole) for i in range(widget.count())
-                if widget.item(i).checkState() == Qt.Checked]
+        return [widget.item(i).data(Qt.ItemDataRole.UserRole) for i in range(widget.count())
+                if widget.item(i).checkState() == Qt.CheckState.Checked]
 
     def tools(self) -> List[str]:
         return self._checked(self.lst_tools)
@@ -114,10 +116,10 @@ class ToolSetsPage(QWidget):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("tbl_tool_sets")
         self.table.setHorizontalHeaderLabels([self._t(f"tsets.col.{c}") for c in COLUMNS])
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.itemSelectionChanged.connect(self._show_selected)
         layout.addWidget(self.table, 1)
         self.txt_tools = QPlainTextEdit(self)
@@ -245,7 +247,7 @@ class ToolSetsPage(QWidget):
         return True
 
     def _run_editor(self, dialog: ToolSetEditDialog, create: bool) -> None:
-        if dialog.exec() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.save_set(dialog.edt_name.text().strip(), dialog.tools(), dialog.edt_title.text().strip(),
                       dialog.edt_description.text().strip(), dialog.windows(), create=create)

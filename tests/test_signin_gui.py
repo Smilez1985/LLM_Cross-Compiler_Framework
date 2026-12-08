@@ -80,7 +80,7 @@ def widget_texts(widget):
     """Every text a person can read in `widget`: labels, buttons, line edits, table cells."""
     from PySide6.QtWidgets import QAbstractButton, QLabel, QLineEdit, QTableWidget
     texts = [w.text() for w in widget.findChildren(QLabel)] + [w.text() for w in widget.findChildren(QAbstractButton)]
-    texts += [w.text() for w in widget.findChildren(QLineEdit) if w.echoMode() == QLineEdit.Normal]
+    texts += [w.text() for w in widget.findChildren(QLineEdit) if w.echoMode() == QLineEdit.EchoMode.Normal]
     for table in widget.findChildren(QTableWidget):
         texts += [table.item(r, c).text() for r in range(table.rowCount()) for c in range(table.columnCount())
                   if table.item(r, c) is not None]
@@ -94,14 +94,14 @@ class Boxes:
         from PySide6.QtWidgets import QMessageBox
         from orchestrator.gui import plain
         self.asked, self.answer = [], answer
-        buttons = {"yes": QMessageBox.Yes, "no": QMessageBox.No}
+        buttons = {"yes": QMessageBox.StandardButton.Yes, "no": QMessageBox.StandardButton.No}
 
         def fake(box):
             default = box.defaultButton()
             self.asked.append(SimpleNamespace(text=box.text(), default_is_no=default is not None and default is
-                                              box.button(QMessageBox.No)))
-            if box.button(QMessageBox.Yes) is None:
-                return int(QMessageBox.Ok)
+                                              box.button(QMessageBox.StandardButton.No)))
+            if box.button(QMessageBox.StandardButton.Yes) is None:
+                return int(QMessageBox.StandardButton.Ok)
             return int(buttons[self.answer])
 
         monkeypatch.setattr(plain, "_exec", fake)
@@ -491,13 +491,13 @@ class TestSignInOverview:
             asked.append((text, default))
             return answers[-1]
 
-        answers = [sign_in.QMessageBox.No]
+        answers = [sign_in.QMessageBox.StandardButton.No]
         monkeypatch.setattr(sign_in.QMessageBox, "question", question)
         panel.forms["none"].btn_forget.click()
         assert asked[0] == ("Forget the remembered server address and method of Ollama (local)?",
-                            sign_in.QMessageBox.No)
+                            sign_in.QMessageBox.StandardButton.No)
         assert service.config.get("ai_base_url_ollama") == "http://127.0.0.1:11500/v1"
-        answers.append(sign_in.QMessageBox.Yes)
+        answers.append(sign_in.QMessageBox.StandardButton.Yes)
         panel.forms["none"].btn_forget.click()
         assert wait_for(qapp, lambda: not panel.busy and "forgotten" in panel.lbl_result.text())
         assert service.config.get("ai_base_url_ollama", None) in (None, "")

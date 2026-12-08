@@ -272,7 +272,7 @@ def test_the_console_sits_beside_the_chat_and_is_remembered(main_window, qapp):
     win.chat_window.notice.btn_ok.click()   # the notice on Ditto is read (until then a restart shows the chat)
     dock = win.findChild(QDockWidget, "consoleDock")
     assert dock is win.console_dock and dock.isHidden(), "hidden at the first start"
-    assert win.dockWidgetArea(dock) == Qt.RightDockWidgetArea == win.dockWidgetArea(win.chat_dock)
+    assert win.dockWidgetArea(dock) == Qt.DockWidgetArea.RightDockWidgetArea == win.dockWidgetArea(win.chat_dock)
     view = win.view_menu.actions()
     assert view[0] is win.chat_dock.toggleViewAction() and view[2] is dock.toggleViewAction()
     assert view[2].shortcut() == QKeySequence("Shift+F9") and view[2].objectName() == "act_view_console"

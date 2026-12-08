@@ -49,7 +49,7 @@ def test_deletion_dialog_shows_full_path_name_size_kind(qapp):
                       "File name: pre_ingest_1.jsonl.gz", "Size: 1.5 GB", "What it is: backup of the knowledge base",
                       "Docker id: sha256:" + "3" * 64, "Size: 2.0 GB"):
             assert words in text, words
-        assert all(label.textFormat() == Qt.PlainText for label in labels(dialog)), "a name is never markup"
+        assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels(dialog)), "a name is never markup"
         assert dialog.btn_no.isDefault() and not dialog.btn_yes.isDefault(), "No is the default button"
         assert dialog.radio_trash.isChecked() and not dialog.radio_permanent.isChecked(), "the trash first"
         assert dialog.btn_no.text() == "No, keep everything"
@@ -183,16 +183,16 @@ def test_the_trash_window_restores_and_empties_only_the_ticked_entries(qapp, tmp
     dialog = TrashDialog(trash, lang="en")
     try:
         assert dialog.table.rowCount() == 3
-        assert [dialog.table.item(r, 0).checkState() for r in range(3)] == [Qt.Unchecked] * 3
+        assert [dialog.table.item(r, 0).checkState() for r in range(3)] == [Qt.CheckState.Unchecked] * 3
         assert dialog.table.item(0, 6).text() == str(folder / "s1.jsonl.gz"), "where it came from, full path"
         assert "Nothing leaves the trash by itself" in dialog.intro.text()
         dialog._restore()
         assert told[-1] == "Tick at least one entry first." and len(trash.entries()) == 3
-        dialog.table.item(0, 0).setCheckState(Qt.Checked)
+        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
         dialog._restore()
         assert (folder / "s1.jsonl.gz").is_file() and "Restored s1" in told[-1]
         shown = answer_dialog(monkeypatch, yes=False)
-        dialog.table.item(1, 0).setCheckState(Qt.Checked)
+        dialog.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
         dialog._delete()
         assert len(trash.entries()) == 2 and "s3" in shown[0] and ".trash" in shown[0]
         answer_dialog(monkeypatch)
@@ -216,10 +216,10 @@ def test_the_snapshots_window_deletes_and_exports_only_the_ticked_snapshots(qapp
     told = boxes(monkeypatch)
     dialog = window.KnowledgeSnapshotsDialog(state, framework=framework, lang="en")
     try:
-        assert [dialog.table.item(r, 0).checkState() for r in range(3)] == [Qt.Unchecked] * 3
+        assert [dialog.table.item(r, 0).checkState() for r in range(3)] == [Qt.CheckState.Unchecked] * 3
         assert "nothing is ticked" in dialog.intro.text()
-        dialog.table.item(0, 0).setCheckState(Qt.Checked)
-        dialog.table.item(2, 0).setCheckState(Qt.Checked)
+        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        dialog.table.item(2, 0).setCheckState(Qt.CheckState.Checked)
         shown = answer_dialog(monkeypatch)
         dialog._delete()
         assert str(folder / "pre_ingest_1.jsonl.gz") in shown[0] and "pre_ingest_2" not in shown[0]
@@ -230,7 +230,7 @@ def test_the_snapshots_window_deletes_and_exports_only_the_ticked_snapshots(qapp
         target = tmp_path / "usb"
         target.mkdir()
         monkeypatch.setattr(window.QFileDialog, "getExistingDirectory", lambda *a, **k: str(target))
-        dialog.table.item(0, 0).setCheckState(Qt.Checked)
+        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
         dialog._export()
         assert (target / "pre_ingest_2.jsonl.gz").read_bytes() == (folder / "pre_ingest_2.jsonl.gz").read_bytes()
         assert "Copied and checked (sha256): pre_ingest_2" in told[-1] and "were not changed" in told[-1]

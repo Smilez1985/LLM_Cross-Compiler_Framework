@@ -374,7 +374,7 @@ def test_the_host_key_check_keeps_the_key_of_a_check_that_went_on(qapp, monkeypa
     status = {"value": "known"}
     monkeypatch.setattr(host_key, "read_host_key", lambda folder, host, port: (key, status["value"]))
     monkeypatch.setattr(host_key, "_note", lambda *a: None)
-    monkeypatch.setattr(plain, "_exec", lambda box: plain.QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec", lambda box: plain.QMessageBox.StandardButton.No)
     framework = SimpleNamespace(config=SimpleNamespace(user_state_dir="unused"))
     parent = QWidget()
     check = host_key.HostKeyCheck(parent, framework)

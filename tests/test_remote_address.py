@@ -342,7 +342,7 @@ def test_the_deployment_window_refuses_it_too(qapp, make_framework, tmp_path, mo
     from orchestrator.gui import plain
     from orchestrator.gui.deployment_window import DeploymentWindow
     told = []
-    monkeypatch.setattr(plain, "_exec", lambda box: told.append(box.text()) or plain.QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec", lambda box: told.append(box.text()) or plain.QMessageBox.StandardButton.No)
     win = DeploymentWindow(make_window_framework.__wrapped__(make_framework, tmp_path))
     win.cb_device.setEditText("myboard.local")
     for user in ("ſudo", "piK"):

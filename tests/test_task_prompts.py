@@ -271,7 +271,7 @@ class TestBaseImages:
         shown = []
 
         class Box:
-            Information, Ok = 1, 1
+            Icon, StandardButton = wizards.QMessageBox.Icon, wizards.QMessageBox.StandardButton   # the real enums
 
             def __init__(self, icon, title, text, buttons, parent):
                 shown.append({"title": title, "text": text})
@@ -288,7 +288,7 @@ class TestBaseImages:
             image = "nvcr.io/nvidia/debian-base:1"  # has "debian" in its name, but is not debian:bookworm-slim
             wizard.on_ai_finished({**MODULE, "base_os": image, "base_image_reason": "vendor <b>image</b>"})
             assert wizard.rad_custom.isChecked() and wizard.custom_os_edit.text() == image
-            assert shown[-1]["format"] == wizards.Qt.PlainText
+            assert shown[-1]["format"] == wizards.Qt.TextFormat.PlainText
             assert "Other registry: nvcr.io" in shown[-1]["text"] and "outside the build sandbox" in shown[-1]["text"]
         finally:
             wizard.close()
@@ -324,7 +324,7 @@ class TestTheWizardMarksAiModules:
         boxes = []
 
         class Box:
-            Information, Critical, Ok = 1, 2, 1
+            Icon, StandardButton = wizards.QMessageBox.Icon, wizards.QMessageBox.StandardButton   # the real enums
 
             def __init__(self, icon, title, text, buttons, parent):
                 boxes.append({"title": title, "text": text, "icon": icon})
@@ -381,5 +381,5 @@ class TestTheWizardMarksAiModules:
 
 def ditto_wizard_plain_text():
     from orchestrator.gui import wizards
-    return wizards.Qt.PlainText
+    return wizards.Qt.TextFormat.PlainText
 

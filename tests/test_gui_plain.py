@@ -81,19 +81,19 @@ def test_no_autotext_message_boxes_with_untrusted_text(monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QMessageBox
     shown = []
-    monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box) or QMessageBox.No)
+    monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box) or QMessageBox.StandardButton.No)
     assert plain.ask(None, "Question", MARKUP) is False
     box = shown[0]
-    assert box.textFormat() == Qt.PlainText and box.text() == MARKUP
-    assert box.defaultButton() is box.button(QMessageBox.No), "No is the default of every question"
+    assert box.textFormat() == Qt.TextFormat.PlainText and box.text() == MARKUP
+    assert box.defaultButton() is box.button(QMessageBox.StandardButton.No), "No is the default of every question"
     plain.plain_box(None, "warning", "Title", MARKUP)
-    assert shown[1].textFormat() == Qt.PlainText
+    assert shown[1].textFormat() == Qt.TextFormat.PlainText
     offenders = {p.name: box_offenders(p.read_text(encoding="utf-8"), allow_constructor=p.name == "plain.py")
                  for p in SCANNED}
     assert {k: v for k, v in offenders.items() if v} == {}
     # The scan catches what the rule forbids.
     sample = ('QMessageBox.critical(self, "Error", f"failed: {e}")\nQMessageBox.information(self, "t", str(x))\n'
-              'QMessageBox(QMessageBox.Warning, "t", text)\nQMessageBox.warning(self, "t", "constant")\n'
+              'QMessageBox(QMessageBox.Icon.Warning, "t", text)\nQMessageBox.warning(self, "t", "constant")\n'
               'QMessageBox.question(self, t("a"), t("history.clear.question"))\n')
     assert len(box_offenders(sample)) == 3
 

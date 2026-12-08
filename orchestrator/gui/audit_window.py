@@ -59,7 +59,7 @@ class AuditLogWindow(QDialog):
         self.running: Optional[str] = None   # the work running off the GUI thread: check, archive or summary
         self.threads: List[bool] = []        # per finished work: whether it ran on the GUI thread (tests)
         self._jobs: Dict[object, Callable[[bool, Any], None]] = {}
-        worker_relay().done.connect(self._relay_done, Qt.QueuedConnection)
+        worker_relay().done.connect(self._relay_done, Qt.ConnectionType.QueuedConnection)
         self.setWindowTitle(self._t("tmcp.audit.title"))
         self.resize(1180, 620)
         layout = QVBoxLayout(self)
@@ -117,11 +117,11 @@ class AuditLogWindow(QDialog):
         self.check_result = plain_label("")
         self.check_result.setObjectName("lbl_audit_check")
         layout.addWidget(self.check_result)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_check = self._button("btn_audit_check", "tmcp.audit.check", self.check)
         self.btn_archive = self._button("btn_audit_archive", "tmcp.audit.archive", self.archive)
         for button in (self.btn_check, self.btn_archive):
-            buttons.addButton(button, QDialogButtonBox.ActionRole)
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.load()
@@ -141,9 +141,9 @@ class AuditLogWindow(QDialog):
     def _table(self, name: str) -> QTableWidget:
         table = QTableWidget(0, 0, self)
         table.setObjectName(name)
-        table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         table.horizontalHeader().setStretchLastSection(True)
         return table
 

@@ -257,7 +257,7 @@ class TestBuilderForm:
         found = [bi.EarlierBuild("a_" + "1" * 16, "builds:x", {"path": "/srv/<b>x</b>", "created": "2026-10-15"},
                                  "identical")]
         assert artifact_save.ask_earlier(None, found) == "cancel"
-        assert boxes[0].textFormat() == Qt.PlainText and "/srv/<b>x</b>" in boxes[0].text()
+        assert boxes[0].textFormat() == Qt.TextFormat.PlainText and "/srv/<b>x</b>" in boxes[0].text()
         assert boxes[0].defaultButton().text() == "Use the existing build"
 
 

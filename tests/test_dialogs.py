@@ -62,8 +62,8 @@ def message_boxes(monkeypatch):
     shown = []
 
     class RecordingMessageBox:
-        Yes, No = dialogs.QMessageBox.Yes, dialogs.QMessageBox.No
-        answer, asked = dialogs.QMessageBox.Yes, []  # questions are answered, not counted as messages
+        StandardButton = dialogs.QMessageBox.StandardButton   # the real enum: the code reads its full names
+        answer, asked = StandardButton.Yes, []  # questions are answered, not counted as messages
 
         @classmethod
         def question(cls, parent, title, text, *args):
@@ -173,7 +173,7 @@ class TestAIConfigurationDialog:
         dlg._save_config()
 
         assert message_boxes == []
-        assert dlg.result() == dialogs.QDialog.Accepted
+        assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert framework.secrets_manager.store["anthropic_api_key"] == "sk-ant-test-key-0123456789abcdef"
         assert framework.rag_requests == 1
         assert framework.ditto_manager.reloads == 1
@@ -209,7 +209,7 @@ class TestAIConfigurationDialog:
         assert "Stored" in dlg.txt_api_key.placeholderText()
         dlg._save_config()
 
-        assert dlg.result() == dialogs.QDialog.Accepted
+        assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert fw.secrets_manager.store == {"openai_api_key": "sk-stored-0123456789abcdefghij"}
 
     def test_ollama_needs_no_key(self, qapp, framework, message_boxes):
@@ -222,7 +222,7 @@ class TestAIConfigurationDialog:
         dlg.txt_base_url.setText("http://192.168.1.20:11434/v1")
         dlg._save_config()
 
-        assert dlg.result() == dialogs.QDialog.Accepted
+        assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert framework.config.get("ai_base_url") == "http://192.168.1.20:11434/v1"
 
     def test_custom_endpoint_requires_base_url(self, qapp, framework, message_boxes):
@@ -259,7 +259,7 @@ class TestAIConfigurationDialog:
 
         dlg.txt_base_url.setText("http://192.168.1.30:8000/v1")
         dlg._save_config()
-        assert dlg.result() == dialogs.QDialog.Accepted
+        assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert framework.config.get("ai_provider") == "custom" and framework.config.get("offline_mode") is True
 
         named = AIConfigurationDialog(framework)
@@ -268,7 +268,7 @@ class TestAIConfigurationDialog:
         named.chk_offline.setChecked(True)
         named.txt_base_url.setText("http://llm-box.local:8000/v1")
         named._save_config()
-        assert wait_for(qapp, lambda: named.result() == dialogs.QDialog.Accepted), message_boxes
+        assert wait_for(qapp, lambda: named.result() == dialogs.QDialog.DialogCode.Accepted), message_boxes
 
     def test_a_dialog_cancelled_during_the_address_check_saves_nothing(self, qapp, framework, message_boxes,
                                                                         monkeypatch):
@@ -297,7 +297,7 @@ class TestAIConfigurationDialog:
             qapp.processEvents()
             time.sleep(0.01)
         assert {key: framework.config.get(key) for key in saved} == saved, "nothing is saved"
-        assert dlg.result() == dialogs.QDialog.Rejected and message_boxes == []
+        assert dlg.result() == dialogs.QDialog.DialogCode.Rejected and message_boxes == []
 
     def test_offline_mode_checks_a_vpn_address_in_a_worker_first(self, qapp, framework, message_boxes, monkeypatch):
         """Review offline-lan-v: a literal Headscale address needs the VPN check (the tailscale command), which never
@@ -325,7 +325,7 @@ class TestAIConfigurationDialog:
         dlg.chk_offline.setChecked(True)
         dlg.txt_base_url.setText("http://100.64.0.5:8000/v1")
         dlg._save_config()
-        assert wait_for(qapp, lambda: dlg.result() == dialogs.QDialog.Accepted), message_boxes
+        assert wait_for(qapp, lambda: dlg.result() == dialogs.QDialog.DialogCode.Accepted), message_boxes
         assert on_gui_thread == [False, False, False], "the tailscale command ran in a worker thread"
 
     def test_offline_mode_accepts_only_local_providers(self, qapp, framework, message_boxes):
@@ -339,7 +339,7 @@ class TestAIConfigurationDialog:
 
         select_provider(dlg, "ollama")
         dlg._save_config()
-        assert dlg.result() == dialogs.QDialog.Accepted
+        assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert framework.config.get("offline_mode") is True and framework.config.get("ai_provider") == "ollama"
 
     def test_switching_to_cloud_provider_drops_old_base_url(self, qapp, framework, tmp_path, message_boxes):
@@ -369,7 +369,7 @@ class TestAIConfigurationDialog:
         assert dlg.txt_api_key.isEnabled()
 
         dlg._save_config()
-        assert dlg.result() == dialogs.QDialog.Accepted
+        assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert framework.secrets_manager.store == {}
 
         dlg2 = AIConfigurationDialog(framework)
@@ -391,7 +391,7 @@ class TestAIConfigurationDialog:
         dlg.txt_base_url.setText("http://192.168.1.20:8000/v1")
         dlg.txt_api_key.setText(key)
         dlg._save_config()
-        assert message_boxes == [] and dlg.result() == dialogs.QDialog.Accepted
+        assert message_boxes == [] and dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert vault.list_secrets() == [credential_name("custom", "api_key", "http://192.168.1.20:8000")]
 
         dlg2 = AIConfigurationDialog(fw)
@@ -613,7 +613,7 @@ class TestAIConfigurationDialog:
         framework.config.set("ai_auth_anthropic", "ant_profile")
         message_boxes.clear()
         dlg._save_config()
-        assert message_boxes == [] and dlg.result() == dialogs.QDialog.Accepted
+        assert message_boxes == [] and dlg.result() == dialogs.QDialog.DialogCode.Accepted
 
     def test_workspace_id_is_validated_and_saved(self, qapp, framework, tmp_path, message_boxes):
         workspace = "wrkspc_" + "01Abc"
@@ -632,7 +632,7 @@ class TestAIConfigurationDialog:
         message_boxes.clear()
         dlg.txt_workspace.setText(f" {workspace} ")
         dlg._save_config()
-        assert message_boxes == [] and dlg.result() == dialogs.QDialog.Accepted
+        assert message_boxes == [] and dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert ConfigManager(tmp_path).get("ai_anthropic_workspace_id") == workspace
         assert AIConfigurationDialog(framework).txt_workspace.text() == workspace
 
@@ -706,7 +706,7 @@ class TestAIConfigurationDialog:
         vault = SecretsManager(tmp_path / "state")
         assert vault.initialize(), vault.storage_error
         fw = FakeFramework(ConfigManager(tmp_path), vault)
-        dialogs.QMessageBox.answer = dialogs.QMessageBox.No
+        dialogs.QMessageBox.answer = dialogs.QMessageBox.StandardButton.No
 
         def save(url):
             dlg = AIConfigurationDialog(fw)
@@ -717,11 +717,12 @@ class TestAIConfigurationDialog:
             dlg._save_config()
             return dlg
 
-        assert save("http://192.0.2.10:8000/v1").result() != dialogs.QDialog.Accepted
+        assert save("http://192.0.2.10:8000/v1").result() != dialogs.QDialog.DialogCode.Accepted
         assert vault.list_secrets() == [] and "192.0.2.10:8000" in dialogs.QMessageBox.asked[0]
-        dialogs.QMessageBox.answer = dialogs.QMessageBox.Yes
-        assert save("http://192.0.2.10:8000/v1").result() == dialogs.QDialog.Accepted and vault.list_secrets()
-        assert save("http://127.0.0.1:8000/v1").result() == dialogs.QDialog.Accepted
+        dialogs.QMessageBox.answer = dialogs.QMessageBox.StandardButton.Yes
+        assert save("http://192.0.2.10:8000/v1").result() == dialogs.QDialog.DialogCode.Accepted \
+            and vault.list_secrets()
+        assert save("http://127.0.0.1:8000/v1").result() == dialogs.QDialog.DialogCode.Accepted
         assert len(dialogs.QMessageBox.asked) == 2 and message_boxes == [], "this computer: no question"
 
     def test_a_key_typed_here_replaces_the_method_a_sign_in_remembered(self, qapp, tmp_path, framework,
@@ -734,7 +735,7 @@ class TestAIConfigurationDialog:
         dlg.cb_model.setCurrentText("some-model")
         dlg.txt_api_key.setText("sk-ant-" + "api03-" + "K" * 40)
         dlg._save_config()
-        assert message_boxes == [] and dlg.result() == dialogs.QDialog.Accepted
+        assert message_boxes == [] and dlg.result() == dialogs.QDialog.DialogCode.Accepted
         assert ConfigManager(tmp_path).get("ai_auth_anthropic") == "api_key"
         framework.config.set("ai_auth_anthropic", "ant_profile")
         dlg = AIConfigurationDialog(framework)
@@ -778,7 +779,7 @@ class TestURLInputDialog:
         dlg.validate_and_accept()
 
         assert message_boxes == []
-        assert dlg.result() == dialogs.QDialog.Accepted
+        assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
 
     def test_empty_input_is_rejected(self, qapp, message_boxes):
         dlg = URLInputDialog()
@@ -1088,7 +1089,7 @@ class TestDeepIngestControls:
     def test_progress_shows_urls_as_plain_escaped_text(self, wizard):
         wizard.on_crawl_page(1, 5, "https://docs.example/<b>x</b>‮" + "a" * 300)
         text = wizard.status_label.text()
-        assert wizard.status_label.textFormat() == dialogs.Qt.PlainText
+        assert wizard.status_label.textFormat() == dialogs.Qt.TextFormat.PlainText
         assert "\\u202e" in text and "‮" not in text and text.endswith("...") and len(text) < 160
 
     def test_outcomes_get_their_own_box_and_reset_the_controls(self, wizard, wizard_boxes):
@@ -1147,7 +1148,7 @@ class TestDeepIngestControls:
         release.set()
         assert wait_for(qapp, lambda: not wizard.isVisible())
         assert events == [("stored", True)] and not wizard.crawl_worker.isRunning()
-        assert wizard.result() == dialogs.QDialog.Rejected
+        assert wizard.result() == dialogs.QDialog.DialogCode.Rejected
 
     def test_deep_ingest_shows_the_notice_once_then_crawls_in_the_background(self, qapp, wizard, tmp_path,
                                                                            monkeypatch, wizard_boxes):
@@ -1169,7 +1170,7 @@ class TestDeepIngestControls:
                 assert config is cfg   # the crawl options start from the user's settings
 
             def exec(self):
-                return wizards.QDialog.Accepted
+                return wizards.QDialog.DialogCode.Accepted
 
             def get_urls(self):
                 return ["https://docs.example/"]
@@ -1235,7 +1236,7 @@ class TestDeepIngestControls:
                 pass
 
             def exec(self):
-                return wizards.QDialog.Accepted
+                return wizards.QDialog.DialogCode.Accepted
 
             def get_urls(self):
                 return ["https://docs.example/"]
@@ -1254,7 +1255,7 @@ class TestDeepIngestControls:
         wizard.show()
         while wizard.nextId() != -1:
             wizard.next()
-        finish = wizard.button(wizards.QWizard.FinishButton)
+        finish = wizard.button(wizards.QWizard.WizardButton.FinishButton)
         assert finish.isEnabled() and wizard.lbl_crawl_running.isHidden()
 
         # the edit step made the module's files in a scratch folder when it opened (no save): count from here
@@ -1322,7 +1323,7 @@ class TestDeepIngestControls:
                 pass
 
             def exec(self):
-                return wizards.QDialog.Accepted
+                return wizards.QDialog.DialogCode.Accepted
 
             def get_urls(self):
                 return urls
@@ -1347,7 +1348,7 @@ class TestCrawlNotice:
         dlg = dialogs.CrawlNoticeDialog(lang="en")
         assert [b.text() for b in dlg.buttons()] == ["&Understood"]
         assert dlg.defaultButton() is dlg.understood and dlg.escapeButton() is dlg.understood
-        assert dlg.checkBox() is None and dlg.textFormat() == dialogs.Qt.PlainText
+        assert dlg.checkBox() is None and dlg.textFormat() == dialogs.Qt.TextFormat.PlainText
         text = dlg.text()
         for needle in ("publicly reachable", "robots.txt", "X-Robots-Tag", "noai", "TDMRep", "stays on this computer",
                        "licence", "release it explicitly", "not a legal confirmation"):
@@ -1365,7 +1366,7 @@ class TestCrawlNotice:
 
         dlg = dialogs.CrawlNoticeDialog(lang="en")
         dlg.show()
-        QTest.keyClick(dlg, dialogs.Qt.Key_Escape)
+        QTest.keyClick(dlg, dialogs.Qt.Key.Key_Escape)
         assert dlg.clickedButton() is dlg.understood and not dlg.isVisible()
 
     def test_spoken_only_once_the_notice_is_visible(self, qapp):
@@ -1525,11 +1526,11 @@ class TestMainWindowWiring:
             # The question is a plain-text box that lists the file (full path, file name, size, what it is).
             from orchestrator.gui import plain
             questions = []
-            answer = main_window.QMessageBox.No
+            answer = main_window.QMessageBox.StandardButton.No
             monkeypatch.setattr(plain, "_exec", lambda box: questions.append(box.text()) or answer)
             win.act_clear_history.trigger()
             assert history.get("model") == ["org/recent-model"], "No keeps the history"
-            answer = main_window.QMessageBox.Yes
+            answer = main_window.QMessageBox.StandardButton.Yes
             win.act_clear_history.trigger()
             assert len(questions) == 2 and "URLs" in questions[0]
             assert f"Full path: {history.path.resolve()}" in questions[0]

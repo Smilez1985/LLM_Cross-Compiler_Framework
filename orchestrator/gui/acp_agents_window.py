@@ -38,7 +38,7 @@ class _Relay(QObject):
 
     def __init__(self, parent: Optional[QObject] = None):
         super().__init__(parent)
-        self.done.connect(lambda callback, result: callback(result), Qt.QueuedConnection)
+        self.done.connect(lambda callback, result: callback(result), Qt.ConnectionType.QueuedConnection)
 
 
 def run_in_worker(relay: _Relay, work: Callable[[], Any], then: Callable[[Any], None]) -> threading.Thread:
@@ -122,10 +122,10 @@ class KeyDialog(QDialog):
         self.txt_variable = QLineEdit(variable)
         self.txt_variable.setObjectName("txt_acp_key_variable")
         self.txt_value = QLineEdit()
-        self.txt_value.setEchoMode(QLineEdit.Password)
+        self.txt_value.setEchoMode(QLineEdit.EchoMode.Password)
         self.txt_value.setObjectName("txt_acp_key_value")
         self.txt_repeat = QLineEdit()
-        self.txt_repeat.setEchoMode(QLineEdit.Password)
+        self.txt_repeat.setEchoMode(QLineEdit.EchoMode.Password)
         form.addRow(ui_text("acp.key.variable", lang), self.txt_variable)
         form.addRow(ui_text("acp.key.value", lang), self.txt_value)
         form.addRow(ui_text("acp.key.repeat", lang), self.txt_repeat)
@@ -172,8 +172,8 @@ class ManageAgentsWindow(QDialog):
         self.tbl_agents.setObjectName("tbl_acp_agents")
         self.tbl_agents.setHorizontalHeaderLabels([ui_text(f"acp.col.{c}", lang) for c in
                                                    ("name", "kind", "version", "from", "internet", "keys")])
-        self.tbl_agents.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tbl_agents.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl_agents.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tbl_agents.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         box.addWidget(self.tbl_agents)
         row = QHBoxLayout()
         self.btn_login = _button("acp.login", "btn_acp_login", lang)
@@ -201,8 +201,8 @@ class ManageAgentsWindow(QDialog):
         self.tbl_registry.setObjectName("tbl_acp_registry")
         self.tbl_registry.setHorizontalHeaderLabels([ui_text(f"acp.col.{c}", lang) for c in
                                                      ("name", "version", "licence", "kind", "description")])
-        self.tbl_registry.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.tbl_registry.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tbl_registry.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tbl_registry.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         box.addWidget(self.tbl_registry)
         row = QHBoxLayout()
         row.addWidget(plain_label(ui_text("acp.kind.label", lang), wrap=False))
@@ -268,7 +268,7 @@ class ManageAgentsWindow(QDialog):
                       ", ".join(e.keys) or "-")
             for col, value in enumerate(values):
                 item = QTableWidgetItem(one_line(value))
-                item.setData(Qt.UserRole, e.id)
+                item.setData(Qt.ItemDataRole.UserRole, e.id)
                 self.tbl_agents.setItem(row, col, item)
         self._show_registry()
 
@@ -283,18 +283,18 @@ class ManageAgentsWindow(QDialog):
         for row, a in enumerate(shown):
             for col, value in enumerate((a.name, a.version, a.license or "-", ", ".join(a.kinds()), a.description)):
                 item = QTableWidgetItem(one_line(value))
-                item.setData(Qt.UserRole, a.id)
+                item.setData(Qt.ItemDataRole.UserRole, a.id)
                 self.tbl_registry.setItem(row, col, item)
 
     def selected_agent(self) -> Optional[str]:
         row = self.tbl_agents.currentRow()
         item = self.tbl_agents.item(row, 0) if row >= 0 else None
-        return item.data(Qt.UserRole) if item is not None else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def selected_registry_agent(self) -> Optional[str]:
         row = self.tbl_registry.currentRow()
         item = self.tbl_registry.item(row, 0) if row >= 0 else None
-        return item.data(Qt.UserRole) if item is not None else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     # --- helpers ----------------------------------------------------------------------------------------------------
 

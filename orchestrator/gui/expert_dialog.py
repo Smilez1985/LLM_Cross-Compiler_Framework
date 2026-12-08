@@ -114,7 +114,7 @@ class ExpertDialog(QDialog):
         self._timer.timeout.connect(self.build_plan)
         self.spin_output.valueChanged.connect(lambda _=0: self._numbers_changed())
         self.spin_searches.valueChanged.connect(lambda _=0: self._numbers_changed())
-        worker_relay().done.connect(self._on_relay, Qt.QueuedConnection)
+        worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self._start(self._load_check, self._checked)   # after the relay is connected: its answer comes through it
 
     # --- building blocks ----------------------------------------------------------------------------------------------

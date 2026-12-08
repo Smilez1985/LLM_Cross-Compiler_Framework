@@ -93,7 +93,7 @@ class AgentLive(QFrame):
     def __init__(self, lang: str = "en", parent: Optional[QWidget] = None):
         super().__init__(parent)
         self.lang = lang
-        self.setFrameShape(QFrame.StyledPanel)
+        self.setFrameShape(QFrame.Shape.StyledPanel)
         box = QVBoxLayout(self)
         top = QHBoxLayout()
         self.caption = text_label("", lang, caption=True)
@@ -196,7 +196,7 @@ class PermissionDialog(QDialog):
         row.addWidget(self.btn_allow)
         row.addWidget(self.btn_reject)
         box.addLayout(row)
-        self.btn_reject.setFocus(Qt.OtherFocusReason)
+        self.btn_reject.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _done(self, answer: str) -> None:
         self.answer = answer
@@ -306,9 +306,9 @@ class AgentChat(QObject):
         self.current_name = ""
         self.running = False
         self.bridge = _Bridge(self)
-        self.bridge.event.connect(self._on_event, Qt.QueuedConnection)
-        self.bridge.ask.connect(self._on_ask, Qt.QueuedConnection)
-        self.bridge.finished.connect(self._on_finished, Qt.QueuedConnection)
+        self.bridge.event.connect(self._on_event, Qt.ConnectionType.QueuedConnection)
+        self.bridge.ask.connect(self._on_ask, Qt.ConnectionType.QueuedConnection)
+        self.bridge.finished.connect(self._on_finished, Qt.ConnectionType.QueuedConnection)
         self.live.stop_requested.connect(self.stop)
         # Tests (and nothing else) may answer the questions without a dialog.
         self.answer_permission: Optional[Callable[[str, Any], str]] = None

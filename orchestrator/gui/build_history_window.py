@@ -98,7 +98,7 @@ class BuildDetailsDialog(QDialog):
         self.text.setReadOnly(True)
         self.text.setPlainText(text)
         layout.addWidget(self.text)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -123,16 +123,16 @@ class BuildHistoryDialog(QDialog):
         self.table = QTableWidget(0, len(COLUMNS), self)
         self.table.setObjectName("table_build_history")
         self.table.setHorizontalHeaderLabels([self._t(f"bld.history.col.{c}") for c in COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.doubleClicked.connect(lambda _index: self.show_details())
         layout.addWidget(self.table)
         self.notice = plain_label("")
         layout.addWidget(self.notice)
-        buttons = QDialogButtonBox(QDialogButtonBox.Close, self)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_details = QPushButton(button_text(self._t("bld.history.details")), self)
         self.btn_details.setObjectName("btn_history_details")
         self.btn_refresh = QPushButton(button_text(self._t("bld.history.refresh")), self)
@@ -145,7 +145,7 @@ class BuildHistoryDialog(QDialog):
                              (self.btn_refresh, self.refresh)):
             button.setAutoDefault(False)
             button.clicked.connect(slot)
-            buttons.addButton(button, QDialogButtonBox.ActionRole)
+            buttons.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.refresh()
@@ -168,9 +168,10 @@ class BuildHistoryDialog(QDialog):
             for column, name in enumerate(COLUMNS):
                 cell = QTableWidgetItem(one_line(values[name]))   # plain text, never rich text
                 if column == 0:
-                    cell.setData(Qt.UserRole, entry.request_id if entry.kind == "request" else
+                    cell.setData(Qt.ItemDataRole.UserRole, entry.request_id if entry.kind == "request" else
                                  str(entry.data.get("request_id") or entry.build_id))
-                    cell.setData(Qt.UserRole + 1, "" if entry.kind == "request" else str(entry.build_id or ""))
+                    cell.setData(Qt.ItemDataRole.UserRole + 1, "" if entry.kind == "request" else str(entry.build_id
+                                                                                                      or ""))
                 self.table.setItem(row, column, cell)
         try:
             proposed = sorted({p.request_id for p in client_proposals(config)})
@@ -185,12 +186,12 @@ class BuildHistoryDialog(QDialog):
         if not rows:
             return None
         item = self.table.item(rows[0].row(), 0)
-        return item.data(Qt.UserRole) if item is not None else None
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else None
 
     def selected_build(self) -> Optional[str]:
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
         item = self.table.item(rows[0].row(), 0) if rows else None
-        return (item.data(Qt.UserRole + 1) or None) if item is not None else None
+        return (item.data(Qt.ItemDataRole.UserRole + 1) or None) if item is not None else None
 
     def decide_interrupted(self) -> str:
         """[Continue or delete...]: the person's question about the chosen build, when it stopped with finished

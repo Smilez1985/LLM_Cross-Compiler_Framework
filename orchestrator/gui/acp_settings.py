@@ -88,9 +88,9 @@ class AcpSettings(QWidget):
         self.table = QTableWidget(0, len(self.COLUMNS), self)
         self.table.setObjectName("table_acp_servers")
         self.table.setHorizontalHeaderLabels([self._t(f"acp.servers.col.{c}") for c in self.COLUMNS])
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._changed)
         layout.addWidget(self.table)
@@ -135,8 +135,8 @@ class AcpSettings(QWidget):
                 row = self.table.rowCount()
                 self.table.insertRow(row)
                 box = QTableWidgetItem("")
-                box.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled)
-                box.setCheckState(Qt.Checked if server.enabled else Qt.Unchecked)
+                box.setFlags(Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+                box.setCheckState(Qt.CheckState.Checked if server.enabled else Qt.CheckState.Unchecked)
                 self.table.setItem(row, 0, box)
                 for column, value in enumerate((server.name, server.summary(), server.editor, server.last_seen), 1):
                     self.table.setItem(row, column, QTableWidgetItem(one_line(value)))
@@ -149,7 +149,7 @@ class AcpSettings(QWidget):
     def _changed(self, item: QTableWidgetItem) -> None:
         if self._filling or item.column() != 0 or item.row() >= len(self._ids):
             return
-        enabled = item.checkState() == Qt.Checked
+        enabled = item.checkState() == Qt.CheckState.Checked
         try:
             changed = self._store().set_enabled(self._ids[item.row()], enabled)
         except OSError as e:

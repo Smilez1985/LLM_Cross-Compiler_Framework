@@ -72,10 +72,12 @@ class TestAdding:
         assert window.acceptDrops()
         from PySide6.QtGui import QDragEnterEvent, QDropEvent
         from PySide6.QtCore import QPoint, Qt
-        enter = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, data, Qt.LeftButton, Qt.NoModifier)
+        enter = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier)
         window.dragEnterEvent(enter)
         assert enter.isAccepted()
-        window.dropEvent(QDropEvent(QPoint(5, 5), Qt.CopyAction, data, Qt.LeftButton, Qt.NoModifier))
+        window.dropEvent(QDropEvent(QPoint(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
+                                    Qt.KeyboardModifier.NoModifier))
         settle(qapp, window)
         assert kinds(window) == {"private:saved.html": "private"}       # no address: the file's name, never its folder
 
@@ -84,7 +86,8 @@ class TestAdding:
         from PySide6.QtGui import QDragEnterEvent
         data = QMimeData()
         data.setUrls([QUrl("https://docs.example.com/a")])
-        enter = QDragEnterEvent(QPoint(5, 5), Qt.CopyAction, data, Qt.LeftButton, Qt.NoModifier)
+        enter = QDragEnterEvent(QPoint(5, 5), Qt.DropAction.CopyAction, data, Qt.MouseButton.LeftButton,
+                                Qt.KeyboardModifier.NoModifier)
         enter.ignore()
         dialog.window.dragEnterEvent(enter)
         assert not enter.isAccepted()
