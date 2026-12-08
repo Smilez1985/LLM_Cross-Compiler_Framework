@@ -24,7 +24,7 @@ paramiko = pytest.importorskip("paramiko")
 
 from orchestrator.Core import deployment_manager as dmod  # noqa: E402
 from orchestrator.Core.deployment_manager import DeploymentManager  # noqa: E402
-from orchestrator.runtime.device import reasons  # noqa: E402
+from orchestrator.remote import reasons  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
 
 import test_deploy_tools as dt  # noqa: E402

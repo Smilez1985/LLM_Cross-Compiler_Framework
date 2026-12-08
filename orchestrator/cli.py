@@ -9570,7 +9570,7 @@ def run_deploy(ctx: FrameworkContext, package_path, host, user, port, password, 
     """
     Upload and execute a deployment package on the target (its address or host name).
     """
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.remote.address import valid_host
     from orchestrator.utils import ssh_trust
     if not valid_host(host):
@@ -9733,7 +9733,7 @@ def _config_language(ctx: Optional[FrameworkContext]) -> Optional[str]:
 
 def _print_reason(ctx: Optional[FrameworkContext], code: str, host: str, port: int) -> None:
     """Why the board cannot be reached or logged in to, and what to do about it (eighth round N6)."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     lang = _config_language(ctx)
     console.print(f"[red]{escape(reasons.person_title(code, lang, address=host, port=port))}[/red] ({code})")
     console.print(escape(reasons.person_next(code, lang, address=host, port=port)))
@@ -10095,7 +10095,7 @@ def _board_change_failed(ctx: FrameworkContext, host: str, port: int, error: Bas
     local_problem) and what failed, never a traceback; exit code 1. `settings`: the framework's settings could not be
     read after the person said yes (nothing was changed yet). A LockTimeout is known_hosts held by another process
     of the framework (change_board undid its data move: nothing was changed)."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.utils.file_lock import LockTimeout
     _print_reason(ctx, reasons.LOCAL_PROBLEM, host, port)
     if settings:
@@ -10133,7 +10133,7 @@ def deploy_ssh_config_show(ctx: FrameworkContext):
     try:
         path, text = person_steps.ssh_settings(_state_dir(ctx))
     except OSError as e:
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         console.print(f"[red]The framework's SSH settings cannot be read: {escape(reasons.local_detail(e))}.[/red]")
         sys.exit(1)
     console.print(f"The framework's own SSH settings ({escape(str(path))}); OpenSSH reads neither ~/.ssh/config nor "
@@ -10152,7 +10152,7 @@ def _ssh_block_change(ctx: FrameworkContext, host: str, lines) -> None:
     except person_steps.BoardStepError as e:
         raise click.UsageError(str(e))
     except OSError as e:
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         console.print(f"[red]The framework's SSH settings cannot be read: {escape(reasons.local_detail(e))}.[/red]")
         sys.exit(1)
     for line in person_steps.ssh_block_lines(plan):
@@ -10184,7 +10184,7 @@ def _ssh_block_change(ctx: FrameworkContext, host: str, lines) -> None:
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(1)
     except OSError as e:
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         console.print(f"[red]The framework's SSH settings could not be written: "
                       f"{escape(reasons.local_detail(e))}; nothing was changed.[/red]")
         sys.exit(1)
@@ -10726,7 +10726,7 @@ def _clock_warning(state_dir: Path, device_id: str) -> None:
 
 def _open_failed(ctx: Optional[FrameworkContext], e, host: str, port: int) -> None:
     """Exits with the reason _open_device's login failed."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     if e.kind == "switched":   # the switch to OpenSSH ended the step: the person runs it again
         console.print(f"[yellow]{escape(str(e))}[/yellow]")
         sys.exit(1)
@@ -10751,7 +10751,7 @@ def _board_step_failed(ctx: Optional[FrameworkContext], error, host: str, port: 
     board that did not answer again after its network dropped (N5), or that refused the login again, says why in the
     plain words `deploy run` uses (_print_reason: what the reason code means and the next step), never only the raw
     code; any other failure as its sentence."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     if error.reason in reasons.CODES:
         _print_reason(ctx, error.reason, host, port)
         if error.kind == "wait":   # the wait line said it before; the session's own sentence only repeats the code

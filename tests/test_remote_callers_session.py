@@ -866,7 +866,7 @@ def test_a_failed_wait_prints_the_plain_reason_not_the_raw_code(monkeypatch):
     and the next step (cli._print_reason, as `deploy run` prints it), not with the session's sentence that only names
     the code; any other failure keeps its own words."""
     from orchestrator import cli as cli_module
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.runtime.device.remote import RemoteError
     from test_cli_builds import quiet_console
     printed = quiet_console(monkeypatch)
@@ -913,7 +913,7 @@ def test_the_cli_scan_says_its_wait_and_ends_a_failed_wait_in_plain_words(tmp_pa
     from orchestrator.remote import transport
     from orchestrator.remote.session import RemoteEvent, SessionFailure
     from orchestrator.runtime import scan_steps
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from test_cli_builds import quiet_console
     printed = quiet_console(monkeypatch)
     monkeypatch.setattr(transport, "available", lambda: (True, ""))

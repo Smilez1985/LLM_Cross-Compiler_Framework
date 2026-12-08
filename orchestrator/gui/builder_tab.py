@@ -227,7 +227,7 @@ class SSHProbeWorker(QThread):
         if not PARAMIKO_AVAILABLE:
             self.finished.emit(False, "Paramiko library missing. Cannot use SSH.", "")
             return
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.remote.address import valid_host
         from orchestrator.remote.text import wait_lines
         from orchestrator.runtime.scan_steps import DeviceScanError, scan_device

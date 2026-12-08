@@ -324,7 +324,7 @@ class TestSSHDeployment:
         dm = DeploymentManager(FakeFramework(config))
         reached = []
         monkeypatch.setattr(dm, "_check_conn", lambda h, p=22: reached.append(h) or False)
-        monkeypatch.setattr("orchestrator.runtime.device.reasons.check_port", lambda *a, **k: "device_host_down")
+        monkeypatch.setattr("orchestrator.remote.reasons.check_port", lambda *a, **k: "device_host_down")
         result = dm.deploy_package(artifact, host, "radxa")
         assert reached == [host] and not result.success and result.code == "device_host_down"
 

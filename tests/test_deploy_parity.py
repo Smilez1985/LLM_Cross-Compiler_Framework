@@ -209,7 +209,7 @@ class TestHostKeyCheck:
         assert answers[1] is True and seen["trusted"] == [("myboard.local", 2222)]
 
     def test_a_changed_key_is_refused_and_recorded_for_mojo(self, qapp, window_framework, monkeypatch, told):
-        from orchestrator.runtime.device import reasons
+        from orchestrator.remote import reasons
         from orchestrator.runtime.device.trusted import TrustedDevices
         state = Path(window_framework.config.user_state_dir)
         device = TrustedDevices(state).record("192.0.2.70", 22, "radxa", FakeHostKey(), via="cli", paired=True)

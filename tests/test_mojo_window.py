@@ -427,7 +427,7 @@ def test_the_window_repairs_with_the_real_engine_as_the_cli_does(qapp, booted_fr
 # --- boards (W1: only on the person's click) ------------------------------------------------------------------------
 
 def counted(monkeypatch, answer=None):
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     asked = []
     monkeypatch.setattr(reasons, "check_port", lambda host, port=22, timeout=reasons.CONNECT_TIMEOUT: asked.append(
         (host, port, threading.current_thread() is threading.main_thread())) or answer)
@@ -436,7 +436,7 @@ def counted(monkeypatch, answer=None):
 
 def test_a_board_a_recorded_fact_points_to_gets_its_check_button(qapp, tmp_path, monkeypatch):
     from orchestrator.Core.mojo import runner
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     monkeypatch.setattr(runner, "DEFAULT_CHECKS", [runner.check_devices])
     state = tmp_path / "state"
     state.mkdir()
@@ -466,7 +466,7 @@ def test_a_board_a_recorded_fact_points_to_gets_its_check_button(qapp, tmp_path,
 def test_check_a_board_lets_the_person_pick_any_trusted_board(qapp, tmp_path, monkeypatch, answers, engine):
     from PySide6.QtWidgets import QInputDialog
 
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     engine.report, engine.offered = MojoReport([]), []
     state = tmp_path / "state"
     state.mkdir()
@@ -540,7 +540,7 @@ def test_check_a_board_lets_the_person_pick_each_of_two_boards_that_read_the_sam
 def test_the_deployment_tabs_check_this_board(qapp, window_framework, answers, monkeypatch):
     paramiko = pytest.importorskip("paramiko")
     from orchestrator.gui.deployment_window import DeploymentWindow
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.runtime.device.trusted import TrustedDevices
     from orchestrator.utils import ssh_trust
     state = Path(window_framework.config.user_state_dir)

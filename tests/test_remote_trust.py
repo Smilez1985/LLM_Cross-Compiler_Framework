@@ -22,7 +22,7 @@ import pytest
 
 paramiko = pytest.importorskip("paramiko")
 
-from orchestrator.runtime.device import reasons  # noqa: E402
+from orchestrator.remote import reasons  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
 
 from test_board_deploy import HOST as BOARD_HOST, board, manager, package  # noqa: E402,F401

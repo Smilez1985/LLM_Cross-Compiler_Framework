@@ -184,7 +184,7 @@ QT_FREE_TEXTS = BLOCK_QT + r"""
 from orchestrator.utils.localization import TRANSLATIONS, current_language, text_tables, tr, ui_text
 assert ui_text("btn.close", "de") == TRANSLATIONS["de"]["btn.close"] and tr("btn.close", "x") == "x"
 assert current_language() == "en"
-from orchestrator.runtime.device import reasons
+from orchestrator.remote import reasons
 assert reasons.person_title("host_down", "de", address="board.local")
 from orchestrator.utils import crawl_notice, ditto_notice
 assert crawl_notice.notice_text("de")[0] and len(crawl_notice.notice_sha256()) == 64

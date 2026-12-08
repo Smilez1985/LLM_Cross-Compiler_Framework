@@ -571,7 +571,7 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
     after the login (BoardStepError "weaker_tier", its text names the ways on), nothing runs there."""
     from orchestrator.remote.address import Endpoint
     from orchestrator.remote.session import KeyOnly, OneTimePassword, RemoteSession, SessionFailure, Stopped
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.utils import ssh_trust
     state_dir = Path(state_dir)
     _need_paramiko()

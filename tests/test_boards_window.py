@@ -958,7 +958,7 @@ def test_tested_on_is_recorded_off_the_gui_thread(qapp, window, monkeypatch):
 def test_the_last_deploy_column_names_only_a_deploy(qapp, window):
     """A board whose only bookkeeping is a recorded contact (a failed verify, Mojo's note) has no last deploy: the
     column shows the dash, never "None (failed)"."""
-    from orchestrator.runtime.device import reasons
+    from orchestrator.remote import reasons
     from orchestrator.runtime.device.trusted import TrustedDevices
     state = state_of(window)
     device = trusted_board(state)
