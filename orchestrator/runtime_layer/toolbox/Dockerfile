@@ -31,9 +31,9 @@ RUN apt-get update \
 RUN if [ -n "${APT_PRELOAD:-}" ]; then sh /tmp/llmcf-apt/llmcf-apt.sh restore; fi; rm -rf /tmp/llmcf-apt
 
 WORKDIR /src
-COPY util-linux-2.40.4.tar.xz busybox-1.37.0.tar.bz2 libcap-ng-0.8.5.tar.gz ./
-RUN echo "5c1daf733b04e9859afdc3bd87cc481180ee0f88b5c0946b16fdec931975fb79  util-linux-2.40.4.tar.xz" | sha256sum -c - \
-    && echo "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4  busybox-1.37.0.tar.bz2" | sha256sum -c - \
+COPY util-linux-2.42.4.tar.xz busybox-1.38.0.tar.bz2 libcap-ng-0.8.5.tar.gz ./
+RUN echo "fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec  util-linux-2.42.4.tar.xz" | sha256sum -c - \
+    && echo "34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2  busybox-1.38.0.tar.bz2" | sha256sum -c - \
     && echo "3ba5294d1cbdfa98afaacfbc00b6af9ed2b83e8a21817185dfd844cc8c7ac6ff  libcap-ng-0.8.5.tar.gz" | sha256sum -c -
 
 # musl-gcc sees only musl's own headers: the kernel's (linux/, asm/, asm-generic/, mtd/, ...) come from
@@ -55,8 +55,8 @@ RUN tar -xzf libcap-ng-0.8.5.tar.gz \
 
 # util-linux: only setpriv, linked statically (libcap-ng's static library). libtool takes a plain -static for its own
 # libraries only, so the link of setpriv gets -all-static; the readelf check stops the build if it is still dynamic.
-RUN tar -xJf util-linux-2.40.4.tar.xz \
-    && cd util-linux-2.40.4 \
+RUN tar -xJf util-linux-2.42.4.tar.xz \
+    && cd util-linux-2.42.4 \
     && ./configure --disable-all-programs --enable-setpriv --disable-shared --enable-static --without-python \
         --without-systemd --without-udev --without-ncursesw --without-tinfo --disable-nls \
         CPPFLAGS=-I/opt/capng/include LDFLAGS="-static -L/opt/capng/lib" \
@@ -65,8 +65,8 @@ RUN tar -xJf util-linux-2.40.4.tar.xz \
 
 # busybox: its default configuration, linked statically against musl, without the applets that need the network or
 # a TTY setup
-RUN tar -xjf busybox-1.37.0.tar.bz2 \
-    && cd busybox-1.37.0 \
+RUN tar -xjf busybox-1.38.0.tar.bz2 \
+    && cd busybox-1.38.0 \
     && make defconfig >/dev/null \
     && sed -i -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' .config \
     && make -j"$(nproc)" CC="$CC" HOSTCC=gcc busybox \

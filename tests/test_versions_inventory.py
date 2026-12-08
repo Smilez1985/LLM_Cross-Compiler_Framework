@@ -37,7 +37,9 @@ class TestTheInventory:
         assert {p.what for p in by(places, "tool")} >= {"zig", "cargo-deny", "cargo-zigbuild"}
         (rust,) = by(places, "rust-toolchain")
         assert rust.pinned and rust.version.count(".") == 2
-        assert {p.what for p in by(places, "source-pin")} == {"llama_cpp.source", "whisper_cpp.source"}
+        assert {p.what for p in by(places, "source-pin")} == {"llama_cpp.source", "whisper_cpp.source",
+                                                               "BUILD_SOURCES.util-linux", "BUILD_SOURCES.busybox",
+                                                               "BUILD_SOURCES.libcap-ng"}
         assert {p.what for p in by(places, "build-base")} == {f"build_bases.{b.id}" for b in CATALOG.build_bases}
 
     def test_every_action_is_pinned_by_a_full_commit_sha(self):

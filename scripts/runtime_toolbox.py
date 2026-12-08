@@ -26,7 +26,8 @@ sys.path.insert(0, str(REPO))
 
 
 # A source server that does not answer for a moment (busybox.net and cdn.kernel.org both timed out once in the CI): the
-# download is tried again after these pauses (seconds); an HTTP error answer (404, 403) is final at once.
+# download is tried again after these pauses (seconds); an HTTP error answer (404, 403) is final at once. When an
+# address stays silent, runtime_layer.fetch_source goes on to the pin's mirrors (DESIGN round 141).
 RETRY_PAUSES = (15, 60)
 
 
