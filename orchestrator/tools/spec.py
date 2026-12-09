@@ -12,7 +12,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -96,8 +96,8 @@ class Fact:
 
 # The three kinds of warnings (design 4.1): an AI with a delegation may decide a situation warning itself; security
 # and legal warnings always go to the person.
-WARNING_KINDS = ("situation", "security", "legal")
-WarningKind = Literal[WARNING_KINDS]  # type: ignore[valid-type]
+WarningKind = Literal["situation", "security", "legal"]
+WARNING_KINDS: Tuple[str, ...] = get_args(WarningKind)
 # A warning code as the catalogue, the audit log (`warnings`) and the chat feed's warning rows write it.
 WARNING_CODE_RE = r"^[a-z][a-z0-9_]{1,47}$"
 _WARNING_CODE = re.compile(WARNING_CODE_RE)
@@ -298,22 +298,22 @@ class CallFacts:
 
 # --- deletions (design 3.10, round 5 f) ------------------------------------------------------------------------------
 
-DELETION_KINDS = ("artifact", "model_file", "download", "knowledge_snapshot", "trash_entry", "docker_image",
-                  "build_cache", "pack", "module", "deploy_package", "exported_pack",
-                  "runtime_build", "docker_container",  # Ditto's runtime modes (runtime/runtime_mode.py),
-                  "runtime_record",  # the old mode's entries in Ditto's records and its image build log (W2), and
-                  "knowledge_store",  # the old knowledge base storage after its conversion (rag/migration.py)
-                  "build_dependency",  # a pinned source of the build dependency cache (runtime/build/deps.py)
-                  "failed_build",  # what an interrupted build left, kept to continue it (Core/interrupted_build.py)
-                  "bundle",  # a stored board bundle (runtime/bundle/generator.py BundleStore)
-                  "acp_agent",  # an ACP agent the person added: its folders and its entry (Core/acp_hosts.py)
-                  "f16_intermediate",  # a kept F16 intermediate of GGUF builds (Core/f16_cache.py)
-                  "model_archive",  # a model archive taken in (Core/model_archive.py)
-                  "board_files",  # a board's stored probe, settings and measurement (deploy devices remove)
-                  "knowledge_collection")  # a collection of the knowledge base, emptied by `knowledge clear`
+DeletionKind = Literal["artifact", "model_file", "download", "knowledge_snapshot", "trash_entry", "docker_image",
+                       "build_cache", "pack", "module", "deploy_package", "exported_pack",
+                       "runtime_build", "docker_container",  # Ditto's runtime modes (runtime/runtime_mode.py),
+                       "runtime_record",  # the old mode's entries in Ditto's records and its image build log (W2), and
+                       "knowledge_store",  # the old knowledge base storage after its conversion (rag/migration.py)
+                       "build_dependency",  # a pinned source of the build dependency cache (runtime/build/deps.py)
+                       "failed_build",  # what an interrupted build left, kept to continue it (interrupted_build.py)
+                       "bundle",  # a stored board bundle (runtime/bundle/generator.py BundleStore)
+                       "acp_agent",  # an ACP agent the person added: its folders and its entry (Core/acp_hosts.py)
+                       "f16_intermediate",  # a kept F16 intermediate of GGUF builds (Core/f16_cache.py)
+                       "model_archive",  # a model archive taken in (Core/model_archive.py)
+                       "board_files",  # a board's stored probe, settings and measurement (deploy devices remove)
+                       "knowledge_collection"]  # a collection of the knowledge base, emptied by `knowledge clear`
+DELETION_KINDS: Tuple[str, ...] = get_args(DeletionKind)
 # Docker's own objects have no host path; every other item is listed with its full path.
 NO_PATH_KINDS = ("docker_image", "build_cache", "docker_container", "knowledge_collection")
-DeletionKind = Literal[DELETION_KINDS]  # type: ignore[valid-type]
 _WINDOWS_ABSOLUTE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 
 

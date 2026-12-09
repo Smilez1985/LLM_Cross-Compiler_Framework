@@ -30,13 +30,13 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.tools.facts_catalog import blocked, gb_number, size_class, warn, with_blocker
 from orchestrator.tools.grants import PACK_RULE
-from orchestrator.tools.output import ToolOutput, count, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, count, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, Rate, ToolLimits
@@ -178,17 +178,18 @@ class DownloadOut(BaseModel):
 
 class PackOut(BaseModel):
     kind: str
-    pack_id: untrusted_text(64)
-    version: untrusted_text(64)
-    title: untrusted_text(200) = ""
-    author: untrusted_text(100) = ""
-    license: untrusted_text(64) = ""
+    pack_id: Annotated[str, Untrusted(64)]
+    version: Annotated[str, Untrusted(64)]
+    title: Annotated[str, Untrusted(200)] = ""
+    author: Annotated[str, Untrusted(100)] = ""
+    license: Annotated[str, Untrusted(64)] = ""
     trust: Literal["verified", "community", "local", "revoked", "unknown"]
-    installed_version: Optional[untrusted_text(64)] = None
-    revoked: Optional[untrusted_text(300)] = Field(default=None, description="Why the signed index revoked it")
-    description: Optional[untrusted_text(1000)] = None
+    installed_version: Optional[Annotated[str, Untrusted(64)]] = None
+    revoked: Optional[Annotated[str, Untrusted(300)]] = Field(default=None,
+                                                              description="Why the signed index revoked it")
+    description: Optional[Annotated[str, Untrusted(1000)]] = None
     download: Optional[DownloadOut] = None
-    recipe: Optional[Dict[str, untrusted_text(500)]] = Field(
+    recipe: Optional[Dict[str, Annotated[str, Untrusted(500)]]] = Field(
         default=None, description="An installed recipe's pinned values (model, commit, target, format, board, "
                                   "quantization)")
     installed_via: Optional[str] = Field(default=None, description="grant:<id> or delegation:<id> when an AI "
@@ -200,14 +201,14 @@ class PackOut(BaseModel):
 
 class VerificationOut(BaseModel):
     kind: str
-    pack_id: untrusted_text(64)
-    version: untrusted_text(64)
+    pack_id: Annotated[str, Untrusted(64)]
+    version: Annotated[str, Untrusted(64)]
     trust: str
-    problems: List[untrusted_text(300)]
+    problems: List[Annotated[str, Untrusted(300)]]
 
 
 class ListPacksOut(ToolOutput):
-    index_note: untrusted_text(300)
+    index_note: Annotated[str, Untrusted(300)]
     items: List[PackOut]
     total: int
     page: int
@@ -223,10 +224,11 @@ class RemovePackIn(BaseModel):
 
 class RemovePackOut(ToolOutput):
     kind: str
-    pack_id: untrusted_text(64)
+    pack_id: Annotated[str, Untrusted(64)]
     uninstalled: bool
     trash_ids: List[str] = Field(default_factory=list)
-    kept: List[untrusted_text(300)] = Field(default_factory=list, description="What could not be removed, and why")
+    kept: List[Annotated[str, Untrusted(300)]] = Field(default_factory=list,
+                                                       description="What could not be removed, and why")
     note: str = ""
 
 
@@ -240,8 +242,8 @@ class AddPackStartedOut(ToolOutput):
     job_id: str
     state: str
     kind: str
-    pack_id: untrusted_text(64)
-    version: untrusted_text(64)
+    pack_id: Annotated[str, Untrusted(64)]
+    version: Annotated[str, Untrusted(64)]
     trust: str
     note: str = ("Poll get_job_status with wait_seconds=50 until the job ends; its result names where the pack was "
                  "installed (a label, never a path).")
@@ -270,7 +272,7 @@ class ExportPackIn(BaseModel):
 
 
 class ScrubOut(BaseModel):
-    file: untrusted_text(300)
+    file: Annotated[str, Untrusted(300)]
     changes: int = Field(description="Lines the privacy scrub changed in this file")
 
 
@@ -282,13 +284,13 @@ class LicenceTextOut(BaseModel):
 
 
 class ExportPackOut(ToolOutput):
-    path: untrusted_text(300) = Field(description="The file as a label: contributions/<file name>")
+    path: Annotated[str, Untrusted(300)] = Field(description="The file as a label: contributions/<file name>")
     kind: str
-    pack_id: untrusted_text(64)
-    version: untrusted_text(64)
+    pack_id: Annotated[str, Untrusted(64)]
+    version: Annotated[str, Untrusted(64)]
     signer_key_id: str
     scrub_summary: List[ScrubOut]
-    pack_notes: List[untrusted_text(500)] = Field(default_factory=list)
+    pack_notes: List[Annotated[str, Untrusted(500)]] = Field(default_factory=list)
     licence_texts: List[LicenceTextOut] = Field(
         default_factory=list, description="The licence texts the pack ships next to the pages it carries in full, "
                                           "with a NOTICE that lists every page (empty: no page needs one)")

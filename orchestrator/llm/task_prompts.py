@@ -14,7 +14,7 @@ to state, not a reason to refuse.
 """
 
 import sys
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, get_args
 
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils.image_ref import is_official_image, split_image  # noqa: F401 (moved there, re-exported)
@@ -165,8 +165,9 @@ SUMMARY_SYSTEM = ("You summarize a conversation between a user and Ditto, the as
                   "short sentences.\n" + UNTRUSTED_RULE)
 
 # The reasons a model may give for "cannot" (design 6.11 D10). "Untested" is not one.
-CANNOT_REASONS = ("missing_information", "not_supported", "no_tool", "permission_denied", "needs_person",
-                  "hardware_unavailable", "insufficient_resources", "limit_reached")
+CannotReason = Literal["missing_information", "not_supported", "no_tool", "permission_denied", "needs_person",
+                       "hardware_unavailable", "insufficient_resources", "limit_reached"]
+CANNOT_REASONS: Tuple[str, ...] = get_args(CannotReason)
 CANNOT_RETRY = ("Your answer said you cannot do this, but the framework checked the task input and it holds what the "
                 "task needs. " + CANNOT_RULE + " Do the task now, and list what you had to guess in your answer.")
 

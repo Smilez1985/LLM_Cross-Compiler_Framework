@@ -11,13 +11,13 @@ makes recipes (read, from_build_info); this bottom-layer schema only declares th
 import re
 from datetime import datetime, timezone
 from pathlib import PurePath
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from orchestrator import __version__
-from orchestrator.schemas.targets import OPTIMIZATION_LEVELS, TargetCapabilities
+from orchestrator.schemas.targets import OptimizationName, TargetCapabilities
 
 _SHA256 = r"^[0-9a-f]{64}$"
 _COMMIT = r"^[0-9a-f]{40}$"
@@ -69,7 +69,7 @@ class RecipeOptions(_Strict):
     max_context_length: Optional[int] = Field(default=None, ge=256, le=1_048_576)
     dataset: Optional[DatasetRef] = None
     # The build's optimization level; a recipe that names one is format 2 (Core/recipe_optimization.py).
-    optimization: Optional[Literal[OPTIMIZATION_LEVELS]] = None
+    optimization: Optional[OptimizationName] = None
     # llama-quantize's per-tensor types (Core/tensor_types.py, PATTERN=TYPE); a recipe that has them is format 3
     tensor_types: Optional[List[Annotated[str, Field(pattern=_TENSOR_TYPE, max_length=100)]]] = Field(
         default=None, max_length=32)
@@ -117,7 +117,7 @@ class RecipeChoices(_Strict):
     own_dataset_path: Optional[str] = Field(default=None, max_length=1024)
     # The optimization level: the person's choice wins over the recipe's and the board profile's
     # (Core/recipe_optimization.py resolve).
-    optimization: Optional[Literal[OPTIMIZATION_LEVELS]] = None
+    optimization: Optional[OptimizationName] = None
 
 
 class Recipe(_Strict):

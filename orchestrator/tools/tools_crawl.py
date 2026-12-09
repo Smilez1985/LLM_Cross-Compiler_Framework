@@ -18,14 +18,14 @@ with `llm-cli tools crawl-notice`), and the caps of the limits table. The tool r
 """
 
 import re
-from typing import Any, List, Optional
+from typing import Annotated, Any, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from orchestrator.Core.crawl_jobs import (DEPTH_CAP, MAX_START_URLS, MAX_URL_CHARS, PAGE_CAP, CrawlJobService,
                                           CrawlPlan, CrawlRefused)
 from orchestrator.tools.facts_catalog import MANY_PAGES, gb_number, warn, with_blocker
-from orchestrator.tools.output import ToolOutput, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
@@ -72,7 +72,7 @@ class CrawlIn(BaseModel):
 class CrawlStartedOut(ToolOutput):
     job_id: str
     state: str
-    start_urls: List[untrusted_text(MAX_URL_CHARS)]
+    start_urls: List[Annotated[str, Untrusted(MAX_URL_CHARS)]]
     max_pages: int
     max_depth: int
     note: str = ("Poll get_job_status with wait_seconds=50 until the job ends; its result has the counts and the "

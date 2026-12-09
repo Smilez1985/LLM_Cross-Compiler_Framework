@@ -35,7 +35,7 @@ Every caller of the block catalog passes the verified cached community index wit
 (service.catalog_sources: CommunityManager.cached_index(revocations=True)), so a revoked block is never used.
 """
 
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -48,7 +48,8 @@ BLOCK_ID = r"^[a-z0-9][a-z0-9._-]{0,47}$"
 COMPONENT_ID = r"^[a-z][a-z0-9-]{0,40}$"
 VARIABLE = r"^[a-z][a-z0-9_]{0,31}$"
 VALUE_TEXT = r"^[A-Za-z0-9._:,+-]{0,64}$"   # a plain word or number; the plan checks it against its type again
-PRESETS = ("llm", "voice", "stt")
+BundlePreset = Literal["llm", "voice", "stt"]
+PRESETS: Tuple[str, ...] = get_args(BundlePreset)
 _INFO_RATE = Rate(60, 3600.0)   # Hugging Face lookups per client and hour (as get_hf_model_info)
 
 
@@ -56,7 +57,7 @@ class BundlePlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(min_length=16, max_length=16, pattern=r"^[0-9a-f]{16}$",
                            description="A trusted, paired board from list_devices")
-    preset: Optional[Literal[PRESETS]] = Field(default=None, description="Start from a preset: llm, voice or stt")
+    preset: Optional[BundlePreset] = Field(default=None, description="Start from a preset: llm, voice or stt")
     blocks: List[str] = Field(default_factory=list, max_length=8,
                               description="Building blocks by id (after the preset's); bundle_plan lists them")
     values: Dict[str, Dict[str, Union[StrictBool, int, str]]] = Field(

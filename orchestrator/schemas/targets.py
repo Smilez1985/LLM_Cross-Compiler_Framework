@@ -10,11 +10,11 @@ Ditto and the MCP server derive their choices and their request validation from 
 
 import re
 from enum import Enum
-from typing import Annotated, Dict, List, Literal, Optional, Tuple
+from typing import Annotated, Dict, List, Literal, Optional, Tuple, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from orchestrator.tools.output import UntrustedText, untrusted_text
+from orchestrator.tools.output import Untrusted, UntrustedText
 
 # Labels, notes and board descriptions are free text from target.yml, which a community target pack installs: they
 # are marked as external text (UntrustedText), so tool results clean, cap and mark them like a pack's other texts.
@@ -28,12 +28,12 @@ class SupportLevel(str, Enum):
 class BoardInfo(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    label: untrusted_text(200)
-    cpu: Optional[untrusted_text(200)] = None
+    label: Annotated[str, Untrusted(200)]
+    cpu: Optional[Annotated[str, Untrusted(200)]] = None
     ram_max_gb: Optional[float] = Field(default=None, gt=0)
-    npu: Optional[untrusted_text(200)] = None
-    gpu: Optional[untrusted_text(200)] = None
-    examples: List[untrusted_text(200)] = Field(default_factory=list)
+    npu: Optional[Annotated[str, Untrusted(200)]] = None
+    gpu: Optional[Annotated[str, Untrusted(200)]] = None
+    examples: List[Annotated[str, Untrusted(200)]] = Field(default_factory=list)
 
 
 class BoardVariant(BaseModel):
@@ -43,9 +43,9 @@ class BoardVariant(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     board: str = Field(min_length=1, max_length=64)
-    label: untrusted_text(200)
-    reason: untrusted_text(500)
-    source: Optional[untrusted_text(300)] = None
+    label: Annotated[str, Untrusted(200)]
+    reason: Annotated[str, Untrusted(500)]
+    source: Optional[Annotated[str, Untrusted(300)]] = None
 
 
 _DOTTED_VERSION = r"^\d{1,3}(\.\d{1,4}){1,3}$"
@@ -78,7 +78,7 @@ class SdkNeeds(BaseModel):
 class FormatCapability(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    label: untrusted_text(200)
+    label: Annotated[str, Untrusted(200)]
     input: List[Literal["hf", "onnx", "gguf"]] = Field(default_factory=lambda: ["hf"])
     quantizations: List[str] = Field(min_length=1)
     default_quantization: str
@@ -336,15 +336,18 @@ class TargetRuntime(BaseModel):
 
 # The optimization levels of a build (start_build, `llm-cli build start --optimization`, the Builder); the build
 # scripts get the level as OPTIMIZATION_LEVEL. schemas/build.py imports them from here.
-OPTIMIZATION_LEVELS = ("fast", "balanced", "size", "speed", "aggressive")
+OptimizationName = Literal["fast", "balanced", "size", "speed", "aggressive"]
+OPTIMIZATION_LEVELS: Tuple[str, ...] = get_args(OptimizationName)
 # What a board's memory allows (the target side of a profile): low_memory boards (1-4 GB) take models up to about 1.5B
 # parameters at 4 bit, medium_memory (4-8 GB) up to about 4B, high_memory (8 GB and more) up to about 8B.
-MEMORY_PROFILES = ("low_memory", "medium_memory", "high_memory")
+MemoryProfile = Literal["low_memory", "medium_memory", "high_memory"]
+MEMORY_PROFILES: Tuple[str, ...] = get_args(MemoryProfile)
 # CPU features a profile names, as the hardware probe reports them (SUPPORTS_<NAME>): the ARM ones the build recipe
 # turns into GGML_CPU_ARM_ARCH (fp16 is SUPPORTS_FP16_ARITH), and the x86 ones it turns into GGML_<NAME> options.
-PROFILE_CPU_FEATURES = ("neon", "dotprod", "fp16", "i8mm", "sve", "sse42", "avx", "avx2", "bmi2", "f16c", "fma",
-                        "avx512", "avx512_vbmi", "avx512_vnni", "avx512_bf16", "avx_vnni", "amx_tile", "amx_int8",
-                        "amx_bf16")
+CpuFeature = Literal["neon", "dotprod", "fp16", "i8mm", "sve", "sse42", "avx", "avx2", "bmi2", "f16c", "fma",
+                     "avx512", "avx512_vbmi", "avx512_vnni", "avx512_bf16", "avx_vnni", "amx_tile", "amx_int8",
+                     "amx_bf16"]
+PROFILE_CPU_FEATURES: Tuple[str, ...] = get_args(CpuFeature)
 _OPTION_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$", re.ASCII)
 _OPTION_VALUE = re.compile(r"^[A-Za-z0-9._+-]{1,64}$", re.ASCII)
 
@@ -362,17 +365,17 @@ class OptimizationProfile(BaseModel):
     # The cores as GCC's -mcpu names them (cortex-a76.cortex-a55 for big.LITTLE): for the reader and the tuning note;
     # the plan sets the architecture (-march) from cpu_features, so a board of the same SoC never gets more.
     cpu: str = Field(pattern=r"^[a-z0-9][a-z0-9.+-]{1,63}$")
-    cpu_features: List[Literal[PROFILE_CPU_FEATURES]] = Field(default_factory=list, max_length=20)
+    cpu_features: List[CpuFeature] = Field(default_factory=list, max_length=20)
     # Source side: llama.cpp's CMake options and the compiler flags of the recipe's cross-build plan for this SoC.
     cmake_options: Dict[str, str] = Field(default_factory=dict, max_length=32)
     cpu_flags: str = Field(default="", max_length=200)
     # Target side: the recommendation for the board.
-    memory_profile: Literal[MEMORY_PROFILES]
-    optimization: Literal[OPTIMIZATION_LEVELS] = "balanced"
+    memory_profile: MemoryProfile
+    optimization: OptimizationName = "balanced"
     recommended_quantization: List[str] = Field(min_length=1, max_length=12)
-    note: Optional[untrusted_text(300)] = None
+    note: Optional[Annotated[str, Untrusted(300)]] = None
     # Which model sizes suit which tasks on this board, as plain text: guidance only, never a limit.
-    model_sizes: Optional[untrusted_text(500)] = None
+    model_sizes: Optional[Annotated[str, Untrusted(500)]] = None
 
     @model_validator(mode="after")
     def _plain(self):
@@ -418,8 +421,9 @@ class BenchmarkSource(BaseModel):
     # credential, no markup, no prose; it is shown to the person and to AI callers (list_targets)
     url: Optional[str] = Field(default=None, max_length=500, pattern=_PUBLISHED_URL)
     date: Optional[str] = Field(default=None, pattern=_DATE)
-    board_label: Optional[untrusted_text(64)] = None   # measured: the label the person gave the board, never an address
-    note: Optional[untrusted_text(300)] = None
+    # measured: the label the person gave the board, never an address
+    board_label: Optional[Annotated[str, Untrusted(64)]] = None
+    note: Optional[Annotated[str, Untrusted(300)]] = None
 
     @model_validator(mode="after")
     def _complete(self):

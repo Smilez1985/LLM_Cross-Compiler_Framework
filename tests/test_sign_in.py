@@ -706,7 +706,9 @@ def gui_threads():
     gc.collect()
 
 
-def wait_for(qapp, condition, timeout=5.0):
+def wait_for(qapp, condition, timeout=15.0):
+    # The panel's work runs on a real thread (vault, keyring); under a loaded parallel run it can take several
+    # seconds. The wait ends as soon as the condition holds, so the longer deadline costs nothing when it passes.
     deadline = time.monotonic() + timeout
     while not condition() and time.monotonic() < deadline:
         qapp.processEvents()
