@@ -106,15 +106,15 @@ def ditto_set_up(framework: Any) -> bool:
 
 
 class SwitchBox(QCheckBox):
-    """A check box of the switch: the main switch (`window` None) or a window's own. Hidden while Ditto is not set up;
-    a window's box is disabled, with the reason, while the main switch is off. `framework` is the framework, or a
+    """A check box of the switch: the main switch (`window_key` None) or a window's own. Hidden while Ditto is not set
+    up; a window's box is disabled, with the reason, while the main switch is off. `framework` is the framework, or a
     function that gives it (a window that gets its framework after it was built, as the module wizard); `refresh()`
     reads it again. `applied` follows every refresh, so the window's Ditto buttons follow the switch."""
     applied = Signal()
 
     def __init__(self, framework: Any, window: Optional[str] = None, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        self._framework, self.window = framework, window
+        self._framework, self.window_key = framework, window
         self._bound: Optional[DittoSwitch] = None
         self._updating = False
         self.setObjectName("chk_ditto_main" if window is None else f"chk_ditto_{window}")
@@ -144,14 +144,14 @@ class SwitchBox(QCheckBox):
         self._updating = True
         try:
             self.setVisible(ditto_set_up(self.framework))
-            if self.window is None:
+            if self.window_key is None:
                 self.setText(button_text(ui_text("ditto.switch.main", lang)))
                 self.setChecked(switch.main_on())
                 self.setToolTip(plain_tooltip(ui_text("ditto.switch.main_tip", lang)))
             else:
                 self.setText(button_text(ui_text("ditto.switch.window", lang)))
                 main = switch.main_on()
-                self.setChecked(main and switch.window_on(self.window))
+                self.setChecked(main and switch.window_on(self.window_key))
                 self.setEnabled(main)
                 self.setToolTip(plain_tooltip(ui_text("ditto.switch.window_tip" if main else "ditto.switch.main_off",
                                                       lang)))
@@ -162,10 +162,10 @@ class SwitchBox(QCheckBox):
     def _clicked(self, on: bool) -> None:
         if self._updating:
             return
-        if self.window is None:
+        if self.window_key is None:
             self.switch.set_main(on)
         else:
-            self.switch.set_window(self.window, on)
+            self.switch.set_window(self.window_key, on)
 
 
 def off_reason(framework: Any, window: Optional[str] = None) -> str:

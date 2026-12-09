@@ -1,10 +1,16 @@
 """
-No window or dialog of the GUI hides one of Qt's signals under an attribute of the same name (DESIGN round 140: the
-type checker found ClaimQuestionDialog and ExpertDialog keeping their accepted entry in `self.accepted`, the name of
-QDialog's signal; anything connecting to `dialog.accepted` then got a tuple or None instead of the signal).
+No window or dialog of the GUI hides one of Qt's signals or methods under an attribute of the same name (DESIGN round
+140: the type checker found ClaimQuestionDialog and ExpertDialog keeping their accepted entry in `self.accepted`, the
+name of QDialog's signal; anything connecting to `dialog.accepted` then got a tuple or None instead of the signal).
 
-Every class of orchestrator/gui that derives from QObject is read for assignments `self.<name> = ...`; none may name
-a signal the class inherits from Qt.
+Methods count the same (DESIGN round 140, step 4b): Qt calls some of them itself, QObject.event() for every event
+delivered to an object, QObject.thread() when an object moves between threads; QDialog.result() is the dialog's code
+and QWidget.window() its top-level window. `self.thread = ...` or a signal `event = Signal(...)` makes the name
+something else for every caller, Qt's own included.
+
+Every class of orchestrator/gui that derives from QObject is read for assignments `self.<name> = ...` and for names
+it sets in its own body (signals among them); none may name a signal or a method the class inherits from Qt. A
+signal the class declares in its body under the name of a Qt signal is a signal still, and stays allowed.
 """
 
 import ast
@@ -44,6 +50,29 @@ def _qt_signal(cls: type, name: str) -> bool:
     return False
 
 
+def _class_level(cls_node: ast.ClassDef):
+    """(name, line) of every name the class body itself sets (`name = ...`, a signal among them)."""
+    for node in cls_node.body:
+        targets = node.targets if isinstance(node, ast.Assign) else \
+            [node.target] if isinstance(node, ast.AnnAssign) else []
+        for target in targets:
+            for part in (target.elts if isinstance(target, ast.Tuple) else [target]):
+                if isinstance(part, ast.Name):
+                    yield part.id, part.lineno
+
+
+def _qt_method(cls: type, name: str, *, own: bool = False) -> bool:
+    """`name` is a method `cls` inherits from a Qt class (`own`: the class's own body sets the name, so the search
+    starts at its bases)."""
+    if name.startswith("__"):
+        return False
+    for base in cls.__mro__[1:] if own else cls.__mro__:
+        if name in vars(base):
+            value = vars(base)[name]
+            return base.__module__.startswith("PySide6") and callable(value) and not isinstance(value, Signal)
+    return False
+
+
 def _hidden_signals():
     found = []
     for path in sorted(GUI.rglob("*.py")):
@@ -58,12 +87,15 @@ def _hidden_signals():
             if not isinstance(cls, type) or not issubclass(cls, QObject):
                 continue
             for name, line in _assigned(node):
-                if _qt_signal(cls, name):
+                if _qt_signal(cls, name) or _qt_method(cls, name):
+                    found.append(f"{Path(path).relative_to(REPO_ROOT)}:{line} {node.name}.{name}")
+            for name, line in _class_level(node):
+                if _qt_method(cls, name, own=True):
                     found.append(f"{Path(path).relative_to(REPO_ROOT)}:{line} {node.name}.{name}")
     return found
 
 
-def test_no_gui_class_hides_a_qt_signal_under_an_attribute(qapp):
+def test_no_gui_class_hides_a_qt_signal_or_method_under_an_attribute(qapp):
     assert _hidden_signals() == []
 
 
@@ -75,3 +107,29 @@ def test_the_rule_sees_a_hidden_signal():
     cls = tree.body[0]
     assert isinstance(cls, ast.ClassDef)
     assert [name for name, _ in _assigned(cls)] == ["accepted", "x"]
+
+
+def test_the_rule_sees_a_hidden_method():
+    from PySide6.QtCore import QThread
+    from PySide6.QtWidgets import QDialog
+    assert _qt_method(QDialog, "result") and _qt_method(QDialog, "thread") and _qt_method(QDialog, "window")
+    assert not _qt_method(QDialog, "finished") and not _qt_method(QDialog, "run_result")
+    assert not _qt_method(QThread, "finished", own=True)   # a signal declared again under a Qt signal's name
+    tree = ast.parse("class D:\n    event = 1\n    other: int = 2\n    def f(self):\n        pass\n")
+    cls = tree.body[0]
+    assert isinstance(cls, ast.ClassDef)
+    assert [name for name, _ in _class_level(cls)] == ["event", "other"]
+
+
+def test_the_qt_methods_stay_callable_on_the_classes_that_hid_them(qapp):
+    from PySide6.QtCore import QThread
+
+    from orchestrator.gui.chat_panel.agent_chat import _Bridge
+    from orchestrator.gui.model_compare import ModelCompareDialog
+    bridge = _Bridge()
+    assert isinstance(bridge.thread(), QThread) and hasattr(bridge, "agent_event")
+    dialog = ModelCompareDialog(None, [], lang="en", compare=lambda base, models: {})
+    try:
+        assert dialog.result() == 0 and dialog.report is None
+    finally:
+        dialog.close()

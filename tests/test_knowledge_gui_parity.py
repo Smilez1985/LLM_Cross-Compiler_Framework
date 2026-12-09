@@ -690,10 +690,10 @@ def test_export_an_existing_target_with_a_passphrase_into_a_chosen_folder(qapp, 
         assert kwargs == {"author": "pat", "license": "MIT", "pack_id": None, "model_license": "unknown",
                           "recipients": [], "out_dir": out, "passphrase": secret, "accept_proposals": False}
         dialog = ended[0]
-        assert dialog.result.encrypted and dialog.result.path.parent == out and dialog.result.path.suffix == ".lcfpack"
+        assert dialog.export_result.encrypted and dialog.export_result.path.parent == out and dialog.export_result.path.suffix == ".lcfpack"
         assert not dialog.pr_btn.isEnabled(), "an encrypted pack is never submitted"
         assert dialog.passphrase_edit.text() == "" and dialog.passphrase2_edit.text() == ""
-        data, _ = cp.decrypt_pack(dialog.result.path.read_bytes(), passphrase=secret)
+        data, _ = cp.decrypt_pack(dialog.export_result.path.read_bytes(), passphrase=secret)
         assert cp.read_manifest(data).id == "my-board"
     finally:
         hub.close()
@@ -718,7 +718,7 @@ def test_the_tick_accepts_the_proposed_replacements_like_the_option_of_the_comma
         shown = ended[0].output.toPlainText()
         assert "The pack was not created" in shown and "/path/to/example" in shown, shown
         assert "/mnt/nas/acme/sdk" in shown, "the person reads the original in the dialog"
-        assert ended[0].result is None
+        assert ended[0].export_result is None
     finally:
         hub.close()
 
@@ -731,7 +731,7 @@ def test_the_tick_accepts_the_proposed_replacements_like_the_option_of_the_comma
         settle(hub, qapp)
         hub.export_btn.click()
         assert calls[-1][1]["accept_proposals"] is True
-        assert ended[0].result is not None and ended[0].result.path.exists()
+        assert ended[0].export_result is not None and ended[0].export_result.path.exists()
     finally:
         hub.close()
 
@@ -796,7 +796,7 @@ def test_export_the_knowledge_base_with_its_id_to_the_keys_in_a_key_file(qapp, w
         assert args == ("knowledge", None) and kwargs["pack_id"] == "board-notes"
         assert (kwargs["topic"], kwargs["target"]) == ("rk3588", None)
         assert kwargs["license"] == "NOASSERTION" and len(kwargs["recipients"]) == 1
-        result = ended[0].result
+        result = ended[0].export_result
         assert result.encrypted and result.manifest.id == "board-notes" and result.manifest.topic == "rk3588"
         data, _ = cp.decrypt_pack(result.path.read_bytes(), identity=friend)
         (tmp_path / "plain.zip").write_bytes(data)
