@@ -26,12 +26,12 @@ from typing import Any, Dict, List, Optional
 from orchestrator.llm.errors import NotConfigured, Refused, map_openai_error
 from orchestrator.llm.providers.base import (DEFAULT_MAX_TOKENS, ProviderAdapter, json_dumps, schema_name,
                                              strict_object_schema)
-from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, TokenCount, ToolCall,
-                                    Usage)
+from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, StopReason, TokenCount,
+                                    ToolCall, Usage)
 from orchestrator.utils.fields import dict_field
 
-_STOP = {"stop": "end", "tool_calls": "tool_use", "function_call": "tool_use", "length": "max_tokens",
-         "content_filter": "refusal"}
+_STOP: Dict[str, StopReason] = {"stop": "end", "tool_calls": "tool_use", "function_call": "tool_use",
+                                "length": "max_tokens", "content_filter": "refusal"}
 _PASSTHROUGH = ("reasoning_content", "reasoning_details")  # reasoning some servers want back (llama-server, OpenRouter)
 NO_KEY = "not-needed"  # local servers ignore the key, but the SDK requires a value
 
@@ -108,12 +108,13 @@ class OpenAICompatAdapter(ProviderAdapter):
             self.check_credential_kind()
             import openai
             api_key = self._api_key or NO_KEY
-            kwargs = dict(api_key=api_key, base_url=self.base_url, max_retries=0, timeout=self.timeout,
-                          default_headers={**self.preset.headers, **self.credential_headers("Authorization"),
-                                           "Authorization": f"Bearer {api_key}"})
-            if self.http_client is not None:
-                kwargs["http_client"] = self.http_client
-            self._client = openai.OpenAI(**kwargs)
+            # http_client None is the SDK's own default client
+            self._client = openai.OpenAI(api_key=api_key, base_url=self.base_url, max_retries=0,
+                                         timeout=self.timeout,
+                                         default_headers={**self.preset.headers,
+                                                          **self.credential_headers("Authorization"),
+                                                          "Authorization": f"Bearer {api_key}"},
+                                         http_client=self.http_client)
             self._client.organization = None  # read from OPENAI_ORG_ID otherwise and sent to this server
             self._client.project = None
         return self._client
@@ -201,7 +202,7 @@ class OpenAICompatAdapter(ProviderAdapter):
         for key in _PASSTHROUGH:
             if extra.get(key):
                 payload[key] = extra[key]
-        stop = _STOP.get(choice.finish_reason or "stop", "end")
+        stop: StopReason = _STOP.get(choice.finish_reason or "stop", "end")
         if calls and stop == "end":
             stop = "tool_use"  # some servers report "stop" together with tool calls
         usage = getattr(response, "usage", None)

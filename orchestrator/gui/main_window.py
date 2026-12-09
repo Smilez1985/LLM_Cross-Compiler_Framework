@@ -133,7 +133,8 @@ class MainOrchestrator(QMainWindow):
             # The cause (e.g. no usable keyring, with the storage choices), not only "failed".
             cause = getattr(self.framework, "init_error", None)
             config = getattr(self.framework, "config", None)
-            if getattr(cause, "code", None) in STORAGE_CHOICE_CODES and config is not None:
+            if isinstance(cause, BaseException) and getattr(cause, "code", None) in STORAGE_CHOICE_CODES \
+                    and config is not None:
                 before_choice = before_choice or UserConfigSnapshot(config)
                 if choose_storage_at_start(self, config, cause):
                     self.framework = FrameworkManager()  # starts again with the protection the user chose
@@ -528,7 +529,7 @@ class MainOrchestrator(QMainWindow):
         registry = getattr(self.framework, "tool_registry", None)
         approvals = getattr(registry, "approvals", None)
         self.approval_notifier = None
-        if approvals is None:
+        if registry is None or approvals is None:
             return
         from PySide6.QtWidgets import QPushButton
         from orchestrator.gui.approvals_window import ApprovalNotifier
@@ -563,7 +564,7 @@ class MainOrchestrator(QMainWindow):
         registry = getattr(self.framework, "tool_registry", None)
         summary = ""
         try:
-            found = registry.policy().grant_by_id(grant_id)
+            found = registry.policy().grant_by_id(grant_id) if registry is not None else None
             summary = found[1].summary if found else ""
         except Exception:
             pass
@@ -602,6 +603,8 @@ class MainOrchestrator(QMainWindow):
     def _announce_cli_grants(self):
         """Standing approvals created from a command line are shown here once (and then marked as shown)."""
         registry = getattr(self.framework, "tool_registry", None)
+        if registry is None:
+            return
         try:
             rows = [r for r in registry.grant_rows() if not r["grant"].announced]
         except Exception:
@@ -626,7 +629,7 @@ class MainOrchestrator(QMainWindow):
     def _approvals_changed(self, count: int):
         self.btn_approvals.setText(f"{count} call(s) wait for your approval" if count else "")
         self.btn_approvals.setVisible(bool(count))
-        if count and self.approval_notifier.new_ids:
+        if count and self.approval_notifier is not None and self.approval_notifier.new_ids:
             from PySide6.QtWidgets import QSystemTrayIcon
             if QSystemTrayIcon.isSystemTrayAvailable():  # a desktop notification where the system offers one
                 tray = getattr(self, "_approval_tray", None)
@@ -961,7 +964,9 @@ class MainOrchestrator(QMainWindow):
             from orchestrator.gui.proposals_window import proposal_notice
             self.status.showMessage(proposal_notice(new[-1]), 15000)
             chat = getattr(self, "chat_window", None)
-            for p in new if chat is not None else ():
+            if chat is None:   # the notices go under the proposing app's bubble in the chat window
+                return
+            for p in new:
                 # Under the proposing app's bubble (its trusted name; its own name only as its claim, R4, R5); the
                 # build's label is quoted: it names a model, which is not the framework's word.
                 sender = _app_sender(p.proposed_by, p.client)
@@ -984,7 +989,8 @@ class MainOrchestrator(QMainWindow):
         """Shows the proposal; the orchestrator applies an approved fix and retries the build."""
         dlg = HealingConfirmDialog(proposal, self, free_docker_space=self._open_framework_images)
         approved = bool(dlg.exec()) and dlg.automatic
-        if not self.framework.orchestrator.resolve_healing(request_id, approved):
+        orchestrator = getattr(self.framework, "orchestrator", None)   # the one that asked; None before boot
+        if orchestrator is None or not orchestrator.resolve_healing(request_id, approved):
             self.status.showMessage("The healing proposal is no longer pending.", 5000)
         elif approved:
             self.status.showMessage("✅ Fix approved; applying it.", 5000)

@@ -111,7 +111,7 @@ class McpHttpServer(QObject):
         if problem:
             return problem
         try:
-            command = self.command(host, port, container)
+            command: Dict[str, Any] = self.command(host, port, container)   # the args grow by serve_args below
         except ValueError as e:   # e.g. an installation path that PYTHONPATH cannot hold (launch_command)
             return str(e)
         if serve_args:
@@ -119,14 +119,14 @@ class McpHttpServer(QObject):
         env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
         env.update(command.get("env") or {})
         env[mcp_server.STOP_ON_EOF_ENV] = "1"   # Stop closes the child's input (Ctrl+Break needs a console on Windows)
-        kwargs: Dict[str, Any] = {}
-        if sys.platform == "win32":   # a group of its own, so Ctrl+Break can end it like Ctrl+C would
-            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | _no_window_flag()
+        flags = 0   # Windows: a group of its own, so Ctrl+Break can end it like Ctrl+C would
+        if sys.platform == "win32":
+            flags = subprocess.CREATE_NEW_PROCESS_GROUP | _no_window_flag()
         try:
             process = subprocess.Popen(  # nosec B603 - the framework's own interpreter and CLI entry, no shell
                 [command["command"], *command["args"]], cwd=command.get("cwd"), env=env, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
-                **kwargs)
+                creationflags=flags)
         except OSError as e:
             return ui_text("tmcp.http.start_failed", reason=str(e))
         self.process, self.exit_code = process, None
@@ -243,9 +243,11 @@ class McpHttpServer(QObject):
 
 def _no_window_flag() -> int:
     """CREATE_NO_WINDOW when the GUI itself has no console (pythonw), so the server opens no console window."""
+    if sys.platform != "win32":   # ctypes.windll exists only there
+        return 0
     try:
         import ctypes
-        if ctypes.windll.kernel32.GetConsoleWindow() == 0:   # type: ignore[attr-defined]
+        if ctypes.windll.kernel32.GetConsoleWindow() == 0:
             return getattr(subprocess, "CREATE_NO_WINDOW", 0)
     except (AttributeError, OSError):
         pass

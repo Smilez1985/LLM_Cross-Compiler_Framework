@@ -207,7 +207,7 @@ class ModuleEditPanel(QWidget):
         self.variables_box.setVisible(variables is not None)
         self.refresh_local_values()
         self.refresh_dependencies()
-        self._bind()
+        self._bind(edit)
         self.show_note(note)
         self.problems_view.setPlainText("")
         self._set_enabled(True)
@@ -279,6 +279,13 @@ class ModuleEditPanel(QWidget):
     def _local_target(self) -> Optional[str]:
         return self.edit.folder.name if self.edit is not None else None
 
+    def _open(self) -> ModuleEdit:
+        """The module shown (DESIGN round 140): a step that reads or changes its files runs only while one is open,
+        the form's proposal is refused before with the same words."""
+        if self.edit is None:
+            raise ValueError("no files are open")
+        return self.edit
+
     def _local_state(self) -> Path:
         from orchestrator.Core.config_manager import ConfigManager
         return ConfigManager.user_state_path()
@@ -315,8 +322,11 @@ class ModuleEditPanel(QWidget):
 
     def _store_local(self, name: str, value: str) -> bool:
         from orchestrator.Core import modules_env
+        target = self._local_target()
+        if target is None:   # the values belong to an open module's target
+            return False
         try:
-            modules_env.set_value(self._local_state(), self._local_target(), name, value)
+            modules_env.set_value(self._local_state(), target, name, value)
         except (modules_env.LocalValuesError, OSError) as e:
             plain_box(self, "warning", self._t("bld.local.title"), self._t("bld.local.refused", reason=e))
             return False
@@ -355,8 +365,9 @@ class ModuleEditPanel(QWidget):
         answer = plain_box(self, "question", self._t("bld.local.remove"), self._t("bld.local.confirm_remove", name=name),
                            buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                            default=QMessageBox.StandardButton.No)
-        if answer == QMessageBox.StandardButton.Yes:
-            modules_env.remove_value(self._local_state(), self._local_target(), name)
+        target = self._local_target()
+        if answer == QMessageBox.StandardButton.Yes and target is not None:
+            modules_env.remove_value(self._local_state(), target, name)
             self.refresh_local_values()
 
     def show_error(self, text: str) -> None:
@@ -390,8 +401,9 @@ class ModuleEditPanel(QWidget):
         self.local_box.setVisible(False)
         self._set_enabled(False)
 
-    def _bind(self) -> None:
-        """The form "module_edit" of the GUI tools: every file to read, the proposal (a diff) to fill."""
+    def _bind(self, edit: ModuleEdit) -> None:
+        """The form "module_edit" of the GUI tools for the module `edit` just loaded: every file to read, the proposal
+        (a diff) to fill."""
         from orchestrator.gui.form_surface import FormBinding, person_audit
         b = FormBinding("module_edit", "bld.edit.form")
         never = ("an AI never writes a file here: propose the change as a unified diff in the field 'proposal' "
@@ -399,7 +411,7 @@ class ModuleEditPanel(QWidget):
         for rel, editor in self.editors.items():
             b.text(f"file:{rel}", rel, editor, read_only=lambda: never,
                    hint="the file's text now (the stage runner is never among the files)")
-        if self.edit.variables() is not None:
+        if edit.variables() is not None:
             b.text("variables", "bld.edit.field.variables", self.variables_edit,
                    hint="the module's output formats as YAML (the general template's variables: converter with its "
                         "args, input, output_extension, quantizations, runtime_libraries, board_paths, sdk, "
@@ -435,7 +447,7 @@ class ModuleEditPanel(QWidget):
     def _revert_proposal(self) -> None:
         """Takes the applied proposal back from every file that still holds its text."""
         for rel, (before, after) in self._proposal_texts.items():
-            now = self.edit.text(rel)
+            now = self._open().text(rel)
             if now == after:
                 self._set_editor(rel, before)
             elif now != before:
@@ -464,17 +476,18 @@ class ModuleEditPanel(QWidget):
         self._revert_proposal()
         if not text.strip():
             return
-        before = dict(self.edit.texts)
-        changed = self.edit.apply_diff(text)
-        texts = dict(self.edit.texts)
+        edit = self._open()
+        before = dict(edit.texts)
+        changed = edit.apply_diff(text)
+        texts = dict(edit.texts)
         # the editors write each file back into the model; a copy, so `before` keeps the texts the Undo goes back to
-        self.edit.texts = dict(before)
+        edit.texts = dict(before)
         for rel in changed:
             self._set_editor(rel, texts[rel])
         self._proposal = text
         self._proposal_texts = {rel: (before[rel], texts[rel]) for rel in changed}
         if changed:
-            self.file_list.setCurrentRow(self.edit.files.index(changed[0]))
+            self.file_list.setCurrentRow(edit.files.index(changed[0]))
         self.tabs.setCurrentWidget(self.diff_view)
 
     def apply_diff_text(self, text: str) -> List[str]:
@@ -537,7 +550,7 @@ class ModuleEditPanel(QWidget):
     def reset_current(self) -> None:
         rel = self.current_file()
         if rel is not None:
-            self._set_editor(rel, self.edit.generated[rel])
+            self._set_editor(rel, self._open().generated[rel])
 
     def refresh(self) -> None:
         if self.edit is None:

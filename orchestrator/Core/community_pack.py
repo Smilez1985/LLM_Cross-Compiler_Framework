@@ -304,9 +304,11 @@ def build_manifest(root: Path, *, kind: str, id: str, version: str, author: str,
     """The manifest of every file below root (see _scan); a knowledge pack's topic or target."""
     files = _pack_files(root)
     try:
-        return PackManifest(kind=kind, id=id, version=version, author=author, license=license,
-                            created=created or utc_now(), lcf_min_version=lcf_min_version or __version__,
-                            files=files, topic=topic, target=target)
+        # validated, not constructed: `kind` and the rest come from the caller's words (DESIGN round 140)
+        return PackManifest.model_validate(dict(kind=kind, id=id, version=version, author=author, license=license,
+                                                created=created or utc_now(),
+                                                lcf_min_version=lcf_min_version or __version__, files=files,
+                                                topic=topic, target=target))
     except ValidationError as e:
         raise PackError(f"Invalid pack: {e}") from None
 
