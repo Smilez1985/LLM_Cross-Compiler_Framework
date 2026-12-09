@@ -215,7 +215,7 @@ def test_the_remote_hardware_scan_records_the_board_in_the_one_sink(window_frame
     tab.framework = framework   # the scan's own framework: with or without a registry
     monkeypatch.setattr(builder_tab, "SSHConnectDialog", Dialog)
     monkeypatch.setattr(builder_tab, "SSHProbeWorker", lambda *a, **k: workers.append((a, k)) or SimpleNamespace(
-        finished=SimpleNamespace(connect=lambda slot: None), line=SimpleNamespace(connect=lambda slot: None),
+        scanned=SimpleNamespace(connect=lambda slot: None), line=SimpleNamespace(connect=lambda slot: None),
         start=lambda: None))
     monkeypatch.setattr(tab.host_keys, "start", lambda host, port, then, step="": then(True))
     tab._open_ssh_dialog()

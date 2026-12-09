@@ -917,20 +917,28 @@ def decrypt_pack(blob: bytes, *, identity: Optional["pyrage.x25519.Identity"] = 
     if trusted_senders is not None and sender.public_bytes_raw() not in {
             (k.public_key() if isinstance(k, TrustedKey) else k).public_bytes_raw() for k in trusted_senders}:
         raise PackError(f"The pack was sent by key {signature.key_id}, which is not one of the trusted senders.")
-    if scrypt and passphrase is None:
-        raise PackError("This pack is protected with a passphrase (llm-cli zoo install --file FILE --passphrase).")
-    if not scrypt and identity is None and identity_loader is not None:
+    if scrypt:
+        if passphrase is None:
+            raise PackError("This pack is protected with a passphrase (llm-cli zoo install --file FILE --passphrase).")
+        secret = passphrase
+        return _opened(lambda: pyrage.passphrase.decrypt(age, secret)), signature.key_id
+    if identity is None and identity_loader is not None:
         identity = identity_loader()
-    if not scrypt and identity is None:
+    if identity is None:
         raise PackError("This pack is encrypted to keys, not to a passphrase.")
+    key = identity
+    return _opened(lambda: pyrage.decrypt(age, [key])), signature.key_id
+
+
+def _opened(open_age: Callable[[], bytes]) -> bytes:
+    """The decrypted age payload; PackError in the person's words when age refuses it."""
     try:
-        data = pyrage.passphrase.decrypt(age, passphrase) if scrypt else pyrage.decrypt(age, [identity])
+        return open_age()
     except pyrage.DecryptError as e:
         if "Excessive work" in str(e):  # rage's own limit: 2^4 above what this computer does in a second
             raise PackError("This computer is too slow for the scrypt work factor of the passphrase; ask the sender "
                             "to encrypt the pack to your key (llm-cli zoo keys) instead.") from None
         raise PackError("This pack is not encrypted to your key, or the passphrase is wrong.") from None
-    return data, signature.key_id
 
 
 # --- The user's own keys ----------------------------------------------------------------------------------

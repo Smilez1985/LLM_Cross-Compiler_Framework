@@ -114,7 +114,7 @@ class TestTheBrowsersDownloadWorker:
         worker = hf.DownloadWorker(Broken(), "acme/tiny-GGUF", "config.json")
         errors, done = [], []
         worker.error.connect(errors.append)
-        worker.finished.connect(done.append)
+        worker.downloaded.connect(done.append)
         worker.run()
         assert errors == ["Hugging Face refused config.json (HTTP 401)."] and done == []
 

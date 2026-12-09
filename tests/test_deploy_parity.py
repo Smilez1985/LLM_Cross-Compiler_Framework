@@ -313,7 +313,7 @@ class TestDeploymentTab:
         worker = DeploymentWorker(window_framework, build, "Rockchip", {}, "myboard.local", "radxa", None, port=2222,
                                   label="Shed board", wait_seconds=60)
         done = []
-        worker.finished.connect(lambda ok, msg: done.append((ok, msg)))
+        worker.deployed.connect(lambda ok, msg: done.append((ok, msg)))
         worker.run()
         ((args, kwargs),) = calls
         assert args == (package, "myboard.local", "radxa") and kwargs["port"] == 2222 and kwargs["wait_seconds"] == 60
@@ -366,7 +366,7 @@ class TestDeploymentTab:
         monkeypatch.setattr(window_framework, "get_component", lambda name: manager)
         worker = DeploymentWorker(window_framework, tmp_path, "Rockchip", {}, "myboard.local", "radxa", None)
         done = []
-        worker.finished.connect(lambda ok, msg: done.append((ok, msg)))
+        worker.deployed.connect(lambda ok, msg: done.append((ok, msg)))
         worker.run()
         assert done == [(False, "Package generation failed: The image is not pinned.\n\n"
                                 "Package without Docker images.")]
@@ -517,7 +517,7 @@ class TestDeploymentTab:
         monkeypatch.setattr(window_framework, "get_component", lambda name: SimpleNamespace(create_package=refuse))
         worker = PackageWorker(window_framework, tmp_path, "Rockchip", True, tmp_path)
         done = []
-        worker.finished.connect(lambda ok, text: done.append((ok, text)))
+        worker.packaged.connect(lambda ok, text: done.append((ok, text)))
         worker.run()
         assert done == [(False, "No package was made: The image x:latest is not pinned.\n\n"
                                 "Package without Docker images.")]
@@ -619,7 +619,7 @@ class TestScanMenu:
         gui_copy = builder_tab.probe_result_dir(window_framework) / builder_tab.LOCAL_PROBE_FILE
         worker = builder_tab.LocalScanWorker(window_framework, gui_copy, gui_copy=gui_copy)
         done = []
-        worker.finished.connect(lambda ok, msg, path: done.append((ok, msg, path)))
+        worker.scanned.connect(lambda ok, msg, path: done.append((ok, msg, path)))
         worker.run()
         (ok, msg, path), = done
         store = ProfileStore(Path(window_framework.config.user_state_dir))
@@ -636,7 +636,7 @@ class TestScanMenu:
         gui_copy = tmp_path / "copy.txt"
         worker = builder_tab.LocalScanWorker(window_framework, out, as_json=True, gui_copy=gui_copy)
         done = []
-        worker.finished.connect(lambda ok, msg, path: done.append((ok, path)))
+        worker.scanned.connect(lambda ok, msg, path: done.append((ok, path)))
         worker.run()
         assert done == [(True, str(gui_copy))]
         assert parse_profile_json(out.read_text(encoding="utf-8")) == board() and read_profile(gui_copy) == board()
@@ -652,7 +652,7 @@ class TestScanMenu:
         monkeypatch.setattr(scan_steps, "scan_local", broken)
         worker = builder_tab.LocalScanWorker(window_framework, tmp_path / "p.txt")
         done = []
-        worker.finished.connect(lambda ok, msg, path: done.append((ok, msg)))
+        worker.scanned.connect(lambda ok, msg, path: done.append((ok, msg)))
         worker.run()
         assert done == [(False, "The probe failed: The probe script failed (OSError).\nRun 'llm-cli scan --script' "
                                 "in a terminal.")]
@@ -664,7 +664,7 @@ class TestScanMenu:
         class Worker:
             def __init__(self, framework, output, **options):
                 started.append((Path(output), options))
-                self.finished = SimpleNamespace(connect=lambda slot: None)
+                self.scanned = SimpleNamespace(connect=lambda slot: None)
 
             def start(self):
                 pass
@@ -694,7 +694,7 @@ class TestScanMenu:
         class Worker:
             def __init__(self, framework, output, **options):
                 started.append((Path(output), options))
-                self.finished = SimpleNamespace(connect=lambda slot: None)
+                self.scanned = SimpleNamespace(connect=lambda slot: None)
 
             def start(self):
                 pass
@@ -802,7 +802,7 @@ class TestScanMenu:
 
         monkeypatch.setattr(builder_tab, "SSHConnectDialog", Dialog)
         monkeypatch.setattr(builder_tab, "SSHProbeWorker", lambda *a, **k: workers.append((a, k)) or SimpleNamespace(
-            finished=SimpleNamespace(connect=lambda slot: None), line=SimpleNamespace(connect=lambda slot: None),
+            scanned=SimpleNamespace(connect=lambda slot: None), line=SimpleNamespace(connect=lambda slot: None),
             start=lambda: None))
         monkeypatch.setattr(tab.host_keys, "start", lambda host, port, then, step="": reads.append(
             (host, port, step)) or then(True))
@@ -835,7 +835,7 @@ class TestScanMenu:
         worker = builder_tab.SSHProbeWorker("192.0.2.91", "radxa", None, state, tmp_path / "probes", port=2222,
                                             label="Shed board", audit=audit)
         done = []
-        worker.finished.connect(lambda ok, msg, path: done.append((ok, msg, path)))
+        worker.scanned.connect(lambda ok, msg, path: done.append((ok, msg, path)))
         worker.run()
         (ok, msg, path), = done
         (device,) = TrustedDevices(state).list()
@@ -922,7 +922,7 @@ class TestScanMenu:
         monkeypatch.setattr(ssh_trust, "connect", refuse)
         worker = builder_tab.SSHProbeWorker("192.0.2.92", "radxa", None, tmp_path / "state", tmp_path / "probes")
         done = []
-        worker.finished.connect(lambda ok, msg, path: done.append((ok, msg)))
+        worker.scanned.connect(lambda ok, msg, path: done.append((ok, msg)))
         worker.run()
         (ok, msg), = done
         assert not ok and "192.0.2.92" in msg and "password" in msg.lower()
@@ -963,7 +963,7 @@ class TestScanMenu:
         worker = builder_tab.SSHProbeWorker("192.0.2.94", "-oProxyCommand=x", None, tmp_path / "state",
                                             tmp_path / "probes")
         done = []
-        worker.finished.connect(lambda ok, msg, path: done.append((ok, msg)))
+        worker.scanned.connect(lambda ok, msg, path: done.append((ok, msg)))
         worker.run()
         assert done == [(False, ui_text("deploy.bad_user"))]
 

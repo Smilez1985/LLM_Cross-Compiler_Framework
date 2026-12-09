@@ -501,7 +501,7 @@ class TestDeploymentWindow:
         class Worker:
             def __init__(self, framework, device_id, model, allowed):
                 started.append((device_id, model, allowed))
-                self.finished = SimpleNamespace(connect=lambda slot: None)
+                self.ended = SimpleNamespace(connect=lambda slot: None)
 
             def start(self):
                 pass
@@ -533,7 +533,7 @@ class TestDeploymentWindow:
         monkeypatch.setattr(dev, "benchmark", benchmark)
         results = []
         worker = BoardBenchWorker(window_framework, device.device_id, "models/smol.gguf", True)
-        worker.finished.connect(lambda ok, text: results.append((ok, text)))
+        worker.ended.connect(lambda ok, text: results.append((ok, text)))
         worker.run()
         ((ok, text),) = results
         assert ok and "21.5 t/s" in text and "tested on Radxa ZERO 3" in text
@@ -608,7 +608,7 @@ class TestDeploymentWindow:
             worker = DeploymentWorker(window_framework, build, "Rockchip", {"use_docker": docker}, "myboard.local",
                                       "radxa", None)
             done = []
-            worker.finished.connect(lambda ok, msg: done.append(ok))
+            worker.deployed.connect(lambda ok, msg: done.append(ok))
             worker.run()
             names[docker] = (done, worker.model_name)
         assert names[False] == ([True], "smol-q4_0.gguf")

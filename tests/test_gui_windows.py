@@ -40,7 +40,7 @@ class TestHuggingFaceBrowser:
         models = FakeModels()
         win = hf.HuggingFaceWindow(SimpleNamespace(model_manager=models, secrets_manager=None))
         worker = hf.SearchWorker(models, "qwen")
-        worker.finished.connect(win.on_search_finished)
+        worker.found.connect(win.on_search_finished)
         worker.run()
         assert win.table.rowCount() == 2
         win.filter_combo.setCurrentIndex(2)  # gated only
@@ -50,7 +50,7 @@ class TestHuggingFaceBrowser:
         assert files.list_widget.item(0).text() == "model-Q4_K_M.gguf", "model files first"
         download = hf.DownloadWorker(models, "Qwen/Qwen3.5-0.8B", "model-Q4_K_M.gguf")
         done = []
-        download.finished.connect(done.append)
+        download.downloaded.connect(done.append)
         download.run()
         assert done == ["/models/model-Q4_K_M.gguf"] and models.downloads[0][:2] == ("Qwen/Qwen3.5-0.8B",
                                                                                     "model-Q4_K_M.gguf")

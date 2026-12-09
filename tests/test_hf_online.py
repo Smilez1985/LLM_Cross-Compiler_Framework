@@ -295,7 +295,7 @@ class TestTheTokenGoesOnlyToHuggingFace:
         typed = "hf_" + "Typed" * 8
         done = []
         worker = hf.FileListWorker(ModelManager(framework(tmp_path)), PRIVATE, typed, lang="en")
-        worker.finished.connect(lambda licence, files: done.append((licence["license"], files)))
+        worker.listed.connect(lambda licence, files: done.append((licence["license"], files)))
         worker.error.connect(lambda text: pytest.fail(text))
         worker.run()
         assert done == [("apache-2.0", [s["rfilename"] for s in SIBLINGS])]
@@ -618,7 +618,7 @@ class TestOfflineModeOpensNoSocket:
         old_cache(tmp_path / "models", "acme/plain", files={"b.gguf": (WEIGHTS, True)}, links=False)
         taken = []
         worker = hf.TakeOverWorker(manager, manager.old_downloads(), lang="en")
-        worker.finished.connect(lambda result, plan: taken.append(result))
+        worker.taken_over.connect(lambda result, plan: taken.append(result))
         worker.run()
         assert [code for _, code in taken[0].skipped] == ["offline"]
         assert no_network == []

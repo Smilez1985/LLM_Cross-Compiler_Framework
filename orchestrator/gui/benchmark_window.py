@@ -270,7 +270,7 @@ class BenchmarkWindow(QMainWindow):
                       ui_text("device.bench.untrusted", board=self.cb_board.currentText(), model=model))
         worker = BoardBenchWorker(self.framework, device_id, model, allowed)
         worker.measured.connect(lambda out: self._on_board_measured(out, model))
-        worker.finished.connect(self._on_board_done)
+        worker.ended.connect(self._on_board_done)
         self._started(worker, model)
 
     def _started(self, worker: QThread, name: str) -> None:

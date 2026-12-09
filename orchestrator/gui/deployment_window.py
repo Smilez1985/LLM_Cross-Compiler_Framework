@@ -83,7 +83,7 @@ class DeploymentWorker(QThread):
     Führt den Deployment-Prozess im Hintergrund aus, um GUI-Freeze zu verhindern.
     """
     progress = Signal(str)
-    finished = Signal(bool, str)
+    deployed = Signal(bool, str)
     deploy_event = Signal(object)   # DeployEvent: the upload's progress, the wait for the board
 
     def __init__(self, framework, artifact_path, profile_name, docker_config, target_ip, user, password, *,
@@ -130,7 +130,7 @@ class DeploymentWorker(QThread):
         password, self.password = self.password, None   # the one-time password: used once, never kept
         dep_mgr = self.framework.get_component("deployment_manager")
         if not dep_mgr:
-            self.finished.emit(False, "DeploymentManager not loaded.")
+            self.deployed.emit(False, "DeploymentManager not loaded.")
             return
 
         from orchestrator.remote.address import Endpoint
@@ -152,7 +152,7 @@ class DeploymentWorker(QThread):
                                 chooser=self.chooser if password else None)
             if done.package_error is not None:
                 error = done.package_error
-                self.finished.emit(False, "\n\n".join(
+                self.deployed.emit(False, "\n\n".join(
                     p for p in (ui_text("deploy.package_failed", reason=str(error)), getattr(error, "next", "")) if p))
                 return
             pkg_path, result = done.package, done.result
@@ -169,12 +169,12 @@ class DeploymentWorker(QThread):
                     lines.append(ui_text("deploy.resumed", count=result.resumed, seconds=int(result.waited_s)))
                 if self.trusted is not None:
                     lines.append(ui_text("deploy.trusted", device_id=self.trusted.device_id, label=self.trusted.label))
-                self.finished.emit(True, "\n\n".join([*lines, *old]))
+                self.deployed.emit(True, "\n\n".join([*lines, *old]))
             else:
-                self.finished.emit(False, self._failure_text(result))
+                self.deployed.emit(False, self._failure_text(result))
 
         except Exception as e:
-            self.finished.emit(False, str(e))
+            self.deployed.emit(False, str(e))
 
     def _on_step(self, kind: str) -> None:
         """The deploy's step for the button text: packaging the build, then the deploy."""
@@ -244,7 +244,7 @@ def _save_kv_setting(state_dir: Path, device_id: str, kind) -> None:
 class PackageWorker(QThread):
     """"Create package only...": the deployment ZIP without any board (the CLI's `deploy package`, the same core step
     make_package), off the GUI thread; Cancel stops it between the steps and no partial package stays."""
-    finished = Signal(bool, str)
+    packaged = Signal(bool, str)
 
     def __init__(self, framework, source: Path, profile_name: str, docker: bool, folder: Path, kv_cache=None,
                  containers=None):
@@ -263,28 +263,28 @@ class PackageWorker(QThread):
         manager = self.framework.get_component("deployment_manager") if hasattr(self.framework,
                                                                                "get_component") else None
         if not manager:
-            self.finished.emit(False, ui_text("deploy.package.failed", reason="DeploymentManager not loaded."))
+            self.packaged.emit(False, ui_text("deploy.package.failed", reason="DeploymentManager not loaded."))
             return
         try:
             extra = {"containers": self.containers} if self.containers is not None else {}
             self.package = make_package(manager, self.framework, str(self.source), self.profile_name, self.docker,
                                         self.folder, kv_cache=self.kv_cache, cancelled=self._stop.is_set, **extra)
         except DeployError as e:
-            self.finished.emit(False, "\n\n".join(p for p in (ui_text("deploy.package.failed", reason=str(e)),
+            self.packaged.emit(False, "\n\n".join(p for p in (ui_text("deploy.package.failed", reason=str(e)),
                                                                e.next) if p))
             return
         except Exception as e:  # noqa: BLE001 - shown to the person; no package stays (create_package)
-            self.finished.emit(False, ui_text("deploy.package.failed", reason=str(e)))
+            self.packaged.emit(False, ui_text("deploy.package.failed", reason=str(e)))
             return
-        self.finished.emit(True, ui_text("deploy.package.done", path=str(self.package)))
+        self.packaged.emit(True, ui_text("deploy.package.done", path=str(self.package)))
 
 
 class BoardBenchWorker(QThread):
     """The checks of the board's runtime with a short llama-bench run on a model on the board (seventh round 2',
     N3): the measurement runs on the board, never on this computer, and a passed run is recorded with the builds of
     that model as "tested on" the board. `measured` carries the board's result (prompt_ts, gen_ts, checks) before
-    `finished`, for the Benchmark window's table."""
-    finished = Signal(bool, str)
+    `ended`, for the Benchmark window's table."""
+    ended = Signal(bool, str)
     measured = Signal(object)
 
     def __init__(self, framework, device_id: str, model: str, allow_untrusted: bool):
@@ -325,7 +325,7 @@ class BoardBenchWorker(QThread):
         state = Path(getattr(config, "user_state_dir", "") or ".")
         device = TrustedDevices(state).get(self.device_id)
         if device is None:
-            self.finished.emit(False, ui_text("device.bench.none"))
+            self.ended.emit(False, ui_text("device.bench.none"))
             return
         try:
             from orchestrator.Core.artifact_output import artifact_folders
@@ -337,16 +337,16 @@ class BoardBenchWorker(QThread):
                                 consent=self._consent, output_dirs=artifact_folders(self.framework),
                                 mode=framework_mode(config), cancel=self._stop, on_client=self._stop.hold)
         except SettingsError as e:
-            self.finished.emit(False, str(e))
+            self.ended.emit(False, str(e))
             return
         except dev.DeviceRuntimeError as e:
             parts = [reasons.person_text(e.reason, address=device.host, port=device.port, error=e.error)
                      if e.reason in reasons.CODES else str(e)]
             parts += e.external_text[-10:]  # the board's own words, shown as plain text
-            self.finished.emit(False, "\n".join(parts))
+            self.ended.emit(False, "\n".join(parts))
             return
         except Exception as e:  # noqa: BLE001 - a failure no step expected
-            self.finished.emit(False, str(e))
+            self.ended.emit(False, str(e))
             return
         self.measured.emit(dict(out))
         lines = [f"{ui_text('device.bench.prompt')}: {out.get('prompt_ts') or '-'} t/s",
@@ -359,7 +359,7 @@ class BoardBenchWorker(QThread):
         board = profile.get("BOARD_MODEL") or device.label
         lines.append(ui_text("device.bench.recorded", board=board, count=out["recorded_builds"])
                      if out.get("recorded_builds") else ui_text("device.bench.not_recorded"))
-        self.finished.emit(bool(out.get("ok")), "\n".join(lines))
+        self.ended.emit(bool(out.get("ok")), "\n".join(lines))
 
 
 class DeploymentWindow(QWidget):
@@ -692,7 +692,7 @@ class DeploymentWindow(QWidget):
                                         tell=lambda text: worker.progress.emit(text))
         self.worker.progress.connect(self._update_progress)
         self.worker.deploy_event.connect(self._on_event)
-        self.worker.finished.connect(self._on_finished)
+        self.worker.deployed.connect(self._on_finished)
         self.worker.start()
 
     def _on_tier_question(self, token: object, result) -> None:
@@ -785,7 +785,7 @@ class DeploymentWindow(QWidget):
         self.btn_cancel.setEnabled(True)
         self.package_worker = PackageWorker(self.framework, source, profile_name, docker["use_docker"],
                                             folder, kv_cache=self.kv_choice()[0], containers=docker.get("containers"))
-        self.package_worker.finished.connect(self._on_packaged)
+        self.package_worker.packaged.connect(self._on_packaged)
         self.package_worker.start()
 
     def _on_packaged(self, ok: bool, text: str):
@@ -1151,7 +1151,7 @@ class DeploymentWindow(QWidget):
         self.btn_bench.setEnabled(False)
         self.lbl_bench.setText(ui_text("device.bench.running"))
         self.bench_worker = BoardBenchWorker(self.framework, device_id, model, allowed)
-        self.bench_worker.finished.connect(self._on_bench_done)
+        self.bench_worker.ended.connect(self._on_bench_done)
         self.bench_worker.start()
 
     def _on_check_board(self):
