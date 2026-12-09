@@ -161,7 +161,7 @@ class TestDeploymentTabDeploy:
         worker = DeploymentWorker(framework, source, "Rockchip", {"use_docker": False}, "myboard.local", "radxa",
                                   password, **options)
         done = []
-        worker.finished.connect(lambda ok, msg: done.append((ok, msg)))
+        worker.deployed.connect(lambda ok, msg: done.append((ok, msg)))
         return worker, done
 
     def deploys(self, framework, monkeypatch, result):

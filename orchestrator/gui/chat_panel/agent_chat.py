@@ -256,7 +256,7 @@ class _Bridge(QObject):
     """Signals from the agent's threads to the GUI thread."""
     agent_event = Signal(object)           # an AgentEvent
     ask = Signal(str, object, object)      # kind ("permission" | "form"), question, waiter dict
-    finished = Signal(object)              # the stop reason, or an exception
+    ended = Signal(object)              # the stop reason, or an exception
 
 
 class _GuiHost:
@@ -309,7 +309,7 @@ class AgentChat(QObject):
         self.bridge = _Bridge(self)
         self.bridge.agent_event.connect(self._on_event, Qt.ConnectionType.QueuedConnection)
         self.bridge.ask.connect(self._on_ask, Qt.ConnectionType.QueuedConnection)
-        self.bridge.finished.connect(self._on_finished, Qt.ConnectionType.QueuedConnection)
+        self.bridge.ended.connect(self._on_finished, Qt.ConnectionType.QueuedConnection)
         self.live.stop_requested.connect(self.stop)
         # Tests (and nothing else) may answer the questions without a dialog.
         self.answer_permission: Optional[Callable[[str, Any], str]] = None
@@ -374,7 +374,7 @@ class AgentChat(QObject):
             result: Any = session.prompt(message)
         except Exception as e:  # noqa: BLE001 - said in the panel
             result = e
-        self.bridge.finished.emit(result)
+        self.bridge.ended.emit(result)
 
     def stop(self) -> None:
         for session in self.sessions.values():

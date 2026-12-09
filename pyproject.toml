@@ -113,6 +113,8 @@ dev = [
     "actionlint-py>=1.7.12,<2",
     # the CI's dead-code step (configs/vulture_allowlist.py): a new function nothing calls fails the build
     "vulture>=2.16,<3",
+    # pyrage's types for the type check (ty), a range like every other dependency; the lock holds pyrage's version
+    "pyrage-stubs>=1.4.0,<2",
 ]
 # The fresh resolve on the machine (scripts/fresh_deps.py from install.sh and install.bat) and the scheduled update run:
 # uv resolves the newest compatible set, pip-audit audits it. Installed from the hash-pinned export

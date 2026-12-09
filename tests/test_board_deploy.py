@@ -687,7 +687,7 @@ class TestOldSidecar:
         worker = DeploymentWorker(framework, tmp_path / "model.gguf", "Rockchip", {}, "192.0.2.40", "radxa", None)
         monkeypatch.setattr(worker, "_remember_device", lambda *a, **k: None)
         results = []
-        worker.finished.connect(lambda ok, message: results.append((ok, message)))
+        worker.deployed.connect(lambda ok, message: results.append((ok, message)))
         worker.run()
         (ok, message), = results
         expected = ui_text("device.deploy.old_sidecar", state=ui_text("device.deploy.state.stopped"))

@@ -140,7 +140,7 @@ class TestLocalProbe:
         class Worker:   # the scan menu runs the CLI's own step (LocalScanWorker: the Python probe by default)
             def __init__(self, framework, output, **options):
                 started.append(Path(output))
-                self.finished = SimpleNamespace(connect=lambda slot: None)
+                self.scanned = SimpleNamespace(connect=lambda slot: None)
 
             def start(self):
                 pass
@@ -367,7 +367,7 @@ def test_the_deployment_package_goes_to_the_configured_output_folder(qapp, tmp_p
                                 get_component=lambda name: Deployment())
     results = []
     worker = DeploymentWorker(framework, tmp_path / "model.gguf", "Rockchip", {}, "10.0.0.2", "root", None)
-    worker.finished.connect(lambda ok, message: results.append(ok))
+    worker.deployed.connect(lambda ok, message: results.append(ok))
     worker.run()
     assert seen["output_dir"] == install / "output" and results == [False]
 

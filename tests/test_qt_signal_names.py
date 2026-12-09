@@ -10,7 +10,9 @@ something else for every caller, Qt's own included.
 
 Every class of orchestrator/gui that derives from QObject is read for assignments `self.<name> = ...` and for names
 it sets in its own body (signals among them); none may name a signal or a method the class inherits from Qt. A
-signal the class declares in its body under the name of a Qt signal is a signal still, and stays allowed.
+signal declared again under a Qt signal's name counts too (DESIGN round 140): the workers' own `finished = Signal(...)`
+hid QThread.finished, the end of the thread itself, so `worker.finished.connect(...)` got the worker's result signal
+instead, with other arguments; each worker's result signal now has a name of its own (`scanned`, `deployed`, ...).
 """
 
 import ast
@@ -42,9 +44,10 @@ def _assigned(cls_node: ast.ClassDef):
                     yield part.attr, part.lineno
 
 
-def _qt_signal(cls: type, name: str) -> bool:
-    """`name` is a signal `cls` inherits from a Qt class (not one the framework declares itself)."""
-    for base in cls.__mro__:
+def _qt_signal(cls: type, name: str, *, own: bool = False) -> bool:
+    """`name` is a signal `cls` inherits from a Qt class (not one the framework declares itself; `own`: the class's
+    own body sets the name, so the search starts at its bases)."""
+    for base in cls.__mro__[1:] if own else cls.__mro__:
         if name in vars(base):
             return base.__module__.startswith("PySide6") and isinstance(vars(base)[name], Signal)
     return False
@@ -90,7 +93,7 @@ def _hidden_signals():
                 if _qt_signal(cls, name) or _qt_method(cls, name):
                     found.append(f"{Path(path).relative_to(REPO_ROOT)}:{line} {node.name}.{name}")
             for name, line in _class_level(node):
-                if _qt_method(cls, name, own=True):
+                if _qt_signal(cls, name, own=True) or _qt_method(cls, name, own=True):
                     found.append(f"{Path(path).relative_to(REPO_ROOT)}:{line} {node.name}.{name}")
     return found
 
@@ -103,6 +106,13 @@ def test_the_rule_sees_a_hidden_signal():
     from PySide6.QtWidgets import QDialog
     assert _qt_signal(QDialog, "accepted") and _qt_signal(QDialog, "finished")
     assert not _qt_signal(QDialog, "accepted_entry")
+    from PySide6.QtCore import QThread
+
+    class Worker(QThread):
+        finished = Signal(bool, str)   # declared again: hides the end of the thread
+        scanned = Signal(bool, str)
+    assert _qt_signal(Worker, "finished", own=True) and not _qt_signal(Worker, "finished")
+    assert not _qt_signal(Worker, "scanned", own=True)
     tree = ast.parse("class D:\n    def f(self):\n        self.accepted, self.x = None, 1\n")
     cls = tree.body[0]
     assert isinstance(cls, ast.ClassDef)
