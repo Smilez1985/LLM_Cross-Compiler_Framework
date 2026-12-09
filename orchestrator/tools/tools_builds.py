@@ -15,6 +15,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from orchestrator.Core.hf_kinds import GatingFact, LicenceClass
 from orchestrator.schemas.build import (ArtifactDetails, ArtifactList, BuildList, BuildRequestIn, CheckBuildIn,
                                         LogTail, StartBuildIn)
 from orchestrator.tools.output import ToolOutput, Untrusted, count, fact
@@ -109,9 +110,9 @@ class ModelSourceOut(BaseModel):
     cached_bytes: int = 0
     files: int = 0
     weights: Literal["safetensors", "pickle", "gguf", "none", "unknown"] = "unknown"
-    gated: Literal["false", "auto", "manual", "unknown"] = "unknown"
+    gated: GatingFact = "unknown"
     license: Annotated[str, Untrusted(200)] = "unknown"
-    license_class: Literal["permissive", "restrictive", "unknown"] = "unknown"
+    license_class: LicenceClass = "unknown"
     token_access: Literal["yes", "no", "no_token", "not_needed", "unknown"] = "unknown"
     parameters: Optional[int] = None
 

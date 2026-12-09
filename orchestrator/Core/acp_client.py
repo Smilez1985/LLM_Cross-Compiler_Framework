@@ -31,7 +31,7 @@ import subprocess  # nosec B404 - the person's agent, started from its LaunchSpe
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 from orchestrator.Core.acp_common import SECRET_WORDS, SHORT_SECRET_WORDS, names_a_secret  # noqa: F401
 from orchestrator.Core.acp_hosts import PROTOCOL_VERSION, AgentError, LaunchSpec, clean_env
@@ -89,6 +89,17 @@ class AuthMethod:
     description: str = ""
     args: Tuple[str, ...] = ()
     env: Tuple[Tuple[str, str], ...] = ()
+
+
+class Host(Protocol):
+    """What the session needs from its window or terminal (AgentHost answers "no" to everything; the GUI's window
+    and the CLI's terminal host have the same three methods without deriving from it)."""
+
+    def on_event(self, event: AgentEvent) -> None: ...
+
+    def ask_permission(self, question: PermissionQuestion) -> str: ...
+
+    def ask_form(self, question: FormQuestion) -> Optional[Dict[str, Any]]: ...
 
 
 class AgentHost:
@@ -241,10 +252,10 @@ class AgentSession:
     """One started agent: its process, the ACP connection and at most one session. Thread-safe from the outside:
     every call runs on the session's own event loop thread and waits for its result."""
 
-    def __init__(self, spec: LaunchSpec, host: Optional[AgentHost] = None, store: Any = None, actor: str = "gui",
+    def __init__(self, spec: LaunchSpec, host: Optional[Host] = None, store: Any = None, actor: str = "gui",
                  log_dir: Optional[Path] = None):
         self.spec = spec
-        self.host = host or AgentHost()
+        self.host: Host = host or AgentHost()
         self.store = store
         self.actor = actor
         self.log_dir = Path(log_dir) if log_dir else spec.cwd.parent.parent / "logs"
@@ -619,6 +630,6 @@ def open_console(spec: LaunchSpec, method: AuthMethod, store: Any,
     return popen(command, env=env, cwd=str(spec.cwd))
 
 
-__all__ = ["AgentEvent", "AgentHost", "AgentSession", "AuthMethod", "FormQuestion", "PermissionQuestion",
+__all__ = ["AgentEvent", "AgentHost", "AgentSession", "Host", "AuthMethod", "FormQuestion", "PermissionQuestion",
            "console_argv", "form_question", "login_argv", "login_env", "looks_secret", "open_console",
            "run_login_attached"]

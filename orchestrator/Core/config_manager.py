@@ -25,7 +25,7 @@ import json
 import math
 import tempfile
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Any, Callable, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Any, Callable, Set, Tuple, Union
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
@@ -230,7 +230,7 @@ def advanced_mode_for(mode: str, features: Iterable[AdvancedFeature] = ()) -> Ad
 
 class ConfigManager:
     def __init__(self, 
-                 config_dir: Optional[Path] = None,
+                 config_dir: Optional[Union[str, Path]] = None,
                  advanced_mode: bool = False,
                  enable_secrets: bool = False,
                  enable_templates: bool = False,
