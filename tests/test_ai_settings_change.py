@@ -485,6 +485,16 @@ class TestOneSettingAtATime:
         with pytest.raises(error):
             now.with_setting(key, value, ConfigManager(tmp_path))
 
+    def test_the_current_settings_read_every_memory_budget_value(self, catalog):
+        """current() names the memory-budget fields one by one (DESIGN round 140: a typed call, no `**` of strings);
+        it reads exactly the settings _CACHE_FIELDS lists, each as saved, "auto" when none is saved."""
+        from orchestrator.llm.settings_change import _CACHE_FIELDS, AISettingsChange
+        saved = {"local_cache_ram_mib": " 2048 ", "local_kv_cache": "Q8_0"}
+        config = SimpleNamespace(get=lambda key, default=None: saved.get(key, default))
+        now = AISettingsChange.current(config, catalog)
+        assert {key: getattr(now, field) for key, field in _CACHE_FIELDS.items()} == {
+            "local_cache_ram_mib": "2048", "local_cache_keep_minutes": "auto", "local_kv_cache": "q8_0"}
+
 
 class TestOnePlace:
     """Every channel uses the one implementation (the old import paths are the same objects)."""

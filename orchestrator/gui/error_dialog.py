@@ -122,21 +122,28 @@ def _steps_widget(steps: Any, parent: QWidget, lang: str) -> Optional[QWidget]:
     text = "\n".join(ui_text("words.error.next", lang, step=line) for line in lines)
     if row is None:
         return plain_label(text, parent) if lines else None
-    part = QWidget(parent)
-    layout = QVBoxLayout(part)
-    layout.setContentsMargins(0, 0, 0, 0)
-    part.lines = None
-    if lines:
-        part.lines = plain_label(text, part)
-        part.lines.setObjectName("error_next_lines")
-        layout.addWidget(part.lines)
-    part.heading = plain_label(ui_text("words.error.next_heading", lang), part)
-    part.heading.setObjectName("error_next_heading")
-    layout.addWidget(part.heading)
-    part.row = row
-    row.setParent(part)
-    layout.addWidget(row)
-    return part
+    return _NextSteps(text if lines else None, row, parent, lang)
+
+
+class _NextSteps(QWidget):
+    """The next step part with catalogue steps: the plain lines (None without any), the "Next step:" heading and the
+    StepsRow under it; the three are attributes of their own (DESIGN round 140), which the tests read."""
+
+    def __init__(self, text: Optional[str], row: QWidget, parent: QWidget, lang: str):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.lines: Optional[QLabel] = None
+        if text is not None:
+            self.lines = plain_label(text, self)
+            self.lines.setObjectName("error_next_lines")
+            layout.addWidget(self.lines)
+        self.heading = plain_label(ui_text("words.error.next_heading", lang), self)
+        self.heading.setObjectName("error_next_heading")
+        layout.addWidget(self.heading)
+        self.row = row
+        row.setParent(self)
+        layout.addWidget(row)
 
 
 class ErrorDialog(QDialog):
@@ -233,6 +240,8 @@ class ErrorDialog(QDialog):
         self._toggle_details(details_open)
 
     def _toggle_details(self, shown: bool) -> None:
+        if self.btn_details is None or self.details is None or self.details_hint is None:
+            return   # a box without details has no toggle
         self.btn_details.setArrowType(Qt.ArrowType.DownArrow if shown else Qt.ArrowType.RightArrow)
         self.details.setVisible(shown)
         self.details_hint.setVisible(shown)
@@ -240,7 +249,8 @@ class ErrorDialog(QDialog):
 
     def copy_details(self) -> None:
         QApplication.clipboard().setText(self.details_text)
-        self.copied.setText(ui_text("words.error.copied", self.lang))
+        if self.copied is not None:
+            self.copied.setText(ui_text("words.error.copied", self.lang))
 
 
 def _exec(dialog: QDialog) -> int:

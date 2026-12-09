@@ -148,12 +148,15 @@ class ProviderAdapter:
         return None
 
     def _parse_with_repair(self, request: ChatRequest, model: str, result: ChatResult) -> ChatResult:
+        output_model = request.output_model
+        if output_model is None:
+            raise ValueError("A repair needs the request's output model.")
         if result.stop == "max_tokens":
             raise Truncated("The answer was cut off before the JSON was complete. Raise max_tokens or lower the "
                             "effort.", provider=self.provider, result=result)
         if result.tool_calls:
             return result  # the model calls tools first; the JSON comes with the final answer
-        parsed, problem = parse_output(result.text, request.output_model)
+        parsed, problem = parse_output(result.text, output_model)
         if parsed is not None:
             result.parsed = parsed
             return result
@@ -163,9 +166,9 @@ class ProviderAdapter:
         if second.stop == "max_tokens":
             raise Truncated("The corrected answer was cut off before the JSON was complete.",
                             provider=self.provider, result=second)
-        parsed, problem = parse_output(second.text, request.output_model)
+        parsed, problem = parse_output(second.text, output_model)
         if parsed is None:
-            raise InvalidOutput(f"The model did not return valid JSON for {request.output_model.__name__}: {problem}",
+            raise InvalidOutput(f"The model did not return valid JSON for {output_model.__name__}: {problem}",
                                 provider=self.provider)
         second.parsed = parsed
         second.usage = result.usage + second.usage
