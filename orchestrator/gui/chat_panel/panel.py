@@ -22,15 +22,15 @@ import os
 import threading
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Sequence
 
 from PySide6.QtCore import QEvent, QTimer, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QHBoxLayout, QMenu, QProgressBar, QToolButton,
                                QVBoxLayout, QWidget)
 
-from orchestrator.Core.chat_feed import (ClearPlan, ClearPlanChanged, FeedRefs, FeedSender, FeedWriteError,
-                                         FeedWriter, StoredEntry, import_chat_history)
+from orchestrator.Core.chat_feed import (ClearPlan, ClearPlanChanged, FeedEntry, FeedRefs, FeedRows, FeedSender,
+                                         FeedWriteError, StoredEntry, import_chat_history)
 from orchestrator.Core.ditto_build_turns import BuildTurns
 from orchestrator.Core.ditto_manager import ChatHistory
 from orchestrator.Core.speaking_names import SpeakingNames
@@ -94,11 +94,12 @@ class _Collector:
     """Stands in for the feed when the panel has none: takes the rows import_chat_history would append."""
 
     def __init__(self):
-        self.entries: List[Any] = []
+        self.rows: List[StoredEntry] = []
 
-    def append_many(self, entries, *, timeout=None, once=""):
-        self.entries = list(entries)
-        return self.entries
+    def append_many(self, entries: Sequence[FeedEntry], *, timeout: Optional[float] = None,
+                    once: str = "") -> List[StoredEntry]:
+        self.rows = [StoredEntry(0, entry) for entry in entries]   # row id 0: shown, not saved in a feed
+        return self.rows
 
 
 class ClearChatDialog(QDialog):
@@ -352,7 +353,7 @@ class ChatPanel(QWidget):
         self._history_stamp = self._file_stamp()
 
         self.feed = getattr(framework_manager, "chat_feed", None)
-        self.writer = FeedWriter(self.feed, "gui")
+        self.feed_rows = FeedRows("gui")   # builds the rows; written into self.feed when there is one
         try:
             self.names: Optional[SpeakingNames] = SpeakingNames.for_framework(framework_manager, self.lang)
         except Exception as e:  # noqa: BLE001 - names help the person; the chat works without them
@@ -506,7 +507,7 @@ class ChatPanel(QWidget):
             import_chat_history(collector, self.history, program="gui")
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Ditto's transcript cannot be shown: {e}")
-        self.feed_view.set_entries([StoredEntry(0, entry) for entry in collector.entries])
+        self.feed_view.set_entries(collector.rows)
         self._after_load()
 
     def _after_load(self) -> None:
@@ -566,7 +567,7 @@ class ChatPanel(QWidget):
 
     def _local_notice(self, line: str, level: str = "warning") -> None:
         """A framework line shown in this window only (a skipped row, an error): never saved."""
-        entry = self.writer.entry("notice", FeedSender(role="framework"), text_key="chat.history.line",
+        entry = self.feed_rows.entry("notice", FeedSender(role="framework"), text_key="chat.history.line",
                                   params={"text": line}, level=level)
         self.feed_view.append_entries([StoredEntry(-1 if self.feed is not None else 0, entry)], announce=False)
 
@@ -574,7 +575,7 @@ class ChatPanel(QWidget):
             -> Optional[StoredEntry]:
         """Writes a row and shows it; when it cannot be saved it is shown anyway, marked, and the header says why."""
         try:
-            entry = self.writer.entry(kind, sender, **content)
+            entry = self.feed_rows.entry(kind, sender, **content)
         except ValueError as e:
             logger.warning(f"A chat row could not be built: {e}")
             return None
@@ -811,7 +812,7 @@ class ChatPanel(QWidget):
         """The agent's whole answer of a turn: one bubble of an AI app, its words marked as its own."""
         # The agent's tools reach the framework as a local stdio MCP client ("mcp"), labelled with its channel.
         from orchestrator.tools.mcp_env import channel_label
-        sender = FeedWriter.sender("client", "mcp", caller_label=channel_label(name), client=name)
+        sender = FeedRows.sender("client", "mcp", caller_label=channel_label(name), client=name)
         self._post("client_reply", sender, ai_text=reply, ai_text_kind="reply", announce_row=True)
 
     def _send_to_agent(self, question: str) -> None:
@@ -887,9 +888,11 @@ class ChatPanel(QWidget):
         """Whether a tool note's title is the framework's own: the title of a tool registered here. A name the model
         made up (an unknown tool) is the AI's word, never this framework's."""
         registry = getattr(self.framework, "tool_registry", None)
+        if registry is None:
+            return False
         try:
             return bool(use.title) and registry.get(use.name).title == use.title
-        except Exception:  # noqa: BLE001 - unknown tool, no registry: outside text
+        except Exception:  # noqa: BLE001 - an unknown tool: outside text
             return False
 
     def _on_tool_used(self, use: Any) -> None:
@@ -939,7 +942,7 @@ class ChatPanel(QWidget):
         self._set_thinking(False)
         # Shown, but not stored: an error is not an answer and must not reach the next prompt.
         self._pending_question = None
-        entry = self.writer.entry("notice", FeedSender(role="framework"), text_key="chat.notice.error",
+        entry = self.feed_rows.entry("notice", FeedSender(role="framework"), text_key="chat.notice.error",
                                   params={"error": error_msg}, external=["error"], level="warning")
         self.feed_view.append_entries([StoredEntry(-1 if self.feed is not None else 0, entry)])
         QTimer.singleShot(0, self._next_build_turn)
@@ -1023,7 +1026,7 @@ class ChatPanel(QWidget):
             self._tell("warning", text("chat.clear.changed", self.lang))
             return False
         cleared_feed = False
-        if plan is not None:
+        if plan is not None and self.feed is not None:   # a plan comes from the feed
             try:
                 self.feed.clear_conversation(plan, "gui", audit)
                 cleared_feed = True

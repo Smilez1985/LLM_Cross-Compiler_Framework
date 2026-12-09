@@ -15,7 +15,7 @@ The chat panel's list of bubbles (delegation design 5.1, 5.4 and 5.9).
 """
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QAccessible, QAccessibleAnnouncementEvent
@@ -23,8 +23,8 @@ from PySide6.QtWidgets import QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout
 
 from orchestrator.Core.chat_feed import FeedEntry, StoredEntry
 from orchestrator.Core.speaking_names import SpeakingNames
-from orchestrator.gui.chat_panel.bubbles import (ApprovalBubble, Bubble, GroupBubble, groupable, local_time,
-                                                 make_bubble, make_button, text, text_label)
+from orchestrator.gui.chat_panel.bubbles import (ApprovalBubble, Bubble, FeedBubble, GroupBubble, groupable,
+                                                 local_time, make_bubble, make_button, text, text_label)
 from orchestrator.gui.plain import button_text, one_line
 
 PAGE = 100                      # rows shown at first, and per "Show earlier messages"
@@ -86,8 +86,13 @@ class _Row(QWidget):
         self.bubble, self.separator = bubble, separator
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 2, 4, 2)
-        widget = bubble if bubble is not None else separator
-        align = bubble.style_.align if bubble is not None else "full"
+        widget: QWidget
+        if bubble is not None:
+            widget, align = bubble, bubble.style_.align
+        elif separator is not None:
+            widget, align = separator, "full"
+        else:
+            raise ValueError("a row of the feed holds a bubble or the separator")
         if align == "right":
             layout.addStretch(1)
             layout.addWidget(widget, stretch=6)
@@ -146,7 +151,7 @@ class FeedView(QScrollArea):
         self._stored: Dict[str, StoredEntry] = {}       # entry id -> row
         self._pending: List[ApprovalBubble] = []
         self._separator: Optional[_Row] = None
-        self._run: List[_Row] = []                      # trailing routine decisions of one app, not grouped yet
+        self._run: List[Tuple[_Row, FeedBubble]] = []   # trailing routine decisions of one app, not grouped yet
         self._group: Optional[_Row] = None              # the trailing group, if the last row is one
 
     # --- contents --------------------------------------------------------------------------------------------------
@@ -205,7 +210,7 @@ class FeedView(QScrollArea):
                               assertive=kind in QUESTION_KINDS)
         return added
 
-    def _bubble(self, stored: StoredEntry) -> Bubble:
+    def _bubble(self, stored: StoredEntry) -> FeedBubble:
         bubble = make_bubble(stored, self.lang, self.names, parent=self.container)
         bubble.navigate.connect(lambda delta, b=bubble: self.move_focus(b, delta))
         bubble.jump.connect(self.jump)
@@ -224,7 +229,7 @@ class FeedView(QScrollArea):
         if row.bubble is not None:
             row.setVisible(self._matches(row.bubble))
 
-    def _add(self, stored: StoredEntry) -> Bubble:
+    def _add(self, stored: StoredEntry) -> FeedBubble:
         """Appends a row, folding routine decisions of one app into a group."""
         entry = stored.entry
         bubble = self._bubble(stored)
@@ -239,18 +244,18 @@ class FeedView(QScrollArea):
             group.add(bubble)
             return bubble
         self._group = None
-        first = self._run[0].bubble.entry if self._run else None
+        first = self._run[0][1].entry if self._run else None
         if not (first is not None and first.sender.caller == entry.sender.caller
                 and moment - (_moment(first.ts) or moment) <= GROUP_WINDOW):
             self._run = []
         row = _Row(bubble, parent=self.container)
         self._insert_row(row)
-        self._run.append(row)
+        self._run.append((row, bubble))
         if len(self._run) >= GROUP_MIN:
-            position = self._rows.index(self._run[0])
+            position = self._rows.index(self._run[0][0])
             # The group takes the bubbles over first; only then the rows that held them go.
-            grouped = GroupBubble([r.bubble for r in self._run], lang=self.lang, parent=self.container)
-            for old in self._run:
+            grouped = GroupBubble([b for _row, b in self._run], lang=self.lang, parent=self.container)
+            for old, _member in self._run:
                 self._rows.remove(old)
                 old.hide()
                 old.deleteLater()

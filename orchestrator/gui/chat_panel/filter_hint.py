@@ -45,10 +45,7 @@ def describe(report: FilterReport, lang: str = "en") -> List[str]:
 
 def restored_text(report: FilterReport, lang: str = "en") -> str:
     """What was put back in the answer, in words; '' when nothing was."""
-    data = report.as_data()["restored"]
-    if not data:
-        return ""
-    return "; ".join(f"{n} {kind_text(kind, n, lang)}" for kind, n in sorted(data.items()))
+    return "; ".join(f"{n} {kind_text(kind, n, lang)}" for kind, n in report.restored())
 
 
 def notice_text(report: FilterReport, lang: str, *, preview: bool) -> str:
@@ -129,10 +126,11 @@ def mark_labels(root: QWidget, report) -> int:
     for label in root.findChildren(QLabel):
         value = label.text()
         stretches = report.stretches(value) if value else []
-        layout = label.parentWidget().layout() if label.parentWidget() is not None else None
-        if not stretches or layout is None:
+        holder = label.parentWidget()
+        layout = holder.layout() if holder is not None else None
+        if not stretches or holder is None or layout is None:
             continue
-        editor = MarkedText(value, label.parentWidget())
+        editor = MarkedText(value, holder)
         editor.setAccessibleName(label.accessibleName())
         layout.replaceWidget(label, editor)
         label.hide()
