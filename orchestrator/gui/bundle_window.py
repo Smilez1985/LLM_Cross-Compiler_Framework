@@ -24,7 +24,7 @@ reached as its deploy user with the framework's key only (person_steps.connect_s
 is plain text in the person's language (utils/l10n_boards.py, keys bundle.*).
 """
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
@@ -34,6 +34,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from orchestrator.gui.boards_window import BoardSteps, _exec, _form_dialog
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
+
+if TYPE_CHECKING:
+    from orchestrator.runtime.bundle.blocks import BlockCatalog
 
 VAR_COLUMNS = ("bundle.col.component", "bundle.col.variable", "bundle.col.type", "bundle.col.value")
 FILE_COLUMNS = ("bundle.col.component", "bundle.col.role", "bundle.col.formats", "bundle.col.source",
@@ -94,7 +97,7 @@ class BundleWindow(BoardSteps, QDialog):
         self.lang = lang or current_language()
         self.setWindowTitle(self._t("bundle.title"))
         self.resize(1200, 820)
-        self.catalog = None
+        self.catalog: Optional["BlockCatalog"] = None   # read by reload()
         self.boards: List[Dict[str, Any]] = []
         self.rows: List[Dict[str, Any]] = []
         self._values: Dict[Tuple[str, str], str] = {}     # what the person typed, kept while the blocks change
@@ -206,6 +209,13 @@ class BundleWindow(BoardSteps, QDialog):
         return line
 
     @staticmethod
+    def _row_key(table: QTableWidget, row: int) -> Optional[Tuple[str, str]]:
+        """The (component, name) a row of the variable or file table stands for, kept on its first cell; None
+        while the row is being filled."""
+        first = table.item(row, 0)
+        return None if first is None else first.data(Qt.ItemDataRole.UserRole)
+
+    @staticmethod
     def _cell(text: Any, editable: bool = False, data: Any = None) -> QTableWidgetItem:
         item = QTableWidgetItem(one_line(str(text)))   # plain text, never rich text
         if not editable:
@@ -263,6 +273,8 @@ class BundleWindow(BoardSteps, QDialog):
         self.cmb_preset.blockSignals(False)
 
     def _fill_blocks(self) -> None:
+        if self.catalog is None:
+            return
         checked = set(self._checked_blocks())
         self.lst_blocks.blockSignals(True)
         self.lst_blocks.clear()
@@ -315,7 +327,9 @@ class BundleWindow(BoardSteps, QDialog):
 
     def _components(self) -> List[Tuple[str, Any]]:
         from orchestrator.runtime.bundle.generator import component_ids
-        blocks = [self.catalog.get(b) for b in self.chosen_blocks() if self.catalog and self.catalog.get(b)]
+        if self.catalog is None:
+            return []
+        blocks = [block for block in map(self.catalog.get, self.chosen_blocks()) if block is not None]
         return list(zip(component_ids(blocks), blocks))
 
     def _fill_components(self, *_args) -> None:
@@ -350,7 +364,10 @@ class BundleWindow(BoardSteps, QDialog):
         """A value the person typed, checked against its variable's type at once (the plan checks it again)."""
         if item.column() != 3:
             return
-        cid, name = self.tbl_vars.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
+        key = self._row_key(self.tbl_vars, item.row())
+        if key is None:
+            return
+        cid, name = key
         text = item.text().strip()
         self._values[(cid, name)] = text
         block = dict(self._components()).get(cid)
@@ -369,7 +386,10 @@ class BundleWindow(BoardSteps, QDialog):
     def _file_changed(self, item: QTableWidgetItem) -> None:
         if item.column() < 3:
             return
-        cid, role = self.tbl_files.item(item.row(), 0).data(Qt.ItemDataRole.UserRole)
+        key = self._row_key(self.tbl_files, item.row())
+        if key is None:
+            return
+        cid, role = key
         key = ("source", "sha256", "size", "licence")[item.column() - 3]
         self._files.setdefault((cid, role), {})[key] = item.text().strip()
 
@@ -380,8 +400,9 @@ class BundleWindow(BoardSteps, QDialog):
             self._info(self._t("bundle.need_file_row"))
             return
         path = _choose_file(self, self._t("bundle.btn.file"))
-        if path:
-            self.tbl_files.item(rows.pop(), 3).setText(path)   # itemChanged keeps it
+        source = self.tbl_files.item(rows.pop(), 3)
+        if path and source is not None:
+            source.setText(path)   # itemChanged keeps it
 
     def selection(self):
         """The person's choice as the generator takes it (service.selection_from, the same reader as the CLI's
@@ -560,28 +581,6 @@ class BundleWindow(BoardSteps, QDialog):
             self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
             return None
 
-    def _opener(self, built: Any):
-        """(open_session, host, port, user, label) of the bundle's board, the person's login with the framework's
-        key only (person_steps.connect_stored, no password for the login); None after telling the person why not."""
-        from orchestrator.runtime.bundle import service
-        from orchestrator.runtime.bundle.generator import BundleError
-        from orchestrator.runtime.device import person_steps
-        state, device_id = self.state_dir, built.manifest.board.device_id
-        try:
-            host, port, user, label = service.board_contact(state, device_id)
-        except BundleError as e:
-            self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
-            return None
-
-        def open_session():
-            client, _key = person_steps.connect_stored(state, device_id, host, port, user, None, step="bundle",
-                                                       on_client=self._keep_client, cancel=self._cancel,
-                                                       on_event=self._board_lines(host), signer=self._signer(),
-                                                       mode=self._mode())
-            self._check_cancel()
-            return client
-        return open_session, host, port, user, label
-
     def _run(self, action: str, then=None, gateway: str = "complete") -> None:
         """Runs the installer `action` of the selected bundle on its board in the worker thread, through the person's
         login with the framework's key only (person_steps.connect_stored, no password); `then(run)` afterwards. An
@@ -626,16 +625,6 @@ class BundleWindow(BoardSteps, QDialog):
         self._start(self._t("bundle.running", action=action), work, done,
                     failed=lambda e: self._show_error(e, address=host, port=port, user=user,
                                                       device_id=device_id) or True)
-
-    def _ask_password(self, intro: str = "bundle.root.password_intro") -> str:
-        """The board's sudo password for this one run of llmcf-install (private mode only), or the one-time password
-        of the root readiness's setup (`intro`); never shown, never kept."""
-        dialog, form = _form_dialog(self, self._t("bundle.title"), self._t(intro))
-        txt = QLineEdit(dialog)
-        txt.setObjectName("txt_bundle_sudo_password")
-        txt.setEchoMode(QLineEdit.EchoMode.Password)
-        form.addRow(self._t("bundle.root.password"), txt)
-        return txt.text() if _exec(dialog) else ""
 
     def _root(self, action: str, built: Any, *, ask_first: bool = True, then=None, password: str = "") -> None:
         """llmcf-install `action` of the bundle on its board (service.run_root_on_board, the gate operation

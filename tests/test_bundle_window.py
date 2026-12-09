@@ -250,7 +250,7 @@ def test_the_root_actions_follow_the_apply_after_their_own_question_and_the_pass
     question ("No" default) comes, and only a yes runs its apply; a sudo that asks for a password gets the person's
     password from a dialog once (private mode). llmcf-install itself runs in tests/test_llmcf_install.py."""
     import hashlib
-    from orchestrator.gui import bundle_window
+    from orchestrator.gui import boards_window
     from orchestrator.runtime.bundle import installer as inst
     from orchestrator.runtime.bundle import service
     from orchestrator.runtime.bundle.board import BoardRun
@@ -276,7 +276,7 @@ def test_the_root_actions_follow_the_apply_after_their_own_question_and_the_pass
         from PySide6.QtWidgets import QLineEdit
         form.findChild(QLineEdit, "txt_bundle_sudo_password").setText("correct horse")
         return True
-    monkeypatch.setattr(bundle_window, "_exec", fill)
+    monkeypatch.setattr(boards_window, "_exec", fill)   # the password form is a step every board window shares
     _pick_stt(dialog, board)
     for r in range(dialog.tbl_vars.rowCount()):
         if dialog.tbl_vars.item(r, 1).text() == "autostart":

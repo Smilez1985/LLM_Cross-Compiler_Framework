@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urlsplit
 
-from orchestrator.llm.auth.errors import AuthError, auth_error, classify, engine_name, vendor_of
+from orchestrator.llm.auth.errors import AuthError, MessageValues, auth_error, classify, engine_name, vendor_of
 from orchestrator.llm.auth.spec import AuthMethodSpec, ValidateSpec
 from orchestrator.llm.auth.store import display_origin, key_malformed_error, malformed_key
 from orchestrator.llm.errors import (LLMError, NotConfigured, parse_retry_after, rejected_key_error, status_error,
@@ -95,8 +95,9 @@ def default_validation(preset: Any) -> ValidateSpec:
 
 
 def _label(spec: ValidateSpec, response: Any, body: Any, key: Optional[str] = None) -> Optional[str]:
-    value = response.headers.get(spec.account_header) if spec.account_header else None
-    if value and spec.account_header.lower().endswith("workspace-id"):
+    header = spec.account_header
+    value = response.headers.get(header) if header else None
+    if value and header and header.lower().endswith("workspace-id"):
         value = f"workspace {value}"
     if not value:
         found = _dig(body, spec.account_field)
@@ -134,8 +135,8 @@ def validate_credential(preset: Any, spec: AuthMethodSpec, credential: Any, base
     check = spec.validation or default_validation(preset)
     if check.url:
         url = check.url
-    elif base_url:
-        url = base_url.rstrip("/") + check.path
+    elif base_url:  # without a URL the check has its path (ValidateSpec: exactly one of path and url)
+        url = base_url.rstrip("/") + (check.path or "")
     else:
         result.error = NotConfigured(f"{preset.label}: no server URL is set.", provider=preset.id)
         return result
@@ -159,8 +160,8 @@ def validate_credential(preset: Any, spec: AuthMethodSpec, credential: Any, base
     from orchestrator.llm.client import is_loopback_url
     own_client = http_client is None
     client = http_client or httpx2.Client(timeout=timeout, follow_redirects=False, trust_env=not is_loopback_url(url))
-    values = {"provider_label": preset.label, "engine": engine_name(preset), "url": display_origin(url),
-              "where": f" ({spec.where})" if spec.where else "", "key_page": spec.key_page}
+    values = MessageValues(provider_label=preset.label, engine=engine_name(preset), url=display_origin(url),
+                           where=f" ({spec.where})" if spec.where else "", key_page=spec.key_page)
     try:
         response = client.request("GET", url, headers=headers, follow_redirects=False, timeout=timeout)
     except httpx2.ConnectError:
@@ -200,7 +201,7 @@ def validate_credential(preset: Any, spec: AuthMethodSpec, credential: Any, base
     if found is not None:
         code, extra = found
         result.error = auth_error(code, provider=preset.id, status=response.status_code, detail=detail,
-                                  **{**values, **extra})
+                                  **values, **extra)
         result.ok = code == "openai.no_model_list"  # the key works; only the list is not allowed
         return result
     result.error = status_error(response.status_code, detail, preset.label,

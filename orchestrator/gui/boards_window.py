@@ -33,12 +33,12 @@ a build stops after its current step). Every text is plain text (gui/plain.py) i
 import threading
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
-                               QGridLayout, QHBoxLayout, QHeaderView, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
+                               QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.remote.session import CancelToken
@@ -83,9 +83,14 @@ class Cancelled(Exception):
     """The person cancelled the running step."""
 
 
-def _form_dialog(parent: QWidget, title: str, intro: str) -> tuple:
+class _FormDialog(QDialog):
+    """A form with OK and Cancel (`buttons`); the caller adds its fields."""
+    buttons: QDialogButtonBox
+
+
+def _form_dialog(parent: QWidget, title: str, intro: str) -> Tuple[_FormDialog, QFormLayout]:
     """(dialog, form layout) with OK and Cancel; the caller adds its fields."""
-    dialog = QDialog(parent)
+    dialog = _FormDialog(parent)
     dialog.setWindowTitle(title)
     dialog.setMinimumWidth(520)
     layout = QVBoxLayout(dialog)
@@ -113,6 +118,25 @@ class BoardSteps:
     `_update_buttons()`, calls `_init_steps()` once, and names its title key in TITLE_KEY."""
 
     TITLE_KEY = "boards.title"
+
+    # What the window provides (see above): set in its __init__ before _init_steps().
+    framework: Any
+    lang: str
+    lbl_busy: QLabel
+    btn_cancel: QPushButton
+    output: QPlainTextEdit
+
+    def _update_buttons(self) -> None:
+        raise NotImplementedError("the window using BoardSteps enables its buttons")
+
+    def reload(self) -> None:
+        raise NotImplementedError("the window using BoardSteps reads its list again")
+
+    def _widget(self) -> QWidget:
+        """The window itself as the parent of the boxes it shows (BoardSteps is only ever mixed into a window)."""
+        if not isinstance(self, QWidget):
+            raise TypeError("BoardSteps belongs to a window (a QWidget)")
+        return self
 
     def _init_steps(self) -> None:
         self._token: Optional[object] = None
@@ -179,7 +203,7 @@ class BoardSteps:
         return framework_mode(getattr(self.framework, "config", None))
 
     def _info(self, text: str, kind: str = "information") -> None:
-        plain_box(self, kind, self._t(self.TITLE_KEY), text)
+        plain_box(self._widget(), kind, self._t(self.TITLE_KEY), text)
 
     def _say(self, text: str) -> None:
         self.output.appendPlainText(one_line(text) if "\n" not in text else text)
@@ -257,7 +281,7 @@ class BoardSteps:
             self._say(result)
             return
         if token is not None and token is self._progress_token and isinstance(result, WorkerQuestion):
-            result.reply(lambda: ask(self, result.title, result.text))
+            result.reply(lambda: ask(self._widget(), result.title, result.text))
             return
         if token is None or token is not self._token:
             return
@@ -322,6 +346,40 @@ class BoardSteps:
         self._say(text)
         self._info(text, "warning")
 
+    # --- a bundle's board (the Board bundle window and the harness window) -----------------------------------
+
+    def _opener(self, built: Any):
+        """(open_session, host, port, user, label) of a bundle's board, the person's login with the framework's
+        key only (person_steps.connect_stored, no password for the login); None after telling the person why not."""
+        from orchestrator.runtime.bundle import service
+        from orchestrator.runtime.bundle.generator import BundleError
+        from orchestrator.runtime.device import person_steps
+        state, device_id = self.state_dir, built.manifest.board.device_id
+        try:
+            host, port, user, label = service.board_contact(state, device_id)
+        except BundleError as e:
+            self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
+            return None
+
+        def open_session():
+            client, _key = person_steps.connect_stored(state, device_id, host, port, user, None, step="bundle",
+                                                       on_client=self._keep_client, cancel=self._cancel,
+                                                       on_event=self._board_lines(host), signer=self._signer(),
+                                                       mode=self._mode())
+            self._check_cancel()
+            return client
+        return open_session, host, port, user, label
+
+    def _ask_password(self, intro: str = "bundle.root.password_intro") -> str:
+        """The board's sudo password for this one run of llmcf-install (private mode only), or the one-time password
+        of the root readiness's setup (`intro`); never shown, never kept."""
+        dialog, form = _form_dialog(self._widget(), self._t("bundle.title"), self._t(intro))
+        txt = QLineEdit(dialog)
+        txt.setObjectName("txt_bundle_sudo_password")
+        txt.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addRow(self._t("bundle.root.password"), txt)
+        return txt.text() if _exec(dialog) else ""
+
     def _deletion_result(self, result: Any, mode: str, title: str) -> None:
         """The honest report of a deletion for the person (every item done, every item kept with each path that
         stayed), in the output pane and a box; then the window reads its list again."""
@@ -334,7 +392,7 @@ class BoardSteps:
             lines.append(self._t("boards.prune_board.freed", size=size_text(result.freed_bytes)))
         text = "\n".join(lines)
         self._say(text)
-        plain_box(self, "information", title, text)
+        plain_box(self._widget(), "information", title, text)
         self.reload()
 
 
@@ -1114,7 +1172,9 @@ class BoardsWindow(BoardSteps, QDialog):
     def _on_settings(self) -> None:
         """device settings: the full current settings, and install, user, port, model and KV cache to change."""
         entry = self._need("stored")
-        profile = self._profile(entry) if entry is not None else None
+        if entry is None:
+            return
+        profile = self._profile(entry)
         found = self._settings_to_change(entry) if profile is not None else None
         if found is None:
             return
@@ -1250,7 +1310,9 @@ class BoardsWindow(BoardSteps, QDialog):
         from orchestrator.runtime.build.store import BuildStore
         from orchestrator.runtime.device import steps
         entry = self._need("stored")
-        profile = self._profile(entry) if entry is not None else None
+        if entry is None:
+            return
+        profile = self._profile(entry)
         if profile is None:
             return
         state = self.state_dir
@@ -1298,7 +1360,9 @@ class BoardsWindow(BoardSteps, QDialog):
         """device runtime status."""
         from orchestrator.runtime.device import steps
         entry = self._need("stored")
-        profile = self._profile(entry) if entry is not None else None
+        if entry is None:
+            return
+        profile = self._profile(entry)
         if profile is None:
             return
         state, device_id = self.state_dir, entry["device_id"]
@@ -1331,7 +1395,9 @@ class BoardsWindow(BoardSteps, QDialog):
     def _on_build(self) -> None:
         """device runtime build: jobs and source mirror; the source question; progress; Cancel between steps."""
         entry = self._need("stored")
-        profile = self._profile(entry) if entry is not None else None
+        if entry is None:
+            return
+        profile = self._profile(entry)
         if profile is None:
             return
         dialog, form = _form_dialog(self, self._t("boards.build.title", label=entry["label"]),
@@ -1488,7 +1554,9 @@ class BoardsWindow(BoardSteps, QDialog):
         from orchestrator.runtime.device import person_steps
         from orchestrator.runtime.device.remote import RemoteShell
         entry = self._need("stored")
-        contact = self._board_contact(entry) if entry is not None else None
+        if entry is None:
+            return
+        contact = self._board_contact(entry)
         if contact is None:
             return
         host, port, _settings, user = contact
@@ -1581,7 +1649,9 @@ class BoardsWindow(BoardSteps, QDialog):
         """The board's clock: its state, and the person's one set by hand (person_steps.set_clock_by_hand, after
         the question; "No" is the default)."""
         entry = self._need("stored")
-        contact = self._board_contact(entry) if entry is not None else None
+        if entry is None:
+            return
+        contact = self._board_contact(entry)
         if contact is None:
             return
         label = entry["label"]
@@ -1873,7 +1943,9 @@ class BoardsWindow(BoardSteps, QDialog):
         """device runtime deploy: user, the password asked each time (never stored), a benchmark model and, only
         after an explicit warning, an untrusted one."""
         entry = self._need("stored")
-        profile = self._profile(entry) if entry is not None else None
+        if entry is None:
+            return
+        profile = self._profile(entry)
         settings = self._settings(entry) if profile is not None else None
         if settings is None:
             return
@@ -2010,7 +2082,9 @@ class BoardsWindow(BoardSteps, QDialog):
     def _on_verify(self) -> None:
         """device runtime verify: also without a benchmark model, with a user override."""
         entry = self._need("stored")
-        profile = self._profile(entry) if entry is not None else None
+        if entry is None:
+            return
+        profile = self._profile(entry)
         settings = self._settings(entry) if profile is not None else None
         if settings is None:
             return

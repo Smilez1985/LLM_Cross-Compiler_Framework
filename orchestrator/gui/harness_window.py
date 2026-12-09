@@ -166,14 +166,14 @@ class HarnessWindow(BoardSteps, QDialog):
             bundles = []
             self._say(self._t("harness.failed", reason=one_line(str(e))))
         chosen = self.cmb_bundle.currentData()
-        self.entries = [(b.bundle_id, c.id) for b in bundles for c in b.manifest.components if c.harness is not None]
+        parts = [(built, comp.id, comp.harness) for built in bundles for comp in built.manifest.components]
+        offered = [(built, comp, part) for built, comp, part in parts if part is not None]
+        self.entries = [(built.bundle_id, comp) for built, comp, _part in offered]
         self.cmb_bundle.blockSignals(True)
         self.cmb_bundle.clear()
-        for bundle_id, comp in self.entries:
-            built = next(b for b in bundles if b.bundle_id == bundle_id)
-            part = next(c for c in built.manifest.components if c.id == comp).harness
-            self.cmb_bundle.addItem(f"{bundle_id} - {comp} ({part.id}, board {built.manifest.board.device_id})",
-                                    (bundle_id, comp))
+        for built, comp, part in offered:
+            self.cmb_bundle.addItem(f"{built.bundle_id} - {comp} ({part.id}, board {built.manifest.board.device_id})",
+                                    (built.bundle_id, comp))
         if chosen is not None and self.cmb_bundle.findData(chosen) >= 0:
             self.cmb_bundle.setCurrentIndex(self.cmb_bundle.findData(chosen))
         self.cmb_bundle.blockSignals(False)
@@ -220,7 +220,6 @@ class HarnessWindow(BoardSteps, QDialog):
         """(built, component, opener) of the chosen bundle's harness; None after telling the person why not."""
         from orchestrator.runtime.bundle import harness_run as hr
         from orchestrator.runtime.bundle.generator import BundleError, BundleStore
-        from orchestrator.gui.bundle_window import BundleWindow
         entry = self.cmb_bundle.currentData()
         if entry is None:
             self._info(self._t("harness.need_bundle"))
@@ -232,7 +231,7 @@ class HarnessWindow(BoardSteps, QDialog):
         except (BundleError, hr.HarnessRunError) as e:
             self._info(self._t("harness.failed", reason=one_line(str(e))), "warning")
             return None
-        opener = BundleWindow._opener(self, built)   # the person's login with the framework's key only
+        opener = self._opener(built)   # the person's login with the framework's key only
         if opener is None:
             return None
         return built, comp, opener
@@ -258,7 +257,6 @@ class HarnessWindow(BoardSteps, QDialog):
         """The board's root readiness when a harness step found it missing: what its setup will do, the person's
         question ("No" is the default), the one-time password when one is needed, then the one setup in the worker
         thread (harness_run.ready_setup: only what is missing, audited); `then()` once it is there."""
-        from orchestrator.gui.bundle_window import BundleWindow
         from orchestrator.runtime.bundle import harness_run as hr
         open_session, label = opener[0], opener[4]
         mode, audit = self._mode(), self.audit
@@ -282,8 +280,8 @@ class HarnessWindow(BoardSteps, QDialog):
                 return
             pw = ""
             if plan.found.needs_password(mode):
-                pw = BundleWindow._ask_password(self, "bundle.ready.password_su" if plan.found.way(mode) == "su"
-                                                else "bundle.ready.password_sudo")
+                pw = self._ask_password("bundle.ready.password_su" if plan.found.way(mode) == "su"
+                                        else "bundle.ready.password_sudo")
                 if not pw:
                     self._say(self._t("bundle.unchanged"))
                     return
@@ -471,11 +469,14 @@ class HarnessWindow(BoardSteps, QDialog):
             self.txt_report.setPlainText("\n".join(hr.report_lines(state, rep, self.lang)))
             return
         state_dir, audit = self.state_dir, self.audit
+
+        def done(read: Any) -> None:
+            self.txt_report.setPlainText("\n".join(hr.report_lines(state, read, self.lang)))
+            self._fill_runs()
+
         self._start(self._t("harness.reading"), lambda: hr.report_on_board(
             opener[0], built, state, state_dir=state_dir, audit=audit, actor="gui", say=self._progress),
-            lambda r: (self.txt_report.setPlainText("\n".join(hr.report_lines(state, r, self.lang))),
-                       self._fill_runs()),
-            failed=self._harness_failed(opener, built, self._on_report))
+            done, failed=self._harness_failed(opener, built, self._on_report))
 
     # --- beside the step: an answer and a stop over a session of their own ------------------------------------------
 
@@ -594,9 +595,9 @@ class HarnessWindow(BoardSteps, QDialog):
             text = self._t("harness.take.done", id=taken.spec.id, pin=taken.pin, files=taken.files,
                            tree=taken.tree_sha256)
             if taken.content_rule:
-                text += " " + hz.derived_text(taken, None)
+                text += " " + hz.derived_text(taken, self.lang)
             if taken.image_size:
-                text += " " + hz.image_text(taken, None)
+                text += " " + hz.image_text(taken, self.lang)
             self._say(text)
             self._info(text)
 
