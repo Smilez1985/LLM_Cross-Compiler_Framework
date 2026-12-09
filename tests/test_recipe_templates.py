@@ -160,12 +160,12 @@ def test_the_target_pin_is_compared(service, tmp_path):
     (folder / "target.yml").write_text("metadata: {}\n", encoding="utf-8")
     progress = SimpleNamespace(warnings=[], add_warning=lambda w: progress.warnings.append(w))
     config = engine_config(record(service))
-    BuildEngine._compare_recipe_target(config, progress, folder)
+    BuildEngine._compare_recipe_target(config, config.recipe, progress, folder)
     assert config.recipe["target"] == "different" and "target's files differ" in progress.warnings[0]
     from orchestrator.Core.community_manager import installed_digest
     config = engine_config({**record(service), "target_sha256": installed_digest(folder)})
     progress.warnings.clear()
-    BuildEngine._compare_recipe_target(config, progress, folder)
+    BuildEngine._compare_recipe_target(config, config.recipe, progress, folder)
     assert config.recipe["target"] == "same" and progress.warnings == []
 
 

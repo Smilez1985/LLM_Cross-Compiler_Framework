@@ -33,12 +33,13 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, overload
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union, get_args, overload
 
 import yaml
 
-from orchestrator.runtime.bundle.manifest import (RE_ARG, RE_FILE, RE_ID, RE_VAR, RE_VERSION, ROLES, VARIABLE_TYPES,
-                                                  ManifestError, check_value, valid_kind)
+from orchestrator.runtime.bundle.manifest import (FILE_MODES, RE_ARG, RE_FILE, RE_ID, RE_VAR, RE_VERSION, ROLES,
+                                                  VARIABLE_TYPES, BlockTrust, FileMode, FileRole, ManifestError,
+                                                  check_value, valid_kind)
 from orchestrator.runtime.bundle.reach import Reach, ReachError, parse_reach
 
 BLOCK_SCHEMA = "llmcf-bundle-block/1"
@@ -54,7 +55,9 @@ HARNESS_FILES = {"data": "harness.tar", "program": "harness_watch.sh"}
 # where a format has no magic number). rknn: an RKNN model of Rockchip's NPU (its first bytes "RKNN"); model-card:
 # its model card (model_card.py, llmcf-model-card/1), checked by its rules and paired with the model by its SHA256.
 FORMATS = ("gguf", "mmproj-gguf", "ggml-whisper", "onnx", "sherpa-onnx", "elf", "tar.gz", "text", "rknn", "model-card")
-TRUSTS = ("framework", "indexed", "signed", "own")
+TRUSTS: Tuple[BlockTrust, ...] = get_args(BlockTrust)
+# A community block's install record may also say it was revoked: such a block is never loaded.
+FoundTrust = Union[BlockTrust, Literal["revoked"]]
 ENTERPRISE_TRUSTS = ("framework", "indexed")
 MAX_BLOCK_BYTES = 64 * 1024
 KIND_WORDS = ("kind is llm, stt, tts, vision, gateway, harness or a kind of its own: 2 to 32 lower-case letters, "
@@ -84,10 +87,10 @@ class Variable:
 class FileNeed:
     """A file a block needs: its role, where it comes from, the name it gets on the board, its mode, the formats it
     may have, whether its licence must be named, and its size bounds."""
-    role: str
+    role: FileRole
     source: str
     name: str = ""
-    mode: str = "0644"
+    mode: FileMode = "0644"
     formats: Tuple[str, ...] = ()
     licence: str = "optional"   # required: the person names the model's licence; optional
     min_bytes: int = 0
@@ -132,7 +135,7 @@ class Block:
     keygen: bool
     unit: bool
     folder: Path
-    trust: str
+    trust: BlockTrust
     sha256: str
     notes: Tuple[str, ...] = field(default_factory=tuple)
     terms: Tuple[Terms, ...] = field(default_factory=tuple)
@@ -236,9 +239,10 @@ def _file(raw: Any) -> FileNeed:
                           "project"}
     if unknown:
         raise BlockError(f"file: unknown fields {', '.join(sorted(unknown))}")
-    role, source = raw.get("role"), raw.get("from", "person")
-    if role not in ROLES:
+    given_role, source = raw.get("role"), raw.get("from", "person")
+    if given_role not in ROLES:
         raise BlockError(f"file role must be one of {', '.join(ROLES)}")
+    role = ROLES[ROLES.index(given_role)]
     if source not in SOURCES:
         raise BlockError(f"file {role}: from must be person, runtime, framework, harness or routes")
     if source == "routes" and (role, raw.get("name")) != ("config", "routes.json"):
@@ -261,9 +265,10 @@ def _file(raw: Any) -> FileNeed:
         if role != "program" or name not in FRAMEWORK_PROGRAMS:
             raise BlockError(f"file {role}: from framework is only a program the framework builds "
                              f"({', '.join(FRAMEWORK_PROGRAMS)})")
-    mode = str(raw.get("mode", "0755" if role == "program" else "0644"))
-    if mode not in ("0600", "0644", "0700", "0755"):
+    given_mode = str(raw.get("mode", "0755" if role == "program" else "0644"))
+    if given_mode not in FILE_MODES:
         raise BlockError(f"file {role}: mode must be 0600, 0644, 0700 or 0755")
+    mode = FILE_MODES[FILE_MODES.index(given_mode)]
     formats = tuple(raw.get("formats") or ())
     if any(f not in FORMATS for f in formats):
         raise BlockError(f"file {role}: formats must be among {', '.join(FORMATS)}")
@@ -336,7 +341,7 @@ def _check_args(args: Any, variables: Dict[str, Variable], roles: set, depth: in
     return tuple(out)
 
 
-def parse_block(text: str, folder: Path, trust: str = "own", sha256: str = "") -> Block:
+def parse_block(text: str, folder: Path, trust: BlockTrust = "own", sha256: str = "") -> Block:
     """A block from its block.yml text; BlockError with the field that is wrong."""
     if len(text.encode("utf-8")) > MAX_BLOCK_BYTES:
         raise BlockError("block.yml is larger than 64 KiB")
@@ -460,7 +465,7 @@ def check_block_folder(folder: Path) -> List[str]:
     return problems
 
 
-def _provenance_trust(folder: Path, index: Any = None) -> Tuple[str, str]:
+def _provenance_trust(folder: Path, index: Any = None) -> Tuple[FoundTrust, str]:
     """(trust, note) of a block in community/blocks/ from its install record (.lcf-provenance.json, written by
     CommunityManager.finish_install): "revoked" when the verified cached index `index`
     (CommunityManager.cached_index(revocations=True)) revokes it; indexed or signed only while the folder is exactly

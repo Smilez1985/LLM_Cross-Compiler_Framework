@@ -47,6 +47,7 @@ import secrets
 import signal
 import socket
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -420,7 +421,7 @@ def read_endpoint(root: Path, docker: Any = None) -> Optional[LocalEndpoint]:
     files of the current user; used by LLMClient in any process (GUI, CLI, MCP server)."""
     root = Path(root)
     state = _read_json(root / "server.json")
-    if not _server_alive(state, docker):
+    if state is None or not _server_alive(state, docker):
         return None
     if state.get("port_unconfirmed"):
         return None  # llama-server is not yet known to be its port's listener: another program may answer there
@@ -455,6 +456,8 @@ class _Downloads(PinnedDownloader):
 def _job_kill_on_close(pid: int):
     """Windows: puts the process into a job object that ends it when this process exits (the returned handle
     must stay open). None when the job cannot be set up; stopping then relies on stop()."""
+    if sys.platform != "win32":   # ctypes.WinDLL exists only there
+        return None
     import ctypes
     from ctypes import wintypes
 
@@ -732,6 +735,8 @@ class LocalLLMRuntime:
 
     def _read_manifest(self, path: Path) -> Optional[InstalledRuntime]:
         data = _read_json(path / "runtime.json")
+        if data is None:   # no manifest, or one that is no JSON object
+            return None
         try:
             inst = InstalledRuntime(path=path, server=path / data["server"], origin="prebuilt",
                                     verified_at=data.get("installed_at"), **{
@@ -939,6 +944,9 @@ class LocalLLMRuntime:
         if not needed:
             return None
         pin = self.catalog.llama_cpp.source
+        if pin is None:
+            raise LocalRuntimeError("The runtime catalogue pins no llama.cpp source, so nothing can be built from "
+                                    "source.")
         try:
             source = llama_source.cached_source(pin, self.data_dir)
             if source is None:
@@ -1383,9 +1391,10 @@ class LocalLLMRuntime:
             raise LocalRuntimeError(f"Model {model.tier} is not downloaded. Run: llm-cli ditto models download "
                                     f"{model.tier}")
         if not self.model_ready(model):
-            if not model.pinned:
+            size, sha256 = model.size, model.sha256
+            if not (size and sha256):   # ModelEntry.pinned
                 raise IntegrityError(f"No sha256 and size pinned for {model.file}; refusing to load it.")
-            self._verify(path, model.size, model.sha256, model.file)
+            self._verify(path, size, sha256, model.file)
             self._write_marker(model)
         return path
 
