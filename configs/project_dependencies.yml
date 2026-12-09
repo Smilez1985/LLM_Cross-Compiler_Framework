@@ -560,6 +560,12 @@ python:
   registry: https://pypi.org/project/pyrage/1.4.0/
   repository: https://github.com/woodruffw/pyrage
   license: ''
+- name: pyrage-stubs
+  version: 1.4.0
+  source: uv.lock
+  registry: https://pypi.org/project/pyrage-stubs/1.4.0/
+  repository: https://github.com/woodruffw/pyrage/tree/main/pyrage-stubs
+  license: MIT
 - name: pyside6-essentials
   version: 6.12.0
   source: uv.lock

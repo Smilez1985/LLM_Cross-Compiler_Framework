@@ -152,7 +152,7 @@ class LocalScanWorker(QThread):
     the Python probe, or the fallback script with `use_script`), stores it as this computer's probe (probe id local,
     the one AI clients and Ditto name) and writes the profile file (`--output`, with `as_json` the JSON view). The tab
     loads a KEY=VALUE copy in probe_result_dir (`gui_copy`) for the target match and the module wizard."""
-    finished = Signal(bool, str, str)  # success, message, the file the tab loads
+    scanned = Signal(bool, str, str)  # success, message, the file the tab loads
 
     def __init__(self, framework, output_file, *, use_script=False, as_json=False, gui_copy=None):
         super().__init__()
@@ -172,14 +172,14 @@ class LocalScanWorker(QThread):
                 write_profile_file(scan.profile, self.gui_copy)
                 load = self.gui_copy
         except ProbeError as e:
-            self.finished.emit(False, "\n".join(p for p in (ui_text("deploy.scan.failed", reason=str(e)), e.detail,
+            self.scanned.emit(False, "\n".join(p for p in (ui_text("deploy.scan.failed", reason=str(e)), e.detail,
                                                               e.next) if p), "")
             return
         except ProfileWriteError as e:
-            self.finished.emit(False, ui_text("deploy.scan.write_failed", path=str(e.path), reason=str(e)), "")
+            self.scanned.emit(False, ui_text("deploy.scan.write_failed", path=str(e.path), reason=str(e)), "")
             return
         except Exception as e:  # noqa: BLE001 - shown to the person
-            self.finished.emit(False, ui_text("deploy.scan.failed", reason=str(e)), "")
+            self.scanned.emit(False, ui_text("deploy.scan.failed", reason=str(e)), "")
             return
         how = ui_text("deploy.scan.how.script" if scan.how == "fallback script" else "deploy.scan.how.python")
         lines = [ui_text("deploy.scan.done", how=how, path=str(scan.output_file))]
@@ -188,7 +188,7 @@ class LocalScanWorker(QThread):
         if scan.needs_reprobe:
             lines.append(ui_text("deploy.scan.reprobe"))
         self.probe_id = "local"  # the probe id of this computer: the build the tab starts next is planned for it
-        self.finished.emit(True, "\n".join(lines), str(load))
+        self.scanned.emit(True, "\n".join(lines), str(load))
 
 
 class SSHProbeWorker(QThread):
@@ -201,7 +201,7 @@ class SSHProbeWorker(QThread):
     the scan waits for it (N5) and says so in `line` (remote/text.py wait_lines, as the Boards window says it);
     `cancel` (one session.CancelToken, as every board step has) ends the wait and the probe at once. `signer`: the
     framework's board signer for the pairing (`lambda: board_ops.framework_signer(framework)`, scan_device's)."""
-    finished = Signal(bool, str, str) # success, message, file_path
+    scanned = Signal(bool, str, str) # success, message, file_path
     line = Signal(str)   # a line for the log while the scan runs: the wait for the board and its answer
 
     def __init__(self, ip, user, password, state_dir, result_dir, port=22, *, label=None, audit=None,
@@ -225,14 +225,14 @@ class SSHProbeWorker(QThread):
     def run(self):
         password, self.password = self.password, None   # used once for this scan, never kept
         if not PARAMIKO_AVAILABLE:
-            self.finished.emit(False, "Paramiko library missing. Cannot use SSH.", "")
+            self.scanned.emit(False, "Paramiko library missing. Cannot use SSH.", "")
             return
         from orchestrator.remote import reasons
         from orchestrator.remote.address import valid_host
         from orchestrator.remote.text import wait_lines
         from orchestrator.runtime.scan_steps import DeviceScanError, scan_device
         if not valid_host(self.ip):
-            self.finished.emit(False, "Enter a host name or an IP address (an IPv6 address without brackets, e.g. "
+            self.scanned.emit(False, "Enter a host name or an IP address (an IPv6 address without brackets, e.g. "
                                       "fe80::1).", "")
             return
         # valid_host() allows no path separators, so the name stays inside result_dir.
@@ -257,10 +257,10 @@ class SSHProbeWorker(QThread):
                 text = ui_text("boards.err.weaker_tier")
             else:
                 text = ui_text("deploy.remote.save_failed", reason=str(e.error))
-            self.finished.emit(False, text, "")
+            self.scanned.emit(False, text, "")
             return
         except Exception as e:
-            self.finished.emit(False, f"SSH Error: {e}", "")
+            self.scanned.emit(False, f"SSH Error: {e}", "")
             return
         tool = ui_text(f"deploy.remote.tool.{'python' if scan.tool == 'python' else 'sh'}")
         lines = [ui_text("deploy.remote.done", address=self.ip, tool=tool, device_id=scan.device_id)]
@@ -268,7 +268,7 @@ class SSHProbeWorker(QThread):
         if scan.trusted is not None:
             lines.append(ui_text("deploy.trusted", device_id=scan.trusted.device_id, label=scan.trusted.label))
         self.probe_id = scan.device_id  # the board's stored probe: the build the tab starts next is planned for it
-        self.finished.emit(True, "\n".join(lines), str(local_output))
+        self.scanned.emit(True, "\n".join(lines), str(local_output))
 
 
 class CommitLookupWorker(QThread):
@@ -316,7 +316,7 @@ class MemoryEstimateWorker(QThread):
 
 class CancelBuildWorker(QThread):
     """Cancels a build through the build service and waits until it has stopped (off the GUI thread)."""
-    finished = Signal(str, str)  # outcome ("cancelled", "finished", "running" or "error"), message
+    answered = Signal(str, str)  # outcome ("cancelled", "finished", "running" or "error"), message
 
     def __init__(self, service, request_id, wait_seconds=120):
         super().__init__()
@@ -329,13 +329,13 @@ class CancelBuildWorker(QThread):
             self.service.cancel(self.request_id)
             outcome = self.service.wait_stopped(self.request_id, self.wait_seconds)
             warnings = self.service.get_status(self.request_id).warnings
-            self.finished.emit(outcome, " ".join(warnings))
+            self.answered.emit(outcome, " ".join(warnings))
         except Exception as e:  # BuildServiceError (it ended meanwhile) or the service is unavailable
-            self.finished.emit("error", str(e))
+            self.answered.emit("error", str(e))
 
 
 class AIOptimizerWorker(QThread):
-    finished = Signal(bool, dict, str)
+    recommended = Signal(bool, dict, str)
     
     def __init__(self, ditto_manager, model_info, target_info, use_rag, options=None, board=None, service=None,
                  use_gpu=False, use_imatrix=False):
@@ -352,7 +352,7 @@ class AIOptimizerWorker(QThread):
         
     def run(self):
         if not self.ditto:
-            self.finished.emit(False, {}, "Ditto Manager not initialized.")
+            self.recommended.emit(False, {}, "Ditto Manager not initialized.")
             return
         from orchestrator.Core.ditto_manager import DittoError
         try:
@@ -368,11 +368,11 @@ class AIOptimizerWorker(QThread):
             recommendation = self.ditto.recommend_build_settings(self.model, self.target, self.options,
                                                                  board=self.board, use_knowledge=self.use_rag,
                                                                  memory=memory, alternatives=alternatives, host=host)
-            self.finished.emit(True, recommendation.model_dump(), recommendation.explanation)
+            self.recommended.emit(True, recommendation.model_dump(), recommendation.explanation)
         except DittoError as e:
-            self.finished.emit(False, {}, str(e))
+            self.recommended.emit(False, {}, str(e))
         except Exception as e:
-            self.finished.emit(False, {}, f"AI Error: {e}")
+            self.recommended.emit(False, {}, f"AI Error: {e}")
 
 # --- WIDGETS ---
 
@@ -970,7 +970,7 @@ class BuilderTab(QWidget):
             worker.chooser = GuiTierChooser(self._tier_token, tell=lambda text: worker.line.emit(text))
             worker.mode = framework_mode(getattr(framework, "config", None))
             worker.line.connect(self._log)   # the wait for the board (N5) and its answer
-            worker.finished.connect(self._on_probe_finished)
+            worker.scanned.connect(self._on_probe_finished)
             self.probe_worker = worker
             self.scan_cancel_btn.setEnabled(True)
             self.scan_cancel_btn.setVisible(True)
@@ -999,7 +999,7 @@ class BuilderTab(QWidget):
         gui_copy = probe_result_dir(self.framework) / LOCAL_PROBE_FILE
         self.probe_worker = LocalScanWorker(self.framework, Path(output) if output else gui_copy,
                                             use_script=use_script, as_json=as_json, gui_copy=gui_copy)
-        self.probe_worker.finished.connect(self._on_probe_finished)
+        self.probe_worker.scanned.connect(self._on_probe_finished)
         self.probe_worker.start()
 
     def _scan_local_save_as(self, use_script=False):
@@ -1641,7 +1641,7 @@ class BuilderTab(QWidget):
             use_gpu=self.chk_gpu.isChecked(),
             use_imatrix=self.chk_imatrix.isChecked(),
         )
-        self.ai_worker.finished.connect(self._on_ai_finished)
+        self.ai_worker.recommended.connect(self._on_ai_finished)
         self.ai_worker.start()
 
     def _optimizer_options(self):
@@ -2296,7 +2296,7 @@ class BuilderTab(QWidget):
         self.btn_cancel.setEnabled(False)
         self._log(f"Cancelling build {rid} ...")
         self.cancel_worker = CancelBuildWorker(service, rid)
-        self.cancel_worker.finished.connect(self._on_cancel_finished)
+        self.cancel_worker.answered.connect(self._on_cancel_finished)
         self.cancel_worker.start()
 
     def _on_cancel_finished(self, outcome, message):

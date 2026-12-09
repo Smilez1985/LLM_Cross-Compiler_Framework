@@ -49,7 +49,7 @@ def tr(key, default=None):
 class SearchWorker(QThread):
     """The search, a network call: never on the GUI thread. A refusal (offline mode) arrives in plain words in the
     person's language (hf_hub.person_text)."""
-    finished = Signal(list)
+    found = Signal(list)
     error = Signal(str)
 
     def __init__(self, manager, query, lang=None):
@@ -61,7 +61,7 @@ class SearchWorker(QThread):
     def run(self):
         try:
             results = self.manager.search_huggingface_models(self.query)
-            self.finished.emit(results)
+            self.found.emit(results)
         except Exception as e:
             from orchestrator.Core.hf_hub import person_text
             self.error.emit(person_text(e, self.lang))
@@ -70,7 +70,7 @@ class FileListWorker(QThread):
     """Checks the licence and lists the files of a repository: both are network calls, never on the GUI thread, and
     both with the token the person typed (else the stored one, else none: ModelManager). A refusal (offline mode)
     arrives in plain words in the person's language (hf_hub.person_text)."""
-    finished = Signal(dict, list)
+    listed = Signal(dict, list)
     error = Signal(str)
 
     def __init__(self, manager, repo_id, token=None, lang=None):
@@ -84,7 +84,7 @@ class FileListWorker(QThread):
         try:
             licence = self.manager.check_license(self.repo_id, token=self.token)
             files = self.manager.list_repo_files(self.repo_id, self.token)
-            self.finished.emit(licence, files)
+            self.listed.emit(licence, files)
         except Exception as e:
             from orchestrator.Core.hf_hub import person_text
             self.error.emit(person_text(e, self.lang))
@@ -92,7 +92,7 @@ class FileListWorker(QThread):
 class DownloadWorker(QThread):
     """One download through ModelManager.download_file (the verified fetcher). `stop` ends it between two chunks and
     keeps the part downloaded so far (`stopped`); a refusal of the disk rule arrives in the person's language."""
-    finished = Signal(str)
+    downloaded = Signal(str)
     error = Signal(str)
     progress = Signal(object, object)   # bytes done, bytes in all (Python ints: a file can be larger than 2 GiB)
     stopped = Signal(str)
@@ -117,7 +117,7 @@ class DownloadWorker(QThread):
         try:
             path = self.manager.download_file(self.repo_id, self.filename, self.token, progress=self._progress,
                                               stop=self.stop)
-            if path: self.finished.emit(path)
+            if path: self.downloaded.emit(path)
             else: self.error.emit("Download returned None (Check logs)")
         except Exception as e:
             from orchestrator.Core.hf_hub import DownloadStopped
@@ -130,7 +130,7 @@ class DownloadWorker(QThread):
 
 class TakeOverScanWorker(QThread):
     """Lists the old download cache (hf_takeover.old_cache) and the plan of old copies that could go."""
-    finished = Signal(object, object)
+    scanned = Signal(object, object)
     error = Signal(str)
 
     def __init__(self, manager):
@@ -139,14 +139,14 @@ class TakeOverScanWorker(QThread):
 
     def run(self):
         try:
-            self.finished.emit(self.manager.old_downloads(), self.manager.old_copies_plan())
+            self.scanned.emit(self.manager.old_downloads(), self.manager.old_copies_plan())
         except Exception as e:
             self.error.emit(str(e))
 
 
 class TakeOverWorker(QThread):
     """Copies the old downloads into the models folder, each checked (ModelManager.take_over); `stop` ends it."""
-    finished = Signal(object, object)
+    taken_over = Signal(object, object)
     error = Signal(str)
     progress = Signal(int, int, str)
 
@@ -161,7 +161,7 @@ class TakeOverWorker(QThread):
         try:
             result = self.manager.take_over(self.files, stop=self.stop,
                                             progress=lambda done, total, name: self.progress.emit(done, total, name))
-            self.finished.emit(result, self.manager.old_copies_plan())
+            self.taken_over.emit(result, self.manager.old_copies_plan())
         except Exception as e:
             from orchestrator.Core.hf_hub import person_text
             self.error.emit(person_text(e, self.lang))
@@ -169,7 +169,7 @@ class TakeOverWorker(QThread):
 
 class RemoveOldCopiesWorker(QThread):
     """Removes exactly the old copies the person accepted in the deletion dialog (ModelManager.delete_old_copies)."""
-    finished = Signal(object)
+    removed = Signal(object)
     error = Signal(str)
 
     def __init__(self, manager, accepted, trash, audit, lang=None):
@@ -180,7 +180,7 @@ class RemoveOldCopiesWorker(QThread):
     def run(self):
         from orchestrator.Core.deletion import PlanChanged
         try:
-            self.finished.emit(self.manager.delete_old_copies(self.accepted, trash=self.trash, audit=self.audit))
+            self.removed.emit(self.manager.delete_old_copies(self.accepted, trash=self.trash, audit=self.audit))
         except PlanChanged:
             self.error.emit(ui_text("deletion.changed", self.lang))
         except Exception as e:
@@ -378,7 +378,7 @@ class HuggingFaceWindow(QMainWindow):
         self.table.setRowCount(0)
 
         self.worker = SearchWorker(self.model_manager, query, lang=self.lang)
-        self.worker.finished.connect(self.on_search_finished)
+        self.worker.found.connect(self.on_search_finished)
         self.worker.error.connect(self.on_search_error)
         self.worker.start()
 
@@ -448,7 +448,7 @@ class HuggingFaceWindow(QMainWindow):
         # Licence check (Ethics Gate) and file list in a worker thread; the warning follows in show_file_selection
         self.status_label.setText(f"Checking the licence and listing files for {model_id}...")
         self.list_worker = FileListWorker(self.model_manager, model_id, token, lang=self.lang)
-        self.list_worker.finished.connect(
+        self.list_worker.listed.connect(
             lambda licence, files: self.show_file_selection(model_id, files, token, licence))
         self.list_worker.error.connect(lambda e: QMessageBox.critical(self, "Error", str(e)))
         self.list_worker.start()
@@ -473,7 +473,7 @@ class HuggingFaceWindow(QMainWindow):
         self.status_label.setText(f"Downloading {filename}...")
 
         self.dl_worker = DownloadWorker(self.model_manager, model_id, filename, token, lang=self.lang)
-        self.dl_worker.finished.connect(lambda p: self._on_download_success(p))
+        self.dl_worker.downloaded.connect(lambda p: self._on_download_success(p))
         self.dl_worker.error.connect(self._on_download_error)
         self.dl_worker.progress.connect(lambda done, total: self._on_download_progress(filename, done, total))
         self.dl_worker.stopped.connect(self._on_download_stopped)
@@ -522,7 +522,7 @@ class HuggingFaceWindow(QMainWindow):
             return
         self.status_label.setText(self._t("hf.takeover.scanning"))
         self.scan_worker = TakeOverScanWorker(self.model_manager)
-        self.scan_worker.finished.connect(self._offer_take_over)
+        self.scan_worker.scanned.connect(self._offer_take_over)
         self.scan_worker.error.connect(self._take_over_failed)
         self.scan_worker.start()
 
@@ -554,7 +554,7 @@ class HuggingFaceWindow(QMainWindow):
         self.takeover_worker.progress.connect(
             lambda done, total, name: self.status_label.setText(
                 self._t("hf.takeover.running", name=name, done=done, total=total)) if name else None)
-        self.takeover_worker.finished.connect(self._taken_over)
+        self.takeover_worker.taken_over.connect(self._taken_over)
         self.takeover_worker.error.connect(self._take_over_failed)
         self.stop_btn.setVisible(True)
         self.stop_btn.setEnabled(True)
@@ -595,7 +595,7 @@ class HuggingFaceWindow(QMainWindow):
                 trash = None
         audit = getattr(getattr(self.framework_manager, "tool_registry", None), "audit", None)
         self.remove_worker = RemoveOldCopiesWorker(self.model_manager, accepted, trash, audit, lang=self.lang)
-        self.remove_worker.finished.connect(lambda result: self._removed(result, accepted.mode))
+        self.remove_worker.removed.connect(lambda result: self._removed(result, accepted.mode))
         self.remove_worker.error.connect(lambda text: self._box("warning", text))
         self.remove_worker.start()
 

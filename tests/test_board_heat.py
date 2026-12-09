@@ -351,7 +351,7 @@ def test_the_deployment_tab_s_benchmark_shows_the_reading(monkeypatch, tmp_path)
     monkeypatch.setattr("orchestrator.Core.artifact_output.artifact_folders", lambda framework: [])
     results = []
     worker = BoardBenchWorker(framework, device.device_id, "models/smol.gguf", False)
-    worker.finished.connect(lambda ok, text: results.append((ok, text)))
+    worker.ended.connect(lambda ok, text: results.append((ok, text)))
     worker.run()
     ((ok, text),) = results
     assert ok and "86.1 °C (soc-thermal)" in text and "heatsink" in text

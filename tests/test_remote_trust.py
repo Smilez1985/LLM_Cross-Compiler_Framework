@@ -355,7 +355,7 @@ def test_a_gui_deploy_opens_four_connections_to_the_board_s_ssh_port(qapp, manag
         worker = DeploymentWorker(framework, None, "", {}, BOARD_HOST, "radxa", None, port=22, package=package,
                                   key=key if hand_over else None)
         done = []
-        worker.finished.connect(lambda ok, text: done.append((ok, text)))
+        worker.deployed.connect(lambda ok, text: done.append((ok, text)))
         worker.run()
         assert done and done[0][0] is True, done
         assert worker.trusted is not None and TrustedDevices(state).get(worker.trusted.device_id) is not None

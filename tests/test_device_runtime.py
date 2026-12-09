@@ -1585,7 +1585,7 @@ def test_gui_ssh_probe_sends_the_probe_on_stdin_and_stores_the_profile(qapp, tmp
     monkeypatch.setattr(ssh_trust, "connect", lambda host, user, state, port=22, password=None: board)
     worker = builder_tab.SSHProbeWorker("192.0.2.10", "dietpi", None, tmp_path / "state", tmp_path / "probes")
     emitted = []
-    worker.finished.connect(lambda ok, msg, path: emitted.append((ok, msg, path)))
+    worker.scanned.connect(lambda ok, msg, path: emitted.append((ok, msg, path)))
     worker.run()
     ok, msg, path = emitted[0]
     assert ok, msg
@@ -1609,7 +1609,7 @@ def test_gui_ssh_probe_refuses_a_bad_host(qapp, tmp_path, monkeypatch, host):
     monkeypatch.setattr(builder_tab, "PARAMIKO_AVAILABLE", True)
     worker = builder_tab.SSHProbeWorker(host, "u", None, tmp_path, tmp_path)
     emitted = []
-    worker.finished.connect(lambda ok, msg, path: emitted.append((ok, msg)))
+    worker.scanned.connect(lambda ok, msg, path: emitted.append((ok, msg)))
     worker.run()
     assert emitted == [(False, "Enter a host name or an IP address (an IPv6 address without brackets, e.g. "
                                "fe80::1).")]
