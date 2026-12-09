@@ -84,7 +84,7 @@ class DeploymentWorker(QThread):
     """
     progress = Signal(str)
     finished = Signal(bool, str)
-    event = Signal(object)   # DeployEvent: the upload's progress, the wait for the board
+    deploy_event = Signal(object)   # DeployEvent: the upload's progress, the wait for the board
 
     def __init__(self, framework, artifact_path, profile_name, docker_config, target_ip, user, password, *,
                  port: int = 22, label=None, wait_seconds=None, package=None, key=None):
@@ -146,7 +146,7 @@ class DeploymentWorker(QThread):
                                 profile=self.profile_name, docker=bool((self.docker_config or {}).get("use_docker")),
                                 containers=(self.docker_config or {}).get("containers"),
                                 credentials=OneTimePassword(password) if password else KeyOnly(), label=self.label,
-                                kv_cache=self.kv_cache, wait=self.wait_seconds, on_event=self.event.emit,
+                                kv_cache=self.kv_cache, wait=self.wait_seconds, on_event=self.deploy_event.emit,
                                 cancel=self._stop, key=self.key, via="gui", actor="gui",
                                 remember=lambda key: self._remember_device(key=key), on_step=self._on_step,
                                 chooser=self.chooser if password else None)
@@ -691,7 +691,7 @@ class DeploymentWindow(QWidget):
         worker.chooser = GuiTierChooser(self._tier_token, stop=lambda: worker._stop.cancelled,
                                         tell=lambda text: worker.progress.emit(text))
         self.worker.progress.connect(self._update_progress)
-        self.worker.event.connect(self._on_event)
+        self.worker.deploy_event.connect(self._on_event)
         self.worker.finished.connect(self._on_finished)
         self.worker.start()
 

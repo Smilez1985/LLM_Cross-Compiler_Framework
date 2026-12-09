@@ -26,7 +26,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Union
+from typing import Any, Callable, Dict, Generator, List, Mapping, Optional, Union
 
 from orchestrator.Core.secrets_manager import LEGACY_NAMES, credential_name, git_work_tree, normalize_origin
 from orchestrator.llm.auth.errors import AuthError, auth_error, storage_error
@@ -306,7 +306,7 @@ class CredentialStore:
 
     @contextmanager
     def credential_lock(self, provider: str, method: str, origin: Optional[str] = None,
-                        timeout: float = 30.0) -> Iterator[None]:
+                        timeout: float = 30.0) -> Generator[None, None, None]:
         """The cross-process lock of one credential (a token refresh in the GUI, the CLI and an MCP server at once)."""
         name = vault_name(provider, method, origin)
         vault_lock = getattr(self.secrets, "credential_lock", None)

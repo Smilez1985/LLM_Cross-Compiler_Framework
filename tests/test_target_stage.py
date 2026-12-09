@@ -751,7 +751,8 @@ def sized_files(monkeypatch, board_package, folder, sizes):
         path.write_bytes(b"")
         paths[str(path)] = size
 
-    class SizedPath(type(Path())):
+    # the concrete path class of this system (Path itself takes no subclass before Python 3.12)
+    class SizedPath(type(Path())):  # ty: ignore[unsupported-base]
         def stat(self, *args, **kwargs):
             result = super().stat(*args, **kwargs)
             if str(self) not in paths:

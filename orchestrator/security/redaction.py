@@ -129,6 +129,11 @@ class _StderrHandler(logging.StreamHandler):
     def stream(self):
         return sys.stderr
 
+    @stream.setter
+    def stream(self, value):
+        # StreamHandler's stream can be set (setStream); this one always follows the sys.stderr of the moment.
+        raise AttributeError("the --debug-http handler always writes to the current sys.stderr")
+
 
 _FILTER = RedactingFilter()
 _lock = threading.Lock()

@@ -124,7 +124,7 @@ class HostKeyCheck(QObject):
         self.window, self.framework, self.lang, self.manager = parent, framework, lang, manager
         self._token: Optional[object] = None
         self._pending: Optional[tuple] = None
-        self.thread: Optional[threading.Thread] = None
+        self.worker_thread: Optional[threading.Thread] = None
         self.key: Any = None   # the key of the last check that went on (known or trusted now), else None
         worker_relay().done.connect(self._done, Qt.ConnectionType.QueuedConnection)
 
@@ -149,8 +149,8 @@ class HostKeyCheck(QObject):
                 result = ("error", e)
             relay.done.emit(token, result)
 
-        self.thread = threading.Thread(target=run, name="host-key", daemon=True)
-        self.thread.start()
+        self.worker_thread = threading.Thread(target=run, name="host-key", daemon=True)
+        self.worker_thread.start()
 
     def _manager(self) -> Any:
         """The deploy's manager when the window gives one that reads and trusts keys, else None."""

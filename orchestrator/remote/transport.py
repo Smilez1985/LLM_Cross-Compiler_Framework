@@ -48,7 +48,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Generator, Iterable, List, Optional, Sequence, Tuple
 
 from orchestrator.remote.errors import RemoteFailure
 
@@ -319,7 +319,7 @@ class ParamikoTransport(Transport):
             sftp.close()
 
     @contextlib.contextmanager
-    def open_write(self, path: str, offset: int = 0) -> Iterator[Any]:
+    def open_write(self, path: str, offset: int = 0) -> Generator[Any, None, None]:
         """The file at `path` on the board, pipelined (paramiko does not wait for each write's answer): created anew,
         or opened at `offset` to continue it."""
         sftp = self.client.open_sftp()
@@ -773,7 +773,7 @@ class SystemSshTransport(Transport):
         raise OSError(f"the device did not say the size of the file (exit {result.status})")
 
     @contextlib.contextmanager
-    def open_write(self, path: str, offset: int = 0) -> Iterator[Any]:
+    def open_write(self, path: str, offset: int = 0) -> Generator[Any, None, None]:
         """The file at `path` on the board, written through `cat` from a pipe: created anew, or continued after its
         first `offset` bytes, which RemoteSession has just found on the board and checked (`cat >>`)."""
         from orchestrator.remote import gate

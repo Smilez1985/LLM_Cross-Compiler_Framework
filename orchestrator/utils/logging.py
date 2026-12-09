@@ -717,7 +717,8 @@ class LoggingManager:
         """The root logger and framework.log's handler at the lowest of their own level and the parts' levels."""
         from orchestrator.utils.framework_log import FRAMEWORK_LOG_HANDLER
         root = logging.getLogger()
-        lowest = min((logging.getLevelName(v) for v in self.part_levels.values()), default=None)
+        numbers = logging.getLevelNamesMapping()   # the names were checked against PART_LEVELS
+        lowest = min((numbers[v] for v in self.part_levels.values()), default=None)
         sinks = [root] + [h for h in root.handlers if h.get_name() == FRAMEWORK_LOG_HANDLER]
         for sink in sinks:
             base = self._sink_base.setdefault(id(sink), sink.level)

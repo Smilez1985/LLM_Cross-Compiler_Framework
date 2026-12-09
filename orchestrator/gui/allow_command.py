@@ -72,11 +72,11 @@ class AllowCommandDialog(QDialog):
         self.runner = runner or run_proposal
         self.run_id = uuid.uuid4().hex[:12]
         self.number = 0
-        self.result: Any = None
+        self.run_result: Any = None
         self.decided: Optional[bool] = None
         self.cancel_event = threading.Event()
         self.lines: "queue.Queue[Any]" = queue.Queue()
-        self.thread: Optional[threading.Thread] = None
+        self.worker_thread: Optional[threading.Thread] = None
         self._secret_values: List[str] = []
         self.setObjectName("dlg_allow_command")
         self.setWindowTitle(_t("allow.title", self.lang))
@@ -179,7 +179,7 @@ class AllowCommandDialog(QDialog):
         if self.decided is None:
             self.decline()
             return
-        if self.thread is not None and self.thread.is_alive():
+        if self.worker_thread is not None and self.worker_thread.is_alive():
             self.cancel()
             return
         super().reject()
@@ -201,8 +201,8 @@ class AllowCommandDialog(QDialog):
         self.output.setVisible(True)
         self.lbl_status.setText(_t("allow.running", self.lang))
         self._console("runs", _t("allow.decided_yes", self.lang, command=self.prop.command))
-        self.thread = threading.Thread(target=self._work, args=(secrets,), name="allow-command", daemon=True)
-        self.thread.start()
+        self.worker_thread = threading.Thread(target=self._work, args=(secrets,), name="allow-command", daemon=True)
+        self.worker_thread.start()
         self.timer.start()
 
     def cancel(self) -> None:
@@ -258,7 +258,7 @@ class AllowCommandDialog(QDialog):
         self.timer.stop()
         safe = result.__class__(result.state, result.exit_code, tuple(self._hide(x) for x in result.lines),
                                 self._hide(result.summary))
-        self.result = safe
+        self.run_result = safe
         audit_proposal(_audit_of(self.window_), self.prop, True, safe)
         status = safe.summary
         if safe.exit_code is not None:
@@ -282,7 +282,7 @@ class AllowCommandDialog(QDialog):
         self.btn_close.setDefault(True)
 
     def running(self) -> bool:
-        return self.thread is not None and self.thread.is_alive()
+        return self.worker_thread is not None and self.worker_thread.is_alive()
 
     def closeEvent(self, event: Any) -> None:
         if self.running():   # the command is stopped first; the window closes when it has ended

@@ -83,9 +83,9 @@ def test_yes_runs_a_catalogue_step_and_its_output_appears(qapp, main_window, mon
     dialog.runner = runner
     monkeypatch.setenv("LLM_SECRET_STORAGE", "ephemeral")   # the child has no keyring of the test's own process
     dialog.btn_yes.click()
-    assert wait_for(qapp, lambda: dialog.result is not None), dialog.lbl_status.text()
+    assert wait_for(qapp, lambda: dialog.run_result is not None), dialog.lbl_status.text()
     assert seen_threads and seen_threads[0] != gui_thread, "never on the GUI thread"
-    assert dialog.result.state == "done", (dialog.result, dialog.output.toPlainText())
+    assert dialog.run_result.state == "done", (dialog.run_result, dialog.output.toPlainText())
     assert dialog.output.toPlainText().strip(), "the command's output is shown in the question"
     assert "Exit status: 0" in dialog.lbl_status.text() and not dialog.btn_close.isHidden()
     console = win.ditto_console
@@ -105,11 +105,11 @@ def test_no_runs_nothing_and_escape_is_a_no(qapp, main_window, monkeypatch):  # 
     monkeypatch.setattr(ns, "child_argv", lambda *a, **k: pytest.fail("a No ran the command"))
     dialog = ask_to_run(win, "trash.show", lang="en")
     dialog.btn_no.click()
-    assert dialog.decided is False and dialog.thread is None and not dialog.isVisible()
+    assert dialog.decided is False and dialog.worker_thread is None and not dialog.isVisible()
     again = ask_to_run(win, "trash.show", lang="en")
     QTest.keyClick(again, Qt.Key.Key_Escape)
     QTest.keyClick(again, Qt.Key.Key_Return)   # Enter on the question is the default button: No
-    assert again.decided is False and again.thread is None
+    assert again.decided is False and again.worker_thread is None
     assert [e["outcome"] for e in decisions(win)] == ["not_confirmed", "not_confirmed"]
     assert wait_for(qapp, lambda: win.ditto_console.shown_text().count("declined: llmcf trash list") == 2, 5)
 
@@ -127,14 +127,14 @@ def test_a_secret_goes_through_stdin_and_appears_nowhere(qapp, main_window, monk
     field.setText(SECRET)
     dialog.btn_yes.click()
     assert field.text() == "", "the field is emptied at once"
-    assert wait_for(qapp, lambda: dialog.result is not None)
+    assert wait_for(qapp, lambda: dialog.run_result is not None)
     output = dialog.output.toPlainText()
     assert f"got {len(SECRET)}" in output and "echo [hidden]" in output and SECRET not in output
     assert wait_for(qapp, lambda: "got" in win.ditto_console.shown_text(), 10)
     assert SECRET not in win.ditto_console.shown_text()
     assert all(SECRET not in str(e) for e in win.framework.tool_registry.audit.entries(100))
     assert SECRET not in caplog.text
-    assert SECRET not in "\n".join(dialog.result.lines)
+    assert SECRET not in "\n".join(dialog.run_result.lines)
     dialog.btn_close.click()
 
 
@@ -146,8 +146,8 @@ def test_cancel_stops_the_command(qapp, main_window, monkeypatch):  # noqa: F811
     dialog.btn_yes.click()
     assert wait_for(qapp, lambda: "start" in dialog.output.toPlainText(), 30)
     dialog.btn_cancel.click()
-    assert wait_for(qapp, lambda: dialog.result is not None, 30)
-    assert dialog.result.state == "cancelled" and "Cancelled" in dialog.lbl_status.text()
+    assert wait_for(qapp, lambda: dialog.run_result is not None, 30)
+    assert dialog.run_result.state == "cancelled" and "Cancelled" in dialog.lbl_status.text()
     assert [e["outcome"] for e in decisions(win)] == ["cancelled"]
 
 
@@ -159,7 +159,7 @@ def test_a_changed_proposal_is_refused(qapp, main_window, monkeypatch):  # noqa:
     dialog = AllowCommandDialog(tampered, win)
     dialog.btn_yes.click()
     assert wait_for(qapp, lambda: not dialog.btn_close.isHidden(), 30)
-    assert dialog.lbl_status.text().startswith("Not run:") and dialog.result is None
+    assert dialog.lbl_status.text().startswith("Not run:") and dialog.run_result is None
 
 
 def test_a_deleting_step_goes_to_its_own_list_and_a_place_opens(qapp, main_window, monkeypatch):  # noqa: F811

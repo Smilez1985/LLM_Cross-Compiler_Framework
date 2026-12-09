@@ -130,17 +130,17 @@ def test_open_pull_request_asks_first_with_no_as_the_default(qapp, world, tmp_pa
         dialog.create_btn.click()
         dialog._export_task.wait(60000)
         qapp.processEvents()
-        assert dialog.result is not None and dialog.pr_btn.isEnabled()
+        assert dialog.export_result is not None and dialog.pr_btn.isEnabled()
         dialog.pr_btn.click()
         assert asked == [(ui_text("zoo.export.submit.ask", "en"), True)], "the CLI's question, No by default"
         assert asked[0][0] == "Submit this pack to the public community repository?"
         assert submitted == [], "No submits nothing"
-        assert ui_text("zoo.export.submit.no", "en", path=str(dialog.result.path)) in dialog.output.toPlainText()
+        assert ui_text("zoo.export.submit.no", "en", path=str(dialog.export_result.path)) in dialog.output.toPlainText()
         assert dialog.pr_btn.isEnabled()
         dialog.pr_btn.click()
         dialog._task.wait(60000)
         qapp.processEvents()
-        assert len(asked) == 2 and submitted and submitted[0][0][0] == dialog.result.path
+        assert len(asked) == 2 and submitted and submitted[0][0][0] == dialog.export_result.path
         assert submitted[0][1] != threading.current_thread().name
         assert "Pull request opened" in dialog.output.toPlainText()
     finally:

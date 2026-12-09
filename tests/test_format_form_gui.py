@@ -258,7 +258,7 @@ def test_the_licence_needs_the_persons_tick_and_the_file_its_sha256(qapp, tmp_pa
         assert dialog.add_file(str(bad)) is False and "not the" in boxes[-1]
         good = tmp_path / "good.whl"
         good.write_bytes(SDK)
-        assert dialog.add_file(str(good)) is True and SDK_SHA in dialog.result.text()
+        assert dialog.add_file(str(good)) is True and SDK_SHA in dialog.lbl_result.text()
         assert dialog.table.item(0, 5).text() == "yes"
     finally:
         dialog.deleteLater()

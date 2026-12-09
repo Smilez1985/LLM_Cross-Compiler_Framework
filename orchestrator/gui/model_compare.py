@@ -54,7 +54,7 @@ class ModelCompareDialog(QDialog):
         self.rows = [r for r in rows if getattr(r, "gguf", None) is not None]
         self._compare = compare          # tests replace the measurement
         self._token: Optional[object] = None
-        self.result: Optional[dict] = None
+        self.report: Optional[dict] = None   # the last comparison (QDialog.result() stays the dialog code)
         self.setObjectName("model_compare_dialog")
         self.setWindowTitle(self._t("compare.title"))
         self.resize(760, 520)
@@ -139,7 +139,7 @@ class ModelCompareDialog(QDialog):
         self.btn_compare_run.setEnabled(True)
         kind, value = outcome
         if kind == "ok":
-            self.result = value
+            self.report = value
             self.lbl_compare_status.setText(self._t("compare.done"))
             self.txt_compare_result.setPlainText("\n".join(result_lines(value, self.lang)))
         else:

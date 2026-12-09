@@ -49,7 +49,7 @@ class ExpertDialog(QDialog):
         self.check: Any = None
         self.web = expert_call.WEB_NONE
         self.plan: Any = None
-        self.result: Any = None
+        self.expert_result: Any = None
         # not `accepted`: that name is QDialog's signal, which an attribute would hide
         self.accepted_entry: Optional[Tuple[Any, Optional[str]]] = None
         self.verdict_lines: List[str] = []
@@ -193,7 +193,7 @@ class ExpertDialog(QDialog):
     def build_plan(self) -> None:
         """The plan of the numbers shown (off the GUI thread); a plan of numbers changed since is dropped."""
         numbers = self._numbers()
-        if self.check is None or self.result is not None:
+        if self.check is None or self.expert_result is not None:
             return
         if not self.check.usable:
             self.lbl_plan.setText(self._t("expert.plan.failed", reason=" ".join(self.check.notes) or "-"))
@@ -205,7 +205,7 @@ class ExpertDialog(QDialog):
         self.lbl_plan.setText(self._t("expert.plan.building"))
 
         def done(ok: bool, value: Any) -> None:
-            if generation != self._plan_generation or self.result is not None:
+            if generation != self._plan_generation or self.expert_result is not None:
                 return   # the numbers changed since, or the expert has answered
             if not ok:
                 self.lbl_plan.setText(self._t("expert.plan.failed", reason=one_line(value)))
@@ -222,7 +222,7 @@ class ExpertDialog(QDialog):
         """Ask the Expert is enabled while a plan stands and, where its balance does not cover the call or is not
         known, the person ticked Ask without a confirmed balance."""
         plan = self.plan
-        self.btn_ask.setEnabled(plan is not None and self.result is None
+        self.btn_ask.setEnabled(plan is not None and self.expert_result is None
                                 and (not plan.needs_consent or self.chk_without_balance.isChecked()))
 
     # --- the call and the verdict -------------------------------------------------------------------------------------
@@ -246,7 +246,7 @@ class ExpertDialog(QDialog):
                     widget.setEnabled(True)
                 self._ask_allowed()
                 return
-            self.result = value
+            self.expert_result = value
             self.verdict_lines = list(value.lines())
             self.lbl_result.setText("\n".join(self.verdict_lines))
             verdict = value.verdict
@@ -258,7 +258,7 @@ class ExpertDialog(QDialog):
     def accept_verdict(self, corrected: bool) -> None:
         """Accept (the entry confirmed with the expert's new sources) or Accept the Corrected Value (off the GUI
         thread, the person's own action)."""
-        result = self.result
+        result = self.expert_result
         if result is None or result.verdict is None:
             return
         self.btn_accept.setEnabled(False)

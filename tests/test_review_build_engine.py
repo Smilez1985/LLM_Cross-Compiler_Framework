@@ -33,6 +33,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import docker
+import docker.errors
 import pytest
 import requests
 from urllib3.exceptions import MaxRetryError, ReadTimeoutError

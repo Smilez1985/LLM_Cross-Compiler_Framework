@@ -358,7 +358,7 @@ class TestTheSearchEngineForASearch:
         import time
         from orchestrator.Core.web_search import ENGINE_START_EXTRA
 
-        class Slow(self.Engine):
+        class Slow(TestTheSearchEngineForASearch.Engine):
             def __enter__(inner):
                 time.sleep(3.5)                       # longer than time_limit=3, within the extra time
                 return super().__enter__()

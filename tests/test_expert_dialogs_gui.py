@@ -101,7 +101,7 @@ class TestTheDialog:
             dialog.spin_output.setValue(1_000)
             wait_until(qapp, lambda: dialog.btn_ask.isEnabled())
             dialog.btn_ask.click()
-            wait_until(qapp, lambda: dialog.result is not None)
+            wait_until(qapp, lambda: dialog.expert_result is not None)
             assert ("ask", "gui", False, False) in expert.calls
             assert "Verdict: doubtful" in dialog.lbl_result.text() and "Cost: $0.0100" in dialog.lbl_result.text()
             assert dialog.btn_accept.isEnabled() and dialog.btn_accept_corrected.isEnabled()
@@ -125,7 +125,7 @@ class TestTheDialog:
             dialog.spin_searches.setValue(2)
             wait_until(qapp, lambda: dialog.btn_ask.isEnabled())
             dialog.btn_ask.click()
-            wait_until(qapp, lambda: dialog.result is not None)
+            wait_until(qapp, lambda: dialog.expert_result is not None)
             assert made == [dialog._confirmation.confirm] and ("ask", "gui", True, False) in expert.calls
         finally:
             dialog.close()
@@ -141,7 +141,7 @@ class TestTheDialog:
             dialog.chk_without_balance.setChecked(True)
             assert dialog.btn_ask.isEnabled()
             dialog.btn_ask.click()
-            wait_until(qapp, lambda: dialog.result is not None)
+            wait_until(qapp, lambda: dialog.expert_result is not None)
             assert expert.without_balance is True
         finally:
             dialog.close()

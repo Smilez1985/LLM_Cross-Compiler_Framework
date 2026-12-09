@@ -18,6 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 
 import pytest
 import yaml
@@ -464,7 +465,7 @@ class TestListArtifacts:
         from orchestrator.Core import build_service as module
 
         class StrictArtifact(module.ArtifactOut):  # stands in for any schema refusal of one manifest
-            model: str = Field(default=None, max_length=20)
+            model: Optional[str] = Field(default=None, max_length=20)
 
         warnings = []
         monkeypatch.setattr(module, "ArtifactOut", StrictArtifact)
