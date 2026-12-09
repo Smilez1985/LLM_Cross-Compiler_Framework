@@ -23,6 +23,7 @@ from orchestrator.Core.job_service import JobService  # noqa: E402
 from orchestrator.tools import delegation as delegation_module  # noqa: E402
 from orchestrator.tools.approvals import ApprovalService, ApprovalStore  # noqa: E402
 from orchestrator.tools.audit import AuditLog  # noqa: E402
+from orchestrator.tools.confirm_channel import asks_through  # noqa: E402
 from orchestrator.tools.delegation import NEVER_DELEGATE, ToolScope  # noqa: E402
 from orchestrator.tools.grants import NEVER_GRANT, tool_rule  # noqa: E402
 from orchestrator.tools.mcp_tokens import TokenStore  # noqa: E402
@@ -271,8 +272,7 @@ def test_a_deletion_is_confirmed_only_by_the_person_in_the_framework(registry):
     assert exc.value.code == "needs_person" and RAN == ["delete_artifact"]
 
     # A confirm callback of another channel is not asked about a deletion.
-    other = lambda s, i: True  # noqa: E731
-    other.confirm_channel = "elicitation"
+    other = asks_through("elicitation")(lambda s, i: True)
     with pytest.raises(ToolError):
         registry.call("delete_artifact", {"text": "y"}, ToolContext("ditto", confirm=other))
     assert RAN == ["delete_artifact"]

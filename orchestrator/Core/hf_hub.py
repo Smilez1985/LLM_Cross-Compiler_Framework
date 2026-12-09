@@ -44,6 +44,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 from urllib.parse import quote, urlparse
 
+from orchestrator.Core.hf_kinds import Gating
 from orchestrator.tools.grants import PERMISSIVE_LICENSES
 from orchestrator.utils.download import DownloadError, IntegrityError, PinnedDownloader, _Retry, sha256_file
 from orchestrator.utils.atomic import replace_file
@@ -57,7 +58,8 @@ MAX_FILES = 2000
 # Licence names that are known to restrict use (the old keyword check of ModelManager, kept and widened).
 RESTRICTIVE_KEYWORDS = ("non-commercial", "noncommercial", "cc-by-nc", "research-only", "llama", "gemma",
                         "creativeml-openrail", "openrail", "gpl", "agpl", "deepseek", "qwen-research")
-GATING = {False: "false", None: "false", "false": "false", True: "auto", "auto": "auto", "manual": "manual"}
+GATING: Dict[Any, Gating] = {False: "false", None: "false", "false": "false", True: "auto", "auto": "auto",
+                             "manual": "manual"}
 TOKEN_NEXT = ("Ask the person to accept the model's conditions on huggingface.co with their account, then to store a "
               "token with 'llm-cli secrets set hf_token' or in the GUI.")
 OFFLINE_NEXT = "Offline mode is on; only the person can switch it off (setting offline_mode)."
@@ -94,10 +96,13 @@ def classify_license(value: Any) -> Tuple[str, str]:
     return name, "unknown"
 
 
-def gating(value: Any) -> str:
+def gating(value: Any) -> Gating:
     """The Hub's gating mode: false (downloads without conditions), auto (conditions accepted at once) or manual
     (the repository owner approves each request)."""
-    return GATING.get(value if not isinstance(value, str) else value.lower(), "manual" if value else "false")
+    found = GATING.get(value if not isinstance(value, str) else value.lower())
+    if found is not None:
+        return found
+    return "manual" if value else "false"
 
 
 def folder_name(repo: str) -> str:

@@ -25,6 +25,7 @@ from orchestrator import cli as cli_module  # noqa: E402
 from mcp import Client  # noqa: E402
 from mcp_types import ElicitResult  # noqa: E402
 from orchestrator import mcp_server  # noqa: E402
+from orchestrator.tools.confirm_channel import asks_through  # noqa: E402
 from orchestrator.tools.grants import (BUILD_RULE, DOWNLOAD_RULE, NEVER_GRANT, PACK_RULE, GrantChoice,  # noqa: E402
                                        hold_gui_lock, tool_rule)
 from orchestrator.tools.output import ToolOutput  # noqa: E402
@@ -273,9 +274,9 @@ class TestOnlyThePersonCreatesThem:
         assert env.installed == ["know-v"] and grants(env.registry) == [], "allowed once, no standing approval"
 
     def test_dittos_gui_dialog_answer_creates_one_from_the_framework_window(self, env):
+        @asks_through("framework-gui")
         def dialog(spec, inp):
             return GrantChoice("this", "30d")
-        dialog.confirm_channel = "framework-gui"
         env.registry.call("add_pack_from_index", {"pack_id": "know-v"}, ToolContext("ditto", confirm=dialog))
         (grant,) = grants(env.registry, "ditto")
         assert grant.created_via == "ditto-gui" and grant.announced

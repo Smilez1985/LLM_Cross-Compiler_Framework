@@ -14,14 +14,16 @@ import json
 import os
 import time
 import shutil
+import dataclasses
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Optional, Dict, Any, Iterable, List, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, Optional, Dict, Any, Iterable, List, NoReturn, Sequence, Tuple, Union
 from datetime import datetime
 
 import click
 import yaml
 
 from orchestrator.llm.sdk_env import guard_sdk_environment
+from orchestrator.tools.confirm_channel import asks_through
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.lazy_imports import lazy_attributes, lazy_value
 from orchestrator.utils.logging import get_logger, setup_logging
@@ -31,6 +33,7 @@ if TYPE_CHECKING:  # annotations only: imported where first used (see _LAZY)
     from orchestrator.Core.deployment_manager import DeploymentManager
     from orchestrator.Core.framework import FrameworkManager
     from orchestrator.Core.orchestrator import LLMOrchestrator
+    from orchestrator.schemas.targets import OptimizationName
     from rich.table import Table as RichTable
 
 # ============================================================================
@@ -160,6 +163,14 @@ class FrameworkContext:
         except Exception as e:
             self.init_error = e
             Console(stderr=True).print(f"[red]Failed to initialize framework: {escape(str(e))}[/red]")
+
+    @property
+    def manager(self) -> "FrameworkManager":
+        """The booted framework, for a command that called require_framework() (which exits when the framework
+        cannot boot); before that it is a programming error, named as one (DESIGN round 140, step 4c)."""
+        if self.framework_manager is None:
+            raise RuntimeError("the framework is not booted: call require_framework() first")
+        return self.framework_manager
 
     def require_framework(self) -> "FrameworkContext":
         """Boots the framework on first use; commands that do not need it work without a keyring or Docker.
@@ -342,7 +353,7 @@ def target_boards(ctx: FrameworkContext, target_name: str):
     Targets... > Boards..."""
     from orchestrator.Core.board_profiles import board_lines, old_format_entries, old_format_note
     ctx.require_framework()
-    tm = ctx.framework_manager.get_component("target_manager")
+    tm = ctx.manager.get_component("target_manager")
     tid = tm.resolve(target_name) if tm else None
     if tid is None:
         console.print(f"[red]Unknown target '{escape(target_name)}'.[/red]")
@@ -380,7 +391,7 @@ def _with_measured_rows(ctx: FrameworkContext, tid: str, data):
 def validate_target(ctx: FrameworkContext, target_name: str):
     """Check that a target loads and that its capabilities block passes the schema (exit code 1 if not)"""
     ctx.require_framework()
-    tm = ctx.framework_manager.get_component("target_manager")
+    tm = ctx.manager.get_component("target_manager")
     if not tm:
         console.print("[red]Target Manager not available[/red]")
         sys.exit(1)
@@ -729,7 +740,7 @@ def _ai_override(ctx: FrameworkContext, provider: Optional[str], model: Optional
     saves the settings during the command (the GUI uses Core/ai_override.ditto_with instead, and DittoManager.for_run
     goes through it too)."""
     from orchestrator.Core.ai_override import CLI_SOURCE, override_values, provider_problem
-    fm = ctx.framework_manager
+    fm = ctx.manager
     ditto = fm.get_component("ditto_manager")
     if ditto is None:
         console.print("[red]The AI assistant (Ditto) is not available.[/red]")
@@ -747,7 +758,7 @@ def _run_ditto(ctx: FrameworkContext, provider: Optional[str], model: Optional[s
     """Ditto with provider/model chosen for this run only, through DittoManager.for_run (the module wizard's "for this
     analysis only" takes the same path): the settings themselves are not changed."""
     from orchestrator.Core.ditto_manager import DittoError
-    ditto = ctx.framework_manager.get_component("ditto_manager")
+    ditto = ctx.manager.get_component("ditto_manager")
     if ditto is None:
         console.print("[red]The AI assistant (Ditto) is not available.[/red]")
         sys.exit(1)
@@ -782,6 +793,7 @@ def _printable(text: Any) -> str:
     return "".join(out)
 
 
+@asks_through("framework-cli")  # recorded in the audit log
 def _ditto_confirm(spec, inp) -> bool:
     """Asks before a tool call of Ditto that needs confirmation (_confirm_tool_call)."""
     return _confirm_tool_call(spec, inp, "Ditto")
@@ -854,8 +866,6 @@ def _ditto_answer():
     return GrantChoice(width, duration)
 
 
-_ditto_confirm.confirm_channel = "framework-cli"  # recorded in the audit log
-
 
 @module.command('generate-ai')
 @click.argument('probe_file', type=click.Path(exists=True))
@@ -896,7 +906,7 @@ def generate_ai(ctx: FrameworkContext, probe_file, provider: Optional[str], mode
     from orchestrator.utils.image_registry import ImageLookupError
     try:
         from orchestrator.utils.locality import offline_mode
-        config = ctx.framework_manager.config
+        config = ctx.manager.config
         definition = pin_base_image(definition, offline=offline_mode(config), config=config)
     except ImageLookupError as e:   # the base image is the AI's value, and the message may quote it
         console.print(f"[red]The base image {escape(_printable(definition.base_os))} cannot be pinned: "
@@ -1037,7 +1047,7 @@ def module_repair(click_ctx: click.Context, target: str, propose: bool, patch_fi
     """
     from orchestrator.Core import module_test
     from orchestrator.Core.module_edit import EditRefused, ModuleEdit
-    ctx = click_ctx.find_object(FrameworkContext)
+    ctx = click_ctx.ensure_object(FrameworkContext)  # as pass_context (ensure=True)
     folder = _module_folder(_target_folders(ctx)[1], target)
     test = module_test.state_of(folder)
     if test is None:
@@ -1054,7 +1064,7 @@ def module_repair(click_ctx: click.Context, target: str, propose: bool, patch_fi
         ctx.require_framework()
         console.print("Asking the self-healing analysis (the pattern library, then Ditto) ...")
         try:
-            proposal = module_test.propose_repair(ctx.framework_manager, folder)
+            proposal = module_test.propose_repair(ctx.manager, folder)
         except module_test.RepairError as e:
             console.print(f"[red]{escape(_printable(e))}[/red]")
             sys.exit(1)
@@ -1383,7 +1393,8 @@ def module_delete(ctx: FrameworkContext, target: str):
     own, roots = _target_folders(ctx)
     state = _local_state()
     engine = getattr(ctx, "build_engine", None) or getattr(getattr(ctx, "orchestrator", None), "build_engine", None)
-    busy = engine.targets_in_use() if callable(getattr(engine, "targets_in_use", None)) else ()
+    targets_in_use = getattr(engine, "targets_in_use", None)
+    busy = targets_in_use() if callable(targets_in_use) else ()
     try:
         plan = module_plan(roots, own, target, state, busy)
     except ModuleDeleteError as e:
@@ -1841,7 +1852,7 @@ class _FormatOption(click.Option):
 @pass_context
 def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[str], format: Optional[str],
                 board: Optional[str], probe: Optional[str], quantization: Optional[str], output_dir: Optional[str],
-                optimization: Optional[str], priority: str, parallel: bool, follow: bool, gpu: bool,
+                optimization: Optional["OptimizationName"], priority: str, parallel: bool, follow: bool, gpu: bool,
                 imatrix: Optional[bool], dataset: Optional[str], no_dataset: bool = False,
                 module_flags: Optional[str] = None, remember_flags: bool = False, ignore_preflight: bool = False,
                 recipe_id: Optional[str] = None, preload: Optional[str] = None, imatrix_file: Optional[str] = None,
@@ -1911,6 +1922,9 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
                 sys.exit(2)
             target, format = recipe.target.id, format or recipe.format
         format = format or "gguf"
+        if not target:   # --target or the recipe's own target (both checked above): never reached without one
+            console.print("[red]Missing option --target (or name a recipe with --recipe).[/red]")
+            sys.exit(2)
         tm = getattr(fm, "target_manager", None)
         if tm:
             # The registered id (also for its folder name or another letter case), so `-t rockchip` is checked
@@ -2009,9 +2023,9 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
         # Where the golden artifact goes (eighth round, answer 3): --output, else at a terminal the person's answer to
         # a prompt with the output folder as its default, else the output folder; '-' keeps it in the framework's
         # build folder ('llm-cli build save' saves it later). A relative path means the current directory.
-        output_dir, chosen = _build_destination(ctx, output_dir)
+        destination, chosen = _build_destination(ctx, output_dir)
         if choice == "use":
-            _use_earlier(ctx, found[0], output_dir)
+            _use_earlier(ctx, found[0], destination)
             return
 
         # A module's CMake options outside the allowlist (DESIGN round 25 Q6): you decide, after what each one
@@ -2035,7 +2049,7 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
         # The orchestrator runs on the framework's background loop (as for the GUI and the build service), so the
         # build service can cancel the build from here on Ctrl+C.
         try:
-            options = dict(local_paths=True, priority=priority, output_dir=output_dir,
+            options = dict(local_paths=True, priority=priority, output_dir=destination,
                            flag_decision=module_flags, remember_flags=remember_flags, flag_channel="framework-cli",
                            ignore_preflight=ignore_preflight, description=f"CLI build: {model} -> {target} ({format})",
                            memory_estimate=memory_estimate)
@@ -2061,12 +2075,12 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
                 f"[bold]Quantization:[/bold] {escape(quantization or 'None')}\n"
                 # the board's probe the build is planned for (round 23 item 5), or none
                 f"[bold]Hardware probe:[/bold] {escape(request.probe or 'none (the target defaults)')}\n"
-                f"[bold]Output:[/bold] {escape(output_dir)}\n"
+                f"[bold]Output:[/bold] {escape(destination)}\n"
                 f"[bold]GPU:[/bold] {'✅ Enabled' if gpu else '❌ Disabled'}\n"
                 f"[bold]Calibration:[/bold] {escape(calibration_line)}",
                 title=f"🚀 Starting Build: {request_id}"
             ))
-        _follow_build(ctx, service, request_id, follow=follow, header=header, output_dir=output_dir, chosen=chosen)
+        _follow_build(ctx, service, request_id, follow=follow, header=header, output_dir=destination, chosen=chosen)
 
     except Exception as e:
         console.print(f"[red]Build failed: {escape(str(e))}[/red]")
@@ -2087,7 +2101,7 @@ def _print_variant_note(service, target: str, asked: Optional[str]) -> None:
 
 def _recipe_choices(recipe, model: Optional[str], fmt: Optional[str], board: Optional[str],
                     quantization: Optional[str], imatrix: Optional[bool], dataset: Optional[str], no_dataset: bool,
-                    optimization: Optional[str] = None):
+                    optimization: Optional["OptimizationName"] = None):
     """(the recipe's own calibration file or None, schemas.recipes.RecipeChoices) of `build start --recipe`: the
     options given are the variables (--optimization the level). A --dataset file with the sha256 the recipe pins is the recipe's; any other
     file is your own, and --no-dataset builds without one."""
@@ -2183,7 +2197,7 @@ def _follow_build(ctx: FrameworkContext, service, request_id: str, *, follow: bo
             _ask_interrupted(ctx, request_id)   # finished stages kept: continue it, or delete what it left?
         for artifact in workflow_status.artifacts:
             console.print(f"[green]Artifacts: {escape(str(artifact))}[/green]")
-            if chosen:  # outside the output folder: the listings keep showing it
+            if chosen and output_dir:  # outside the output folder: the listings keep showing it
                 _remember_saved(ctx, artifact, output_dir)
         for warning in workflow_status.warnings:
             console.print(f"[yellow]{escape(str(warning))}[/yellow]")
@@ -2648,7 +2662,7 @@ def build_deps_fetch(ctx: FrameworkContext, name: str):
         console.print(f"[red]Unknown dependency {escape(name)} (known: {', '.join(DEPENDENCIES)}).[/red]")
         sys.exit(2)
     try:
-        entry = cache.ensure(dep, offline=offline_mode(ctx.framework_manager.config), owner="cli",
+        entry = cache.ensure(dep, offline=offline_mode(ctx.manager.config), owner="cli",
                              progress=lambda text: console.print(escape(text)))
     except DependencyError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
@@ -2754,7 +2768,7 @@ def _interrupted_context(ctx: FrameworkContext):
     if engine is None:
         console.print("[red]The build engine is not available here.[/red]")
         sys.exit(1)
-    state = getattr(ctx.framework_manager.config, "user_state_dir", None)
+    state = getattr(ctx.manager.config, "user_state_dir", None)
     return engine, Path(engine.cache_dir), Path(state) if state else None
 
 
@@ -3623,7 +3637,7 @@ def set_secret(ctx: FrameworkContext, key, with_token: bool, password: Optional[
         _say("--password is deprecated: the value is now in your shell history. Use the prompt or --with-token.",
              err=True, fg="yellow")
     ctx.require_framework()
-    if not ctx.framework_manager.secrets_manager:
+    if not ctx.manager.secrets_manager:
         console.print("[red]SecretsManager not available![/red]")
         sys.exit(1)
     if with_token:
@@ -3635,7 +3649,7 @@ def set_secret(ctx: FrameworkContext, key, with_token: bool, password: Optional[
 
     from orchestrator.Core.secret_entries import SecretNotStored, store_secret
     try:
-        stored = store_secret(ctx.framework_manager.secrets_manager, key, password)
+        stored = store_secret(ctx.manager.secrets_manager, key, password)
     except SecretNotStored:
         console.print(f"[red]Failed to store secret '{escape(key)}'.[/red]")
         sys.exit(1)
@@ -3651,12 +3665,12 @@ def set_secret(ctx: FrameworkContext, key, with_token: bool, password: Optional[
 def list_secrets(ctx: FrameworkContext):
     """List available secret keys (names only)."""
     ctx.require_framework()
-    if not ctx.framework_manager.secrets_manager:
+    if not ctx.manager.secrets_manager:
         console.print("[red]SecretsManager not available![/red]")
         sys.exit(1)
         
     from orchestrator.Core.secret_entries import stored_names
-    keys = stored_names(ctx.framework_manager.secrets_manager)
+    keys = stored_names(ctx.manager.secrets_manager)
     if not keys:
         console.print("[yellow]No secrets found.[/yellow]")
         return
@@ -4418,7 +4432,7 @@ def tools_crawl_notice(ctx: FrameworkContext):
     from orchestrator.utils.localization import current_language
     _require_terminal("llm-cli tools crawl-notice")
     ctx.require_framework()
-    notice = CrawlNotice(ctx.framework_manager.config.user_state_dir)
+    notice = CrawlNotice(ctx.manager.config.user_state_dir)
     title, text = notice_text(current_language())
     console.print(f"[bold]{escape(title)}[/bold]\n\n{escape(text)}\n")
     if not notice.needed():
@@ -4497,6 +4511,12 @@ def _download_progress():
             tasks[name] = bar.add_task(escape(name), total=total)
         bar.update(tasks[name], completed=done)
     return bar, update
+
+
+def _print_lines(lines: Iterable[str]) -> None:
+    """Prints each line as plain text (never read as markup)."""
+    for line in lines:
+        console.print(escape(line))
 
 
 def _gib(size: Optional[int]) -> str:
@@ -5053,7 +5073,7 @@ def runtime_export_source(ctx: FrameworkContext, file: Path, mirror: Optional[st
     except SourceError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(1)
-    console.print(f"[green]Wrote {escape(str(file))}[/green] ({_gib(int(manifest['bundle_size']))}, llama.cpp "
+    console.print(f"[green]Wrote {escape(str(file))}[/green] ({_gib(manifest['bundle_size'])}, llama.cpp "
                   f"{escape(source.tag)}, commit {escape(source.commit[:12])}) and {escape(file.name)}.json.")
     console.print("On the air-gapped machine: llm-cli ditto runtime import-source " + escape(file.name))
 
@@ -5205,16 +5225,17 @@ def ditto_cache_set(ctx: FrameworkContext, name: str, value: str, yes_over_cap: 
     key = CACHE_NAMES.get(name, name)
     rt = _local_runtime(ctx)
     config = rt.settings
+    setting: Union[str, bool] = value   # the over-cap answer is a yes or no, every other value its text
     if key == CACHE_OVER_CAP_OK:
         word = str(value).strip().lower()
         if word not in ("1", "true", "yes", "on", "0", "false", "no", "off"):
             console.print(f"[red]{escape(key)} is true or false (yes/no, on/off, 1/0), not '{escape(str(value))}'."
                           "[/red]")
             sys.exit(2)
-        value = word in ("1", "true", "yes", "on")
+        setting = word in ("1", "true", "yes", "on")
     try:
         change = AISettingsChange.cache_change(
-            {key: value}, _plain_runtime_call("The memory budget of Ditto's local server", rt.cache_budget))
+            {key: setting}, _plain_runtime_call("The memory budget of Ditto's local server", rt.cache_budget))
     except (KeyError, ValueError) as e:
         console.print(f"[red]{escape(str(e.args[0] if isinstance(e, KeyError) else e))}[/red]")
         sys.exit(2)
@@ -5228,7 +5249,7 @@ def ditto_cache_set(ctx: FrameworkContext, name: str, value: str, yes_over_cap: 
             console.print("Nothing was changed.")
             return
     saved = change.apply_cache(config)
-    shown = str(value).lower() if isinstance(value, bool) else value
+    shown = str(setting).lower() if isinstance(setting, bool) else setting
     console.print(f"[green]{escape(key)} = {escape(str(shown))}[/green]"
                   + ("" if saved else " (for this run only: the settings could not be saved)"))
     console.print("A running server takes it at its next start (llm-cli ditto runtime start restarts it once).")
@@ -5293,7 +5314,7 @@ def ditto_web_use(ctx: FrameworkContext, ways: Optional[str], apis: Optional[str
         _web_show(ctx, False)
         return
     try:
-        saved = web_search.configure(ctx.framework_manager.config, ways=ways, apis=apis, address=address, zone=zone)
+        saved = web_search.configure(ctx.manager.config, ways=ways, apis=apis, address=address, zone=zone)
     except ValueError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(1)
@@ -5363,7 +5384,7 @@ def ditto_web_setup(ctx: FrameworkContext, way: Optional[str], yes: bool, no_sta
     from orchestrator.Core import searxng_engine, searxng_native, searxng_setup
     from orchestrator.Core.disk_plan import state_dir
     ctx.require_framework()
-    config = ctx.framework_manager.config
+    config = ctx.manager.config
     folder = state_dir(ctx.framework_manager)
     if folder is None:
         console.print("[red]The state folder is not known; the search engine could not be set up.[/red]")
@@ -5886,7 +5907,7 @@ def ditto_context_cache(ctx: FrameworkContext, ttl: Optional[str], cost_limit: O
         console.print(escape(line))
 
 
-def _set_cloud_cache(config: Any, ttl: Optional[str], limit: Optional[float]) -> None:
+def _set_cloud_cache(config: Any, ttl: Optional[str], limit: Union[float, str, None]) -> None:
     """ai_cache_ttl and ai_cache_cost_limit through their one writer (llm/cloud_cache.set_cache_settings)."""
     from orchestrator.llm.cloud_cache import LIMIT_SETTING, TTL_SETTING, set_cache_settings
     try:
@@ -6074,7 +6095,7 @@ def ditto_archive_expert(ctx: FrameworkContext, model: Optional[str], effort: Op
     Ditto's own model, judged by the model ranking kept on this computer): shown, or set with MODEL and --effort"""
     from orchestrator.Core import archive_expert
     ctx.require_framework()
-    fm = ctx.framework_manager
+    fm = ctx.manager
     if model or clear or effort:
         get = getattr(fm.config, "get", lambda key, default=None: default)
         chosen = "" if clear else (model if model is not None else get(archive_expert.SETTING, ""))
@@ -6328,7 +6349,7 @@ def ditto_eval(ctx: FrameworkContext, cases_file: Optional[Path], provider: Opti
         if not click.confirm("Start the paid test now?", default=False):
             console.print("Not started.")
             sys.exit(1)
-    fm = ctx.framework_manager
+    fm = ctx.manager
 
     class Printed(EvalEvents):
         def busy(self, step, **values):
@@ -6484,7 +6505,7 @@ def _measure_tiers(ctx: FrameworkContext, tiers, *, chunks: int, ctx_len: int, a
             rt, tiers, chunks=chunks, ctx=ctx_len, again=again,
             cache_dir=cache_dir_of(*_settings(ctx)) / "tier-check",
             confirm_download=confirm if (download or _interactive()) else None,
-            plan_lines=lambda lines: [console.print(escape(line)) for line in lines],
+            plan_lines=_print_lines,
             download_progress=downloading, progress=measuring,
             stop=stop)
     except KeyboardInterrupt:
@@ -6528,9 +6549,10 @@ def _say_error(error: BaseException, *, fg: Optional[str] = "red") -> None:
     (orchestrator/utils/next_steps rendered for the CLI: they name the command, as the CLI always did) and per
     AuthAction. A ToolError prints its message and its steps, or its own next step when it has no steps. Domain chains
     switch their handlers to it when their messages stop naming commands."""
+    from orchestrator.tools.registry import ToolError
     from orchestrator.utils.next_steps import render, steps_of
     steps = steps_of(error)
-    if hasattr(error, "fill_steps"):   # a ToolError: its `next` is written for an AI
+    if isinstance(error, ToolError):   # its `next` is written for an AI
         _say(error.message if steps or not error.next else f"{error.message} Next: {error.next}", err=True, fg=fg)
     else:
         _say(str(error), err=True, fg=fg)
@@ -7199,7 +7221,8 @@ def launcher_install():
         click.echo(f"The start entry could not be written: {e}", err=True)
         sys.exit(1)
     entries = {e.scope: e for e in start_entry.status()}
-    path = (entries.get("everyone") if result == "covered" else entries.get("person")).path
+    entry = entries.get("everyone") if result == "covered" else entries.get("person")
+    path = entry.path if entry is not None else "(no start entry found)"   # status() names every entry it knows
     click.echo(LAUNCHER_RESULTS[result].format(path=path), err=result in ("foreign", "failed"))
     sys.exit(1 if result in ("foreign", "failed") else 0)
 
@@ -7262,7 +7285,8 @@ def _doctor_fix(doc):
     switch to an intact build; audited, applied only while nothing changed, checked again), reported as the doctor
     did: `fixed` and `still_present`, plus why each one still present was not repaired (for the person's output)."""
     terminal = _interactive()
-    asked = {"decision": "person", "answered_by": "person", "confirm_channel": "framework-cli"} if terminal else {}
+    asked: Dict[str, Any] = ({"decision": "person", "answered_by": "person", "confirm_channel": "framework-cli"}
+                             if terminal else {})
     # A Miracle run of the person: it closes an open Oracle run, without the logo.
     result = doc.miracle(actor="cli", at_terminal=False, closes_circle=True, **asked)
     report = result.after
@@ -7527,7 +7551,8 @@ def mojo(ctx: FrameworkContext, mode: str, as_json: bool, board: Optional[str]):
     # After Mojo Oracle: its question answered yes here, or an Oracle run at a terminal still open (round 27).
     circle = terminal and (mode == "oracle" or oracle_open(framework))
     console.print("\n[bold]Mojo Miracle: repairing what can be repaired[/bold]")
-    asked = {"decision": "person", "answered_by": "person", "confirm_channel": "framework-cli"} if terminal else {}
+    asked: Dict[str, Any] = ({"decision": "person", "answered_by": "person", "confirm_channel": "framework-cli"}
+                             if terminal else {})
     try:
         # The plans printed above bind the repairs: a problem that changed since then is not repaired (plan_changed).
         result = engine.miracle(actor="cli", at_terminal=terminal, before=report, offered=offered,
@@ -7874,7 +7899,7 @@ def knowledge_snapshots_list(ctx: FrameworkContext):
     from orchestrator.Core.deletion import size_text
     from orchestrator.Core.knowledge_snapshots import KEEPING_NOTE, list_snapshots, snapshot_folder
     ctx.require_framework()
-    folder = snapshot_folder(ctx.framework_manager.config.user_state_dir)
+    folder = snapshot_folder(ctx.manager.config.user_state_dir)
     snapshots = list_snapshots(folder)
     if not snapshots:
         console.print(f"No knowledge snapshots in {escape(str(folder))}.")
@@ -7894,7 +7919,7 @@ def _print_snapshot_disk(ctx: FrameworkContext, total: int) -> None:
     """What the snapshots use against the free space of their disk, and whether the next one fits (eighth round,
     answer 2: a snapshot that does not fit stops the change that needs it; nothing is deleted by itself)."""
     from orchestrator.Core.knowledge_snapshots import snapshot_disk
-    disk = snapshot_disk(ctx.framework_manager.config.user_state_dir, total)  # the GUI's line says the same
+    disk = snapshot_disk(ctx.manager.config.user_state_dir, total)  # the GUI's line says the same
     if disk is None:
         return
     console.print(escape(disk.line()))
@@ -7909,7 +7934,7 @@ def _delete_snapshots_cli(ctx: FrameworkContext, names: Optional[Tuple[str, ...]
     from orchestrator.Core.deletion import PlanChanged, size_text
     from orchestrator.Core.knowledge_snapshots import delete_snapshots, snapshot_folder, snapshot_plan
     ctx.require_framework()
-    folder = snapshot_folder(ctx.framework_manager.config.user_state_dir)
+    folder = snapshot_folder(ctx.manager.config.user_state_dir)
     try:
         plan = snapshot_plan(folder, names or None)
     except ValueError as e:
@@ -7962,7 +7987,7 @@ def knowledge_snapshots_export(ctx: FrameworkContext, names: Tuple[str, ...], de
     from orchestrator.Core.deletion import size_text
     from orchestrator.Core.knowledge_snapshots import export_snapshots, snapshot_folder
     ctx.require_framework()
-    folder = snapshot_folder(ctx.framework_manager.config.user_state_dir)
+    folder = snapshot_folder(ctx.manager.config.user_state_dir)
     try:
         results = export_snapshots(folder, names, destination)
     except ValueError as e:
@@ -8009,9 +8034,9 @@ def knowledge_storage_show(ctx: FrameworkContext):
     the old folder; reads the records only, nothing is opened or changed"""
     from orchestrator.rag import migration
     ctx.require_framework()
-    state_dir = Path(ctx.framework_manager.config.user_state_dir)
+    state_dir = Path(ctx.manager.config.user_state_dir)
     _print_storage_summary(migration.summary(state_dir), state_dir,
-                           server=migration.server_configured(ctx.framework_manager.config))
+                           server=migration.server_configured(ctx.manager.config))
 
 
 @knowledge_storage.command('convert')
@@ -8021,8 +8046,8 @@ def knowledge_storage_convert(ctx: FrameworkContext):
     checked, nothing is embedded again, and the old folder is kept"""
     from orchestrator.rag import migration
     ctx.require_framework()
-    state_dir = Path(ctx.framework_manager.config.user_state_dir)
-    server = migration.server_configured(ctx.framework_manager.config)
+    state_dir = Path(ctx.manager.config.user_state_dir)
+    server = migration.server_configured(ctx.manager.config)
     refusal = migration.convert_refusal(state_dir, server)   # the GUI's [Convert now] is offered on the same condition
     if refusal == "nothing":
         console.print("There is no old storage to convert.")
@@ -8056,7 +8081,7 @@ def knowledge_storage_delete_old(ctx: FrameworkContext):
     from orchestrator.Core.deletion import PlanChanged
     from orchestrator.rag import migration
     ctx.require_framework()
-    state_dir = Path(ctx.framework_manager.config.user_state_dir)
+    state_dir = Path(ctx.manager.config.user_state_dir)
     plan = migration.old_store_plan(state_dir)
     if plan is None:
         console.print("There is no old storage folder to delete (it is deleted already, or the knowledge base was not "
@@ -8066,9 +8091,9 @@ def knowledge_storage_delete_old(ctx: FrameworkContext):
                                                                                     "delete-old")
     if accepted is None:
         return
-    rag = getattr(ctx.framework_manager, "rag_manager", None)
-    if callable(getattr(rag, "close", None)):
-        rag.close()  # this process's own hold on the knowledge base (its lock) is released first
+    close = getattr(getattr(ctx.framework_manager, "rag_manager", None), "close", None)
+    if callable(close):
+        close()  # this process's own hold on the knowledge base (its lock) is released first
     try:
         result = migration.delete_old_store(state_dir, accepted, trash=_cli_trash(ctx), audit=_cli_audit(ctx))
     except (PlanChanged, PermissionError, RuntimeError) as e:
@@ -8460,7 +8485,10 @@ def models_take_over(ctx: FrameworkContext):
     each file checked, after your yes at a terminal; then offer to remove the old copies (the full list, "No" by
     default). The same as Take over old downloads... in the GUI's Hugging Face browser."""
     ctx.require_framework()
-    manager = ctx.framework_manager.model_manager
+    manager = ctx.manager.model_manager
+    if manager is None:   # every boot that require_framework accepts has one
+        console.print("[red]The framework has no model manager; nothing was taken over.[/red]")
+        sys.exit(1)
     lang = _config_language(ctx)
     from orchestrator.utils.localization import ui_text
     from orchestrator.utils.sizes import format_size
@@ -8859,7 +8887,7 @@ def library_bench(ctx: FrameworkContext, name: str, threads: int, as_json: bool)
     from orchestrator.Core.model_library import record_rows
     from orchestrator.runtime.bench import BenchError, BenchRunner, BenchStopped
     from orchestrator.utils.helpers import sha256_file
-    fm = ctx.framework_manager
+    fm = ctx.manager
     row = _model_row(ctx, name)
     if row.gguf is None:
         raise click.UsageError(f"{name!r} is no GGUF model file; only those are measured with llama-bench.")
@@ -9020,14 +9048,18 @@ def mcp_serve(ctx: FrameworkContext, transport: str, host: str, port: int, conta
             Console(stderr=True).print("[yellow]Tool permissions are not set up yet: read-only tools work, "
                                        "everything else asks (or is denied without elicitation). "
                                        "Run 'llm-cli ditto setup'.[/yellow]")
-    stdio_token = {"stdio_token": token} if token is not None and transport == 'stdio' else {}
+    # Only what was given goes to serve(); everything else keeps serve's own defaults.
+    options: Dict[str, Any] = {"stdio_token": token} if token is not None and transport == 'stdio' else {}
     if channel and transport == 'stdio':
-        stdio_token["channel"] = channel
+        options["channel"] = channel
+    if container:
+        options["container"] = True
+    if tool_set:
+        options["tool_set"] = tool_set
+    if follow_window:
+        options["follow_window"] = True
     try:
-        mcp_server.serve(ctx.framework_manager, transport=transport, host=host, port=port, **stdio_token,
-                         **({"container": True} if container else {}),
-                         **({"tool_set": tool_set} if tool_set else {}),
-                         **({"follow_window": True} if follow_window else {}))
+        mcp_server.serve(ctx.framework_manager, transport=transport, host=host, port=port, **options)
     except ValueError as e:
         Console(stderr=True).print(f"[red]{escape(str(e))}[/red]")
         sys.exit(2)
@@ -9053,7 +9085,7 @@ def mcp_config(ctx: FrameworkContext, write_client: Optional[str], tool_set: Opt
             path = mcp_server.write_claude_desktop_config(
                 app_root, serve_args=mcp_server.serve_arguments(tool_set, follow_window))
         else:
-            chosen = {"tool_set": tool_set, "follow_window": True} if follow_window else (
+            chosen: Dict[str, Any] = {"tool_set": tool_set, "follow_window": True} if follow_window else (
                 {"tool_set": tool_set} if tool_set else {})
             snippets = mcp_server.client_snippets(app_root, **chosen)
     except (ValueError, OSError) as e:  # OSError: unwritable folder, read-only dotfile target, ...
@@ -9440,7 +9472,7 @@ def deploy():
 def _output_dir(ctx: FrameworkContext) -> Path:
     """The configured output folder (relative paths: the installation), as builds and the GUI use it."""
     ctx.require_framework()
-    fm = ctx.framework_manager
+    fm = ctx.manager
     return fm.resolve_path(fm.config.get("output_dir", "output"))
 
 
@@ -9785,11 +9817,11 @@ def _deploy_event_text(ctx: FrameworkContext, event, host: str) -> str:
     return escape(text + " (Ctrl+C)" if event.kind == "waiting" else text)
 
 
-def _device_audit(ctx: FrameworkContext, state_dir: Path):
+def _device_audit(ctx: Optional[FrameworkContext], state_dir: Path):
     """The tool audit log for a person's device decisions, also when the framework is not booted (scan --device): the
     one opener the GUI uses too (person_steps.device_audit)."""
     from orchestrator.runtime.device.person_steps import device_audit
-    fm = ctx.framework_manager if getattr(ctx, "_initialized", False) else None
+    fm = ctx.framework_manager if ctx is not None and ctx._initialized else None
     return device_audit(fm, state_dir)
 
 
@@ -9932,7 +9964,7 @@ def deploy_devices_add(ctx: FrameworkContext, host: str, user: str, port: int, l
         if e.kind == "no_paramiko":
             console.print(f"[red]{escape(str(e))}[/red]")
             sys.exit(1)
-        _unreachable(ctx, host, port, e.error)
+        _unreachable(ctx, host, port, e.error or e)   # the cause, else the failure's own sentence
     if status != "known":
         console.print(f"[red]{escape(str(person_steps.not_known_error(host, port, status)))}[/red]")
         sys.exit(1)
@@ -10039,7 +10071,8 @@ def deploy_devices_edit(ctx: FrameworkContext, device: str, host: Optional[str],
                                                 key_text=key_text, read_key=read_key)
     except person_steps.BoardStepError as e:
         if e.kind == "unreachable":
-            _unreachable(ctx, (host or found[0].host), port or found[0].port, e.error, doing="read the key of")
+            _unreachable(ctx, (host or found[0].host), port or found[0].port, e.error or e,
+                         doing="read the key of")
         if e.kind == "address":
             raise click.UsageError("--host takes an address or a host name, e.g. 192.168.1.50, fe80::1 (no brackets) "
                                    "or myboard.local")
@@ -10313,7 +10346,7 @@ def _scan_device(store, state_dir: Path, output_file: Path, as_json: bool, host:
                                on_event=lines, signer=_board_signer(ctx), **_tier_kwargs(ctx))
     except DeviceScanError as e:
         if e.kind == "login":   # recorded for Mojo by the core step already
-            _unreachable(ctx, host, port, e.error, doing=f"log in to {user}@", state_dir=state_dir)
+            _unreachable(ctx, host, port, e.error or e, doing=f"log in to {user}@", state_dir=state_dir)
         elif e.kind == "probe" and e.reason and getattr(e.error, "kind", "") == "wait":
             # the board did not answer again after its network dropped: the reason in plain words, as `deploy run`
             _board_step_failed(ctx, e.error, host, port)
@@ -10522,7 +10555,7 @@ def _ask_clock_once(ctx: Optional[FrameworkContext], state_dir: Path, device_id:
     if answer and session is not None:
         state = board_clock.on_contact(session, state_dir, device_id, via="cli", label=label or device_id,
                                        audit=lambda: _device_audit(ctx, state_dir))
-        if state is not None and state.set_ok:
+        if state is not None and state.set_ok and state.reading is not None:   # a set clock was read first
             console.print(f"The board's clock was off by {board_clock.offset_text(state.reading.offset)}; it is set "
                           "now.")
         elif state is not None and state.warning:
@@ -10905,8 +10938,9 @@ def device_settings(ctx: FrameworkContext, device_name: str, install: Optional[s
     from orchestrator.runtime.device import person_steps
     from orchestrator.runtime.device.settings import SettingsError
     _state, store, device_id, profile = _device_context(ctx, device_name)
-    changes = {k: v for k, v in (("install", install), ("ssh_user", ssh_user), ("port", port), ("model", model))
-               if v is not None}
+    # field -> new value (None: back to the default), as person_steps.change_settings takes them
+    changes: Dict[str, Any] = {k: v for k, v in (("install", install), ("ssh_user", ssh_user), ("port", port),
+                                                 ("model", model)) if v is not None}
     if kv_cache is not None:
         changes["kv_cache"] = None if kv_cache == "auto" else kv_cache
     if clock_from_pc is not None:
@@ -12114,7 +12148,7 @@ def _bundle_unprepare(ctx: FrameworkContext, built, opener) -> None:
             console.print("Nothing was removed.")
             return
         password = "" if found.rootway == "nopass" else _bundle_ready_password(
-            ctx, readiness.Readiness(**{**found.__dict__, "rootway": "password"}), mode)
+            ctx, dataclasses.replace(found, rootway="password"), mode)
         done = service.ready_remove_on_board(open_session, found, mode=mode, password=password)
     except BundleError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
@@ -13115,7 +13149,7 @@ def config_output_folder(ctx: FrameworkContext, folder: Optional[str]):
     a big second disk). Builds in the old folder stay where they are and stay listed."""
     from orchestrator.Core.artifact_output import DestinationRefused, build_folder, output_folder, set_output_folder
     ctx.require_framework()
-    fm = ctx.framework_manager
+    fm = ctx.manager
     if folder is None:
         console.print(f"Output folder: {escape(str(output_folder(fm)))}")
         console.print(f"The framework's build folder (builds that are not saved yet, and earlier builds): "
@@ -13143,7 +13177,7 @@ def config_repos(ctx: FrameworkContext, add, remove):
     from orchestrator.Core.settings_view import (CREDENTIAL_IN_URL, RepoOverrideError, add_repo_override,
                                                  remove_repo_override, repo_overrides, shown_repo_url)
     ctx.require_framework()
-    cm = ctx.framework_manager.config
+    cm = ctx.manager.config
     # The same functions as File > Settings... in the GUI.
     try:
         if add:
@@ -13189,7 +13223,7 @@ def config_local_network(ctx: FrameworkContext, add, remove, target: Optional[st
     if sum(1 for chosen in (add, remove, target) if chosen) > 1:
         _usage("Use one of --add, --remove and --check at a time.")
     ctx.require_framework()
-    cm = ctx.framework_manager.config
+    cm = ctx.manager.config
     try:
         if add:
             kind, value = add[0].lower(), add[1]
@@ -13247,7 +13281,7 @@ def config_doorbell(ctx: FrameworkContext, broker: Optional[str], username: Opti
     from orchestrator.Core.doorbell import (PASSWORD_SECRET, DoorbellRefused, apply_settings, broker_of,
                                             send_test_doorbell)
     ctx.require_framework()
-    fm = ctx.framework_manager
+    fm = ctx.manager
     cm = fm.config
     changes = {key: value for key, value in (("mqtt_broker_url", broker), ("mqtt_username", username),
                                              ("mqtt_topic_prefix", prefix), ("mqtt_ca_file", ca_file))
@@ -13300,14 +13334,14 @@ def zoo():
 
 def _zoo(ctx: FrameworkContext):
     ctx.require_framework()
-    cm = ctx.framework_manager.get_component("community_manager")
+    cm = ctx.manager.get_component("community_manager")
     if cm is None:
         console.print("[red]The community manager is not available.[/red]")
         sys.exit(1)
     return cm
 
 
-def _zoo_fail(error: Exception, code: int = 1):
+def _zoo_fail(error: Exception, code: int = 1) -> NoReturn:
     console.print(f"[red]{escape(str(error))}[/red]")
     sys.exit(code)
 
@@ -13405,8 +13439,9 @@ def zoo_install(ctx: FrameworkContext, pack_id: Optional[str], kind: str, file_p
         dest = cm.finish_install(prepared)
     except (PackError, OSError) as e:
         _zoo_fail(e)
-    if prepared.manifest.kind == "target" and ctx.framework_manager.target_manager:
-        ctx.framework_manager.target_manager.initialize()
+    targets = ctx.manager.target_manager
+    if prepared.manifest.kind == "target" and targets is not None:
+        targets.initialize()
     console.print(f"[green]Installed {prepared.manifest.kind} {escape(prepared.manifest.id)} in "
                   f"{escape(str(dest))}[/green]")
     if prepared.imports_knowledge:   # a knowledge pack, or a target pack's knowledge snapshot
@@ -13451,8 +13486,9 @@ def zoo_uninstall(ctx: FrameworkContext, pack_id: str, kind: str):
     where = "moved to the trash ('llm-cli trash list' shows it)" if result.trash_ids else \
         f"deleted for good, {size_text(result.freed_bytes)} freed"
     console.print(f"[green]Uninstalled {kind} {escape(pack_id)}: {len(result.done)} item(s) {where}.[/green]")
-    if kind == "target" and getattr(ctx.framework_manager, "target_manager", None):
-        ctx.framework_manager.target_manager.initialize()
+    targets = getattr(ctx.framework_manager, "target_manager", None)
+    if kind == "target" and targets is not None:
+        targets.initialize()
     sys.exit(1 if result.failed else 0)
 
 
@@ -13528,7 +13564,7 @@ def zoo_export(ctx: FrameworkContext, kind: str, source: Optional[str], author: 
                                    "both)."), 2)
     if kind != "knowledge" and (topic or target):
         _zoo_fail(click.UsageError("--topic and --target apply only to a knowledge pack."), 2)
-    if kind == "recipe" and Path(source).is_dir():
+    if kind == "recipe" and source and Path(source).is_dir():
         source = str(Path(source) / "build_info.json")
     cm = _zoo(ctx)
     passphrase = click.prompt("Passphrase", hide_input=True, confirmation_prompt=True, err=True) \
@@ -13555,7 +13591,7 @@ def zoo_export(ctx: FrameworkContext, kind: str, source: Optional[str], author: 
             "Submit this pack to the public community repository?", default=False, err=True)):
         _zoo_fail(ValueError(f"Not submitted; the pack is ready at {result.path}."))
     try:
-        console.print(escape(submit_contribution(result.path, ctx.framework_manager.config.get("community_repo", ""),
+        console.print(escape(submit_contribution(result.path, ctx.manager.config.get("community_repo", ""),
                                                  kind)))
     except PackError as e:
         _zoo_fail(e)
@@ -13568,7 +13604,7 @@ def zoo_keys(ctx: FrameworkContext):
     from orchestrator.Core.community_pack import PackError, UserKeys
     ctx.require_framework()
     try:
-        click.echo(UserKeys(ctx.framework_manager.secrets_manager).export_public(), nl=False)
+        click.echo(UserKeys(ctx.manager.secrets_manager).export_public(), nl=False)
     except PackError as e:
         _zoo_fail(e)
 
@@ -13756,7 +13792,7 @@ def _agent_store(ctx: FrameworkContext, boot: bool = False):
     return AgentStore(_state_dir(ctx), config=config)
 
 
-def _agent_fail(error: BaseException, code: int = 1) -> None:
+def _agent_fail(error: BaseException, code: int = 1) -> NoReturn:
     _say_error(error)
     sys.exit(code)
 
@@ -13848,8 +13884,11 @@ def agents_add(ctx: FrameworkContext, agent_id: Optional[str], kind: Optional[st
         _agent_fail(click.UsageError("Give a registry agent's id, or --command with --name for your own agent."), 2)
     store = _agent_store(ctx, boot=True)
     try:
-        preview = store.preview_registry(agent_id, kind or "") if agent_id else \
-            store.preview_command(name or Path(command).stem, command, args, local=local, keys=keys)
+        if agent_id:
+            preview = store.preview_registry(agent_id, kind or "")
+        else:
+            own = command or ""   # exactly one of the id and --command is given (checked above)
+            preview = store.preview_command(name or Path(own).stem, own, args, local=local, keys=keys)
     except AgentError as e:
         _agent_fail(e)
     _show_agent_preview(preview)

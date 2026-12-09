@@ -34,6 +34,7 @@ from orchestrator.Core.ditto_manager import DittoCoder  # noqa: E402
 from orchestrator.llm import ChatResult, LLMClient, Message, NativeMessage, ToolCall  # noqa: E402
 from orchestrator.llm.providers.base import ProviderAdapter  # noqa: E402
 from orchestrator.tools.audit import AuditLog  # noqa: E402
+from orchestrator.tools.confirm_channel import asks_through  # noqa: E402
 from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy, ToolTier  # noqa: E402
 from orchestrator.tools.registry import ToolRegistry, ToolSpec  # noqa: E402
 
@@ -475,10 +476,10 @@ def test_a_client_dialog_never_asks_about_a_framework_only_tool(tmp_path):
     reg.policy_store.replace(ToolPolicy(configured=True, overrides={"start_build": Decision.ASK}))
     asked = []
 
+    @asks_through("elicitation")
     def editor(spec, inp):
         asked.append(spec.name)
         return True
-    editor.confirm_channel = "elicitation"
     with pytest.raises(ToolDenied) as denied:
         reg.call("start_build", {"model": "m", "target": "t"}, ToolContext("ditto", confirm=editor, channel="acp"))
     assert asked == [] and ran == [] and denied.value.code == "needs_person"
@@ -487,14 +488,13 @@ def test_a_client_dialog_never_asks_about_a_framework_only_tool(tmp_path):
                           lambda inp: ran.append(2) or BuildOut(request_id="r")))
     reg.policy_store.replace(ToolPolicy(configured=True, overrides={"other_build": Decision.ASK}))
 
+    @asks_through("elicitation")
     def unreachable(spec, inp):
         return NOT_ASKED
-    unreachable.confirm_channel = "elicitation"
     with pytest.raises(ToolDenied) as nobody:
         reg.call("other_build", {"model": "m", "target": "t"}, ToolContext("ditto", confirm=unreachable))
     assert nobody.value.code == "needs_person" and ran == []
     # not recorded as a recent "no": asking again is allowed and a yes runs it
-    editor.confirm_channel = "elicitation"
     reg.call("other_build", {"model": "m", "target": "t"}, ToolContext("ditto", confirm=editor))
     assert ran == [2]
 
