@@ -308,7 +308,7 @@ def refused_without_token(error: BaseException) -> bool:
     try:
         from huggingface_hub.errors import GatedRepoError
     except ImportError:  # pragma: no cover - huggingface_hub is a dependency
-        GatedRepoError = ()  # type: ignore
+        GatedRepoError = ()
     if GatedRepoError and isinstance(error, GatedRepoError):
         return True
     return getattr(getattr(error, "response", None), "status_code", None) in (401, 403)
@@ -361,7 +361,7 @@ def hub_error(e: BaseException, what: str, with_token: Any) -> "HubError":
     try:
         from huggingface_hub.errors import (GatedRepoError, RepositoryNotFoundError, RevisionNotFoundError)
     except ImportError:  # pragma: no cover - huggingface_hub is a dependency
-        GatedRepoError = RepositoryNotFoundError = RevisionNotFoundError = ()  # type: ignore
+        GatedRepoError = RepositoryNotFoundError = RevisionNotFoundError = ()
     if isinstance(e, HubError):
         return e
     if GatedRepoError and isinstance(e, GatedRepoError):

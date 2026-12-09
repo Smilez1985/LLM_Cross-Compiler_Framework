@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from orchestrator.schemas.targets import (OPTIMIZATION_LEVELS, BenchmarkEntry, BoardVariant,  # noqa: F401
                                           OptimizationProfile, SupportLevel)  # OPTIMIZATION_LEVELS: its old place
-from orchestrator.tools.output import Untrusted, UntrustedText, untrusted_text
+from orchestrator.tools.output import Untrusted, UntrustedText
 
 # Fields with external text are marked (UntrustedText): build logs and stage names come from the build container,
 # healing proposals from pattern matching on logs or from an AI, and build manifests are written by the container
@@ -124,11 +124,11 @@ class PendingHealing(BaseModel):
 
 class RequestSummary(BaseModel):
     """What a build request builds (the model as the caller named it: a repo id or a label, never a host path)."""
-    model: Optional[untrusted_text(512)] = None
-    target: Optional[untrusted_text(64)] = None
-    format: Optional[untrusted_text(32)] = None
-    board: Optional[untrusted_text(64)] = None
-    quantization: Optional[untrusted_text(32)] = None
+    model: Optional[Annotated[str, Untrusted(512)]] = None
+    target: Optional[Annotated[str, Untrusted(64)]] = None
+    format: Optional[Annotated[str, Untrusted(32)]] = None
+    board: Optional[Annotated[str, Untrusted(64)]] = None
+    quantization: Optional[Annotated[str, Untrusted(32)]] = None
     optimization: Optional[str] = None
     revision: Optional[str] = None
 
@@ -143,7 +143,7 @@ class ClientProposalOut(BaseModel):
     confidence: float
     where: str
     proposed_by: str = Field(description="The caller that proposed it: mcp, mcp:<token name> or ditto")
-    client: untrusted_text(200) = Field(default="", description="The client's own name, as it reports it")
+    client: Annotated[str, Untrusted(200)] = Field(default="", description="The client's own name, as it reports it")
     ai_generated: bool = True
     created: str = ""
 
@@ -168,7 +168,7 @@ class BuildStatusOut(BaseModel):
     total_builds: int
     completed_builds: int
     failed_builds: int
-    artifacts: List[untrusted_text(1000)] = Field(default_factory=list)
+    artifacts: List[Annotated[str, Untrusted(1000)]] = Field(default_factory=list)
     errors: List[UntrustedText] = Field(default_factory=list)
     warnings: List[UntrustedText] = Field(default_factory=list)
     pending_healing: Optional[PendingHealing] = None
@@ -201,18 +201,19 @@ class ArtifactOut(BaseModel):
     """One finished build, from its manifest (written by the build container first). Named by its id and its label
     under the output folder, never by a host path."""
     artifact_id: str = Field(description="Id of the built model (a_ and 16 hex characters)")
-    label: untrusted_text(1000) = Field(description="Where it lies: output:<relative path> in the output folder, "
+    label: Annotated[str,
+                     Untrusted(1000)] = Field(description="Where it lies: output:<relative path> in the output folder, "
                                                     "builds:<relative path> in the framework's build folder (not "
                                                     "saved yet), saved:<relative path> in a folder the person chose")
     size_bytes: Optional[int] = None
     model: Optional[UntrustedText] = None
-    format: Optional[untrusted_text(200)] = None
-    quantization: Optional[untrusted_text(200)] = None
-    board: Optional[untrusted_text(200)] = None
-    target: Optional[untrusted_text(200)] = None
-    created: Optional[untrusted_text(200)] = None
-    primary: Optional[untrusted_text(1000)] = None
-    sha256: Optional[untrusted_text(200)] = None
+    format: Optional[Annotated[str, Untrusted(200)]] = None
+    quantization: Optional[Annotated[str, Untrusted(200)]] = None
+    board: Optional[Annotated[str, Untrusted(200)]] = None
+    target: Optional[Annotated[str, Untrusted(200)]] = None
+    created: Optional[Annotated[str, Untrusted(200)]] = None
+    primary: Optional[Annotated[str, Untrusted(1000)]] = None
+    sha256: Optional[Annotated[str, Untrusted(200)]] = None
 
 
 class ArtifactList(BaseModel):
@@ -222,33 +223,34 @@ class ArtifactList(BaseModel):
 
 
 class ArtifactFile(BaseModel):
-    name: untrusted_text(300)
+    name: Annotated[str, Untrusted(300)]
     size: int
-    sha256: Optional[untrusted_text(64)] = None
+    sha256: Optional[Annotated[str, Untrusted(64)]] = None
 
 
 class ArtifactDetails(BaseModel):
     """One built model: its manifest (written by the build container first, so every string is external text), its
     model card and its files."""
     artifact_id: str
-    label: untrusted_text(1000)
+    label: Annotated[str, Untrusted(1000)]
     manifest: Annotated[Dict[str, Any], Untrusted(2000)] = Field(
         default_factory=dict, json_schema_extra={"untrusted": True},
         description="build_info.json; every string value is external text")
-    model_card: untrusted_text(20000) = ""
+    model_card: Annotated[str, Untrusted(20000)] = ""
     files: List[ArtifactFile] = Field(default_factory=list)
 
 
 class FormatSummary(BaseModel):
     id: str
-    label: untrusted_text(200)  # from target.yml (a community target pack can install one)
+    label: Annotated[str, Untrusted(200)]  # from target.yml (a community target pack can install one)
     boards: List[str]
     default_quantization: str
     quantizations: List[str]
 
 
 class BenchmarkRowOut(BenchmarkEntry):
-    source_label: untrusted_text(600) = Field(default="", description="Where the numbers come from: measured on a board "
+    source_label: Annotated[str, Untrusted(600)] = Field(default="",
+                                                         description="Where the numbers come from: measured on a board "
                                                                        "by the framework, published, or unmeasured (an "
                                                                        "estimate, never a measurement)")
 
@@ -259,7 +261,7 @@ class BuildTestOut(BaseModel):
     state: Literal["untested", "tested", "needs_rework"] = Field(
         description="untested: no build passed since the module was made or changed; tested: a build of these files "
                     "passed its target stage; needs_rework: the newest build of these files failed in the module")
-    line: untrusted_text(600) = Field(default="", description="The state as one line of text")
+    line: Annotated[str, Untrusted(600)] = Field(default="", description="The state as one line of text")
     tested_build: Optional[str] = None
     tested_date: Optional[str] = None
     tested_version: Optional[str] = Field(default=None, description="The framework version of the passed build")
@@ -267,8 +269,8 @@ class BuildTestOut(BaseModel):
     failed_request: Optional[str] = Field(default=None, description="The build request of the failed build "
                                                                     "(propose_healing_fix's request_id)")
     failed_date: Optional[str] = None
-    failed_stage: Optional[untrusted_text(64)] = None
-    failed_error: Optional[untrusted_text(500)] = None
+    failed_stage: Optional[Annotated[str, Untrusted(64)]] = None
+    failed_error: Optional[Annotated[str, Untrusted(500)]] = None
     changed_since: Optional[str] = Field(default=None, description="The module's files changed since this build, so "
                                                                    "its result no longer counts")
     repairs: int = Field(default=0, description="Repairs and edits saved through the edit step")
@@ -278,8 +280,8 @@ class BuildTestOut(BaseModel):
 
 class TargetOut(BaseModel):
     id: str
-    name: untrusted_text(200)  # from target.yml (a community target pack can install one)
-    architecture: Optional[untrusted_text(200)] = None
+    name: Annotated[str, Untrusted(200)]  # from target.yml (a community target pack can install one)
+    architecture: Optional[Annotated[str, Untrusted(200)]] = None
     support_level: Optional[SupportLevel] = None
     boards: List[str] = Field(default_factory=list)
     formats: List[FormatSummary] = Field(default_factory=list)
@@ -301,7 +303,7 @@ class TargetList(BaseModel):
 
 class LogTail(BaseModel):
     request_id: str
-    lines: List[untrusted_text(2000)]
+    lines: List[Annotated[str, Untrusted(2000)]]
     first_line: int = Field(default=1, description="Line number (from 1) of the first line returned")
     total_lines: int = 0
     truncated: bool = Field(default=False, description="Older lines exist (page back with before_line=first_line) "

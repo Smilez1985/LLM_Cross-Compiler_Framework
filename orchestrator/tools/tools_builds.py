@@ -11,13 +11,13 @@ UntrustedText; the question labels it as repository or target text.
 """
 
 import re
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.schemas.build import (ArtifactDetails, ArtifactList, BuildList, BuildRequestIn, CheckBuildIn,
                                         LogTail, StartBuildIn)
-from orchestrator.tools.output import ToolOutput, count, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, count, fact
 from orchestrator.tools.registry import ToolError
 
 HF_REPO = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
@@ -79,12 +79,12 @@ class ArtifactDetailsOut(ArtifactDetails, ToolOutput):
 
 class ProblemOut(BaseModel):
     code: str
-    message: untrusted_text(2000)  # can quote a Hugging Face reply
+    message: Annotated[str, Untrusted(2000)]  # can quote a Hugging Face reply
     next: str = ""
 
 
 class NormalizedOut(BaseModel):
-    model: untrusted_text(512)
+    model: Annotated[str, Untrusted(512)]
     target: str
     format: str
     board: Optional[str] = None
@@ -93,7 +93,8 @@ class NormalizedOut(BaseModel):
     revision: Optional[str] = Field(default=None, description="The commit the build would fetch (Hugging Face)")
     use_imatrix: bool = Field(default=False, description="As the build would run: your choice, else the person's "
                                                         "default")
-    dataset: Optional[untrusted_text(1024)] = Field(default=None, description="Your dataset, or the person's default "
+    dataset: Optional[Annotated[str, Untrusted(1024)]] = Field(default=None,
+                                                               description="Your dataset, or the person's default "
                                                                            "file as datasets:<name>; empty: none (an "
                                                                            "importance matrix then uses the shipped "
                                                                            "calibration text)")
@@ -102,14 +103,14 @@ class NormalizedOut(BaseModel):
 
 class ModelSourceOut(BaseModel):
     kind: Literal["hf", "local"]
-    ref: untrusted_text(512)
+    ref: Annotated[str, Untrusted(512)]
     commit: Optional[str] = None
     download_bytes: Optional[int] = None
     cached_bytes: int = 0
     files: int = 0
     weights: Literal["safetensors", "pickle", "gguf", "none", "unknown"] = "unknown"
     gated: Literal["false", "auto", "manual", "unknown"] = "unknown"
-    license: untrusted_text(200) = "unknown"
+    license: Annotated[str, Untrusted(200)] = "unknown"
     license_class: Literal["permissive", "restrictive", "unknown"] = "unknown"
     token_access: Literal["yes", "no", "no_token", "not_needed", "unknown"] = "unknown"
     parameters: Optional[int] = None
@@ -140,8 +141,8 @@ class FitPairOut(BaseModel):
 class EarlierBuildOut(BaseModel):
     """A finished build with 100 % the same options (DESIGN round 8, N11)."""
     artifact_id: str
-    label: untrusted_text(1000)
-    created: Optional[untrusted_text(64)] = None
+    label: Annotated[str, Untrusted(1000)]
+    created: Optional[Annotated[str, Untrusted(64)]] = None
     match: Literal["identical", "commit_unchecked"] = Field(
         description="identical: every option and the commit are the same; commit_unchecked: the same options, but the "
                     "commit the new build would fetch was not looked up (it may differ)")
@@ -170,11 +171,11 @@ class CheckBuildOut(ToolOutput):
     model_source: Optional[ModelSourceOut] = None
     disk: List[DiskOut] = Field(default_factory=list)
     fit: Optional[FitPairOut] = None
-    mounts: List[untrusted_text(600)] = Field(default_factory=list)
+    mounts: List[Annotated[str, Untrusted(600)]] = Field(default_factory=list)
     target_trust: str = ""
     support_level: str = ""
     image_build: str = ""
-    base_image: Optional[untrusted_text(200)] = None
+    base_image: Optional[Annotated[str, Untrusted(200)]] = None
     base_image_class: str = ""
     sandbox: bool = True
     decision: Literal["allow", "ask", "deny"] = Field(description="What your permissions do for start_build with "

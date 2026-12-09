@@ -32,19 +32,20 @@ import unicodedata
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Type, TypeVar, Union
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Type, TypeVar, Union, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model, field_validator, model_validator
 
 from orchestrator.Core.ai_override import SettingsOverlay as RunSettings, provider_problem  # noqa: F401 - shared
-from orchestrator.Core.module_generator import ARCHITECTURES, INPUT_LIST_BOUNDS, MODULE_NAME_RE, ModuleGenerator
+from orchestrator.Core.module_generator import (ArchitectureName, INPUT_LIST_BOUNDS, MODULE_NAME_RE,
+                                                ModuleGenerator)
 from orchestrator.schemas.modules import PackageSourceIn, PinnedDownloadIn
 from orchestrator.llm import (AuthFailed, BadRequest, BillingError, ChatRequest, InvalidOutput, LLMClient, LLMError,
                               Message, NotConfigured, PermissionDenied, ProviderTimeout, ProviderUnavailable,
                               RateLimited, Refused, Truncated, Usage, make_registry_executor,
                               run_tool_loop, tool_specs_from_registry)
 from orchestrator.llm.task_prompts import (CANNOT_REASONS, CANNOT_RETRY, CANNOT_RULE, CHAT_INTRO,  # noqa: F401
-                                           CHAT_TOOLS, FRAMEWORK, HEALING_SYSTEM, MODULE_REPAIR_SYSTEM,
+                                           CHAT_TOOLS, CannotReason, FRAMEWORK, HEALING_SYSTEM, MODULE_REPAIR_SYSTEM,
                                            MODULE_SYSTEM, OPTIMIZER_SYSTEM,
                                            SDK_HINTS, SUMMARY_SYSTEM, base_image_block, format_listing, healing_parts,
                                            healing_query, is_official_image, knowledge_excerpts, KNOWLEDGE_TOKENS,
@@ -64,7 +65,8 @@ _Model = TypeVar("_Model", bound=BaseModel)   # the structured answer's model (_
 MAX_TOOL_STEPS = 8             # model turns per question; every tool call is answered before the loop ends
 FIX_EXTRA_STEPS = 4            # more turns while the model fixes an input error (design 6.11 D8)
 MIN_MESSAGES_TO_SUMMARIZE = 4  # never summarize a conversation of a single exchange
-OPTIMIZATION_LEVELS = ("BALANCED", "SPEED", "SIZE", "AGGRESSIVE")
+DittoOptimization = Literal["BALANCED", "SPEED", "SIZE", "AGGRESSIVE"]
+OPTIMIZATION_LEVELS: Tuple[str, ...] = get_args(DittoOptimization)
 
 Confirm = Callable[[Any, BaseModel], bool]  # (ToolSpec, validated input) -> the user's yes/no
 
@@ -254,7 +256,7 @@ class CannotAnswer(BaseModel):
     reason; the framework accepts it only when its own check of the task input agrees."""
     model_config = ConfigDict(extra="forbid")
 
-    reason: Literal[CANNOT_REASONS] = Field(description="Why: missing_information, not_supported, no_tool, "
+    reason: CannotReason = Field(description="Why: missing_information, not_supported, no_tool, "
                                                         "permission_denied, needs_person, hardware_unavailable, "
                                                         "insufficient_resources or limit_reached")
     missing: str = Field(description="Exactly what is missing or impossible")
@@ -298,7 +300,7 @@ class ModuleDefinition(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     module_name: str = Field(description="Short target name: letters, digits, space, '_', '.', '-'; at most 64")
-    architecture: Literal[ARCHITECTURES]
+    architecture: ArchitectureName
     sdk: str = Field(description="SDK or vendor stack, e.g. rknn-toolkit2, cuda, none")
     base_os: str = Field(description="Docker base image as image:tag, e.g. debian:bookworm-slim (a Docker Official "
                                      "Image is preferred; CUDA targets get CUDA from the framework's pinned redist "
@@ -473,7 +475,7 @@ class OptimizerRecommendation(BaseModel):
 
     format: str = Field(description="One of the offered formats")
     quantization: str = Field(description="One of the quantization types offered for that format")
-    optimization: Literal[OPTIMIZATION_LEVELS]
+    optimization: DittoOptimization
     explanation: str = Field(description="Why, in one to three sentences")
     cannot: Optional[CannotAnswer] = Field(default=None, description="Only when no offered format takes this model; "
                                                                      "an unmeasured board is no reason")
@@ -1128,11 +1130,12 @@ class DittoCoder:
         formats = list(options)
         quants = sorted({q for qs in options.values() for q in qs})
         # The JSON schema itself lists the choices, so constrained decoding can only produce offered values;
-        # the quantization is checked below per format (case-insensitively, like the target capabilities).
+        # the quantization is checked below per format (case-insensitively, like the target capabilities). The
+        # formats are this target's, known only now: a Literal made at run time, which no type checker reads.
         schema = create_model(
             "OptimizerRecommendation", __base__=OptimizerRecommendation,
-            format=(Literal[tuple(formats)], Field(description="One of the offered formats",
-                                                   json_schema_extra={"enum": formats})),
+            format=(Literal[tuple(formats)],  # ty: ignore[invalid-type-form]
+                    Field(description="One of the offered formats", json_schema_extra={"enum": formats})),
             quantization=(str, Field(description="A quantization type offered for that format",
                                      json_schema_extra={"enum": quants})))
         notes = self._format_notes(target) if notes is None else notes

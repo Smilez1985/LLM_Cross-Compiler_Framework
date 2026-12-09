@@ -21,12 +21,12 @@ only the person confirms, withdraws or deletes an entry.
 """
 
 import re
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
-from orchestrator.tools.output import ToolOutput, UntrustedText, count, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, UntrustedText, count, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ResourceSpec, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import Fact, FieldMeta, ToolLimits
@@ -137,12 +137,13 @@ class SearchKnowledgeIn(BaseModel):
 
 class KnowledgeHit(BaseModel):
     source_id: str = Field(description="The source's id, for read_knowledge_source")
-    source: untrusted_text(500)
-    title: untrusted_text(500) = ""
-    section: untrusted_text(500) = ""
+    source: Annotated[str, Untrusted(500)]
+    title: Annotated[str, Untrusted(500)] = ""
+    section: Annotated[str, Untrusted(500)] = ""
     kind: Kind
     trust: Trust
-    root: untrusted_text(500) = Field(default="", description="The pack id, or the address a crawl started at")
+    root: Annotated[str, Untrusted(500)] = Field(default="",
+                                                 description="The pack id, or the address a crawl started at")
     topic: str = Field(default="", description="The topic a knowledge pack's excerpt belongs to")
     target: str = Field(default="", description="The target an excerpt belongs to (a pack on it, or a target pack's "
                                                 "knowledge)")
@@ -157,16 +158,18 @@ class ArchiveHit(BaseModel):
     build or test, never a local path)."""
     entry_id: str
     key: str
-    text: untrusted_text(600)
+    text: Annotated[str, Untrusted(600)]
     ground: Literal["sources", "vendor", "tested"]
     status: Literal["unconfirmed", "confirmed"]
     confirmed_by: Optional[Literal["person", "ditto"]] = None
     independent_sources: int = 0
     created: str = ""
-    evidence: List[untrusted_text(500)] = Field(default_factory=list)
+    evidence: List[Annotated[str, Untrusted(500)]] = Field(default_factory=list)
     score: float = 0.0
-    value: Optional[untrusted_text(400)] = None          # the claim's normalized value (phase 2), if it has one
-    competing_values: List[untrusted_text(400)] = Field(  # other values pages give for the same key: not confirmed
+    value: Optional[Annotated[str,
+                              Untrusted(400)]] = None          # the claim's normalized value (phase 2), if it has one
+    # other values pages give for the same key: not confirmed
+    competing_values: List[Annotated[str, Untrusted(400)]] = Field(
         default_factory=list, description="Other values of the same key from web pages, kept apart; while there is "
                                           "one, Ditto confirms neither and the person decides, unless the entry's "
                                           "value is the manufacturer's own and no other value is")
@@ -198,7 +201,7 @@ class ProposeClaimOut(ToolOutput):
     confirmed_by: Optional[Literal["person", "ditto"]] = None
     independent_sources: int = 0
     needed: int = 0
-    competing_values: List[untrusted_text(400)] = Field(default_factory=list)
+    competing_values: List[Annotated[str, Untrusted(400)]] = Field(default_factory=list)
     manufacturer: str = Field("", description="The manufacturer whose own page states the entry's value (\"\" when "
                                               "none does): its value is the entry's, other values are kept apart")
 
@@ -210,14 +213,15 @@ class ProjectHit(BaseModel):
     name: str
     part: Literal["catalogue", "python", "rust", "target image", "github action"]
     section: str = ""
-    repository: untrusted_text(300) = ""
-    version: untrusted_text(120) = ""
-    links: List[untrusted_text(300)] = Field(default_factory=list, description="key: address of each link (docs_* are "
+    repository: Annotated[str, Untrusted(300)] = ""
+    version: Annotated[str, Untrusted(120)] = ""
+    links: List[Annotated[str, Untrusted(300)]] = Field(default_factory=list,
+                                                        description="key: address of each link (docs_* are "
                                                                                "the documentation)")
-    license: untrusted_text(200) = ""
+    license: Annotated[str, Untrusted(200)] = ""
     status: str = ""
-    note: untrusted_text(400) = ""
-    registry: untrusted_text(300) = ""
+    note: Annotated[str, Untrusted(400)] = ""
+    registry: Annotated[str, Untrusted(300)] = ""
 
 
 class SearchOut(ToolOutput):
@@ -242,11 +246,11 @@ class ListSourcesIn(BaseModel):
 
 class SourceOut(BaseModel):
     source_id: str
-    source: untrusted_text(500)
-    title: untrusted_text(500) = ""
+    source: Annotated[str, Untrusted(500)]
+    title: Annotated[str, Untrusted(500)] = ""
     kind: Kind
     trust: Trust
-    root: untrusted_text(500) = ""
+    root: Annotated[str, Untrusted(500)] = ""
     topic: str = ""
     target: str = ""
     ingested_at: str = ""
@@ -283,7 +287,7 @@ class ReadSourceIn(BaseModel):
 
 class ChunkOut(BaseModel):
     index: int
-    section: untrusted_text(500) = ""
+    section: Annotated[str, Untrusted(500)] = ""
     content: UntrustedText
 
 

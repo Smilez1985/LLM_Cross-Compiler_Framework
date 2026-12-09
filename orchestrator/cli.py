@@ -31,6 +31,7 @@ if TYPE_CHECKING:  # annotations only: imported where first used (see _LAZY)
     from orchestrator.Core.deployment_manager import DeploymentManager
     from orchestrator.Core.framework import FrameworkManager
     from orchestrator.Core.orchestrator import LLMOrchestrator
+    from rich.table import Table as RichTable
 
 # ============================================================================
 # GLOBAL CONFIGURATION
@@ -4585,7 +4586,7 @@ def runtime_status(ctx: FrameworkContext, as_json: bool):
     console.print(table)
 
 
-def _runtime_mode_rows(table: Table, status) -> None:
+def _runtime_mode_rows(table: "RichTable", status) -> None:
     """The runtime mode and, in Docker mode, Ditto's verified image (its name, ID, build, base and how it was made)."""
     if status.mode != "docker":
         table.add_row("Mode", "bare metal (llm-cli ditto runtime ensure --mode docker --force switches)")
