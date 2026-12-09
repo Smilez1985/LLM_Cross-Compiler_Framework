@@ -5,14 +5,11 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from orchestrator.schemas.job_kinds import JobKind, JobState
 from orchestrator.tools.output import UNTRUSTED_DESCRIPTION, Untrusted, UntrustedText
 
 # A job's progress message and error can quote text from outside the framework (a server reply, a page, a device),
 # so they are marked as external text (cleaned, capped and wrapped for the client's model).
-
-JobKind = Literal["crawl", "deploy", "package", "probe", "pack_import", "pack_export", "snapshot_restore",
-                  "hf_download", "runtime_build", "runtime_start", "benchmark", "approval", "docs_index"]
-JobState = Literal["queued", "running", "waiting_for_approval", "done", "failed", "cancelled", "expired"]
 
 
 class JobIn(BaseModel):

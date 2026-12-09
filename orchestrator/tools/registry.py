@@ -19,7 +19,8 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Type, Union
+from typing import (Any, Awaitable, Callable, Dict, Generic, List, Mapping, Optional, Protocol, Sequence, Tuple, Type,
+                    TypedDict, TypeVar, Union)
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -117,7 +118,8 @@ class ToolError(Exception):
         known = catalogue().steps
         self.steps = as_next_steps(self.steps)   # a site may have set plain step ids
         # A step whose tool `next` names already adds nothing for the AI (its steps still reach the person).
-        new = [s for s in self.steps if not (s.id in known and known[s.id].tool and known[s.id].tool in self.next)]
+        tools = {s.id: known[s.id].tool for s in self.steps if s.id in known}
+        new = [s for s in self.steps if not ((tool := tools.get(s.id)) and tool in self.next)]
         rendered = render(new, "ai", "en", channel) if new else ""
         return f"{self.next} {rendered}".strip() if self.next else rendered
 
@@ -231,21 +233,27 @@ GUARD_SIZE = 512  # failing calls remembered per registry for the repeat guard
 EXAMPLE_AFTER = 3  # input errors in a session before every input error shows an example call
 
 
+# A tool's input and output models: ToolSpec[In, Out] lets its prepare, discard, notes, summary and reads see the
+# tool's own models (a checker then proves `inp.device_id` or `out.job_id` exist), while the registry holds any tool.
+In = TypeVar("In", bound=BaseModel)
+Out = TypeVar("Out", bound=BaseModel)
+
+
 @dataclass(frozen=True)
-class ToolSpec:
+class ToolSpec(Generic[In, Out]):
     name: str
     title: str
     description: str
     tier: ToolTier
-    input_model: Type[BaseModel]
-    output_model: Type[BaseModel]
-    handler: Callable[..., BaseModel]   # handler(inp), or handler(inp, ctx) when takes_context
+    input_model: Type[In]
+    output_model: Type[Out]
+    handler: Callable[..., Out]   # handler(inp), or handler(inp, ctx) when takes_context
     idempotent: bool = False
     open_world: bool = False  # talks to services outside this computer
     # Framework notes for a result (e.g. "nothing found, the source is reachable"); built from framework facts only.
-    notes: Optional[Callable[[BaseModel], List[str]]] = None
+    notes: Optional[Callable[[Out], List[str]]] = None
     # The one-sentence summary of a result for the MCP text block; built from framework facts only (output.fact).
-    summary: Optional[Callable[[BaseModel], str]] = None
+    summary: Optional[Callable[[Out], str]] = None
     paging_hint: str = ""  # how to ask for less when a result is too large
     destructive: bool = False  # deletes or overwrites something (destructiveHint), whatever the tier
     # The tool's own default decision, used instead of the caller's tier decision; a Decision or a function of
@@ -271,12 +279,12 @@ class ToolSpec:
     # commit, a hash) before the question and returns CallFacts; the question shows them, their `cap` can make an
     # allowed call ask, and the handler (takes_context) gets them as ctx.facts and must use exactly those. A
     # prepare that fails refuses the call before anything is asked (with the error's reason code).
-    prepare: Optional[Callable[[BaseModel, "ToolContext"], CallFacts]] = None
+    prepare: Optional[Callable[[In, "ToolContext"], CallFacts]] = None
     # The question's first line in plain words, for a tool without a prepare (a prepare gives its own).
     consequence: str = ""
     # discard(input, ctx): drops what prepare staged (a quarantined pack) when the call is not confirmed (a "no", nobody
     # could be asked, a pending approval declined or expired). It must never raise; it runs no handler code.
-    discard: Optional[Callable[[BaseModel, "ToolContext"], None]] = None
+    discard: Optional[Callable[[In, "ToolContext"], None]] = None
     # Who may use the tool at all, checked against the real actor of a call (ToolContext.actor, never a token's link):
     # None = every caller; otherwise names such as "ditto", "mcp", "mcp:<token>", or "mcp:*" for every named token. A
     # caller outside the list is not offered the tool, and a call by name is refused (not_supported) and audited.
@@ -294,7 +302,7 @@ class ToolSpec:
     # A tool with reading and changing actions (the GUI tool): reads(input) -> True for a call that only reads. Such a
     # call is decided by the caller's read tier, counts against the read rate and needs no write-ahead audit entry;
     # the tool's tier stays the one of its changing actions (lists, annotations, caps, a new token's permissions).
-    reads: Optional[Callable[[BaseModel], bool]] = None
+    reads: Optional[Callable[[In], bool]] = None
 
     def annotations(self) -> Dict[str, Any]:
         """MCP tool annotations (hints for clients; the registry enforces the policy itself)."""
@@ -381,6 +389,52 @@ class PromptSpec:
 
 MAX_PROMPT_CHARS = 24000  # a whole prompt (instructions and context)
 MAX_COMPLETIONS = 100     # values one completion returns (the MCP limit)
+
+
+class PolicySubject(Protocol):
+    """What the policy and the audit log need of what a call uses: a tool (ToolSpec), or a resource or prompt read as
+    a read-tier pseudo-tool (_Surface)."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def title(self) -> str: ...
+
+    @property
+    def tier(self) -> ToolTier: ...
+
+    @property
+    def default_decision(self) -> DecisionRule: ...
+
+    @property
+    def max_decision(self) -> DecisionRule: ...
+
+
+class _ConfirmationFields(TypedDict):
+    """How a call was confirmed, recorded with each of its audit entries."""
+    confirm_channel: str
+    question_sha256: str
+    answer: str
+
+
+class _ReadFields(TypedDict, total=False):
+    """What a resource or prompt read records about the text it returned (its hash and size, never the text)."""
+    result: Dict[str, Any]
+
+
+def _read_fields(text: str) -> _ReadFields:
+    return _ReadFields(result={"sha256": text_sha256(text), "bytes": len(text.encode("utf-8"))}) if text else {}
+
+
+@dataclass
+class _Failure:
+    """A failing call remembered for the repeat guard (same caller, session, tool and normalized arguments)."""
+    code: str
+    message: str
+    quoted: str
+    at: float
+    count: int = 0
 
 
 @dataclass(frozen=True)
@@ -766,7 +820,7 @@ class ToolRegistry:
         self._prompts: Dict[str, PromptSpec] = {}
         # Repeat guard and per-session counters (in memory; per caller and session).
         self._guard_lock = threading.Lock()
-        self._failures: "OrderedDict[tuple, Dict[str, Any]]" = OrderedDict()
+        self._failures: "OrderedDict[tuple, _Failure]" = OrderedDict()
         self._sessions: "OrderedDict[tuple, Dict[str, int]]" = OrderedDict()
         self.events = RegistryEvents()  # observers (the chat feed's producers); nothing listens by default
         self.results = ResultObservers()  # the typed results of finished calls (Ditto's archive); nothing listens by default
@@ -860,10 +914,11 @@ class ToolRegistry:
         caller, token_created = self._grant_caller(ctx.actor)
         if not caller or self.framework_channel_required(spec, ctx.actor, getattr(ctx, "facts", None)):
             return None
+        grant = spec.grant
         facts = self._grant_facts(spec, inp, ctx)
-        if facts is None:
+        if grant is None or facts is None:
             return None
-        rule, scopes, summaries = spec.grant.rule, {}, {}
+        rule, scopes, summaries = grant.rule, {}, {}
         widths = [w for w in rule.widths if w == "this" or ctx.actor != "mcp"]  # narrowest scope for stdio clients
         for width in widths:
             try:
@@ -880,9 +935,9 @@ class ToolRegistry:
                 linked = [t.name for t in self.tokens.list() if t.link == "ditto"]
             except TokenStoreError:
                 linked = []
-        return GrantOffer(tool=spec.name, caller=caller, rule_version=spec.grant.version, scopes=scopes,
+        return GrantOffer(tool=spec.name, caller=caller, rule_version=grant.version, scopes=scopes,
                           summaries=summaries, durations=durations_for(caller),
-                          warning=warning_text(spec.grant.warning, caller, ctx.client, linked,
+                          warning=warning_text(grant.warning, caller, ctx.client, linked,
                                                external=spec.tier == ToolTier.EXTERNAL),
                           token_created=token_created)
 
@@ -954,12 +1009,13 @@ class ToolRegistry:
         the framework computed. Saved with the policy (audited, revision checked under the lock); ValueError when the
         offer cannot be used (check_grant)."""
         import secrets as _secrets
-        from orchestrator.tools.grants import Grant, expiry_for
+        from orchestrator.tools.grants import Grant, expiry_for, grant_width
+        from orchestrator.tools.grants import created_via as made_in
         caller, token_created = self.check_grant(offer, width, duration, created_via)
         now = datetime_now_iso()
         grant = Grant(id=f"g_{_secrets.token_hex(8)}", tool=offer.tool, scope=offer.scopes[width],
-                      summary=offer.summaries[width][:500], width=width, rule_version=offer.rule_version,
-                      created=now, created_via=created_via, expires=expiry_for(duration),
+                      summary=offer.summaries[width][:500], width=grant_width(width), rule_version=offer.rule_version,
+                      created=now, created_via=made_in(created_via), expires=expiry_for(duration),
                       token_created=token_created, announced=created_via not in ("cli", "ditto-cli"))
 
         def change(policy):
@@ -1057,7 +1113,7 @@ class ToolRegistry:
             return stored, actor
         return record.policy, ""
 
-    def decide(self, spec: ToolSpec, inp: Any = None, caller: Union[str, "ToolContext"] = "") -> Decision:
+    def decide(self, spec: PolicySubject, inp: Any = None, caller: Union[str, "ToolContext"] = "") -> Decision:
         """The decision for a call of `spec` by `caller` (ditto, mcp, mcp:<token>, or the call's ToolContext): the
         caller's own permissions (or the shared ones), the tool's default for tools the person has not reviewed or
         for this call (e.g. "allow" when the caller cancels its own build, decided on ToolContext.owner), and the
@@ -1122,7 +1178,7 @@ class ToolRegistry:
             })
         return rows
 
-    def _audit(self, ctx: ToolContext, spec: ToolSpec, decision: Decision, outcome: str,
+    def _audit(self, ctx: ToolContext, spec: PolicySubject, decision: Decision, outcome: str,
                arguments: Any, approved: Optional[bool] = None, detail: str = "", required: bool = False,
                **extra: Any) -> Optional[int]:
         """Writes one audit entry and returns its id. `required`: the entry must exist before the call goes on
@@ -1348,12 +1404,12 @@ class ToolRegistry:
         limits = self.limits
         key = _args_key(inp.model_dump(mode="json")) if inp is not None else ""
         number, since, _ = self.limiter.count(("no", ctx.actor, spec.name, key), limits.decline_cooldown)
-        if number:
+        if number and since is not None:  # `since` is None only when nothing was counted
             return LimitHit(f"The person declined this exact call of '{spec.title}' {_minutes(since)} ago; it is not "
                              f"asked again for another {_minutes(limits.decline_cooldown - since)}.", code="declined",
                              next="Do not retry it unless the person asks for it; tell them what you wanted to do.")
         number, since, _ = self.limiter.count(("pause", ctx.actor, spec.name), limits.decline_pause)
-        if number:
+        if number and since is not None:
             return LimitHit(f"The person declined '{spec.title}' {limits.declines_to_pause} times within "
                              f"{_minutes(limits.decline_window)}; questions about it are paused for another "
                              f"{_minutes(limits.decline_pause - since)}.", code="declined",
@@ -1414,11 +1470,11 @@ class ToolRegistry:
         now = self.limiter.clock()
         with self._guard_lock:
             record = self._failures.pop(key, None)
-            if (record is None or record["code"] != error.code
-                    or now - record["at"] >= self.limits.repeat_cooldown):  # long ago: a new first failure
-                record = {"code": error.code, "count": 0, "message": error.message, "quoted": error.quoted}
-            record["count"] += 1
-            record["at"] = now
+            if (record is None or record.code != error.code
+                    or now - record.at >= self.limits.repeat_cooldown):  # long ago: a new first failure
+                record = _Failure(code=error.code, message=error.message, quoted=error.quoted, at=now)
+            record.count += 1
+            record.at = now
             self._failures[key] = record
             while len(self._failures) > GUARD_SIZE:
                 self._failures.popitem(last=False)
@@ -1428,7 +1484,7 @@ class ToolRegistry:
                 counts["unknown_ids"] += 1
                 unknown_ids = counts["unknown_ids"]
         message, next_step = error.message, error.next
-        if record["count"] >= 2 and not message.startswith(REPEAT_WARN):
+        if record.count >= 2 and not message.startswith(REPEAT_WARN):
             message = REPEAT_WARN + message
         if unknown_ids >= 2:
             next_step = "Do not guess ids. " + (next_step or "List them with the matching list tool.")
@@ -1444,17 +1500,16 @@ class ToolRegistry:
         now = self.limiter.clock()
         with self._guard_lock:
             record = self._failures.get(key)
-            if record is not None and now - record["at"] >= self.limits.repeat_cooldown:
+            if record is not None and now - record.at >= self.limits.repeat_cooldown:
                 del self._failures[key]
                 record = None
-        if record is None or record["count"] < 2:
+        if record is None or record.count < 2:
             return None
-        reason = record["message"][len(REPEAT_WARN):] if record["message"].startswith(REPEAT_WARN) else \
-            record["message"]
-        left = self.limits.repeat_cooldown - (now - record["at"])
+        reason = record.message[len(REPEAT_WARN):] if record.message.startswith(REPEAT_WARN) else record.message
+        left = self.limits.repeat_cooldown - (now - record.at)
         return ToolError(f"Stop retrying this call. Tell the user why it failed: {reason}", code="repeat_refused",
                          next=f"This exact call is refused for another {_minutes(left)}; until then answer the user "
-                              "instead of calling it again.", quoted=record.get("quoted", ""))
+                              "instead of calling it again.", quoted=record.quoted)
 
     def _succeeded(self, ctx: ToolContext, tool: str, arguments: Any) -> None:
         with self._guard_lock:
@@ -1787,7 +1842,7 @@ class ToolRegistry:
             # the handler sees how this call was confirmed (a build the person confirmed in the framework's own
             # window is recorded, design 6.10)
             ctx = dataclasses.replace(ctx, confirm_channel=channel, answer=answer or "accepted")
-        confirmation = {"confirm_channel": channel or "none", "question_sha256": question, "answer": answer}
+        confirmation = _ConfirmationFields(confirm_channel=channel or "none", question_sha256=question, answer=answer)
 
         started = None
         if writes:  # write-ahead: a crash in the middle of a side effect still leaves a record
@@ -2003,7 +2058,7 @@ class ToolRegistry:
                                    else UNASKED_HINT), steps=() if spec.tool else UNASKED_STEPS)
 
         def end(outcome: str, detail: str = "", reason_code: str = "", text: str = "") -> None:
-            extra = {"result": {"sha256": text_sha256(text), "bytes": len(text.encode("utf-8"))}} if text else {}
+            extra = _read_fields(text)
             self._audit(ctx, surface, decision, outcome, params, detail=detail, reason_code=reason_code,
                         duration_ms=int((time.monotonic() - began) * 1000), **extra)
 
@@ -2165,7 +2220,7 @@ class ToolRegistry:
             raise ToolDenied(f"The prompt '{spec.title}' is not allowed by your tool permissions.", next=DENIED_HINT)
 
         def end(outcome: str, detail: str = "", reason_code: str = "", text: str = "") -> None:
-            extra = {"result": {"sha256": text_sha256(text), "bytes": len(text.encode("utf-8"))}} if text else {}
+            extra = _read_fields(text)
             self._audit(ctx, surface, decision, outcome, args, detail=detail, reason_code=reason_code,
                         duration_ms=int((time.monotonic() - began) * 1000), **extra)
 
@@ -2198,13 +2253,16 @@ class ToolRegistry:
         """Completion values for a prompt argument (kind "prompt") or a resource template parameter ("resource"):
         only for a prompt or resource this caller is offered, filtered by what was typed (any letter case), at most
         MAX_COMPLETIONS. A provider that fails gives nothing."""
+        completions: Mapping[str, Callable[[Dict[str, str], "ToolContext"], List[str]]] = {}
         if kind == "prompt":
-            spec: Any = self._prompts.get(ref)
-            offered = spec is not None and spec.name in {p.name for p in self.prompts(ctx.actor)}
+            prompt = self._prompts.get(ref)
+            if prompt is not None and prompt.name in {p.name for p in self.prompts(ctx.actor)}:
+                completions = prompt.completions
         else:
-            spec = self._resources.get(ref)
-            offered = spec is not None and spec.uri in {r.uri for r in self.resources(ctx.actor)}
-        provider = spec.completions.get(argument) if offered else None
+            resource = self._resources.get(ref)
+            if resource is not None and resource.uri in {r.uri for r in self.resources(ctx.actor)}:
+                completions = resource.completions
+        provider = completions.get(argument)
         if provider is None:
             return []
         token = _CALL.set((self, ctx.actor))

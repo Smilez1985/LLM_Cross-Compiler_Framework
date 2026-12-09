@@ -19,7 +19,7 @@ from typing import Any, List, Optional, Tuple
 # One licence allowlist and keyword list, one gating map and one file record for every Hugging Face path
 # (builds here, get_hf_model_info and download_hf_file in hf_hub), so a model is classified the same everywhere.
 from orchestrator.Core.hf_hub import HubFile, classify_license, gating, hub_api, hub_file
-from orchestrator.Core.hf_kinds import Gating, LicenceClass
+from orchestrator.Core.hf_kinds import Gating, LicenceClass, TokenAccess
 from orchestrator.utils.helpers import redact_secrets
 
 # What the build engine leaves out when it stages a repository (one list for staging and for the size look-up).
@@ -81,7 +81,7 @@ class ModelFacts:
     gated: Gating = "false"       # false, auto, manual
     license: str = "unknown"
     license_class: LicenceClass = "unknown"
-    token_access: str = "not_needed"  # yes, no, no_token, not_needed
+    token_access: TokenAccess = "not_needed"
     parameters: Optional[int] = None
     base_model: Optional[str] = None
     # Whether the base model the card names is gated: False without a base model, None when it could not be looked up
