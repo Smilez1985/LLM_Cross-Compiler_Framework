@@ -11,10 +11,10 @@ import asyncio
 import json
 import re
 from types import SimpleNamespace
-from typing import Dict, List, Optional
+from typing import Annotated, Dict, List, Optional, get_args
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 pytest.importorskip("mcp")
 import jsonschema  # noqa: E402
@@ -26,8 +26,8 @@ from orchestrator.schemas.build import (ArtifactList, ArtifactOut, BuildHandle, 
                                         LogTail, PendingHealing, TargetList)
 from orchestrator.tools import framework_tools  # noqa: E402
 from orchestrator.tools.audit import AuditLog  # noqa: E402
-from orchestrator.tools.output import (MAX_FIELD_CHARS, MAX_RESULT_BYTES, ToolOutput, UntrustedText,  # noqa: E402
-                                       fact, has_untrusted, untrusted_text)
+from orchestrator.tools.output import (MAX_FIELD_CHARS, MAX_RESULT_BYTES, ToolOutput, Untrusted,  # noqa: E402
+                                       UntrustedText, fact, has_untrusted)
 from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy, ToolTier  # noqa: E402
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec  # noqa: E402
 
@@ -46,7 +46,7 @@ class Item(BaseModel):
 class Probe(ToolOutput):
     plain: str = ""
     external: UntrustedText = ""
-    short: untrusted_text(10) = ""
+    short: Annotated[str, Untrusted(10)] = ""
     lines: List[UntrustedText] = []
     optional: Optional[UntrustedText] = None
     items: List[Item] = []
@@ -346,3 +346,23 @@ class TestTargetTexts:
         _, result = mcp_call(framework, "list_targets", {})
         first, rest = text_block(result).split("\n", 1)
         assert "IGNORE" not in first and json.loads(unwrap(rest)) == result.structured_content
+
+
+def test_the_mark_of_external_text_is_a_type_a_type_checker_reads():
+    """`Annotated[str, Untrusted(n)]` is written in annotations (DESIGN round 140): the marker itself puts the
+    schema's mark, and UntrustedText is that type with the usual cap."""
+    from pydantic import TypeAdapter
+    from orchestrator.tools.output import UNTRUSTED_CHARS, UNTRUSTED_DESCRIPTION
+    assert get_args(UntrustedText)[0] is str and repr(get_args(UntrustedText)[1]) == f"Untrusted({UNTRUSTED_CHARS})"
+    assert TypeAdapter(Annotated[str, Untrusted(10)]).json_schema() == {"type": "string", "untrusted": True,
+                                                                        "description": UNTRUSTED_DESCRIPTION}
+    assert Probe.model_json_schema()["properties"]["short"]["untrusted"] is True
+
+
+class Described(ToolOutput):
+    own: Annotated[str, Untrusted(10)] = Field("", description="A field's own words")
+
+
+def test_a_field_s_own_description_stays_beside_the_mark():
+    field = Described.model_json_schema()["properties"]["own"]
+    assert field["untrusted"] is True and field["description"] == "A field's own words"

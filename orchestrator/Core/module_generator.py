@@ -27,7 +27,7 @@ import subprocess
 import tempfile
 from datetime import date
 from pathlib import Path
-from typing import Dict, Iterable, List, Any, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union, get_args
 import yaml
 
 from orchestrator.utils.logging import get_logger
@@ -41,7 +41,8 @@ from orchestrator.utils.modes import SHARED_RUN
 # template is rendered. Shell code fields stay free-form (they are reviewed by the user) but must
 # pass a syntax check and a fixed deny-list that no setting can override.
 
-ARCHITECTURES = ("aarch64", "x86_64", "armv7l", "riscv64")
+ArchitectureName = Literal["aarch64", "x86_64", "armv7l", "riscv64"]
+ARCHITECTURES: Tuple[str, ...] = get_args(ArchitectureName)
 MODULE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 SDK_RE = re.compile(r"^[\w .+/-]{0,64}$")
 DEB_PACKAGE_RE = re.compile(r"^[a-z0-9][a-z0-9+.-]+(?::[a-z0-9-]+)?(?:=[A-Za-z0-9.+~:-]+)?$")

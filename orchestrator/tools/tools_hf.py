@@ -18,14 +18,14 @@ No input takes a token or a path; repository names and file names from the Hub a
 
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.tools.facts_catalog import (LARGE_DOWNLOAD_BYTES, blocked, facts_unknown, gb_number, size_class,
                                               warn)
 from orchestrator.tools.grants import DOWNLOAD_RULE
-from orchestrator.tools.output import ToolOutput, count, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, count, fact
 from orchestrator.tools.policy import ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, CallWarning, Fact, FieldMeta, GrantRule, Rate, ToolLimits
@@ -90,11 +90,11 @@ class SearchHfIn(BaseModel):
 
 
 class HfModelOut(BaseModel):
-    id: untrusted_text(200)
+    id: Annotated[str, Untrusted(200)]
     downloads: int
     likes: int
     gated: Literal["false", "auto", "manual"]
-    license: untrusted_text(200)
+    license: Annotated[str, Untrusted(200)]
 
 
 class SearchHfOut(ToolOutput):
@@ -111,25 +111,25 @@ class ModelInfoIn(BaseModel):
 
 
 class HfFileOut(BaseModel):
-    name: untrusted_text(300)
+    name: Annotated[str, Untrusted(300)]
     size: Optional[int] = None
     lfs: bool = Field(description="Stored with LFS: the Hub lists its sha256, which a download is checked against")
 
 
 class ModelInfoOut(ToolOutput):
-    model: untrusted_text(200)
+    model: Annotated[str, Untrusted(200)]
     commit: str
-    license: untrusted_text(200)
+    license: Annotated[str, Untrusted(200)]
     license_restrictive: Literal["true", "false", "unknown"] = Field(
         description="false only for a licence on the permissive allowlist")
-    license_name: untrusted_text(200) = ""
-    license_link: untrusted_text(500) = ""
+    license_name: Annotated[str, Untrusted(200)] = ""
+    license_link: Annotated[str, Untrusted(500)] = ""
     gated: Literal["false", "auto", "manual"]
     token_access: Literal["yes", "no", "no_token", "not_needed"] = Field(
         description="Whether the token the person stored in the framework can read this repository")
     parameters: Optional[int] = None
-    base_model: untrusted_text(200) = ""
-    base_license: untrusted_text(200) = ""
+    base_model: Annotated[str, Untrusted(200)] = ""
+    base_license: Annotated[str, Untrusted(200)] = ""
     base_license_restrictive: str = ""
     base_gated: Optional[str] = None
     files: List[HfFileOut]
@@ -165,7 +165,7 @@ class LocalFilesIn(BaseModel):
 
 class LocalFileOut(BaseModel):
     file_id: str
-    ref: untrusted_text(400) = Field(description="<label>:<relative path>, usable instead of the id")
+    ref: Annotated[str, Untrusted(400)] = Field(description="<label>:<relative path>, usable instead of the id")
     kind: Literal["model", "dataset"]
     format: str
     pickle: bool = Field(description="PyTorch pickle weights: they can run code when loaded")

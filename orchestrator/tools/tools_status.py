@@ -19,14 +19,14 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, Union
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Tuple, Union, get_args
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.llm.settings_change import (MIN_MEMORY_LIMIT, PERSON_DECIDES, TIGHTEN_ONLY,  # noqa: F401
                                               direction_problem, memory_bytes)
-from orchestrator.tools.output import ToolOutput, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted
 from orchestrator.utils.locality import offline_mode
 from orchestrator.utils.any_path import last_part
 from orchestrator.utils.helpers import redact_secrets
@@ -63,13 +63,17 @@ READABLE = WRITABLE + READ_ONLY + URL_KEYS + tuple(FOLDER_KEYS) + tuple(PERSON_D
 NOT_A_VALUE = ("", "default", "null", "none", "reset", "unset")
 SETTINGS_PER_HOUR = 10
 
-ReadableKey = Literal[READABLE]  # type: ignore[valid-type]
-WritableKey = Literal[WRITABLE + tuple(PERSON_DECIDES)]  # type: ignore[valid-type]  (refused in settings_facts)
+# Built at run time from the tables above and llm/settings_change.py, the one place each key is named: a written list
+# here would be a second one. A type checker cannot read such a Literal (DESIGN round 140); pydantic and the schema can.
+ReadableKey = Literal[READABLE]  # ty: ignore[invalid-type-form]
+WritableKey = Literal[WRITABLE + tuple(PERSON_DECIDES)]  # ty: ignore[invalid-type-form]  (refused in settings_facts)
 
 # --- report_cannot_do --------------------------------------------------------------------------------------------
 
-REASONS = ("missing_information", "not_supported", "no_tool", "permission_denied", "declined", "needs_person",
-           "hardware_unavailable", "insufficient_resources", "limit_reached", "failed")
+RefusalReason = Literal["missing_information", "not_supported", "no_tool", "permission_denied", "declined",
+                        "needs_person",
+                        "hardware_unavailable", "insufficient_resources", "limit_reached", "failed"]
+REASONS: Tuple[str, ...] = get_args(RefusalReason)
 # Tools that use a physical device or a host accelerator: only for them can "the hardware is not available" be true.
 HARDWARE_TOOLS = ("deploy_to_device", "probe_remote_device", "run_device_benchmark", "build_local_runtime",
                   "deploy_device_runtime", "start_local_runtime", "run_benchmark")
@@ -317,7 +321,7 @@ class UpdateSettingsOut(ToolOutput):
 class CannotIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     task: str = Field(min_length=1, max_length=300, description="What the user asked for")
-    reason: Literal[REASONS] = Field(description="Why it cannot be done")  # type: ignore[valid-type]
+    reason: RefusalReason = Field(description="Why it cannot be done")
     missing: str = Field(min_length=1, max_length=300, description="What exactly is missing")
     tool: Optional[str] = Field(default=None, max_length=64, description="The tool that would do it or that failed")
     action: Optional[Literal["sign_in", "change_permissions", "audit_log", "trust_device",
@@ -332,9 +336,9 @@ class CannotOut(ToolOutput):
     facts: List[str] = Field(default_factory=list, description="Written by the framework from its own state")
     say_to_user: str = Field(description="One sentence built only from the framework's facts")
     try_first: List[str] = Field(default_factory=list, description="Tools to call before reporting a cannot")
-    task: untrusted_text(300) = ""
-    missing: untrusted_text(300) = ""
-    next_step: untrusted_text(300) = ""
+    task: Annotated[str, Untrusted(300)] = ""
+    missing: Annotated[str, Untrusted(300)] = ""
+    next_step: Annotated[str, Untrusted(300)] = ""
 
 
 # --- helpers -------------------------------------------------------------------------------------------------------

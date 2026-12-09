@@ -16,12 +16,12 @@ path (`crawl_docs_site`) with its notice and its opt-out checks.
   repository, a forum or something else. Nothing a search returns is stored.
 """
 
-from typing import Any, List, Literal
+from typing import Annotated, Any, List, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.Core import web_search as engine
-from orchestrator.tools.output import ToolOutput, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
@@ -41,10 +41,10 @@ class WebSearchIn(BaseModel):
 
 
 class HitOut(BaseModel):
-    address: untrusted_text(500)
-    title: untrusted_text(engine.TITLE_MAX)
-    snippet: untrusted_text(engine.SNIPPET_MAX)
-    domain: untrusted_text(120)
+    address: Annotated[str, Untrusted(500)]
+    title: Annotated[str, Untrusted(engine.TITLE_MAX)]
+    snippet: Annotated[str, Untrusted(engine.SNIPPET_MAX)]
+    domain: Annotated[str, Untrusted(120)]
     origin: Literal["vendor", "repository", "forum", "other"] = Field(
         description="vendor: a listed manufacturer's website; repository; forum; other")
     ways: List[str] = Field(description="Which ways found it (searxng, api:<provider>, html)")
@@ -54,7 +54,7 @@ class WayOut(BaseModel):
     way: str
     status: Literal["ok", "failed", "skipped", "refused"]
     count: int = 0
-    reason: untrusted_text(300) = ""
+    reason: Annotated[str, Untrusted(300)] = ""
 
 
 class WebSearchOut(ToolOutput):

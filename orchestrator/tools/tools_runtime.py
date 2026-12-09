@@ -32,7 +32,7 @@ presents must be the trusted one, and the question shows its fingerprint.
 
 import threading
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -48,7 +48,8 @@ from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Choices, Fact, FieldMeta, GrantRule, ToolLimits
 
-BACKENDS = ("auto", "cpu", "cuda", "vulkan", "rocm", "metal")
+GpuBackend = Literal["auto", "cpu", "cuda", "vulkan", "rocm", "metal"]
+BACKENDS: Tuple[str, ...] = get_args(GpuBackend)
 INSTALL_NEXT = ("Ask the person to run 'llm-cli ditto runtime install' in a terminal: it lists the missing parts, "
                 "their sizes and licences, and only the person installs them.")
 BUILD_NEXT = "Build it first with build_local_runtime (or the person runs 'llm-cli ditto runtime install')."
@@ -100,7 +101,7 @@ PACKAGES: Dict[str, Callable[[], bool]] = {"local_runtime": _has_local_runtime, 
 
 class BuildRuntimeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    backend: Literal[BACKENDS] = Field(default="auto", description="GPU backend built after the CPU build: auto (the "
+    backend: GpuBackend = Field(default="auto", description="GPU backend built after the CPU build: auto (the "
                                                                    "recipe chooses for this computer), cpu (only the "
                                                                    "CPU build), cuda, vulkan, rocm, metal")
     model_tier: Optional[str] = Field(default=None, min_length=1, max_length=32,

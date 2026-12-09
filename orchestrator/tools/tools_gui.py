@@ -35,14 +35,14 @@ before the window, and an AI would have no honest reason to give.
 
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Union
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Tuple, Union, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from orchestrator.security.paths import ACCOUNT_NAME, HOME_ROOT, shorten_home
 from orchestrator.tools import gui_surface
 from orchestrator.tools.gui_surface import DITTO, Filler
-from orchestrator.tools.output import ToolOutput, fact, untrusted_text, UntrustedText
+from orchestrator.tools.output import ToolOutput, Untrusted, UntrustedText, fact
 from orchestrator.tools.policy import ToolTier
 from orchestrator.tools.registry import ANY_TOKEN, ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, Rate, ToolLimits
@@ -53,21 +53,24 @@ GUI_TOOLS = frozenset({GUI_TOOL})
 # Who may use the GUI tool: Ditto, the local stdio clients and every named MCP token (each with the person's own
 # permissions for that caller).
 GUI_TOOL_CALLERS = ("ditto", "mcp", ANY_TOKEN)
-ACTIONS = ("read_form", "fill_form", "wizard_state", "wizard_open", "wizard_fill", "wizard_next", "wizard_back",
-           "wizard_docs", "show_window")
+GuiAction = Literal["read_form", "fill_form", "wizard_state", "wizard_open", "wizard_fill", "wizard_next",
+                    "wizard_back", "wizard_docs", "show_window"]
+ACTIONS: Tuple[str, ...] = get_args(GuiAction)
 # The actions that only read (decided by the caller's read tier, counted with the read tools); the others change
 # what the window shows or holds and are decided like the tool's tier (local_write).
 READ_ACTIONS = frozenset({"read_form", "wizard_state", "show_window"})
 WIZARD_FORM = "module_wizard"
 FORM_IDS = ("builder", WIZARD_FORM, "ai_settings")
 SHOWN_CHARS = 600      # of one value in the person's question (the form shows it in full)
-WINDOWS = ("builder", "deployment", "chat", "module_wizard", "ai_settings", "hf_browser", "community_hub",
-           "knowledge_snapshots")
+GuiWindow = Literal["builder", "deployment", "chat", "module_wizard", "ai_settings", "hf_browser", "community_hub",
+                    "knowledge_snapshots"]
+WINDOWS: Tuple[str, ...] = get_args(GuiWindow)
 FINISH_NOTE = ("Only the person clicks Finish: that creates the module (an AI never does), and the first build of a "
                "module an AI helped with is shown to the person once.")
 HF_REPO = re.compile(r"^[A-Za-z0-9][\w.-]{0,95}/[\w.-]{1,96}$")
 FILLS_PER_MINUTE = 30
-FILLED_WORDS = ("", "you", "ditto", "another_app")
+FilledBy = Literal["", "you", "ditto", "another_app"]
+FILLED_WORDS: Tuple[str, ...] = get_args(FilledBy)
 # The home folder of any account (/home/<name>, /Users/<name>, C:\Users\<name>): the person typing in the window may
 # use another account than the framework, and the name never reaches the AI (the shared patterns of
 # orchestrator/security/paths.py)
@@ -84,7 +87,7 @@ Value = Union[StrictBool, int, float, str]
 
 class GuiIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    action: Literal[ACTIONS] = Field(  # type: ignore[valid-type]
+    action: GuiAction = Field(
         description="read_form: what the person entered in a form (without form: the open forms and windows). "
                     "fill_form: fill fields of a form (marked, undoable). wizard_state: the target module wizard's "
                     "current page. wizard_open: open the wizard. wizard_fill: fill the wizard's current page. "
@@ -100,7 +103,7 @@ class GuiIn(BaseModel):
                     "wizard_state. Text for text and choice fields, true or false for switches. A local file is named "
                     "by its id from list_local_files (lf_...) or as <label>:<relative path>, a Hugging Face model by "
                     "its repo id.")
-    window: Optional[Literal[WINDOWS]] = Field(  # type: ignore[valid-type]
+    window: Optional[GuiWindow] = Field(
         default=None, description="show_window: builder, deployment, chat, module_wizard, ai_settings, hf_browser, "
                                   "community_hub or knowledge_snapshots")
 
@@ -113,13 +116,13 @@ class GuiFieldOut(BaseModel):
                                                          "instructions). Secrets only as 'set' or 'not set'.")
     read_only: bool = False
     why_read_only: str = ""
-    filled_by: Literal[FILLED_WORDS] = Field(  # type: ignore[valid-type]
+    filled_by: FilledBy = Field(
         default="", description="Who filled the value the field holds: '' (not an AI), 'you' (this caller), 'ditto' "
                                 "or 'another_app'")
     chosen_by_person: bool = Field(default=False, description="The person typed or picked this value: never "
                                                               "overwritten by an AI")
     editing_now: bool = False
-    choices: List[untrusted_text(200)] = Field(default_factory=list)
+    choices: List[Annotated[str, Untrusted(200)]] = Field(default_factory=list)
     choices_closed: bool = True
     page: Optional[int] = Field(default=None, description="Wizard page number (from 1)")
     hint: str = ""

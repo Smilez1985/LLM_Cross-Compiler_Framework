@@ -25,11 +25,11 @@ the delegation group "repairs" come with the delegations (WP11); facts_catalog.T
 delegation.DELEGATION_SCOPE already name run_mojo_miracle as the person's.
 """
 
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from orchestrator.tools.output import ToolOutput, UntrustedText, count, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, UntrustedText, count, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta
@@ -121,9 +121,9 @@ class FrameworkLogEntry(BaseModel):
     level: str
     part: str = Field(description="The part of the framework that wrote it (the logger name)")
     program: str = Field(default="", description="cli, gui, mcp or framework: the process that wrote it")
-    message: untrusted_text(1000)
+    message: Annotated[str, Untrusted(1000)]
     error: str = Field(default="", description="The type of an error that was logged with it")
-    trace: untrusted_text(1000) = Field(default="", description="The last lines of that error's trace")
+    trace: Annotated[str, Untrusted(1000)] = Field(default="", description="The last lines of that error's trace")
 
 
 class FrameworkLogOut(ToolOutput):

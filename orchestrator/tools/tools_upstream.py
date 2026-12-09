@@ -16,12 +16,12 @@ repositories of the manifest are read (Core/github_upstream.py). Actions:
 Every text that comes back is a stranger's: marked untrusted and capped. Nothing is stored.
 """
 
-from typing import Any, List, Literal, Optional
+from typing import Annotated, Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from orchestrator.Core import github_upstream as gh
-from orchestrator.tools.output import ToolOutput, fact, untrusted_text
+from orchestrator.tools.output import ToolOutput, Untrusted, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
@@ -67,18 +67,18 @@ class UpstreamHitOut(BaseModel):
     number: int
     kind: Literal["issue", "pr"]
     state: str
-    title: untrusted_text(300)
-    address: untrusted_text(300)
+    title: Annotated[str, Untrusted(300)]
+    address: Annotated[str, Untrusted(300)]
     comments: int
     updated: str
-    labels: List[untrusted_text(60)]
-    excerpt: untrusted_text(gh.BODY_CAP + 4)
+    labels: List[Annotated[str, Untrusted(60)]]
+    excerpt: Annotated[str, Untrusted(gh.BODY_CAP + 4)]
 
 
 class UpstreamCommentOut(BaseModel):
-    author: untrusted_text(60)
+    author: Annotated[str, Untrusted(60)]
     created: str
-    text: untrusted_text(gh.COMMENT_CAP + 4)
+    text: Annotated[str, Untrusted(gh.COMMENT_CAP + 4)]
 
 
 class UpstreamIssueOut(BaseModel):
@@ -87,17 +87,17 @@ class UpstreamIssueOut(BaseModel):
     kind: Literal["issue", "pr"]
     state: str
     merged: Optional[bool] = None
-    title: untrusted_text(300)
-    address: untrusted_text(300)
-    author: untrusted_text(60)
+    title: Annotated[str, Untrusted(300)]
+    address: Annotated[str, Untrusted(300)]
+    author: Annotated[str, Untrusted(60)]
     created: str
-    text: untrusted_text(gh.ISSUE_BODY_CAP + 4)
+    text: Annotated[str, Untrusted(gh.ISSUE_BODY_CAP + 4)]
     comments_total: int
     comments: List[UpstreamCommentOut]
 
 
 class UpstreamFileOut(BaseModel):
-    name: untrusted_text(300)
+    name: Annotated[str, Untrusted(300)]
     status: str
     additions: int
     deletions: int
@@ -107,16 +107,16 @@ class UpstreamPullOut(BaseModel):
     repository: str
     number: int
     state: str
-    title: untrusted_text(300)
+    title: Annotated[str, Untrusted(300)]
     files_total: int
     files: List[UpstreamFileOut]
-    diff: untrusted_text(gh.DIFF_CAP + 4)
+    diff: Annotated[str, Untrusted(gh.DIFF_CAP + 4)]
     diff_cut: bool
 
 
 class UpstreamRuleOut(BaseModel):
     path: str
-    text: untrusted_text(gh.RULE_CAP + 4)
+    text: Annotated[str, Untrusted(gh.RULE_CAP + 4)]
     cut: bool
 
 
