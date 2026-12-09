@@ -31,7 +31,7 @@ import logging
 from typing import Iterable, List, Optional, TypeVar
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, QUrl
-from PySide6.QtGui import QCursor, QDesktopServices, QFont, QGuiApplication, QPalette, QTextDocument
+from PySide6.QtGui import QCursor, QDesktopServices, QFont, QGuiApplication, QKeyEvent, QPalette, QTextDocument
 from PySide6.QtGui import Qt as GuiQt   # Qt.mightBeRichText lives in QtGui
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFrame, QGroupBox, QLabel, QPushButton, QToolButton,
                                QVBoxLayout, QWidget)
@@ -120,8 +120,10 @@ def _describe(widget: QWidget, terms: List[str], lang: Optional[str]) -> None:
 
 
 def _plain_f1(event: QEvent) -> bool:
-    """F1 itself (also from a keypad), not Shift+F1, Ctrl+F1 and the like: those stay for the window's shortcuts."""
-    return event.key() == Qt.Key.Key_F1 and not (event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
+    """F1 itself (also from a keypad), not Shift+F1, Ctrl+F1 and the like: those stay for the window's shortcuts. A
+    key press and a shortcut override both arrive as a QKeyEvent; any other event is no F1."""
+    return isinstance(event, QKeyEvent) and event.key() == Qt.Key.Key_F1 \
+        and not (event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier)
 
 
 class HoverCard(QFrame):

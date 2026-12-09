@@ -22,7 +22,7 @@ published pack.
 """
 
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from PySide6.QtCore import Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
@@ -39,6 +39,15 @@ from orchestrator.utils.localization import current_language, tr, ui_text
 PACK_FILTER = "Community packs (*.zip *.lcfpack);;All files (*)"
 
 TRUST_COLORS = {"verified": "#4CAF50", "community": "#2196F3", "local": "#FF9800", "revoked": "#F44336"}
+
+
+def _community(window: Any) -> Any:
+    """The window's community manager (DESIGN round 140). Every action checks for it on the status line before it
+    starts, so the steps after that check, a worker's among them, read it here; a missing one is a fault then."""
+    manager = window.comm_manager
+    if manager is None:
+        raise RuntimeError("Community Manager missing.")
+    return manager
 
 
 class _Task(QThread):
@@ -189,7 +198,7 @@ class CommunityHubWindow(QMainWindow):
         self._run(self._load, self.on_load_finished, refresh)
 
     def _load(self, refresh: bool):
-        return self.comm_manager.listing(refresh)
+        return _community(self).listing(refresh)
 
     def on_load_finished(self, result):
         self.all_items, note = result
@@ -244,7 +253,7 @@ class CommunityHubWindow(QMainWindow):
 
     def install_item(self, item):
         self.status_label.setText(f"Downloading and checking {item.kind} {item.id}...")
-        self._run(self.comm_manager.prepare_install, self.confirm_install, item.kind, item.id)
+        self._run(_community(self).prepare_install, self.confirm_install, item.kind, item.id)
 
     def selected_item(self):
         row = self.table.currentRow()
@@ -314,7 +323,7 @@ class CommunityHubWindow(QMainWindow):
         from orchestrator.Core.trash import Trash
         try:
             trash = Trash.for_framework(self.framework_manager) if accepted.mode == "trash" else None
-            return "done", self.comm_manager.uninstall(item.kind, item.id, accepted, trash=trash, audit=audit)
+            return "done", _community(self).uninstall(item.kind, item.id, accepted, trash=trash, audit=audit)
         except PlanChanged:
             return "changed", None
         except (PermissionError, RuntimeError) as e:
@@ -386,7 +395,7 @@ class CommunityHubWindow(QMainWindow):
     def _prepare_file(self, path: Path, secret: list, senders):
         """In the worker: prepare_install_file with the passphrase, which is dropped right after the call."""
         passphrase = secret.pop() if secret else None
-        return self.comm_manager.prepare_install_file(path, passphrase=passphrase, trusted_senders=senders)
+        return _community(self).prepare_install_file(path, passphrase=passphrase, trusted_senders=senders)
 
     def verify_installed(self):
         """Check installed packs: CommunityManager.verify_installed (`llm-cli zoo verify`) in a worker thread; every
@@ -417,7 +426,7 @@ class CommunityHubWindow(QMainWindow):
         self._run(self._verify_file, self._show_file_verified, Path(path))
 
     def _verify_file(self, path: Path):
-        return self.comm_manager.verify_file(path)
+        return _community(self).verify_file(path)
 
     def _show_file_verified(self, result):
         manifest, problems = result
@@ -494,7 +503,7 @@ class CommunityHubWindow(QMainWindow):
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setDefaultButton(QMessageBox.StandardButton.No)  # deny by default
         if box.exec() != QMessageBox.StandardButton.Yes:
-            self.comm_manager.discard(prepared)
+            _community(self).discard(prepared)
             self.status_label.setText("Not installed.")
             return
         # In the background like the download and the checks: a knowledge pack is imported into the knowledge base
@@ -505,7 +514,7 @@ class CommunityHubWindow(QMainWindow):
 
     def _finish_install(self, prepared):
         """In the worker: CommunityManager.finish_install (`llm-cli zoo install` after the person's "Yes")."""
-        return prepared, self.comm_manager.finish_install(prepared)
+        return prepared, _community(self).finish_install(prepared)
 
     def _installed(self, result):
         prepared, dest = result
@@ -766,7 +775,7 @@ class CommunityExportDialog(QDialog):
         passphrase = secret.pop() if secret else None
         from orchestrator.Core.community_manager import PackReviewNeeded
         try:
-            return self.comm_manager.export_pack(self.kind, self.source, passphrase=passphrase, **arguments)
+            return _community(self).export_pack(self.kind, self.source, passphrase=passphrase, **arguments)
         except PackReviewNeeded as e:   # the person reads this: the places with the originals and the proposals
             raise ValueError(f"{e}\n\nWhere, with the original and the proposal:\n{e.details()}") from None
 

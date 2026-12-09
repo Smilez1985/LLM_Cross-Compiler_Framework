@@ -39,12 +39,13 @@ class OpenAIResponsesAdapter(ProviderAdapter):
                 raise NotConfigured("No OpenAI API key is stored. Add one in the AI settings.", provider=self.provider)
             self.check_credential_kind()
             import openai
-            kwargs = dict(api_key=self._api_key, base_url=self.base_url, max_retries=0, timeout=self.timeout,
-                          default_headers={**self.preset.headers, **self.credential_headers("Authorization"),
-                                           "Authorization": f"Bearer {self._api_key}"})
-            if self.http_client is not None:
-                kwargs["http_client"] = self.http_client
-            self._client = openai.OpenAI(**kwargs)
+            # http_client None is the SDK's own default client
+            self._client = openai.OpenAI(api_key=self._api_key, base_url=self.base_url, max_retries=0,
+                                         timeout=self.timeout,
+                                         default_headers={**self.preset.headers,
+                                                          **self.credential_headers("Authorization"),
+                                                          "Authorization": f"Bearer {self._api_key}"},
+                                         http_client=self.http_client)
             self._client.organization = None
             self._client.project = None
         return self._client

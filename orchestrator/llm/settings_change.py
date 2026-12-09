@@ -674,6 +674,9 @@ class AISettingsChange:
         own = user_value(config, f"ai_base_url_{preset.id}") if preset.base_url_configurable else None
         chain = user_value(config, "ai_fallback_chain") or []
         security = str((get("ai_security_level", "STRICT") if callable(get) else None) or "STRICT").upper()
+
+        def cache_setting(key: str) -> str:   # one of _CACHE_FIELDS: the saved value, "auto" when none is saved
+            return str((get(key, "auto") if callable(get) else None) or "auto").strip().lower()
         return cls(preset, catalog,
                    model=(user_value(config, "ai_model") if saved else None) or preset.model_for("chat") or "",
                    base_url=own or ((user_value(config, "ai_base_url") or "") if saved and preset.base_url_configurable
@@ -684,8 +687,9 @@ class AISettingsChange:
                    fallback_chain=list(chain) if isinstance(chain, (list, tuple)) else parse_fallback(chain),
                    offline_mode=offline_mode(config),
                    enable_rag=bool(get("enable_rag_knowledge", False)) if callable(get) else False,
-                   **{field_name: str((get(key, "auto") if callable(get) else None) or "auto").strip().lower()
-                      for key, field_name in _CACHE_FIELDS.items()},
+                   cache_ram_mib=cache_setting("local_cache_ram_mib"),
+                   cache_keep_minutes=cache_setting("local_cache_keep_minutes"),
+                   kv_cache=cache_setting("local_kv_cache"),
                    cache_over_cap_ok=bool(get(CACHE_OVER_CAP_OK, False)) if callable(get) else False)
 
     @classmethod

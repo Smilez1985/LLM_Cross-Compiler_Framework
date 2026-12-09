@@ -31,8 +31,8 @@ from orchestrator.llm.cloud_cache import MAX_BREAKPOINTS
 from orchestrator.llm.errors import (ANTHROPIC_WORKSPACE_INVALID, NotConfigured, Refused, Truncated,
                                      map_anthropic_error)
 from orchestrator.llm.providers.base import DEFAULT_MAX_TOKENS, ProviderAdapter
-from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, TokenCount,
-                                    ToolCall, ToolSpecLLM, Usage)
+from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, StopReason,
+                                    TokenCount, ToolCall, ToolSpecLLM, Usage)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # pairs with the scalar form fallbacks="default"
 CLAUDE_API_HOSTS = (CLAUDE_API_HOST,)
@@ -42,8 +42,9 @@ WORKSPACE_ID = re.compile(r"^wrkspc_[A-Za-z0-9]+\Z")
 # continued before the call gives up (DESIGN, Ditto as the pilot, step 3c-4b).
 PAUSE_LIMIT = 6
 
-_STOP = {"end_turn": "end", "stop_sequence": "end", "pause_turn": "end", "tool_use": "tool_use",
-         "max_tokens": "max_tokens", "model_context_window_exceeded": "max_tokens", "refusal": "refusal"}
+_STOP: Dict[str, StopReason] = {"end_turn": "end", "stop_sequence": "end", "pause_turn": "end", "tool_use": "tool_use",
+                                "max_tokens": "max_tokens", "model_context_window_exceeded": "max_tokens",
+                                "refusal": "refusal"}
 
 
 def is_claude_api(base_url: Optional[str]) -> bool:
@@ -196,7 +197,10 @@ class AnthropicAdapter(ProviderAdapter):
                 raise Truncated(f"The answer was paused {pauses} times by the provider's own tools and is not "
                                 "complete.", provider=self.provider, result=result)
             pauses += 1
-            params = {**params, "messages": [*params["messages"], result.message.native.payload]}
+            paused = result.message.native
+            if paused is None:  # to_result keeps every answer's blocks as its native turn
+                raise RuntimeError("The paused answer has no native turn to send back.")
+            params = {**params, "messages": [*params["messages"], paused.payload]}
             response = self._create(params, model)
             result = combine(result, self.to_result(response, model))
         if "diagnostics" in params:
@@ -217,7 +221,7 @@ class AnthropicAdapter(ProviderAdapter):
         text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
         calls = [ToolCall(id=b["id"], name=b["name"], arguments=b.get("input") or {})
                  for b in blocks if b.get("type") == "tool_use"]
-        stop = _STOP.get(response.stop_reason or "end_turn", "end")
+        stop: StopReason = _STOP.get(response.stop_reason or "end_turn", "end")
         usage = response.usage
         server = getattr(usage, "server_tool_use", None)
         found = [item["url"] for b in blocks if b.get("type") == "web_search_tool_result"
