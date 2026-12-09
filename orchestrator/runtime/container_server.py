@@ -176,8 +176,8 @@ class DittoDocker(DockerEngine):
 
     def gpu_request(self) -> Any:
         """A request for every NVIDIA GPU (docker run --gpus all)."""
-        import docker
-        return docker.types.DeviceRequest(count=-1, capabilities=[["gpu"]])
+        from docker.types import DeviceRequest
+        return DeviceRequest(count=-1, capabilities=[["gpu"]])
 
     def build_stage(self, context: Path, tag: str, buildargs: Mapping[str, str], labels: Mapping[str, str],
                     target: str, log: Path) -> None:

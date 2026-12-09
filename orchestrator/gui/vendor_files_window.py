@@ -90,8 +90,8 @@ class VendorFilesDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
-        self.result = plain_label("")
-        layout.addWidget(self.result)
+        self.lbl_result = plain_label("")
+        layout.addWidget(self.lbl_result)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_fetch = QPushButton(button_text(self._t("bld.vendor.fetch")), self)
         self.btn_fetch.setObjectName("btn_vendor_fetch")
@@ -127,7 +127,7 @@ class VendorFilesDialog(QDialog):
         if rows and not self.table.selectionModel().selectedRows():
             self.table.selectRow(0)
         if not rows:
-            self.result.setText(self._t("bld.vendor.none", target=one_line(self.target)))
+            self.lbl_result.setText(self._t("bld.vendor.none", target=one_line(self.target)))
         self._enable()
 
     def selected(self) -> Optional[str]:
@@ -165,7 +165,7 @@ class VendorFilesDialog(QDialog):
         if not accepted:
             return False
         vf.accept(self.state_dir, asked, actor="gui", accepted=True)
-        self.result.setText(self._t("bld.vendor.accepted_direct" if asked.entry.file.direct else
+        self.lbl_result.setText(self._t("bld.vendor.accepted_direct" if asked.entry.file.direct else
                                     "bld.vendor.accepted", name=one_line(name)))
         self.refresh()
         return True
@@ -193,7 +193,7 @@ class VendorFilesDialog(QDialog):
             self._problem(e)
             self.refresh()
             return False
-        self.result.setText(self._t("bld.vendor.added", name=one_line(name), sha256=kept.sha256))
+        self.lbl_result.setText(self._t("bld.vendor.added", name=one_line(name), sha256=kept.sha256))
         self.refresh()
         return True
 
@@ -206,7 +206,7 @@ class VendorFilesDialog(QDialog):
         except (vf.VendorProblem, PermissionError, OSError) as e:
             self._problem(e)
             return False
-        self.result.setText(self._t("bld.vendor.added", name=one_line(name), sha256=kept.sha256))
+        self.lbl_result.setText(self._t("bld.vendor.added", name=one_line(name), sha256=kept.sha256))
         self.refresh()
         return True
 

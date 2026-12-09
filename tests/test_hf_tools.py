@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 import requests
+import requests.adapters
 
 from orchestrator.Core import hf_hub
 from orchestrator.Core.hf_hub import HubFetcher, HubFile, classify_license
@@ -261,7 +262,7 @@ class TestToken:
         seen = []
 
         class Adapter(requests.adapters.HTTPAdapter):
-            def send(self, request, **kwargs):
+            def send(self, request, stream=False, timeout=None, verify=True, cert=None, proxies=None):
                 seen.append((request.url, request.headers.get("Authorization")))
                 response = requests.Response()
                 response.request, response.url = request, request.url

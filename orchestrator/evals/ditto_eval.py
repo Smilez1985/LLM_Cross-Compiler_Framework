@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, Generator, List, Optional, Sequence
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -1196,7 +1196,7 @@ class _TemporaryKnowledgeConfig:
 
 
 @contextlib.contextmanager
-def temporary_knowledge_base(framework) -> Iterator["RAGManager"]:
+def temporary_knowledge_base(framework) -> Generator["RAGManager", None, None]:
     """A knowledge base on embedded storage in a temporary folder, deleted afterwards; the user's own knowledge
     base is not touched. The embedding models come from the framework's models folder: downloaded there on
     first use unless offline mode is on, and used from there offline afterwards."""

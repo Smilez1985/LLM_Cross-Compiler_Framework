@@ -7,7 +7,7 @@ lock is ever left behind). Not reentrant: take it once per read-modify-write.
 
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator, Union
+from typing import Generator, Union
 
 from filelock import FileLock, Timeout
 
@@ -17,7 +17,7 @@ class LockTimeout(TimeoutError):
 
 
 @contextmanager
-def file_lock(path: Union[str, Path], timeout: float = 30.0) -> Iterator[None]:
+def file_lock(path: Union[str, Path], timeout: float = 30.0) -> Generator[None, None, None]:
     """Holds the lock file `path` (created with mode 0600) for the duration of the block."""
     path = Path(path)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

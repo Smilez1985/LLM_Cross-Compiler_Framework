@@ -575,7 +575,7 @@ class CommunityExportDialog(QDialog):
         self.framework_manager, self.kind, self.source = framework_manager, kind, source
         self.comm_manager = getattr(framework_manager, "community_manager", None)
         self.lang = current_language()
-        self.result = None
+        self.export_result = None
         self._task = None
         self._export_task = None
         self.recipient_files: list = []
@@ -771,7 +771,7 @@ class CommunityExportDialog(QDialog):
             raise ValueError(f"{e}\n\nWhere, with the original and the proposal:\n{e.details()}") from None
 
     def _created(self, result):
-        self.result = result
+        self.export_result = result
         text = result.summary() + "\n\nReview the changes above before you share the pack."
         if result.encrypted:
             text += "\n" + self._t("zoo.export.encrypted_no_pr")
@@ -789,17 +789,17 @@ class CommunityExportDialog(QDialog):
         publishing is a release of its own. Then submit_contribution in a worker thread."""
         from orchestrator.Core.community_manager import submit_contribution
         from orchestrator.gui.plain import ask
-        if self.result is None or self.result.encrypted:
+        if self.export_result is None or self.export_result.encrypted:
             self.output.appendPlainText("\n" + self._t("zoo.export.encrypted_no_pr"))
             return
         if not ask(self, self._t("zoo.export.submit.title"), self._t("zoo.export.submit.ask")):
-            self.output.appendPlainText("\n" + self._t("zoo.export.submit.no", path=str(self.result.path)))
+            self.output.appendPlainText("\n" + self._t("zoo.export.submit.no", path=str(self.export_result.path)))
             return
         config = getattr(self.framework_manager, "config", None)
         repo = config.get("community_repo", "") if config is not None else ""
         self.pr_btn.setEnabled(False)
         self.output.appendPlainText("\nHanding the pack to a pull request...")
-        self._task = _Task(submit_contribution, self.result.path, repo, self.kind)
+        self._task = _Task(submit_contribution, self.export_result.path, repo, self.kind)
         self._task.done.connect(self._submitted)
         self._task.failed.connect(self._not_submitted)
         self._task.start()
@@ -821,5 +821,5 @@ class CommunityExportDialog(QDialog):
         super().done(result)
 
     def show_folder(self):
-        if self.result is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.result.path.parent)))
+        if self.export_result is not None:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.export_result.path.parent)))

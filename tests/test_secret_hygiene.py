@@ -243,6 +243,16 @@ def test_debug_http_logs_sdk_debug_output_to_stderr_redacted(redacted_logging, c
     assert not logging.getLogger("openai").isEnabledFor(logging.DEBUG) and "after" not in capsys.readouterr().err
 
 
+def test_the_debug_http_handler_follows_the_stderr_of_the_moment_and_takes_no_other_stream(monkeypatch):
+    handler = redaction._StderrHandler()
+    replaced = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", replaced)
+    assert handler.stream is replaced
+    with pytest.raises(AttributeError, match="current sys.stderr"):
+        handler.setStream(io.StringIO())
+    assert handler.stream is replaced
+
+
 def test_setup_logging_installs_the_redaction_and_caps_the_sdk_loggers(redacted_logging):
     from orchestrator.utils.logging import setup_logging
 

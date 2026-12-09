@@ -90,7 +90,7 @@ def test_a_model_that_does_not_fit_is_said_plainly():
     huge = LOAD.replace("rss_kib=921600 hwm_kib=921600", "rss_kib=2900000 hwm_kib=2900000") \
                .replace("rss_kib=1036288 hwm_kib=1036288", "rss_kib=3014688 hwm_kib=3014688")
     tight = measure.derive(record(load=huge))
-    assert not tight.fits and tight.ctx < measure.CTX_MIN and "board_file" and "ctx=0\n" in tight.board_file()
+    assert not tight.fits and tight.ctx < measure.CTX_MIN and "ctx=0\n" in tight.board_file()
     assert measure.person_lines(tight, "de")[1].startswith("Das Modell passt nicht")
 
 

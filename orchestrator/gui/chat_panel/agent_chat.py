@@ -253,7 +253,7 @@ class FormDialog(QDialog):
 
 class _Bridge(QObject):
     """Signals from the agent's threads to the GUI thread."""
-    event = Signal(object)                 # an AgentEvent
+    agent_event = Signal(object)           # an AgentEvent
     ask = Signal(str, object, object)      # kind ("permission" | "form"), question, waiter dict
     finished = Signal(object)              # the stop reason, or an exception
 
@@ -267,7 +267,7 @@ class _GuiHost:
         self.closed = threading.Event()
 
     def on_event(self, event: Any) -> None:
-        self.bridge.event.emit(event)
+        self.bridge.agent_event.emit(event)
 
     def _ask(self, kind: str, question: Any) -> Any:
         waiter = {"done": threading.Event(), "answer": None}
@@ -306,7 +306,7 @@ class AgentChat(QObject):
         self.current_name = ""
         self.running = False
         self.bridge = _Bridge(self)
-        self.bridge.event.connect(self._on_event, Qt.ConnectionType.QueuedConnection)
+        self.bridge.agent_event.connect(self._on_event, Qt.ConnectionType.QueuedConnection)
         self.bridge.ask.connect(self._on_ask, Qt.ConnectionType.QueuedConnection)
         self.bridge.finished.connect(self._on_finished, Qt.ConnectionType.QueuedConnection)
         self.live.stop_requested.connect(self.stop)

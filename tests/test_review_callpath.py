@@ -174,7 +174,7 @@ def test_resolve_healing_decides_nothing_without_the_facts_it_was_shown(tmp_path
     except Exception:  # a stand-in service: only the handler matters here
         pass
     spec = registry.get("resolve_healing")
-    inp = spec.input_model(request_id="req_1", approve=True)
+    inp = spec.input_model.model_validate({"request_id": "req_1", "approve": True})
     with pytest.raises(ToolError) as exc:
         spec.handler(inp, ToolContext("mcp"))
     assert "nothing was applied" in exc.value.message and decided == []

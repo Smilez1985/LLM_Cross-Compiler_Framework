@@ -71,7 +71,8 @@ class TestWhatIsRead:
         system. Simulated here with paths that compare as on Windows."""
         from orchestrator.Core import rag_manager
 
-        class WindowsOrder(type(Path())):
+        # the concrete path class of this system (Path itself takes no subclass before Python 3.12)
+        class WindowsOrder(type(Path())):  # ty: ignore[unsupported-base]
             def __lt__(self, other):
                 return [part.lower() for part in self.parts] < [part.lower() for part in other.parts]
 
