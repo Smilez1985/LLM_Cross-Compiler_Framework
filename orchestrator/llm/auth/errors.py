@@ -13,7 +13,7 @@ chat path (orchestrator/llm/errors.py) and the credential check (validate.py).
 
 import re
 from dataclasses import dataclass
-from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, TypedDict
 from urllib.parse import urlparse
 
 from orchestrator.llm.errors import (ANTHROPIC_ADMIN_KEY, ANTHROPIC_AUTH, ANTHROPIC_WORKSPACE_INVALID,
@@ -290,9 +290,25 @@ def signin_url(body: Any) -> Optional[str]:
     return None
 
 
+class MessageValues(TypedDict, total=False):
+    """The values a credential check fills into every message and action of its errors (llm/auth/validate.py)."""
+    provider_label: str
+    engine: str
+    url: str
+    where: str
+    key_page: Optional[str]
+
+
+class CauseValues(TypedDict, total=False):
+    """The values a recognized cause adds to its message and actions (classify), beside the caller's own."""
+    workspace: str      # the Anthropic workspace the answer named
+    signin_url: Optional[str]  # where Ollama's sign-in continues (None: not named, no link)
+    profile: str        # the `ant auth login` profile, quoted (set by the caller)
+
+
 def classify(preset: Any, status: int, detail: str = "", body: Any = None, *, headers: Any = None,
              base_url: Optional[str] = None, profile: bool = False, error_type: Optional[str] = None,
-             error_code: Optional[str] = None, during: str = "request") -> Optional[Tuple[str, Dict[str, Any]]]:
+             error_code: Optional[str] = None, during: str = "request") -> Optional[Tuple[str, CauseValues]]:
     """(code, values for the message) for an answer with a known cause, None otherwise.
     `during` is "models" for the credential check (a model list), "request" otherwise."""
     lowered = (detail or "").lower()
