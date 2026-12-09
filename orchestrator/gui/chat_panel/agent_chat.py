@@ -24,6 +24,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QFrame, QHBoxLayout,
                                QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget)
 
+from orchestrator.Core.chat_feed import FeedLevel
 from orchestrator.gui.chat_panel.bubbles import make_button, text_label
 from orchestrator.gui.plain import button_text, one_line, plain_tooltip
 from orchestrator.utils.localization import ui_text
@@ -291,7 +292,7 @@ class AgentChat(QObject):
     busy_changed = Signal(bool)
 
     def __init__(self, framework: Any, live: AgentLive, post_reply: Callable[[str, str], None],
-                 notice: Callable[[str, str], None], open_approvals: Callable[[], None],
+                 notice: Callable[[str, FeedLevel], None], open_approvals: Callable[[], None],
                  parent: Optional[QWidget] = None, lang: str = "en"):
         super().__init__(parent)
         self.framework = framework

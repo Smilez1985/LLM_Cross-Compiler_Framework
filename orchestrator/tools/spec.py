@@ -97,7 +97,7 @@ class Fact:
 # The three kinds of warnings (design 4.1): an AI with a delegation may decide a situation warning itself; security
 # and legal warnings always go to the person.
 WarningKind = Literal["situation", "security", "legal"]
-WARNING_KINDS: Tuple[str, ...] = get_args(WarningKind)
+WARNING_KINDS: Tuple[WarningKind, ...] = get_args(WarningKind)
 # A warning code as the catalogue, the audit log (`warnings`) and the chat feed's warning rows write it.
 WARNING_CODE_RE = r"^[a-z][a-z0-9_]{1,47}$"
 _WARNING_CODE = re.compile(WARNING_CODE_RE)
@@ -190,9 +190,9 @@ class CallWarning:
             raise ValueError("; ".join(problems))
 
     @property
-    def kind(self) -> str:
+    def kind(self) -> WarningKind:
         kind = getattr(warning_spec(self.code), "kind", None)
-        return kind if kind in WARNING_KINDS else "security"
+        return WARNING_KINDS[WARNING_KINDS.index(kind)] if kind in WARNING_KINDS else "security"
 
     def ai_text(self) -> str:
         """The English text an AI gets (the catalogue's template filled with the numbers; never external text)."""

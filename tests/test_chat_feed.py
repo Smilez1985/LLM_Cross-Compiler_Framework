@@ -270,6 +270,15 @@ class TestWhatIsStored:
         with pytest.raises(ValueError, match="unknown program"):
             chat_feed.feed_program_of("web")
 
+    def test_the_closed_words_of_a_row_are_one_type_each(self):
+        """The kinds are read from FeedKind (one list for the model and the checks); a warning whose code the
+        catalogue does not know is a security warning, also as a type."""
+        from typing import get_args
+        from orchestrator.tools.spec import CallWarning
+        assert chat_feed.FEED_KINDS == get_args(chat_feed.FeedKind) and len(set(chat_feed.FEED_KINDS)) == 16
+        assert CallWarning("no_such_code_here").kind == "security"
+        assert chat_feed.WarningRow.of(CallWarning("no_such_code_here")).kind == "security"
+
     def test_parameters_are_one_line_and_marked_by_origin(self, store):
         writer = FeedWriter(store, "gui")
         stored = writer.write("notice", framework_sender(), text_key="chat.history.line",
