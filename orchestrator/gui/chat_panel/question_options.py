@@ -13,7 +13,7 @@ from typing import Any, List, Optional
 from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QToolButton, QVBoxLayout, QWidget
 
 from orchestrator.gui.ai_choice import chosen, fill_models, fill_providers
-from orchestrator.gui.plain import button_text, one_line, plain_label, plain_tooltip
+from orchestrator.gui.plain import button_text, editable_field, one_line, plain_label, plain_tooltip
 from orchestrator.utils.localization import ui_text
 
 
@@ -137,9 +137,7 @@ class QuestionOptions(QWidget):
         self.lbl_model.setText(ui_text("ditto_models.chat.model", lang))
         self.cb_provider.setAccessibleName(ui_text("ditto_models.chat.provider", lang))
         self.cb_model.setAccessibleName(ui_text("ditto_models.chat.model", lang))
-        model_field = self.cb_model.lineEdit()   # there since the box is editable (__init__)
-        if model_field is not None:
-            model_field.setPlaceholderText(ui_text("ditto_models.chat.model_placeholder", lang))
+        editable_field(self.cb_model).setPlaceholderText(ui_text("ditto_models.chat.model_placeholder", lang))
         self.cb_provider.setItemText(0, ui_text("ditto_models.chat.settings", lang))
         self.lbl_once.setText(ui_text("ditto_models.chat.once", lang))
 

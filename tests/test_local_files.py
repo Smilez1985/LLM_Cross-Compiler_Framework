@@ -122,6 +122,14 @@ class TestDeniedFolders:
         # refusal comes before the denied-folder check (it said "framework's own folder" before).
         assert error.code == "invalid_value" and "contains the framework's own per-user folder" in str(error)
 
+    def test_folders_are_added_only_where_there_is_a_per_user_folder(self, tmp_path):
+        """Without a per-user folder nothing can be added or removed: a refusal the window and the CLI show, not an
+        AttributeError on a missing store."""
+        assert isinstance(LocalFiles(tmp_path / "state", {"models": tmp_path}).folder_store(), FolderStore)
+        with pytest.raises(LocalFileError) as caught:
+            LocalFiles(None, {"models": tmp_path}).folder_store()
+        assert caught.value.code == "not_supported" and "no per-user folder" in str(caught.value)
+
     def test_data_folders_inside_the_per_user_folder_stay_usable(self, tmp_path):
         """A read-only installation keeps models_dir in the per-user folder; only that subfolder is shared."""
         state = tmp_path / "state"
