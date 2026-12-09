@@ -23,7 +23,7 @@ import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypedDict
 
 import yaml
 from pydantic import BaseModel
@@ -58,6 +58,14 @@ class ServerWindow(BaseModel):
     max_output: Optional[int] = None
     how: str
     cache: bool = True
+
+
+class _LocalServerFacts(TypedDict):
+    """What a window read from the local server states however it was learned (ContextWindow's fields)."""
+    provider: str
+    model: str
+    checked_at: str
+    started: Optional[int]
 
 
 class ContextWindow(BaseModel):
@@ -194,7 +202,8 @@ def _local(client: Any, target: Any, now: float) -> Optional[ContextWindow]:
         endpoint = None
     if endpoint is None:
         return None
-    base = dict(provider=target.provider, model=target.model, checked_at=_now_iso(now), started=endpoint.ctx)
+    base = _LocalServerFacts(provider=target.provider, model=target.model, checked_at=_now_iso(now),
+                             started=endpoint.ctx)
     if endpoint.n_ctx:
         confirmed = None if endpoint.ctx is None else endpoint.ctx == endpoint.n_ctx
         return ContextWindow(tokens=endpoint.n_ctx, source="local_server", confirmed=confirmed,

@@ -24,7 +24,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Literal, Optional, Sequence, Tuple, TypedDict
 
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.logging import get_logger
@@ -701,7 +701,28 @@ def _candidates(root: Path, label: str):
             yield (rel_here / name).as_posix(), False
 
 
-def _classify(path: Path, is_dir: bool, folder_kind: str) -> Tuple[Optional[str], str]:
+FileKind = Literal["model", "dataset"]
+
+
+class LocalFileEntry(TypedDict):
+    """One listed file or Hugging Face model folder (LocalFiles.list)."""
+    file_id: str
+    ref: str
+    kind: FileKind
+    format: str
+    pickle: bool          # PyTorch pickle weights (they can run code when loaded)
+    size_bytes: int
+    modified: str         # ISO time, UTC
+
+
+class _Candidate(TypedDict):
+    ref: str
+    kind: FileKind
+    format: str
+    is_dir: bool
+
+
+def _classify(path: Path, is_dir: bool, folder_kind: str) -> Tuple[Optional[FileKind], str]:
     """(model or dataset, format) of a candidate; (None, "") for anything else."""
     if is_dir:
         return ("model", "huggingface") if folder_kind != "dataset" else (None, "")
@@ -783,24 +804,25 @@ class LocalFiles:
                 if str(real) != str(entry.get("real_path")) or _identity(real) != (entry.get("dev"), entry.get("ino")):
                     problem = ("it changed since it was added (it now leads to another folder); the user confirms "
                                f"it again with 'llm-cli tools folders add <its folder> --label {entry['label']}'")
-                elif unsafe_root(real, self.state_dir):  # e.g. the per-user folder moved into it since
-                    problem = (f"the folder {unsafe_text[unsafe_root(real, self.state_dir)]} and cannot be shared "
-                               "with AI clients any more")
+                elif unsafe := unsafe_root(real, self.state_dir):  # e.g. the per-user folder moved into it since
+                    problem = f"the folder {unsafe_text[unsafe]} and cannot be shared with AI clients any more"
             except (OSError, RuntimeError):
                 problem = "it does not exist any more"
             result.append(AllowedFolder(str(entry["label"]), path, str(entry.get("kind", "any")), False, real,
                                         problem))
         return result
 
-    def _folder(self, label: str) -> AllowedFolder:
+    def _root(self, label: str) -> Path:
+        """The real path of the usable folder `label`; LocalFileError for an unknown or unusable one."""
         folders = {f.label: f for f in self.folders()}
         hint = labels_hint([f.label for f in folders.values() if not f.problem])
         folder = folders.get(label)
         if folder is None:
             raise LocalFileError(f"There is no folder labelled '{label}'.", next_step=hint)
-        if folder.problem:
-            raise LocalFileError(f"The folder '{label}' cannot be used: {folder.problem}.", next_step=hint)
-        return folder
+        if folder.problem or folder.real_path is None:  # without a problem it always has its real path
+            raise LocalFileError(f"The folder '{label}' cannot be used: {folder.problem or 'it does not exist'}.",
+                                 next_step=hint)
+        return folder.real_path
 
     def denied(self) -> List[Denied]:
         return denied_folders(self.state_dir, self.data_folders())
@@ -814,60 +836,63 @@ class LocalFiles:
             return self._resolve_id(reference)
         labels = [f.label for f in self.folders() if not f.problem]
         label, relative = split_reference(reference, labels)
-        folder = self._folder(label)
-        root = folder.real_path
+        root = self._root(label)
         ref = f"{label}:{relative}"
         try:
             resolved = (root / relative).resolve(strict=True)
         except (OSError, RuntimeError):
             raise LocalFileError(f"{ref} does not exist.", next_step=labels_hint(labels)) from None
         _confine(resolved, root, self.denied(), ref)
+        root_id = _identity(root)
+        if root_id is None:  # the folder vanished since it was resolved
+            raise LocalFileError(f"{ref} does not exist.", next_step=labels_hint(labels))
         is_dir = resolved.is_dir()
         identity = _current_identity(resolved, is_dir)
         digest = hashlib.sha256(f"{ref}\0{identity}".encode("utf-8", "surrogatepass")).hexdigest()[:16]
-        pin = LocalFilePin(f"lf_{digest}", ref, label, relative, str(root), _identity(root), str(resolved), identity,
+        pin = LocalFilePin(f"lf_{digest}", ref, label, relative, str(root), root_id, str(resolved), identity,
                            is_dir, str(self.state_dir) if self.state_dir else None,
                            tuple(str(p) for p in self.data_folders()))
         self._remember(pin)
         return pin
 
     def list(self, kind: str = "any", query: str = "", page: int = 1,
-             page_size: int = LIST_PAGE) -> Tuple[List[Dict[str, object]], List[AllowedFolder], int]:
+             page_size: int = LIST_PAGE) -> Tuple[List[LocalFileEntry], List[AllowedFolder], int]:
         """The model and dataset files of the usable folders (list_local_files): each resolved like a reference
         (inside its folder, outside every denied folder, one hard link), so a listed id always resolves. A Hugging
         Face model folder (with config.json) is one entry. Links are not followed into other folders, hidden files,
         unfinished downloads and the framework's own embedding cache are left out. Returns (entries of the page, the
         folders, how many entries match). Each entry: file_id, ref, kind, format, pickle, size_bytes, modified."""
         query = (query or "").strip().lower()
-        folders = [f for f in self.folders() if not f.problem and f.real_path is not None]
-        found: List[Dict[str, object]] = []
+        usable = [(f, f.real_path) for f in self.folders() if not f.problem and f.real_path is not None]
+        folders = [f for f, _root in usable]
+        found: List[_Candidate] = []
         scanned = 0
-        for folder in folders:
-            for relative, is_dir in _candidates(folder.real_path, folder.label):
+        for folder, root in usable:
+            for relative, is_dir in _candidates(root, folder.label):
                 scanned += 1
                 if scanned > MAX_LIST_SCAN:
                     break
-                entry_kind, fmt = _classify(folder.real_path / relative, is_dir, folder.kind)
+                entry_kind, fmt = _classify(root / relative, is_dir, folder.kind)
                 if entry_kind is None or (kind != "any" and entry_kind != kind):
                     continue
                 ref = f"{folder.label}:{relative}"
                 if query and query not in ref.lower():
                     continue
-                found.append({"ref": ref, "kind": entry_kind, "format": fmt, "is_dir": is_dir})
+                found.append(_Candidate(ref=ref, kind=entry_kind, format=fmt, is_dir=is_dir))
         total = len(found)
         start = (max(1, int(page)) - 1) * page_size
-        entries = []
+        entries: List[LocalFileEntry] = []
         for item in found[start:start + page_size]:
             try:
-                pin = self.resolve(str(item["ref"]))
+                pin = self.resolve(item["ref"])
                 st = os.stat(pin.path)
             except (LocalFileError, OSError):
                 continue  # refused (a link out of the folder, a hard link, a denied folder): never listed
             size = _folder_size(Path(pin.path)) if pin.is_dir else int(st.st_size)
-            entries.append({"file_id": pin.file_id, "ref": pin.ref, "kind": item["kind"], "format": item["format"],
-                            "pickle": item["format"] == "pytorch", "size_bytes": size,
-                            "modified": datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(
-                                timespec="seconds")})
+            entries.append(LocalFileEntry(file_id=pin.file_id, ref=pin.ref, kind=item["kind"], format=item["format"],
+                                          pickle=item["format"] == "pytorch", size_bytes=size,
+                                          modified=datetime.fromtimestamp(st.st_mtime, timezone.utc).isoformat(
+                                              timespec="seconds")))
         return entries, folders, total
 
     def ref_of(self, file_id: str) -> Optional[str]:
@@ -912,7 +937,7 @@ class LocalFiles:
         if path is None:
             return
         try:
-            with file_lock(self.state_dir / ".local_files.lock", timeout=10):
+            with file_lock(path.parent / ".local_files.lock", timeout=10):  # the per-user folder
                 files = self._load_index()
                 files[pin.file_id] = {"ref": pin.ref, "identity": list(pin.identity), "seen": _now()}
                 if len(files) > MAX_INDEX_ENTRIES:

@@ -25,7 +25,7 @@ every scope is "outside" and the tool asks.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -38,7 +38,27 @@ DURATION_LABELS = {"revoke": "until I revoke it (it lapses after 90 days without
 SHARED_CALLER = "mcp"
 SHARED_CALLER_DURATIONS = ("30d", "24h")
 DECLINED_COOLDOWN = timedelta(hours=24)   # a declined scope cannot be requested again before this
-CREATED_VIA = ("gui", "cli", "ditto-gui", "ditto-cli")
+# How wide a standing approval reaches (this exact thing, or any of its kind), and where a person made it.
+GrantWidth = Literal["this", "any"]
+CreatedVia = Literal["gui", "cli", "ditto-gui", "ditto-cli"]
+GRANT_WIDTHS: Tuple[GrantWidth, ...] = get_args(GrantWidth)
+CREATED_VIA: Tuple[CreatedVia, ...] = get_args(CreatedVia)
+
+
+def grant_width(value: str) -> GrantWidth:
+    """`value` as a width of a standing approval; ValueError for anything else."""
+    for width in GRANT_WIDTHS:
+        if value == width:
+            return width
+    raise ValueError("That choice is not offered for this call.")
+
+
+def created_via(value: str) -> CreatedVia:
+    """`value` as the place a standing approval was made; ValueError for anything else."""
+    for place in CREATED_VIA:
+        if value == place:
+            return place
+    raise ValueError("That choice is not offered for this call.")
 
 # The tools that never get a standing approval (design 6.10): they run code or commands on another device, change the
 # framework for every AI, read third-party sites, add AI-written code, sign under the person's identity, act on
@@ -81,10 +101,10 @@ class Grant(BaseModel):
     tool: str = Field(max_length=64)
     scope: Dict[str, Any]                       # from the tool's GrantRule, over facts the framework looked up
     summary: str = Field(max_length=500)        # the scope in plain words (framework text)
-    width: Literal["this", "any"] = "this"
+    width: GrantWidth = "this"
     rule_version: int = Field(ge=1)
     created: str
-    created_via: Literal["gui", "cli", "ditto-gui", "ditto-cli"]
+    created_via: CreatedVia
     expires: Optional[str] = None               # None: until revoked (it still lapses after 90 days without use)
     token_created: Optional[str] = None         # for a named token: when that token was created (a new token of the
     #                                             same name never inherits it)
@@ -130,7 +150,7 @@ class ScopeRule:
     scope: Callable[[Dict[str, Any], str], Optional[Dict[str, Any]]]
     covers: Callable[[Dict[str, Any], Dict[str, Any]], bool]
     summary: Callable[[Dict[str, Any]], str]
-    widths: Tuple[str, ...] = ("this",)
+    widths: Tuple[GrantWidth, ...] = ("this",)
 
 
 @dataclass(frozen=True)

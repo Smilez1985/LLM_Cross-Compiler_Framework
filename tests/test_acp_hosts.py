@@ -7,6 +7,7 @@ never adds, installs, signs in or starts an agent), offline mode, the exact-vers
 registry, removal through Core/deletion and the channel label the MCP server gets. Qt-free: they run headless too."""
 
 import ast
+import asyncio
 import io
 import json
 import os
@@ -190,6 +191,34 @@ def test_file_system_requests_are_refused(running):
     session.prompt("fs")
     assert read(report)["fs"] == ["refused -32601"]
     assert any(e.kind == "notice" for e in host.events)
+
+
+def test_the_client_answers_every_method_of_the_sdk_client():
+    """The framework's side of the connection has every member of the SDK's Client protocol: what it does not offer
+    (MCP over ACP: the agent reaches the tools through the MCP server it got at session/new) is refused with
+    method_not_found and a notice to the person, like the file system and the terminal."""
+    from acp.interfaces import Client
+    from orchestrator.Core.acp_client import _Client
+
+    members = [name for name in vars(Client) if not name.startswith("_") and callable(vars(Client)[name])]
+    assert {"connect_mcp", "disconnect_mcp", "mcp_message", "notify_mcp", "on_connect"} <= set(members)
+    assert [name for name in members if not callable(getattr(_Client, name, None))] == []
+
+    class Session:
+        notices = []
+
+        def _notice(self, text):
+            self.notices.append(text)
+
+    client = _Client(Session())
+    for call, method in ((client.connect_mcp("server-1"), "mcp/connect"),
+                         (client.disconnect_mcp("connection-1"), "mcp/disconnect"),
+                         (client.mcp_message("connection-1", "tools/list"), "mcp/message")):
+        with pytest.raises(acp.RequestError) as refused:
+            asyncio.run(call)
+        assert refused.value.code == -32601 and method in Session.notices[-1]
+    assert asyncio.run(client.notify_mcp("connection-1", "notifications/initialized")) is None
+    assert len(Session.notices) == 3
 
 
 def test_a_form_is_asked_but_a_secret_form_is_declined(running):

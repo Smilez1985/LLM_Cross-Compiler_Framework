@@ -55,7 +55,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypedDict, Union
 from orchestrator.utils.actors import is_person
 
 # --- closed vocabularies ---------------------------------------------------------------------------------------------
@@ -696,6 +696,15 @@ def window_of(object_name: Optional[str]) -> Optional[str]:
 
 # --- rendering -------------------------------------------------------------------------------------------------------
 
+class _StepFacts(TypedDict):
+    """What a Rendered states about its step for every audience (Rendered's fields)."""
+    step_id: str
+    url: str
+    planned: bool
+    runnable: bool
+    person_only: Optional[str]
+
+
 @dataclass(frozen=True)
 class Rendered:
     """One step as an audience reads it. `text`: the line; `target`: the objectName an [Open] button triggers (gui;
@@ -802,8 +811,8 @@ def _render_one(step: Step, next_step: NextStep, audience: str, lang: str, chann
             target = step.target
         except KeyError:
             path = ""
-    common = dict(step_id=step.id, url=step.url, planned=step.planned, runnable=step.runnable,
-                  person_only=step.person_only)
+    common = _StepFacts(step_id=step.id, url=step.url, planned=step.planned, runnable=step.runnable,
+                        person_only=step.person_only)
     if audience == "cli":
         if command:
             return Rendered(text=f"{own_text('steps.next', lang)}: {label}: {command}", command=command, **common)
@@ -1112,7 +1121,7 @@ def run_proposal(prop: CommandProposal, on_line: Optional[Callable[[str], Any]] 
     except OSError as e:
         reason = _clean_line(str(e)) or type(e).__name__
         return ProposalResult("not_started", None, (), own_text("steps.result.not_started", lang, reason=reason))
-    if stdin_text:
+    if stdin_text and proc.stdin is not None:  # stdin is a pipe whenever there is text to send
         try:
             proc.stdin.write(stdin_text)
             proc.stdin.close()

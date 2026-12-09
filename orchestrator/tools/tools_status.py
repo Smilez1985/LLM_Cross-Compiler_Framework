@@ -32,7 +32,9 @@ from orchestrator.utils.any_path import last_part
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.untrusted import sanitize_untrusted
 
-SECTIONS = ("framework", "host", "local_runtime", "knowledge", "ai_access", "permissions", "audit")
+# The sections of get_status (design 2.9): the one source of its input's choices.
+StatusSection = Literal["framework", "host", "local_runtime", "knowledge", "ai_access", "permissions", "audit"]
+SECTIONS: Tuple[StatusSection, ...] = get_args(StatusSection)
 AUDIT_ROWS = 30
 
 # --- the settings an AI may read and change (design 2.9; threat model 6.G) -----------------------------------------
@@ -331,8 +333,12 @@ class CannotIn(BaseModel):
     next_step: Optional[str] = Field(default=None, max_length=300)
 
 
+# What the framework's facts say about a reported "cannot" (check_cannot).
+Checked = Literal["confirmed", "contradicted", "premature", "unchecked"]
+
+
 class CannotOut(ToolOutput):
-    checked: Literal["confirmed", "contradicted", "premature", "unchecked"]
+    checked: Checked
     facts: List[str] = Field(default_factory=list, description="Written by the framework from its own state")
     say_to_user: str = Field(description="One sentence built only from the framework's facts")
     try_first: List[str] = Field(default_factory=list, description="Tools to call before reporting a cannot")
@@ -549,8 +555,8 @@ def local_runtime_section(framework) -> LocalRuntimeSection:
     try:
         from orchestrator.runtime.bench import BenchRunner
         rows = BenchRunner(Path(framework.config.user_state_dir)).latest(5)
-        section.benchmarks = [BenchmarkSummary(**{k: r.get(k) for k in BenchmarkSummary.model_fields
-                                                  if r.get(k) is not None}) for r in rows
+        section.benchmarks = [BenchmarkSummary.model_validate({k: r.get(k) for k in BenchmarkSummary.model_fields
+                                                               if r.get(k) is not None}) for r in rows
                               if r.get("run_id") and r.get("kind") and r.get("where")]
     except Exception:  # noqa: BLE001 - no runs or an unreadable index: none shown
         section.benchmarks = []
@@ -571,7 +577,7 @@ def knowledge_section(framework) -> KnowledgeSection:
     section.connected = bool(status.get("connected"))
     section.vector_count = int(status.get("vector_count") or 0)
     section.mode = status.get("mode")
-    section.storage = scheme_and_host(storage) if "://" in storage else "embedded in the per-user folder"
+    section.storage = (scheme_and_host(storage) or "") if "://" in storage else "embedded in the per-user folder"
     section.embedding_model = status.get("embedding_model")
     section.store_format = status.get("store_format")
     if status.get("error"):  # its text can quote a server's reply: only that there is a problem is shown
@@ -664,7 +670,8 @@ def session_entries(registry, ctx) -> List[Dict[str, Any]]:
     return out
 
 
-def check_cannot(inp: CannotIn, ctx, registry, framework, no_tool: Dict[str, str]) -> Tuple[str, List[str], List[str]]:
+def check_cannot(inp: CannotIn, ctx, registry, framework,
+                 no_tool: Dict[str, str]) -> Tuple[Checked, List[str], List[str]]:
     """(checked, facts, tools to try first) from framework facts only, never from the free text of the report."""
     reason, tool = inp.reason, (inp.tool or "").strip() or None
     action = inp.action
@@ -687,7 +694,7 @@ def check_cannot(inp: CannotIn, ctx, registry, framework, no_tool: Dict[str, str
     of_tool = [e for e in entries if tool and e.get("tool") == tool]
     try_first = [t for t in TRY_FIRST.get(reason, ()) if _known(registry, t)]
 
-    def premature() -> Tuple[str, List[str], List[str]]:
+    def premature() -> Tuple[Checked, List[str], List[str]]:
         return ("premature", ["This session made no call yet that could have found this out."
                               if not entries else f"This session made no call to {said if tool else 'a tool that could help'}."],
                 try_first)
@@ -774,7 +781,7 @@ def _disk_of(path: Path) -> str:
     return device_of(path)
 
 
-def disk_fact(framework) -> Tuple[str, List[str], List[str]]:
+def disk_fact(framework) -> Tuple[Checked, List[str], List[str]]:
     """The free space of the disks builds use: the cache, the output folder and the framework's build folder, where a
     build is written first (eighth round, answer 3). Folders on one disk are named together, by label only. A folder
     not made yet is measured on its nearest existing folder. The one disk rule (A4, disk_plan.room): a disk is full

@@ -32,7 +32,7 @@ presents must be the trusted one, and the question shows its fingerprint.
 
 import threading
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, get_args
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, TypedDict, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -60,6 +60,16 @@ OLDER_BUILDS_NOTE = ("The older runtime builds stay on the board; the framework 
 SOURCE_SIZE = 300 * 1000 ** 2          # the pinned source with its unpacked tree (estimate)
 BUILD_SIZE = 2 * 1000 ** 3              # one build folder with its intermediate files (estimate)
 GB = 1000 ** 3
+
+
+class _BoardToolOptions(TypedDict):
+    """The options every tool on a trusted board shares (passed to its ToolSpec as keywords)."""
+    takes_context: bool
+    open_world: bool
+    default_decision: Decision
+    max_decision: Decision
+    fields: Dict[str, FieldMeta]
+    examples: Tuple[Dict[str, Any], ...]
 
 
 def _size(n: Optional[int]) -> str:
@@ -306,14 +316,12 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
 
     def job_error(e: Exception, users: Sequence[str] = ()) -> ValueError:
         """A failed job's error as an AI may see it; `users`: the device's account names (D0), never shown."""
+        from orchestrator.Core.job_service import JobRefusal
         clean = (lambda t: device_text(t, users, folder_labels())) if users else scrub
-        code = getattr(e, "code", "failed")
         nxt = getattr(e, "next", "")
-        err = ValueError(clean(f"{e} Next: {nxt}" if nxt else str(e)))
-        err.code = code  # type: ignore[attr-defined]
         # A device's or llama-bench's own words: returned by get_job_status as external text, never in the message.
-        err.external_text = [clean(line) for line in getattr(e, "external_text", None) or []]  # type: ignore
-        return err
+        return JobRefusal(clean(f"{e} Next: {nxt}" if nxt else str(e)), code=getattr(e, "code", "failed"),
+                          external_text=[clean(line) for line in getattr(e, "external_text", None) or []])
 
     def audited(name: str, inp: BaseModel, ctx: ToolContext, work: Callable[[Any], Dict[str, Any]], what: str,
                 done: Optional[Callable[[Dict[str, Any]], tuple]] = None,
@@ -1085,8 +1093,8 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
 
         device_fields = {"device_id": FieldMeta(kind="id", list_tool="list_devices", describe=device_name)}
         device_example = ({"device_id": "0123456789abcdef"},)
-        external = dict(takes_context=True, open_world=True, default_decision=Decision.DENY,
-                        max_decision=Decision.ASK, fields=device_fields, examples=device_example)
+        external = _BoardToolOptions(takes_context=True, open_world=True, default_decision=Decision.DENY,
+                                     max_decision=Decision.ASK, fields=device_fields, examples=device_example)
         specs += [
             ToolSpec("probe_remote_device", "Probe a board",
                      "Runs the framework's read-only hardware probe on a trusted, paired board over SSH and stores it "

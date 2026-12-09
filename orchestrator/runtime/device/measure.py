@@ -42,7 +42,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, TypedDict
 
 from orchestrator.remote import gate
 from orchestrator.remote.gate import define
@@ -283,6 +283,24 @@ class Measurement:
                    gateway_rss_mib=max(0, int(data.get("gateway_rss_mib") or 0)))
 
 
+class _MeasuredFacts(TypedDict):
+    """What every BoardLimits of a measurement states, whether the model fits or not (BoardLimits' fields)."""
+    total_mib: int
+    available_mib: int
+    reserve_mib: int
+    usable_mib: int
+    model_bytes: int
+    model_sha256: str
+    throttled: bool
+    swap_mib: int
+    zram_mib: int
+    cpus: int
+    measured_at: str
+    build_id: str
+    train_ctx: int
+    gateway_rss_mib: int
+
+
 @dataclass
 class BoardLimits:
     """The board's limits for its local model, derived from a Measurement (MiB unless named otherwise)."""
@@ -368,11 +386,11 @@ def derive(m: Measurement, kv_chosen: Optional[str] = None) -> BoardLimits:
     throttled = any(s.freq_khz and m.idle_before.freq_max_khz and s.freq_khz < THROTTLE_SHARE *
                     m.idle_before.freq_max_khz for s in m.steps if s.up) or bool((m.heat or {}).get("throttled"))
     train = max((s.train_ctx for s in m.steps), default=0)
-    common = dict(total_mib=total, available_mib=available, reserve_mib=reserve, usable_mib=usable,
-                  model_bytes=m.model_bytes or m.idle_before.model_bytes, model_sha256=m.model_sha256,
-                  throttled=throttled, swap_mib=m.idle_before.swap_total_mib, zram_mib=m.idle_before.zram_mib,
-                  cpus=m.idle_before.cpus, measured_at=m.measured_at, build_id=m.build_id, train_ctx=train,
-                  gateway_rss_mib=m.gateway_rss_mib)
+    common = _MeasuredFacts(total_mib=total, available_mib=available, reserve_mib=reserve, usable_mib=usable,
+                            model_bytes=m.model_bytes or m.idle_before.model_bytes, model_sha256=m.model_sha256,
+                            throttled=throttled, swap_mib=m.idle_before.swap_total_mib,
+                            zram_mib=m.idle_before.zram_mib, cpus=m.idle_before.cpus, measured_at=m.measured_at,
+                            build_id=m.build_id, train_ctx=train, gateway_rss_mib=m.gateway_rss_mib)
     reasons: Dict[str, str] = {"reserve_mib": f"{reserve} MiB: {int(RESERVE_SHARE * 100)} % of the measured "
                                               f"{total} MiB RAM (at least {RESERVE_MIN_MIB} MiB) plus the measured "
                                               f"swing of the free memory at rest ({swing} MiB)"}

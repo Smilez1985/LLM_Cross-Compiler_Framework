@@ -452,7 +452,7 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
                             code="insufficient_resources", next=e.next) from None
 
         def work(handle) -> Dict[str, Any]:
-            from orchestrator.Core.job_service import JobCancelled
+            from orchestrator.Core.job_service import JobCancelled, JobRefusal
             handle.progress(None, None, "packaging the built model")
             try:
                 path = manager().create_package(folder, bound["profile"], {"use_docker": bound["docker"]}, out,
@@ -460,10 +460,9 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             except DeployError as e:
                 if stop.is_set() or handle.cancelled:
                     raise JobCancelled() from None
-                err = ValueError(hide_paths(f"{e} Next: {e.next}" if e.next else str(e),
-                                            {str(folder): "the build folder", str(out): "the output folder"}))
-                err.code = e.code  # type: ignore[attr-defined]
-                raise err from None
+                raise JobRefusal(hide_paths(f"{e} Next: {e.next}" if e.next else str(e),
+                                            {str(folder): "the build folder", str(out): "the output folder"}),
+                                 code=e.code) from None
             finally:
                 reservation.release()
             if stop.is_set() or handle.cancelled:
@@ -602,7 +601,7 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
         seen: Dict[str, Any] = {}
 
         def work(handle) -> Dict[str, Any]:
-            from orchestrator.Core.job_service import EXTERNAL_KEY, JobCancelled
+            from orchestrator.Core.job_service import EXTERNAL_KEY, JobCancelled, JobRefusal
             handle.progress(None, None, f"deploying to {device.label}")
             from orchestrator.security.paths import device_text
             users = [device.user, bound["user"]]
@@ -621,11 +620,10 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             except ValueError as e:
                 # a refusal meant for the AI: the device's words, its account and its paths never reach it (D0). Any
                 # other exception is left to the job service, which never hands an unexpected error's text to an AI.
-                err = ValueError(device_text(str(e), users, {str(path.parent): "output"}))
-                err.code = getattr(e, "code", "failed")  # type: ignore[attr-defined]
-                err.external_text = [device_text(line, users, {str(path.parent): "output"})  # type: ignore
-                                     for line in getattr(e, "external_text", None) or []]
-                raise err from None
+                raise JobRefusal(device_text(str(e), users, {str(path.parent): "output"}),
+                                 code=getattr(e, "code", "failed"),
+                                 external_text=[device_text(line, users, {str(path.parent): "output"})
+                                                for line in getattr(e, "external_text", None) or []]) from None
             finally:
                 with active_lock:
                     if active.get(device.device_id) == handle.job.job_id:

@@ -241,9 +241,8 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
             if not result:
                 problem = getattr(rag, "last_restore_problem", "") or "the knowledge base could not be restored"
                 if getattr(rag, "last_restore_blocker", "") == "snapshot_no_room":  # the job keeps this message
-                    error = ValueError(f"Restore of {inp.snapshot} not started: {problem}")
-                    error.code = "insufficient_resources"
-                    raise error
+                    from orchestrator.Core.job_service import JobRefusal
+                    raise JobRefusal(f"Restore of {inp.snapshot} not started: {problem}", code="insufficient_resources")
                 raise ToolError(f"Restore of {inp.snapshot} failed: {problem}.", code="failed",
                                 next="Tell the person; the knowledge base was left as it was.")
             return {"snapshot": inp.snapshot, "backup": getattr(rag, "last_backup", None) or "",

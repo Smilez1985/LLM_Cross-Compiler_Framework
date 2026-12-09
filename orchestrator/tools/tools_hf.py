@@ -22,6 +22,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from orchestrator.Core.hf_kinds import Gating, Restrictive, TokenAccess
 from orchestrator.tools.facts_catalog import (LARGE_DOWNLOAD_BYTES, blocked, facts_unknown, gb_number, size_class,
                                               warn)
 from orchestrator.tools.grants import DOWNLOAD_RULE
@@ -120,12 +121,12 @@ class ModelInfoOut(ToolOutput):
     model: Annotated[str, Untrusted(200)]
     commit: str
     license: Annotated[str, Untrusted(200)]
-    license_restrictive: Literal["true", "false", "unknown"] = Field(
+    license_restrictive: Restrictive = Field(
         description="false only for a licence on the permissive allowlist")
     license_name: Annotated[str, Untrusted(200)] = ""
     license_link: Annotated[str, Untrusted(500)] = ""
-    gated: Literal["false", "auto", "manual"]
-    token_access: Literal["yes", "no", "no_token", "not_needed"] = Field(
+    gated: Gating
+    token_access: TokenAccess = Field(
         description="Whether the token the person stored in the framework can read this repository")
     parameters: Optional[int] = None
     base_model: Annotated[str, Untrusted(200)] = ""
@@ -278,7 +279,7 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
         repairs = (repair,) if repair is not None else ()
         try:
             return _download_facts(inp, facts, name, repairs)
-        except (ToolError, ValueError) as e:
+        except (ToolError, HubError) as e:  # the only refusals of the facts (blocked: ToolError)
             e.repairs = list(repairs)
             raise
 
@@ -363,11 +364,12 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
         # one offline refusal again, before anything is reserved or requested.
         hub().check_online()
         repo, name, commit = bound["model"], bound["filename"], bound["commit"]
-        file = HubFile(name, int(bound["size"]), bound.get("sha256") or None)
+        size = int(bound["size"])
+        file = HubFile(name, size, bound.get("sha256") or None)
         dest = download_path(models_dir(), repo, commit, name)
         token = hub().token()
         stop = threading.Event()
-        reservation = take_reservation(repo, commit, name, file.size, dest, ctx.owner,
+        reservation = take_reservation(repo, commit, name, size, dest, ctx.owner,
                                        standing=unattended(ctx.confirm_channel))
 
         def work(handle) -> Dict[str, Any]:

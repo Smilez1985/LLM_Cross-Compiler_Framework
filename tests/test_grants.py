@@ -26,8 +26,9 @@ from mcp import Client  # noqa: E402
 from mcp_types import ElicitResult  # noqa: E402
 from orchestrator import mcp_server  # noqa: E402
 from orchestrator.tools.confirm_channel import asks_through  # noqa: E402
-from orchestrator.tools.grants import (BUILD_RULE, DOWNLOAD_RULE, NEVER_GRANT, PACK_RULE, GrantChoice,  # noqa: E402
-                                       hold_gui_lock, tool_rule)
+from orchestrator.tools.grants import (BUILD_RULE, CREATED_VIA, DOWNLOAD_RULE, GRANT_WIDTHS, NEVER_GRANT,  # noqa: E402
+                                       PACK_RULE, Grant, GrantChoice, created_via, grant_width, hold_gui_lock,
+                                       tool_rule)
 from orchestrator.tools.output import ToolOutput  # noqa: E402
 from orchestrator.tools.policy import ToolPolicy, ToolTier  # noqa: E402
 from orchestrator.tools.registry import ToolContext, ToolError, ToolSpec  # noqa: E402
@@ -638,3 +639,19 @@ class TestLifecycle:
         assert len(shown) == 1, "shown once"
         assert "shown to you in the GUI" in [e for e in env.registry.audit.entries(5)
                                              if e["outcome"] == "policy_changed"][0]["detail"]
+
+
+def test_a_width_and_a_place_are_read_only_from_their_closed_lists():
+    """create_grant reads the chosen width and the place a standing approval was made through these, so the stored
+    Grant only ever holds a value of its closed lists (the same lists as the Grant model's)."""
+    from typing import get_args
+    assert GRANT_WIDTHS == get_args(Grant.model_fields["width"].annotation) == ("this", "any")
+    assert CREATED_VIA == get_args(Grant.model_fields["created_via"].annotation)
+    assert [grant_width(w) for w in GRANT_WIDTHS] == list(GRANT_WIDTHS)
+    assert [created_via(c) for c in CREATED_VIA] == list(CREATED_VIA)
+    for wrong in ("", "This", "all", "any "):
+        with pytest.raises(ValueError, match="not offered"):
+            grant_width(wrong)
+    for wrong in ("", "GUI", "mcp", "ditto"):
+        with pytest.raises(ValueError, match="not offered"):
+            created_via(wrong)

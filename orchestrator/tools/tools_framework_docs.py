@@ -55,9 +55,8 @@ def _size(n: int) -> str:
 def job_failure(message: str, code: str = "failed") -> ValueError:
     """A failed index as get_job_status shows it: the framework's own sentence and reason code (the job service keeps
     the message of a ValueError and hides any other error's text)."""
-    error = ValueError(message)
-    error.code = code  # type: ignore[attr-defined]
-    return error
+    from orchestrator.Core.job_service import JobRefusal
+    return JobRefusal(message, code=code)
 
 
 def register_framework_docs_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
