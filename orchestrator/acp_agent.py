@@ -62,6 +62,7 @@ from acp.schema import (AgentCapabilities, AgentMessageChunk, AgentPlanUpdate, A
                         UnstructuredCommandInput)
 
 from orchestrator import __version__
+from orchestrator.tools.confirm_channel import asks_through
 from orchestrator.utils.logging import get_logger
 
 logger = get_logger("AcpAgent")
@@ -542,9 +543,9 @@ class DittoAcpAgent:
 
     # --- permission: the registry's "ask" ----------------------------------------------------------------------
     def _confirm_for(self, session: AcpSession):
+        @asks_through("elicitation")   # the editor's dialog: a client's own form, as an MCP elicitation
         def confirm(spec: Any, inp: Any):
             return self._ask_permission(session, spec, inp)
-        confirm.confirm_channel = "elicitation"   # the editor's dialog: a client's own form, as an MCP elicitation
         return confirm
 
     def _ask_permission(self, session: AcpSession, spec: Any, inp: Any):

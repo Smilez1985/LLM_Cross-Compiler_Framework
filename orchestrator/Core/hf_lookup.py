@@ -19,6 +19,7 @@ from typing import Any, List, Optional, Tuple
 # One licence allowlist and keyword list, one gating map and one file record for every Hugging Face path
 # (builds here, get_hf_model_info and download_hf_file in hf_hub), so a model is classified the same everywhere.
 from orchestrator.Core.hf_hub import HubFile, classify_license, gating, hub_api, hub_file
+from orchestrator.Core.hf_kinds import Gating, LicenceClass
 from orchestrator.utils.helpers import redact_secrets
 
 # What the build engine leaves out when it stages a repository (one list for staging and for the size look-up).
@@ -60,11 +61,13 @@ def weights_type(files: List[str]) -> str:
     return "none"
 
 
-def license_class(license_name: Any) -> Tuple[str, str]:
+def license_class(license_name: Any) -> Tuple[str, LicenceClass]:
     """(licence as text, permissive|restrictive|unknown), from hf_hub.classify_license: permissive only on the
     allowlist; a list-valued, missing, `other` or custom licence is unknown."""
     shown, restrictive = classify_license(license_name)
-    return shown, {"false": "permissive", "true": "restrictive"}.get(restrictive, "unknown")
+    klass: LicenceClass = ("permissive" if restrictive == "false" else "restrictive" if restrictive == "true"
+                           else "unknown")
+    return shown, klass
 
 
 @dataclass
@@ -75,9 +78,9 @@ class ModelFacts:
     files: List[HubFile] = field(default_factory=list)
     staged: List[HubFile] = field(default_factory=list)
     weights: str = "none"
-    gated: str = "false"          # false, auto, manual
+    gated: Gating = "false"       # false, auto, manual
     license: str = "unknown"
-    license_class: str = "unknown"
+    license_class: LicenceClass = "unknown"
     token_access: str = "not_needed"  # yes, no, no_token, not_needed
     parameters: Optional[int] = None
     base_model: Optional[str] = None

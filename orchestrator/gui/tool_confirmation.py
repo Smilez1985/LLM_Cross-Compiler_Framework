@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QMessageBox, Q
                                QVBoxLayout, QWidget)
 
 from orchestrator.tools.confirmation import MAX_FRAMEWORK, CallTooLong, describe_call
+from orchestrator.tools.confirm_channel import asks_through
 from orchestrator.tools.registry import current_grant_offer, current_question
 from orchestrator.utils.logging import get_logger
 
@@ -78,6 +79,7 @@ class ToolConfirmation(QObject):
         self._closed = threading.Event()
         self._asked.connect(self._show, Qt.ConnectionType.QueuedConnection)
 
+    @asks_through("framework-gui")   # the audit log records which channel a confirmation came from
     def confirm(self, spec: Any, inp: Any):
         """The user's answer for one tool call: title and every argument are shown. Blocks until answered. True,
         False, or grants.GrantChoice for "allow and do not ask again" (offered where the framework can)."""
@@ -152,6 +154,3 @@ class ToolConfirmation(QObject):
         """Answers open and later questions with "no" (e.g. when the window closes)."""
         self._closed.set()
 
-
-# The audit log records which channel a confirmation came from (ToolRegistry reads this attribute).
-ToolConfirmation.confirm.confirm_channel = "framework-gui"

@@ -33,7 +33,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, overload
 
 import yaml
 
@@ -490,7 +490,12 @@ def _provenance_trust(folder: Path, index: Any = None) -> Tuple[str, str]:
     return ("signed" if prov.get("signer") else "own"), ""
 
 
+@overload
+def community_dir(app_root: Path) -> Path: ...
+@overload
+def community_dir(app_root: Optional[Path]) -> Optional[Path]: ...
 def community_dir(app_root: Optional[Path]) -> Optional[Path]:
+    """community/blocks/ of the framework's folder `app_root`; None when the folder is not known."""
     return Path(app_root).joinpath(*COMMUNITY_SUBDIR) if app_root else None
 
 

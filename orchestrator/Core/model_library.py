@@ -64,7 +64,7 @@ class LibraryRow:
     gguf: Optional[Path] = None
     deletable: bool = False
 
-    def state(self, lang: str = "en") -> str:
+    def state(self, lang: Optional[str] = "en") -> str:
         """What is known about it, in plain words: tested on boards, the tokenizer check, the newest local run."""
         from orchestrator.utils.localization import ui_text
         parts = []
@@ -79,11 +79,11 @@ class LibraryRow:
                                  else str(where or "")))
         return "; ".join(parts)
 
-    def where_text(self, lang: str = "en") -> str:
+    def where_text(self, lang: Optional[str] = "en") -> str:
         from orchestrator.utils.localization import ui_text
         return ui_text(f"models.where.{self.where}", lang) if self.where in WHERE_CODES else self.where
 
-    def kind_text(self, lang: str = "en") -> str:
+    def kind_text(self, lang: Optional[str] = "en") -> str:
         from orchestrator.utils.localization import ui_text
         return ui_text(f"models.kind.{self.kind}", lang)
 

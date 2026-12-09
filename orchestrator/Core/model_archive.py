@@ -44,6 +44,7 @@ from orchestrator.Core.community_pack import (RESERVED_NAMES as PACK_RESERVED, S
                                               VERSION_PATTERN, PackError, PackSignature, Strict, _canonical,
                                               _zip_info, check_relpath, key_id, sign_model_archive, utc_now,
                                               verify_model_archive)
+from orchestrator.Core.hf_kinds import GatingFact, LicenceClass
 from orchestrator.utils.atomic import remove_tree, replace_file
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
@@ -100,8 +101,8 @@ class ArchiveFile(Strict):
 
 class LicenceFacts(Strict):
     license: str = Field(max_length=200, pattern=_TEXT)
-    license_class: Literal["permissive", "restrictive", "unknown"] = "unknown"
-    gating: Literal["false", "auto", "manual", "unknown"] = "unknown"
+    license_class: LicenceClass = "unknown"
+    gating: GatingFact = "unknown"
 
 
 class ModelLicence(LicenceFacts):
@@ -872,14 +873,14 @@ def delete(models: Path, accepted: Any, trash: Any = None, audit: Any = None):
 
 # --- what the person reads ---------------------------------------------------------------------------------------
 
-def _licence_line(facts: LicenceFacts, lang: str) -> str:
+def _licence_line(facts: LicenceFacts, lang: Optional[str]) -> str:
     from orchestrator.utils.localization import ui_text
     return ui_text("models.archive.licence_line", lang, license=facts.license,
                    klass=ui_text(f"models.archive.class.{facts.license_class}", lang),
                    gating=ui_text(f"models.archive.gating.{facts.gating}", lang))
 
 
-def licence_text(licence: ModelLicence, bases: Sequence[BaseModelLicence], lang: str = "en") -> str:
+def licence_text(licence: ModelLicence, bases: Sequence[BaseModelLicence], lang: Optional[str] = "en") -> str:
     """The licence and gating of the model and of its base models, as the person reads them before a write or a
     take-in."""
     from orchestrator.utils.localization import ui_text
@@ -892,7 +893,7 @@ def licence_text(licence: ModelLicence, bases: Sequence[BaseModelLicence], lang:
     return "\n".join(lines)
 
 
-def plan_text(plan: ArchivePlan, lang: str = "en") -> str:
+def plan_text(plan: ArchivePlan, lang: Optional[str] = "en") -> str:
     from orchestrator.utils.localization import ui_text
     from orchestrator.utils.sizes import format_size
     return "\n".join([ui_text("models.archive.plan", lang, repo=plan.repo, commit=plan.commit, count=len(plan.files),
@@ -900,7 +901,7 @@ def plan_text(plan: ArchivePlan, lang: str = "en") -> str:
                       licence_text(plan.licence, plan.base_models, lang)])
 
 
-def written_text(written: WrittenArchive, lang: str = "en") -> str:
+def written_text(written: WrittenArchive, lang: Optional[str] = "en") -> str:
     from orchestrator.utils.localization import ui_text
     from orchestrator.utils.sizes import format_size
     return ui_text("models.archive.written", lang, file=str(written.path), size=format_size(written.size_bytes, lang),

@@ -26,6 +26,7 @@ from mcp_types import ElicitResult  # noqa: E402
 
 from orchestrator import mcp_server  # noqa: E402
 from orchestrator.tools.audit import AuditLog, extra_fields  # noqa: E402
+from orchestrator.tools.confirm_channel import asks_through  # noqa: E402
 from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy, ToolTier  # noqa: E402
 from orchestrator.tools.registry import (AuditUnavailable, ToolContext, ToolDenied, ToolRegistry, ToolSpec,  # noqa: E402
                                          text_sha256)
@@ -181,9 +182,9 @@ class TestQuestions:
         assert (end["outcome"], end["answer"], end["approved"]) == ("not_confirmed", answer, 0)
 
     def test_dittos_question_names_its_channel(self, registry):
+        @asks_through("framework-gui")
         def confirm(spec, inp):
             return True
-        confirm.confirm_channel = "framework-gui"
         registry.call("write", {"text": "x"}, ToolContext("ditto", confirm=confirm))
         flow = entries(registry)
         assert [e["outcome"] for e in flow] == ["confirmation_requested", "started", "ok"]

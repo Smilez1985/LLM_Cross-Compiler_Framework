@@ -267,3 +267,17 @@ def test_the_builder_keeps_the_board_profiles_level_for_a_recipe_without_one(tab
     assert req.optimization_level.value == shown and req.recipe["changed"] == []
     assert "optimization level not named (the board profile's)" in tab.log_area.toPlainText()
 
+
+
+def test_the_cli_offers_exactly_the_levels_the_schema_knows():
+    """`build start --optimization` lists the levels by hand (the CLI loads no schema at start); they stay the ones
+    OptimizationName names, so a value click accepts is one the build request accepts (DESIGN round 140, step 4c)."""
+    from typing import get_args
+
+    import click
+
+    from orchestrator import cli as cli_module
+    from orchestrator.schemas.targets import OptimizationName
+    option = next(p for p in cli_module.start_build.params if p.name == "optimization")
+    assert isinstance(option.type, click.Choice)
+    assert tuple(option.type.choices) == get_args(OptimizationName)

@@ -40,7 +40,7 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TypedDict, Union
 
 from orchestrator import __version__
 from orchestrator.runtime.catalog import LlamaCppSource
@@ -52,6 +52,18 @@ LOCAL_TIMEOUT = 300           # seconds for local git commands
 MAX_BUNDLE_BYTES = 2 * 1024 ** 3
 MAX_MANIFEST_BYTES = 16384
 MANIFEST_FORMAT = 1
+
+
+class SourceManifest(TypedDict):
+    """FILE.json next to a source bundle: what export_source wrote (read back by read_manifest, validated)."""
+    format: int
+    kind: str
+    repo: str
+    commit: str
+    tag: str
+    bundle_size: int
+    bundle_sha256: str
+    framework_version: str
 
 _SHA1 = re.compile(r"^[0-9a-f]{40}$", re.ASCII)
 _TAG = re.compile(r"^b\d{1,7}$", re.ASCII)
@@ -409,7 +421,7 @@ def manifest_path(bundle: Path) -> Path:
 
 def export_source(source: LlamaCppSource, state_dir: Union[str, Path], out: Path, *, url: Optional[str] = None,
                   git: Optional[Git] = None, log: Optional[Callable[[str], None]] = None,
-                  settings: Any = None) -> Dict[str, object]:
+                  settings: Any = None) -> SourceManifest:
     """Writes `out` (a git bundle of the pinned commit) and `out`.json; fetches the source first if it is not
     cached (in offline mode only from the person's own network, as fetch_source with `settings`). Returns the
     manifest."""
@@ -420,7 +432,7 @@ def export_source(source: LlamaCppSource, state_dir: Union[str, Path], out: Path
     tmp = out.with_name(f".{out.name}.{secrets.token_hex(4)}.tmp")
     try:
         git(["bundle", "create", str(tmp), "HEAD"], cwd=path)
-        manifest = {
+        manifest: SourceManifest = {
             "format": MANIFEST_FORMAT,
             "kind": "llama.cpp source bundle",
             "repo": source.repo,

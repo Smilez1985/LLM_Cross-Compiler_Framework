@@ -19,7 +19,7 @@ Qt-free; no network.
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import yaml
 from pydantic import BaseModel, Field
@@ -130,11 +130,12 @@ def cost_limit(config: Any) -> float:
     return max(0.0, value)
 
 
-def set_cache_settings(config: Any, ttl: Optional[str] = None, limit: Optional[float] = None, *,
+def set_cache_settings(config: Any, ttl: Optional[str] = None, limit: Union[float, str, None] = None, *,
                        save: bool = True) -> bool:
     """The one writer of ai_cache_ttl and ai_cache_cost_limit (`llm-cli ditto context cache`, `llmcf config set`, the
-    Context window box): checked first (ValueError, nothing changes), then set and config.yml saved with `save`.
-    Returns False when it could not be saved (the values hold for this run). The person's alone: no AI tool calls it."""
+    Context window box; `limit` as a number or the text typed for it): checked first (ValueError, nothing
+    changes), then set and config.yml saved with `save`. Returns False when it could not be saved (the values hold
+    for this run). The person's alone: no AI tool calls it."""
     changes: Dict[str, Any] = {}
     if ttl is not None:
         word = str(ttl).strip().lower()

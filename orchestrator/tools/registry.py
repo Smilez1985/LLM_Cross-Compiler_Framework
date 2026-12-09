@@ -24,6 +24,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Sequ
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from orchestrator.tools.audit import AuditLog
+from orchestrator.tools.confirm_channel import channel_of
 from orchestrator.tools.confirmation import MAX_FRAMEWORK, CallTooLong, describe_call
 from orchestrator.tools.grants import NEVER_GRANT
 from orchestrator.tools.limits import Limiter, wait_text
@@ -1700,7 +1701,7 @@ class ToolRegistry:
         # of a client's own dialog ("elicitation": an editor that drives Ditto over ACP) never asks about a tool only the
         # framework's own window may ask about (the same rule as an MCP client's form): nobody can be asked there.
         confirm = ctx.confirm
-        confirm_via = getattr(confirm, "confirm_channel", "framework") if confirm is not None else ""
+        confirm_via = channel_of(confirm)
         if confirm is not None and deleting and not person_confirmed(confirm_via):
             confirm = None
         elif (confirm is not None and confirm_via == "elicitation"
@@ -1709,7 +1710,7 @@ class ToolRegistry:
         # A person's "no" is final, even if the policy was loosened to "allow" while they were asked.
         if decision == Decision.ASK or approved is False:
             if approved is None and confirm is not None:
-                channel = getattr(confirm, "confirm_channel", "framework")
+                channel = channel_of(confirm)
                 refusal = self.question_refusal(spec, inp, ctx)  # a recent "no", a paused tool, too many questions
                 if refusal is not None:
                     self._audit(ctx, spec, decision, "rate_limited", arguments, detail=refusal.message,
