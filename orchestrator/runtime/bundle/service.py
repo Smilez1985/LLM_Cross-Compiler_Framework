@@ -372,7 +372,7 @@ def build_for(plan: gen.BundlePlan, store: gen.BundleStore, signer: Any, *, fram
     """build_bundle for every channel: a bundle with root actions gets llmcf-install for its board first
     (helper_for), the others none."""
     helper = None
-    if plan.ok and gen.needs_root(plan.manifest):
+    if plan.ok and plan.manifest is not None and gen.needs_root(plan.manifest):
         helper = helper_for(framework, plan.manifest.board.arch, say)
     return gen.build_bundle(plan, store, signer, ledger=ledger, helper=helper)
 

@@ -50,9 +50,9 @@ from orchestrator.runtime.bundle import reach as rc
 from orchestrator.runtime.bundle.blocks import BUILTIN_DIR, ENTERPRISE_TRUSTS, Block, BlockCatalog
 from orchestrator.runtime.bundle.installer import (ROOT_HELPER_FILE, SIGNED_FILES, installer_sh, render_steps,
                                                    staged_name)
-from orchestrator.runtime.bundle.manifest import (RE_ID, RE_LICENCE, RE_URL, BundleManifest, Component, FileEntry,
-                                                  HarnessPart, ManifestError, RootAction, StartSpec, dump_manifest,
-                                                  is_engine, load_manifest)
+from orchestrator.runtime.bundle.manifest import (DONE_ON_ZERO, RE_ID, RE_LICENCE, RE_URL, BundleManifest, Component,
+                                                  FileEntry, FileSource, HarnessPart, ManifestError, RootAction,
+                                                  StartSpec, dump_manifest, is_engine, load_manifest)
 from orchestrator.utils.actors import is_person
 
 PRESETS: Dict[str, Tuple[str, ...]] = {
@@ -594,7 +594,8 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
                                          "from a pinned source and cannot tell what it does beyond its architecture")
                 picked[need.role] = path
                 sha = hasher(path)
-                entry_kw: Dict[str, Any] = {"source": "bundle"}
+                file_source: FileSource = "bundle"
+                file_url: Optional[str] = None
             else:
                 url, sha, size = choice.url or "", (choice.sha256 or "").lower(), choice.size
                 if not RE_URL.fullmatch(url):
@@ -612,13 +613,13 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
                 if url.startswith("http://") and not getattr(verdict or check_reach(url, None), "local", False):
                     plan.problems.append(f"{comp_id}: plain http only to an address in the own network; use https")
                     continue
-                entry_kw = {"source": "online", "url": url}
+                file_source, file_url = "online", url
                 path = None
             if need.min_bytes and size < need.min_bytes or need.max_bytes and size > need.max_bytes:
                 plan.problems.append(f"{comp_id}: the {need.role} file has {_mb(size)}, outside what the block takes")
             try:
                 entry = FileEntry(name=name, sha256=sha, size=size, mode=need.mode, role=need.role, format=fmt,
-                                  licence=licence, **entry_kw)
+                                  licence=licence, source=file_source, url=file_url)
             except Exception as e:  # noqa: BLE001 - pydantic's own reason
                 plan.problems.append(f"{comp_id}: the {need.role} file: {str(e).splitlines()[-1][:200]}")
                 continue
@@ -814,11 +815,12 @@ def _harness_of(plan: BundlePlan, comp_id: str, values: Dict[str, Any], state_di
     tree = Path(state_dir) / hz.STORE_DIR / str(hid) / str(record.get("tree_sha256")) / hz.TREE_DIR
     try:
         packed = hz.pack(tree, str(record.get("tree_sha256")), make=make)
-        part = HarnessPart(id=str(hid), pin=str(record.get("pin")), tree_sha256=str(record.get("tree_sha256")),
-                           installer=str(spec.get("installer", "")),
-                           dry_run_args=tuple(spec.get("dry_run_args") or ()),
-                           exit_codes={str(k): v for k, v in (spec.get("exit_codes") or {"0": "done"}).items()},
-                           assume_yes=spec.get("assume_yes") if values.get("assume_yes") else None)
+        # validated, not constructed: the values come from the harness's record on disk (DESIGN round 140)
+        part = HarnessPart.model_validate(dict(
+            id=str(hid), pin=str(record.get("pin")), tree_sha256=str(record.get("tree_sha256")),
+            installer=str(spec.get("installer", "")), dry_run_args=tuple(spec.get("dry_run_args") or ()),
+            exit_codes={str(k): v for k, v in (spec.get("exit_codes") or DONE_ON_ZERO).items()},
+            assume_yes=spec.get("assume_yes") if values.get("assume_yes") else None))
     except (hz.HarnessError, OSError) as e:
         plan.problems.append(f"{comp_id}: {str(e)[:300]}")
         return None
@@ -908,8 +910,7 @@ def _route_table(plan: BundlePlan, comp_id: str, values: Dict[str, Any], pairs: 
         ctx = None
         if block.kind == "llm":
             ctx = values.get("ctx_size")
-        elif block.variable("ctx_size") is not None:
-            ctx_var = block.variable("ctx_size")
+        elif (ctx_var := block.variable("ctx_size")) is not None:
             try:
                 ctx = ctx_var.check(given.get("ctx_size", ctx_var.default))
             except ManifestError:
@@ -1654,6 +1655,8 @@ def build_bundle(plan: BundlePlan, store: BundleStore, signer: Any, *, ledger: A
     if signer is None:
         raise BundleError("the framework's signing key is needed to sign the bundle (its secrets store did not open)")
     manifest = plan.manifest
+    if manifest is None:   # a plan without problems has its manifest (plan_bundle)
+        raise BundleError("the bundle cannot be built: its plan has no manifest")
     if needs_root(manifest) and helper is None:
         raise BundleError("the bundle's root actions need llmcf-install for the board's architecture, and none was "
                           "made; build it again (or choose the unprivileged-only variant)")

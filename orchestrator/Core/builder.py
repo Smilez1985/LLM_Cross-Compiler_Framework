@@ -501,7 +501,8 @@ class BuildEngine:
         """Submits a new build job."""
         self._validate_build_config(config)
         
-        progress = BuildProgress(config.build_id, BuildStatus.QUEUED, "Initializing", start_time=datetime.now())
+        started = datetime.now()
+        progress = BuildProgress(config.build_id, BuildStatus.QUEUED, "Initializing", start_time=started)
 
         with self._lock:
             # A cancelled build still counts until its worker has really stopped.
@@ -517,7 +518,7 @@ class BuildEngine:
             "build_id": config.build_id, "request_id": config.request_id, **build_records.this_process(),
             "model": config.model_source, "target": config.target_arch, "format": config.target_format.value,
             "quantization": config.quantization, "board": config.target_board, "output_dir": config.output_dir,
-            "started": progress.start_time.isoformat(timespec="seconds"),
+            "started": started.isoformat(timespec="seconds"),
         }
         self._save_record(config.build_id)
         try:
@@ -858,13 +859,13 @@ class BuildEngine:
         from orchestrator.utils.file_lock import file_lock
         repository = tag.rsplit(":", 1)[0]
         with file_lock(Path(self.cache_dir) / ".image-names.lock", timeout=60):
-            image = self.docker_client.images.get(tag)
+            image = self._docker().images.get(tag)
             image.tag(repository, LAST_BUILD_TAG)
-            named = self.docker_client.images.get(f"{repository}:{LAST_BUILD_TAG}")
+            named = self._docker().images.get(f"{repository}:{LAST_BUILD_TAG}")
             if getattr(named, "id", None) != getattr(image, "id", None) or \
                     tag not in (getattr(named, "tags", None) or []):
                 raise RuntimeError("the stable name did not land on the build's image")
-            self.docker_client.images.remove(tag, noprune=True)
+            self._docker().images.remove(tag, noprune=True)
 
     def cleanup_build(self, build_id: str, keep_folder: bool = False) -> bool:
         """Removes the build's container and its per-build image name; its folder too, unless `keep_folder` (an
@@ -921,7 +922,7 @@ class BuildEngine:
         from orchestrator.utils.docker_engine import engine_name
         from orchestrator.utils.sandbox import runner_ids
         try:   # by its id: the per-build name is dropped right after (_keep_as_last_build)
-            image = str(getattr(self.docker_client.images.get(image), "id", "") or image)
+            image = str(getattr(self._docker().images.get(image), "id", "") or image)
         except Exception:  # noqa: BLE001 - the name still works while it exists
             pass
 
@@ -1146,8 +1147,9 @@ class BuildEngine:
             config.target_pack_sha256 = installed_digest(target_path)
         except (PackError, OSError) as e:
             progress.add_warning(f"Target fingerprint not recorded, so this build cannot become a recipe: {e}")
-        if getattr(config, "recipe", None):
-            self._compare_recipe_target(config, progress, target_path)
+        recipe = getattr(config, "recipe", None)
+        if recipe:
+            self._compare_recipe_target(config, recipe, progress, target_path)
         try:
             meta = yaml.safe_load((target_path / "target.yml").read_text(encoding="utf-8")) or {}
             version = (meta.get("metadata") or {}).get("version")
@@ -1156,20 +1158,21 @@ class BuildEngine:
             config.target_version = None
 
     @staticmethod
-    def _compare_recipe_target(config: BuildConfiguration, progress: BuildProgress, target_path: Path) -> None:
+    def _compare_recipe_target(config: BuildConfiguration, recipe: Dict[str, Any], progress: BuildProgress,
+                               target_path: Path) -> None:
         """A recipe build: whether the target folder holds the content the recipe names (community_manager.same_content,
         the rule of every recipe check). A different target is a warning, never a refusal."""
         from orchestrator.Core.community_manager import same_content
         from orchestrator.Core.community_pack import PackError
         try:
-            same = same_content(target_path, config.recipe.get("target_sha256"))
+            same = same_content(target_path, recipe.get("target_sha256"))
         except (PackError, OSError):
             same = False
-        config.recipe["target"] = "same" if same else "different"
+        recipe["target"] = "same" if same else "different"
         if not same:
-            version = config.recipe.get("target_version")
+            version = recipe.get("target_version")
             progress.add_warning(f"The installed target's files differ from the ones the recipe "
-                                 f"{config.recipe.get('id')} was made with ({config.target_arch}"
+                                 f"{recipe.get('id')} was made with ({config.target_arch}"
                                  f"{f' version {version}' if version else ''}); the result may differ from the "
                                  "recipe's reference.")
 
@@ -1323,7 +1326,7 @@ class BuildEngine:
             if use_buildkit:
                 self._build_with_buildkit(tag, path, buildargs, progress, labels, **({"hosts": hosts} if hosts else {}))
             else:
-                resp = self.docker_client.api.build(
+                resp = self._docker().api.build(
                     path=str(context),
                     dockerfile=str(rel_df),
                     tag=tag,
@@ -1340,7 +1343,7 @@ class BuildEngine:
                     if 'error' in chunk:
                         raise RuntimeError(chunk['error'])
 
-            return self.docker_client.images.get(tag)
+            return self._docker().images.get(tag)
 
         except OfflineImageMissing:
             raise
@@ -1500,7 +1503,7 @@ class BuildEngine:
                        inputs: str) -> Optional[Image]:
         """The image of this target built earlier from exactly the same inputs (its INPUTS_LABEL), named for this
         build like a built one; None when there is none."""
-        found = list(self.docker_client.images.list(
+        found = list(self._docker().images.list(
             filters={"label": [f"{IMAGE_LABEL}={config.target_arch}", f"{INPUTS_LABEL}={inputs}"]}) or [])
         if not found:
             return None
@@ -1510,7 +1513,7 @@ class BuildEngine:
         progress.add_log(f"Offline mode: using the image of {config.target_arch} built earlier from the same settings "
                          f"({getattr(image, 'short_id', '') or 'an image on this computer'}); nothing is pulled or "
                          "downloaded.")
-        return self.docker_client.images.get(tag)
+        return self._docker().images.get(tag)
 
     def _llama_cpp_args(self, config: BuildConfiguration, progress: BuildProgress, dockerfile: Path) -> Dict[str, str]:
         """LLAMA_CPP_TAG and LLAMA_CPP_COMMIT from the pin, and LLAMA_CMAKE_ARGS from the build recipe's plan for the
@@ -1742,7 +1745,7 @@ class BuildEngine:
                 scan_cmd += ["--skip-db-update", "--skip-java-db-update", "--offline-scan"]
 
             # Detached and registered like the stage containers, so cancel_build can stop it.
-            container = self.docker_client.containers.run(
+            container = self._docker().containers.run(
                 trivy_image,
                 command=scan_cmd,
                 volumes={
@@ -1815,7 +1818,7 @@ class BuildEngine:
         """Whether the image is on this computer (a look-up in the engine, never a pull). An engine that cannot
         answer counts as no."""
         try:
-            self.docker_client.images.get(reference)
+            self._docker().images.get(reference)
             return True
         except Exception:  # noqa: BLE001 - docker.errors.ImageNotFound, or no answer from the engine
             return False
@@ -1827,7 +1830,7 @@ class BuildEngine:
         warning that says how much it needs."""
         import tempfile
         from orchestrator.Core.disk_plan import gb, low_disk_floor
-        image = self.docker_client.images.get(image_tag)
+        image = self._docker().images.get(image_tag)
         size = int((getattr(image, "attrs", None) or {}).get("Size") or 0)
         parent = self.cache_dir / "builds" / build_id
         parent.mkdir(parents=True, exist_ok=True)
@@ -2324,11 +2327,12 @@ class BuildEngine:
     def _verify_local_inputs(config: BuildConfiguration) -> None:
         """Right before a container starts: the files an AI caller named are still the ones it was shown (same
         identity, size and modification time, still inside a folder the AI may use)."""
-        inputs = config.local_inputs
-        if getattr(inputs, "model", None) is not None:
-            inputs.model.verify()
-        if getattr(inputs, "dataset", None) is not None and config.dataset_path:
-            inputs.dataset.verify()
+        model = getattr(config.local_inputs, "model", None)
+        if model is not None:
+            model.verify()
+        dataset = getattr(config.local_inputs, "dataset", None)
+        if dataset is not None and config.dataset_path:
+            dataset.verify()
 
     HARDWARE_MOUNT = "/build-cache/hardware"  # the board's probe in every build container (read-only)
 
@@ -2524,6 +2528,13 @@ class BuildEngine:
         with urllib.request.urlopen(url, timeout=120) as response:  # nosec B310 - pinned https URL, sha256-checked
             return response.read(200 * 1024 * 1024)
 
+    def _docker(self) -> Any:
+        """The container engine's client (DESIGN round 140): a build step that needs it reads it here; without one it
+        stops with the reason instead of an AttributeError on None."""
+        if self.docker_client is None:
+            raise RuntimeError("Docker is not available: no Docker daemon or Podman socket answered.")
+        return self.docker_client
+
     def _layer_builder(self):
         if self.docker_client is None:
             return None
@@ -2589,6 +2600,8 @@ class BuildEngine:
         }
         self._verify_local_inputs(config)
         dataset_vols, dataset_inner = self._dataset_mount(config, staged[1])
+        if dataset_inner is None:   # the build service sets the shipped calibration text when none is chosen
+            raise RuntimeError("The importance matrix needs a calibration dataset, and none is set.")
         vols.update(dataset_vols)
         vols.update(staged[1])
         vols.update(sandbox_vols)
@@ -3051,7 +3064,7 @@ class BuildEngine:
             except (OSError, ValueError):
                 info = {}
         own = {Path(p).resolve() for p in produced} if produced is not None else None
-        artifacts = [
+        artifacts: List[Dict[str, Any]] = [
             {"file": f.name, "bytes": f.stat().st_size, "sha256": self._sha256_file(f, progress)}
             for f in sorted(output_dir.iterdir())
             if f.is_file() and f.name.lower().endswith(MODEL_FILE_SUFFIXES) and (own is None or f.resolve() in own)
@@ -3065,7 +3078,7 @@ class BuildEngine:
         dataset = self._dataset_ref(config, progress)
         options = self._build_options(config, info, dataset)
         record = getattr(progress, "end_record", None) if progress is not None else None
-        if record is not None and record.done:
+        if progress is not None and record is not None and record.done:
             # How the build ended (Core/build_end.py, BuildProgress.end_facts): only a build whose end record says
             # done gets here; how its stage modules ran, how the end folder guarded the end record (protected, or
             # plainly "unprotected" on a host whose mounts keep no owner or mode) and the runtime layer's verdict
@@ -3103,8 +3116,9 @@ class BuildEngine:
         if estimate is not None:   # the estimate before the build next to the real size, for later calibration
             real = next((a["bytes"] for a in artifacts if a["file"] == primary), None)
             info["memory_estimate"] = {**estimate, "real_model_bytes": real}
-        if getattr(config, "tuned", None):   # a build of a tuning run's chosen type: the run and its measurement
-            info["tuning"] = dict(config.tuned)
+        tuned = getattr(config, "tuned", None)
+        if tuned:   # a build of a tuning run's chosen type: the run and its measurement
+            info["tuning"] = dict(tuned)
         # the large models: per-tensor types, the importance matrix's source, a GGUF input, the F16 intermediate
         info.update(build_large.record(config))
         if progress is not None:   # the tokenizer and chat-template check of the target stage, in the build's log
