@@ -43,8 +43,9 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Collection, Deque, Dict, List, Mapping, Optional, Tuple, Union
 
-from orchestrator.Core.chat_feed import (CALLER_RE, PROGRAMS, REQUEST_ID_RE, TEXTS, FeedProgram, FeedRefs, FeedRows,
-                                         FeedStore, FeedWriter, StoredEntry, feed_program_of)
+from orchestrator.Core.chat_feed import (CALLER_RE, PROGRAMS, REQUEST_ID_RE, TEXTS, AskedIn, FeedKind, FeedLevel,
+                                         FeedProgram, FeedRefs, FeedRows, FeedStore, FeedWriter, StoredEntry,
+                                         feed_program_of)
 from orchestrator.Core.job_service import JOB_ID_RE, JOB_KINDS
 from orchestrator.tools.approvals import APPROVAL_ID_RE
 from orchestrator.tools.grants import GRANT_ID_RE
@@ -174,14 +175,14 @@ def refusal_steps(data: Mapping[str, Any]) -> List[str]:
 class Row:
     """A row to write: its kind, the trusted caller it is about, the framework's text by key, closed parameters and
     references, and the app's own name as its claim."""
-    kind: str
+    kind: FeedKind
     caller: str
     text_key: str
     params: Dict[str, str] = field(default_factory=dict)
     refs: Dict[str, Any] = field(default_factory=dict)
-    level: str = "info"
+    level: FeedLevel = "info"
     client: str = ""
-    asked_in: str = ""
+    asked_in: AskedIn = ""
 
 
 def _text_key(preferred: str, fallback: str, needs: Tuple[str, ...] = (), params: Collection[str] = ()) -> str:
@@ -191,8 +192,9 @@ def _text_key(preferred: str, fallback: str, needs: Tuple[str, ...] = (), params
     return fallback
 
 
-def _row(kind: str, caller: str, preferred: str, fallback: str, params: Mapping[str, Any], refs: Mapping[str, Any],
-         *, level: str = "info", needs: Tuple[str, ...] = (), client: str = "", asked_in: str = "") -> Row:
+def _row(kind: FeedKind, caller: str, preferred: str, fallback: str, params: Mapping[str, Any],
+         refs: Mapping[str, Any], *, level: FeedLevel = "info", needs: Tuple[str, ...] = (), client: str = "",
+         asked_in: AskedIn = "") -> Row:
     kept = closed_params(params)
     return Row(kind, caller, _text_key(preferred, fallback, needs, kept), kept, closed_refs(refs), level,
                client if isinstance(client, str) else "", asked_in)
@@ -347,9 +349,9 @@ class ActivityProducer:
     def attach(self, registry: Any = None, job_service: Any = None, orchestrator: Any = None) -> "ActivityProducer":
         """Subscribes to the registry's events, the job service's job ends and the orchestrator's build ends (each
         when given and able to)."""
-        events = getattr(registry, "events", None)
-        if callable(getattr(events, "subscribe", None)):
-            self._unsubscribe.append(events.subscribe(self.on_registry_event))
+        subscribe = getattr(getattr(registry, "events", None), "subscribe", None)
+        if callable(subscribe):
+            self._unsubscribe.append(subscribe(self.on_registry_event))
         if callable(getattr(job_service, "add_finish_listener", None)):
             self.job_service = job_service
             self._unsubscribe.append(job_service.add_finish_listener(self.on_job_end))

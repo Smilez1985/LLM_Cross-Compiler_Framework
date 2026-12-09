@@ -62,12 +62,10 @@ MESSAGE_ID_RE = r"^msg_[0-9a-f]{16}$"
 REQUEST_ID_RE = r"^req_[0-9a-f]{8}$"
 CALLER_RE = r"^(?:ditto|mcp|mcp:[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)?$"   # "" for the person and the framework
 
-FEED_KINDS = ("person_message", "ditto_answer", "ditto_tool_note", "notice", "approval", "approval_end",
-              "delegated_decision", "grant_used", "job_result", "blocked", "explanation", "person_action",
-              "relay_question", "client_reply", "feed_cleared", "ai_action")
 FeedKind = Literal["person_message", "ditto_answer", "ditto_tool_note", "notice", "approval", "approval_end",
                    "delegated_decision", "grant_used", "job_result", "blocked", "explanation", "person_action",
                    "relay_question", "client_reply", "feed_cleared", "ai_action"]
+FEED_KINDS: Tuple[FeedKind, ...] = get_args(FeedKind)
 # "Clear chat" deletes the conversation; the records of what AIs did (and what the person did about them) are only
 # hidden from the panel and stay readable in the approvals window and on the command line.
 CONVERSATION_KINDS = frozenset({"person_message", "ditto_answer", "ditto_tool_note", "notice", "explanation",
@@ -78,6 +76,12 @@ RECORD_KINDS = frozenset({"approval", "approval_end", "delegated_decision", "gra
 # asked or could not do. ai_action: an AI started or changed something (a call that changed something ended ok).
 ACTIVITY_KINDS = ("ai_action", "job_result", "grant_used", "approval", "approval_end", "blocked")
 FeedProgram = Literal["gui", "cli", "mcp", "ditto"]   # the program a row was written in
+SenderRole = Literal["person", "ditto", "client", "framework"]   # who a row is from (the framework sets it)
+ParamOrigin = Literal["framework", "external"]                  # where a parameter's value comes from
+AiTextKind = Literal["", "answer", "reason", "note", "reply"]   # what an AI's text in a row is
+FeedAnswer = Literal["yes", "no", "ask_person"]                 # an AI's answer to its own question
+FeedLevel = Literal["info", "warning"]
+AskedIn = Literal["", "gui-chat"]   # gui-chat: a turn the person typed into Ditto's chat in the window
 PROGRAMS: Tuple[FeedProgram, ...] = get_args(FeedProgram)
 
 
@@ -455,7 +459,7 @@ class WarningRow(_Model):
 class FeedSender(_Model):
     """Who a row is from. Styling comes from `role` and `caller`, which the framework sets (never from text);
     `client` is the app's own claim about its name, already cleaned (short ASCII)."""
-    role: Literal["person", "ditto", "client", "framework"]
+    role: SenderRole
     caller: str = Field(default="", pattern=CALLER_RE)
     caller_label: str = Field(default="", max_length=200)
     client: str = Field(default="", max_length=128)
@@ -508,7 +512,7 @@ class FeedRefs(_Model):
     # Next steps by their catalogue ids ("<area>.<name>", e.g. runtime.install); the GUI renders them.
     steps: List[str] = Field(default_factory=list, max_length=MAX_STEPS)
     # "gui-chat": the person asked Ditto in this window's chat for it (the window may come up at once); "" otherwise.
-    asked_in: Literal["", "gui-chat"] = ""
+    asked_in: AskedIn = ""
 
     @field_validator("steps")
     @classmethod
@@ -528,16 +532,16 @@ class FeedEntry(_Model):
     sender: FeedSender
     text_key: str = Field(default="", pattern=r"^(?:[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*)?$", max_length=80)
     params: Dict[str, str] = Field(default_factory=dict, max_length=MAX_PARAMS)
-    param_origin: Dict[str, Literal["framework", "external"]] = Field(default_factory=dict)
+    param_origin: Dict[str, ParamOrigin] = Field(default_factory=dict)
     facts_person: List[FeedFact] = Field(default_factory=list, max_length=MAX_FACTS)
     facts_ai: List[FeedFact] = Field(default_factory=list, max_length=MAX_FACTS)
     ai_text: str = Field(default="", max_length=MAX_AI_TEXT + 40)
-    ai_text_kind: Literal["", "answer", "reason", "note", "reply"] = ""
+    ai_text_kind: AiTextKind = ""
     person_text: str = Field(default="", max_length=MAX_PERSON_TEXT + 40)
-    answer: Optional[Literal["yes", "no", "ask_person"]] = None
+    answer: Optional[FeedAnswer] = None
     warnings_decided: List[WarningRow] = Field(default_factory=list, max_length=40)
     warnings_for_person: List[WarningRow] = Field(default_factory=list, max_length=40)
-    level: Literal["info", "warning"] = "info"
+    level: FeedLevel = "info"
     refs: FeedRefs = Field(default_factory=FeedRefs)
     program: FeedProgram
     migrated: bool = False
@@ -898,7 +902,9 @@ class FeedStore:
         sig = sign_row("chat_feed", f"{entry.entry_id}\n{body}", self.key)
         cur = db.execute("INSERT INTO entries (entry_id, ts, kind, body, sig) VALUES (?, ?, ?, ?, ?)",
                          (entry.entry_id, entry.ts, entry.kind, body, sig))
-        return StoredEntry(int(cur.lastrowid), entry)
+        if cur.lastrowid is None:   # an INSERT always has one; without it the write failed
+            raise sqlite3.DatabaseError("the row has no id after its insert")
+        return StoredEntry(cur.lastrowid, entry)
 
     # --- writing -------------------------------------------------------------------------------------------------
 
@@ -1051,7 +1057,7 @@ class FeedStore:
         finally:
             db.close()
 
-    def clear_conversation(self, plan: ClearPlan, actor: str, audit: Any, *,
+    def clear_conversation(self, plan: ClearPlan, actor: FeedProgram, audit: Any, *,
                            timeout: Optional[float] = None) -> int:
         """Deletes exactly the conversation rows of `plan`, which the person accepted in the framework's own window
         (actor "gui" or "cli"; an AI never clears the chat), and hides the records of what AIs did from the panel.
@@ -1193,14 +1199,16 @@ class FeedRows:
 
 
     @staticmethod
-    def sender(role: str, caller: str = "", caller_label: str = "", client: str = "") -> FeedSender:
+    def sender(role: SenderRole, caller: str = "", caller_label: str = "", client: str = "") -> FeedSender:
         return FeedSender(role=role, caller=caller, caller_label=_one_line(redact_secrets(caller_label or ""), 200),
                           client=clean_client_name(client) if client else "")
 
     @staticmethod
-    def _params(params: Optional[Mapping[str, Any]], external: Iterable[str]) -> Tuple[Dict[str, str], Dict[str, str]]:
+    def _params(params: Optional[Mapping[str, Any]],
+                external: Iterable[str]) -> Tuple[Dict[str, str], Dict[str, ParamOrigin]]:
         external = set(external)
-        cleaned, origin = {}, {}
+        cleaned: Dict[str, str] = {}
+        origin: Dict[str, ParamOrigin] = {}
         for name, value in (params or {}).items():   # names that would carry a tool's output: FeedEntry refuses them
             text = str(value)
             if name in external:
@@ -1237,11 +1245,12 @@ class FeedRows:
                                 source=_one_line(redact_secrets(str(source or "")), 200)))
         return out
 
-    def entry(self, kind: str, sender: FeedSender, *, text_key: str = "", params: Optional[Mapping[str, Any]] = None,
-              external: Iterable[str] = (), facts_person: Iterable[Any] = (), facts_ai: Iterable[Any] = (),
-              ai_text: str = "", ai_text_kind: str = "", person_text: str = "", answer: Optional[str] = None,
-              warnings_decided: Iterable[Any] = (), warnings_for_person: Iterable[Any] = (), level: str = "info",
-              refs: Optional[Any] = None) -> FeedEntry:
+    def entry(self, kind: FeedKind, sender: FeedSender, *, text_key: str = "",
+              params: Optional[Mapping[str, Any]] = None, external: Iterable[str] = (),
+              facts_person: Iterable[Any] = (), facts_ai: Iterable[Any] = (), ai_text: str = "",
+              ai_text_kind: AiTextKind = "", person_text: str = "", answer: Optional[FeedAnswer] = None,
+              warnings_decided: Iterable[Any] = (), warnings_for_person: Iterable[Any] = (),
+              level: FeedLevel = "info", refs: Optional[Any] = None) -> FeedEntry:
         """The cleaned row (not written yet); ValueError for what a row may not hold."""
         cleaned, origin = self._params(params, external)
         person = _cut(redact_secrets(person_text or ""), MAX_PERSON_TEXT)   # redacted before it is cut
@@ -1265,9 +1274,9 @@ class FeedRows:
             return WarningRow.of(warning)
         return WarningRow.model_validate(warning)
 
-    def activity_entry(self, kind: str, sender: FeedSender, *, text_key: str,
+    def activity_entry(self, kind: FeedKind, sender: FeedSender, *, text_key: str,
                        params: Optional[Mapping[str, Any]] = None, refs: Optional[Any] = None,
-                       level: str = "info") -> FeedEntry:
+                       level: FeedLevel = "info") -> FeedEntry:
         """A row about an AI's work (Core/activity.py), not written yet: one of ACTIVITY_KINDS, the framework's text by
         key with closed framework parameters (never outside text, never AI text), from the AI's trusted caller id or
         the framework, never in the person's name. ValueError for anything else."""
@@ -1288,7 +1297,7 @@ class FeedWriter(FeedRows):
         self.store = store
         self.problem: Optional[str] = None
 
-    def write(self, kind: str, sender: FeedSender, *, required: bool = False, timeout: Optional[float] = None,
+    def write(self, kind: FeedKind, sender: FeedSender, *, required: bool = False, timeout: Optional[float] = None,
               **content: Any) -> Optional[StoredEntry]:
         """Writes one row (see entry() for the content). Fails open unless `required`."""
         entry = self.entry(kind, sender, **content)
@@ -1325,7 +1334,7 @@ class FeedWriter(FeedRows):
         return self.write("person_message", FeedSender(role="person"), person_text=text,
                           refs=FeedRefs(reply_to=reply_to), timeout=timeout)
 
-    def delegated_answer(self, sender: FeedSender, answer: Literal["yes", "no", "ask_person"], reason: str, *,
+    def delegated_answer(self, sender: FeedSender, answer: FeedAnswer, reason: str, *,
                          timeout: Optional[float] = None, **content: Any) -> Tuple[StoredEntry, str]:
         """Records an AI's answer to its own question (design 3.3 steps 7, 8 and 15) before the answer takes effect:
         returns the row and the hash of the reason exactly as stored (for the audit's `reason_sha256`).
@@ -1482,7 +1491,8 @@ def open_chat_feed(framework: Any) -> FeedStore:
 
 __all__ = ["FEED_KINDS", "CONVERSATION_KINDS", "RECORD_KINDS", "ACTIVITY_KINDS", "TEXTS", "feed_text", "WarningRow",
            "FeedSender", "FeedFact", "FeedRefs", "FeedEntry", "StoredEntry", "FeedPage", "ClearPlan", "FeedCheck",
-           "FeedWriteError", "ClearPlanChanged", "FeedStore", "FeedProgram", "PROGRAMS", "feed_program_of", "FeedRows",
+           "FeedWriteError", "ClearPlanChanged", "FeedStore", "FeedProgram", "PROGRAMS", "feed_program_of", "FeedKind",
+           "SenderRole", "ParamOrigin", "AiTextKind", "FeedAnswer", "FeedLevel", "AskedIn", "FeedRows",
            "FeedWriter", "RowSink", "clean_client_name", "clean_ai_text",
            "reason_sha256", "import_chat_history", "Explanation", "caller_words", "framework_explanation",
            "open_chat_feed"]
