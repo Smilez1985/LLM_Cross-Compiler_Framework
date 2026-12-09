@@ -34,7 +34,7 @@ from orchestrator.Core.module_edit import (ModuleEdit, commit_staged, discard_st
                                            template_for)
 from orchestrator.Core.module_generator import KNOWLEDGE_SNAPSHOT, ModuleGenerator
 from orchestrator.gui.dialogs import AIConfigurationDialog, URLInputDialog, show_crawl_notice_once
-from orchestrator.gui.plain import plain_tooltip
+from orchestrator.gui.plain import editable_field, plain_tooltip
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.tools.confirmation import visible
 from orchestrator.utils import input_history
@@ -467,7 +467,7 @@ class ModuleCreationWizard(QWizard):
         self.combo_run_model.setObjectName("combo_wizard_run_model")
         self.combo_run_model.setEditable(True)
         self.combo_run_model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.combo_run_model.lineEdit().setPlaceholderText(ui_text("bld.wizard.run_model_hint"))
+        editable_field(self.combo_run_model).setPlaceholderText(ui_text("bld.wizard.run_model_hint"))
         self.combo_run_model.setToolTip(plain_tooltip(ui_text("bld.wizard.run_tip")))
         self.combo_run_provider.currentIndexChanged.connect(lambda _i: self._fill_run_models())
         hbox_run.addWidget(self.combo_run_provider, 1)
@@ -514,6 +514,8 @@ class ModuleCreationWizard(QWizard):
         # Cleanup current widget
         while self.avatar_container.count():
             widget = self.avatar_container.widget(0)
+            if widget is None:
+                break
             if isinstance(widget, SpriteAnimationWidget):
                 widget.stop()
             self.avatar_container.removeWidget(widget)
@@ -1304,6 +1306,7 @@ class ModuleCreationWizard(QWizard):
             self.configure_ai()
             if not ditto.is_configured("json"):
                 return False
+        probe = Path(self.probe_path)   # read now: the worker never sees a probe chosen after the click
         self.btn_formats_propose.setEnabled(False)
         token = self._formats_request = object()
         relay = worker_relay()
@@ -1312,7 +1315,7 @@ class ModuleCreationWizard(QWizard):
             from orchestrator.Core import format_proposal
             from orchestrator.Core.ditto_manager import DittoError
             try:
-                result = ("formats", format_proposal.propose(ditto, Path(self.probe_path)))
+                result = ("formats", format_proposal.propose(ditto, probe))
             except (DittoError, OSError, ValueError) as e:
                 result = ("formats_error", str(e))
             relay.done.emit(token, result)
@@ -1336,6 +1339,7 @@ class ModuleCreationWizard(QWizard):
             self.configure_ai()
             if not ditto.is_configured("json"):
                 return False
+        probe = Path(self.probe_path)   # read now: the worker never sees a probe chosen after the click
         self.btn_dependencies_propose.setEnabled(False)
         token = self._dependencies_request = object()
         relay = worker_relay()
@@ -1344,7 +1348,7 @@ class ModuleCreationWizard(QWizard):
             from orchestrator.Core import dependency_proposal
             from orchestrator.Core.ditto_manager import DittoError
             try:
-                result = ("dependencies", dependency_proposal.propose(ditto, Path(self.probe_path)))
+                result = ("dependencies", dependency_proposal.propose(ditto, probe))
             except (DittoError, OSError, ValueError) as e:
                 result = ("dependencies_error", str(e))
             relay.done.emit(token, result)
@@ -1765,9 +1769,10 @@ class ModuleCreationWizard(QWizard):
             # The proposal's fields without a widget of their own are passed on, never dropped (the person saw them
             # in the proposal's facts), and the module is marked AI-generated and untested.
             from orchestrator.Core.module_generator import AI_DEFINITION_FIELDS
+            proposal = self.ai_proposal or {}
             for key in AI_DEFINITION_FIELDS:
-                if key not in self.module_data and (self.ai_proposal or {}).get(key):
-                    self.module_data[key] = self.ai_proposal[key]
+                if key not in self.module_data and proposal.get(key):
+                    self.module_data[key] = proposal[key]
             self.module_data["provenance"] = "ai-generated"
         return ai_made
 

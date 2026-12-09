@@ -98,6 +98,16 @@ def test_no_autotext_message_boxes_with_untrusted_text(monkeypatch):
     assert len(box_offenders(sample)) == 3
 
 
+def test_the_text_field_of_a_combo_box_is_there_only_when_it_is_editable():
+    from PySide6.QtWidgets import QComboBox
+    combo = QComboBox()
+    combo.setObjectName("cb_example")
+    with pytest.raises(ValueError, match="cb_example is not editable"):
+        plain.editable_field(combo)
+    combo.setEditable(True)
+    assert plain.editable_field(combo) is combo.lineEdit()
+
+
 def test_tooltips_escape():
     from PySide6.QtGui import QTextDocument
     from PySide6.QtWidgets import QPushButton

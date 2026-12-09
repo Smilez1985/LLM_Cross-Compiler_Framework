@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 
 from orchestrator.Core.secret_entries import (KIND_KNOWN, KIND_PROVIDER, KNOWN_SECRETS, SecretNotStored,
                                               SecretsUnavailable, secret_entries, store_secret)
-from orchestrator.gui.plain import ask, button_text, one_line, plain_label
+from orchestrator.gui.plain import ask, button_text, editable_field, one_line, plain_label
 from orchestrator.gui.settings_pages import page_done
 from orchestrator.gui.sign_in import (ERROR_STYLE, OK_STYLE, KeyForm, SignInPanel, StorageChooser, Worker,
                                       error_text)
@@ -169,7 +169,7 @@ class SecretsWindow(_Window):
         self.cb_name.setEditable(True)
         self.cb_name.addItems(list(KNOWN_SECRETS))
         self.cb_name.setCurrentIndex(-1)
-        self.cb_name.lineEdit().setPlaceholderText(self._t("secrets.name_placeholder"))
+        editable_field(self.cb_name).setPlaceholderText(self._t("secrets.name_placeholder"))
         self.cb_name.currentTextChanged.connect(self._name_changed)
         self.txt_value = QLineEdit(box)
         self.txt_value.setObjectName("txt_secrets_value")
@@ -459,8 +459,8 @@ class SignInOverviewWindow(_Window):
                                     failed=sum(1 for c in done if not c.ok))
             self.lbl_state.setText(self._summary)
         else:
-            kept = any(self.table.item(row, 5) is not None and self.table.item(row, 5).text() != "-"
-                       for row in range(self.table.rowCount()))
+            checks = [self.table.item(row, 5) for row in range(self.table.rowCount())]
+            kept = any(item is not None and item.text() != "-" for item in checks)
             self.lbl_state.setText(self._summary if kept else "")
 
     # --- the selected provider's sign-in ----------------------------------------------------------------------

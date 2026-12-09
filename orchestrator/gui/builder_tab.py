@@ -29,7 +29,7 @@ from orchestrator.gui.builder_parts import (BoardAdvice, BuildProgressPanel, Pil
 from orchestrator.gui.dialogs import fill_recent, select_recent
 from orchestrator.gui.ditto_switch import SwitchBox
 from orchestrator.gui.explain import term_label
-from orchestrator.gui.plain import ask, button_text, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, button_text, editable_field, plain_label, plain_tooltip
 from orchestrator.utils import input_history
 from orchestrator.utils.localization import ui_text
 
@@ -84,7 +84,7 @@ class SSHConnectDialog(QDialog):
         self.ip_input.setEditable(True)
         self.ip_input.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         fill_recent(self.ip_input, recent)
-        self.ip_input.lineEdit().setPlaceholderText("192.168.1.X")
+        editable_field(self.ip_input).setPlaceholderText("192.168.1.X")
         self.user_input = QLineEdit()
         self.user_input.setPlaceholderText("root / pi / rock")
         self.pass_input = QLineEdit()
@@ -219,7 +219,7 @@ class SSHProbeWorker(QThread):
         self.result_dir = Path(result_dir)
         self.cancel = CancelToken()
         self.signer = signer
-        self.chooser = None   # gui/key_tier_ask.py GuiTierChooser: the person's questions for a weaker board
+        self.chooser: Any = None   # gui/key_tier_ask.py GuiTierChooser: the person's questions for a weaker board
         self.mode = "private"   # Core/config_manager.py framework_mode of the window's framework
 
     def run(self):
@@ -413,6 +413,11 @@ class SpriteAnimationWidget(QLabel):
 class BuilderTab(QWidget):
     create_target_requested = Signal(str)  # no target fits the probe: the wizard with this probe file
     ask_ditto_requested = Signal(str)      # a question for the chat panel, sent only by the person
+    probe_worker: QThread     # the running scan: LocalScanWorker, or SSHProbeWorker for a board over SSH
+    fill_banner: QWidget      # set by builder_parts.bind_builder_form: the banner of what Ditto filled
+    gui_form: Any             # set by builder_parts.bind_builder_form: the build form for Ditto's GUI tools
+    _tier_token: object       # the running scan's key-tier questions (gui/key_tier_ask.py)
+    _tier_relay: bool
 
     def __init__(self, framework_manager, parent=None):
         super().__init__(parent)
@@ -443,7 +448,7 @@ class BuilderTab(QWidget):
         self.model_input.setEditable(True)
         self.model_input.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.model_input.setPlaceholderText("HuggingFace ID or Path")
-        self.model_input.lineEdit().setPlaceholderText("HuggingFace ID or Path")
+        editable_field(self.model_input).setPlaceholderText("HuggingFace ID or Path")
         recent = self._recent("model")
         fill_recent(self.model_input, recent + MODEL_SUGGESTIONS, text=recent[0] if recent else "")
         
@@ -563,9 +568,9 @@ class BuilderTab(QWidget):
         # Only a type the user picked or typed survives a board/format change; defaults never count as a choice.
         self._quant_user_set = False
         self.quant_combo.activated.connect(self._mark_quant_user_set)
-        self.quant_combo.lineEdit().textEdited.connect(self._mark_quant_user_set)
+        editable_field(self.quant_combo).textEdited.connect(self._mark_quant_user_set)
         # Empty: the board's default type, or for a target without capabilities its scripts' own default.
-        self.quant_combo.lineEdit().setPlaceholderText("default")
+        editable_field(self.quant_combo).setPlaceholderText("default")
         # Filled from the selected target's capabilities (_apply_target_capabilities).
         self.board_combo = QComboBox()
         self.board_combo.setObjectName("combo_builder_board")
@@ -635,7 +640,7 @@ class BuilderTab(QWidget):
         self.dataset_combo.setObjectName("combo_builder_dataset")
         self.dataset_combo.setEditable(True)
         self.dataset_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.dataset_combo.lineEdit().setPlaceholderText(self._dataset_placeholder())
+        editable_field(self.dataset_combo).setPlaceholderText(self._dataset_placeholder())
         self.dataset_combo.setAccessibleName("Calibration dataset")
         fill_recent(self.dataset_combo, self._recent("dataset"), text="")
         self.btn_dataset = QPushButton("...")
@@ -855,7 +860,8 @@ class BuilderTab(QWidget):
                                    signer=lambda: board_ops.framework_signer(self.framework),
                                    audit=lambda: device_audit(self.framework, home))
         except Exception as e:  # noqa: BLE001 - the folder could not be written: the person reads why
-            reason = e.text() if callable(getattr(e, "text", None)) else str(e)   # a refusal in the person's words
+            text = getattr(e, "text", None)
+            reason = text() if callable(text) else str(e)   # a refusal in the person's words
             plain_box(self, "warning", ui_text("deploy.kit.title"), ui_text("deploy.kit.failed", reason=reason))
             return None
         said = (ui_text("deploy.kit.paired", expires=kit.offer.expires_at) if kit.pairing
@@ -891,7 +897,7 @@ class BuilderTab(QWidget):
             from orchestrator.runtime.device.person_steps import device_audit
             probes = HardwareProbes.for_framework(self.framework)
             # a probe kit's pairing in the file is completed through the person's channel (scan_steps.import_probe)
-            imported = import_probe(probes, path, label, tm, via="gui", actor="gui",
+            imported = import_probe(probes, Path(path), label, tm, via="gui", actor="gui",
                                     audit=lambda: device_audit(self.framework, state_dir(self.framework)))
             self._probe_id = imported.probe_id  # the build the tab starts next is planned for this board
             self._log(ui_text("deploy.import.done", probe_id=imported.probe_id, label=imported.info.label))
@@ -903,8 +909,9 @@ class BuilderTab(QWidget):
             self._probe_id = None
             text = getattr(e, "text", None)   # PairedButNotStored: the board IS paired, only its data is missing
             self._log(text() if callable(text) else ui_text("deploy.import.failed", reason=str(e)))
-            if getattr(e, "next", ""):   # the next step, as `llmcf scan --import` prints it
-                self._log(str(e.next))
+            next_step = getattr(e, "next", "")
+            if next_step:   # the next step, as `llmcf scan --import` prints it
+                self._log(str(next_step))
         self._load_probe_config(Path(path))
 
     def _open_ssh_dialog(self):
@@ -949,9 +956,9 @@ class BuilderTab(QWidget):
                 return device_audit(framework, Path(state_dir))
             from orchestrator.runtime.device import board_ops
             # the framework's board signer (its secret_storage), looked up only when the password pairs the board
-            self.probe_worker = SSHProbeWorker(ip, user, password or None, state_dir, result_dir, port=port,
-                                               label=label, audit_factory=audit,
-                                               signer=lambda: board_ops.framework_signer(framework))
+            worker = SSHProbeWorker(ip, user, password or None, state_dir, result_dir, port=port,
+                                    label=label, audit_factory=audit,
+                                    signer=lambda: board_ops.framework_signer(framework))
             from orchestrator.Core.config_manager import framework_mode
             from orchestrator.gui.key_tier_ask import GuiTierChooser
             from orchestrator.gui.worker_relay import worker_relay
@@ -960,14 +967,14 @@ class BuilderTab(QWidget):
             if not getattr(self, "_tier_relay", False):
                 worker_relay().done.connect(self._on_tier_question, Qt.ConnectionType.QueuedConnection)
                 self._tier_relay = True
-            worker = self.probe_worker
             worker.chooser = GuiTierChooser(self._tier_token, tell=lambda text: worker.line.emit(text))
-            self.probe_worker.mode = framework_mode(getattr(framework, "config", None))
-            self.probe_worker.line.connect(self._log)   # the wait for the board (N5) and its answer
-            self.probe_worker.finished.connect(self._on_probe_finished)
+            worker.mode = framework_mode(getattr(framework, "config", None))
+            worker.line.connect(self._log)   # the wait for the board (N5) and its answer
+            worker.finished.connect(self._on_probe_finished)
+            self.probe_worker = worker
             self.scan_cancel_btn.setEnabled(True)
             self.scan_cancel_btn.setVisible(True)
-            self.probe_worker.start()
+            worker.start()
 
         self.host_keys.start(ip, port, trusted, step="probe")
 
@@ -1302,7 +1309,7 @@ class BuilderTab(QWidget):
         for widget in (self.dataset_combo, self.btn_dataset):
             widget.setEnabled(uses_dataset)
             widget.setToolTip(hint)
-        self.dataset_combo.lineEdit().setPlaceholderText(self._dataset_placeholder())
+        editable_field(self.dataset_combo).setPlaceholderText(self._dataset_placeholder())
         self._sync_no_dataset_item()
 
     # `build start --no-dataset`: offered while the setting default_calibration_dataset names a file
