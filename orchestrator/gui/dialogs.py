@@ -350,7 +350,8 @@ class AIConfigurationDialog(QDialog):
         return change.stored_key(self._secrets()) if change is not None else None
 
     def _key_required(self, preset) -> bool:
-        return self._change(preset).key_required(self._config())
+        change = self._change(preset)
+        return change is not None and change.key_required(self._config())
 
     def _base_url(self, preset) -> str:
         """The address field as the provider uses it (AISettingsChange.address: only a configurable address, so a
@@ -942,6 +943,13 @@ class TokenListMixin:
                   ("ditto", "A copy of Ditto's permissions"),
                   ("link", "Ditto's permissions by reference (a change to Ditto's applies at once)"))
     TOKEN_COLUMNS = ("name", "actor", "permissions", "tool_set", "created", "rotated")
+    registry: Any   # the window's tool registry (see above)
+
+    def _widget(self) -> QWidget:
+        """The window itself as the parent of the boxes it shows (the mixin is only ever mixed into a window)."""
+        if not isinstance(self, QWidget):
+            raise TypeError("TokenListMixin belongs to a window (a QWidget)")
+        return self
 
     def _lang(self) -> str:
         return getattr(self, "lang", None) or current_language()
@@ -1017,11 +1025,11 @@ class TokenListMixin:
         return item.text() if item is not None else None
 
     def _show_token(self, name: str, token: str) -> None:
-        TokenShownOnceDialog(name, token, self).exec()
+        TokenShownOnceDialog(name, token, self._widget()).exec()
 
     def _audit_warning(self, problem: Optional[str]) -> None:
         if problem:
-            plain_box(self, "warning", self._tt("tmcp.token.title"),
+            plain_box(self._widget(), "warning", self._tt("tmcp.token.title"),
                       self._tt("tmcp.audit_problem", reason=one_line(problem)))
 
     def start_choices(self) -> List[tuple]:
@@ -1042,7 +1050,7 @@ class TokenListMixin:
             token, problem = mcp_tokens.add_token(self.registry, name, "gui", policy_from=start_with if copy else None,
                                                   link="ditto" if start_with == "link" else None, via="gui")
         except Exception as e:
-            QMessageBox.warning(self, self._tt("tmcp.token.title"), str(e))
+            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), str(e))
             return False
         self._tokens_changed()
         self._show_token(name, token)
@@ -1052,12 +1060,12 @@ class TokenListMixin:
     def _add_token(self) -> None:
         from PySide6.QtWidgets import QInputDialog
         title = self._tt("tmcp.tokens.add.title")
-        name, ok = QInputDialog.getText(self, title, self._tt("tmcp.tokens.add.name"))
+        name, ok = QInputDialog.getText(self._widget(), title, self._tt("tmcp.tokens.add.name"))
         if not ok or not name.strip():
             return
         choices = self.start_choices()
         labels = [label for _, label in choices]
-        choice, ok = QInputDialog.getItem(self, title, self._tt("tmcp.tokens.add.start"), labels, 0, False)
+        choice, ok = QInputDialog.getItem(self._widget(), title, self._tt("tmcp.tokens.add.start"), labels, 0, False)
         if ok and choice in labels:
             self.add_token(name.strip(), choices[labels.index(choice)][0])
 
@@ -1066,7 +1074,7 @@ class TokenListMixin:
         try:
             token = self._tokens().rotate(name)
         except Exception as e:
-            QMessageBox.warning(self, self._tt("tmcp.token.title"), str(e))
+            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), str(e))
             return False
         problem = person_change(self.registry, "gui", "mcp_token.rotate", {"token": name, "via": "gui"})
         self._tokens_changed()
@@ -1081,16 +1089,16 @@ class TokenListMixin:
         try:
             result = mcp_tokens.revoke_token(self.registry, name, "gui", via="gui")
         except Exception as e:
-            QMessageBox.warning(self, self._tt("tmcp.token.title"), str(e))
+            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), str(e))
             return False
         self._tokens_changed()
         lang = self._lang()
         if result.grants_problem:
-            plain_box(self, "warning", ui_text("tmcp.token.title", lang),
+            plain_box(self._widget(), "warning", ui_text("tmcp.token.title", lang),
                       ui_text("tmcp.token.revoked.grants_failed", lang, name=one_line(name),
                               reason=one_line(result.grants_problem)))
         elif result.grants_removed:
-            plain_box(self, "information", ui_text("tmcp.token.title", lang),
+            plain_box(self._widget(), "information", ui_text("tmcp.token.title", lang),
                       ui_text("tmcp.token.revoked.grants", lang, name=one_line(name), n=result.grants_removed))
         self._audit_warning(result.audit_problem)
         return True
@@ -1106,29 +1114,31 @@ class TokenListMixin:
             if record is None:
                 raise mcp_tokens.TokenStoreError(f"There is no token named '{name}'.")
         except Exception as e:  # noqa: BLE001 - shown as plain text
-            plain_box(self, "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(str(e))))
+            plain_box(self._widget(), "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(str(e))))
             return False
         if record.link is None and record.policy == mcp_tokens.read_only_policy():
-            plain_box(self, "information", title, ui_text("tmcp.token.reset.nothing", lang, name=one_line(name)))
+            plain_box(self._widget(), "information", title,
+                      ui_text("tmcp.token.reset.nothing", lang, name=one_line(name)))
             return False
         before = (ui_text("tmcp.token.linked", lang, link=record.link) if record.link
                   else mcp_tokens.policy_summary(record.policy))
-        if not ask(self, title, ui_text("tmcp.token.reset.question", lang, name=one_line(name), before=before)):
+        if not ask(self._widget(), title,
+                   ui_text("tmcp.token.reset.question", lang, name=one_line(name), before=before)):
             return False
         try:
             problem = mcp_tokens.reset_token_policy(self.registry, name, "gui", via="gui")
         except Exception as e:  # noqa: BLE001
-            plain_box(self, "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(str(e))))
+            plain_box(self._widget(), "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(str(e))))
             return False
         self._tokens_changed()
-        plain_box(self, "information", title, ui_text("tmcp.token.reset.done", lang, name=one_line(name)))
+        plain_box(self._widget(), "information", title, ui_text("tmcp.token.reset.done", lang, name=one_line(name)))
         self._audit_warning(problem)
         return True
 
     def _rotate_selected(self) -> None:
         name = self._selected_token()
-        if name and ask(self, self._tt("tmcp.token.title"), self._tt("tmcp.tokens.rotate.question",
-                                                                      name=one_line(name))):
+        if name and ask(self._widget(), self._tt("tmcp.token.title"),
+                        self._tt("tmcp.tokens.rotate.question", name=one_line(name))):
             self.rotate_token(name)
 
     def _revoke_selected(self) -> None:
@@ -1137,7 +1147,7 @@ class TokenListMixin:
             return
         grants = sum(1 for row in self.registry.grant_rows(f"mcp:{name}"))
         lang = self._lang()
-        if ask(self, ui_text("tmcp.token.title", lang),
+        if ask(self._widget(), ui_text("tmcp.token.title", lang),
                ui_text("tmcp.token.revoke.question", lang, name=one_line(name), n=grants)):
             self.revoke_token(name)
 
@@ -1153,14 +1163,14 @@ class TokenListMixin:
         try:
             record = self._tokens().get(name)
         except Exception as e:  # noqa: BLE001 - an unusable store: said in plain text, nothing opens
-            plain_box(self, "warning", self._tt("tmcp.token.title"), self._tt("tmcp.tokens.unusable",
-                                                                               reason=one_line(str(e))))
+            plain_box(self._widget(), "warning", self._tt("tmcp.token.title"),
+                      self._tt("tmcp.tokens.unusable", reason=one_line(str(e))))
             return
         if record is not None and record.link and not ask(
-                self, self._tt("tmcp.token.title"), self._tt("tmcp.tokens.link.question", name=one_line(name),
-                                                              link=record.link)):
+                self._widget(), self._tt("tmcp.token.title"),
+                self._tt("tmcp.tokens.link.question", name=one_line(name), link=record.link)):
             return
-        if ToolPermissionsDialog(self.registry, self, token=name, lang=self._lang()).exec():
+        if ToolPermissionsDialog(self.registry, self._widget(), token=name, lang=self._lang()).exec():
             self._tokens_changed()
 
 
@@ -1372,7 +1382,10 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
     def effective(self, tool: str) -> str:
         """The decision shown in the "Effective now" column for `tool` (allow, ask or deny)."""
         row = [spec.name for spec in self.registry.list()].index(tool)
-        return self.table.item(row, 6).data(Qt.ItemDataRole.UserRole)
+        cell = self.table.item(row, 6)
+        if cell is None:
+            raise LookupError(f"the table shows no decision for {tool!r}")
+        return cell.data(Qt.ItemDataRole.UserRole)
 
     def set_caller(self, caller: Optional[str]) -> bool:
         """Shows the permissions of `caller` (None: the shared ones). Unsaved changes are kept only on the person's
@@ -1607,8 +1620,8 @@ class AIFoldersDialog(QDialog):
         """Checks the folder, shows what sharing it means, and adds it on "Yes" (audited)."""
         from pathlib import Path
         from orchestrator.tools.local_files import FOLDER_WARNING, LocalFileError, record_folder_change
-        store = self.files.store
         try:
+            store = self.files.folder_store()
             real = store.check_new(Path(path), self.files.data_folders())
         except LocalFileError as e:
             QMessageBox.warning(self, "Folders the AI may use", str(e))
@@ -1644,7 +1657,7 @@ class AIFoldersDialog(QDialog):
     def remove_folder(self, label: str) -> bool:
         from orchestrator.tools.local_files import LocalFileError, record_folder_change
         try:
-            removed = self.files.store.remove(label)
+            removed = self.files.folder_store().remove(label)
         except LocalFileError as e:
             QMessageBox.warning(self, "Folders the AI may use", str(e))
             return False

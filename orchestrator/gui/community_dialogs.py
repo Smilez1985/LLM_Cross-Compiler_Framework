@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import button_text, display_text, one_line, plain_label
+from orchestrator.gui.plain import button_text, display_text, editable_field, one_line, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 KEY_FILE_FILTER = "Key files (*.keys *.txt *.pub);;All files (*)"
@@ -419,7 +419,7 @@ class ScopeChooser:
         self.name.addItems(self.targets if target else self.topics)
         if not target:
             self.name.setCurrentText("")
-            self.name.lineEdit().setPlaceholderText(ui_text("knowledge.scope.topic.hint", self.lang))
+            editable_field(self.name).setPlaceholderText(ui_text("knowledge.scope.topic.hint", self.lang))
 
     def values(self) -> Tuple[Optional[str], Optional[str]]:
         """(topic, target): one of them set, or both None when nothing was chosen."""

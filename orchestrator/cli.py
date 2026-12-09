@@ -4189,7 +4189,8 @@ def tools_folders_add(ctx: FrameworkContext, path: str, label: str, kind: str):
     _require_terminal("llm-cli tools folders add")
     registry, files = _local_files(ctx)
     try:
-        real = files.store.check_new(Path(path), files.data_folders())
+        store = files.folder_store()
+        real = store.check_new(Path(path), files.data_folders())
     except LocalFileError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(1)
@@ -4199,14 +4200,14 @@ def tools_folders_add(ctx: FrameworkContext, path: str, label: str, kind: str):
         console.print("Nothing changed.")
         sys.exit(1)
     try:
-        entry = files.store.add(Path(path), label, kind, files.data_folders(), expected_real=real)
+        entry = store.add(Path(path), label, kind, files.data_folders(), expected_real=real)
     except LocalFileError as e:
         console.print(f"[red]{escape(str(e))}[/red] The folder was not added.")
         sys.exit(1)
     try:
         record_folder_change(registry.audit, "cli", "added", entry)
     except Exception as e:  # what widens an AI's reach is recorded, or it does not happen
-        files.store.remove(label)
+        store.remove(label)
         console.print(f"[red]The audit log could not record the change ({escape(str(e))}); the folder was not "
                       "added.[/red]")
         sys.exit(1)
@@ -4223,7 +4224,7 @@ def tools_folders_remove(ctx: FrameworkContext, label: str):
     _require_terminal("llm-cli tools folders remove")
     registry, files = _local_files(ctx)
     try:
-        removed = files.store.remove(label)
+        removed = files.folder_store().remove(label)
     except LocalFileError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(1)

@@ -26,7 +26,7 @@ import html
 from typing import Any, Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QMessageBox, QWidget
+from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QMessageBox, QWidget
 
 from orchestrator.tools.confirmation import visible
 
@@ -70,6 +70,15 @@ def plain_label(text: str = "", parent: Optional[QWidget] = None, *, wrap: bool 
     label.setTextInteractionFlags(flags)
     label.setText(text)
     return label
+
+
+def editable_field(combo: QComboBox) -> QLineEdit:
+    """The text field of an editable combo box (for its placeholder or its edits); ValueError for a box that is not
+    editable, which has none."""
+    field = combo.lineEdit()
+    if field is None:
+        raise ValueError(f"the combo box {combo.objectName() or '(unnamed)'} is not editable")
+    return field
 
 
 def _exec(box: QMessageBox) -> int:
@@ -152,5 +161,6 @@ def notify(tray: Any, title: str, body: str) -> str:
     return shown
 
 
-__all__ = ["TOOLTIP_PREFIX", "display_text", "one_line", "plain_label", "plain_box", "ask", "plain_tooltip",
+__all__ = ["TOOLTIP_PREFIX", "display_text", "one_line", "plain_label", "editable_field", "plain_box", "ask",
+           "plain_tooltip",
            "button_text", "mnemonic_text", "plain_error", "notification_text", "notify"]

@@ -45,7 +45,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QThread, Signal
 from orchestrator.utils.localization import get_instance as get_i18n, ui_text
 from orchestrator.gui.dialogs import fill_recent, select_recent
-from orchestrator.gui.plain import ask, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, editable_field, plain_box, plain_label, plain_tooltip
 from orchestrator.utils import input_history
 
 KV_CHOICES = ("auto", "f16", "q8_0", "q4_0")
@@ -416,7 +416,7 @@ class DeploymentWindow(QWidget):
         self.cb_device.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.cb_device.setMinimumWidth(160)
         self.cb_device.setAccessibleName(ui_text("device.address.label").rstrip(":"))
-        self.cb_device.lineEdit().setPlaceholderText(ui_text("device.address.hint"))
+        editable_field(self.cb_device).setPlaceholderText(ui_text("device.address.hint"))
         recent = self._recent("device")
         fill_recent(self.cb_device, recent, text=None if recent else "192.168.1.100")
         self.cb_device.editTextChanged.connect(lambda *_: self._update_kv_auto())
@@ -803,10 +803,9 @@ class DeploymentWindow(QWidget):
         from orchestrator.Core.deployment_manager import package_containers
         if not hasattr(self, "table_docker"):
             return
-        unticked = {self.table_docker.item(row, 0).data(Qt.ItemDataRole.UserRole)
-                    for row in range(self.table_docker.rowCount())
-                    if self.table_docker.item(row, 0) is not None
-                    and self.table_docker.item(row, 0).checkState() != Qt.CheckState.Checked}
+        firsts = [self.table_docker.item(row, 0) for row in range(self.table_docker.rowCount())]
+        unticked = {item.data(Qt.ItemDataRole.UserRole) for item in firsts
+                    if item is not None and item.checkState() != Qt.CheckState.Checked}
         containers = package_containers(self.framework, self.cb_profiles.currentText().strip())
         self.table_docker.setRowCount(0)
         for container in containers:

@@ -771,6 +771,13 @@ class LocalFiles:
 
     # folders
 
+    def folder_store(self) -> "FolderStore":
+        """The store of the folders a person added; LocalFileError (not_supported) without a per-user folder, where
+        nothing can be added or removed."""
+        if self.store is None:
+            raise LocalFileError("Folders cannot be added or removed here (no per-user folder).", code="not_supported")
+        return self.store
+
     def data_folders(self) -> List[Path]:
         """The built-in folders, used as exceptions when they lie inside the per-user folder."""
         found = []

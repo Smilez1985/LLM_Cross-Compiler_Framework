@@ -146,7 +146,7 @@ class FieldRow(QWidget):
         spec = self.spec
         if spec.kind == "multi":
             return [c for c, tick in self.ticks.items() if tick.isChecked()] or None
-        if spec.kind == "bool":
+        if isinstance(self.input, QCheckBox):   # the kind bool
             return True if self.input.isChecked() else None
         if spec.kind == "records":
             rows = []
@@ -165,7 +165,9 @@ class FieldRow(QWidget):
             return rows or None
         if isinstance(self.input, QComboBox):
             return self.input.currentText().strip() or None
-        return parse_text(spec, self.input.text())
+        if isinstance(self.input, QLineEdit):
+            return parse_text(spec, self.input.text())
+        return None   # every kind has its input above
 
     def set_value(self, value: Any) -> None:
         spec = self.spec
@@ -178,7 +180,7 @@ class FieldRow(QWidget):
                 chosen = set(value or [])
                 for c, tick in self.ticks.items():
                     tick.setChecked(c in chosen)
-            elif spec.kind == "bool":
+            elif isinstance(self.input, QCheckBox):   # the kind bool
                 self.input.setChecked(bool(value))
             elif spec.kind == "records":
                 self.table.setRowCount(0)
@@ -193,7 +195,7 @@ class FieldRow(QWidget):
                 if self.input.findText(text) < 0 and text:
                     self.input.addItem(text)
                 self.input.setCurrentText(text)
-            else:
+            elif isinstance(self.input, QLineEdit):
                 self.input.setText(value_text(spec, value))
         finally:
             for w in widgets:
@@ -362,9 +364,10 @@ class FormatsForm(QWidget):
         while self.tabs.count() > len(formats):
             widget = self.tabs.widget(self.tabs.count() - 1)
             self.tabs.removeTab(self.tabs.count() - 1)
-            widget.deleteLater()
+            if widget is not None:
+                widget.deleteLater()
         for i, values in enumerate(formats):
-            tab = self.tabs.widget(i)
+            tab = self._tab(i)
             tab.load(values if isinstance(values, dict) else {})
             self.tabs.setTabText(i, str(values.get("id") or "?") if isinstance(values, dict) else "?")
         if 0 <= current < self.tabs.count():
@@ -372,8 +375,15 @@ class FormatsForm(QWidget):
         self._check()
         return True
 
+    def _tab(self, index: int) -> FormatTab:
+        """The format tab at `index` (the tab widget holds only FormatTabs, see _new_tab)."""
+        tab = self.tabs.widget(index)
+        if not isinstance(tab, FormatTab):
+            raise LookupError(f"no format tab at {index}")
+        return tab
+
     def formats(self) -> List[Dict[str, Any]]:
-        return [self.tabs.widget(i).values() for i in range(self.tabs.count())]
+        return [self._tab(i).values() for i in range(self.tabs.count())]
 
     def _write(self) -> None:
         formats = self.formats()
@@ -393,7 +403,7 @@ class FormatsForm(QWidget):
         if self._syncing:
             return
         for i in range(self.tabs.count()):
-            tab = self.tabs.widget(i)
+            tab = self._tab(i)
             self.tabs.setTabText(i, str(tab.rows["id"].value() or "?"))
             tab.rows["default_quantization"].set_choices(list(tab.rows["quantizations"].value() or []))
         self._write()
@@ -428,7 +438,8 @@ class FormatsForm(QWidget):
             return
         widget = self.tabs.widget(index)
         self.tabs.removeTab(index)
-        widget.deleteLater()
+        if widget is not None:
+            widget.deleteLater()
         self._person_change()
 
     # --- Ditto's proposal ---------------------------------------------------------------------------------------
@@ -474,7 +485,7 @@ class FormatsForm(QWidget):
         """The checks' reasons per format id and field path (empty: every check passed)."""
         out: Dict[str, Dict[str, List[str]]] = {}
         for i in range(self.tabs.count()):
-            values = self.tabs.widget(i).values()
+            values = self._tab(i).values()
             found: Dict[str, List[str]] = {}
             for path in missing_required(values):
                 found.setdefault(path, []).append(self._t("bld.form.required"))
@@ -488,7 +499,7 @@ class FormatsForm(QWidget):
         """This computer's largest model per format id (build_resources.LargestModel, or None while it is checked);
         a format not in `by_id` shows no line."""
         for i in range(self.tabs.count()):
-            tab = self.tabs.widget(i)
+            tab = self._tab(i)
             fid = str(tab.rows["id"].value() or "")
             largest = by_id.get(fid)
             if fid in by_id:
@@ -499,7 +510,7 @@ class FormatsForm(QWidget):
     def _check(self) -> None:
         problems = self.problems()
         for i in range(self.tabs.count()):
-            tab = self.tabs.widget(i)
+            tab = self._tab(i)
             fid = str(tab.rows["id"].value() or i)
             found = problems.get(fid, {})
             notes = self.notes.get(fid, {})

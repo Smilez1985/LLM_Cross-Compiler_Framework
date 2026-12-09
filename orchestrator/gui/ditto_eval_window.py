@@ -38,7 +38,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from orchestrator.evals import eval_run
 from orchestrator.evals.ditto_eval import KINDS, PAID_KINDS, RAG_VARIANTS
 from orchestrator.gui.ai_choice import catalog_of, chosen, fill_models, fill_providers, is_local
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import (ask, button_text, editable_field, one_line, plain_box, plain_label,
+                                   plain_tooltip)
 from orchestrator.gui.runtime_mode_box import job_begins, job_ends, job_running
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.runtime.ditto_models import gib
@@ -254,7 +255,7 @@ class EvaluationWindow(QDialog):
         self.cb_model = QComboBox(group)
         self.cb_model.setObjectName("cb_ditto_eval_model")
         self.cb_model.setEditable(True)
-        self.cb_model.lineEdit().setPlaceholderText(self._t("ditto_eval.model_placeholder"))
+        editable_field(self.cb_model).setPlaceholderText(self._t("ditto_eval.model_placeholder"))
         fill_models(self.cb_model, self.catalog, "")
         self.cb_provider.currentIndexChanged.connect(
             lambda _i: fill_models(self.cb_model, self.catalog, self.cb_provider.currentData() or ""))
@@ -616,11 +617,15 @@ class EvaluationWindow(QDialog):
                                size=gib(total), folder=str(rt.models_dir))
                 return ask_from_worker(token, title, text, stop=stop.is_set)
 
+            def plan_lines(lines: List[str]) -> None:
+                for line in lines:
+                    events._emit("measure", line)
+
             rt = factory()
             measured.extend(eval_run.run_measurement(
                 rt, choice["tiers"], chunks=choice["chunks"], ctx=choice["ctx"], again=choice["again"],
                 cache_dir=cache_dir_of(config, resolve) / "tier-check", confirm_download=confirm,
-                plan_lines=lambda lines: [events._emit("measure", line) for line in lines],
+                plan_lines=plan_lines,
                 progress=lambda msg: events._emit("measure", msg), stop=stop))
 
         def work():
