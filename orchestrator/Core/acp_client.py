@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextlib
+import dataclasses
 import os
 import subprocess  # nosec B404 - the person's agent, started from its LaunchSpec argv (no shell)
 import threading
@@ -173,6 +174,9 @@ class _Client:
     def __init__(self, session: "AgentSession"):
         self.session = session
 
+    def on_connect(self, conn: Any) -> None:
+        """The SDK hands over the connection; the session already keeps it (connect_to_agent's result)."""
+
     async def session_update(self, session_id: str, update: Any, **kwargs: Any) -> None:
         self.session._on_update(update)
 
@@ -239,6 +243,19 @@ class _Client:
 
     async def kill_terminal(self, *args: Any, **kwargs: Any):
         await self._refuse("terminal/kill")
+
+    # MCP over ACP: the agent reaches the framework's tools through the MCP server it was given at session/new.
+    async def connect_mcp(self, *args: Any, **kwargs: Any):
+        await self._refuse("mcp/connect")
+
+    async def disconnect_mcp(self, *args: Any, **kwargs: Any):
+        await self._refuse("mcp/disconnect")
+
+    async def mcp_message(self, *args: Any, **kwargs: Any):
+        await self._refuse("mcp/message")
+
+    async def notify_mcp(self, *args: Any, **kwargs: Any) -> None:
+        return None  # a notification over a connection that was never made: nothing to answer
 
     async def ext_method(self, method: str, params: Dict[str, Any]) -> Dict[str, Any]:
         from acp import RequestError
@@ -512,8 +529,9 @@ class AgentSession:
         process = self.process
         if process is None or process.returncode is not None:
             return
-        with contextlib.suppress(Exception):
-            process.stdin.close()
+        if process.stdin is not None:
+            with contextlib.suppress(Exception):
+                process.stdin.close()
         try:
             await asyncio.wait_for(process.wait(), STOP_GRACE)
             return
@@ -537,7 +555,8 @@ class AgentSession:
             return
         popen = None
         with contextlib.suppress(Exception):
-            popen = process._transport.get_extra_info("subprocess")   # the subprocess.Popen behind it
+            # the subprocess.Popen behind it: asyncio offers no public way to it (Process._transport is private)
+            popen = process._transport.get_extra_info("subprocess")  # ty: ignore[missing-attribute]
         with contextlib.suppress(ProcessLookupError, OSError):
             (popen or process).kill()
         if popen is not None:
@@ -570,7 +589,7 @@ def login_env(spec: LaunchSpec, method: AuthMethod, store: Any) -> Dict[str, str
     """The login command's environment: the clean basics, the entry's settings and the method's own (no vault key:
     the login is how the agent gets its own)."""
     entry = spec.entry
-    plain = type(entry)(**{**entry.__dict__, "keys": []})
+    plain = dataclasses.replace(entry, keys=[])
     env = store.clean_environment(plain) if store is not None else dict(spec.env)
     env.update(dict(method.env))
     return env

@@ -12,7 +12,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, get_args
+from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, TypedDict, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -75,7 +75,7 @@ class GrantRule:
     standing approval made under the old rule lapse."""
     rule: Any
     warning: str
-    facts: Optional[Callable[[Any, Any], Dict[str, Any]]] = None
+    facts: Optional[Callable[[Any, Any], Optional[Dict[str, Any]]]] = None  # None from it: no facts, the tool asks
     version: int = 1
 
 
@@ -166,6 +166,8 @@ def volatile_numbers(tool: str) -> Tuple[str, ...]:
     catalog = _catalog()
     keys = getattr(catalog, "NUMBER_KEYS", None) if catalog is not None else None
     entry = keys.get(tool) if isinstance(keys, Mapping) else None
+    if entry is None:
+        return ()
     try:
         return tuple(sorted(entry[1]))
     except (TypeError, IndexError):
@@ -420,7 +422,14 @@ class CallerLimits:
 # The global queue cap (20 unfinished build requests in one framework process, every caller) is the orchestrator's
 # own: orchestrator.Core.orchestrator.MAX_UNFINISHED_REQUESTS.
 LIMITS = CallerLimits()
-BUILD_QUOTA = {"per_day": 20, "concurrent": 3, "what": "builds"}
+class Quota(TypedDict):
+    """A tool's quotas per client (ToolLimits' fields of the same names)."""
+    per_day: int
+    concurrent: int
+    what: str
+
+
+BUILD_QUOTA = Quota(per_day=20, concurrent=3, what="builds")
 DAY = 86400.0
 
 

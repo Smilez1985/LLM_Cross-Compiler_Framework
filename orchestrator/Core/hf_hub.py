@@ -44,7 +44,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 from urllib.parse import quote, urlparse
 
-from orchestrator.Core.hf_kinds import Gating
+from orchestrator.Core.hf_kinds import Gating, Restrictive, TokenAccess
 from orchestrator.tools.grants import PERMISSIVE_LICENSES
 from orchestrator.utils.download import DownloadError, IntegrityError, PinnedDownloader, _Retry, sha256_file
 from orchestrator.utils.atomic import replace_file
@@ -73,13 +73,15 @@ class HubError(ValueError):
     def __init__(self, message: str, code: str = "failed", next: str = "", blocker: str = ""):
         super().__init__(message)
         self.code, self.next, self.blocker = code, next, blocker
+        # The look-up's repairs a tool adds to its refusal (orchestrator.tools.normalize.Repair; registry.repairs_of)
+        self.repairs: List[Any] = []
 
 
 class DownloadStopped(DownloadError):
     """The download was stopped (cancel_job); its .part file is kept for a later run."""
 
 
-def classify_license(value: Any) -> Tuple[str, str]:
+def classify_license(value: Any) -> Tuple[str, Restrictive]:
     """(licence as shown, restrictive: "false" only on the permissive allowlist, "true" for a known restrictive one,
     "unknown" otherwise: missing, `other`, custom, a list)."""
     if isinstance(value, (list, tuple)):
@@ -151,11 +153,11 @@ class ModelFacts:
     repo: str
     commit: str
     license: str
-    license_restrictive: str
+    license_restrictive: Restrictive
     license_name: str = ""
     license_link: str = ""
-    gated: str = "false"
-    token_access: str = "not_needed"
+    gated: Gating = "false"
+    token_access: TokenAccess = "not_needed"
     parameters: Optional[int] = None
     files: List[HubFile] = field(default_factory=list)
     total_bytes: int = 0
@@ -448,7 +450,7 @@ class HubClient:
 
     # --- one model ----------------------------------------------------------------------------------------------
 
-    def access(self, repo: str, mode: str) -> str:
+    def access(self, repo: str, mode: str) -> TokenAccess:
         """Whether the stored token can read a gated repository, checked here: yes, no, no_token or not_needed."""
         if mode == "false":
             return "not_needed"
@@ -540,10 +542,10 @@ class HubFetcher(PinnedDownloader):
 
     def __init__(self, token: Optional[str] = None, stop: Optional[threading.Event] = None, session=None,
                  sleep=None, logger=None, *, token_needed: bool = True):
-        kwargs = {"session": session, "logger": logger}
-        if sleep is not None:
-            kwargs["sleep"] = sleep
-        super().__init__(**kwargs)
+        if sleep is None:  # the downloader's own default wait
+            super().__init__(session=session, logger=logger)
+        else:
+            super().__init__(session=session, logger=logger, sleep=sleep)
         self._token = token
         self._send_token = bool(token) and token_needed
         self.stop = stop or threading.Event()
@@ -829,9 +831,10 @@ def _api_for(api: Any) -> Callable[[Any], Any]:
 
 
 def repository_file(api: Any, repo: str, filename: str, token: Any = False,
-                    revision: Optional[str] = None) -> Tuple[str, HubFile, bool]:
-    """(commit, file, token needed): the commit (`revision`, else the current one) of `repo` and its file `filename`
-    with the size and LFS sha256 the Hub lists for that commit (what HubFetcher checks the download against), and
+                    revision: Optional[str] = None) -> Tuple[str, HubFile, int, bool]:
+    """(commit, file, size, token needed): the commit (`revision`, else the current one) of `repo` and its file
+    `filename` with the size and LFS sha256 the Hub lists for that commit (what HubFetcher checks the download
+    against; the size also on its own, as it is always known here), and
     whether Hugging Face needs the token for the file (the repository is gated or private: needs_token, or the
     look-up was refused without the token). `api`: the Hub's API, or a factory of it per token (hub_api); `token`:
     the person's token or False (never an implicit one), sent only when the Hub refuses the look-up without it.
@@ -857,7 +860,7 @@ def repository_file(api: Any, repo: str, filename: str, token: Any = False,
         raise HubError(f"{repo} has no file '{filename}' at commit {commit[:12]}.", code="unknown_id")
     if file.size is None:
         raise HubError(f"Hugging Face lists no size for {filename}; it is not downloaded.", code="invalid_value")
-    return commit, file, needs_token(info) or bool(sent and sent[-1])
+    return commit, file, file.size, needs_token(info) or bool(sent and sent[-1])
 
 
 def download_for_person(models_dir: Path, repo: str, filename: str, *, api: Any, token: Optional[str] = None,
@@ -875,17 +878,17 @@ def download_for_person(models_dir: Path, repo: str, filename: str, *, api: Any,
     (hub_api); `token` (typed or stored) goes only where Hugging Face needs it (repository_file, HubFetcher's
     token_needed). Returns the file's path."""
     from orchestrator.Core.disk_plan import refusal, room
-    commit, file, needed = repository_file(api, repo, filename, token or False)
+    commit, file, size, needed = repository_file(api, repo, filename, token or False)
     dest = download_path(models_dir, repo, commit, filename)
     part = dest.with_name(dest.name + ".part")
     try:
-        done = dest.is_file() and dest.stat().st_size == file.size
+        done = dest.is_file() and dest.stat().st_size == size
         have = part.stat().st_size if part.is_file() else 0
     except OSError:
         done, have = False, 0
-    if have > int(file.size):
+    if have > size:
         have = 0  # the fetcher starts such a part again from its first byte
-    need = 0 if done else int(file.size) - have
+    need = 0 if done else size - have
     what = f"download {filename}"
     # Nothing to write (the file is there complete and only checked): nothing for the disk rule to refuse.
     problem = refusal([room(Path(models_dir), need, label="models", what=what, ledger=ledger,

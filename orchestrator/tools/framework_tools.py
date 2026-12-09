@@ -3,7 +3,7 @@
 
 import dataclasses
 from pathlib import Path
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -73,10 +73,13 @@ class CancelJobResult(CancelJobOut, ToolOutput):
     pass
 
 
+DEFAULT_SECTIONS: Tuple[tools_status.StatusSection, ...] = ("framework", "permissions")
+
+
 class StatusIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    sections: List[Literal["framework", "host", "local_runtime", "knowledge", "ai_access", "permissions", "audit"]] = \
-        Field(default_factory=lambda: ["framework", "permissions"], min_length=1, max_length=7,
+    sections: List[tools_status.StatusSection] = \
+        Field(default_factory=lambda: list(DEFAULT_SECTIONS), min_length=1, max_length=7,
               description="Which parts of the framework's state to show: framework, host, local_runtime, knowledge, "
                           "ai_access, permissions, audit (default: framework and permissions)")
 
@@ -419,7 +422,7 @@ def register_framework_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                 ctx.notes.append(f"The section {name} could not be read in this installation.")
             if values.get(name) is None and name == "host":
                 ctx.notes.append("This computer's hardware could not be probed.")
-        return StatusOut(**{k: v for k, v in values.items() if v is not None})
+        return StatusOut.model_validate({k: v for k, v in values.items() if v is not None})
 
     def permissions_section(caller, running) -> PermissionsStatus:
         rows = running.permissions(caller)

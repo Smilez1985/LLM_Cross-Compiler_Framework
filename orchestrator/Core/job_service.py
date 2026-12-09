@@ -20,14 +20,15 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, get_args
 
+from orchestrator.schemas.job_kinds import JobKind, JobState
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 
-JOB_KINDS = ("crawl", "deploy", "package", "probe", "pack_import", "pack_export", "snapshot_restore", "hf_download",
-             "runtime_build", "runtime_start", "benchmark", "approval", "docs_index")
-JOB_STATES = ("queued", "running", "waiting_for_approval", "done", "failed", "cancelled", "expired")
+# The kinds and states of a job, as the job tools' schemas name them (schemas/job_kinds.py: the one source).
+JOB_KINDS: Tuple[JobKind, ...] = get_args(JobKind)
+JOB_STATES: Tuple[JobState, ...] = get_args(JobState)
 TERMINAL_STATES = frozenset({"done", "failed", "cancelled", "expired"})
 # Job kinds that are builds: they end with an end reason of the build vocabulary (Core/build_end.py), like a model build
 BUILD_JOB_KINDS = ("runtime_build",)
@@ -65,6 +66,17 @@ class JobError(ValueError):
         super().__init__(message)
 
 
+class JobRefusal(ValueError):
+    """A job's failure as get_job_status shows it (JobService._fail): the framework's own sentence (already cleaned for
+    an AI), its reason code, and text from outside the framework that explains it (a device's or a program's own
+    words), which is returned marked as external text and never goes into the message."""
+
+    def __init__(self, message: str, code: str = "failed", external_text: Iterable[str] = ()):
+        super().__init__(message)
+        self.code = code
+        self.external_text: List[str] = [str(line) for line in external_text]
+
+
 class JobCancelled(Exception):
     """Raised inside a job's work when it notices its cancellation."""
 
@@ -81,9 +93,9 @@ def owner_actor(owner: str) -> str:
 @dataclass
 class Job:
     job_id: str
-    kind: str
+    kind: JobKind
     owner: str
-    state: str
+    state: JobState
     created: str
     updated: str
     done: Optional[float] = None
@@ -167,7 +179,7 @@ class JobService:
 
     # --- creating and changing jobs --------------------------------------------------------------------------
 
-    def create(self, kind: str, owner: str, *, state: str = "queued",
+    def create(self, kind: JobKind, owner: str, *, state: JobState = "queued",
                on_cancel: Optional[Callable[[], None]] = None) -> Job:
         if kind not in JOB_KINDS:
             raise ValueError(f"Unknown job kind {kind!r}.")
@@ -180,7 +192,7 @@ class JobService:
         self._persist(job)
         return job
 
-    def start(self, kind: str, owner: str, work: Callable[[JobHandle], Optional[Dict[str, Any]]], *,
+    def start(self, kind: JobKind, owner: str, work: Callable[[JobHandle], Optional[Dict[str, Any]]], *,
               on_cancel: Optional[Callable[[], None]] = None) -> Job:
         """Runs `work(handle)` in a thread; its returned dict becomes the result. An error that is a ValueError (a
         refusal meant for the user) keeps its message; anything else is reported without details."""
@@ -228,7 +240,7 @@ class JobService:
         self._finish(job.job_id, "failed", error={"code": "failed",
                                                   "message": f"The {kind} job failed (details in the log)."})
 
-    def update(self, job_id: str, *, state: Optional[str] = None, progress=None,
+    def update(self, job_id: str, *, state: Optional[JobState] = None, progress=None,
                result: Optional[Dict[str, Any]] = None, error: Optional[Dict[str, Any]] = None,
                note: Optional[str] = None) -> Job:
         with self._lock:
@@ -259,7 +271,7 @@ class JobService:
             self._finished(job)
         return job
 
-    def _finish(self, job_id: str, state: str, **changes) -> Job:
+    def _finish(self, job_id: str, state: JobState, **changes) -> Job:
         return self.update(job_id, state=state, **changes)
 
     def _touch(self, job: Job) -> None:
@@ -401,6 +413,8 @@ class JobService:
             return 0.0
 
     def _prune(self) -> None:
+        if self.folder is None:
+            return
         files = sorted(self.folder.glob("job_*.json"), key=self._mtime, reverse=True)
         for old in files[self.keep:]:
             try:
