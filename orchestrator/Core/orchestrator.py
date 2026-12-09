@@ -210,6 +210,11 @@ MAX_UNFINISHED_REQUESTS = 20
 FINISHED_STATES = ("COMPLETED", "ERROR", "CANCELLED")
 
 
+def _copied(value: Any) -> Optional[Dict[str, Any]]:
+    """A request's mapping handed on as a copy of its own (the engine changes its configuration), None when empty."""
+    return dict(value) if value else None
+
+
 @dataclass
 class BuildJob:
     job_id: str
@@ -217,7 +222,7 @@ class BuildJob:
     target_architecture: str
     target_format: ModelFormat
     optimization: OptimizationLevel
-    quantization: str
+    quantization: Optional[str]   # None: the target's default type
     output_path: str
     status: BuildStatus
     error_log: str = ""
@@ -585,9 +590,9 @@ class LLMOrchestrator:
     def _map_job_to_config(self, job: BuildJob, req: BuildRequest, attempt: int = 1) -> BuildConfiguration:
         """Konvertiert internen Job zu Builder Config. A continued build (req.resume) keeps its own configuration and
         build id (its kept work folder), now under this request; a retry after a fix gets its own id, as always."""
-        if getattr(req, "resume", None) is not None:
+        kept = getattr(req, "resume", None)
+        if kept is not None:
             from dataclasses import replace
-            kept = req.resume
             return replace(kept, request_id=req.request_id,
                            build_id=kept.build_id if attempt <= 1 else f"{kept.build_id}_r{attempt - 1}")
         base_img = "debian:bookworm-slim"
@@ -626,17 +631,19 @@ class LLMOrchestrator:
             # the engine records in it what has landed on disk (the request releases it when it ends)
             disk_reservation=getattr(req, "disk_reservation", "") or "",
             module_flags=getattr(req, "flag_decision", None),
-            recipe=dict(req.recipe) if getattr(req, "recipe", None) else None,
-            memory_estimate=dict(req.memory_estimate) if getattr(req, "memory_estimate", None) else None,
-            tuning=dict(req.tuning) if getattr(req, "tuning", None) else None,
-            tuned=dict(req.tuned) if getattr(req, "tuned", None) else None,
-            large_model=dict(req.large_model) if getattr(req, "large_model", None) else None,
+            recipe=_copied(getattr(req, "recipe", None)),
+            memory_estimate=_copied(getattr(req, "memory_estimate", None)),
+            tuning=_copied(getattr(req, "tuning", None)),
+            tuned=_copied(getattr(req, "tuned", None)),
+            large_model=_copied(getattr(req, "large_model", None)),
         )
 
     @staticmethod
     def _resume_job(req: BuildRequest) -> BuildJob:
         """The one job of a continued build: the kept configuration's model, target, format and output folder."""
         kept = req.resume
+        if kept is None:
+            raise ValueError("Not a continued build: the request keeps no configuration.")
         return BuildJob(job_id=kept.build_id, source_model=kept.model_source, target_architecture=kept.target_arch,
                         target_format=kept.target_format, optimization=kept.optimization_level,
                         quantization=kept.quantization, output_path=kept.output_dir, status=BuildStatus.QUEUED,
@@ -719,12 +726,15 @@ class LLMOrchestrator:
         """Asks the self-healing manager for a proposal and waits for the user's decision
         (AWAITING_APPROVAL). An approved fix is applied and the job is retried once."""
         loop = asyncio.get_running_loop()
+        healing = self.self_healing
+        if healing is None:   # the caller asks only with a healing manager
+            return False
         self.logger.warning(f"Build failed for {job.job_id}. Activating Self-Healing...")
         state.status = OrchestrationStatus.HEALING
         state.current_stage = f"Diagnosing {job.job_id}"
         context = f"Target: {job.target_architecture}, Model: {getattr(job, 'model_label', '') or job.source_model}"
         # The analysis may call an LLM; keep the event loop free meanwhile.
-        proposal = await loop.run_in_executor(None, self.self_healing.analyze_error,
+        proposal = await loop.run_in_executor(None, healing.analyze_error,
                                               job.error_log or "Unknown Error", context)
         if state.status == OrchestrationStatus.CANCELLED:
             return False
@@ -756,7 +766,7 @@ class LLMOrchestrator:
 
         from orchestrator.Core.self_healing_manager import known_issue
         issue = None if proposal.is_ai_generated else known_issue(job.error_log or "")
-        applied = await loop.run_in_executor(None, self.self_healing.apply_fix, proposal)
+        applied = await loop.run_in_executor(None, healing.apply_fix, proposal)
         if not applied:
             # errors are shown by the CLI summary and the GUI; a warning alone would go unnoticed
             state.errors.append(f"The fix for {job.job_id} could not be applied; manual step: {proposal.fix_command}")

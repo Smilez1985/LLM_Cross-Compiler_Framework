@@ -53,7 +53,7 @@ from orchestrator.runtime.bundle import gate_ops  # noqa: F401 - defines bundle-
 from orchestrator.runtime.bundle import harness as hz
 from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.harness_report import HarnessReport, read_report
-from orchestrator.runtime.bundle.manifest import Component
+from orchestrator.runtime.bundle.manifest import Component, HarnessPart
 from orchestrator.utils.actors import is_person
 
 RUNS_DIR = "runs"
@@ -191,6 +191,13 @@ def harness_component(built: Any, component: Optional[str] = None) -> Component:
     return comps[0]
 
 
+def harness_part(comp: Component) -> HarnessPart:
+    """The harness of a component harness_component found (DESIGN round 140): it chose only components with one."""
+    if comp.harness is None:
+        raise HarnessRunError(f"component {comp.id} carries no harness")
+    return comp.harness
+
+
 def run_name(mode: str, now: Optional[datetime] = None) -> str:
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%d%H%M%S")
     return f"{'dry' if mode == 'dry' else 'run'}-{stamp}"
@@ -241,7 +248,7 @@ def start_run(shell: Any, built: Any, component: Optional[str], mode: str, *, st
     if mode not in inst.HARNESS_MODES:
         raise HarnessRunError(f"not a mode of a harness run: {mode} (dry, run or run-yes)")
     comp = harness_component(built, component)
-    part = comp.harness
+    part = harness_part(comp)
     if mode == "dry" and not part.dry_run_args:
         raise HarnessRunError(f"harness {part.id} names no dry run of its own; the report before is what the bundle "
                               "says about it")
@@ -468,7 +475,7 @@ def collect_report(shell: Any, built: Any, state: RunState, *, state_dir: Path, 
     summary goes to the audit log."""
     comp = harness_component(built, state.component)
     folder = fetch_records(shell, built, state, state_dir=state_dir, part_size=part_size, disk_usage=disk_usage)
-    rep = read_report(folder, comp.harness.outcomes(), "dry" if state.mode == "dry" else "run")
+    rep = read_report(folder, harness_part(comp).outcomes(), "dry" if state.mode == "dry" else "run")
     state.status = "ended"
     state.exit_code, state.outcome = rep.exit_code, rep.outcome
     state.flags = {level: sum(1 for f in rep.flags if f.level == level) for level in ("warn", "notice")}

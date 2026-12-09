@@ -20,7 +20,7 @@ sorted keys, two-space indent, one final newline).
 
 import json
 import re
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple, get_args
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -38,8 +38,16 @@ KINDS = ("llm", "stt", "tts", "vision", "gateway", "harness")
 RE_KIND = re.compile(r"^[a-z][a-z0-9-]{1,31}$", re.ASCII)
 NOT_ENGINES = ("gateway", "harness")
 # What the installer does with a file of the bundle (its role decides that, never its name).
-ROLES = ("model", "mmproj", "program", "runtime", "config", "data")
-FILE_MODES = ("0600", "0644", "0700", "0755")
+# Each closed set is one named Literal, its tuple read from it (DESIGN round 140): the manifest, the blocks and the
+# generator share the type.
+FileRole = Literal["model", "mmproj", "program", "runtime", "config", "data"]
+ROLES: Tuple[FileRole, ...] = get_args(FileRole)
+FileMode = Literal["0600", "0644", "0700", "0755"]
+FILE_MODES: Tuple[FileMode, ...] = get_args(FileMode)
+FileSource = Literal["bundle", "online"]     # sent with the bundle, or fetched by the installer and checked
+HarnessOutcome = Literal["done", "findings"]  # what an exit code of a harness's own installer means
+BlockTrust = Literal["framework", "indexed", "signed", "own"]   # where a block comes from (blocks.py)
+DONE_ON_ZERO: Dict[str, HarnessOutcome] = {"0": "done"}         # a harness installer's codes when it names none
 # The root actions a manifest may list (typed; llmcf-install, the Rust root helper, carries them out; the unprivileged
 # installer never does, it stops before them or skips them in the "unprivileged only" variant).
 # run_harness: the person's harness of a harness component, unpacked root-owned by llmcf-install's apply with its tree
@@ -180,9 +188,9 @@ class FileEntry(_Strict):
     name: str
     sha256: str
     size: int = Field(ge=0, le=1 << 46)
-    mode: Literal["0600", "0644", "0700", "0755"] = "0644"
-    role: Literal["model", "mmproj", "program", "runtime", "config", "data"]
-    source: Literal["bundle", "online"] = "bundle"
+    mode: FileMode = "0644"
+    role: FileRole
+    source: FileSource = "bundle"
     url: Optional[str] = None
     format: Optional[str] = None
     licence: Optional[str] = None
@@ -259,7 +267,7 @@ class HarnessPart(_Strict):
     tree_sha256: str
     installer: str
     dry_run_args: Tuple[str, ...] = ()
-    exit_codes: Dict[str, Literal["done", "findings"]] = Field(default_factory=lambda: {"0": "done"})
+    exit_codes: Dict[str, HarnessOutcome] = Field(default_factory=lambda: dict(DONE_ON_ZERO))
     assume_yes: Optional[str] = None
 
     @model_validator(mode="after")
@@ -294,7 +302,7 @@ class Component(_Strict):
     block: str
     block_version: str
     block_sha256: str
-    block_trust: Literal["framework", "indexed", "signed", "own"] = "framework"
+    block_trust: BlockTrust = "framework"
     variables: Dict[str, Any] = Field(default_factory=dict)
     files: Tuple[FileEntry, ...] = ()
     start: Optional[StartSpec] = None
