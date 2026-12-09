@@ -6,7 +6,7 @@
 # repository and its licence as the registry states them ("" where it gives none). The hand-written catalogue of
 # projects is configs/project_sources.yml. tests/test_project_manifest.py fails when this file does not list exactly
 # what the lock files, the Dockerfiles and the workflows hold.
-generated: '2026-12-07'
+generated: '2026-12-09'
 python:
 - name: actionlint-py
   version: 1.7.12.25
@@ -1348,21 +1348,21 @@ rust:
   repository: https://github.com/dtolnay/semver
   license: MIT OR Apache-2.0
 - name: serde
-  version: 1.0.229
+  version: 1.0.230
   source: rust/Cargo.lock
-  registry: https://crates.io/crates/serde/1.0.229
+  registry: https://crates.io/crates/serde/1.0.230
   repository: https://github.com/serde-rs/serde
   license: MIT OR Apache-2.0
 - name: serde_core
-  version: 1.0.229
+  version: 1.0.230
   source: rust/Cargo.lock
-  registry: https://crates.io/crates/serde_core/1.0.229
+  registry: https://crates.io/crates/serde_core/1.0.230
   repository: https://github.com/serde-rs/serde
   license: MIT OR Apache-2.0
 - name: serde_derive
-  version: 1.0.229
+  version: 1.0.230
   source: rust/Cargo.lock
-  registry: https://crates.io/crates/serde_derive/1.0.229
+  registry: https://crates.io/crates/serde_derive/1.0.230
   repository: https://github.com/serde-rs/serde
   license: MIT OR Apache-2.0
 - name: serde_json
