@@ -121,6 +121,7 @@ ALLOWED = {
     "orchestrator/remote/pair_pake.py::key_lines": TEST_API,
     "orchestrator/Core/chat_feed.py::person_message": TEST_API,
     "orchestrator/Core/chat_feed.py::max_id": TEST_API,
+    "orchestrator/llm/filter_report.py::as_data": TEST_API,
     "orchestrator/Core/community_pack.py::sshsig_verify": TEST_API,
     "orchestrator/Core/memory_estimate.py::shape_parameters": TEST_API,
     "orchestrator/Core/trash.py::bytes_by_device": TEST_API,

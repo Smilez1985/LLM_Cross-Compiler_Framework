@@ -43,8 +43,8 @@ from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from typing import Any, Callable, Collection, Deque, Dict, List, Mapping, Optional, Tuple, Union
 
-from orchestrator.Core.chat_feed import (CALLER_RE, REQUEST_ID_RE, TEXTS, FeedRefs, FeedStore, FeedWriter,
-                                         StoredEntry)
+from orchestrator.Core.chat_feed import (CALLER_RE, PROGRAMS, REQUEST_ID_RE, TEXTS, FeedProgram, FeedRefs, FeedRows,
+                                         FeedStore, FeedWriter, StoredEntry, feed_program_of)
 from orchestrator.Core.job_service import JOB_ID_RE, JOB_KINDS
 from orchestrator.tools.approvals import APPROVAL_ID_RE
 from orchestrator.tools.grants import GRANT_ID_RE
@@ -57,7 +57,7 @@ from orchestrator.utils.actors import is_person
 logger = get_logger("Activity")
 
 # request_store.program() -> the feed's program: where a row was written.
-PROGRAM_OF = {"gui": "gui", "cli": "cli", "mcp": "mcp", "api": "mcp"}
+PROGRAM_OF: Dict[str, FeedProgram] = {"gui": "gui", "cli": "cli", "mcp": "mcp", "api": "mcp"}
 BLOCKED_QUIET = 30.0    # seconds: the same refusal of the same caller is written once in this time
 QUEUE_SIZE = 1000       # rows waiting to be written; more are dropped (logged), the audit log has them all
 REMEMBERED_JOBS = 256   # job id -> window of the call that started it, for that job's end
@@ -72,7 +72,7 @@ BUILD_STATES = ("completed", "error", "cancelled")
 TEXT_NAMES = {"restore_knowledge_snapshot": "restore_knowledge", "snapshot_restore": "knowledge_restore"}
 
 
-def feed_program(kind: str) -> str:
+def feed_program(kind: str) -> FeedProgram:
     """The feed's program for a process of `kind` (request_store.program()); an entry point that named none
     (a script, a test) writes as the command line."""
     return PROGRAM_OF.get(str(kind or ""), "cli")
@@ -369,10 +369,10 @@ class ActivityProducer:
                     self._listeners.remove(callback)
         return remove
 
-    def program(self) -> str:
+    def program(self) -> FeedProgram:
         """The feed's program of this process, resolved now (the entry point may name it after the boot)."""
         kind = self._program if isinstance(self._program, str) else self._program()
-        return kind if kind in ("gui", "cli", "mcp", "ditto") else feed_program(kind)
+        return feed_program_of(kind) if kind in PROGRAMS else feed_program(kind)
 
     # --- events ----------------------------------------------------------------------------------------------------
 
@@ -489,14 +489,15 @@ class ActivityProducer:
                     self._cv.notify_all()
 
     def _write(self, row: Row) -> StoredEntry:
-        writer = FeedWriter(self.feed, self.program())   # type: ignore[arg-type] - entry() needs no store
+        program = self.program()
+        writer = FeedRows(program)
         # no caller: the framework's own row (the end of the person's own build)
         role = "ditto" if row.caller == "ditto" else "client" if row.caller else "framework"
         sender = writer.sender(role, row.caller, client=row.client if role == "client" else "")
         asked_in = row.asked_in if writer.program == "gui" and row.caller == "ditto" else ""
         entry = writer.activity_entry(row.kind, sender, text_key=row.text_key, params=row.params,
                                       refs=FeedRefs(**row.refs, asked_in=asked_in), level=row.level)
-        stored = writer.write_entry(entry) if self.feed is not None else StoredEntry(0, entry)
+        stored = FeedWriter(self.feed, program).write_entry(entry) if self.feed is not None else StoredEntry(0, entry)
         with self._cv:
             listeners = list(self._listeners)
         for callback in listeners:

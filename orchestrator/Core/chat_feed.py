@@ -38,7 +38,7 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Literal, Mapping, Optional, Protocol, Sequence, Tuple, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -77,7 +77,15 @@ RECORD_KINDS = frozenset({"approval", "approval_end", "delegated_decision", "gra
 # The rows the AI activity producer writes (Core/activity.py): what Ditto or an AI app started, changed, ended, used,
 # asked or could not do. ai_action: an AI started or changed something (a call that changed something ended ok).
 ACTIVITY_KINDS = ("ai_action", "job_result", "grant_used", "approval", "approval_end", "blocked")
-PROGRAMS = ("gui", "cli", "mcp", "ditto")
+FeedProgram = Literal["gui", "cli", "mcp", "ditto"]   # the program a row was written in
+PROGRAMS: Tuple[FeedProgram, ...] = get_args(FeedProgram)
+
+
+def feed_program_of(value: str) -> FeedProgram:
+    """`value` as a feed program; ValueError for any other word."""
+    if value not in PROGRAMS:
+        raise ValueError(f"unknown program {value!r}")
+    return PROGRAMS[PROGRAMS.index(value)]
 
 MAX_PARAMS = 20
 MAX_PARAM_CHARS = 400
@@ -531,7 +539,7 @@ class FeedEntry(_Model):
     warnings_for_person: List[WarningRow] = Field(default_factory=list, max_length=40)
     level: Literal["info", "warning"] = "info"
     refs: FeedRefs = Field(default_factory=FeedRefs)
-    program: Literal["gui", "cli", "mcp", "ditto"]
+    program: FeedProgram
     migrated: bool = False
 
     @field_validator("ts")
@@ -1174,18 +1182,15 @@ def reason_sha256(text: str) -> str:
     return hashlib.sha256(clean_ai_text(text).encode("utf-8", "surrogatepass")).hexdigest()
 
 
-class FeedWriter:
-    """Builds and writes rows for one program (gui, cli, mcp, ditto). Every string is redacted, AI text cleaned,
-    parameters made one line and capped, and text from outside the framework marked as such. A write fails open
-    (None, logged, `problem` set) unless `required`: then FeedWriteError, and the caller must not go on (an AI's
-    decision is recorded before it takes effect, or nothing runs)."""
+class FeedRows:
+    """Builds rows for one program (gui, cli, mcp, ditto), without writing them: every string is redacted, AI text
+    cleaned, parameters made one line and capped, and text from outside the framework marked as such. Who has no
+    feed (the chat panel without one, the activity rows of a process without one) builds its rows with this alone;
+    FeedWriter writes them."""
 
-    def __init__(self, store: FeedStore, program: Literal["gui", "cli", "mcp", "ditto"]):
-        if program not in PROGRAMS:
-            raise ValueError(f"unknown program {program!r}")
-        self.store = store
-        self.program = program
-        self.problem: Optional[str] = None
+    def __init__(self, program: FeedProgram):
+        self.program = feed_program_of(program)
+
 
     @staticmethod
     def sender(role: str, caller: str = "", caller_label: str = "", client: str = "") -> FeedSender:
@@ -1260,6 +1265,29 @@ class FeedWriter:
             return WarningRow.of(warning)
         return WarningRow.model_validate(warning)
 
+    def activity_entry(self, kind: str, sender: FeedSender, *, text_key: str,
+                       params: Optional[Mapping[str, Any]] = None, refs: Optional[Any] = None,
+                       level: str = "info") -> FeedEntry:
+        """A row about an AI's work (Core/activity.py), not written yet: one of ACTIVITY_KINDS, the framework's text by
+        key with closed framework parameters (never outside text, never AI text), from the AI's trusted caller id or
+        the framework, never in the person's name. ValueError for anything else."""
+        if kind not in ACTIVITY_KINDS:
+            raise ValueError(f"{kind!r} is not a row about an AI's work")
+        if sender.role == "person":
+            raise ValueError("a row about an AI's work is never in the person's name")
+        return self.entry(kind, sender, text_key=text_key, params=params, refs=refs, level=level)
+
+
+class FeedWriter(FeedRows):
+    """Builds and writes rows of one program into a feed. A write fails open (None, logged, `problem` set) unless
+    `required`: then FeedWriteError, and the caller must not go on (an AI's decision is recorded before it takes
+    effect, or nothing runs)."""
+
+    def __init__(self, store: FeedStore, program: FeedProgram):
+        super().__init__(program)
+        self.store = store
+        self.problem: Optional[str] = None
+
     def write(self, kind: str, sender: FeedSender, *, required: bool = False, timeout: Optional[float] = None,
               **content: Any) -> Optional[StoredEntry]:
         """Writes one row (see entry() for the content). Fails open unless `required`."""
@@ -1274,18 +1302,6 @@ class FeedWriter:
             return None
         self.problem = None
         return stored
-
-    def activity_entry(self, kind: str, sender: FeedSender, *, text_key: str,
-                       params: Optional[Mapping[str, Any]] = None, refs: Optional[Any] = None,
-                       level: str = "info") -> FeedEntry:
-        """A row about an AI's work (Core/activity.py), not written yet: one of ACTIVITY_KINDS, the framework's text by
-        key with closed framework parameters (never outside text, never AI text), from the AI's trusted caller id or
-        the framework, never in the person's name. ValueError for anything else."""
-        if kind not in ACTIVITY_KINDS:
-            raise ValueError(f"{kind!r} is not a row about an AI's work")
-        if sender.role == "person":
-            raise ValueError("a row about an AI's work is never in the person's name")
-        return self.entry(kind, sender, text_key=text_key, params=params, refs=refs, level=level)
 
     def write_entry(self, entry: FeedEntry, *, timeout: Optional[float] = None) -> StoredEntry:
         """Writes a row built with entry() and fails open: a row that could not be saved comes back with row id -1
@@ -1324,13 +1340,20 @@ class FeedWriter:
 
 # --- Ditto's earlier chat ------------------------------------------------------------------------------------------
 
-def import_chat_history(store: FeedStore, history: Any, *, program: Literal["gui", "cli"] = "gui") -> int:
+class RowSink(Protocol):
+    """Where import_chat_history puts the rows: the feed, or the chat panel's stand-in when it has none."""
+
+    def append_many(self, entries: Sequence[FeedEntry], *, timeout: Optional[float] = None,
+                    once: str = "") -> List[StoredEntry]: ...
+
+
+def import_chat_history(store: RowSink, history: Any, *, program: Literal["gui", "cli"] = "gui") -> int:
     """Takes Ditto's transcript (ChatHistory) into the feed once, marked as migrated; later calls, from any process,
     import nothing. Ditto's API conversation stays in its own file. Returns the number of imported rows.
 
     The transcript file was never signed, and a tool note can quote a handler's error (a server reply, a log line),
     so its tool notes and notices are kept as outside text, never as the framework's own words."""
-    writer = FeedWriter(store, program)
+    writer = FeedRows(program)
     entries: List[FeedEntry] = []
     for item in list(getattr(history, "transcript", None) or []):
         role, text = getattr(item, "role", ""), str(getattr(item, "text", "") or "")
@@ -1459,6 +1482,7 @@ def open_chat_feed(framework: Any) -> FeedStore:
 
 __all__ = ["FEED_KINDS", "CONVERSATION_KINDS", "RECORD_KINDS", "ACTIVITY_KINDS", "TEXTS", "feed_text", "WarningRow",
            "FeedSender", "FeedFact", "FeedRefs", "FeedEntry", "StoredEntry", "FeedPage", "ClearPlan", "FeedCheck",
-           "FeedWriteError", "ClearPlanChanged", "FeedStore", "FeedWriter", "clean_client_name", "clean_ai_text",
+           "FeedWriteError", "ClearPlanChanged", "FeedStore", "FeedProgram", "PROGRAMS", "feed_program_of", "FeedRows",
+           "FeedWriter", "RowSink", "clean_client_name", "clean_ai_text",
            "reason_sha256", "import_chat_history", "Explanation", "caller_words", "framework_explanation",
            "open_chat_feed"]

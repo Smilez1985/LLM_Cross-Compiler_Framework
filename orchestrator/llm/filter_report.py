@@ -114,6 +114,10 @@ class FilterReport:
                 out.append(f"{PLACE_WORDS[place]}: {'; '.join(parts)}")
         return out
 
+    def restored(self) -> List[Tuple[str, int]]:
+        """(kind, count) of what was put back in the answer, by kind; empty when nothing was."""
+        return sorted(self._restored.items())
+
     def restored_lines(self) -> List[str]:
         """What was put back in the answer, in English; empty when nothing was."""
         if not self._restored:
@@ -131,10 +135,11 @@ class FilterReport:
         return text + "".join(" " + line[0].upper() + line[1:] + "." for line in self.restored_lines())
 
     def as_data(self) -> Dict[str, object]:
-        """The report as plain data (no value): for a log, the audit or a test."""
+        """The report as plain data (no value): what the tests read to see that no value is in it. The window
+        reads the typed counts (counts(), restored())."""
         return {"replaced": [{"place": p, "kind": k, "count": n, "labels": list(labels)}
                              for p, k, n, labels in self.counts()],
-                "restored": dict(sorted(self._restored.items()))}
+                "restored": dict(self.restored())}
 
     def stretches(self, text: str) -> List[Tuple[int, int, str]]:
         """(start, end, kind) of each stretch of `text` that holds a replaced value of this request, in order and

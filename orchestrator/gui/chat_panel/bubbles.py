@@ -25,7 +25,7 @@ Rendering rules:
 
 Bubble buttons have no mnemonics (button_text doubles every "&"), there is no default button, and Enter or Space on a
 bubble does nothing: no key approves anything. Interactive question and decision bubbles are later packages: they
-register their classes with `register_bubble()` and add buttons with `Bubble.add_action()`.
+register their classes (FeedBubble subclasses) with `register_bubble()` and add buttons with `Bubble.add_action()`.
 """
 
 import hashlib
@@ -274,7 +274,7 @@ class MessageBody(QWidget):
     def _render(self) -> None:
         while self.content_layout.count():
             item = self.content_layout.takeAt(0)
-            widget = item.widget()
+            widget = item.widget() if item is not None else None
             if widget is not None:   # gone at once (hidden and out of the bubble), not only at the next event loop turn
                 widget.hide()
                 widget.setParent(None)
@@ -514,7 +514,17 @@ class Bubble(QFrame):
         event.accept()
 
 
-class PersonBubble(Bubble):
+class FeedBubble(Bubble):
+    """The bubble of a row of the feed: it always has the row's entry (only a waiting question, ApprovalBubble, is
+    built without one)."""
+    entry: FeedEntry
+
+    def __init__(self, entry: FeedEntry, *, row_id: int = 0, lang: str = "en", names: Optional[SpeakingNames] = None,
+                 parent: Optional[QWidget] = None):
+        super().__init__(entry, row_id=row_id, lang=lang, names=names, parent=parent)
+
+
+class PersonBubble(FeedBubble):
     """The person's own words, as typed (hidden characters escaped), on the right."""
 
     def build(self) -> None:
@@ -525,7 +535,7 @@ class PersonBubble(Bubble):
             self.add_text(display_text(self.entry.person_text))
 
 
-class DittoBubble(Bubble):
+class DittoBubble(FeedBubble):
     """Ditto's answer: its avatar, and the answer with speaking names (R7)."""
 
     def build(self) -> None:
@@ -534,7 +544,7 @@ class DittoBubble(Bubble):
                                                 reply=self.reply_action()))
 
 
-class ClientBubble(Bubble):
+class ClientBubble(FeedBubble):
     """An AI app's words: the trusted connection name, its own claim about its name small below (R4, R5), the
     framework's line and the app's text in an AiTextBox (R6)."""
 
@@ -550,7 +560,7 @@ class ClientBubble(Bubble):
                                                     reply=self.reply_action()))
 
 
-class NoticeBubble(Bubble):
+class NoticeBubble(FeedBubble):
     """A notice of the framework (full width, "Warning:" spelled out), one of Ditto's tool notes, or a notice about
     what an AI app did: then under the app's trusted name, its own claim about its name small below (R4, R5), and the
     sentence marked as the framework's."""
@@ -566,7 +576,7 @@ class NoticeBubble(Bubble):
         self.add_steps()
 
 
-class RecordBubble(Bubble):
+class RecordBubble(FeedBubble):
     """A record of what an AI did, as the framework wrote it; the AI's own words, if any, in an AiTextBox. The
     interactive versions (Yes/No, Why?, Undo) come with their own packages."""
 
@@ -627,11 +637,11 @@ class ExplanationBubble(RecordBubble):
     """An explanation of a decision: the framework's header and the explaining AI's words in an AiTextBox."""
 
 
-class GroupBubble(Bubble):
+class GroupBubble(FeedBubble):
     """Routine decisions of one app within ten minutes, folded into one line: "Claude Code did 6 things [Show]"."""
 
-    def __init__(self, members: List[Bubble], *, lang: str = "en", parent: Optional[QWidget] = None):
-        self.members: List[Bubble] = []
+    def __init__(self, members: List[FeedBubble], *, lang: str = "en", parent: Optional[QWidget] = None):
+        self.members: List[FeedBubble] = []
         self.first = members[0]
         self.expanded = False
         super().__init__(members[0].entry, row_id=members[0].row_id, lang=lang, names=members[0].names,
@@ -656,7 +666,7 @@ class GroupBubble(Bubble):
     def category(self) -> str:
         return "decisions"
 
-    def add(self, member: Bubble) -> None:
+    def add(self, member: FeedBubble) -> None:
         member.setParent(self.box)
         self.box_layout.addWidget(member)
         self.members.append(member)
@@ -739,7 +749,7 @@ class ApprovalBubble(Bubble):
 
 # --- which bubble shows which row ----------------------------------------------------------------------------------
 
-BUBBLES: Dict[str, Type[Bubble]] = {
+BUBBLES: Dict[str, Type[FeedBubble]] = {
     "person_message": PersonBubble,
     "relay_question": PersonBubble,
     "ditto_answer": DittoBubble,
@@ -758,15 +768,16 @@ BUBBLES: Dict[str, Type[Bubble]] = {
 }
 
 
-def register_bubble(kind: str, cls: Type[Bubble]) -> None:
-    """Extension point for later packages (interactive decisions, explanations): the bubble class of a row kind."""
-    if not (isinstance(cls, type) and issubclass(cls, Bubble)):
-        raise TypeError("a bubble class derives from Bubble")
+def register_bubble(kind: str, cls: Type[FeedBubble]) -> None:
+    """Extension point for later packages (interactive decisions, explanations): the bubble class of a row kind. It
+    is built from the row's entry (make_bubble), so it derives from FeedBubble."""
+    if not (isinstance(cls, type) and issubclass(cls, FeedBubble)):
+        raise TypeError("a bubble class of a feed row derives from FeedBubble")
     BUBBLES[kind] = cls
 
 
 def make_bubble(stored: StoredEntry, lang: str = "en", names: Optional[SpeakingNames] = None,
-                parent: Optional[QWidget] = None) -> Bubble:
+                parent: Optional[QWidget] = None) -> FeedBubble:
     """The bubble of one feed row. Row id > 0: saved in the feed; 0: shown from Ditto's transcript because the panel
     has no feed; < 0: the panel could not save it (the bubble says so)."""
     entry = stored.entry
@@ -792,6 +803,6 @@ def groupable(entry: FeedEntry) -> bool:
 __all__ = ["text", "param_text", "framework_text", "local_time", "reserved_name", "self_name_text", "trusted_name",
            "contrast_ratio", "SenderStyle", "ALL_STYLES", "CLIENT_PALETTE", "sender_style", "confirm_open_link",
            "text_label", "make_button", "LongTextDialog", "MessageBody", "AiTextBox", "category", "Bubble",
-           "PersonBubble", "DittoBubble", "ClientBubble", "NoticeBubble", "RecordBubble", "DecisionBubble",
-           "JobResultBubble", "BlockedBubble", "ExplanationBubble", "GroupBubble", "ApprovalBubble", "BUBBLES",
-           "register_bubble", "make_bubble", "groupable"]
+           "FeedBubble", "PersonBubble", "DittoBubble", "ClientBubble", "NoticeBubble", "RecordBubble",
+           "DecisionBubble", "JobResultBubble", "BlockedBubble", "ExplanationBubble", "GroupBubble", "ApprovalBubble",
+           "BUBBLES", "register_bubble", "make_bubble", "groupable"]

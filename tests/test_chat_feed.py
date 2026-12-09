@@ -258,6 +258,18 @@ class TestWhatIsStored:
         stored = store.append(entry)
         assert HF not in stored.entry.params["text"] and HF.encode() not in store.path.read_bytes()
 
+    def test_rows_are_built_without_a_feed_and_written_only_by_the_writer(self, store):
+        """FeedRows builds (the chat panel and the activity rows of a process without a feed); only FeedWriter, a
+        FeedRows with a store, writes."""
+        rows = chat_feed.FeedRows("cli")
+        entry = rows.entry("notice", framework_sender(), text_key="chat.history.line")
+        assert entry.program == "cli" and not hasattr(rows, "store") and not hasattr(rows, "write_entry")
+        writer = FeedWriter(store, "cli")
+        assert isinstance(writer, chat_feed.FeedRows) and writer.write_entry(entry).row_id > 0
+        assert chat_feed.feed_program_of("mcp") == "mcp"
+        with pytest.raises(ValueError, match="unknown program"):
+            chat_feed.feed_program_of("web")
+
     def test_parameters_are_one_line_and_marked_by_origin(self, store):
         writer = FeedWriter(store, "gui")
         stored = writer.write("notice", framework_sender(), text_key="chat.history.line",

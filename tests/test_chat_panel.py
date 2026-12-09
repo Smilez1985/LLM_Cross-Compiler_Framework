@@ -159,6 +159,16 @@ def fill_feed(feed):
 
 # --- R1: plain text only -------------------------------------------------------------------------------------------
 
+def test_only_a_bubble_of_a_feed_row_is_registered_for_a_row_kind():
+    """make_bubble builds a registered class from the row's entry, so the class is a FeedBubble (its entry is never
+    None); the waiting question, built without a row, is refused."""
+    from orchestrator.gui.chat_panel.bubbles import BUBBLES, ApprovalBubble, FeedBubble, register_bubble
+    assert all(issubclass(cls, FeedBubble) for cls in BUBBLES.values())
+    with pytest.raises(TypeError, match="FeedBubble"):
+        register_bubble("approval", ApprovalBubble)  # ty: ignore[invalid-argument-type] - the refused case
+    assert BUBBLES.get("approval") is not ApprovalBubble
+
+
 def test_every_text_in_the_panel_is_plain_text(make_panel, feed, tmp_path):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QAbstractButton, QTextEdit, QWidget

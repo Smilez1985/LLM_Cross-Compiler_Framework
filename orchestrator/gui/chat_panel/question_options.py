@@ -137,7 +137,9 @@ class QuestionOptions(QWidget):
         self.lbl_model.setText(ui_text("ditto_models.chat.model", lang))
         self.cb_provider.setAccessibleName(ui_text("ditto_models.chat.provider", lang))
         self.cb_model.setAccessibleName(ui_text("ditto_models.chat.model", lang))
-        self.cb_model.lineEdit().setPlaceholderText(ui_text("ditto_models.chat.model_placeholder", lang))
+        model_field = self.cb_model.lineEdit()   # there since the box is editable (__init__)
+        if model_field is not None:
+            model_field.setPlaceholderText(ui_text("ditto_models.chat.model_placeholder", lang))
         self.cb_provider.setItemText(0, ui_text("ditto_models.chat.settings", lang))
         self.lbl_once.setText(ui_text("ditto_models.chat.once", lang))
 
