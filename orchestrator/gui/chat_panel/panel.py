@@ -29,8 +29,8 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QHBoxLayout, QMenu, QProgressBar, QToolButton,
                                QVBoxLayout, QWidget)
 
-from orchestrator.Core.chat_feed import (ClearPlan, ClearPlanChanged, FeedEntry, FeedRefs, FeedRows, FeedSender,
-                                         FeedWriteError, StoredEntry, import_chat_history)
+from orchestrator.Core.chat_feed import (ClearPlan, ClearPlanChanged, FeedEntry, FeedKind, FeedLevel, FeedRefs,
+                                         FeedRows, FeedSender, FeedWriteError, StoredEntry, import_chat_history)
 from orchestrator.Core.ditto_build_turns import BuildTurns
 from orchestrator.Core.ditto_manager import ChatHistory
 from orchestrator.Core.speaking_names import SpeakingNames
@@ -565,13 +565,13 @@ class ChatPanel(QWidget):
         self._maybe_mark_seen()
         self._update_counts()
 
-    def _local_notice(self, line: str, level: str = "warning") -> None:
+    def _local_notice(self, line: str, level: FeedLevel = "warning") -> None:
         """A framework line shown in this window only (a skipped row, an error): never saved."""
         entry = self.feed_rows.entry("notice", FeedSender(role="framework"), text_key="chat.history.line",
-                                  params={"text": line}, level=level)
+                                     params={"text": line}, level=level)
         self.feed_view.append_entries([StoredEntry(-1 if self.feed is not None else 0, entry)], announce=False)
 
-    def _post(self, kind: str, sender: FeedSender, *, announce_row: bool = False, **content: Any) \
+    def _post(self, kind: FeedKind, sender: FeedSender, *, announce_row: bool = False, **content: Any) \
             -> Optional[StoredEntry]:
         """Writes a row and shows it; when it cannot be saved it is shown anyway, marked, and the header says why."""
         try:
@@ -943,7 +943,7 @@ class ChatPanel(QWidget):
         # Shown, but not stored: an error is not an answer and must not reach the next prompt.
         self._pending_question = None
         entry = self.feed_rows.entry("notice", FeedSender(role="framework"), text_key="chat.notice.error",
-                                  params={"error": error_msg}, external=["error"], level="warning")
+                                     params={"error": error_msg}, external=["error"], level="warning")
         self.feed_view.append_entries([StoredEntry(-1 if self.feed is not None else 0, entry)])
         QTimer.singleShot(0, self._next_build_turn)
 
