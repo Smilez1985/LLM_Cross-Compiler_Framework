@@ -7,7 +7,7 @@ and are AuthErrors (orchestrator/llm/auth/errors.py), which also recognizes the 
 
 import email.utils
 import time
-from typing import TYPE_CHECKING, Any, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Sequence, TypedDict
 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.next_steps import WithSteps
@@ -164,8 +164,15 @@ def _detail(err: Any, secret: Optional[str] = None) -> str:
     return message[:500]
 
 
+class _ErrorFacts(TypedDict, total=False):
+    """What every error of one request states (LLMError's keywords of the same names)."""
+    provider: str
+    status: int
+    request_id: Optional[str]
+
+
 def _status_error(status: int, detail: str, label: str, *, retry_after: Optional[float], code: Optional[str],
-                  kw: dict) -> LLMError:
+                  kw: _ErrorFacts) -> LLMError:
     lowered = detail.lower()
     if status == 401:
         return AuthFailed(f"{label} rejected the credentials. Check the API key or sign in again. ({detail})", **kw)
@@ -189,7 +196,7 @@ def _status_error(status: int, detail: str, label: str, *, retry_after: Optional
 status_error = _status_error  # the generic class and message for an HTTP status (also used by the credential check)
 
 
-def _known_cause(err: Any, detail: str, label: str, kw: dict, generic: LLMError, *, preset: Any, base_url: Any,
+def _known_cause(err: Any, detail: str, label: str, kw: _ErrorFacts, generic: LLMError, *, preset: Any, base_url: Any,
                  profile: Optional[str] = None, error_type: Optional[str] = None, error_code: Optional[str] = None,
                  retry_after: Optional[float] = None, during: str = "request") -> LLMError:
     """The generic error, or an AuthError with code and actions when the answer has a known cause. `during` is
@@ -208,7 +215,7 @@ def _known_cause(err: Any, detail: str, label: str, kw: dict, generic: LLMError,
     code, values = found
     kind = None  # the table row decides the class: a spend cap is not a rate limit to retry
     if code == "anthropic.profile":
-        values = {**values, "profile": f" '{profile}'" if profile else ""}
+        values["profile"] = f" '{profile}'" if profile else ""
         kind = "auth_failed"  # the profile's token was rejected (401); a profile that cannot be read is not
     from orchestrator.llm.auth.store import display_origin
     return auth_error(code, detail=detail, kind=kind, retry_after=retry_after, provider_label=label,
@@ -226,13 +233,13 @@ def map_anthropic_error(err: BaseException, label: str = "Claude API", provider:
 
     if isinstance(err, LLMError):
         return err
-    kw = {"provider": provider}
+    kw = _ErrorFacts(provider=provider)
     if isinstance(err, anthropic.APITimeoutError):
         return ProviderTimeout(f"{label} did not answer in time.", **kw)
     if isinstance(err, anthropic.APIConnectionError):
         return ProviderUnavailable(f"Could not connect to {label}. Check the network or proxy.", **kw)
     if isinstance(err, anthropic.APIStatusError):
-        kw.update(status=err.status_code, request_id=getattr(err, "request_id", None))
+        kw["status"], kw["request_id"] = err.status_code, getattr(err, "request_id", None)
         retry_after = parse_retry_after(err.response.headers)
         detail = _detail(err, secret)
         error_type = getattr(err, "type", None)
@@ -252,11 +259,11 @@ def _locality_refusal(err: BaseException):
     """The LocalityRefused behind an SDK connection error (offline mode refused the address when the connection was
     opened), None otherwise."""
     from orchestrator.utils.locality import LocalityRefused
-    seen = 0
-    while err is not None and seen < 8:
-        if isinstance(err, LocalityRefused):
-            return err
-        err = err.__cause__ or err.__context__
+    seen, current = 0, err
+    while current is not None and seen < 8:
+        if isinstance(current, LocalityRefused):
+            return current
+        current = current.__cause__ or current.__context__
         seen += 1
     return None
 
@@ -286,7 +293,7 @@ def map_openai_error(err: BaseException, label: str = "OpenAI-compatible server"
 
     if isinstance(err, LLMError):
         return err
-    kw = {"provider": provider}
+    kw = _ErrorFacts(provider=provider)
     if isinstance(err, openai.APITimeoutError):
         return ProviderTimeout(f"{label} did not answer in time.", **kw)
     if isinstance(err, openai.APIConnectionError):
@@ -300,7 +307,7 @@ def map_openai_error(err: BaseException, label: str = "OpenAI-compatible server"
                               hint=" or check the address", **kw)
         return ProviderUnavailable(f"Could not connect to {label}. Is the server running and the URL correct?", **kw)
     if isinstance(err, openai.APIStatusError):
-        kw.update(status=err.status_code, request_id=getattr(err, "request_id", None))
+        kw["status"], kw["request_id"] = err.status_code, getattr(err, "request_id", None)
         retry_after = parse_retry_after(err.response.headers)
         code = getattr(err, "code", None)
         detail = _detail(err, secret)

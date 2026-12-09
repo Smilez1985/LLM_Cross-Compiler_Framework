@@ -108,12 +108,12 @@ def test_a_no_starts_nothing_and_detach_leaves_the_run_for_re_attach(qapp, windo
 
 
 def test_a_missing_readiness_is_offered_and_the_step_goes_on(qapp, window, harness_board, monkeypatch):
-    from orchestrator.gui.bundle_window import BundleWindow
+    from orchestrator.gui.harness_window import HarnessWindow
     from test_harness_run import PASSWORD, _older_rule
     dialog, built = window
     _older_rule(harness_board[0].board.root)
     typed = []
-    monkeypatch.setattr(BundleWindow, "_ask_password", lambda self, intro="": typed.append(intro) or PASSWORD)
+    monkeypatch.setattr(HarnessWindow, "_ask_password", lambda self, intro="": typed.append(intro) or PASSWORD)
     boxes = Boxes(monkeypatch, "yes")
     dialog.buttons["btn_harness_dry_run"].click()
     _until(qapp, dialog, "would install the demo agent")

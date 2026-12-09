@@ -182,9 +182,9 @@ class CredentialResolver:
         if spec is None:
             raise NotConfigured(f"{preset.label} does not support sign-in method '{method}'.", provider=preset.id)
         if preset.runtime_endpoint and spec.type in ("none", *KEY_TYPES):
-            key = reveal(self.runtime_key(preset) if runtime_key is _READ else runtime_key)
-            return ResolvedCredential(kind="api_key" if key else "none", method=spec.id, type=spec.type,
-                                      source="runtime" if key else "none", api_key=key,
+            key = SecretStr.wrap(self.runtime_key(preset) if runtime_key is _READ else runtime_key)   # stays wrapped
+            return ResolvedCredential(kind="api_key" if key is not None else "none", method=spec.id, type=spec.type,
+                                      source="runtime" if key is not None else "none", api_key=key,
                                       origin=display_origin(base_url) or None)
         if spec.type == "none":
             return ResolvedCredential(kind="none", method=spec.id, type=spec.type)
