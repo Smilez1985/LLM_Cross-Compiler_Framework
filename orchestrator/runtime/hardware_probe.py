@@ -455,6 +455,13 @@ def clean_text(value, limit=128):
     return text or None
 
 
+def enum_values(key):
+    """The values an enum key of KEYS allows (empty for a key of another kind)."""
+    rule = KEYS[key]
+    values = rule[1]
+    return values if rule[0] == "enum" and isinstance(values, tuple) else ()
+
+
 def check_value(rule, value):
     """The value normalised for a rule of KEYS / GPU_KEYS, or None when it does not fit."""
     kind, spec = rule[0], rule[1]
@@ -1029,6 +1036,8 @@ class WindowsApi:
     Python without ctypes, an old Windows); tests replace the whole object."""
 
     def registry(self, path, name):
+        if sys.platform != "win32":   # the calls exist only on Windows
+            return None
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
@@ -1047,6 +1056,8 @@ class WindowsApi:
 
     def feature(self, number):
         """IsProcessorFeaturePresent(number) as True/False, None when it cannot be asked."""
+        if sys.platform != "win32":   # the calls exist only on Windows
+            return None
         try:
             import ctypes
             return bool(ctypes.windll.kernel32.IsProcessorFeaturePresent(ctypes.c_uint(number)))
@@ -1055,6 +1066,8 @@ class WindowsApi:
 
     def memory(self):
         """(total physical, available physical, total page file) in bytes from GlobalMemoryStatusEx, or None."""
+        if sys.platform != "win32":   # the calls exist only on Windows
+            return None
         try:
             import ctypes
 
@@ -1074,6 +1087,8 @@ class WindowsApi:
 
     def native_machine(self):
         """The native IMAGE_FILE_MACHINE_* of IsWow64Process2 (Windows 10 1709 and later), or None."""
+        if sys.platform != "win32":   # the calls exist only on Windows
+            return None
         try:
             import ctypes
             kernel32 = ctypes.windll.kernel32
@@ -1091,6 +1106,8 @@ class WindowsApi:
 
     def file_version(self, path):
         """The file version (a.b.c.d) of a DLL, or None."""
+        if sys.platform != "win32":   # the calls exist only on Windows
+            return None
         try:
             import ctypes
             version = ctypes.windll.version
@@ -1112,6 +1129,8 @@ class WindowsApi:
     def l2_cache_kb(self):
         """KiB of the largest level-2 unified or data cache of GetLogicalProcessorInformation (0: none listed), or
         None when Windows cannot tell. The .ps1 reads the same entries (LlmProbeCache)."""
+        if sys.platform != "win32":   # the calls exist only on Windows
+            return None
         try:
             import ctypes
 
@@ -1299,7 +1318,7 @@ class Probe:
         if os_name == "linux" and (self.exists("/system/build.prop") or
                                    (not self.sysroot and hasattr(sys, "getandroidapilevel"))):
             os_name = "android"
-        self.os = os_name if os_name in KEYS["OS"][1] else None
+        self.os = os_name if os_name in enum_values("OS") else None
         self.put("OS", self.os)
         if self.os in ("linux", "android", "freebsd"):
             self._unix_system()
@@ -1594,7 +1613,7 @@ class Probe:
             key, sep, value = line.partition(":")
             if sep and key.strip() in ("# processors", "features"):
                 fields.setdefault(key.strip(), value.strip())
-        count = fields.get("# processors", "")
+        count = fields.get("# processors") or ""
         if count.isdigit():
             self.put("CPU_CORES_LOGICAL", int(count))
         flags = fields.get("features")
@@ -2930,8 +2949,14 @@ def with_pairing(values, pairing):
     out = {k: v for k, v in values.items() if k != "PROBE_WARNINGS"}
     for key, value in pairing.items():
         rule = KEYS.get(key)
-        if rule and (rule[0] != "enum" or value in rule[1]) and (rule[0] != "pattern" or re.match(rule[1], value)):
-            out[key] = value
+        if not rule:
+            continue
+        kind, spec = rule[0], rule[1]
+        if kind == "enum" and not (isinstance(spec, tuple) and value in spec):
+            continue
+        if kind == "pattern" and not (isinstance(spec, str) and re.match(spec, value)):
+            continue
+        out[key] = value
     if "PROBE_WARNINGS" in values:
         out["PROBE_WARNINGS"] = values["PROBE_WARNINGS"]
     return out
@@ -2976,7 +3001,9 @@ def pair_install_content(path, account=None, root=None, euid=None, run=None, env
         with open(path, "rb") as f:
             data = f.read(PAIR_CONTENT_MAX + 1)
         content = json.loads(data.decode("utf-8")) if len(data) <= PAIR_CONTENT_MAX else None
-        nonce = content.get("nonce") if isinstance(content, dict) else None
+        if not isinstance(content, dict):
+            raise ValueError("not the framework's pairing content")
+        nonce = content.get("nonce")
         step = base64.b64decode(content["root_step_b64"], validate=True)
         gate = base64.b64decode(content["gate_b64"], validate=True)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):

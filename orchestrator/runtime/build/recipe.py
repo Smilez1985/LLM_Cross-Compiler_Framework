@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orchestrator.runtime.build import ggml_cpu_options as _cpu_options
 from orchestrator.runtime.build import projects as _projects
-from orchestrator.runtime.catalog import BuildBase, CudaToolkit, RuntimeCatalog, version_tuple
+from orchestrator.runtime.catalog import BuildBase, CudaToolkit, RuntimeCatalog, version_key, version_tuple
 from orchestrator.runtime.profile import HardwareProfile
 
 RECIPE_VERSION = 4  # bump when the same inputs give different options: every build ID changes with it
@@ -669,10 +669,11 @@ def cmake_flag_verdicts(words: Sequence[str], *, context: str = "module",
         key = first.split("=", 1)[0]
         short = first[:2] if len(first) > 2 and first[:2] in _PAIRED and not first.startswith("--") else None
         if key in REFUSED_SWITCHES or (short and short in REFUSED_SWITCHES):
-            out.append(FlagVerdict(shown, pair, "refused", REFUSED_SWITCHES.get(key) or REFUSED_SWITCHES[short],
-                                   "rule"))
+            out.append(FlagVerdict(shown, pair, "refused", REFUSED_SWITCHES.get(key) or
+                                   REFUSED_SWITCHES.get(short or "", ""), "rule"))
         elif key in DECISION_SWITCHES or (short and short in DECISION_SWITCHES):
-            out.append(FlagVerdict(shown, pair, "decision", DECISION_SWITCHES.get(key) or DECISION_SWITCHES[short]))
+            out.append(FlagVerdict(shown, pair, "decision", DECISION_SWITCHES.get(key) or
+                                   DECISION_SWITCHES.get(short or "", "")))
         else:
             out.append(FlagVerdict(shown, pair, "refused", "not a CMake option the framework knows", "rule"))
     return out
@@ -786,7 +787,7 @@ def _nvidia_caps(profile: HardwareProfile) -> List[str]:
             if not _RE_COMPUTE_CAP.fullmatch(cap):
                 raise PlanError("a GPU<n>_COMPUTE_CAP value is not major.minor")
             caps.append(cap)
-    return sorted(set(caps), key=version_tuple)
+    return sorted(set(caps), key=version_key)
 
 
 def _missing_caps(profile: HardwareProfile) -> List[str]:
@@ -896,10 +897,10 @@ def cuda_toolkit_problems(toolkit: CudaToolkit, profile: HardwareProfile, catalo
                         "driver loaded")
     elif not _RE_CUDA_MAX.fullmatch(cuda_max):
         problems.append("NVIDIA_DRIVER_CUDA_MAX is not a version")
-    elif version_tuple(toolkit.major_minor) > version_tuple(cuda_max):
+    elif version_key(toolkit.major_minor) > version_key(cuda_max):
         problems.append(f"CUDA {toolkit.version} {DRIVER_TOO_OLD} (CUDA {cuda_max}); a newer driver allows it")
     for cap in _nvidia_caps(profile):
-        if not version_tuple(toolkit.compute_caps.min) <= version_tuple(cap) <= version_tuple(toolkit.compute_caps.max):
+        if not version_key(toolkit.compute_caps.min) <= version_key(cap) <= version_key(toolkit.compute_caps.max):
             problems.append(f"CUDA {toolkit.version} supports compute capability {toolkit.compute_caps.min} to "
                             f"{toolkit.compute_caps.max}, not {cap}")
     if target_os == "windows":
@@ -911,8 +912,13 @@ def cuda_toolkit_problems(toolkit: CudaToolkit, profile: HardwareProfile, catalo
         bounds = getattr(toolkit.host_compilers, family, None) if family in ("gcc", "clang") else None
         if bounds and not _in_range(version, bounds, 1):
             problems.append(f"CUDA {toolkit.version} accepts {family} {bounds[0]} to {bounds[1]}, not {version}")
-    if cmake and catalog.cuda and version_tuple(cmake) < version_tuple(catalog.cuda.cmake_min):
-        problems.append(f"CUDA builds need CMake {catalog.cuda.cmake_min} or newer, not {cmake}")
+    if cmake and catalog.cuda:
+        have = version_tuple(cmake)
+        if have is None:
+            problems.append(f"the CMake version {cmake!r} cannot be read; CUDA builds need CMake "
+                            f"{catalog.cuda.cmake_min} or newer")
+        elif have < version_key(catalog.cuda.cmake_min):
+            problems.append(f"CUDA builds need CMake {catalog.cuda.cmake_min} or newer, not {cmake}")
     return problems
 
 
@@ -937,7 +943,7 @@ def choose_cuda_toolkit(profile: HardwareProfile, catalog: RuntimeCatalog, toolc
         if image is None:
             return None, [f"prebuilt CUDA image {toolchain.cuda_image!r} is not in the catalog"]
         wanted = image.cuda
-    candidates = sorted(catalog.cuda.toolkits, key=lambda t: version_tuple(t.version), reverse=True)
+    candidates = sorted(catalog.cuda.toolkits, key=lambda t: version_key(t.version), reverse=True)
     if wanted is not None:
         candidates = [t for t in candidates if t.version == wanted]
         if not candidates:
@@ -962,13 +968,16 @@ def choose_build_base(catalog: RuntimeCatalog, libc: Optional[str], libc_version
     bases = [b for b in catalog.build_bases if b.libc == libc and not b.opt_in]
     if not bases:
         raise PlanError(f"the catalog has no builder base for {libc}")
-    bases.sort(key=lambda b: version_tuple(b.libc_version), reverse=True)
+    bases.sort(key=lambda b: version_key(b.libc_version), reverse=True)
     if libc_version is None:
         # Required for glibc and musl alike (design 2.4, 3.10): a binary linked against a newer musl can need symbols
         # an older one lacks, so the newest base is no safe guess.
         raise PlanError(f"the profile has no LIBC_VERSION; the builder base must not have a newer {libc} than the "
                         "machine: probe it again before a build for it")
-    fitting = [b for b in bases if version_tuple(b.libc_version) <= version_tuple(libc_version)]
+    wanted = version_tuple(libc_version)
+    if wanted is None:
+        raise PlanError(f"the profile's LIBC_VERSION {libc_version!r} is not a version: probe the machine again")
+    fitting = [b for b in bases if version_key(b.libc_version) <= wanted]
     if not fitting:
         oldest = bases[-1]
         raise PlanError(f"{libc} {libc_version} on the machine is older than every builder base (oldest: "
@@ -1352,7 +1361,7 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
         base = choose_build_base(catalog, target.libc, target.libc_version)
         builder = {"kind": "container", "base": base.id, "image": base.image, "libc": base.libc,
                    "libc_version": base.libc_version, "gcc": base.gcc}
-        if version_tuple(base.gcc) < (11,):
+        if version_key(base.gcc) < (11,):
             notes.append(f"{base.id} has GCC {base.gcc}, below upstream's oldest tested compiler (GCC 11); whether "
                          "the pin builds with it is unverified")
 
@@ -1496,7 +1505,7 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
         rocm = toolchain.rocm or profile.get("ROCM_VERSION")
         if rocm is not None and not _RE_VERSION.fullmatch(rocm):
             raise PlanError("ROCM_VERSION is not a version number")
-        if rocm is not None and version_tuple(rocm) < (6, 1):
+        if rocm is not None and version_key(rocm) < (6, 1):
             raise PlanError(f"llama.cpp's HIP backend needs ROCm 6.1 or newer, not {rocm}")
         options["GGML_HIP"] = "ON"
         options["GPU_TARGETS"] = ";".join(gfx)

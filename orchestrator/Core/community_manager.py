@@ -1023,7 +1023,7 @@ class CommunityManager:
             raise PackError("Knowledge always belongs to a topic or a target: name one of them (a topic such as "
                             "llama.cpp, or a target such as Rockchip), not both.")
         try:
-            check_topic(topic or target)
+            check_topic(topic or target or "")
         except ValueError as e:
             raise PackError(str(e)) from None
         if target:
@@ -1065,7 +1065,7 @@ class CommunityManager:
         # a free name: no installed pack has it, nor anything in the folder it goes to (the file's own folder may be
         # there), so the move after the person's Yes is never refused
         taken = {folder.name.casefold() for folder, _ in self._knowledge_layout()[0]}
-        group = self._knowledge_group(target or topic, chosen=True)
+        group = self._knowledge_group(target or topic or "", chosen=True)
         if group.is_dir():
             taken |= {p.name.casefold() for p in group.iterdir()}
         pack_id, count = base, 1
@@ -1118,18 +1118,19 @@ class CommunityManager:
         """Index entries (latest version each) and installed packs, with their trust level. Installed packs are
         checked against the cached revocations when no index is given (also after its key expired)."""
         items: Dict[Tuple[str, str], ZooItem] = {}
-        for entry in index.entries if index else []:
+        for entry in index.entries if index is not None else []:
             key = (entry.kind, entry.id.casefold())
             if key in items and _version_key(items[key].version) >= _version_key(entry.version):
                 continue
-            revoked = index.revocation(entry.kind, entry.id, entry.version, entry.sha256)
+            revoked = index.revocation(entry.kind, entry.id, entry.version, entry.sha256) if index is not None else None
+            trust = TrustLevel.REVOKED if revoked else TrustLevel(entry.trust)
             items[key] = ZooItem(entry.kind, entry.id, entry.version, entry.title or entry.id, entry.author,
-                                 entry.license, TrustLevel.REVOKED if revoked else TrustLevel(entry.trust),
-                                 revoked=revoked.reason if revoked else None, entry=entry,
+                                 entry.license, trust, revoked=revoked.reason if revoked else None, entry=entry,
                                  description=entry.description)
         revocations = index if index is not None else self.cached_index(revocations=True)
         for folder, prov in self.installed():
-            trust, reason = trust_of_folder(folder, revocations)
+            found, reason = trust_of_folder(folder, revocations)
+            trust = found or TrustLevel.LOCAL   # installed() lists folders with a provenance, which always has one
             item = items.setdefault((prov.kind, prov.id.casefold()), ZooItem(
                 prov.kind, prov.id, prov.version, prov.id, prov.author, "", trust))
             item.installed_version, item.path = prov.version, folder
@@ -1298,6 +1299,8 @@ class CommunityManager:
                                 "case and separators); it is not installed.")
         signature = contents.signature
         checked = signature is not None and signature.pubkey is not None  # verified in _author_note
+        if trust is TrustLevel.REVOKED:   # the callers give an index entry's trust or local, never this one
+            raise PackError(f"The pack {m.id} is revoked; it is not installed.")
         prov = Provenance(kind=m.kind, id=m.id, version=m.version, trust=trust.value, source=source[:1000],
                           pack_sha256=sha256_file(archive),  # in pieces: an archive may have 512 MB
                           content_sha256=m.content_sha256(), index_version=index.version if index else None,
@@ -1533,6 +1536,8 @@ class CommunityManager:
         the pack's knowledge.json now), and its folder when that is left empty. A file changed meanwhile stays, and so
         does the file when its copy in the pack folder is not the checked one."""
         loose = prepared.loose_file
+        if loose is None:   # a pack that was not sorted from a loose file
+            return
         try:
             if sha256_file(prepared.destination / KNOWLEDGE_FILE) != prepared.provenance.pack_sha256:
                 self.logger.warning(f"{prepared.loose_label} was not removed: its copy in the pack folder is not the "
@@ -1665,7 +1670,7 @@ class CommunityManager:
             path = Path(item.full_path)
             base = root if path == folder else self.knowledge_dir
             try:
-                if accepted.mode == "trash":
+                if accepted.mode == "trash" and trash is not None:   # checked above: trash mode needs the trash
                     entry = trash.move("pack", path, base, "knowledge" if base == self.knowledge_dir else kind,
                                        item.speaking_name, accepted, accepted.actor)
                     result.trash_ids.append(entry.id)
@@ -1680,7 +1685,10 @@ class CommunityManager:
                 continue
             result.done.append(item.speaking_name)
         if holder is not None and not folder.exists():   # the pack is gone: its hold on its excerpts goes too
-            if not rag_manager.release_holder(holder):
+            if rag_manager is None:
+                result.failed.append((f"the excerpts of {kind} pack {prov.id}",
+                                      "not removed: the knowledge base is not available"))
+            elif not rag_manager.release_holder(holder):
                 result.failed.append((f"the excerpts of {kind} pack {prov.id}",
                                       "not removed: the knowledge base could not be written"))
             else:
@@ -1731,8 +1739,9 @@ class CommunityManager:
             contents = read_pack(Path(path), work / "pack")
             notes: List[str] = []
             problems = self._validate(contents.manifest, work / "pack", notes)
-            if contents.signature is not None and contents.signature.embedded_key() is not None:
-                verify_manifest(contents.manifest, contents.signature, [contents.signature.embedded_key()])
+            embedded = contents.signature.embedded_key() if contents.signature is not None else None
+            if contents.signature is not None and embedded is not None:
+                verify_manifest(contents.manifest, contents.signature, [embedded])
             for rel, file in list_files(work / "pack"):
                 if licence_texts.canonical_file(rel, file.read_bytes()):
                     continue  # a canonical licence text is checked byte for byte instead (_check_licence_files)
