@@ -137,13 +137,38 @@ class KnowledgeStore:
     def ensure(self) -> None:  # pragma: no cover - every backend has its own
         raise NotImplementedError
 
-    def point(self, point_id: str, dense: List[float], sparse: SparseVec, payload: dict) -> Any:
+    def point(self, point_id: str, dense: List[float], sparse: Optional[SparseVec], payload: dict) -> Any:
         raise NotImplementedError  # pragma: no cover
 
     def upsert(self, points: Sequence[Any]) -> None:
         raise NotImplementedError  # pragma: no cover
 
     def records(self, with_vectors: bool = False) -> Iterator[Any]:
+        raise NotImplementedError  # pragma: no cover
+
+    def records_where(self, key: str, value: str, with_vectors: bool = False) -> Iterator[StoredRecord]:
+        raise NotImplementedError  # pragma: no cover
+
+    def source_records(self, source: str, with_vectors: bool = False) -> Iterator[StoredRecord]:
+        raise NotImplementedError  # pragma: no cover
+
+    def retrieve(self, point_ids: Sequence[str], with_vectors: bool = True) -> List[StoredRecord]:
+        raise NotImplementedError  # pragma: no cover
+
+    def delete_ids(self, point_ids: Sequence[str]) -> None:
+        raise NotImplementedError  # pragma: no cover
+
+    def query(self, dense: List[float], sparse: Optional[SparseVec], limit: int,
+              dense_floor: Optional[float] = None) -> List[ScoredHit]:
+        raise NotImplementedError  # pragma: no cover
+
+    def payloads(self, fields: Sequence[str]) -> Iterator[dict]:
+        raise NotImplementedError  # pragma: no cover
+
+    def knowledge_collections(self) -> List[str]:
+        raise NotImplementedError  # pragma: no cover
+
+    def drop_all(self) -> None:
         raise NotImplementedError  # pragma: no cover
 
     def count(self) -> int:

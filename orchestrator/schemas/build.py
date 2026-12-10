@@ -8,9 +8,13 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from orchestrator.schemas.end_reasons import EndReason
 from orchestrator.schemas.targets import (OPTIMIZATION_LEVELS, BenchmarkEntry, BoardVariant,  # noqa: F401
                                           OptimizationProfile, SupportLevel)  # OPTIMIZATION_LEVELS: its old place
 from orchestrator.tools.output import Untrusted, UntrustedText
+
+# The program that runs another process's build, where the person can stop it (BuildStatusOut.started_in).
+StartedIn = Literal["GUI", "CLI", "MCP server", "API server", "framework process"]
 
 # Fields with external text are marked (UntrustedText): build logs and stage names come from the build container,
 # healing proposals from pattern matching on logs or from an AI, and build manifests are written by the container
@@ -180,9 +184,9 @@ class BuildStatusOut(BaseModel):
                                                                           "process (GUI, CLI, another MCP server); "
                                                                           "shown from the shared build state, "
                                                                           "read-only")
-    started_in: Optional[Literal["GUI", "CLI", "MCP server", "API server", "framework process"]] = Field(
+    started_in: Optional[StartedIn] = Field(
         default=None, description="For process 'other': the program that runs it, where the person can stop it")
-    end_reason: Optional[Literal["done", "failed", "cancelled", "soft_cap", "idle"]] = Field(
+    end_reason: Optional[EndReason] = Field(
         default=None, description="How the build ended, None while it runs: done (its end record says done; the only "
                                   "success), failed, cancelled, soft_cap (an AI-started build ran past its soft cap) or "
                                   "idle (a step printed nothing for the idle timeout)")

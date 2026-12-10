@@ -13,8 +13,12 @@ sent anywhere: the values are shown to the person (full paths included).
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
+
 from orchestrator.utils.fields import dict_field
+
+if TYPE_CHECKING:
+    from orchestrator.schemas.end_reasons import EndReason
 
 # The fields of a request summary and of a build record, in the order they are shown; each front end labels them
 # (the CLI in English, the GUI in the person's language).
@@ -24,11 +28,10 @@ RECORD_FIELDS = ("build", "request", "status", "end", "stage", "progress", "mode
                  "quantization", "output", "statistics", "started", "ended", "process", "error")
 
 
-def end_of(record: Dict[str, Any]) -> Optional[str]:
+def end_of(record: Dict[str, Any]) -> "Optional[EndReason]":
     """A summary's or build record's end reason (Core/build_end.py END_REASONS), None for anything else."""
-    from orchestrator.Core.build_end import END_REASONS
-    value = record.get("end_reason")
-    return value if value in END_REASONS else None
+    from orchestrator.Core.build_end import as_end_reason
+    return as_end_reason(record.get("end_reason"))
 
 
 def shared_requests(config: Any) -> List[Dict[str, Any]]:
@@ -185,7 +188,7 @@ class BuildHistory:
         request = self.by_request.get(request_id)
         if not matches and request is None:
             return None
-        ids = list(dict.fromkeys([r.get("request_id") for r in matches if r.get("request_id")]
+        ids = list(dict.fromkeys([str(r["request_id"]) for r in matches if r.get("request_id")]
                                  + ([request_id] if request is not None else [])))
         return BuildDetails(request_id, request, list(reversed(matches)), ids)
 

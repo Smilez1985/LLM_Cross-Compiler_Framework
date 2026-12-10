@@ -323,6 +323,10 @@ class DeploymentManager:
         self.framework = framework_manager
         self._clock, self._sleep = time.monotonic, time.sleep  # the waiting for a board (tests replace them)
 
+    def _docker_client(self):
+        """The framework's Docker client (None without a framework or without Docker)."""
+        return self.framework.get_component("docker_client") if self.framework is not None else None
+
     # --- PACKAGE GENERATION ---
 
     def create_package(self, artifact_path: Path, profile_name: str, docker_config: Dict, output_dir: Path, *,
@@ -353,7 +357,7 @@ class DeploymentManager:
         packed = [c for c in containers if chosen is None or c.key in chosen]
         use_docker = bool(docker_config.get("use_docker", False)) and bool(packed)
         images = [c.image for c in packed] if use_docker else []
-        client = self.framework.get_component("docker_client") if images else None
+        client = self._docker_client() if images else None
         for image in images:
             problem = image_problem(image, client)
             if problem:
@@ -467,7 +471,7 @@ class DeploymentManager:
         image and what to do while online. Any failure stops the package (DeployError): a package without its images
         would fail on the air-gapped device."""
         dest_dir.mkdir(parents=True, exist_ok=True)
-        client = client or self.framework.get_component("docker_client")
+        client = client or self._docker_client()
         if not client:
             raise DeployError("Docker is not available on this computer, so the images cannot be packaged.",
                               code="needs_person", next="Start Docker, or package without Docker images.")
@@ -878,14 +882,23 @@ class _BoardSession:
             on_event=self.on_event, on_client=self.on_client, wait_seconds=self.wait_seconds, logger=manager.logger,
             openssh=self.openssh)
 
+    def _live(self) -> remote_session.RemoteSession:
+        """The session `deploy` opened; the steps run only inside it."""
+        if self.session is None:
+            raise RuntimeError("The deploy's board session is not open (deploy() opens it).")
+        return self.session
+
     @property
     def state_after_stop(self) -> str:
         """"unknown" once deploy.sh's start command is on its way to the board, else "ok"."""
-        return "unknown" if self.session.detached_sent else "ok"
+        session = self.session
+        return "unknown" if session is not None and session.detached_sent else "ok"
 
     def result(self, success: bool, **values: Any) -> DeployResult:
         values.setdefault("output", self.lines)
-        return DeployResult(success, resumed=self.session.resumed, waited_s=round(self.session.waited, 1), **values)
+        session = self.session
+        resumed, waited = (session.resumed, session.waited) if session is not None else (False, 0.0)
+        return DeployResult(success, resumed=resumed, waited_s=round(waited, 1), **values)
 
     def stopped(self) -> DeployResult:
         return self.result(False, device_state=self.state_after_stop,
@@ -933,7 +946,7 @@ class _BoardSession:
     # --- the steps ---
 
     def deploy(self, fh, name: str, size: int, sha256: str, pair: bool) -> DeployResult:
-        self.session = self._session(pair)
+        session = self.session = self._session(pair)
         try:
             return self._deploy(fh, name, size, sha256)
         except remote_session.Stopped:
@@ -945,10 +958,10 @@ class _BoardSession:
                 return self.stopped()
             return self.result(False, device_state=self.state_after_stop, reason=f"SSH Deployment Error: {e}")
         finally:
-            self.session.close()
+            session.close()
 
     def _deploy(self, fh, name: str, size: int, sha256: str) -> DeployResult:
-        session = self.session
+        session = self._live()
         session.open()
         # the framework's board signer: the package is signed with it, and the root step of pairing installs its
         # public key on the board, which then runs only packages it signed. Its framework's store only; the state
@@ -1006,7 +1019,7 @@ class _BoardSession:
         network drop the session waits for the board, logs in again and keeps waiting for the same installation. Once
         the start command is on its way, the installation may run on the board even when its answer is lost: from then
         on the device state is unknown until the board says how deploy.sh ended."""
-        session = self.session
+        session = self._live()
         d = shlex.quote(target_dir)
         code = session.run_detached(target_dir, DeploymentManager._install_job(name), timeout=INSTALL_TIMEOUT,
                                     poll=INSTALL_POLL)
