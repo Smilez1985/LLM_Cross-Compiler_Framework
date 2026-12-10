@@ -30,7 +30,8 @@ from typing import List, Optional
 
 import yaml
 
-from orchestrator.runtime.catalog import BuildBase, CudaToolkit, LlamaCppSource, RuntimeCatalog, load_catalog, version_tuple
+from orchestrator.runtime.catalog import (BuildBase, CudaToolkit, LlamaCppSource, RuntimeCatalog, load_catalog,
+                                          version_key)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -136,8 +137,8 @@ def pin_places(source: LlamaCppSource, root: Path = REPO_ROOT) -> List[PinPlace]
 
 def newest_ubuntu_base(catalog: RuntimeCatalog) -> Optional[BuildBase]:
     """The newest Ubuntu base of the catalogue's build_bases (id ubuntu-YY.MM), None when it pins none."""
-    bases = [b for b in catalog.build_bases if _UBUNTU_BASE.fullmatch(b.id)]
-    return max(bases, key=lambda b: version_tuple(_UBUNTU_BASE.fullmatch(b.id).group(1)), default=None)
+    ubuntu = [(version_key(m.group(1)), b) for b in catalog.build_bases if (m := _UBUNTU_BASE.fullmatch(b.id))]
+    return max(ubuntu, key=lambda pair: pair[0], default=(None, None))[1]
 
 
 def newest_fitting_toolkit(catalog: RuntimeCatalog, base: Optional[BuildBase]) -> Optional[CudaToolkit]:
@@ -145,11 +146,11 @@ def newest_fitting_toolkit(catalog: RuntimeCatalog, base: Optional[BuildBase]) -
     and the major version of the base's gcc within the toolkit's host_compilers.gcc (nvcc checks the major version)."""
     if base is None or catalog.cuda is None:
         return None
-    gcc = version_tuple(base.gcc)[:1]
+    gcc = version_key(base.gcc)[:1]
     fitting = [t for t in catalog.cuda.toolkits
-               if "linux-x86_64" in t.platforms and t.host_compilers.gcc is not None
-               and version_tuple(t.host_compilers.gcc[0])[:1] <= gcc <= version_tuple(t.host_compilers.gcc[1])[:1]]
-    return max(fitting, key=lambda t: version_tuple(t.version), default=None)
+               if "linux-x86_64" in t.platforms and (accepted := t.host_compilers.gcc) is not None
+               and version_key(accepted[0])[:1] <= gcc <= version_key(accepted[1])[:1]]
+    return max(fitting, key=lambda t: version_key(t.version), default=None)
 
 
 def gpu_template_places(catalog: RuntimeCatalog, root: Path = REPO_ROOT) -> List[PinPlace]:
@@ -167,7 +168,7 @@ def gpu_template_places(catalog: RuntimeCatalog, root: Path = REPO_ROOT) -> List
     toolkit = newest_fitting_toolkit(catalog, base)
     image = base.image if base else NO_FITTING
     cuda = catalog.cuda
-    newest_image = max(cuda.prebuilt_images, key=lambda i: version_tuple(i.cuda), default=None) if cuda else None
+    newest_image = max(cuda.prebuilt_images, key=lambda i: version_key(i.cuda), default=None) if cuda else None
     example = _OPT_IN_EXAMPLE.findall(text)
     return [
         PinPlace(GPU_TEMPLATE, "FROM ... AS builder (the newest Ubuntu base of build_bases)", "derived",
