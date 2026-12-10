@@ -609,8 +609,9 @@ def _judge(host: str, addresses: Sequence[str], optouts: OptOuts, vpn: Callable[
             found.add("opt_out_range")
         elif kind in ("private", "link_local") and tailnet().pending:
             undecided.append(text)   # the VPN check has not run yet: a peer's subnet route may cover it
-        elif kind == "vpn" or (kind in ("private", "link_local") and _in_networks(ip, tailnet().routes)) or \
-                (kind == "private" and tailnet().lan_via_exit):
+        elif ip is not None and (kind == "vpn" or (kind in ("private", "link_local")
+                                                   and _in_networks(ip, tailnet().routes))
+                                 or (kind == "private" and tailnet().lan_via_exit)):
             routed = kind != "vpn"          # (h) a private address reached through a peer's subnet route
             if any(routed or _in_networks(ip, VPNS.get(vid, ())) for vid in optouts.vpns):
                 found.add("opt_out_vpn")
@@ -934,25 +935,29 @@ def _check_tailscale(run: Optional[CliRunner], resolver: Optional[Resolver],
         routes = ()
     exit_node = bool(str(prefs.get("ExitNodeID") or "").strip()) or \
         str(prefs.get("ExitNodeIP") or "").strip() not in ("", "invalid IP")
-    net = {"members": members, "routes": routes,
-           "lan_via_exit": exit_node and prefs.get("ExitNodeAllowLANAccess") is not True}
+    lan_via_exit = exit_node and prefs.get("ExitNodeAllowLANAccess") is not True
     control = url_host(control_url)[0] if control_url else TAILSCALE_CONTROL_HOSTS[0]
+
+    def verdict(local: bool, reason: str, relays: Tuple[str, ...] = (), detail: str = "") -> VpnCheck:
+        return VpnCheck(local, reason, control, relays, detail, members=members, routes=routes,
+                        lan_via_exit=lan_via_exit)
+
     if control in TAILSCALE_CONTROL_HOSTS or control.endswith(TAILSCALE_DOMAIN):
-        return VpnCheck(False, "tailscale_control", control, **net)
+        return verdict(False, "tailscale_control")
     no_vpn = lambda: VpnCheck(False, "not_checked")  # noqa: E731 - the VPN's own hosts never count by the VPN
 
     def plain(host: str) -> Locality:
         return check_host(host, None, resolver=resolver, vpn=no_vpn)
 
     if not plain(control).local_addresses or plain(control).outside:
-        return VpnCheck(False, "control_outside", control, **net)
+        return verdict(False, "control_outside")
     try:
         derp = json.loads(run([exe, "debug", "derp-map"]) or "null")
     except (OSError, subprocess.SubprocessError, ValueError) as e:
-        return VpnCheck(False, "unreadable", control, detail=type(e).__name__, **net)
+        return verdict(False, "unreadable", detail=type(e).__name__)
     relays = _relay_hosts(derp)
     if relays is None:
-        return VpnCheck(False, "unreadable", control, detail="no DERP map", **net)
+        return verdict(False, "unreadable", detail="no DERP map")
     outside = []
     for name, hosts in relays:
         # a node with no usable address relays nothing; a relay with any address outside the own network may be
@@ -960,8 +965,8 @@ def _check_tailscale(run: Optional[CliRunner], resolver: Optional[Resolver],
         if hosts and not all(plain(h).local and not plain(h).outside for h in hosts):
             outside.append(name or "(a relay without a name)")
     if outside:
-        return VpnCheck(False, "relay_outside", control, tuple(dict.fromkeys(outside)), **net)
-    return VpnCheck(True, "own_headscale", control, **net)
+        return verdict(False, "relay_outside", tuple(dict.fromkeys(outside)))
+    return verdict(True, "own_headscale")
 
 
 __all__ = ["BUILD_SOURCE_SETTINGS", "CLI_TIMEOUT", "CRAWL_EXCLUDED_NETWORKS", "FAILURE_TTL", "HOME_SUFFIXES", "HOTSPOT_NETWORKS",

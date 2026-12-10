@@ -102,6 +102,11 @@ def events_of(registry):
     return seen
 
 
+# How long a test waits for the writer thread: the rows are written to disk, which on a loaded CI runner (Windows,
+# four workers) took longer than flush()'s default of 5 s. These tests check what is written, not how fast.
+FLUSH_SECONDS = 60.0
+
+
 def producer(tmp_path, program="mcp", **kw):
     store = FeedStore(tmp_path / "state", key=KEY)
     return ActivityProducer(store, program=program, **kw), store
@@ -375,7 +380,7 @@ class TestRows:
     def test_an_ai_call_becomes_one_signed_row_from_its_trusted_caller(self, tmp_path):
         prod, store = producer(tmp_path)
         prod.on_registry_event("call_done", call_done())
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         (entry,) = rows(store)
         assert (entry.kind, entry.program, entry.text_key) == ("ai_action", "mcp", "activity.tool.start_build")
         assert (entry.sender.role, entry.sender.caller, entry.sender.client) == ("client", "mcp:laptop",
@@ -407,7 +412,7 @@ class TestRows:
                          "error": "insufficient_resources"})
         prod.on_job_end({"job_id": JOB2, "kind": "approval", "owner": "mcp", "state": "done"})   # its approval_end
         prod.on_job_end({"job_id": JOB2, "kind": "crawl", "owner": "gui", "state": "done"})      # the person's
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         (entry,) = rows(store)
         assert (entry.kind, entry.text_key, entry.level) == ("job_result", "activity.job.hf_download.not_done",
                                                              "warning")
@@ -419,7 +424,7 @@ class TestRows:
         prod.on_registry_event("call_done", call_done(tool="probe_local_hardware", request_id="", job_id=JOB))
         prod.on_job_end({"job_id": JOB, "kind": "probe", "owner": "mcp:laptop", "state": "done"})
         prod.on_job_end({"job_id": JOB2, "kind": "probe", "owner": "mcp:laptop", "state": "done"})
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         started, ended, other = rows(store)
         assert started.refs.window == ended.refs.window == "builder", "a local probe: the Builder recommends a board"
         assert other.refs.window == "boards", "a job no call of this process started: its kind's window"
@@ -430,7 +435,7 @@ class TestRows:
         prod, store = producer(tmp_path)
         prod.attach(job_service=jobs)
         prod.on_registry_event("call_done", call_done(tool="cancel_job", request_id="", job_id=job.job_id))
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         assert rows(store)[0].refs.window == "knowledge_snapshots"
 
     def test_build_ends(self):
@@ -465,7 +470,7 @@ class TestRows:
                                                            "code": "insufficient_resources", "stage": "look_up",
                                                            "blocker": "disk_full",
                                                            "person_action": "Open the trash or free space."})
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         grant, asked, ended, blocked = rows(store)
         assert (grant.kind, grant.refs.grant_id, grant.refs.window) == ("grant_used", "g_0123456789abcdef",
                                                                         "hf_browser")
@@ -498,7 +503,7 @@ class TestRows:
         prod.on_registry_event("refused_before_question", {**base, "tool": "deploy_to_device", "code": "needs_person",
                                                            "step": "nothing.known",
                                                            "person_action": "action.pair_device"})
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         disk, snapshots, commit, board = rows(store)
         assert disk.refs.steps == ["images.free"], "the key is not a step; the registry's step stays"
         assert snapshots.refs.steps == ["snapshots.free"], "a person_action key becomes its blocker's step"
@@ -520,7 +525,7 @@ class TestRows:
         prod.on_registry_event("refused_before_question", {**refused, "tool": "deploy_to_device"})
         now[0] += BLOCKED_QUIET + 1
         prod.on_registry_event("refused_before_question", refused)
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         assert [(e.params["tool"], e.refs.window) for e in rows(store)] == [
             ("start_build", "tool_permissions"), ("deploy_to_device", "tool_permissions"),
             ("start_build", "tool_permissions")]
@@ -529,7 +534,7 @@ class TestRows:
         prod, store = producer(tmp_path)
         prod.on_registry_event("call_done", call_done(tool="report_cannot_do", request_id="",
                                                       reason="hardware_unavailable"))
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         (entry,) = rows(store)
         assert (entry.kind, entry.text_key, entry.refs.window) == ("blocked", "activity.blocked.hardware_unavailable",
                                                                    "boards")
@@ -539,7 +544,7 @@ class TestRows:
         prod.on_registry_event("call_done", call_done(tool="update_settings", request_id="",
                                                       keys="language,offline_mode"))
         prod.on_registry_event("call_done", call_done(tool="update_settings", request_id="", keys="language=de"))
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         named, odd = rows(store)
         assert (named.text_key, named.params["keys"], named.refs.window) == (
             "activity.tool.update_settings", "language, offline_mode", "settings")
@@ -554,7 +559,7 @@ class TestRows:
         prod, store = producer(tmp_path)
         prod.attach(registry)
         registry.call("update_settings", {}, ToolContext("mcp"))
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         assert rows(store) == []
         assert row_for_call(call_done(tool="update_settings", request_id=""), program="mcp") is None
 
@@ -622,7 +627,7 @@ class TestAskedInTheChat:
         prod.on_registry_event("call_done", call_done(actor="ditto", channel="gui"))      # Ditto without a turn
         cli, cli_store = producer(tmp_path / "cli", program="cli")
         cli.on_registry_event("call_done", call_done(actor="ditto", channel="gui-chat"))  # not the GUI process
-        assert prod.flush() and cli.flush()
+        assert prod.flush(FLUSH_SECONDS) and cli.flush(FLUSH_SECONDS)
         assert [e.refs.asked_in for e in rows(store)] == ["gui-chat", "", ""]
         assert rows(store)[0].sender.client == "", "Ditto has no self-reported name"
         assert [e.refs.asked_in for e in rows(cli_store)] == [""]
@@ -634,7 +639,7 @@ class TestAskedInTheChat:
         prod, store = producer(tmp_path, program=lambda: kind[0])
         kind[0] = "mcp"   # `mcp serve` names its program after the boot
         prod.on_registry_event("call_done", call_done())
-        assert prod.flush() and rows(store)[0].program == "mcp"
+        assert prod.flush(FLUSH_SECONDS) and rows(store)[0].program == "mcp"
         assert trusted_caller("mcp:laptop-2") == "mcp:laptop-2" and trusted_caller("mcp:") is None
 
 
@@ -648,7 +653,7 @@ class TestFailOpen:
         got = []
         prod.add_listener(got.append)
         prod.on_registry_event("call_done", call_done())
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         assert [s.row_id for s in got] == [-1] and got[0].entry.kind == "ai_action"
 
     def test_a_row_the_feed_refuses_at_saving_still_reaches_the_listeners(self, tmp_path):
@@ -662,7 +667,7 @@ class TestFailOpen:
         caller = "mcp:sk-" + "a1b2c3d4e5" * 2 + "abcdefghi"
         prod.on_registry_event("call_done", call_done(actor=caller, owner=caller))
         prod.on_registry_event("call_done", call_done())
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         assert [s.row_id for s in got][0] == -1 and got[0].entry.sender.caller == caller
         assert got[1].row_id > 0 and [e.sender.caller for e in rows(store)] == ["mcp:laptop"]
 
@@ -672,11 +677,11 @@ class TestFailOpen:
         remove = prod.add_listener(got.append)
         prod.add_listener(lambda stored: 1 / 0)   # a broken listener stops nothing
         prod.on_job_end({"job_id": JOB, "kind": "crawl", "owner": "ditto", "state": "done"})
-        assert prod.flush()
+        assert prod.flush(FLUSH_SECONDS)
         assert [(s.row_id, s.entry.kind) for s in got] == [(0, "job_result")]
         remove()
         prod.on_job_end({"job_id": JOB2, "kind": "crawl", "owner": "ditto", "state": "done"})
-        assert prod.flush() and len(got) == 1
+        assert prod.flush(FLUSH_SECONDS) and len(got) == 1
 
     def test_a_malformed_event_is_dropped_quietly(self, tmp_path):
         prod, store = producer(tmp_path)
@@ -684,7 +689,7 @@ class TestFailOpen:
         prod.on_registry_event("call_done", "not a mapping")    # type: ignore[arg-type]
         prod.on_job_end({"kind": object(), "owner": "mcp"})
         prod.on_build_end({})
-        assert prod.flush() and rows(store) == []
+        assert prod.flush(FLUSH_SECONDS) and rows(store) == []
 
     def test_close_writes_what_is_queued_and_stops_listening(self, tmp_path):
         registry = registry_with(tmp_path, changing())
@@ -696,7 +701,7 @@ class TestFailOpen:
         assert len(rows(store)) == 20
         registry.call("start_build", {}, ToolContext("mcp"))
         prod.on_registry_event("call_done", call_done())
-        assert prod.flush() and len(rows(store)) == 20
+        assert prod.flush(FLUSH_SECONDS) and len(rows(store)) == 20
 
     def test_a_full_queue_drops_rows_instead_of_waiting(self, tmp_path, monkeypatch):
         prod, store = producer(tmp_path, queue_size=2)
@@ -706,7 +711,7 @@ class TestFailOpen:
         for _ in range(10):
             prod.on_registry_event("call_done", call_done())
         gate.set()
-        assert prod.flush() and 1 <= len(rows(store)) <= 3
+        assert prod.flush(FLUSH_SECONDS) and 1 <= len(rows(store)) <= 3
 
 
 # --- the framework, and other processes ----------------------------------------------------------------------------

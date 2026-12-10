@@ -106,9 +106,8 @@ class FastEmbedReranker(_FastEmbedBase):
 
     def __init__(self, spec: RerankerSpec, cache_dir: Path, offline: Callable[[], bool] = lambda: False,
                  fetch: Optional[Fetch] = None):
-        super().__init__(cache_dir, offline, spec.size_gb, fetch)
+        super().__init__(spec.model_id, cache_dir, offline, spec.size_gb, fetch)
         self.spec = spec
-        self.model_id = spec.model_id
         self._cache_lock = threading.Lock()
         self._scores: "OrderedDict[str, float]" = OrderedDict()
 

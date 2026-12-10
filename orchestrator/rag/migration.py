@@ -300,7 +300,8 @@ def _same_point(old, new) -> bool:
     a, b = sparse_of(ov), sparse_of(nv)
     if (a is None) != (b is None):
         return False
-    if a is not None and (a.indices != b.indices or not np.allclose(a.values, b.values, atol=1e-6)):
+    if a is not None and b is not None and (a.indices != b.indices
+                                            or not np.allclose(a.values, b.values, atol=1e-6)):
         return False
     return True
 
@@ -419,7 +420,7 @@ def convert(state_dir: Path, log: Log = None, disk_usage: Any = None) -> Convers
             result.points += points
             result.checked_points += compared
             result.checked_searches += searches
-        if alias_target in {c["name"] for c in result.collections}:
+        if alias_target is not None and alias_target in {c["name"] for c in result.collections}:
             storage.set_alias(ALIAS, alias_target)
         storage.close()
         if not result.collections:  # an old store without any collection: an empty Edge storage stands for it

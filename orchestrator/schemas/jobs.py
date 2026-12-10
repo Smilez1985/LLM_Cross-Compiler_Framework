@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Inputs and outputs of the job tools (get_job_status, cancel_job)."""
 
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from orchestrator.schemas.end_reasons import EndReason
 from orchestrator.schemas.job_kinds import JobKind, JobState
 from orchestrator.tools.output import UNTRUSTED_DESCRIPTION, Untrusted, UntrustedText
 
@@ -63,7 +64,7 @@ class JobStatusOut(BaseModel):
     created: str
     updated: str
     note: str = ""
-    end_reason: Optional[Literal["done", "failed", "cancelled", "soft_cap", "idle"]] = Field(
+    end_reason: Optional[EndReason] = Field(
         default=None, description="For a build job (runtime_build): how it ended, None while it runs (the same "
                                   "vocabulary as a model build's end_reason)")
 

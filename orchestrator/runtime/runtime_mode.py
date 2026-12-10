@@ -89,7 +89,7 @@ class SpaceShortage(RuntimeModeError):
         new, old = mode_label(estimate.mode), mode_label(old_mode)
         if old_plan is None:
             way = " Nothing of the old mode is left to remove: free space there and switch again."
-        elif self.removal_helps is False:
+        elif self.removal_helps is False and after_removal is not None:
             way = (f" Even with {old} deleted first, {new} would not fit either ({' '.join(after_removal.lines())}): "
                    "free space there and switch again.")
         else:
@@ -117,6 +117,12 @@ class Found:
     build_id: Optional[str] = None
     image: Optional[cs.ImageInfo] = None
     verified: bool = True                # Docker: the image is the one verified and recorded in mode.json
+
+    def docker_image(self) -> cs.ImageInfo:
+        """The image of a Docker mode that was found (a bare-metal mode has none)."""
+        if self.image is None:
+            raise RuntimeModeError(f"the {self.mode} mode that was found has no image")
+        return self.image
 
 
 @dataclass
@@ -432,7 +438,7 @@ def _now() -> str:
 
 def _verify_found_image(rt: Any, found: Found, lines: List[str], say: Callable[[str], None]) -> Optional[Found]:
     """An image of the pinned commit that is not recorded as verified: checked now (no build). None when it fails."""
-    image = found.image
+    image = found.docker_image()
     gpu = cs.gpu_passthrough(rt.docker(), rt.hardware(), str(image.labels.get(cs.LABEL_BACKEND, "cpu")))
     say(f"Checking the image {image.name} in a container ...")
     report = cs.verify_image(rt.docker(), image, rt.catalog.llama_cpp.source, gpu)
@@ -490,6 +496,13 @@ def _make_bare_metal(rt: Any, placement: str, backend: str, jobs: Optional[int],
 
 # --- Docker -----------------------------------------------------------------------------------------------------------
 
+def _libc_key(base: Any) -> Tuple[int, ...]:
+    """The C library version of a catalog base as a tuple to compare (the catalog checks its form, so it always
+    reads)."""
+    from orchestrator.runtime.catalog import version_tuple
+    return version_tuple(base.libc_version) or ()
+
+
 def _base_by_id(catalog: Any, base_id: Any, image: Any = None) -> Optional[Any]:
     return next((b for b in catalog.build_bases if b.id == base_id and (image is None or b.image == image)), None)
 
@@ -499,7 +512,7 @@ def base_for_build(catalog: Any, build: Any, profile: Any) -> Tuple[Optional[Any
     build of the builder container goes on the base it was compiled on; a native build on the oldest base with this
     computer's C library that is at least as new (a binary needs the C library it was linked against or a newer
     one)."""
-    from orchestrator.runtime.build.recipe import version_tuple
+    from orchestrator.runtime.catalog import version_tuple
     builder = build.plan.get("builder") or {}
     if builder.get("kind") == "container":
         base = _base_by_id(catalog, builder.get("base"), builder.get("image"))
@@ -509,12 +522,9 @@ def base_for_build(catalog: Any, build: Any, profile: Any) -> Tuple[Optional[Any
     libc, version = getattr(profile, "libc", None), getattr(profile, "libc_version", None)
     if not libc or not version:
         return None, "this computer's C library is not known (probe it again: llm-cli scan)"
-    try:
-        fitting = sorted((b for b in catalog.build_bases
-                          if b.libc == libc and not b.opt_in and version_tuple(b.libc_version) >= version_tuple(version)),
-                         key=lambda b: version_tuple(b.libc_version))
-    except (TypeError, ValueError):
-        fitting = []
+    wanted = version_tuple(version)
+    fitting = [] if wanted is None else sorted(
+        (b for b in catalog.build_bases if b.libc == libc and not b.opt_in and _libc_key(b) >= wanted), key=_libc_key)
     if not fitting:
         return None, (f"it was built natively against {libc} {version}, and no Docker Official base in the catalog has "
                       f"{libc} {version} or newer")
@@ -526,14 +536,13 @@ def image_base(catalog: Any, profile: Any) -> Tuple[Any, str]:
     """The base of a new build for Ditto's image: the one a builder-container build for this computer uses (its C
     library is not newer than this computer's, so the build also runs bare metal); when this computer's C library fits
     no base, the newest glibc base (the build then runs in the container only)."""
-    from orchestrator.runtime.build.recipe import PlanError, choose_build_base, version_tuple
+    from orchestrator.runtime.build.recipe import PlanError, choose_build_base
     try:
         base = choose_build_base(catalog, profile.libc, profile.libc_version)
         return base, (f"{base.id}, the newest base whose C library is not newer than this computer's: the build also "
                       "runs bare metal")
     except PlanError as e:
-        glibc = sorted((b for b in catalog.build_bases if b.libc == "glibc" and not b.opt_in),
-                       key=lambda b: version_tuple(b.libc_version))
+        glibc = sorted((b for b in catalog.build_bases if b.libc == "glibc" and not b.opt_in), key=_libc_key)
         if not glibc:
             raise RuntimeModeError("the catalog has no glibc builder base for Ditto's image") from None
         return glibc[-1], (f"{glibc[-1].id}, because {e}: the build runs in the container only")
@@ -591,14 +600,14 @@ def _make_docker(rt: Any, det: Detection, placement: str, backend: str, jobs: Op
     log_file.parent.mkdir(parents=True, exist_ok=True)
     hardware = rt.hardware()
     if det.docker is not None and not det.docker.verified and _verify_found_image(rt, det.docker, lines, say):
-        return _image_record(det.docker.image)
+        return _image_record(det.docker.docker_image())
     if placement in ("auto", "native"):
         build, base, why = _repackage_candidate(rt, backend, docker, hardware, lines)
         if build is None and placement == "native":
             raise RuntimeModeError(f"--placement native for Docker mode repackages a native build, but {why}; build "
                                    "one first (llm-cli ditto runtime install --placement native) or use --placement "
                                    "auto")
-        if build is not None:
+        if build is not None and base is not None:
             say(f"Repackaging the bare-metal build {build.build_id[:16]} ({build.backend}) on {base.id}: {why} ...")
             image = cs.build_runtime_image(docker, build, base, "repackaged", log_file, offline=_offline(rt))
             gpu = cs.gpu_passthrough(docker, hardware, build.backend)
@@ -635,7 +644,7 @@ def _rebuild_for_docker(rt: Any, backend: str, jobs: Optional[int], lines: List[
     """A new build of the pinned recipe in the builder container (no network), planned for the image's base, verified
     in a container of the runtime-base stage, then put into Ditto's image and checked there."""
     from orchestrator.runtime.build.host import HostBuildError, plan_host_runtime
-    from orchestrator.runtime.build.store import StoreError, smoke_model_file
+    from orchestrator.runtime.build.store import BuildFailed, StoreError, smoke_model_file
     pin = rt.catalog.llama_cpp.source
     profile = rt.profile()
     base, why = image_base(rt.catalog, profile)
@@ -673,7 +682,8 @@ def _rebuild_for_docker(rt: Any, backend: str, jobs: Optional[int], lines: List[
                                 smoke_model=smoke_model_file(rt.catalog.smoke_model, rt.models_dir.parent / "smoke"),
                                 perf_key=for_base.perf_key(), host=rt.platform(), verified_in="container")
     except StoreError as e:
-        where = f" (log: {e.log})" if getattr(e, "log", None) else ""
+        log = e.log if isinstance(e, BuildFailed) else None
+        where = f" (log: {log})" if log else ""
         raise RuntimeModeError(f"the build for Ditto's image failed: {e}{where}") from None
     if cancelled is not None and cancelled():
         raise RuntimeModeError("cancelled; the build is kept in the build store, no image was made")
@@ -837,13 +847,13 @@ def _docker_need(rt: Any, det: Detection, placement: str, backend: str, state: P
     build in the builder container put into an image. A bare-metal build whose folder is in `gone` (deleted with the
     old mode first) cannot be repackaged."""
     if det.docker is not None and not det.docker.verified:
-        return f"the image {det.docker.image.name} is checked, nothing is built", 0
+        return f"the image {det.docker.docker_image().name} is checked, nothing is built", 0
     if placement in ("auto", "native"):
         try:
             build, base, _why = _repackage_candidate(rt, backend, rt.docker(), rt.hardware(), [])
         except Exception:  # noqa: BLE001 - estimated as a new build below
             build = base = None
-        if build is not None and str(build.path) not in gone:
+        if build is not None and base is not None and str(build.path) not in gone:
             size = _folder_size(build.path)
             base_bytes = 0 if _base_there(rt, base.id, build.backend) else RUNTIME_BASE.get(build.backend, 0)
             if base_bytes:

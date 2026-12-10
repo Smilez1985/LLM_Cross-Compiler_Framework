@@ -31,7 +31,7 @@ from urllib.parse import urlparse
 from orchestrator.Core.knowledge_snapshots import (SUFFIX, SnapshotNoRoom, delete_snapshots,
                                                    require_room, snapshot_files, snapshot_plan, snapshot_room)
 from orchestrator.rag import licences, requirements
-from orchestrator.rag.chunking import PREAMBLE_RESERVE_TOKENS, chunk_document, passage_text, point_id
+from orchestrator.rag.chunking import PREAMBLE_RESERVE_TOKENS, Kind, chunk_document, passage_text, point_id
 from orchestrator.rag.embeddings import (DenseEmbedder, EmbeddingModelSpec, FastEmbedDenseEmbedder,
                                          FastEmbedSparseEmbedder, SparseEmbedder, check_vectors, recommend_model,
                                          resolve_spec, spec_for_slug)
@@ -390,13 +390,16 @@ def clean_outside_text(content: str, markup: bool = True,
     return title, content, _add_counts(counts, found)
 
 
-def _restart_timer(timer: Optional[threading.Timer], seconds: float, function=None) -> Optional[threading.Timer]:
+def _restart_timer(timer: Optional[threading.Timer], seconds: float,
+                   function: Optional[Callable[[], object]] = None) -> Optional[threading.Timer]:
     """Cancels `timer`; for seconds > 0 returns a started daemon timer that calls `function`. The function checks
     that it is still the current timer: a cancel comes too late for a timer that has already fired."""
     if timer is not None:
         timer.cancel()
     if seconds <= 0:
         return None
+    if function is None:
+        raise ValueError("a timer that runs needs the function it calls")
     timer = threading.Timer(seconds, function)
     timer.daemon = True
     timer.start()
@@ -420,7 +423,7 @@ def _uses_models(method):
     return wrapper
 
 
-def _kind_of(meta: Dict[str, Any]) -> str:
+def _kind_of(meta: Dict[str, Any]) -> Kind:
     content_type = str(meta.get("content_type", "")).lower()
     if content_type in ("pdf", "text"):
         return "text"
@@ -871,6 +874,8 @@ class RAGManager:
         """Frees the memory of the loaded models (embeddings, reranker); the next search loads them again."""
         released = []
         for model in (self._embedder, self._sparse, self._reranker):
+            if model is None:
+                continue
             release = getattr(model, "release", None)
             if callable(release) and release():
                 released.append(str(model.model_id))
@@ -1199,13 +1204,14 @@ class RAGManager:
         except Exception as e:
             error = redact_secrets(str(e))
             self.logger.error(f"Deep Ingest failed: {error}")
-        result = dict(self._crawl_result(crawler, pages, chunks, error), snapshot=snapshot, removed=[])
+        result: Dict[str, Any] = dict(self._crawl_result(crawler, pages, chunks, error), snapshot=snapshot, removed=[])
         if result["outcome"] == "success" and getattr(crawler, "complete", False):
             seen = stored | {str(u) for u in getattr(crawler, "visited", ())}
             if self.release_holder(f"{CRAWL_HOLDER}{url}", sources=lambda s: s not in seen):
                 result["removed"] = list(self.last_released)
                 if self.last_released:
-                    result["message"] += f"; {len(self.last_released)} page(s) no longer on the site were removed"
+                    gone = f"; {len(self.last_released)} page(s) no longer on the site were removed"
+                    result["message"] = f"{result['message']}{gone}"
         return result
 
     @staticmethod
@@ -1582,11 +1588,12 @@ class RAGManager:
                 entry = sources.get(source)
                 if entry is None:
                     kind = source_kind(payload)
-                    entry = sources[source] = {
+                    sources[source] = {
                         "source_id": source_id(source), "source": source, "title": "", "kind": kind,
                         "origin_pack": str(payload.get("origin_pack") or ""),
                         "root": str(payload.get("origin_pack") or payload.get("root_url") or ""),
                         "ingested_at": "", "chunks": 0, REMOVED_FIELD: None, "topic": "", "target": ""}
+                    entry = sources[source]
                 removed = payload.get(REMOVED_FIELD)
                 if isinstance(removed, dict):
                     # Each stored piece carries its counts on every excerpt: its first excerpt counts them once.

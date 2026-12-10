@@ -96,7 +96,7 @@ class ClientKnowledgeStore(KnowledgeStore):
     # --- data ---
 
     @staticmethod
-    def point(point_id: str, dense: List[float], sparse: SparseVec, payload: dict) -> models.PointStruct:
+    def point(point_id: str, dense: List[float], sparse: Optional[SparseVec], payload: dict) -> models.PointStruct:
         vector = {DENSE: dense}
         if sparse is not None and sparse.indices:  # text without a single indexable word has no keyword vector
             vector[SPARSE] = models.SparseVector(indices=sparse.indices, values=sparse.values)
