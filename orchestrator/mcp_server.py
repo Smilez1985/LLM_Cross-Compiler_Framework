@@ -65,7 +65,7 @@ import uuid
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated, Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Annotated, Any, Callable, Dict, List, Optional, Sequence, Tuple, Type
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -471,15 +471,16 @@ async def _long_poll(spec: ToolSpec, registry: ToolRegistry, arguments: Dict[str
                 del session.waits[owner]
 
 
-def _model_parameters(model: type) -> list:
+def _model_parameters(model: Type[BaseModel]) -> list:
     """Keyword-only parameters mirroring a pydantic model's fields (with their constraints)."""
     params = []
     for name, field in model.model_fields.items():
         # A default factory stays in the field (giving the parameter a default as well is refused by pydantic).
         default = (inspect.Parameter.empty if field.is_required() or field.default_factory is not None
                    else field.get_default())
-        params.append(inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=default,
-                                        annotation=Annotated[field.annotation, field]))
+        # The parameter's type is built at run time from the model's field (a type checker reads only written types).
+        annotation = Annotated[field.annotation, field]  # ty: ignore[invalid-type-form]
+        params.append(inspect.Parameter(name, inspect.Parameter.KEYWORD_ONLY, default=default, annotation=annotation))
     return params
 
 
@@ -498,10 +499,22 @@ def error_text(tool: str, error: ToolError, notes: bool = True) -> str:
     return (f"{text} Next: {following}" if following else text) + suffix
 
 
+# Errors that carry a fact for a later handler, kept beside them (the SDK's exception classes have no field for it):
+# a call already in the audit log, and a refusal because the session's token ended.
+_AUDITED: "weakref.WeakSet[BaseException]" = weakref.WeakSet()
+_TOKEN_ENDED: "weakref.WeakSet[BaseException]" = weakref.WeakSet()
+
+
 def _audited(error: Exception) -> Exception:
     """Marks an error whose call is already in the audit log (see AuditedServer.call_tool)."""
-    error.audited = True
+    _AUDITED.add(error)
     return error
+
+
+def _is_audited(error: BaseException) -> bool:
+    """Whether the call of `error` (or of the error it was raised from) is already in the audit log."""
+    cause = error.__cause__
+    return error in _AUDITED or (cause is not None and cause in _AUDITED)
 
 
 # The reason code (and field) of the tools/call being answered, for the structured error of an is_error result.
@@ -699,7 +712,7 @@ class ClientTracker:
             return caller
         if self.still_valid is not None and ctx.request_id is not None and not self.still_valid():
             error = _refusal(self.TOKEN_ENDED)
-            error.token_ended = True
+            _TOKEN_ENDED.add(error)
             raise error
         return self.default_caller
 
@@ -735,7 +748,7 @@ class ClientTracker:
         try:
             caller = self.caller(ctx)
         except Exception as e:
-            if getattr(e, "token_ended", False) and ctx.method == "tools/call" and self.refused is not None:
+            if e in _TOKEN_ENDED and ctx.method == "tools/call" and self.refused is not None:
                 import anyio.to_thread
                 try:  # every call is audited, also one refused before it reached the registry
                     await anyio.to_thread.run_sync(self.refused, self.default_caller, ctx.params, self.TOKEN_ENDED)
@@ -887,8 +900,10 @@ def make_tool_function(spec: ToolSpec, registry: ToolRegistry, questions: Option
         finally:
             state.asking = False
 
-    confirm.__signature__ = inspect.Signature(
+    # inspect.signature (and so the SDK) reads a function's __signature__; a type checker does not know that attribute.
+    signature = inspect.Signature(
         [inspect.Parameter("ctx", inspect.Parameter.POSITIONAL_OR_KEYWORD, annotation=Context)] + field_params)
+    confirm.__signature__ = signature  # ty: ignore[missing-attribute]
     confirm.__annotations__ = {"ctx": Context, **{p.name: p.annotation for p in field_params}}
 
     async def tool(ctx: Context, **kwargs):
@@ -928,11 +943,12 @@ def make_tool_function(spec: ToolSpec, registry: ToolRegistry, questions: Option
             tool_ctx.confirm_channel, tool_ctx.question_sha256 = "elicitation", state.question_sha256
             tool_ctx.answer = ("accepted" if approved else "cancelled" if isinstance(outcome, CancelledElicitation)
                                else "declined")
-        if approved and getattr(data, "stop_asking", False) is True and getattr(registry, "approvals", None):
+        approvals = getattr(registry, "approvals", None)
+        if approved and getattr(data, "stop_asking", False) is True and approvals is not None:
             # Only a request: the person confirms "do not ask again" in the framework's own window, or not at all.
             tool_ctx.metadata["grant_requested"] = True  # the result says so (registry.GRANT_REQUEST_NOTE)
             try:
-                await anyio.to_thread.run_sync(registry.approvals.request_grant, spec, _parsed(spec, kwargs), tool_ctx)
+                await anyio.to_thread.run_sync(approvals.request_grant, spec, _parsed(spec, kwargs), tool_ctx)
             except Exception as e:  # never stops the call the person just confirmed
                 logger.warning(f"Could not record the request to stop asking for '{spec.name}': {e}")
         if spec.long_poll is not None and approved is not False and can_ask:  # only a call that will run waits
@@ -977,8 +993,8 @@ def make_tool_function(spec: ToolSpec, registry: ToolRegistry, questions: Option
                                        annotation=Annotated[ElicitationResult[Confirmation], Resolve(confirm)])
     # The SDK passes the request context here (never part of the input schema): it names the caller's session.
     ctx_param = inspect.Parameter("ctx", inspect.Parameter.KEYWORD_ONLY, annotation=Context)
-    tool.__signature__ = inspect.Signature(field_params + [approval_param, ctx_param],
-                                           return_annotation=spec.output_model)
+    signature = inspect.Signature(field_params + [approval_param, ctx_param], return_annotation=spec.output_model)
+    tool.__signature__ = signature  # ty: ignore[missing-attribute]  # read by inspect.signature, as above
     tool.__annotations__ = {**{p.name: p.annotation for p in field_params},
                             "approval": approval_param.annotation, "ctx": Context, "return": spec.output_model}
     tool.__name__ = spec.name
@@ -1017,7 +1033,7 @@ def _audit_rejection(registry: ToolRegistry, name: str, arguments: Any, error: B
     """Records a registry tool call that the SDK refused before the tool function ran: arguments that fail
     its argument model, a confirmation answer that does not match the form, or a cancellation while the
     question was open."""
-    if getattr(error, "audited", False) or getattr(error.__cause__, "audited", False):
+    if _is_audited(error):
         return
     try:
         registry.get(name)
@@ -1079,6 +1095,7 @@ def end_session(framework, registry: Optional[ToolRegistry], session: McpSession
             logger.warning(f"Could not audit the end of an MCP session: {e}")
 
     service = getattr(framework, "build_service", None)
+    builds = service if service is not None and hasattr(service, "active_requests") else None
     jobs = getattr(framework, "job_service", None)
     approvals = getattr(registry, "approvals", None)
     cancelled = []
@@ -1089,22 +1106,23 @@ def end_session(framework, registry: Optional[ToolRegistry], session: McpSession
                 approvals.end_owner(owner)
             except Exception as e:
                 logger.warning(f"Could not withdraw the requests of a closed MCP session: {e}")
-        for rid in (service.active_requests(owner) if hasattr(service, "active_requests") else []):
-            try:
-                service.cancel(rid)
-                cancelled.append(rid)
-                record(actor, "cancel_build", {"request_id": rid}, "the session's own build was cancelled")
-            except Exception as e:  # it ended meanwhile
-                logger.info(f"Build {rid} of a closed MCP session was not cancelled: {e}")
+        if builds is not None:
+            for rid in builds.active_requests(owner):
+                try:
+                    builds.cancel(rid)
+                    cancelled.append(rid)
+                    record(actor, "cancel_build", {"request_id": rid}, "the session's own build was cancelled")
+                except Exception as e:  # it ended meanwhile
+                    logger.info(f"Build {rid} of a closed MCP session was not cancelled: {e}")
         for job in (jobs.cancel_owned(owner, "client disconnected") if jobs is not None else []):
             record(actor, "cancel_job", {"job_id": job.job_id}, f"the session's own {job.kind} job was cancelled")
     deadline = time.monotonic() + wait_seconds
     for rid in cancelled:
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if builds is None or remaining <= 0:
             break
         try:
-            service.wait_stopped(rid, remaining)
+            builds.wait_stopped(rid, remaining)
         except Exception as e:
             logger.info(f"Could not wait for build {rid} to stop: {e}")
 
@@ -1203,7 +1221,8 @@ def _add_resources(server, registry: ToolRegistry, caller: str, instance: str) -
             return await _read({k: str(v) for k, v in kwargs.items()}, mcp_ctx)
         params = [inspect.Parameter(n, inspect.Parameter.KEYWORD_ONLY, annotation=str) for n in names]
         params.append(inspect.Parameter("ctx", inspect.Parameter.KEYWORD_ONLY, annotation=Context))
-        template.__signature__ = inspect.Signature(params, return_annotation=str)
+        # inspect.signature (and so the SDK) reads a function's __signature__; a type checker does not know it.
+        template.__signature__ = inspect.Signature(params, return_annotation=str)  # ty: ignore[missing-attribute]
         template.__annotations__ = {**{n: str for n in names}, "ctx": Context, "return": str}
         template.__name__ = spec.name
         server.resource(spec.uri, name=spec.name, title=spec.title, description=spec.description,
@@ -1278,8 +1297,10 @@ class ServerEvents:
 
     def _builds(self) -> Dict[str, tuple]:
         service = getattr(self.framework, "build_service", None)
+        if service is None:
+            return {}
         try:
-            builds = service.list_requests().builds if service is not None else []
+            builds = service.list_requests().builds
         except Exception:  # no orchestrator (yet)
             return {}
         state = {}
@@ -1344,12 +1365,14 @@ def _listen_closer(server) -> Callable[[], None]:
         entry = getattr(getattr(server, "_lowlevel_server", None), "get_request_handler", lambda m: None)(
             "subscriptions/listen")
         handler = getattr(entry, "handler", None)
+        if handler is None:
+            return
         with contextlib.suppress(Exception):
             handler.close()
     return close
 
 
-def closed_schema(model: type) -> Dict[str, Any]:
+def closed_schema(model: Type[BaseModel]) -> Dict[str, Any]:
     """A tool's input schema as clients get it: the input model's own schema, closed to unknown keys."""
     schema = model.model_json_schema()
     schema.setdefault("additionalProperties", False)
@@ -1385,6 +1408,10 @@ def build_mcp_server(framework, registry: Optional[ToolRegistry] = None, lifespa
     instance = secrets.token_hex(8)  # this server, for the calls of clients without a connection (_session_seed)
 
     class AuditedServer(MCPServer):
+        # Set once the server is made: the questions open in its sessions and the publisher of its change events.
+        open_questions: Any = None
+        events: Optional[ServerEvents] = None
+
         async def list_tools(self):
             """The tools this caller may use, each with its tool's own closed input schema (the schema Ditto's
             model sees too), not the looser one the SDK derives from the function signature. A tool for other callers,
@@ -1412,7 +1439,7 @@ def build_mcp_server(framework, registry: Optional[ToolRegistry] = None, lifespa
             try:
                 return await super().read_resource(uri, context)
             except BaseException as e:
-                if isinstance(e, Exception) and not getattr(e, "audited", False):
+                if isinstance(e, Exception) and not _is_audited(e):
                     detail = redact_secrets(str(e))[:300]
                     with contextlib.suppress(Exception), anyio.CancelScope(shield=True):
                         await anyio.to_thread.run_sync(registry.refuse_resource, str(uri),

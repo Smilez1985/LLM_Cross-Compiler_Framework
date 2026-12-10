@@ -309,8 +309,8 @@ class SecretsManager:
         self._provider = vault_key.make_provider(mode, helper=self._helper, key_file=self._key_file,
                                                  cache_id=os.path.realpath(self.secrets_file))
         self._keys, self._key_header = [], {}
-        if not self._provider.persistent:
-            self._keys = self._provider.create({}).keys
+        if not self._key_provider().persistent:
+            self._keys = self._key_provider().create({}).keys
             self._entries, self._header, self._version = {}, {}, 0
             self.logger.info("Credentials are kept in memory only (secret_storage: ephemeral).")
             return
@@ -345,7 +345,7 @@ class SecretsManager:
         except Exception:
             return  # a new or unreadable vault: handled under the lock
         if header.get("protection") == self._mode and "kdf" in header:
-            self._provider.load(header)  # cached for this process; nothing is written
+            self._key_provider().load(header)  # cached for this process; nothing is written
 
     @contextmanager
     def _vault_lock(self):
@@ -364,6 +364,12 @@ class SecretsManager:
             finally:
                 self._lock_depth = 0
 
+    def _key_provider(self) -> vault_key.KeyProvider:
+        """The vault key provider initialize() made (every use of the vault comes after it)."""
+        if self._provider is None:
+            raise StorageError("storage.not_initialized", "The credential vault is not open yet.")
+        return self._provider
+
     def _ready(self) -> bool:
         """Opens the vault on first use (once: a failure is kept in storage_error until initialize())."""
         if not self._initialized and self.storage_error is None:
@@ -376,7 +382,7 @@ class SecretsManager:
 
     def _audit_log(self, action: str, key_name: str, status: str):
         """Names only, never values; nothing is written in ephemeral mode."""
-        if self._provider is not None and not self._provider.persistent:
+        if self._provider is not None and not self._key_provider().persistent:
             return
         timestamp = datetime.now().isoformat()
         try:
@@ -527,18 +533,18 @@ class SecretsManager:
         moves from the shared keyring entry to its own; the shared one stays for the other stores."""
         if not self._ready():
             return False
-        if not self._provider.persistent:
+        if not self._key_provider().persistent:
             plain = self._decrypt_all()
             if plain is None:
                 return False
-            self._keys = self._provider.rotate({}).keys
+            self._keys = self._key_provider().rotate({}).keys
             self._entries = {name: self._encrypt(value) for name, value in plain.items()}
             return True
         derived = isinstance(self._provider, vault_key.DerivedKeyProvider)
         try:
             self._preload_keys()
             # A new passphrase is asked (or the helper run) before the lock is taken.
-            fresh = self._provider.rotate({}) if derived else None
+            fresh = self._key_provider().rotate({}) if derived else None
             with self._vault_lock():
                 if not self._reload_for_write():
                     return False
@@ -546,7 +552,7 @@ class SecretsManager:
                 if plain is None:
                     return False
                 old_keys, old_header = self._keys, self._key_header
-                material = fresh or self._provider.rotate({**self._header, **self._key_header})  # the keys in use
+                material = fresh or self._key_provider().rotate({**self._header, **self._key_header})  # the keys in use
                 self._keys, self._key_header = material.keys, material.header
                 self._entries = {name: self._encrypt(value) for name, value in plain.items()}
                 if not self._save_store():
@@ -554,7 +560,7 @@ class SecretsManager:
                     if derived or material.header.get("vault_id") != old_header.get("vault_id"):
                         # The file still uses the old key; a keyring entry made for the new one is removed.
                         if not derived:
-                            self._provider.forget(material.header)
+                            self._key_provider().forget(material.header)
                         self._keys, self._key_header = old_keys, old_header
                     # Otherwise the keyring keeps the old key as 'previous': the next start completes the rotation.
                     return False
@@ -608,7 +614,7 @@ class SecretsManager:
                 plain = self._decrypt_all()
                 if plain is None:
                     return False
-                old = (self._provider, self._mode, self._helper, self._keys, self._key_header)
+                old = (self._key_provider(), self._mode, self._helper, self._keys, self._key_header)
                 self._provider, self._mode, self._helper = new_provider, mode, helper
                 self._keys, self._key_header = material.keys, material.header
                 self._entries = {name: self._encrypt(value) for name, value in plain.items()}
@@ -733,7 +739,7 @@ class SecretsManager:
 
     def _mutate(self, change: Callable[[], bool]) -> bool:
         """Applies `change` to the current store under the cross-process lock and saves it."""
-        if not self._provider.persistent:
+        if not self._key_provider().persistent:
             return bool(change())
         try:
             self._preload_keys()  # after a rotation elsewhere the passphrase is asked before the lock is taken
@@ -775,7 +781,7 @@ class SecretsManager:
 
     def _refresh(self):
         """Re-reads the store when another process changed, added or removed it since it was loaded."""
-        if self._provider is None or not self._provider.persistent:
+        if self._provider is None or not self._key_provider().persistent:
             return
         if self._signature != self._current_signature():
             self._load_store()
@@ -817,7 +823,7 @@ class SecretsManager:
         self._version, self._header, self._entries = 2, header, entries
         if len(self._keys) > 1 and all_current:
             try:
-                self._provider.drop_previous(self._key_header)
+                self._key_provider().drop_previous(self._key_header)
                 self._keys = self._keys[:1]
             except Exception as e:
                 self.logger.warning(f"The previous vault key could not be removed yet: {type(e).__name__}")
@@ -936,7 +942,7 @@ class SecretsManager:
         self._take_over_legacy()
         if self._load_failed and created and not os.path.lexists(self.secrets_file):
             # No vault records the new key (the old store failed): it is made again once it can be used.
-            self._provider.forget(self._key_header)
+            self._key_provider().forget(self._key_header)
             self._keys, self._key_header, self._created_key = [], {}, False
 
     def _sync_keys(self, version: int, header: Dict[str, Any], entries: Dict[str, Dict[str, str]]) -> None:
@@ -954,7 +960,7 @@ class SecretsManager:
             # aside while this process runs and the next write starts it again with the same key.
             if not self._keys:
                 with self._vault_lock():
-                    material = self._provider.create(header)
+                    material = self._key_provider().create(header)
                 self._keys, self._key_header, self._created_key = material.keys, material.header, True
             return
         keys, key_header = self._keys, self._key_header
@@ -964,7 +970,7 @@ class SecretsManager:
                  or ("check" in header and not vault_key.check_matches(keys, header["check"])))
         created = False
         if stale:
-            material = self._provider.load(header)
+            material = self._key_provider().load(header)
             if material is None:
                 if entries:
                     raise StorageError(
@@ -973,7 +979,7 @@ class SecretsManager:
                         "storage, so the vault cannot be read; it was not changed. Restore the key, or move the "
                         "file aside and sign in again.")
                 with self._vault_lock():  # an empty vault whose key is gone gets a new one
-                    material = self._provider.create(header)
+                    material = self._key_provider().create(header)
                 created = True
             keys, key_header = material.keys, material.header
         if entries and "check" in header and not vault_key.check_matches(keys, header["check"]):
@@ -1007,7 +1013,7 @@ class SecretsManager:
         if not entries:
             return {}, []
         try:
-            material = self._provider.load(header)
+            material = self._key_provider().load(header)
         except StorageError:
             material = None
         fernet = MultiFernet([key.fernet() for key in (material.keys if material else []) + self._keys])

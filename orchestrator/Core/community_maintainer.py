@@ -236,10 +236,11 @@ def entry_for(manifest, data: bytes, url: str, *, trust: str = "community", titl
               description: str = "") -> IndexEntry:
     """The index entry of a checked pack: its manifest's facts, the size and sha256 of exactly these bytes and the
     address it is published at."""
-    return IndexEntry(kind=manifest.kind, id=manifest.id, version=manifest.version, title=title or manifest.id,
-                      description=description, author=manifest.author, license=manifest.license, trust=trust, url=url,
-                      size=len(data), sha256=hashlib.sha256(data).hexdigest(),
-                      topic=getattr(manifest, "topic", None), target=getattr(manifest, "target", None))
+    return IndexEntry.model_validate(dict(
+        kind=manifest.kind, id=manifest.id, version=manifest.version, title=title or manifest.id,
+        description=description, author=manifest.author, license=manifest.license, trust=trust, url=url,
+        size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+        topic=getattr(manifest, "topic", None), target=getattr(manifest, "target", None)))
 
 
 def make_entry(pack: Path, url: str, *, trust: str = "community", title: str = "",
@@ -296,8 +297,8 @@ def revocation(kind: str, pack_id: str, *, reason: str, version: Optional[str] =
     if kind not in KINDS:
         raise MaintainerError("bad_revocation", detail=f"unknown kind {kind!r}")
     try:
-        return Revocation(kind=kind, id=pack_id, version=version or None, sha256=sha256 or None,
-                          reason=str(reason or "").strip())
+        return Revocation.model_validate(dict(kind=kind, id=pack_id, version=version or None, sha256=sha256 or None,
+                                              reason=str(reason or "").strip()))
     except ValidationError as e:
         raise MaintainerError("bad_revocation", detail="; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}"
                                                                  for x in e.errors())) from None
@@ -534,7 +535,8 @@ class Maintainer:
         self._runner, self._which, self._keyring = runner, which, keyring
         self._trusted = trusted_keys
         self.progress, self._sleep, self._clock = progress, sleep, clock
-        self.gh = self.git = None
+        self.gh: Optional[str] = None    # the paths check_tools found
+        self.git: Optional[str] = None
 
     # -- small helpers --------------------------------------------------------------------------------------------
     def report(self, code: str, **values: Any) -> None:
@@ -569,11 +571,23 @@ class Maintainer:
             return MaintainerError("gh_login")
         return MaintainerError("tool_failed", tool=tool, detail=detail)
 
+    def _gh_bin(self) -> str:
+        """gh as check_tools found it (every step after check_tools runs it)."""
+        if not self.gh:
+            raise MaintainerError("no_gh")
+        return self.gh
+
+    def _git_bin(self) -> str:
+        """git as check_tools found it."""
+        if not self.git:
+            raise MaintainerError("no_git")
+        return self.git
+
     def _git(self, *args: str, binary: bool = False, check: bool = True) -> subprocess.CompletedProcess:
-        return self._run([self.git, "-C", str(self.clone), *args], binary=binary, check=check)
+        return self._run([self._git_bin(), "-C", str(self.clone), *args], binary=binary, check=check)
 
     def _gh_json(self, *args: str, what: str) -> Any:
-        out = self._run([self.gh, *args]).stdout
+        out = self._run([self._gh_bin(), *args]).stdout
         try:
             return json.loads(out or "null")
         except (TypeError, ValueError):
@@ -618,7 +632,7 @@ class Maintainer:
             raise MaintainerError("no_gh")
         if not self.git:
             raise MaintainerError("no_git")
-        status = self._run([self.gh, "auth", "status", "--hostname", "github.com"], check=False, timeout=60)
+        status = self._run([self._gh_bin(), "auth", "status", "--hostname", "github.com"], check=False, timeout=60)
         if status.returncode != 0:
             detail = tool_error_detail(subprocess.CalledProcessError(status.returncode, "gh", status.stdout,
                                                                      status.stderr))
@@ -633,7 +647,7 @@ class Maintainer:
             self.report("clone", repo=self.repo, folder=str(self.clone))
             ensure_directory(self.clone.parent)
             # core.autocrlf=false before the checkout: git never converts line endings in this clone (Windows)
-            self._run([self.gh, "repo", "clone", self.repo, str(self.clone), "--", "--no-tags", "--config",
+            self._run([self._gh_bin(), "repo", "clone", self.repo, str(self.clone), "--", "--no-tags", "--config",
                        "core.autocrlf=false"])
         else:
             self.report("update", repo=self.repo)
@@ -850,6 +864,8 @@ class Maintainer:
 
     def _merge_contribution(self, run: _Run, review: Review) -> None:
         item = review.item
+        if item.number is None:   # a contribution reaches the merge only through its pull request
+            raise MaintainerError("failed", detail=f"{item.label} has no pull request to merge")
         view = self._pr_view(item.number)
         if view.get("state") != "OPEN":
             raise MaintainerError("not_open", pr=item.number, state=view.get("state"))
@@ -865,7 +881,7 @@ class Maintainer:
         run.step("merge_contribution", item=item.label)
         # Until gh answers, the merge may have happened (Ctrl+C, no answer in time): the state says to look.
         run.happened("zoo.maint.state.merging_contribution", slot="contribution", item=item.label)
-        self._remote(run, "contribution", None, [self.gh, "pr", "merge", str(item.number), "--repo", self.repo,
+        self._remote(run, "contribution", None, [self._gh_bin(), "pr", "merge", str(item.number), "--repo", self.repo,
                                                  "--squash", "--match-head-commit", review.head])
         run.happened("zoo.maint.state.merged_waiting", slot="contribution", item=item.label)
         run.step("merged_contribution", item=item.label)
@@ -1011,7 +1027,7 @@ class Maintainer:
         number, url = None, ""
         try:
             run.checkpoint()
-            lines = self._run([self.gh, "pr", "create", "--repo", self.repo, "--base", "main", "--head", branch,
+            lines = self._run([self._gh_bin(), "pr", "create", "--repo", self.repo, "--base", "main", "--head", branch,
                                "--title", message, "--body", body]).stdout.strip().splitlines()
             url = lines[-1].strip() if lines else ""
             found = re.search(r"/pull/(\d+)\b", url)
@@ -1034,10 +1050,11 @@ class Maintainer:
         run.step("merge", pr=number)
         before = run.states.get("change")
         run.happened("zoo.maint.state.merging_pr", url=url)
-        self._remote(run, "change", before, [self.gh, "pr", "merge", str(number), "--repo", self.repo, "--squash",
-                                             "--match-head-commit", commit])
+        self._remote(run, "change", before, [self._gh_bin(), "pr", "merge", str(number), "--repo", self.repo,
+                                             "--squash", "--match-head-commit", commit])
         run.happened("zoo.maint.state.pr_merged", url=url)
-        self._run([self.gh, "api", "--method", "DELETE", f"repos/{self.repo}/git/refs/heads/{branch}"], check=False)
+        self._run([self._gh_bin(), "api", "--method", "DELETE", f"repos/{self.repo}/git/refs/heads/{branch}"],
+                  check=False)
         self.update_clone()
         if self._blob("origin/main", "index.json") != data:
             raise MaintainerError("failed", detail=f"main does not carry the new index yet; look at {url}")
@@ -1051,11 +1068,11 @@ class Maintainer:
         closed = False
         try:
             if number is not None:
-                self._run([self.gh, "pr", "close", str(number), "--repo", self.repo])
+                self._run([self._gh_bin(), "pr", "close", str(number), "--repo", self.repo])
                 closed = True
                 run.happened("zoo.maint.state.pr_closed", url=url, branch=branch)
                 run.step("pr_closed", url=url)
-            self._run([self.gh, "api", "--method", "DELETE", f"repos/{self.repo}/git/refs/heads/{branch}"])
+            self._run([self._gh_bin(), "api", "--method", "DELETE", f"repos/{self.repo}/git/refs/heads/{branch}"])
             run.happened("zoo.maint.state.withdrawn" if closed else "zoo.maint.state.branch_deleted", url=url,
                          branch=branch)
             run.step("branch_deleted", branch=branch)
