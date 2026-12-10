@@ -652,10 +652,8 @@ def test_keyword_vectors_without_identifier_parts_stay_valid_until_re_imported(r
 # --- unloading idle models ----------------------------------------------------------------------------------------
 
 class CountingModel(_FastEmbedBase):
-    model_id = "fake/model"
-
     def __init__(self, tmp_path):
-        super().__init__(tmp_path, lambda: False, 0.1)
+        super().__init__("fake/model", tmp_path, lambda: False, 0.1)
         self.created = 0
 
     def _create(self, offline):

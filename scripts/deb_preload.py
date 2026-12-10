@@ -49,6 +49,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 from pathlib import Path
 
 FORMAT = "1"
@@ -371,7 +372,7 @@ class Signature:
     def verify(self, key: Key, data: bytes, hashes=DATA_HASHES) -> bool:
         """Whether this signature over `data` is valid with `key` (RSA, PKCS#1 v1.5)."""
         name = HASHES.get(self.hash_algo)
-        if name not in hashes or key.n is None or self.value is None or self.algo not in (1, 3):
+        if name is None or name not in hashes or key.n is None or self.value is None or self.algo not in (1, 3):
             return False
         trailer = b"\x04\xff" + len(self.hashed_part).to_bytes(4, "big")
         digest = hashlib.new(name, data + self.hashed_part + trailer).digest()
@@ -492,9 +493,14 @@ def of_release(release: dict, codename: str) -> bool:
     return fits(release["codename"]) or fits(release["suite"])
 
 
-def stanzas(text: str):
+# One stanza of a Packages list: its fields as text, plus the reader's own `_suite` (int) and `_component` (str).
+Stanza = Dict[str, Any]
+
+
+def stanzas(text: str) -> Iterator[Stanza]:
     """The stanzas of a Packages list as dicts (continuation lines joined to their field)."""
-    fields, last = {}, None
+    fields: Stanza = {}
+    last: Optional[str] = None
     for line in text.split("\n"):
         if not line.strip():
             if fields:
@@ -579,18 +585,25 @@ def _order(c: str) -> int:
     return ord(c) + 256
 
 
+_LETTERS, _DIGITS = re.compile(r"[^0-9]*"), re.compile(r"[0-9]*")
+
+
+def _lead(pattern: "re.Pattern[str]", text: str) -> str:
+    """The start of `text` that `pattern` matches (both patterns match the empty start at least)."""
+    match = pattern.match(text)
+    return match.group(0) if match else ""
+
+
 def _compare_part(a: str, b: str) -> int:
     while a or b:
-        na = re.match(r"[^0-9]*", a).group(0)
-        nb = re.match(r"[^0-9]*", b).group(0)
+        na, nb = _lead(_LETTERS, a), _lead(_LETTERS, b)
         for i in range(max(len(na), len(nb))):
             ca = _order(na[i]) if i < len(na) else 0
             cb = _order(nb[i]) if i < len(nb) else 0
             if ca != cb:
                 return -1 if ca < cb else 1
         a, b = a[len(na):], b[len(nb):]
-        da = re.match(r"[0-9]*", a).group(0)
-        db = re.match(r"[0-9]*", b).group(0)
+        da, db = _lead(_DIGITS, a), _lead(_DIGITS, b)
         ia, ib = int(da or 0), int(db or 0)
         if ia != ib:
             return -1 if ia < ib else 1
@@ -643,7 +656,8 @@ class Index:
     virtual packages they provide."""
 
     def __init__(self, suites: list, arch: str):
-        self.real, self.virtual = {}, {}
+        self.real: Dict[str, List[Stanza]] = {}
+        self.virtual: Dict[str, List[Tuple[Stanza, str]]] = {}
         for number, suite in enumerate(suites, 1):
             for component, text in suite.lists.items():
                 for st in stanzas(text.decode("utf-8", "replace")):
@@ -654,7 +668,7 @@ class Index:
                     for name, op, version in (alt for group in relations(st.get("Provides", "")) for alt in group):
                         self.virtual.setdefault(name, []).append((st, version if op == "=" else ""))
 
-    def candidates(self, name: str, op: str = "", version: str = ""):
+    def candidates(self, name: str, op: str = "", version: str = "") -> List[Stanza]:
         """The stanzas that satisfy (name, op, version), the best first (the highest version, then the first suite)."""
         real = [st for st in self.real.get(name, ()) if satisfies(st.get("Version", ""), op, version)]
         real.sort(key=lambda st: st["_suite"])
@@ -678,11 +692,12 @@ def source_of(st: dict):
     return name.strip(), (rest.rstrip(")").strip() if rest else st.get("Version", ""))
 
 
-def resolve(index: Index, words, installed=None) -> list:
+def resolve(index: Index, words, installed=None) -> List[Stanza]:
     """The stanzas to fetch for the package words (NAME or NAME=VERSION): each with its Depends and Pre-Depends (no
     Recommends), the first alternative that can be had; what `installed` (NAME -> VERSION) already satisfies is left
     out; with `installed` None (a board never read), the Essential and priority required packages count as there."""
-    chosen, queue = {}, []
+    chosen: Dict[str, Stanza] = {}
+    queue: List[Stanza] = []
 
     def present(name, op, version):
         if name in chosen and satisfies(chosen[name].get("Version", ""), op, version):

@@ -272,13 +272,14 @@ def _clip_path_hides(value: str) -> bool:
         return False
     shape, args = match.group(1), match.group(2).strip()
     if shape == "inset":
-        sides = [_length(part) for part in args.split(" round ")[0].split()][:4]
-        if not sides or any(n is None or (u != "%" and n != 0) for n, u in sides):
+        lengths = [_length(part) for part in args.split(" round ")[0].split()][:4]
+        if not lengths or any(n is None or (u != "%" and n != 0) for n, u in lengths):
             return False   # only percentages meet whatever the size of the box
+        sides = [n for n, _ in lengths if n is not None]
         top, right = sides[0], sides[1] if len(sides) > 1 else sides[0]
         bottom = sides[2] if len(sides) > 2 else top
         left = sides[3] if len(sides) > 3 else right
-        return top[0] + bottom[0] >= 100 or left[0] + right[0] >= 100
+        return top + bottom >= 100 or left + right >= 100
     if shape in ("circle", "ellipse"):
         radii = args.split(" at ")[0].split()
         return any(_length(radius)[0] == 0 for radius in radii)
@@ -360,7 +361,7 @@ def strip_hidden(soup: Union[BeautifulSoup, Tag], document: bool = True) -> Dict
     The first <title> is the document's title (document=True; html_to_markdown reads it as the title); a browser
     shows no other <title>, nor any in a rendered fragment (document=False), so they go as display_none. Parse the page
     with parse_page, which reads its markup the way a browser does."""
-    tabs = soup.find(attrs={"role": "tab"}) is not None
+    tabs = soup.find(role="tab") is not None
     removed: Dict[str, int] = {}
     titles = soup.find_all("title")
     for tag in soup.find_all(True):

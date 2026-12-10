@@ -54,6 +54,7 @@ class LocalFileError(ValueError):
     def __init__(self, message: str, code: str = "invalid_value", next_step: str = ""):
         self.code = code
         self.next_step = next_step
+        self.field = ""   # the argument it is about, set by the caller that knows it
         super().__init__(f"{message} Next: {next_step}" if next_step else message)
 
 

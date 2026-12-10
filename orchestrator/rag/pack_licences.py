@@ -190,8 +190,9 @@ def build(entries: Sequence[Mapping[str, Any]], prefix: str = "") -> LicenceFile
     for source, meta in full.items():
         by_licence.setdefault(str(meta.get("licence") or ""), []).append(source)
     needed = sorted(licence for licence in by_licence if licence_texts.needs_text(licence))
-    texts = {licence: licence_texts.canonical(licence) for licence in needed}
-    needed = [licence for licence in needed if texts[licence] is not None]   # share_plan never lets the others in
+    found = {licence: licence_texts.canonical(licence) for licence in needed}
+    texts = {licence: text for licence, text in found.items() if text is not None}
+    needed = [licence for licence in needed if licence in texts]   # share_plan never lets the others in
     if not needed:
         return result
     version = licence_texts.list_version()

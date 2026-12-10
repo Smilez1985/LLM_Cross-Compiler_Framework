@@ -21,7 +21,8 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, Iterable, List, Literal, Optional, Protocol, Sequence, Tuple, runtime_checkable
+from typing import (Callable, Dict, Iterable, List, Literal, Optional, Protocol, Sequence, Tuple, TypedDict,
+                    runtime_checkable)
 
 from pydantic import BaseModel, ConfigDict
 
@@ -260,10 +261,18 @@ def fastembed_source(model_class, model_id: str) -> Optional[Tuple[str, List[str
     return str(repo), [str(model_file), *[str(f) for f in desc.get("additional_files") or []]]
 
 
+class _LocalFiles(TypedDict, total=False):
+    """Where fastembed loads a model from (its keyword arguments `local_files_only` and `specific_model_path`)."""
+    local_files_only: bool
+    specific_model_path: str
+
+
 class _FastEmbedBase:
     kind = "embedding model"  # for messages
 
-    def __init__(self, cache_dir: Path, offline: Callable[[], bool], size_gb: float, fetch: Optional[Fetch] = None):
+    def __init__(self, model_id: str, cache_dir: Path, offline: Callable[[], bool], size_gb: float,
+                 fetch: Optional[Fetch] = None):
+        self.model_id = model_id
         self.cache_dir = Path(cache_dir)
         self._offline = offline
         self._size_gb = size_gb
@@ -290,7 +299,7 @@ class _FastEmbedBase:
         repo, required, optional = files
         return fetch(self.cache_dir, repo, required, optional, offline=offline)
 
-    def _local_kwargs(self, offline: bool) -> Dict[str, object]:
+    def _local_kwargs(self, offline: bool) -> _LocalFiles:
         """What fastembed is given besides the model's name: the fetched folder (it then contacts nobody) or, without
         one, its own cache with offline mode honoured."""
         if self._local_dir is not None:
@@ -373,9 +382,8 @@ class FastEmbedDenseEmbedder(_FastEmbedBase):
 
     def __init__(self, spec: EmbeddingModelSpec, cache_dir: Path, offline: Callable[[], bool] = lambda: False,
                  fetch: Optional[Fetch] = None):
-        super().__init__(cache_dir, offline, spec.size_gb, fetch)
+        super().__init__(spec.model_id, cache_dir, offline, spec.size_gb, fetch)
         self.spec = spec
-        self.model_id = spec.model_id
         self.dim = spec.dim
         self._tokenizer = None
         self._cache_lock = threading.Lock()
@@ -458,17 +466,18 @@ class FastEmbedSparseEmbedder(_FastEmbedBase):
 
     def __init__(self, cache_dir: Path, offline: Callable[[], bool] = lambda: False, language: str = BM25_LANGUAGE,
                  model_dir: Optional[Path] = None, fetch: Optional[Fetch] = None):
-        super().__init__(cache_dir, offline, 0.01, fetch)
-        self.model_id = SPARSE_MODEL
+        super().__init__(SPARSE_MODEL, cache_dir, offline, 0.01, fetch)
         self.language = language
         self._model_dir = model_dir  # a local copy of the stop word files, used instead of the cache
 
     def _create(self, offline: bool):
         from fastembed import SparseTextEmbedding
         model_dir = self._model_dir or self._local_dir or (self._cached_copy() if offline else None)
-        extra = {"specific_model_path": str(model_dir)} if model_dir else {}
-        return SparseTextEmbedding(model_name=SPARSE_MODEL, cache_dir=str(self.cache_dir),
-                                   local_files_only=offline or bool(model_dir), language=self.language, **extra)
+        where: _LocalFiles = {"local_files_only": offline or bool(model_dir)}
+        if model_dir:
+            where["specific_model_path"] = str(model_dir)
+        return SparseTextEmbedding(model_name=SPARSE_MODEL, cache_dir=str(self.cache_dir), language=self.language,
+                                   **where)
 
     def _source(self) -> Optional[Tuple[str, str]]:
         return SPARSE_MODEL, f"{self.language}.txt"

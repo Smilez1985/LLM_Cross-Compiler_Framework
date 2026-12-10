@@ -41,9 +41,18 @@ import stat
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple, get_args
 
-END_REASONS = ("done", "failed", "cancelled", "soft_cap", "idle")
+from orchestrator.schemas.end_reasons import EndReason
+
+END_REASONS: Tuple[EndReason, ...] = get_args(EndReason)
+
+
+def as_end_reason(value: Any) -> Optional[EndReason]:
+    """`value` as an end reason when it is one (a record's or a state's field), else None."""
+    return END_REASONS[END_REASONS.index(value)] if value in END_REASONS else None
+
+
 # The request status an old reader sees for each end reason (OrchestrationStatus values)
 STATUS_OF = {"done": "completed", "failed": "error", "soft_cap": "error", "idle": "error", "cancelled": "cancelled"}
 # The announced event of each end reason (the chat feed's row, the MQTT doorbell's payload) and its speaking name
@@ -284,12 +293,13 @@ def write_cancel_note(work: Path) -> int:
 def reason_of_timeout(error: BaseException) -> Optional[str]:
     """soft_cap or idle for a StepTimedOut anywhere in the exception's chain, else None."""
     seen = set()
-    while error is not None and id(error) not in seen:
-        seen.add(id(error))
-        kind = getattr(error, "kind", None)
-        if error.__class__.__name__ == "StepTimedOut" and kind in ("soft_cap", "idle"):
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        kind = getattr(current, "kind", None)
+        if current.__class__.__name__ == "StepTimedOut" and kind in ("soft_cap", "idle"):
             return kind
-        error = error.__cause__ or error.__context__
+        current = current.__cause__ or current.__context__
     return None
 
 
@@ -343,7 +353,8 @@ def exit_code(reason: Optional[str]) -> int:
     return EXIT_CODES.get(reason or "", 1)
 
 
-__all__ = ["END_REASONS", "STATUS_OF", "EVENT_OF", "EVENTS", "NAME_OF_EVENT", "END_RECORD", "CANCEL_NOTE",
+__all__ = ["EndReason", "END_REASONS", "as_end_reason", "STATUS_OF", "EVENT_OF", "EVENTS", "NAME_OF_EVENT",
+           "END_RECORD", "CANCEL_NOTE",
            "RUNNING_NOTE", "END_GRACE", "NO_RECORD_TEXT", "FOREIGN_RECORD_TEXT", "EXIT_MISMATCH_TEXT",
            "EARLY_RECORD_TEXT", "FAILED_RECORD_TEXT", "END_KEY", "LAST_STAGE", "PREFLIGHT_STAGE", "STAGE_USER_EXIT",
            "STAGE_USER_TEXT", "STAGE_USER_REFUSED", "stage_user_problem", "EndRecord", "read_end_record",

@@ -16,20 +16,20 @@ import re
 import shutil
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from orchestrator.Core import job_service
 from orchestrator.Core.builder import HF_REPO_ID, MODEL_FILE_SUFFIXES, ModelFormat, OptimizationLevel
 from orchestrator.schemas.targets import OPTIMIZATION_LEVELS as OPTIMIZATION_LEVEL_NAMES
 from orchestrator.Core.job_service import owner_actor
-from orchestrator.Core.build_end import END_REASONS
+from orchestrator.Core.build_end import EndReason, as_end_reason
 from orchestrator.Core.build_history import end_of
 from orchestrator.Core.orchestrator import (BuildQueueFull, BuildRequest, OrchestrationStatus, PriorityLevel,
                                             WorkflowState, WorkflowType)
 from orchestrator.schemas.build import (ArtifactDetails, ArtifactFile, ArtifactList, ArtifactOut, BuildHandle,
                                         BuildList, BuildRequestIn, BuildStatusOut, ClientProposalOut,
-                                        FormatSummary, HealedStep, LogTail, PendingHealing, RequestSummary, TargetList,
-                                        TargetOut)
+                                        FormatSummary, HealedStep, LogTail, PendingHealing, RequestSummary,
+                                        StartedIn, TargetList, TargetOut)
 from orchestrator.schemas.targets import TargetCapabilities
 from orchestrator.tools.local_files import (LocalFileError, LocalFiles, LocalInputs, is_path, labels_hint,
                                             looks_like_reference, split_reference)
@@ -117,6 +117,12 @@ class BuildServiceError(WithSteps, ValueError):
     (the tool registry's codes, e.g. unknown_id, not_supported), the next step and, for an input refusal, the
     argument it is about (Ditto's loop tells a fix of another argument from a repeat by it)."""
 
+    # Set where they apply (class defaults otherwise): the facts catalogue's blocker, the refusal's lines one by one
+    # as the CLI and the Builder tab show them, and the CMake-flag question the person answers.
+    blocker: str = ""
+    problems: Sequence[str] = ()
+    flag_question: Any = None
+
     def __init__(self, message: str, code: str = "failed", next: str = "", field: str = ""):
         super().__init__(message)
         self.code, self.next, self.field = code, next, field
@@ -127,8 +133,6 @@ class PreflightStopped(BuildServiceError):
     nothing was started. `preflight` holds the whole result; `problems` its lines, as the CLI and the Builder show them.
     Only the person overrides it (start_build's ignore_preflight from their own windows); an AI caller's build goes on
     only with exactly the stops the person accepted in the start question (preflight_accepted)."""
-
-    blocker = ""
 
     def __init__(self, preflight: Any, for_ai: bool):
         reasons = " ".join(f.message[:1].upper() + f.message[1:] + " " + f.next for f in preflight.stops())
@@ -387,7 +391,7 @@ class BuildService:
         found = healed_of(value)
         return HealedStep(**found) if found else None
 
-    def _end_reason(self, state: WorkflowState) -> Optional[str]:
+    def _end_reason(self, state: WorkflowState) -> Optional[EndReason]:
         """The request's end reason (the orchestrator's one rule, Core/build_end.py), None while it runs."""
         try:   # the rule of the orchestrator, when there is one (a status read needs none)
             rule = getattr(self._orchestrator, "end_reason_of", None)
@@ -395,11 +399,10 @@ class BuildService:
             rule = None
         if callable(rule):
             try:
-                return rule(state)
+                return as_end_reason(rule(state))
             except Exception:  # noqa: BLE001 - a stand-in orchestrator: the state's own value
                 pass
-        value = getattr(state, "end_reason", None)
-        return value if value in END_REASONS else None
+        return as_end_reason(getattr(state, "end_reason", None))
 
     _RUNNING = (OrchestrationStatus.PREPARING, OrchestrationStatus.BUILDING, OrchestrationStatus.HEALING)
 
@@ -558,11 +561,11 @@ class BuildService:
             process="other", started_in=self._program(record), healed=self._healed(record.get("healed")))
 
     @staticmethod
-    def _program(record: Dict[str, Any]) -> str:
+    def _program(record: Dict[str, Any]) -> StartedIn:
         from orchestrator.Core.request_store import PROGRAMS
         kind = str(record.get("program") or "")
-        return {"gui": "GUI", "cli": "CLI", "mcp": "MCP server", "api": "API server"}.get(
-            kind if kind in PROGRAMS else "", "framework process")
+        names: Dict[str, StartedIn] = {"gui": "GUI", "cli": "CLI", "mcp": "MCP server", "api": "API server"}
+        return names.get(kind if kind in PROGRAMS else "", "framework process")
 
     def _record_of(self, request_id: str) -> Optional[BuildStatusOut]:
         return self._other_builds().get(request_id)
@@ -1842,8 +1845,10 @@ class BuildService:
                                       next="Build the gguf format for this board (it runs on its CPU).")
             error.problems = [refusal]
             raise error
-        if local_paths or getattr(inputs, "model", None) is not None:
-            model = self._check_model_source(request.model, None if local_paths else inputs.model.ref)
+        pinned = inputs.model if inputs is not None else None
+        if local_paths or pinned is not None:
+            model = self._check_model_source(request.model, pinned.ref if pinned is not None and not local_paths
+                                             else None)
         else:
             model = request.model  # a Hugging Face repo id: never looked up on disk for an AI caller
         if request.revision and Path(model).is_absolute():
@@ -2190,7 +2195,7 @@ class BuildService:
             output_base_dir=str(output_dir) if output_dir is not None else str(self._output_dir()),
             description=description,
             use_gpu=req.use_gpu,
-            use_imatrix=req.use_imatrix,
+            use_imatrix=bool(req.use_imatrix),
             dataset_path=req.dataset_path or None,
             dataset_sha256=dataset_sha256 if req.dataset_path else None,
             target_board=req.board,
@@ -2348,7 +2353,7 @@ class BuildService:
         """The finished tuning runs, newest first: {id, label, report} with the measured board speeds merged in
         (tuning.with_speed over the board tests of their target's builds). A report that cannot be read is left out."""
         from orchestrator.Core import tuning
-        out = []
+        out: List[Dict[str, Any]] = []
         for aid, label, info in self._artifacts():
             if info.get("kind") != tuning.KIND:
                 continue
@@ -2418,7 +2423,7 @@ class BuildService:
         Only the person's own channels reach this (interrupted_build.decide refuses an AI caller first). The pre-flight
         check runs again (a driver can change in between); `ignore_preflight` is the person's override of a stop."""
         fmt = getattr(configuration, "target_format", None)
-        notes = self._preflight_gate(configuration.target_arch, getattr(fmt, "value", fmt),
+        notes = self._preflight_gate(str(configuration.target_arch), str(getattr(fmt, "value", fmt)),
                                      getattr(configuration, "target_board", None),
                                      getattr(configuration, "hardware_probe", None),
                                      bool(getattr(configuration, "use_gpu", False)), local_paths=True,
@@ -2546,8 +2551,9 @@ class BuildService:
         summary, root_cause, manual_step = (sanitize_untrusted(str(t or ""), 4000)
                                             for t in (summary, root_cause, manual_step))
         try:
-            analysis = HealingAnalysis(summary=summary, root_cause=root_cause, fix_command=manual_step,
-                                       confidence=confidence, target=where)
+            analysis = HealingAnalysis.model_validate(dict(summary=summary, root_cause=root_cause,
+                                                           fix_command=manual_step, confidence=confidence,
+                                                           target=where))
         except ValueError as e:
             raise BuildServiceError(f"The proposal is not valid: {e}", code="invalid_value",
                                     next="Give a one-sentence summary, the cause and one manual step.") from None

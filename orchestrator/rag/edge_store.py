@@ -21,7 +21,7 @@ a broken read.
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence, cast
 
 import qdrant_edge as qe
 
@@ -245,7 +245,7 @@ class EdgeKnowledgeStore(KnowledgeStore):
     # --- data ---
 
     @staticmethod
-    def point(point_id: str, dense: List[float], sparse: SparseVec, payload: dict):
+    def point(point_id: str, dense: List[float], sparse: Optional[SparseVec], payload: dict):
         vector = {DENSE: [float(x) for x in dense]}
         if sparse is not None and sparse.indices:  # text without a single indexable word has no keyword vector
             vector[SPARSE] = qe.SparseVector(indices=[int(i) for i in sparse.indices],
@@ -264,9 +264,8 @@ class EdgeKnowledgeStore(KnowledgeStore):
 
     @staticmethod
     def _source_filter(source: str, keep_ids: Optional[Sequence[str]] = None):
-        must = [qe.FieldCondition(key="source", match=qe.MatchValue(value=source))]
-        must_not = [qe.HasIdCondition(point_ids={str(i) for i in keep_ids})] if keep_ids else None
-        return qe.Filter(must=must, must_not=must_not)
+        return qe.Filter(must=[qe.FieldCondition(key="source", match=qe.MatchValue(value=source))],
+                         must_not=[qe.HasIdCondition(point_ids={str(i) for i in keep_ids})] if keep_ids else None)
 
     def query(self, dense: List[float], sparse: Optional[SparseVec], limit: int,
               dense_floor: Optional[float] = None) -> List[ScoredHit]:
@@ -278,8 +277,9 @@ class EdgeKnowledgeStore(KnowledgeStore):
             keyword = qe.SparseVector(indices=[int(i) for i in sparse.indices],
                                       values=[float(v) for v in sparse.values])
             prefetch.append(qe.Prefetch(limit=candidates, query=qe.Query.Nearest(keyword, using=SPARSE)))
-        hits = self._shard.query(qe.QueryRequest(limit=limit, prefetches=prefetch, query=qe.Fusion.Rrf(k=RRF_K),
-                                                 with_payload=True))
+        # Fusion.Rrf is a subclass of Fusion at run time; qdrant-edge's stubs declare it as a plain nested class.
+        fusion = cast(qe.Fusion, qe.Fusion.Rrf(k=RRF_K))
+        hits = self._shard.query(qe.QueryRequest(limit=limit, prefetches=prefetch, query=fusion, with_payload=True))
         return [ScoredHit(id=str(h.id), score=float(h.score), payload=dict(h.payload or {})) for h in hits]
 
     def count(self) -> int:
