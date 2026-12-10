@@ -16,11 +16,13 @@ high 7). Only the shapes and the numbers live here; the rules that use them are 
 
 import re
 from decimal import Decimal, InvalidOperation
-from typing import Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-GROUNDS = ("sources", "vendor", "tested")
+# What an entry rests on: two independent sources, the manufacturer's own page, or a build or test of the framework
+Ground = Literal["sources", "vendor", "tested"]
+GROUNDS = get_args(Ground)
 STATUSES = ("unconfirmed", "confirmed")
 CONFIRMERS = ("person", "ditto")
 KINDS = ("entry", "copy")          # a copy is a person-confirmed text a newer entry replaced (kept, with Undo)
@@ -47,7 +49,8 @@ _ADDRESS = re.compile(r"^https://[A-Za-z0-9.-]{1,253}(?::\d{1,5})?(?:/[^\s<>\"'`
 
 # A claim's value (phase 2, part 1): the same statement from several sources is found by its key and its normalized
 # value, whatever the wording of the sentence. The type says how a value is normalized.
-VALUE_TYPES = ("text", "number", "version", "flag")
+ValueType = Literal["text", "number", "version", "flag"]
+VALUE_TYPES = get_args(ValueType)
 VALUE_MAX = 200
 _CODE = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
 _SPACES = re.compile(r"\s+")
@@ -130,12 +133,28 @@ def _known_origins(value: Dict[str, str]) -> Dict[str, str]:
     return value
 
 
+def as_ground(value: Any) -> Optional[Ground]:
+    """`value` as one of the three grounds, None when it is none of them."""
+    for ground in GROUNDS:
+        if value == ground:
+            return ground
+    return None
+
+
+def as_value_type(value: Any) -> Optional[ValueType]:
+    """`value` as one of the value types, None when it is none of them."""
+    for kind in VALUE_TYPES:
+        if value == kind:
+            return kind
+    return None
+
+
 class CompetingClaim(BaseModel):
     """Another value for the key of an entry, offered from a web page (phase 2, part 2): kept beside the entry with its
     own evidence, never merged into it and never replacing it. While a key has one, Ditto confirms neither."""
     model_config = ConfigDict(extra="forbid")
 
-    value_type: Literal["text", "number", "version", "flag"]
+    value_type: ValueType
     value: str = Field(max_length=VALUE_MAX * 2)
     text: str = Field(min_length=1, max_length=TEXT_MAX)
     evidence: List[str] = Field(default_factory=list, max_length=EVIDENCE_MAX)
@@ -164,7 +183,7 @@ class ArchiveEntry(BaseModel):
     id: str
     key: str = Field(pattern=KEY_PATTERN)
     text: str = Field(min_length=1, max_length=TEXT_MAX)
-    ground: Literal["sources", "vendor", "tested"]
+    ground: Ground
     evidence: List[str] = Field(default_factory=list, max_length=EVIDENCE_MAX)
     status: Literal["unconfirmed", "confirmed"] = "unconfirmed"
     confirmed_by: Optional[Literal["person", "ditto"]] = None
@@ -174,7 +193,7 @@ class ArchiveEntry(BaseModel):
     copied_from: Optional[str] = None     # a copy: the id of the entry whose text it kept
     copied_at: Optional[str] = None
     independent_sources: int = 0          # how many different registrable domains the evidence names
-    value_type: Optional[Literal["text", "number", "version", "flag"]] = None   # the claim's value (phase 2)
+    value_type: Optional[ValueType] = None   # the claim's value (phase 2)
     value: Optional[str] = Field(default=None, max_length=VALUE_MAX * 2)       # normalized (normalize_value)
     # phase 2, part 2: the fingerprint of the stored passage around the quote, per evidence address (two addresses of
     # different domains with the same passage are one source, a mirror), and the competing claims of the key
@@ -199,6 +218,7 @@ class ArchiveEntry(BaseModel):
 
 
 __all__ = ["ARCHIVE_ALIAS", "ArchiveEntry", "COMPETING_MAX", "CONFIRMERS", "CompetingClaim", "DEFAULT_LEVEL",
-           "EVIDENCE_MAX", "GROUNDS", "KEY_PATTERN", "KINDS", "LEVELS", "LEVEL_SOURCES", "SETTING", "SOURCE_ORIGINS",
-           "STATUSES", "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES",
-           "comparable_text", "confirm_needed", "normalize_level", "normalize_value", "valid_evidence", "valid_key"]
+           "EVIDENCE_MAX", "GROUNDS", "Ground", "KEY_PATTERN", "KINDS", "LEVELS", "LEVEL_SOURCES", "SETTING",
+           "SOURCE_ORIGINS", "STATUSES", "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES", "ValueType", "as_ground",
+           "as_value_type", "comparable_text", "confirm_needed", "normalize_level", "normalize_value", "valid_evidence",
+           "valid_key"]

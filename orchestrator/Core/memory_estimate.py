@@ -36,7 +36,7 @@ import json
 import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 MIB = 1024 * 1024
 PROBE_SOURCE = "the board's probe"   # board_profiles.board_memory's source when the probe gave the memory
@@ -121,6 +121,26 @@ def bits_per_weight(quantization: Optional[str]) -> Optional[float]:
 
 # --- the model's shape ----------------------------------------------------------------------------------------------
 
+class Dense(NamedTuple):
+    """The dimensions of a dense transformer the per-tensor estimate reads, every one known (ModelShape.dense)."""
+    hidden: int
+    layers: int
+    heads: int
+    kv_heads: int
+    head_dim: int
+    intermediate: int
+    vocab: int
+    tied: bool
+    qkv_bias: bool
+
+
+class KvDims(NamedTuple):
+    """The dimensions the KV cache depends on, every one known (ModelShape.kv_dims)."""
+    layers: int
+    kv_heads: int
+    head_dim: int
+
+
 @dataclass(frozen=True)
 class ModelShape:
     """What the estimate knows of a model before it is downloaded: its parameter count and, when known, the shape of
@@ -141,21 +161,36 @@ class ModelShape:
     train_ctx: Optional[int] = None
     source: str = ""
 
+    def dense(self) -> Optional[Dense]:
+        """The dimensions of the per-tensor estimate, None when one is missing or the model is a mixture of experts
+        (not modelled)."""
+        if not (self.hidden and self.layers and self.heads and self.kv_heads and self.head_dim and self.intermediate
+                and self.vocab) or self.experts > 1:
+            return None
+        return Dense(self.hidden, self.layers, self.heads, self.kv_heads, self.head_dim, self.intermediate, self.vocab,
+                     self.tied, self.qkv_bias)
+
+    def kv_dims(self) -> Optional[KvDims]:
+        """The dimensions of the KV cache, None when one is missing."""
+        if not (self.layers and self.kv_heads and self.head_dim):
+            return None
+        return KvDims(self.layers, self.kv_heads, self.head_dim)
+
     @property
     def detailed(self) -> bool:
         """The shape is enough for the per-tensor estimate (a dense model; a mixture of experts is not modelled)."""
-        return bool(self.hidden and self.layers and self.heads and self.kv_heads and self.head_dim
-                    and self.intermediate and self.vocab) and self.experts <= 1
+        return self.dense() is not None
 
     @property
     def has_kv(self) -> bool:
-        return bool(self.layers and self.kv_heads and self.head_dim)
+        return self.kv_dims() is not None
 
     def shape_parameters(self) -> Optional[int]:
         """The parameters the shape accounts for (weights and norms), None without a full shape."""
-        if not self.detailed:
+        dense = self.dense()
+        if dense is None:
             return None
-        return sum(rows * cols for _name, _cat, _layer, cols, rows in _tensors(self))
+        return sum(rows * cols for _name, _cat, _layer, cols, rows in _tensors(dense))
 
     def as_dict(self) -> Dict[str, Any]:
         return {k: v for k, v in asdict(self).items() if v not in (None, "", 0) or k == "tied"}
@@ -262,7 +297,7 @@ _FALLBACK = {"IQ1_S": "IQ4_NL", "IQ1_M": "IQ4_NL", "IQ2_XXS": "IQ4_NL", "IQ2_XS"
 METADATA_PER_TOKEN = 50
 
 
-def _tensors(shape: ModelShape) -> Iterable[Tuple[str, str, int, int, int]]:
+def _tensors(shape: Dense) -> Iterable[Tuple[str, str, int, int, int]]:
     """(name, category, layer, columns, rows) of every tensor of a dense transformer as llama.cpp's GGUF holds it;
     columns is the row length (ne[0]) the block size must divide."""
     h, q_rows, kv_rows = shape.hidden, shape.heads * shape.head_dim, shape.kv_heads * shape.head_dim
@@ -410,14 +445,15 @@ def weights_bytes(shape: ModelShape, quantization: str, *, imatrix: bool = True,
     the block does not divide still applies)."""
     q = str(quantization or "").strip().upper()
     bits = bits_per_weight(quantization)
-    if q in FTYPE_BASE and shape.detailed:
-        n_gqa = max(1, shape.heads // max(1, shape.kv_heads))
-        is_70b = shape.layers == 80 and shape.hidden == 8192
+    dense = shape.dense()
+    if q in FTYPE_BASE and dense is not None:
+        n_gqa = max(1, dense.heads // max(1, dense.kv_heads))
+        is_70b = dense.layers == 80 and dense.hidden == 8192
         total = 0
         counted = 0
-        for _name, cat, layer, cols, rows in _tensors(shape):
-            category = "token_embd_tied" if cat == "token_embd" and shape.tied else cat
-            t = tensor_type(q, category, layer, shape.layers, cols, n_gqa=n_gqa, imatrix=imatrix, is_70b=is_70b)
+        for _name, cat, layer, cols, rows in _tensors(dense):
+            category = "token_embd_tied" if cat == "token_embd" and dense.tied else cat
+            t = tensor_type(q, category, layer, dense.layers, cols, n_gqa=n_gqa, imatrix=imatrix, is_70b=is_70b)
             if tensor_types and cat != "norm" and q not in ("F16", "BF16", "F32"):
                 chosen = _override(tensor_types, _name, category, layer)
                 if chosen in GGML_BLOCKS:
@@ -430,7 +466,7 @@ def weights_bytes(shape: ModelShape, quantization: str, *, imatrix: bool = True,
         rest = (shape.parameters or 0) - counted
         if rest > counted * 0.02:
             total += int(rest * QUANT_BITS[q] / 8)
-        return total + shape.vocab * METADATA_PER_TOKEN, "per_tensor"
+        return total + dense.vocab * METADATA_PER_TOKEN, "per_tensor"
     if bits is not None and shape.parameters:
         return int(shape.parameters * bits / 8), "parameters"
     return None, ""
@@ -447,10 +483,11 @@ def kv_bytes(shape: ModelShape, ctx: int, kv_type: str = "f16") -> int:
     """The KV cache of `ctx` tokens: layers x KV heads x head size x 2 (K and V) x tokens x the bytes of `kv_type`
     (f16 two bytes; q8_0 and q4_0 by their ggml block size, hardware.KV_TYPE_FACTORS); 0 without the shape."""
     from orchestrator.runtime.hardware import KV_TYPE_FACTORS
-    if not shape.has_kv or ctx <= 0:
+    dims = shape.kv_dims()
+    if dims is None or ctx <= 0:
         return 0
     per_value = 2 * KV_TYPE_FACTORS.get(kv_type, 1.0)
-    return int(shape.layers * shape.kv_heads * shape.head_dim * 2 * ctx * per_value)
+    return int(dims.layers * dims.kv_heads * dims.head_dim * 2 * ctx * per_value)
 
 
 # --- the estimate ---------------------------------------------------------------------------------------------------
@@ -515,11 +552,11 @@ class MemoryEstimate:
     def fit(self):
         """The estimate as the build plan's board Fit (disk_plan.Fit: bytes needed and usable)."""
         from orchestrator.Core.disk_plan import Fit
-        if self.state == "unknown":
+        if self.state == "unknown" or self.need_mib is None or self.ram_mib is None:
             return Fit("unknown", source=self.reason)
         how = ("weights estimated per tensor from the model's shape" if self.basis == "per_tensor" else
                "weights roughly estimated from the parameter count")
-        return Fit(self.state, int(self.need_mib) * MIB, int(self.ram_mib) * MIB,
+        return Fit(self.state, self.need_mib * MIB, self.ram_mib * MIB,
                    f"memory from {self.ram_source}{self.probe_hint()}; {how}, the server's buffers and the KV cache "
                    f"of {self.ctx} tokens")
 

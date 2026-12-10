@@ -427,19 +427,27 @@ define("old-sidecar", (), _const(old_sidecar_check()), doc="whether the old Qdra
 
 # --- llmcf's root helper and its sudo rules ---------------------------------------------------------------------------
 
-_SENTINEL = {"user": "llmcfsentineluser", "home": "/llmcf-sentinel-home", "model": "/llmcf-sentinel-model.gguf",
-             "port": 65432}
+@dataclasses.dataclass(frozen=True)
+class _UnitSentinel:
+    """The values _unit_template renders the unit with and then replaces by the helper's shell variables."""
+    user: str = "llmcfsentineluser"
+    home: str = "/llmcf-sentinel-home"
+    model: str = "/llmcf-sentinel-model.gguf"
+    port: int = 65432
+
+
+_SENTINEL = _UnitSentinel()
 
 
 def _unit_template() -> str:
     """render_systemd_unit's text with the helper's shell variables in place of its values (one unit text)."""
-    text = render_systemd_unit(user=_SENTINEL["user"], home=_SENTINEL["home"], model=_SENTINEL["model"],
-                               port=_SENTINEL["port"])
+    text = render_systemd_unit(user=_SENTINEL.user, home=_SENTINEL.home, model=_SENTINEL.model,
+                               port=_SENTINEL.port)
     for ch in ("\\", "$", "`"):
         text = text.replace(ch, "\\" + ch)
-    return (text.replace(f"--port {_SENTINEL['port']}", "--port ${port}${kvargs}")
-            .replace(_SENTINEL["home"], "${home}").replace(_SENTINEL["model"], "${model}")
-            .replace(_SENTINEL["user"], "${user}"))
+    return (text.replace(f"--port {_SENTINEL.port}", "--port ${port}${kvargs}")
+            .replace(_SENTINEL.home, "${home}").replace(_SENTINEL.model, "${model}")
+            .replace(_SENTINEL.user, "${user}"))
 
 
 def render_root_helper(*, unit_path: str = UNIT_PATH, passwd: str = "/etc/passwd", systemctl: str = "systemctl") -> str:
@@ -549,8 +557,11 @@ def bundle(signer=None, *, missing: str = "no-signer") -> gate.GateBundle:
     (framework_signer), the board's allowed_signers line of the framework's signing key and its self-test signature.
     `missing`: the reason word the root step gives when there is no signer (resolve_signer's)."""
     signers = getattr(signer, "allowed_signers", "") if signer is not None else ""
-    selftest = signer.sign_bytes(gate.SELFTEST_DATA) if signers else ""
-    pem = (getattr(signer, "public_pem", "") or "") if signers else ""
+    if signer is None or not signers:
+        selftest = pem = ""
+    else:
+        selftest = signer.sign_bytes(gate.SELFTEST_DATA)
+        pem = getattr(signer, "public_pem", "") or ""
     return gate.GateBundle(gate=gate.render_gate(), root_helper=render_root_helper(), signers=signers,
                            selftest=selftest, missing=missing or "no-signer", pem=pem)
 
@@ -573,7 +584,8 @@ def key_facts(shell) -> dict:
     except Exception:  # noqa: BLE001 - the key's state is a report; the step's own commands say what is wrong
         return {"restricted": False, "gate": "", "keys": "home", "signing": False, "tier": ""}
     from orchestrator.remote.key_tiers import tier_of_status
-    words = dict(w.split("=", 1) for w in (getattr(result, "out", "") or "").split() if "=" in w)
+    words = {name: value for name, sep, value in (w.partition("=") for w in (getattr(result, "out", "") or "").split())
+             if sep}
     restricted = words.get("restricted") == "yes"
     return {"restricted": restricted, "gate": words.get("gate", "") if words.get("gate") != "none" else "",
             "keys": "root" if restricted and words.get("keys") == "root" else "home",

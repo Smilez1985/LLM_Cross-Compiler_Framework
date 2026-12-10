@@ -20,7 +20,8 @@ starts in offline mode (locality.crawl_addresses: also never a cloud metadata se
 round 26 Q5).
 """
 
-from typing import Any, Callable, Optional, Sequence, Union
+import socket
+from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence, Union
 
 from requests.adapters import HTTPAdapter
 from urllib3.connection import HTTPConnection, HTTPSConnection
@@ -31,12 +32,17 @@ from orchestrator.utils.validation import resolve_public_addresses
 
 Vet = Callable[[str, int], Union[str, Sequence[str]]]
 
+if TYPE_CHECKING:   # the mixin is only ever mixed into urllib3's connections: its checker sees theirs
+    _ConnectionBase = HTTPConnection
+else:
+    _ConnectionBase = object
+
 
 def _public_address(host: str, port: int) -> str:
     return resolve_public_addresses(host, port)[0]
 
 
-class _PinnedConnectionMixin:
+class _PinnedConnectionMixin(_ConnectionBase):
     """Re-checks the address at connect time and connects to exactly that IP (defeats DNS rebinding).
     TLS still verifies against the original host name, which urllib3 reads after _new_conn(). `_vet` is the check:
     (host, port) -> the address to connect to, or the checked addresses to try in turn (offline mode's
@@ -46,7 +52,7 @@ class _PinnedConnectionMixin:
     _vet: Vet = staticmethod(_public_address)
     _forget: Optional[Callable[[str], None]] = None   # called with the host when every checked address failed
 
-    def _new_conn(self):
+    def _new_conn(self) -> socket.socket:
         vetted = self._vet(self._dns_host, self.port)
         candidates = (vetted,) if isinstance(vetted, str) else tuple(vetted)
         if not candidates:
@@ -76,12 +82,14 @@ class _PinnedHTTPSConnection(_PinnedConnectionMixin, HTTPSConnection):
     pass
 
 
+# ConnectionCls: urllib3 2.8's declarations reject even its own HTTPConnection for type[BaseHTTPConnection] (the
+# protocol's default_socket_options), so each assignment of a connection class says why the checker is ignored
 class _PinnedHTTPConnectionPool(HTTPConnectionPool):
-    ConnectionCls = _PinnedHTTPConnection
+    ConnectionCls = _PinnedHTTPConnection  # ty: ignore[invalid-assignment]
 
 
 class _PinnedHTTPSConnectionPool(HTTPSConnectionPool):
-    ConnectionCls = _PinnedHTTPSConnection
+    ConnectionCls = _PinnedHTTPSConnection  # ty: ignore[invalid-assignment]
 
 
 class PublicOnlyAdapter(HTTPAdapter):
@@ -90,7 +98,10 @@ class PublicOnlyAdapter(HTTPAdapter):
 
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, **kwargs)
-        self.poolmanager.pool_classes_by_scheme = {"http": _PinnedHTTPConnectionPool, "https": _PinnedHTTPSConnectionPool}
+        # a dict of its own: PoolManager's default is urllib3's module-wide dict, which must not change. urllib3
+        # declares no type for it, so the checker infers exactly urllib3's two pool classes and refuses any other
+        self.poolmanager.pool_classes_by_scheme = {  # ty: ignore[invalid-assignment]
+            "http": _PinnedHTTPConnectionPool, "https": _PinnedHTTPSConnectionPool}
 
 
 def _pools(vet: Vet, forget: Optional[Callable[[str], None]] = None):
@@ -107,10 +118,10 @@ def _pools(vet: Vet, forget: Optional[Callable[[str], None]] = None):
         _forget = hook
 
     class Pool(HTTPConnectionPool):
-        ConnectionCls = Connection
+        ConnectionCls = Connection  # ty: ignore[invalid-assignment]
 
     class SecurePool(HTTPSConnectionPool):
-        ConnectionCls = SecureConnection
+        ConnectionCls = SecureConnection  # ty: ignore[invalid-assignment]
 
     return {"http": Pool, "https": SecurePool}
 
