@@ -46,9 +46,9 @@ from orchestrator.Core.archive_origins import Origins
 from orchestrator.rag.embeddings import check_vectors
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.archive import (
-    ARCHIVE_ALIAS, COMPETING_MAX, DEFAULT_LEVEL, EVIDENCE_MAX, GROUNDS, LEVELS, SETTING, TEXT_MAX, VALUE_TYPES,
-    ArchiveEntry, CompetingClaim, comparable_text, confirm_needed, normalize_level, normalize_value, valid_evidence,
-    valid_key)
+    ARCHIVE_ALIAS, COMPETING_MAX, DEFAULT_LEVEL, EVIDENCE_MAX, LEVELS, SETTING, TEXT_MAX, VALUE_TYPES, ArchiveEntry,
+    CompetingClaim, Ground, ValueType, as_ground, as_value_type, comparable_text, confirm_needed, normalize_level,
+    normalize_value, valid_evidence, valid_key)
 from orchestrator.security import personal_data, secret_patterns
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils import archive_sources
@@ -56,7 +56,7 @@ from orchestrator.utils.logging import get_logger
 
 ENTRY_NAMESPACE = uuid.UUID("5d6c3c43-9a0e-4a52-9a43-5f0f5c6f1d77")
 # Which ground wins when the same sentence arrives with another one (the strongest stays the entry's ground).
-GROUND_RANK = {"sources": 0, "vendor": 1, "tested": 2}
+GROUND_RANK: Dict[Ground, int] = {"sources": 0, "vendor": 1, "tested": 2}
 _URL = re.compile(r"https?://\S+")
 _PATH = re.compile(r"(?:(?<![\w/:.-])|^)(?:~/|/[A-Za-z0-9_.-]+/|[A-Za-z]:\\|\\\\)")
 _SPACE = re.compile(r"\s+")
@@ -82,7 +82,21 @@ class Candidate:
     passages: Dict[str, str] = field(default_factory=dict)   # evidence address -> fingerprint of its passage
 
 
-def same_claim(old: ArchiveEntry, candidate: Candidate) -> bool:
+@dataclass(frozen=True)
+class Checked:
+    """A candidate DittoArchive.check let through: its ground and its value's type are named ones, the sentence and
+    the evidence cleaned, and a web page's claim carries a typed value."""
+    key: str
+    text: str
+    ground: Ground
+    evidence: List[str]
+    value_type: Optional[ValueType]
+    value: str
+    origin: str
+    passages: Dict[str, str]
+
+
+def same_claim(old: ArchiveEntry, candidate: Checked) -> bool:
     """Whether `candidate` says what the stored entry `old` of its key says: equal normalized values of the same type
     when both carry one, else equal sentences (case ignored except inside code)."""
     if old.value is not None and candidate.value_type:
@@ -214,9 +228,10 @@ class DittoArchive:
         evidence = [e for e in (payload.get("evidence") or []) if valid_evidence(e)]
         entry = ArchiveEntry(
             id=str(record.id), key=str(payload.get("key") or ""), text=str(payload.get("content") or ""),
-            ground=payload.get("ground") if payload.get("ground") in GROUNDS else "sources", evidence=evidence,
+            ground=as_ground(payload.get("ground")) or "sources", evidence=evidence,
             status="confirmed" if payload.get("status") == "confirmed" else "unconfirmed",
-            confirmed_by=payload.get("confirmed_by") if payload.get("confirmed_by") in ("person", "ditto") else None,
+            confirmed_by="person" if payload.get("confirmed_by") == "person" else
+            "ditto" if payload.get("confirmed_by") == "ditto" else None,
             kind="copy" if payload.get("kind") == "copy" else "entry", created=str(payload.get("created") or ""),
             updated=str(payload.get("updated") or ""), copied_from=payload.get("copied_from") or None,
             copied_at=payload.get("copied_at") or None,
@@ -316,12 +331,13 @@ class DittoArchive:
         self.last_drop = reason
         return RecordResult("dropped", reason)
 
-    def check(self, candidate: Candidate) -> Tuple[Optional[Candidate], str]:
+    def check(self, candidate: Candidate) -> Tuple[Optional[Checked], str]:
         """(the candidate to store, "") or (None, why it cannot be): the key, the ground and its proof, the evidence, and
         the sentence, which must come through the cleaners unchanged and without private data."""
         if not valid_key(candidate.key):
             return None, "the key is not kind:subject/property"
-        if candidate.ground not in GROUNDS:
+        ground = as_ground(candidate.ground)
+        if ground is None:
             return None, "an entry needs one of the three grounds"
         text = normalized(candidate.text)
         if not text or len(text) > TEXT_MAX:
@@ -336,13 +352,14 @@ class DittoArchive:
             return None, "the evidence is not a public https address or a build or test label"
         if any(private_reason(e) for e in evidence if not e.startswith("https://")):
             return None, "the evidence holds private data"
-        if candidate.ground == "vendor" and not any(archive_sources.vendor_of(e, self.table) for e in evidence):
+        if ground == "vendor" and not any(archive_sources.vendor_of(e, self.table) for e in evidence):
             return None, "no evidence is a listed manufacturer's website"
-        if candidate.ground == "tested" and not any(e.startswith(("build:", "test:")) for e in evidence):
+        if ground == "tested" and not any(e.startswith(("build:", "test:")) for e in evidence):
             return None, "the ground 'tested' needs the label of the build or test"
-        value_type, value = str(candidate.value_type or ""), str(candidate.value or "")
-        if value_type or value:
-            if value_type not in VALUE_TYPES:
+        named, value = str(candidate.value_type or ""), str(candidate.value or "")
+        value_type = as_value_type(named)
+        if named or value:
+            if value_type is None:
                 return None, "the value's type is not text, number, version or flag"
             if value_type == "text" and private_reason(value):
                 return None, "the value " + private_reason(value)[3:]
@@ -357,7 +374,7 @@ class DittoArchive:
         passages = dict(candidate.passages or {})
         if any(a not in evidence or not isinstance(f, str) or not _FINGERPRINT.match(f) for a, f in passages.items()):
             return None, "a passage's fingerprint belongs to no evidence address"
-        return Candidate(candidate.key, text, candidate.ground, evidence, value_type, value, origin, passages), ""
+        return Checked(candidate.key, text, ground, evidence, value_type, value, origin, passages), ""
 
     def record(self, candidate: Candidate) -> RecordResult:
         """Offers an entry: checked, then stored as a new entry, as more evidence for the same sentence, or as the
@@ -371,7 +388,7 @@ class DittoArchive:
         except (KnowledgeBaseError, EmbeddingModelNotCached) as e:
             return RecordResult("unavailable", str(e)[:200])
 
-    def _write(self, store: Any, candidate: Candidate) -> RecordResult:
+    def _write(self, store: Any, candidate: Checked) -> RecordResult:
         rag = self._rag()
         with self._lock:
             now = self._clock()
@@ -381,7 +398,7 @@ class DittoArchive:
             if old is not None and same_claim(old, candidate):
                 # the same claim: its evidence joins the entry, whose sentence stays the first one's wording
                 evidence = list(dict.fromkeys(old.evidence + candidate.evidence))[:EVIDENCE_MAX]
-                ground = max(old.ground, candidate.ground, key=GROUND_RANK.get)
+                ground = max(old.ground, candidate.ground, key=GROUND_RANK.__getitem__)
                 update = {"evidence": evidence, "ground": ground,
                           "passages": _merge_passages(old.passages, candidate.passages, evidence)}
                 if old.value is None and candidate.value_type:
@@ -404,7 +421,7 @@ class DittoArchive:
                     self._put(rag, store, copy)
                 entry = ArchiveEntry(id=pid, key=candidate.key, text=candidate.text, ground=candidate.ground,
                                      evidence=candidate.evidence, created=now,
-                                     value_type=candidate.value_type or None, value=candidate.value or None,
+                                     value_type=candidate.value_type, value=candidate.value or None,
                                      passages=_merge_passages({}, candidate.passages, candidate.evidence))
                 outcome = "replaced" if old is not None else "created"
             sources = self.independent(entry.evidence, entry.passages)
@@ -417,13 +434,14 @@ class DittoArchive:
                 entry = entry.model_copy(update={"status": "unconfirmed", "confirmed_by": None})
             elif sources >= self.needed() and not by_person:
                 entry = entry.model_copy(update={"status": "confirmed", "confirmed_by": "ditto"})
-            if outcome == "unchanged" and entry.status == old.status and entry.confirmed_by == old.confirmed_by:
+            if (outcome == "unchanged" and old is not None and entry.status == old.status
+                    and entry.confirmed_by == old.confirmed_by):
                 return RecordResult("unchanged", entry=old)
             entry = self._with_origins(entry.model_copy(update={"updated": now, "independent_sources": sources}))
             self._put(rag, store, entry)
             return RecordResult(outcome if outcome != "unchanged" else "merged", entry=entry)
 
-    def _takes_over(self, old: ArchiveEntry, candidate: Candidate) -> bool:
+    def _takes_over(self, old: ArchiveEntry, candidate: Checked) -> bool:
         """Whether `candidate` is the manufacturer's own claim of its key and `old` rests on no source of the manufacturer."""
         return (self.origins.from_manufacturer(candidate.evidence, candidate.key)
                 and not self.origins.from_manufacturer(old.evidence, old.key))
@@ -437,7 +455,7 @@ class DittoArchive:
         rival = any(self.origins.from_manufacturer(c.evidence, entry.key) for c in entry.competing)
         return not ours or rival
 
-    def _promote(self, rag: Any, store: Any, old: ArchiveEntry, candidate: Candidate, pid: str,
+    def _promote(self, rag: Any, store: Any, old: ArchiveEntry, candidate: Checked, pid: str,
                  now: str) -> ArchiveEntry:
         """The entry of `candidate`, the manufacturer's value, with `old` among its competing claims: a competing claim
         with the manufacturer's value joins the entry with its evidence; the old value is kept as a competing claim
@@ -461,13 +479,16 @@ class DittoArchive:
                                           "copied_at": now, "competing": []})
             self._put(rag, store, copy)
         return ArchiveEntry(id=pid, key=candidate.key, text=candidate.text, ground=candidate.ground,
-                            evidence=evidence, created=now, value_type=candidate.value_type or None,
+                            evidence=evidence, created=now, value_type=candidate.value_type,
                             value=candidate.value or None, passages=_merge_passages({}, passages, evidence),
                             competing=claims)
 
-    def _compete(self, old: ArchiveEntry, candidate: Candidate) -> ArchiveEntry:
+    def _compete(self, old: ArchiveEntry, candidate: Checked) -> ArchiveEntry:
         """`old` with `candidate` among its competing claims: the same value as one of them adds its evidence there, a
         new one joins while there is room (COMPETING_MAX; one more is not kept, and the entry stays contested)."""
+        value_type = candidate.value_type
+        if value_type is None:   # check() lets a web page's claim through only with a typed value
+            raise ValueError("a competing claim needs a typed value")
         claims = list(old.competing)
         for i, claim in enumerate(claims):
             if claim.value_type == candidate.value_type and claim.value == candidate.value:
@@ -479,7 +500,7 @@ class DittoArchive:
         else:
             if len(claims) < COMPETING_MAX:
                 passages = _merge_passages({}, candidate.passages, candidate.evidence)
-                claims.append(CompetingClaim(value_type=candidate.value_type, value=candidate.value,
+                claims.append(CompetingClaim(value_type=value_type, value=candidate.value,
                                              text=candidate.text, evidence=candidate.evidence, passages=passages,
                                              independent_sources=self.independent(candidate.evidence, passages)))
         return old.model_copy(update={"competing": claims})
@@ -663,5 +684,5 @@ class DittoArchive:
         return self._run(swap)
 
 
-__all__ = ["ArchiveError", "Candidate", "DittoArchive", "RecordResult", "SearchHit", "entry_id", "is_id", "normalized",
-           "private_reason", "set_level"]
+__all__ = ["ArchiveError", "Candidate", "Checked", "DittoArchive", "RecordResult", "SearchHit", "entry_id", "is_id",
+           "normalized", "private_reason", "set_level"]

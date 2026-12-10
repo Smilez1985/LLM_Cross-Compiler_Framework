@@ -212,7 +212,8 @@ class Stopped(RemoteFailure):
 class SessionFailure(RemoteFailure):
     """A step on the board that cannot be done. `kind`: key_read, not_trusted, key_changed, other_key, needs_paramiko, needs_openssh,
     login (the login), wait (the board did not come back), private_dir, upload_failed, upload_damaged, rename,
-    folder_gone (the upload), not_started, cannot_follow, job_gone, job_timeout, job_lost (a detached job).
+    folder_gone (the upload), not_started, cannot_follow, job_gone, job_timeout, job_lost (a detached job),
+    not_connected (a step on a session that is not logged in, or no longer).
     `reason`: the SSH reason code; `output`: the board's words (over OpenSSH also what OpenSSH printed), kept apart;
     `state`: "ok" or "unknown" (what may run on the board); `step`: what a wait waited for ("upload" or "install")."""
 
@@ -528,6 +529,14 @@ class RemoteSession:
     def alive(self) -> bool:
         return self.transport is not None and self.transport.alive()
 
+    def live_transport(self) -> Transport:
+        """The logged-in session's transport; a step on a session that is not logged in, or no longer (closed),
+        raises SessionFailure "not_connected" (nothing is sent)."""
+        if self.transport is None:
+            raise SessionFailure(f"There is no connection to {self.host}: the session is not logged in.",
+                                 "not_connected")
+        return self.transport
+
     # --- commands ---
 
     def wire(self, script: str) -> str:
@@ -536,6 +545,9 @@ class RemoteSession:
         there (SessionFailure "not_an_operation", nothing is sent)."""
         if not self.gated:
             return script
+        if not isinstance(script, gate.GateScript):
+            raise SessionFailure("The framework's key on this board runs only llmcf's operations; only llmcf's "
+                                 "operations reach a board whose key runs only the gate.", "not_an_operation")
         try:
             return gate.gate_call(script)
         except gate.GateRefused as e:
@@ -558,12 +570,13 @@ class RemoteSession:
         first refusal by the board's gate makes the session gated and sends the operation again as a gate call; a
         one-time stdin iterator cannot be sent again, so that step fails plainly instead (the gate read none of it).
         The connection's own errors are raised as they are."""
-        result = self.transport.run(self.wire(script), stdin=stdin, timeout=timeout, limit=limit)
+        transport = self.live_transport()
+        result = transport.run(self.wire(script), stdin=stdin, timeout=timeout, limit=limit)
         if self.refused(script, result.status, result.err):
             if stdin is not None and not isinstance(stdin, (list, tuple)):
                 raise SessionFailure("The framework's key on this board runs only llmcf's operations; this step "
                                      "could not be sent again. Try it once more.", "gated_retry")
-            result = self.transport.run(self.wire(script), stdin=stdin, timeout=timeout, limit=limit)
+            result = transport.run(self.wire(script), stdin=stdin, timeout=timeout, limit=limit)
         return result
 
     def private_dir(self, parent: str = PRIVATE_PARENT, prefix: str = PRIVATE_PREFIX) -> str:
@@ -671,7 +684,7 @@ class RemoteSession:
                     raise Stopped() from None
                 if not self.dropped(e):
                     raise
-                if timed_out(e) and self.transport.alive():
+                if timed_out(e) and self.live_transport().alive():
                     silent += 1
                     if silent > SILENT_TRIES or self.answers():
                         raise   # the board keeps the connection but does not answer this command: no drop
@@ -763,7 +776,7 @@ class RemoteSession:
         """The size of `part` on the board (None: none there): over SFTP, or on a gated board (which refuses SFTP)
         with the gate's file-size."""
         if not self.gated:
-            return self.transport.stat_size(part)
+            return self.live_transport().stat_size(part)
         result = self.run(gate.script("file-size", part))
         answer = result.out.strip()
         if result.status == 0 and answer == "none":
@@ -781,7 +794,7 @@ class RemoteSession:
         if self.gated:
             self._send_through_gate(fh, part, offset, size)
             return
-        with self.transport.open_write(part, offset) as remote:
+        with self.live_transport().open_write(part, offset) as remote:
             done = offset
             self.on_event(RemoteEvent("uploading", done=done, total=size))
             for chunk in iter(lambda: fh.read(UPLOAD_CHUNK), b""):
@@ -806,8 +819,8 @@ class RemoteSession:
                 done[0] += len(chunk)
                 self.on_event(RemoteEvent("uploading", done=done[0], total=size))
         verb = "file-append" if offset else "file-write"
-        result = self.transport.run(self.wire(gate.script(verb, part)), stdin=chunks(),
-                                    timeout=max(COMMAND_TIMEOUT, hash_timeout(size - offset)))
+        result = self.live_transport().run(self.wire(gate.script(verb, part)), stdin=chunks(),
+                                           timeout=max(COMMAND_TIMEOUT, hash_timeout(size - offset)))
         if result.status != 0:
             raise OSError(f"the device could not write the file (exit {result.status})")
 
@@ -853,15 +866,15 @@ class RemoteSession:
 
     def _follow(self, folder: str, start: Optional[str], timeout: float, poll: float, step: str) -> int:
         started_at = self._clock()
-        sent = start is None
-        if sent:
+        pending = start   # the start command until the board answered it
+        if pending is None:
             self.detached_sent = True   # a job that was started before may run on the board
         first = True
         while True:
             try:
-                if not sent:
+                if pending is not None:
                     self.detached_sent = True
-                    result = self.run(start)
+                    result = self.run(pending)
                     if result.status != 0 or "started=" not in result.out:
                         output = result.err.splitlines()[-OUTPUT_LINES:]
                         if first:
@@ -869,7 +882,7 @@ class RemoteSession:
                                                  "device output).", "not_started", output=output)
                         raise SessionFailure("The board answers again, but the job cannot be followed (its answer is "
                                              "in the device output).", "cannot_follow", output=output, state="unknown")
-                    sent = True
+                    pending = None
                 result = self.run(self._poll(folder))
                 answer = result.out.strip()
                 if result.status == 0 and answer.isdigit():
