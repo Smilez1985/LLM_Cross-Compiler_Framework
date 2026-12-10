@@ -107,6 +107,28 @@ class KeySpec:
     cpuinfo_any: Tuple[str, ...] = ()
     since: Optional[str] = None  # the probe version that added the key (a file of an older probe lacks it)
 
+    # The rule of each type, read through one check each: ProbeSchema refuses a schema whose key lacks the fields
+    # of its type, so a missing one here is a fault of the code, named with the key.
+    def _rule(self, what: str, value: Any) -> Any:
+        if value is None:
+            raise ProfileError(f"the schema key {self.name} ({self.type}) has no {what}")
+        return value
+
+    def need_pattern(self) -> "re.Pattern[str]":
+        return self._rule("pattern", self.pattern)
+
+    def need_item_pattern(self) -> "re.Pattern[str]":
+        return self._rule("item pattern", self.item_pattern)
+
+    def need_range(self) -> Tuple[int, int]:
+        return self._rule("minimum", self.minimum), self._rule("maximum", self.maximum)
+
+    def need_max_length(self) -> int:
+        return self._rule("maximum length", self.max_length)
+
+    def need_max_items(self) -> int:
+        return self._rule("maximum item count", self.max_items)
+
 
 class ProbeSchema:
     """configs/hardware_probe_schema.yml, checked for completeness and turned into validators."""
@@ -249,28 +271,31 @@ class ProbeSchema:
             if not _INT.fullmatch(value):
                 raise ValueError(f"{_show(value)} is not a decimal integer")
             number = int(value)
-            if not spec.minimum <= number <= spec.maximum:
-                raise ValueError(f"{number} is outside {spec.minimum}..{spec.maximum}")
+            low, high = spec.need_range()
+            if not low <= number <= high:
+                raise ValueError(f"{number} is outside {low}..{high}")
             return value
         if kind in ("pattern", "version"):
-            if not spec.pattern.fullmatch(value):
-                raise ValueError(f"{_show(value)} does not match {spec.pattern.pattern}")
+            pattern = spec.need_pattern()
+            if not pattern.fullmatch(value):
+                raise ValueError(f"{_show(value)} does not match {pattern.pattern}")
             return value
         if kind == "text":
             text = " ".join(value.split())
             if not text:
                 raise ValueError("is empty")
-            if len(text) > spec.max_length:
+            if len(text) > spec.need_max_length():
                 raise ValueError(f"longer than {spec.max_length} characters")
             return text
         if kind == "list":
             items: List[str] = []
+            item_pattern = spec.need_item_pattern()
             for item in value.split(","):
-                if not spec.item_pattern.fullmatch(item):
-                    raise ValueError(f"list item {_show(item)} does not match {spec.item_pattern.pattern}")
+                if not item_pattern.fullmatch(item):
+                    raise ValueError(f"list item {_show(item)} does not match {item_pattern.pattern}")
                 if item not in items:
                     items.append(item)
-            if len(items) > spec.max_items:
+            if len(items) > spec.need_max_items():
                 raise ValueError(f"more than {spec.max_items} items")
             return ",".join(items)
         if kind == "timestamp":
@@ -995,7 +1020,8 @@ class _Converter:
         flags_raw = self.take("CPU_FLAGS_ALL")
         for key in s.cpu_feature_keys + ("SUPPORTS_FP16",):
             self.used.add(key)  # never taken over as written (see below)
-        tokens = [t for t in (flags_raw or "").lower().split() if s.keys["CPU_FLAGS_ALL"].item_pattern.fullmatch(t)]
+        flag_pattern = s.keys["CPU_FLAGS_ALL"].need_item_pattern()
+        tokens = [t for t in (flags_raw or "").lower().split() if flag_pattern.fullmatch(t)]
         if tokens and not ps1:
             self.put("CPU_FLAGS_ALL", ",".join(dict.fromkeys(tokens)))
             self.put("CPU_FLAGS_SOURCE", "proc-cpuinfo")
@@ -1025,7 +1051,7 @@ class _Converter:
         take, put = self.take, self.put
         for key in ("SOC_VENDOR", "SOC_MODEL"):
             value = take(key)
-            if value is not None and self.schema.keys[key].pattern.fullmatch(value.strip().lower()):
+            if value is not None and self.schema.keys[key].need_pattern().fullmatch(value.strip().lower()):
                 put(key, value.strip().lower())
         vendor = take("NPU_VENDOR")
         vendor_word = re.match(r"[a-z]+", (vendor or "").lower())
@@ -1124,7 +1150,8 @@ def _from_schema1(pairs: Sequence[_Pair], schema: ProbeSchema) -> HardwareProfil
             if key not in out:
                 continue
             notes.append(f"inconsistent:{key}")
-            if schema.lookup(key)[0].type == "bool":
+            found = schema.lookup(key)
+            if found is not None and found[0].type == "bool":
                 out[key] = "OFF" if kind == "outside" else "UNKNOWN"
             else:
                 del out[key]

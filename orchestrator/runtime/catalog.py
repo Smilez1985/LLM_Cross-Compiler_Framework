@@ -28,6 +28,15 @@ def version_tuple(value: Optional[str]) -> Optional[Tuple[int, ...]]:
     return tuple(int(p) for p in m.group(1).split(".")) if m else None
 
 
+def version_key(value: str) -> Tuple[int, ...]:
+    """version_tuple of a value already checked to be a version (a catalog field, a probe value matched against its
+    version pattern); a value that is none raises ValueError."""
+    found = version_tuple(value)
+    if found is None:
+        raise ValueError(f"{value!r} is not a version")
+    return found
+
+
 def _https_dir(value: str) -> str:
     if not value.startswith("https://") or not value.endswith("/"):
         raise ValueError("must be an https:// URL ending with '/'")
@@ -186,7 +195,7 @@ class VersionRange(_Strict):
 
     @model_validator(mode="after")
     def _ordered(self) -> "VersionRange":
-        if version_tuple(self.min) > version_tuple(self.max):
+        if version_key(self.min) > version_key(self.max):
             raise ValueError(f"range {self.min}..{self.max} is empty")
         return self
 
@@ -202,7 +211,9 @@ class HostCompilers(_Strict):
     @classmethod
     def _versions(cls, v: Optional[Tuple[str, str]]) -> Optional[Tuple[str, str]]:
         if v is not None:
-            if not all(re.fullmatch(_VERSION, part) for part in v) or version_tuple(v[0]) > version_tuple(v[1]):
+            if not all(re.fullmatch(_VERSION, part) for part in v):
+                raise ValueError(f"not a version range: {v!r}")
+            if version_key(v[0]) > version_key(v[1]):
                 raise ValueError(f"not a version range: {v!r}")
         return v
 
@@ -276,11 +287,14 @@ class BuildBase(_Strict):
     opt_in: bool = False
 
 
+# The peak memory of one compile job per backend (MiB), the default of BuildJobs.memory_mib.
+_JOB_MEMORY_MIB: Dict[Backend, int] = {"cpu": 1024, "vulkan": 1536, "cuda": 3072, "rocm": 2048, "metal": 1024}
+
+
 class BuildJobs(_Strict):
     """Parallel compile jobs of a self-built llama.cpp: -j = min(logical CPUs, available RAM / memory_mib of the
     backend), at least 1. The values are estimates of the peak memory per job (MiB)."""
-    memory_mib: Dict[Backend, int] = Field(default_factory=lambda: {"cpu": 1024, "vulkan": 1536, "cuda": 3072,
-                                                                    "rocm": 2048, "metal": 1024})
+    memory_mib: Dict[Backend, int] = Field(default_factory=lambda: dict(_JOB_MEMORY_MIB))
 
     @field_validator("memory_mib")
     @classmethod
@@ -352,7 +366,10 @@ class ModelEntry(_Strict):
     def reference_entry(self, kind: str) -> "ModelEntry":
         """The reference `kind` (F16 or Q8_0) as a model entry of its own (downloaded, verified and kept in Ditto's
         models folder like a tier's file); KeyError when the catalogue pins none."""
-        ref = self.reference[kind]
+        found = next((k for k in self.reference if k == kind), None)
+        if found is None:
+            raise KeyError(kind)
+        ref = self.reference[found]
         return ModelEntry(tier=f"{self.tier}.reference-{kind.lower()}", repo=self.repo, revision=self.revision,
                           file=ref.file, size=ref.size, sha256=ref.sha256, license=self.license,
                           native_context=self.native_context, kv_bytes_per_token=self.kv_bytes_per_token,
