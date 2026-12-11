@@ -40,7 +40,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
 from orchestrator.Core.archive_origins import Origins
 from orchestrator.rag.embeddings import check_vectors
@@ -82,6 +82,9 @@ class Candidate:
     passages: Dict[str, str] = field(default_factory=dict)   # evidence address -> fingerprint of its passage
 
 
+RecordOutcome = Literal["created", "merged", "replaced", "contested", "unchanged", "dropped", "unavailable"]
+
+
 @dataclass(frozen=True)
 class Checked:
     """A candidate DittoArchive.check let through: its ground and its value's type are named ones, the sentence and
@@ -112,8 +115,9 @@ def _merge_passages(old: Dict[str, str], new: Dict[str, str], evidence: List[str
 @dataclass
 class RecordResult:
     """How an offer ended: created, merged (more evidence for the same sentence), replaced (a newer sentence for the
-    key), unchanged, dropped (with the reason) or unavailable (the archive cannot be opened now)."""
-    outcome: str
+    key), contested (another value of a web page, kept beside the entry), unchanged, dropped (with the reason) or
+    unavailable (the archive cannot be opened now)."""
+    outcome: RecordOutcome
     reason: str = ""
     entry: Optional[ArchiveEntry] = None
 
@@ -684,5 +688,5 @@ class DittoArchive:
         return self._run(swap)
 
 
-__all__ = ["ArchiveError", "Candidate", "Checked", "DittoArchive", "RecordResult", "SearchHit", "entry_id", "is_id",
-           "normalized", "private_reason", "set_level"]
+__all__ = ["ArchiveError", "Candidate", "Checked", "DittoArchive", "RecordOutcome", "RecordResult", "SearchHit",
+           "entry_id", "is_id", "normalized", "private_reason", "set_level"]

@@ -37,6 +37,7 @@ from orchestrator.rag.embeddings import (DenseEmbedder, EmbeddingModelSpec, Fast
                                          resolve_spec, spec_for_slug)
 from orchestrator.rag.errors import EmbeddingError, EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.rag.retrieval import FastEmbedReranker, RerankerSpec, select_reranker
+from orchestrator.schemas.knowledge_kinds import SourceKind
 from orchestrator.utils.helpers import redact_secrets, sanitize_filename
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.actors import is_person
@@ -206,7 +207,7 @@ def source_id(source: str) -> str:
     return SOURCE_ID_PREFIX + hashlib.sha256(str(source).encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
-def source_kind(payload: Dict[str, Any]) -> str:
+def source_kind(payload: Dict[str, Any]) -> SourceKind:
     """Where a chunk came from: an installed knowledge pack, the framework's own code and documentation, a crawled
     web page or PDF, or something else (an evaluation corpus)."""
     if is_private(payload):   # first: nothing a label or a pack's metadata says hides a private page

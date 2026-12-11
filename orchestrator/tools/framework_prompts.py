@@ -148,10 +148,18 @@ def register_framework_prompts(registry: ToolRegistry, framework,
     """`probe_text(probe_id)`: the scrubbed text of an imported probe (the probe store, design T5); None until then."""
     service = getattr(framework, "build_service", None)
 
+    def builds() -> Any:
+        """The framework's build service, which every prompt about a target or a build asks."""
+        if service is None:
+            raise ToolError("The build service is not available.", code="failed",
+                            next="Tell the person; run_mojo_oracle shows why.", steps=("mojo.oracle",))
+        return service
+
     def capabilities(target: str):
+        builder = builds()
         try:
-            tid = service.resolve_target(target)
-            return tid, service.capabilities(tid)
+            tid = builder.resolve_target(target)
+            return tid, builder.capabilities(tid)
         except Exception as e:  # an unknown target: the prompt says so with the targets there are
             raise ResourceUnknown(str(e), next="Call list_targets for the targets you can use.") from None
 
@@ -214,8 +222,9 @@ def register_framework_prompts(registry: ToolRegistry, framework,
         return with_note(optimizer_parts(args["model"], tid, board, format_listing(options, notes), known), note)
 
     def diagnose(args: Dict[str, str], ctx: ToolContext) -> str:
-        status = service.get_status(args["request_id"])
-        log = "\n".join(service.log_tail(args["request_id"], 2000).lines)
+        builder = builds()
+        status = builder.get_status(args["request_id"])
+        log = "\n".join(builder.log_tail(args["request_id"], 2000).lines)
         context = json.dumps({k: v for k, v in status.model_dump(mode="json").items()
                               if k in ("request_id", "status", "stage", "errors", "warnings", "pending_healing")},
                              ensure_ascii=False)
@@ -279,7 +288,7 @@ def register_framework_prompts(registry: ToolRegistry, framework,
 
     def targets(_args: Dict[str, str], _ctx: ToolContext) -> List[str]:
         try:
-            return list(service.target_choices()[0])
+            return list(builds().target_choices()[0])
         except Exception:
             return []
 
@@ -292,7 +301,7 @@ def register_framework_prompts(registry: ToolRegistry, framework,
 
     def own_builds(_args: Dict[str, str], ctx: ToolContext) -> List[str]:
         try:
-            return [b.request_id for b in service.list_requests().builds if b.owner == ctx.actor]
+            return [b.request_id for b in builds().list_requests().builds if b.owner == ctx.actor]
         except Exception:
             return []
 

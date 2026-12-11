@@ -26,6 +26,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Tuple
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
+from orchestrator.schemas.knowledge_kinds import SourceKind, Trust
 from orchestrator.tools.output import ToolOutput, Untrusted, UntrustedText, count, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ResourceSpec, ToolError, ToolRegistry, ToolSpec
@@ -83,8 +84,9 @@ TRUST_NOTE = {
     "unknown": "origin not known to the framework",
 }
 
-Kind = Literal["web", "pack", "docs", "private", "other"]
-Trust = Literal["framework", "crawled", "verified", "community", "local", "private", "unknown"]
+Kind = SourceKind
+# a pack's trust level as installed (provenance) -> the trust a hit shows; any other word is "unknown"
+_PACK_TRUST: Dict[str, Trust] = {"verified": "verified", "community": "community", "local": "local"}
 
 _PATH = re.compile(r"(?:[A-Za-z]:)?[\\/](?:[^\s'\"\\/]+[\\/])+[^\s'\"\\/,;:)]*")
 
@@ -194,8 +196,15 @@ class ProposeClaimIn(BaseModel):
                        description="Words copied exactly from that page that contain the value")
 
 
+ClaimOutcome = Literal["created", "merged", "contested", "unchanged"]
+# what the archive did with a claim -> what propose_claim answers (a newer sentence is a created entry); a dropped or
+# unavailable claim stored nothing and is an error instead
+_CLAIM_OUTCOME: Dict[str, ClaimOutcome] = {"created": "created", "replaced": "created", "merged": "merged",
+                                           "contested": "contested", "unchanged": "unchanged"}
+
+
 class ProposeClaimOut(ToolOutput):
-    outcome: Literal["created", "merged", "contested", "unchanged"]
+    outcome: ClaimOutcome
     entry_id: str
     status: Literal["unconfirmed", "confirmed"]
     confirmed_by: Optional[Literal["person", "ditto"]] = None
@@ -315,7 +324,7 @@ def pack_trust(framework) -> Dict[str, str]:
         return {}
 
 
-def trust_of(kind: str, origin_pack: str, packs: Dict[str, str]) -> str:
+def trust_of(kind: str, origin_pack: str, packs: Dict[str, str]) -> Trust:
     if kind == "docs":
         return "framework"
     if kind == "web":
@@ -323,8 +332,7 @@ def trust_of(kind: str, origin_pack: str, packs: Dict[str, str]) -> str:
     if kind == "private":
         return "private"
     if kind == "pack":
-        trust = packs.get(origin_pack, "")
-        return trust if trust in ("verified", "community", "local") else "unknown"
+        return _PACK_TRUST.get(packs.get(origin_pack, ""), "unknown")
     return "unknown"
 
 
@@ -377,7 +385,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
         return rag
 
     def unavailable(e: Exception) -> ToolError:
-        return ToolError(f"The knowledge base is unavailable: {_no_paths(e)}", code="failed",
+        return ToolError(f"The knowledge base is unavailable: {_no_paths(str(e))}", code="failed",
                          next="Tell the person; run_mojo_oracle (or 'llmcf mojo' in a terminal) shows what is wrong "
                               "with the knowledge base.")
 
@@ -438,11 +446,12 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
         if result.outcome == "unavailable":
             raise ToolError(f"The archive is unavailable: {result.reason}", code="failed",
                             next="Tell the person; run_mojo_oracle shows what is wrong with the knowledge base.")
-        if result.entry is None:
+        outcome = _CLAIM_OUTCOME.get(result.outcome)
+        if result.entry is None or outcome is None:
             raise ToolError(f"The claim was not stored: {result.reason}.", code="invalid_value",
                             next="Fix the claim; the archive keeps no private data, path or secret.")
         entry = result.entry
-        return ProposeClaimOut(outcome=result.outcome if result.outcome != "replaced" else "created",
+        return ProposeClaimOut(outcome=outcome,
                                entry_id=entry.id, status=entry.status, confirmed_by=entry.confirmed_by,
                                independent_sources=entry.independent_sources, needed=archive.needed(),
                                competing_values=[c.value for c in entry.competing],

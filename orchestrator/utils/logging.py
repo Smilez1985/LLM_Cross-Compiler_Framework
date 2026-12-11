@@ -228,9 +228,10 @@ class StructuredFormatter(logging.Formatter):
         )
         
         # Add exception information if present
-        if record.exc_info:
-            log_entry.exception_type = record.exc_info[0].__name__
-            log_entry.exception_message = redact(str(record.exc_info[1]))
+        exc_type, exc_value = record.exc_info[:2] if record.exc_info else (None, None)
+        if record.exc_info and exc_type is not None:
+            log_entry.exception_type = exc_type.__name__
+            log_entry.exception_message = redact(str(exc_value))
             log_entry.stack_trace = record.exc_text or redact("".join(traceback.format_exception(*record.exc_info)))
         
         # Add extra fields
@@ -272,8 +273,9 @@ class PerformanceFilter(logging.Filter):
     
     def filter(self, record: logging.LogRecord) -> bool:
         """Filter based on performance threshold"""
-        if hasattr(record, 'execution_time_ms'):
-            return record.execution_time_ms >= self.threshold_ms
+        elapsed = getattr(record, 'execution_time_ms', None)
+        if isinstance(elapsed, (int, float)):
+            return elapsed >= self.threshold_ms
         return True
 
 
@@ -776,9 +778,9 @@ class LoggingManager:
         fmt = "json" if format == LogFormat.JSON else "text"
         handler = next((h for h in logging.getLogger().handlers if h.get_name() == FRAMEWORK_LOG_HANDLER), None)
         try:
-            if handler is not None and getattr(handler, "baseFilename", None):
-                entries = framework_log.read_entries(Path(handler.baseFilename).parent, since=start_time,
-                                                     until=end_time)
+            filename = getattr(handler, "baseFilename", None) if handler is not None else None
+            if filename:
+                entries = framework_log.read_entries(Path(filename).parent, since=start_time, until=end_time)
             else:
                 entries = [{"timestamp": e["timestamp"].isoformat() if isinstance(e["timestamp"], datetime)
                             else str(e["timestamp"]), "level": e["level"], "logger_name": e["logger"],

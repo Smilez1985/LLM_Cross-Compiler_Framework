@@ -92,6 +92,8 @@ def _tokens(text: str):
             raise PreloadError(f"marker not understood: {text!r}")
         position = match.end()
         kind = match.lastgroup
+        if kind is None:   # every alternative of MARKER_TOKEN is a named group
+            raise PreloadError(f"marker not understood: {text!r}")
         value = match.group(kind)
         out.append((kind, re.sub(r"\s+", " ", value) if kind == "word" else value))
     return out
@@ -246,7 +248,10 @@ def pip_args(target: str, python: str, glibc: str):
         args.append(f"--platform={WINDOWS_PLATFORMS[target]}")
     else:
         arch = TARGETS[target]["platform_machine"]
-        newest = int(GLIBC.match(glibc).group(1))
+        found = GLIBC.match(glibc)
+        if not found:
+            raise PreloadError(f"glibc {glibc!r}: as 2.NN")
+        newest = int(found.group(1))
         args += [f"--platform=manylinux_2_{level}_{arch}" for level in range(newest, OLDEST_GLIBC_MINOR - 1, -1)]
         args.append(f"--platform=manylinux2014_{arch}")
     return args + [f"--python-version=3.{minor}", "--implementation=cp", f"--abi=cp3{minor}", "--abi=abi3",
@@ -587,6 +592,8 @@ def _image_files_path() -> Path:
 def _load(name: str):
     import importlib.util
     spec = importlib.util.spec_from_file_location(f"llmcf_{name}", _beside(f"{name}.py"))
+    if spec is None or spec.loader is None:
+        raise PreloadError(f"{name}.py beside this script cannot be loaded")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
