@@ -202,6 +202,20 @@ class DockerEngine(ContainerEngine):
 
     def __init__(self, client: Any = None):
         self._client = client
+        self._swept = False
+
+    def sweep_once(self) -> None:
+        """Before this engine's first container: the containers a killed process of this host left running go
+        (DESIGN round 144, utils/docker_engine.sweep_dead_containers). Never fails the build."""
+        if self._swept:
+            return
+        self._swept = True
+        try:
+            from orchestrator.utils.docker_engine import sweep_dead_containers
+            from orchestrator.utils.logging import get_logger
+            sweep_dead_containers(self.client(), log=get_logger("BuildExecutor").warning)
+        except Exception:  # noqa: BLE001 - the build itself says what is wrong with the engine
+            pass
 
     def client(self) -> Any:
         if self._client is None:
@@ -250,6 +264,7 @@ class DockerEngine(ContainerEngine):
         """`timeout`: the step's StepLimits (utils/step_limits.py) or a number of seconds (a plain time limit)."""
         from orchestrator.utils.docker_engine import create_container   # rootless Podman: keep-id
         from orchestrator.utils.step_limits import StepTimedOut
+        self.sweep_once()
         volumes = {str(m.source): {"bind": m.target, "mode": "ro" if m.read_only else "rw"} for m in mounts}
         container = create_container(self.client(), image=image, command=list(command), volumes=volumes,
                                      environment=dict(env), **dict(options))
