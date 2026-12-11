@@ -343,9 +343,9 @@ der Konsole des Installers, und das Framework schließt sich. Eine KI startet ni
 ## logs
 
 ```
-llm-cli logs show [--level debug|info|warning|error] [--since MINUTEN] [--part TEXT] [--lines N] [--json]
-llm-cli logs export DATEI [--level debug|info|warning|error] [--since MINUTEN] [--format json|text]
-llm-cli logs level TEIL debug|info|warning|error|critical
+llm-cli logs show [--level trace|debug|info|warning|error] [--since MINUTEN] [--part TEXT] [--lines N] [--json]
+llm-cli logs export DATEI [--level trace|debug|info|warning|error] [--since MINUTEN] [--format json|text]
+llm-cli logs level TEIL trace|debug|info|warning|error|critical
 llm-cli logs level TEIL --reset
 llm-cli logs levels [--json]
 ```
@@ -358,7 +358,7 @@ Home-Ordner als `~USER`, zum Lesen oder als Anhang eines Fehlerberichts. Beide l
 
 | Option | Bedeutung |
 |---|---|
-| `--level` | Die niedrigste Stufe: standardmäßig `info` für `show` und `debug` (alles) für `export`. |
+| `--level` | Die niedrigste Stufe: standardmäßig `info` für `show` und `trace` (alles) für `export`; `trace` liegt unter `debug`. |
 | `--since MINUTEN` | Nur die letzten MINUTEN Minuten; 0 (der Standard) ist alles. |
 | `--part TEXT` | (`show`) Nur die Teile des Frameworks, deren Name TEXT enthält, zum Beispiel `BuildEngine` oder `mojo`. |
 | `--lines N` | (`show`) Die neuesten N Einträge; standardmäßig 50. |
@@ -373,17 +373,20 @@ llm-cli logs export ~/framework-log.json --since 1440
 Das Log sagt auch, wo ein Fehler geschah und wie lange ein Schritt dauerte: Jeder Schritt eines Builds, ein
 Tool-Aufruf, der 2 Sekunden oder länger brauchte, und eine Mojo-Prüfung, die 1 Sekunde oder länger brauchte, bekommen
 einen Eintrag mit dem Schritt und seiner Dauer (Stufe `PERFORMANCE`, ab `info` gezeigt), und ein Fehler nennt einmal
-seinen Teil und seinen Schritt, mit seinem Verlauf.
+seinen Teil und seinen Schritt, mit seinem Verlauf. Jeder Job und jede Board-Sitzung bekommt einen Eintrag mit ihrer Dauer von ihrem Anfang bis zu ihrem Ende (`and failed`, wenn ein Job nicht mit done endete).
+
+Unter `debug` hält die Stufe `trace` die feinsten Einträge, nur aus geschlossenen Wörtern: jede Operation, die eine Board-Sitzung sendet (ihr Verb, nie ihre Argumente), jeder Werkzeugaufruf (das Werkzeug und die Art des Aufrufers, zum Beispiel `mcp`) und jeder Zustandswechsel eines Jobs (seine ID, Art und sein Zustand). Ein Teil schreibt sie nur, wenn du ihn auf `trace` setzt.
 
 `level` gibt einem Teil des Frameworks eine eigene Stufe, gespeichert in deinen Einstellungen (`log_levels`): TEIL ist
 ein Name, wie `show` ihn ausgibt (zum Beispiel `BuildEngine`, `ToolRegistry`, `Mojo`), oder sein Anfang bis zu einem
 Punkt (`orchestrator.Core` deckt jeden Teil darunter); der genaueste gewinnt. `--reset` entfernt die eigene Stufe des
-Teils, und `levels` listet die Teile, die eine haben. Ein Teil auf `debug` erreicht auch `framework.log`, während jeder
+Teils, und `levels` listet die Teile, die eine haben. Ein Teil auf `debug` oder `trace` erreicht auch `framework.log`, während jeder
 andere Teil auf seiner Stufe bleibt. Später gestartete Prozesse übernehmen die Änderung; eine laufende GUI übernimmt sie,
 wenn du sie in ihrem Fenster setzt, oder bei ihrem nächsten Start. Nur du setzt sie; eine KI darf sie lesen.
 
 ```bash
 llm-cli logs level BuildEngine debug
+llm-cli logs level ToolRegistry trace
 llm-cli logs level BuildEngine --reset
 ```
 

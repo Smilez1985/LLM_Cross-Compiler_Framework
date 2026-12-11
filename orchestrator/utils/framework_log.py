@@ -12,7 +12,8 @@ person named.
   framework (the logger name), the newest `limit` of them, oldest first. A line that is no JSON object is skipped
   (a half-written last line, a foreign file).
 - entry_text(entry): one entry as one readable line.
-- A step's duration (utils/logging.log_step, level PERFORMANCE) is ranked as INFO, TRACE as DEBUG.
+- A step's duration (utils/logging.log_step and FrameworkLogger.end_perf, level PERFORMANCE) is ranked as INFO; TRACE
+  (FrameworkLogger.trace) is the lowest level, below DEBUG.
 - export(entries, path, fmt): the entries as JSON or text in `path`, private, with the home folder written as
   ~USER (security/paths.hide_home), for a bug report or for the person's own look.
 """
@@ -27,7 +28,7 @@ FRAMEWORK_LOG = "framework.log"
 FRAMEWORK_LOG_BYTES = 5 * 1024 * 1024       # rotated when a process starts and the file is larger
 FRAMEWORK_LOG_BACKUPS = 3                   # framework.log.1 to .3
 FRAMEWORK_LOG_HANDLER = "llmcf-framework-log"   # the root logger's handler that writes it (crash_report)
-LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+LEVELS = ("TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 FORMATS = ("json", "text")
 MAX_LINE_BYTES = 64 * 1024   # a longer line is no entry of the framework (its records are cut long before)
 
@@ -39,7 +40,7 @@ def log_files(folder: Path) -> List[Path]:
     return [folder / name for name in names if (folder / name).is_file()]
 
 
-RANKED_AS = {"PERFORMANCE": "INFO", "TRACE": "DEBUG"}   # the framework's own levels (utils/logging.LogLevel)
+RANKED_AS = {"PERFORMANCE": "INFO"}   # the framework's own level between INFO and WARNING (utils/logging.LogLevel)
 
 
 def _level_rank(level: Any) -> int:
@@ -65,7 +66,7 @@ def _lines(path: Path) -> Iterable[str]:
         return
 
 
-def read_entries(folder: Path, *, level: str = "DEBUG", since: Optional[datetime] = None,
+def read_entries(folder: Path, *, level: str = "TRACE", since: Optional[datetime] = None,
                  until: Optional[datetime] = None, part: str = "", limit: Optional[int] = None) -> List[Dict[str, Any]]:
     """The entries of the framework's log in `folder` at `level` or above, from `since` to `until` (local time, as
     the log writes it), whose part of the framework (the logger name) contains `part` (any case), the newest `limit`

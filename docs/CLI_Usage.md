@@ -338,9 +338,9 @@ closes. An AI never starts an update.
 ## logs
 
 ```
-llm-cli logs show [--level debug|info|warning|error] [--since MINUTES] [--part TEXT] [--lines N] [--json]
-llm-cli logs export FILE [--level debug|info|warning|error] [--since MINUTES] [--format json|text]
-llm-cli logs level PART debug|info|warning|error|critical
+llm-cli logs show [--level trace|debug|info|warning|error] [--since MINUTES] [--part TEXT] [--lines N] [--json]
+llm-cli logs export FILE [--level trace|debug|info|warning|error] [--since MINUTES] [--format json|text]
+llm-cli logs level PART trace|debug|info|warning|error|critical
 llm-cli logs level PART --reset
 llm-cli logs levels [--json]
 ```
@@ -353,7 +353,7 @@ to read them or to attach them to a bug report. Both read without starting the f
 
 | Option | Meaning |
 |---|---|
-| `--level` | The lowest level: `info` for `show` and `debug` (everything) for `export` by default. |
+| `--level` | The lowest level: `info` for `show` and `trace` (everything) for `export` by default; `trace` is below `debug`. |
 | `--since MINUTES` | Only the last MINUTES minutes; 0 (the default) is all. |
 | `--part TEXT` | (`show`) Only the parts of the framework whose name contains TEXT, for example `BuildEngine` or `mojo`. |
 | `--lines N` | (`show`) The newest N entries; 50 by default. |
@@ -367,17 +367,20 @@ llm-cli logs export ~/framework-log.json --since 1440
 
 The log also says where an error happened and how long a step took: every step of a build, a tool call that took
 2 seconds or longer and a Mojo check that took 1 second or longer get an entry with the step and its duration (level
-`PERFORMANCE`, shown from `info` on), and an error names its part and its step once, with its trace.
+`PERFORMANCE`, shown from `info` on), and an error names its part and its step once, with its trace. Every job and every board session gets an entry with its duration from its start to its end (`and failed` when a job did not end done).
+
+Below `debug`, the level `trace` holds the finest entries, in closed words only: each operation a board session sends (its verb, never its arguments), each tool call (the tool and the kind of caller, for example `mcp`) and each change of a job's state (its id, kind and state). A part writes them only when you set it to `trace`.
 
 `level` gives one part of the framework its own level, saved in your settings (`log_levels`): PART is a name as
 `show` prints it (for example `BuildEngine`, `ToolRegistry`, `Mojo`) or the start of one up to a dot
 (`orchestrator.Core` covers every part below it); the most specific one wins. `--reset` removes the part's own level,
-and `levels` lists the parts that have one. A part set to `debug` reaches `framework.log` too, while every other part
+and `levels` lists the parts that have one. A part set to `debug` or `trace` reaches `framework.log` too, while every other part
 stays at its level. Processes started later take the change; a running GUI takes it when you set it in its window or
 at its next start. Only you set it; an AI may read it.
 
 ```bash
 llm-cli logs level BuildEngine debug
+llm-cli logs level ToolRegistry trace
 llm-cli logs level BuildEngine --reset
 ```
 

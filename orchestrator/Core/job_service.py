@@ -24,7 +24,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, get_arg
 
 from orchestrator.schemas.job_kinds import JobKind, JobState
 from orchestrator.utils.helpers import redact_secrets
-from orchestrator.utils.logging import get_logger
+from orchestrator.utils.logging import PerfSpan, get_logger
 
 # The kinds and states of a job, as the job tools' schemas name them (schemas/job_kinds.py: the one source).
 JOB_KINDS: Tuple[JobKind, ...] = get_args(JobKind)
@@ -110,6 +110,9 @@ class Job:
     cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
     on_cancel: Optional[Callable[[], None]] = field(default=None, repr=False)
     _waiters: List[Callable[[], None]] = field(default_factory=list, repr=False)
+    # the job's duration from its creation to its end in the framework's log (DESIGN round 143); None for a job read
+    # back from disk, whose start this process did not see, and once its end is written
+    span: Optional[PerfSpan] = field(default=None, repr=False, compare=False)
 
     @property
     def finished(self) -> bool:
@@ -186,9 +189,11 @@ class JobService:
         if state not in JOB_STATES or state in TERMINAL_STATES:
             raise ValueError(f"A job cannot start in state {state!r}.")
         now = _now()
-        job = Job(f"job_{secrets.token_hex(8)}", kind, owner, state, now, now, on_cancel=on_cancel)
+        job = Job(f"job_{secrets.token_hex(8)}", kind, owner, state, now, now, on_cancel=on_cancel,
+                  span=logger.start_perf(f"job {kind}"))
         with self._lock:
             self._jobs[job.job_id] = job
+        logger.trace(f"job {job.job_id} ({kind}): {state}")
         self._persist(job)
         return job
 
@@ -248,12 +253,15 @@ class JobService:
             if job.finished:
                 return job  # a finished job never changes again (a late result of a cancelled job is dropped)
             persist = ended = False
+            span = None
             if state is not None:
                 if state not in JOB_STATES:
                     raise ValueError(f"Unknown job state {state!r}.")
                 persist = state != job.state
                 job.state = state
                 ended = state in TERMINAL_STATES
+                if ended:   # the span ends once: a finished job never changes again
+                    span, job.span = job.span, None
             if progress is not None:
                 job.done, job.total, message = progress
                 job.message = redact_secrets(str(message or ""))[:500]
@@ -266,7 +274,10 @@ class JobService:
                 job.note = note
             self._touch(job)
         if persist:
+            logger.trace(f"job {job.job_id} ({job.kind}): {job.state}")
             self._persist(job)
+        if span is not None:
+            logger.end_perf(span, failed=job.state != "done")
         if ended:  # every way a job ends passes here: _finish, cancel, and a state set directly (approvals)
             self._finished(job)
         return job

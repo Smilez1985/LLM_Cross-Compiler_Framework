@@ -81,6 +81,7 @@ from orchestrator.remote.text import OUTPUT_LINES
 from orchestrator.remote.transport import (COMMAND_TIMEOUT, HASH_TIMEOUT, KEEPALIVE_SECONDS, MAX_OUTPUT,
                                            ParamikoTransport, Result, Transport, timed_out)
 from orchestrator.utils.helpers import sha256_fileobj
+from orchestrator.utils.logging import PerfSpan, get_logger
 
 # A session whose network drops (a Wi-Fi board) waits this long for the board to answer again (N5), trying every
 # WAIT_INTERVAL seconds, and continues at most MAX_RESUMES times.
@@ -209,6 +210,11 @@ class Stopped(RemoteFailure):
         super().__init__(message, "stopped")
 
 
+# the session's duration and its operations in the framework's log (step 8 of the one log, DESIGN round 143); the
+# caller's logger (`logger`) keeps the session's messages
+_LOG = get_logger(__name__)
+
+
 class SessionFailure(RemoteFailure):
     """A step on the board that cannot be done. `kind`: key_read, not_trusted, key_changed, other_key, needs_paramiko, needs_openssh,
     login (the login), wait (the board did not come back), private_dir, upload_failed, upload_damaged, rename,
@@ -289,6 +295,7 @@ class RemoteSession:
         # `llmcf-gate VERB ARG...`, uploads through the gate's file operations. Learnt from the gate's refusal of the
         # first command in script form (run()), kept across the logins of this session.
         self.gated = False
+        self._span: Optional[PerfSpan] = None   # the session's duration from its login to its close (round 143)
 
     @classmethod
     def attached(cls, client: Any, *, host: str = "the device", cancel: Optional[CancelToken] = None,
@@ -304,6 +311,7 @@ class RemoteSession:
                       transport_factory=transport_factory or ParamikoTransport, logger=logger)
         session.client, session.transport = client, session._factory(client)
         session.can_relogin = False
+        session._begin()
         return session
 
     @property
@@ -367,6 +375,7 @@ class RemoteSession:
                                  code, e) from None
         self.transport = self._factory(self.client)
         self._login_key_is_the_checked_key()
+        self._begin()
         if self.on_client is not None:
             self.on_client(self.client)
 
@@ -453,6 +462,7 @@ class RemoteSession:
             raise SessionFailure(f"SSH login to {self.user}@{self.host} failed" + failed_because(code, e), "login",
                                  code, e) from None
         self.transport, self.client = transport, None
+        self._begin()
         if self.on_client is not None:
             self.on_client(transport)
 
@@ -463,6 +473,7 @@ class RemoteSession:
         fingerprint (the key of that first login)."""
         from orchestrator.utils import ssh_trust
         self.client, self.transport = client, self._factory(client)
+        self._begin()
         if key is not None:
             self.key, self.fingerprint = key, ssh_trust.fingerprint(key)
             if self.expect_fingerprint is None:
@@ -518,6 +529,14 @@ class RemoteSession:
         instead of logging in again. A Cancel that holds the session (CancelToken.hold) ends it this way."""
         self.ended = True
         self._disconnect()
+        span, self._span = self._span, None
+        if span is not None:
+            _LOG.end_perf(span)
+
+    def _begin(self) -> None:
+        """The session's span begins at its first login; logging in again after a network drop continues it."""
+        if self._span is None:
+            self._span = _LOG.start_perf("board session")
 
     def _disconnect(self) -> None:
         if self.transport is not None:
@@ -571,6 +590,8 @@ class RemoteSession:
         one-time stdin iterator cannot be sent again, so that step fails plainly instead (the gate read none of it).
         The connection's own errors are raised as they are."""
         transport = self.live_transport()
+        # the operation's verb only, never its arguments (DESIGN round 143)
+        _LOG.trace(f"board operation {script.verb}" if isinstance(script, gate.GateScript) else "board command")
         result = transport.run(self.wire(script), stdin=stdin, timeout=timeout, limit=limit)
         if self.refused(script, result.status, result.err):
             if stdin is not None and not isinstance(stdin, (list, tuple)):
