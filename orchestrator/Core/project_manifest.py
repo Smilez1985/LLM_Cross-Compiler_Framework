@@ -25,7 +25,7 @@ import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, TypedDict
+from typing import Any, Dict, Iterable, List, Literal, Optional, Set, Tuple, TypedDict, get_args
 
 import yaml
 
@@ -34,7 +34,8 @@ CATALOGUE = ROOT / "configs" / "project_sources.yml"
 DEPENDENCIES = ROOT / "configs" / "project_dependencies.yml"
 REFERENCE = ROOT / "configs" / "detailed_project_sources.yml"
 SKIPPED_SECTIONS = ("metadata", "notes", "models", "tiny_models")     # not projects (the model suggestions have ids)
-PARTS = ("catalogue", "python", "rust", "target image", "github action")
+Part = Literal["catalogue", "python", "rust", "target image", "github action"]
+PARTS = get_args(Part)
 TARGET_DOCKERFILES = ("targets/_template/Dockerfile", "targets/_template/Dockerfile.gpu")
 _WORD = re.compile(r"[a-z0-9][a-z0-9._+-]*")
 _GITHUB = re.compile(r"(?<![A-Za-z0-9.-])github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
@@ -45,7 +46,7 @@ _ACTION = re.compile(r"uses:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(/[A-Za-z0-9_./-
 class Project:
     """One entry of the manifest."""
     name: str
-    part: str                       # one of PARTS
+    part: Part
     section: str = ""               # the catalogue's section ("" for the generated part)
     repository: str = ""
     version: str = ""
@@ -124,8 +125,8 @@ def load_catalogue(path: Path = CATALOGUE, prefix: str = "") -> List[Project]:
     return out
 
 
-GENERATED_PARTS = {"python": "python", "rust": "rust", "target_images": "target image",
-                   "github_actions": "github action"}
+GENERATED_PARTS: Dict[str, Part] = {"python": "python", "rust": "rust", "target_images": "target image",
+                                   "github_actions": "github action"}
 
 
 def load_dependencies(path: Path = DEPENDENCIES) -> List[Project]:
@@ -285,6 +286,7 @@ def text_of(projects: Iterable[Project]) -> str:
     return "\n".join(line for p in projects for line in p.lines())
 
 
-__all__ = ["CATALOGUE", "DEPENDENCIES", "PARTS", "REFERENCE", "Project", "all_projects", "catalogue_repositories",
-           "entry", "expected", "github_actions", "inventory", "listed", "load_catalogue", "load_dependencies",
-           "load_reference", "python_lock", "repo_key", "rust_lock", "search", "target_image_packages", "text_of"]
+__all__ = ["CATALOGUE", "DEPENDENCIES", "PARTS", "Part", "REFERENCE", "Project", "all_projects",
+           "catalogue_repositories", "entry", "expected", "github_actions", "inventory", "listed", "load_catalogue",
+           "load_dependencies", "load_reference", "python_lock", "repo_key", "rust_lock", "search",
+           "target_image_packages", "text_of"]
