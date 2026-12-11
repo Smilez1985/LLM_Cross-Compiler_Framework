@@ -122,11 +122,10 @@ def _openrouter_key(raw: bytes) -> List[Amount]:
     data = _data(raw).get("data") or {}
     budget = data.get("effective_budget") if isinstance(data.get("effective_budget"), dict) else None
     out = []
-    if budget and _dec(budget.get("remaining_usd")) is not None:
-        out.append(Amount("USD", _dec(budget.get("remaining_usd")),
-                          f"this key's binding budget ({budget.get('scope')})"))
-    elif _dec(data.get("limit_remaining")) is not None:
-        out.append(Amount("USD", _dec(data.get("limit_remaining")), "this key's remaining limit"))
+    if budget and (remaining := _dec(budget.get("remaining_usd"))) is not None:
+        out.append(Amount("USD", remaining, f"this key's binding budget ({budget.get('scope')})"))
+    elif (left := _dec(data.get("limit_remaining"))) is not None:
+        out.append(Amount("USD", left, "this key's remaining limit"))
     usage = _dec(data.get("usage"))
     if usage is not None:
         out.append(Amount("USD", usage, "this key's usage so far", spendable=False))
@@ -149,8 +148,8 @@ def _moonshot(raw: bytes) -> List[Amount]:
     out = [Amount("USD", _need(_dec(data.get("available_balance")), "available_balance"),
                   "available (cash and vouchers)")]
     for key, label in (("cash_balance", "cash"), ("voucher_balance", "vouchers")):
-        if _dec(data.get(key)) is not None:
-            out.append(Amount("USD", _dec(data.get(key)), label, spendable=False))
+        if (part := _dec(data.get(key))) is not None:
+            out.append(Amount("USD", part, label, spendable=False))
     return out
 
 
@@ -159,8 +158,8 @@ def _siliconflow(raw: bytes) -> List[Amount]:
     total = _need(_dec(data.get("totalBalance")), "totalBalance")
     out = [Amount("", total, "total balance", spendable=False,
                   uncertain="SiliconFlow's page names no currency and does not say what totalBalance counts")]
-    if _dec(data.get("chargeBalance")) is not None:
-        out.append(Amount("", _dec(data.get("chargeBalance")), "charged balance", spendable=False,
+    if (charged := _dec(data.get("chargeBalance"))) is not None:
+        out.append(Amount("", charged, "charged balance", spendable=False,
                           uncertain="SiliconFlow's page does not say how chargeBalance differs from totalBalance"))
     return out
 
@@ -174,11 +173,11 @@ def _venice(raw: bytes) -> List[Amount]:
     data = _data(raw)
     balances = data.get("balances") or {}
     out = []
-    if _dec(balances.get("usd")) is not None:
-        out.append(Amount("USD", _dec(balances.get("usd")), "USD balance (net of pending holds)"))
+    if (usd := _dec(balances.get("usd"))) is not None:
+        out.append(Amount("USD", usd, "USD balance (net of pending holds)"))
     for key, label in (("diem", "DIEM"), ("bundledCredits", "bundled credits"), ("earnedCredits", "earned credits")):
-        if _dec(balances.get(key)) is not None:
-            out.append(Amount(label, _dec(balances.get(key)), label, spendable=False))
+        if (part := _dec(balances.get(key))) is not None:
+            out.append(Amount(label, part, label, spendable=False))
     if not out:
         raise BalanceRefused("the answer names no balance")
     return out

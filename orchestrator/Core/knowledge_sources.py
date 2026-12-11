@@ -11,10 +11,12 @@ This module imports nothing heavy: the knowledge base is opened by the framework
 RAGManager.list_sources reads payload fields only, never the chunk text.
 """
 
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, get_args
+
+from orchestrator.schemas.knowledge_kinds import SourceKind
 
 # The kinds of a source (rag_manager.source_kind), and the filter's choices.
-KINDS = ("web", "pack", "docs", "private", "other")
+KINDS = get_args(SourceKind)
 KIND_CHOICES = KINDS + ("any",)
 # What a knowledge pack carries of a source (licence_view's pack_share), in the words the person reads.
 CARRIED = {"full_text": "full text", "link_and_facts": "link and short facts", "not_exported": "not exported"}

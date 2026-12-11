@@ -204,14 +204,14 @@ def check_input(inp: GuiIn) -> None:
                                       "description).")
     if action != "show_window" and inp.window:
         raise wrong("window", f"The action '{action}' takes no window; nothing was done.")
-    if action == "show_window" and not inp.window:
-        raise wrong("window", "show_window needs 'window'.", "missing_argument")
+    if action == "show_window":
+        need_window(inp)
     if action not in ("read_form", "fill_form") and inp.form and not (action == "wizard_fill"
                                                                        and inp.form == WIZARD_FORM):
         raise wrong("form", f"The action '{action}' takes no form; nothing was done.",
                     next="The wizard actions always work on the target module wizard; leave form out.")
-    if action == "fill_form" and not inp.form:
-        raise wrong("form", "fill_form needs 'form' (builder, module_wizard or ai_settings).", "missing_argument")
+    if action == "fill_form":
+        need_form(inp)
     takes_values = action in ("fill_form", "wizard_fill", "wizard_next", "wizard_back")
     if inp.values and not takes_values:
         raise wrong("values", f"The action '{action}' takes no values; nothing was done.",
@@ -220,6 +220,23 @@ def check_input(inp: GuiIn) -> None:
         raise wrong("values", "Nothing to fill: give the values of the fields.", next=(
             "Call gui with action wizard_state for the current page's fields." if action == "wizard_fill" else
             "Call gui with action read_form for the form's field ids."))
+
+
+def need_form(inp: GuiIn) -> str:
+    """The form an action works on (fill_form): refused as a missing argument without one."""
+    if not inp.form:
+        raise ToolError(f"{inp.action} needs 'form' (builder, module_wizard or ai_settings).", code="missing_argument",
+                        field="form", next="Fix the call: each action takes only its own fields (see the action's "
+                                            "description).")
+    return inp.form
+
+
+def need_window(inp: GuiIn) -> GuiWindow:
+    """The window show_window opens: refused as a missing argument without one."""
+    if not inp.window:
+        raise ToolError(f"{inp.action} needs 'window'.", code="missing_argument", field="window",
+                        next="Fix the call: each action takes only its own fields (see the action's description).")
+    return inp.window
 
 
 # --- the work on the window (the GUI process) -----------------------------------------------------------------------
@@ -333,7 +350,7 @@ class GuiCore:
         return _no_home(str(value))
 
     @staticmethod
-    def _filled_word(who: Optional[Filler], by: Filler) -> str:
+    def _filled_word(who: Optional[Filler], by: Filler) -> FilledBy:
         if who is None:
             return ""
         if who == by:
@@ -433,7 +450,7 @@ class GuiCore:
         simple = plain_facts(inp, by)
         if simple is not None:
             return simple
-        form_id = inp.form if inp.action == "fill_form" else WIZARD_FORM
+        form_id = need_form(inp) if inp.action == "fill_form" else WIZARD_FORM
         facts = self._fill_facts(surface, form_id, inp.values, by)
         move = {"wizard_next": " Then it moves to the next page.", "wizard_back": " Then it moves to the previous page."}
         text = facts.consequence + move.get(inp.action, "")
@@ -506,23 +523,25 @@ class GuiCore:
                                        filled_by_ai=len(f.marked())) for f in surface.forms() if f.is_open()]
             out = GuiOut(action=action, open_forms=self._run(surface, summaries), windows=sorted(surface.windows()))
             if inp.form:
-                form = self._open_form(surface, inp.form)
-                out.form = self._run(surface, lambda: self._form_out(form, by))
+                asked = self._open_form(surface, inp.form)
+                out.form = self._run(surface, lambda: self._form_out(asked, by))
             return out
         if action == "fill_form":
-            form = self._open_form(surface, inp.form)
-            outcome = self._fill(surface, form, inp.values, form.pages is not None, by)
-            return GuiOut(action=action, form_id=inp.form, filled=outcome.filled, unchanged=outcome.unchanged,
+            form_id = need_form(inp)
+            filled = self._open_form(surface, form_id)
+            outcome = self._fill(surface, filled, inp.values, filled.pages is not None, by)
+            return GuiOut(action=action, form_id=form_id, filled=outcome.filled, unchanged=outcome.unchanged,
                           refused=self._refused(outcome), marked=self._marked_text(by))
         if action == "show_window":
-            return GuiOut(action=action, window=inp.window, shown=self._show_window(surface, inp.window))
+            window = need_window(inp)
+            return GuiOut(action=action, window=window, shown=self._show_window(surface, window))
         if action == "wizard_state":
-            form = surface.form(WIZARD_FORM)
-            if form is None or not self._run(surface, form.is_open):
+            wizard = surface.form(WIZARD_FORM)
+            if wizard is None or not self._run(surface, wizard.is_open):
                 return GuiOut(action=action, open=False,
                               note="The target module wizard is not open: gui with action wizard_open opens it.")
             return GuiOut(action=action, open=True, form_id=WIZARD_FORM,
-                          form=self._run(surface, lambda: self._form_out(form, by, page_only=True)))
+                          form=self._run(surface, lambda: self._form_out(wizard, by, page_only=True)))
         if action == "wizard_open":
             return GuiOut(action=action, open=self._show_window(surface, WIZARD_FORM), form_id=WIZARD_FORM,
                           note="The wizard opens in the window; call gui with action wizard_state for its first "
@@ -543,10 +562,14 @@ class GuiCore:
             out.filled, out.refused = outcome.filled, self._refused(outcome)
             out.marked = self._marked_text(by)
         if action in ("wizard_next", "wizard_back"):
-            if action == "wizard_next" and self._run(surface, form.pages.last):
+            pages = form.pages
+            if pages is None:   # the wizard's form always has its pages
+                raise ToolError("The wizard's pages cannot be moved through here.", code="not_supported",
+                                next="Tell the person; they move through the wizard's pages in the window.")
+            if action == "wizard_next" and self._run(surface, pages.last):
                 out.note = FINISH_NOTE
             else:
-                why = self._run(surface, form.pages.next if action == "wizard_next" else form.pages.back)
+                why = self._run(surface, pages.next if action == "wizard_next" else pages.back)
                 out.moved = not why
                 if why:
                     out.note = why
