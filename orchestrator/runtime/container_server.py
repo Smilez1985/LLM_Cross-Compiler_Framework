@@ -241,8 +241,9 @@ class DittoDocker(DockerEngine):
     def start_container(self, image: str, command: Sequence[str], *, volumes: Mapping[str, Mapping[str, str]],
                         env: Mapping[str, str], options: Mapping[str, Any]) -> str:
         from orchestrator.utils.docker_engine import create_container   # rootless Podman: keep-id
+        # Ditto's server outlives the process that started it (a later start reuses or replaces it): no process label
         container = create_container(self.client(), image=image, command=list(command), volumes=dict(volumes),
-                                     environment=dict(env), **dict(options))
+                                     environment=dict(env), ends_with_process=False, **dict(options))
         container.start()
         return str(container.id)
 

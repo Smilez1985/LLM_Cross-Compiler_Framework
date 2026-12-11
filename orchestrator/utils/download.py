@@ -22,11 +22,11 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import urlparse
 
-import psutil
 import requests
 
 from orchestrator.utils.atomic import remove_file
 from orchestrator.utils.helpers import digest_matches
+from orchestrator.utils.process_identity import is_running, this_process
 from orchestrator.utils.helpers import sha256_file  # download.sha256_file: community zoo, Hugging Face
 
 MIB = 1024 ** 2
@@ -80,16 +80,12 @@ class FileLock:
                 return time.time() - self.path.stat().st_mtime < 10
             except OSError:
                 return False
-        try:
-            return abs(psutil.Process(pid).create_time() - created) < 0.01
-        except psutil.NoSuchProcess:
-            return False
-        except psutil.Error:
-            return True  # exists but is not inspectable: assume it is the owner
+        return is_running(pid, created)   # one that cannot be inspected is assumed to be the owner
 
     def __enter__(self) -> "FileLock":
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        me = f"{os.getpid()} {psutil.Process().create_time()}"
+        pid, started = this_process()
+        me = f"{pid} {started}"
         deadline = time.monotonic() + self.timeout
         while True:
             try:

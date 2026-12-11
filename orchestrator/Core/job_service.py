@@ -51,6 +51,15 @@ JOB_ID_RE = re.compile(r"^job_[a-z0-9]{16}$")
 MAX_WAIT_SECONDS = 50       # below Codex's 60 s default per tool call
 PROGRESS_EVERY = 5.0        # seconds between progress notifications while a client waits
 KEEP_SUMMARIES = 200
+# Every run cleans up after itself (DESIGN round 144), and only the memory goes, never the data: when a job ends, its
+# whole outcome (result, error, note, progress, owner) is written to its record on disk (OUTCOMES, private) at once;
+# its object is let go from memory this long after its end (at once when more than KEEP_SUMMARIES finished ones are
+# held), and get_job_status then reads the record back: the same answer as before. A job whose outcome could not be
+# written stays in memory.
+HOLD_SECONDS = 3600
+OUTCOMES = "outcomes"
+# A summary's temporary file older than this was left by a process that died between writing and renaming it.
+TMP_STALE_SECONDS = 600
 # A job result's key for text from outside the framework (a list of strings, e.g. a device's output): get_job_status
 # returns it in a field marked as external text, never inside the plain result.
 EXTERNAL_KEY = "external_text"
@@ -113,6 +122,10 @@ class Job:
     # the job's duration from its creation to its end in the framework's log (DESIGN round 143); None for a job read
     # back from disk, whose start this process did not see, and once its end is written
     span: Optional[PerfSpan] = field(default=None, repr=False, compare=False)
+    # when the job ended (time.monotonic(); None while it runs) and whether its whole outcome is on disk: only then is
+    # its object let go from memory, HOLD_SECONDS after its end
+    ended_at: Optional[float] = field(default=None, repr=False, compare=False)
+    stored: bool = field(default=False, repr=False, compare=False)
 
     @property
     def finished(self) -> bool:
@@ -151,6 +164,7 @@ class JobService:
         self.folder = Path(folder) if folder is not None else None
         self.keep = keep
         self._jobs: Dict[str, Job] = {}
+        self._clock: Callable[[], float] = time.monotonic
         self._lock = threading.Lock()
         self._changed = threading.Condition(self._lock)
         # Called once when a job ends (done, failed, cancelled, expired), with its summary: the chat feed's producer
@@ -192,6 +206,7 @@ class JobService:
         job = Job(f"job_{secrets.token_hex(8)}", kind, owner, state, now, now, on_cancel=on_cancel,
                   span=logger.start_perf(f"job {kind}"))
         with self._lock:
+            self._let_go_finished()
             self._jobs[job.job_id] = job
         logger.trace(f"job {job.job_id} ({kind}): {state}")
         self._persist(job)
@@ -262,6 +277,7 @@ class JobService:
                 ended = state in TERMINAL_STATES
                 if ended:   # the span ends once: a finished job never changes again
                     span, job.span = job.span, None
+                    job.ended_at = self._clock()
             if progress is not None:
                 job.done, job.total, message = progress
                 job.message = redact_secrets(str(message or ""))[:500]
@@ -276,6 +292,10 @@ class JobService:
         if persist:
             logger.trace(f"job {job.job_id} ({job.kind}): {job.state}")
             self._persist(job)
+        if ended:   # the whole outcome on disk first; only then may memory let it go
+            self._store_outcome(job)
+            with self._lock:
+                self._let_go_finished()
         if span is not None:
             logger.end_perf(span, failed=job.state != "done")
         if ended:  # every way a job ends passes here: _finish, cancel, and a state set directly (approvals)
@@ -323,8 +343,22 @@ class JobService:
 
     # --- reading and waiting ---------------------------------------------------------------------------------
 
+    def _let_go_finished(self) -> None:
+        """Called with the lock held: lets go from memory of every finished job whose outcome is on disk, HOLD_SECONDS
+        after its end, and of the oldest such ones beyond `keep`. Nothing is lost: _get reads the outcome back."""
+        now = self._clock()
+        done = sorted((j for j in self._jobs.values() if j.finished and j.stored and j.ended_at is not None),
+                      key=lambda j: j.ended_at or 0.0)
+        over = max(0, len(done) - self.keep)
+        for index, job in enumerate(done):
+            if index < over or now - (job.ended_at or now) >= HOLD_SECONDS:
+                del self._jobs[job.job_id]
+
     def _get(self, job_id: str) -> Job:
+        """Called with the lock held: the job, from memory or, once let go, read back from its outcome on disk."""
         job = self._jobs.get(job_id)
+        if job is None:
+            job = self._read_outcome(job_id)
         if job is None:
             raise JobError(f"Unknown job '{job_id}'. Job ids come from the tool that started the job; do not guess "
                            "them.")
@@ -336,7 +370,7 @@ class JobService:
 
     def owner_of(self, job_id: str) -> Optional[str]:
         with self._lock:
-            job = self._jobs.get(job_id)
+            job = self._jobs.get(job_id) or self._read_outcome(job_id)
             return job.owner if job is not None else None
 
     def list(self, owner: Optional[str] = None) -> List[Job]:
@@ -416,6 +450,66 @@ class JobService:
         except OSError as e:
             logger.warning(f"Could not keep the summary of job {job.job_id}: {e}")
 
+    def _outcome_path(self, job_id: str) -> Optional[Path]:
+        if self.folder is None or not JOB_ID_RE.fullmatch(str(job_id or "")):
+            return None
+        return self.folder / OUTCOMES / f"{job_id}.json"
+
+    def _store_outcome(self, job: Job) -> None:
+        """Writes the ended job's whole outcome to its record (private, atomic); job.stored says it is there. A result
+        that is no JSON, or a disk that refuses, keeps the job in memory instead."""
+        path = self._outcome_path(job.job_id)
+        if path is None:
+            return
+        with self._lock:
+            record = {"job_id": job.job_id, "kind": job.kind, "owner": job.owner, "state": job.state,
+                      "created": job.created, "updated": job.updated, "done": job.done, "total": job.total,
+                      "message": job.message, "result": job.result, "error": job.error, "note": job.note,
+                      "end_reason": job.end_reason, "version": job.version}
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(path.parent, 0o700)
+            text = json.dumps(record)
+            fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{job.job_id}.", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, path)
+            except BaseException:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+                raise
+        except (OSError, TypeError, ValueError) as e:
+            logger.warning(f"Could not keep the outcome of job {job.job_id}; it stays in memory: "
+                           f"{e.__class__.__name__}")
+            return
+        with self._lock:
+            job.stored = True
+
+    def _read_outcome(self, job_id: str) -> Optional[Job]:
+        """The ended job read back from its outcome record (None when there is none or it cannot be read)."""
+        path = self._outcome_path(job_id)
+        if path is None:
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or data.get("job_id") != job_id or data.get("state") not in TERMINAL_STATES \
+                or data.get("kind") not in JOB_KINDS:
+            return None
+        job = Job(job_id, data["kind"], str(data.get("owner") or ""), data["state"], str(data.get("created") or ""),
+                  str(data.get("updated") or ""), done=data.get("done"), total=data.get("total"),
+                  message=str(data.get("message") or ""), result=data.get("result"), error=data.get("error"),
+                  note=str(data.get("note") or ""), end_reason=data.get("end_reason"),
+                  version=int(data.get("version") or 0), stored=True)
+        if job.state == "cancelled":
+            job.cancel_event.set()
+        return job
+
     @staticmethod
     def _mtime(path: Path) -> float:
         try:
@@ -432,6 +526,20 @@ class JobService:
                 old.unlink()
             except OSError:
                 pass
+            outcome = self._outcome_path(old.stem)   # a job's record goes with its summary, never earlier
+            if outcome is not None:
+                try:
+                    outcome.unlink()
+                except OSError:
+                    pass
+        # a temporary file of a process that died between writing and renaming it (never one being written now)
+        cutoff = time.time() - TMP_STALE_SECONDS
+        for left in [*self.folder.glob(".job_*.tmp"), *self.folder.glob(f"{OUTCOMES}/.job_*.tmp")]:
+            if 0.0 < self._mtime(left) < cutoff:
+                try:
+                    left.unlink()
+                except OSError:
+                    pass
 
     def summaries(self) -> List[Dict[str, Any]]:
         """Kept summaries of every process's jobs, newest first (for the GUI and the CLI)."""

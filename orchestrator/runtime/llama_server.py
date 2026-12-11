@@ -58,6 +58,7 @@ import psutil
 import requests
 from pydantic import BaseModel, Field
 
+from orchestrator.utils.process_identity import same_start
 from orchestrator.runtime.catalog import GPU_BACKENDS, ModelEntry, RuntimeAsset, RuntimeCatalog, load_catalog
 from orchestrator.runtime.hardware import (BackendChoice, CacheBudget, HardwareInfo, Runner,
                                            CACHE_SETTINGS, KEEP_MINUTES_HARD_LIMIT, backend_choice, cache_number,
@@ -376,7 +377,7 @@ def owned_process(state: Optional[dict]) -> Optional[psutil.Process]:
         return None
     try:
         proc = psutil.Process(int(state["pid"]))
-        if abs(proc.create_time() - float(state["create_time"])) > 0.01:
+        if not same_start(proc.create_time(), state["create_time"]):
             return None
         if proc.status() == psutil.STATUS_ZOMBIE:
             return None

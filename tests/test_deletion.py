@@ -151,6 +151,7 @@ DELETION_SITES = {
     ("orchestrator/Core/disk_plan.py", "ReservationLedger._save"): TEMP,
     ("orchestrator/Core/ditto_manager.py", "ChatHistory.save"): TEMP,
     ("orchestrator/Core/job_service.py", "JobService._persist"): TEMP,
+    ("orchestrator/Core/job_service.py", "JobService._store_outcome"): TEMP,   # its own .tmp when the write fails
     ("orchestrator/Core/request_store.py", "RequestStore.save"): TEMP,
     ("orchestrator/Core/secrets_manager.py", "SecretsManager._write_atomic"): TEMP,
     ("orchestrator/Core/trash.py", "Trash._save"): TEMP,
@@ -303,6 +304,9 @@ DELETION_SITES = {
     ("orchestrator/runtime/bundle/root_helper.py", "engine_builder.build"): CONTAINERS,
     ("orchestrator/runtime/build/executor.py", "DockerEngine.run"): CONTAINERS,
     ("orchestrator/runtime/container_server.py", "DittoDocker.run_check"): CONTAINERS,   # checks of Ditto's image
+    # a run's container whose process provably ended (its label names it; never one without the framework's label,
+    # never Ditto's server or the search engine, which carry none): DESIGN round 144
+    ("orchestrator/utils/docker_engine.py", "sweep_dead_containers"): CONTAINERS,
     # the framework's own local model server
     ("orchestrator/runtime/llama_server.py", "LocalLLMRuntime._open_log"): OWN_SERVER,
     ("orchestrator/runtime/llama_server.py", "LocalLLMRuntime._launch"): OWN_SERVER,

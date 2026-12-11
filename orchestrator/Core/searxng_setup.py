@@ -150,8 +150,8 @@ def start(client: Any, settings: Path, secret: str) -> str:
         except ImageNotFound:
             client.images.pull(IMAGE)
         from orchestrator.utils.docker_engine import create_container
-        container = create_container(
-            client, image=IMAGE, name=CONTAINER,
+        container = create_container(   # a service that outlives the process: no process label (DESIGN round 144)
+            client, image=IMAGE, name=CONTAINER, ends_with_process=False,
             environment={"SEARXNG_SECRET": secret},
             ports={f"{CONTAINER_PORT}/tcp": (HOST_ADDRESS, HOST_PORT)},
             volumes={str(Path(settings).parent): {"bind": "/etc/searxng", "mode": "rw"},

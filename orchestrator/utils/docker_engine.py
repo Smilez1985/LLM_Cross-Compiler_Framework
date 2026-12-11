@@ -41,7 +41,7 @@ import threading
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Mapping, MutableMapping, Optional, Sequence
+from typing import Any, Callable, List, Mapping, MutableMapping, Optional, Sequence
 
 # Docker's sockets on Linux: the system daemon (both names point to the same place on current systems).
 DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
@@ -381,15 +381,74 @@ def _rootless(client: Any) -> bool:
     return rootless
 
 
-def create_container(client: Any, **kwargs: Any) -> Any:
+# Every run cleans up after itself (DESIGN round 144): a container that ends with the process that made it carries
+# this label, "<host>|<pid>|<process start time>" of that process. A process killed before its `finally` (which
+# removes the container) leaves it running; the next build removes the containers of this host whose process is gone
+# (sweep_dead_containers). The start time keeps a reused pid from counting as the old process.
+PROCESS_LABEL = "org.llm-framework.process"
+
+
+def process_label() -> str:
+    """This process as PROCESS_LABEL names it: host, pid and start time (utils/process_identity)."""
+    from orchestrator.utils.process_identity import this_process
+    pid, started = this_process()
+    return f"{socket.gethostname()}|{pid}|{started if started is not None else ''}"
+
+
+def label_process_gone(value: str, *, host: Optional[str] = None) -> bool:
+    """True only when PROCESS_LABEL `value` names a process of this host (`host`: this computer's name) that is
+    provably gone (utils/process_identity.is_running). A label of another host, one that cannot be read, or a process
+    that cannot be inspected counts as running: never removed on a guess."""
+    from orchestrator.utils.process_identity import is_running
+    parts = str(value or "").split("|")
+    if len(parts) != 3 or parts[0] != (host if host is not None else socket.gethostname()):
+        return False
+    try:
+        pid = int(parts[1])
+        started = float(parts[2]) if parts[2] else None
+    except ValueError:
+        return False
+    return not is_running(pid, started)
+
+
+def sweep_dead_containers(client: Any, log: Optional[Callable[[str], None]] = None) -> List[str]:
+    """Removes (forced) every container with PROCESS_LABEL whose process on this host is gone (label_process_gone):
+    a build's container that a killed process left running. Never a container without the label (another program's,
+    or one meant to outlive its process: Ditto's server, the search engine), never one of a living process or another
+    host. Returns the short ids removed; each is named in the framework's log with its label. Never raises."""
+    removed: List[str] = []
+    try:
+        found = client.containers.list(all=True, filters={"label": PROCESS_LABEL})
+    except Exception:  # noqa: BLE001 - no engine, or it did not answer: nothing to sweep now
+        return removed
+    for container in found:
+        try:
+            value = str((getattr(container, "labels", None) or {}).get(PROCESS_LABEL, ""))
+            if not label_process_gone(value):
+                continue
+            container.remove(force=True)
+            short = str(getattr(container, "short_id", "") or str(container.id)[:12])
+            removed.append(short)
+            if log is not None:
+                log(f"Removed container {short} of an ended process ({PROCESS_LABEL}={value}).")
+        except Exception:  # noqa: BLE001 - gone meanwhile, or the engine refused: the next build tries again
+            continue
+    return removed
+
+
+def create_container(client: Any, *, ends_with_process: bool = True, **kwargs: Any) -> Any:
     """client.containers.create(**kwargs) for every container of the framework (the build stages, the llama.cpp builder,
-    Ditto's check and server containers). Under rootless Podman a container that runs as a user other than root (the
-    sandbox runs as the person, utils/sandbox.py) also gets Podman's user namespace mode keep-id: the person's uid is
-    then the same inside the container as outside, so the container writes the person's bind-mounted folders and
-    what it writes belongs to the person, as with Docker. Without it the folders look like root's inside and the build
-    stops with "Permission denied". docker-py's create() refuses any userns_mode but "host", so there the request goes
-    through docker-py's own conversion of create()'s arguments (docker 7.2.0) and the low-level API, and the container
-    comes back exactly as create() returns it."""
+    Ditto's check and server containers). A container that ends with this process (`ends_with_process`, every one but a
+    service meant to outlive it: Ditto's server, the search engine) gets PROCESS_LABEL, so a later build removes it when
+    this process is gone without having removed it (sweep_dead_containers). Under rootless Podman a container that runs
+    as a user other than root (the sandbox runs as the person, utils/sandbox.py) also gets Podman's user namespace mode
+    keep-id: the person's uid is then the same inside the container as outside, so the container writes the person's
+    bind-mounted folders and what it writes belongs to the person, as with Docker. Without it the folders look like
+    root's inside and the build stops with "Permission denied". docker-py's create() refuses any userns_mode but "host",
+    so there the request goes through docker-py's own conversion of create()'s arguments (docker 7.2.0) and the
+    low-level API, and the container comes back exactly as create() returns it."""
+    if ends_with_process:
+        kwargs = dict(kwargs, labels={**dict(kwargs.get("labels") or {}), PROCESS_LABEL: process_label()})
     devices = [str(d) for d in kwargs.get("devices") or []]
     if any(d.split(":", 1)[0].startswith("/dev/dri") for d in devices) and rootless_podman(client):
         # The render node under rootless Podman: the person's own groups, not the host's (unmapped) gids.

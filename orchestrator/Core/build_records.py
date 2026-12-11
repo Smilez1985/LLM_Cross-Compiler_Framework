@@ -13,10 +13,9 @@ import os
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
-import psutil
-
+from orchestrator.utils import process_identity
 from orchestrator.utils.helpers import redact_secrets
 
 RECORDS_FOLDER = "build_records"
@@ -29,17 +28,10 @@ def records_dir(cache_dir: Path) -> Path:
     return Path(cache_dir) / RECORDS_FOLDER
 
 
-def _process_started(pid: int) -> Optional[float]:
-    try:
-        return psutil.Process(pid).create_time()
-    except (psutil.Error, OSError, ValueError):
-        return None
-
-
 def this_process() -> Dict[str, Any]:
-    """pid and start time of this process: together they identify it even after its pid is reused."""
-    pid = os.getpid()
-    return {"pid": pid, "process_started": _process_started(pid)}
+    """pid and start time of this process (utils/process_identity): together they name it after its pid is reused."""
+    pid, started = process_identity.this_process()
+    return {"pid": pid, "process_started": started}
 
 
 def _private_folder(folder: Path) -> None:
@@ -74,18 +66,9 @@ def write_record(folder: Path, record: Dict[str, Any]) -> None:
 
 
 def is_alive(record: Dict[str, Any]) -> bool:
-    """Whether the process that runs the build still exists (same pid and same start time)."""
-    try:
-        pid = int(record.get("pid") or 0)
-    except (TypeError, ValueError):
-        return False
-    if pid <= 0:
-        return False
-    started = _process_started(pid)
-    recorded = record.get("process_started")
-    if started is None:
-        return False
-    return recorded is None or abs(float(recorded) - started) < 2.0
+    """Whether the process that runs the build still exists (same pid and same start time; one that cannot be
+    inspected counts as running, so a running build is never offered for deletion as interrupted)."""
+    return process_identity.is_running(record.get("pid") or 0, record.get("process_started"))
 
 
 def read_records(folder: Path) -> List[Dict[str, Any]]:
