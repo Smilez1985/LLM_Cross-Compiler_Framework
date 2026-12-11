@@ -58,6 +58,10 @@ def dead(path: Path) -> None:
     listening(path).close()
 
 
+
+# every container that ends with its process names it (DESIGN round 144; docker_engine.sweep_dead_containers)
+OWN_PROCESS = {docker_engine.PROCESS_LABEL: docker_engine.process_label()}
+
 class FakeClient:
     def __init__(self, version=None, error=None):
         self._version, self._error, self.asked = version, error, 0
@@ -452,7 +456,7 @@ class TestRootlessPodmanKeepsThePersonsUid:
         assert docker_engine.create_container(client, image="example", command=["x"], user="1000:1000",
                                               volumes={"/a": {"bind": "/b", "mode": "rw"}}) == "c"
         assert calls == [{"image": "example", "command": ["x"], "user": "1000:1000",
-                          "volumes": {"/a": {"bind": "/b", "mode": "rw"}}}]
+                          "volumes": {"/a": {"bind": "/b", "mode": "rw"}}, "labels": OWN_PROCESS}]
 
     def test_rootless_is_asked_once_per_client(self, monkeypatch):
         api = RealApiClient(monkeypatch)
@@ -706,7 +710,7 @@ class TestRootlessDocker:
     def test_the_persons_container_runs_as_root_there(self):
         client, calls = self._client({"SecurityOptions": ["name=seccomp,profile=builtin", "name=rootless"]})
         docker_engine.create_container(client, image="example", user="1000:1000", read_only=True)
-        assert calls == [{"image": "example", "user": "0:0", "read_only": True}]
+        assert calls == [{"image": "example", "user": "0:0", "read_only": True, "labels": OWN_PROCESS}]
 
     def test_rootful_docker_keeps_the_persons_uid(self):
         client, calls = self._client({"SecurityOptions": ["name=seccomp,profile=builtin"]})

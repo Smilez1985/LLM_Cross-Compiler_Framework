@@ -464,20 +464,15 @@ def require(checks: List[DiskCheck], what: str = "this build", estimate: bool = 
 # --- the reservation ledger ----------------------------------------------------------------------------------------
 
 def _process_alive(pid: int, started: Optional[float]) -> bool:
-    try:
-        import psutil
-        created = psutil.Process(int(pid)).create_time()
-    except Exception:  # noqa: BLE001 - gone, or not inspectable: a reservation of a process that ended
-        return False
-    return started is None or abs(float(started) - created) < 2.0
+    """A reservation of a process that provably ended is dropped (utils/process_identity; one that cannot be
+    inspected keeps it until LEDGER_MAX_AGE)."""
+    from orchestrator.utils.process_identity import is_running
+    return is_running(pid, started)
 
 
 def _this_process() -> Tuple[int, Optional[float]]:
-    try:
-        import psutil
-        return os.getpid(), psutil.Process(os.getpid()).create_time()
-    except Exception:  # noqa: BLE001
-        return os.getpid(), None
+    from orchestrator.utils.process_identity import this_process
+    return this_process()
 
 
 class ReservationLedger:

@@ -954,6 +954,7 @@ class BuildEngine:
         bid = config.build_id
         prog = self._builds[bid]
         outcome = BuildStatus.FAILED
+        self._sweep_dead_containers()
         try:
             outcome = self._execute_build_stages(config, prog)
         finally:
@@ -2527,6 +2528,14 @@ class BuildEngine:
             raise ValueError("only pinned https addresses are fetched")
         with urllib.request.urlopen(url, timeout=120) as response:  # nosec B310 - pinned https URL, sha256-checked
             return response.read(200 * 1024 * 1024)
+
+    def _sweep_dead_containers(self) -> None:
+        """Before a build's first container: the containers a killed process of this host left running go (DESIGN
+        round 144); its build folder stays under the rules of an interrupted build. Never fails the build."""
+        if self.docker_client is None:
+            return
+        from orchestrator.utils.docker_engine import sweep_dead_containers
+        sweep_dead_containers(self.docker_client, log=self.logger.warning)
 
     def _docker(self) -> Any:
         """The container engine's client (DESIGN round 140): a build step that needs it reads it here; without one it
