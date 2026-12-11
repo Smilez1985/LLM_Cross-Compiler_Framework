@@ -759,6 +759,26 @@ def posix_shell(name: str = "bash"):
     return None
 
 
+# What a board's installation runs with (DeploymentManager._install_job, started by RemoteSession.detached_command):
+# a POSIX sh of this host stands in for the board's only when it has them too. A runner image can ship a Git for
+# Windows without one of them; the job then ends with 127 ("command not found"), which says nothing about the code.
+BOARD_INSTALL_TOOLS = ("nohup", "unzip")
+
+
+def missing_tools(sh: str, tools) -> list:
+    """The `tools` the POSIX shell `sh` cannot find (`command -v`), in their order; an empty list when it has all."""
+    probe = subprocess.run([sh, "-c", 'for t in "$@"; do command -v "$t" >/dev/null 2>&1 || echo "$t"; done', "_",
+                            *tools], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    return probe.stdout.split()
+
+
+def stand_in_skip_reason(sh: str, tools) -> str:
+    """Why `sh` cannot stand in for a board that runs `tools` ("" when it can)."""
+    missing = missing_tools(sh, tools)
+    return (f"the POSIX sh standing in for the board ({sh}) has no {', '.join(missing)}; a board has them"
+            if missing else "")
+
+
 NO_POSIX_BASH = ("needs a POSIX bash: on Windows `bash` on PATH is the WSL launcher (no distribution on the runner) "
                  "and no Git for Windows bash was found")
 
