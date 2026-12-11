@@ -27,6 +27,7 @@ from orchestrator.tools.audit import AuditLog
 from orchestrator.tools.output import ToolOutput
 from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolRegistry, ToolSpec
+from test_activity import FLUSH_SECONDS   # what is written, not how fast (a loaded Windows runner)
 
 KEY = b"c" * 32                       # stands in for the audit key from the keyring
 SECRET = "hf_" + "Zq9" * 12           # the shape of a Hugging Face token, made up
@@ -89,7 +90,7 @@ def test_the_reader_shows_what_ditto_and_apps_do_and_leaves_the_person_out(tmp_p
     writer.write("ditto_answer", FeedSender(role="ditto", caller="ditto"), ai_text="Two targets:\nrk3588 and x86",
                  ai_text_kind="answer")
     writer.write("person_message", FeedSender(role="person"), person_text="what do you know?")
-    assert producer.flush()
+    assert producer.flush(FLUSH_SECONDS)
     before = (registry.audit.count(), len(feed.after(0, view="all").entries))
     lines = reader.poll()
     shown = [entry.shown() for entry in lines]
@@ -181,7 +182,7 @@ def test_filters_pause_clear_and_copy(qapp, tmp_path):
     try:
         registry.call("start_build", {}, ToolContext("mcp", client="App One"))
         registry.call("list_targets", {}, ToolContext("ditto"))
-        producer.flush()
+        producer.flush(FLUSH_SECONDS)
         console.follower.push(console.follower.reader.poll())
         console.take()
         assert len(console.shown_text().splitlines()) == 4
@@ -216,7 +217,7 @@ def test_this_processs_activity_rows_come_at_once(qapp, tmp_path):
     console = DittoConsole(framework, start=False)
     try:
         registry.call("start_build", {}, ToolContext("mcp"))
-        assert producer.flush()
+        assert producer.flush(FLUSH_SECONDS)
         assert console.take() == 1 and "Started a build" in console.shown_text(), "the listener, before any look"
     finally:
         console.stop()
@@ -340,7 +341,7 @@ def test_the_command_line_prints_the_same_lines(cli_framework):
     registry.call("start_build", {"api_key": SECRET}, ToolContext("mcp", client="App One"))
     registry.call("list_targets", {}, ToolContext("ditto"))
     registry.call("list_targets", {}, ToolContext("cli"))
-    cli_framework.activity.flush()
+    cli_framework.activity.flush(FLUSH_SECONDS)
     before = registry.audit.count()
     result = invoke("ditto", "console")
     assert result.exit_code == 0, result.output
