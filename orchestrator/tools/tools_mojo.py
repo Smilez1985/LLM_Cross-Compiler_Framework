@@ -107,8 +107,8 @@ class MojoMiracleOut(ToolOutput):
 
 class ReadFrameworkLogIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    level: Literal["debug", "info", "warning", "error"] = Field(default="warning",
-                                                                description="The lowest level (default warning)")
+    level: Literal["trace", "debug", "info", "warning", "error"] = Field(
+        default="warning", description="The lowest level (default warning; trace: also the finest entries)")
     since_minutes: int = Field(default=1440, ge=0, le=525600,
                                description="Only the last minutes (default 1440, a day; 0: all)")
     part: str = Field(default="", max_length=64, pattern=r"^[\w.:-]*$",

@@ -1290,6 +1290,9 @@ class RecordingLogger:
     def info(self, msg, *args, **kwargs):
         self._add("info", msg, *args, **kwargs)
 
+    def trace(self, msg, *args, **kwargs):  # FrameworkLogger's finest level (DESIGN round 143)
+        self._add("trace", msg, *args, **kwargs)
+
     def debug(self, msg, *args, **kwargs):
         self._add("debug", msg, *args, **kwargs)
 

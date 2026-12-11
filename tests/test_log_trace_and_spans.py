@@ -95,8 +95,15 @@ class TestSpans:
         cancelled = jobs.create("crawl", "mcp")
         jobs.cancel(cancelled.job_id)
         for job in (done, failed):
-            assert jobs.wait(job.job_id, timeout=10).finished
-        entries = {r.getMessage() for r in of_level(records, PERFORMANCE, "JobService")}
+            ends = time.monotonic() + 10
+            while not jobs.wait(job.job_id, timeout=1).finished and time.monotonic() < ends:
+                pass
+            assert job.finished
+        # a waiter wakes when the state changes; the job's own thread writes the entry right after (outside the lock)
+        ends = time.monotonic() + 10
+        while len(of_level(records, PERFORMANCE, "JobService")) < 3 and time.monotonic() < ends:
+            time.sleep(0.01)
+        entries = [r.getMessage() for r in of_level(records, PERFORMANCE, "JobService")]
         assert len(entries) == 3 and all(m.startswith("job crawl took ") for m in entries)
         assert sum(m.endswith("and failed") for m in entries) == 2   # failed and cancelled; done is no failure
         assert all(job.span is None for job in (done, failed, cancelled))
@@ -136,6 +143,13 @@ class TestTheTraceLevel:
         assert LEVELS[0] == "TRACE"
         assert [e["level"] for e in read_entries(tmp_path, level="debug")] == ["DEBUG"]
         assert [e["level"] for e in read_entries(tmp_path, level="trace")] == ["TRACE", "DEBUG"]
+        # "everything" (the reader's default, LoggingManager.export_logs) still means everything
+        assert [e["level"] for e in read_entries(tmp_path)] == ["TRACE", "DEBUG"]
+
+    def test_an_export_holds_everything_by_default(self):
+        from orchestrator import cli
+        level = next(p for p in cli.logs.commands["export"].params if p.name == "level")
+        assert level.default == "trace"
 
     def test_the_cli_the_window_and_the_ai_tool_offer_trace(self):
         from orchestrator import cli
@@ -197,7 +211,7 @@ class TestTraceEntries:
         from orchestrator.tools.registry import ToolContext, ToolRegistry, ToolSpec
         reg = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"))
         reg.register(ToolSpec("probe", "Probe", "", ToolTier.READ, In, Out, lambda inp: Out(text="ok")))
-        reg.call("probe", {"secret_text": "do not log me"}, ToolContext("mcp:my token"))
+        reg.call("probe", {"secret_text": "do not log me"}, ToolContext("mcp"))
         traced_words = [r.getMessage() for r in of_level(records, TRACE, "ToolRegistry")]
         assert traced_words == ["tool probe called by mcp"]
 

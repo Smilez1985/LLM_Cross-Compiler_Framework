@@ -25,8 +25,8 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHB
 from orchestrator.gui.plain import button_text, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
 
-LEVELS = ("info", "warning", "error", "debug")   # the CLI's --level choices, the default first
-PART_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")   # `llm-cli logs level PART LEVEL`
+LEVELS = ("info", "warning", "error", "debug", "trace")   # the CLI's --level choices, the default first
+PART_LEVELS = ("TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")   # `llm-cli logs level PART LEVEL`
 
 
 def choose_export_file(parent: Any, title: str, start: str, filters: str) -> str:

@@ -343,28 +343,59 @@ class MemoryHandler(logging.Handler):
 # PERFORMANCE TRACKING
 # ============================================================================
 
-class PerformanceTracker:
-    """Performance tracking for logging"""
-    
-    def __init__(self):
-        self.active_operations: Dict[str, float] = {}
-        self._lock = threading.Lock()
-    
-    def start_operation(self, operation_id: str) -> str:
-        """Start tracking an operation"""
-        with self._lock:
-            start_time = time.perf_counter()
-            self.active_operations[operation_id] = start_time
-            return operation_id
-    
-    def end_operation(self, operation_id: str) -> Optional[float]:
-        """End tracking and return execution time in ms"""
-        with self._lock:
-            start_time = self.active_operations.pop(operation_id, None)
-            if start_time is not None:
-                execution_time = (time.perf_counter() - start_time) * 1000
-                return execution_time
-            return None
+@dataclass(frozen=True)
+class PerfSpan:
+    """A step whose start and end lie in different places (FrameworkLogger.start_perf): its part (the logger's name),
+    its step, from how many milliseconds its duration is written, and when it began (time.perf_counter). The caller
+    keeps it, so a step that never ends leaves nothing behind (DESIGN round 143)."""
+    part: str
+    step: str
+    threshold_ms: float
+    began: float
+
+
+class FrameworkLogger(logging.Logger):
+    """The framework's logger (step 8 of the one log, DESIGN round 143): a logging.Logger that also writes the level
+    TRACE and the duration of a step whose start and end lie in different places, in the same entry as log_step. The
+    logger class from the moment this module is imported (logging.setLoggerClass below); get_logger hands out only
+    these."""
+
+    def trace(self, message: str, *args: Any, **kwargs: Any) -> None:
+        """An entry at the level TRACE (below DEBUG): written only where a part's level is TRACE. Closed words only:
+        a name, a kind, a state, never an argument's value, a path or a person's text."""
+        if self.isEnabledFor(LogLevel.TRACE.value):
+            self._log(LogLevel.TRACE.value, message, args, **kwargs)
+
+    def start_perf(self, step: str, threshold_ms: float = 0.0) -> PerfSpan:
+        """The span of `step` in this logger's part, begun now; end_perf(span) writes its duration when it took
+        `threshold_ms` or longer (0: always)."""
+        return PerfSpan(self.name, step, float(threshold_ms), time.perf_counter())
+
+    def end_perf(self, span: PerfSpan, failed: bool = False) -> float:
+        """Ends `span`: its duration as one PERFORMANCE entry (`step`, `part`, `duration_ms`, "and failed" when
+        `failed`), the same entry log_step writes, and in the logging statistics. Returns the duration in ms; logging
+        never changes the step's outcome."""
+        duration_ms = (time.perf_counter() - span.began) * 1000
+        try:
+            if _logging_manager is not None:
+                _logging_manager.metrics.record_message("PERFORMANCE", span.part, duration_ms)
+            _log_duration(self, span.part, span.step, duration_ms, span.threshold_ms, failed)
+        except Exception:  # noqa: BLE001 - logging never changes the step's outcome
+            pass
+        return duration_ms
+
+
+logging.setLoggerClass(FrameworkLogger)
+
+
+def framework_logger(logger: logging.Logger) -> FrameworkLogger:
+    """`logger` as the framework's logger: one made before this module was imported (still a plain logging.Logger)
+    becomes one; its handlers, level and filters stay (the class only adds methods)."""
+    if not isinstance(logger, FrameworkLogger):
+        logger.__class__ = FrameworkLogger
+    if not isinstance(logger, FrameworkLogger):   # a logger class that refuses the change
+        raise TypeError(f"the logger {logger.name!r} cannot become the framework's logger")
+    return logger
 
 
 class LoggingMetrics:
@@ -436,7 +467,6 @@ class LoggingManager:
     
     def __init__(self):
         self.logger_configs: Dict[str, LoggerConfig] = {}
-        self.performance_tracker = PerformanceTracker()
         self.metrics = LoggingMetrics()
         self.memory_handler: Optional[MemoryHandler] = None
         self._initialized = False
@@ -564,7 +594,7 @@ class LoggingManager:
         if self.memory_handler:
             root_logger.addHandler(self.memory_handler)
     
-    def get_logger(self, name: str) -> logging.Logger:
+    def get_logger(self, name: str) -> FrameworkLogger:
         """
         Get configured logger instance.
         
@@ -572,10 +602,10 @@ class LoggingManager:
             name: Logger name
             
         Returns:
-            logging.Logger: Configured logger
+            FrameworkLogger: Configured logger (trace, start_perf and end_perf)
         """
-        logger = logging.getLogger(name)
-        
+        logger = framework_logger(logging.getLogger(name))
+
         # Find best matching configuration
         config = self._find_logger_config(name)
         
@@ -583,10 +613,6 @@ class LoggingManager:
             self._configure_logger(logger, config)
         if self.part_levels:
             self._apply_part_level(name, logger)
-
-        # Add performance tracking methods
-        self._add_performance_methods(logger, config)
-        
         return logger
     
     def _find_logger_config(self, name: str) -> Optional[LoggerConfig]:
@@ -652,45 +678,6 @@ class LoggingManager:
             return self.memory_handler
         
         return None
-    
-    def _add_performance_methods(self, logger: logging.Logger, config: Optional[LoggerConfig]):
-        """Add performance tracking methods to logger"""
-        
-        def start_performance_tracking(operation_name: str) -> str:
-            """Start tracking operation performance"""
-            operation_id = f"{logger.name}_{operation_name}_{int(time.time()*1000)}"
-            self.performance_tracker.start_operation(operation_id)
-            return operation_id
-        
-        def end_performance_tracking(operation_id: str, message: str = ""):
-            """End tracking and log performance"""
-            execution_time = self.performance_tracker.end_operation(operation_id)
-            if execution_time is not None:
-                # Record metrics
-                self.metrics.record_message(
-                    'PERFORMANCE', 
-                    logger.name, 
-                    execution_time
-                )
-                
-                # Log performance if enabled and above threshold
-                if (config and config.enable_performance_tracking and 
-                    execution_time >= config.performance_threshold_ms):
-                    
-                    logger.log(
-                        LogLevel.PERFORMANCE.value,
-                        f"Performance: {message} took {execution_time:.2f}ms",
-                        extra={'execution_time_ms': execution_time}
-                    )
-        
-        def trace(message: str, *args, **kwargs):
-            """Log trace level message"""
-            logger.log(LogLevel.TRACE.value, message, *args, **kwargs)
-        
-        # Add methods to logger
-        logger.start_perf = start_performance_tracking
-        logger.end_perf = end_performance_tracking
-        logger.trace = trace
     
     def _apply_part_level(self, name: str, logger: logging.Logger) -> None:
         level = part_level_for(name, self.part_levels)
@@ -819,7 +806,7 @@ _logging_manager: Optional[LoggingManager] = None
 # The levels per part (step 7 of the one log): the person's setting {part: level}. A part is a logger name (the
 # `part` of `llmcf logs show`) or a dotted prefix of one; an AI reads the setting (get_settings), never changes it.
 LOG_LEVELS_SETTING = "log_levels"
-PART_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+PART_LEVELS = ("TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 MAX_PARTS = 50
 _PART = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]{0,63}(?:\.[A-Za-z_][A-Za-z0-9_-]{0,63}){0,7}$")
 
@@ -931,7 +918,7 @@ def setup_logging(config_file: Optional[Path] = None,
     return _logging_manager
 
 
-def get_logger(name: str = "framework") -> logging.Logger:
+def get_logger(name: str = "framework") -> FrameworkLogger:
     """
     Get framework logger instance.
     
@@ -939,7 +926,7 @@ def get_logger(name: str = "framework") -> logging.Logger:
         name: Logger name (e.g., 'orchestrator.core.builder')
         
     Returns:
-        logging.Logger: Configured logger with performance tracking
+        FrameworkLogger: Configured logger (trace, start_perf and end_perf)
     """
     global _logging_manager
     
