@@ -7369,7 +7369,7 @@ def _doctor_free_space(framework, heading: str = "Tier 2: the framework's build 
 # LOGS (the framework's one log the person and Ditto read: framework.log of every process)
 # ============================================================================
 
-LOG_LEVEL_CHOICE = click.Choice(["debug", "info", "warning", "error"], case_sensitive=False)
+LOG_LEVEL_CHOICE = click.Choice(["trace", "debug", "info", "warning", "error"], case_sensitive=False)
 
 
 @cli.group()
@@ -7415,7 +7415,7 @@ def logs_show(ctx: FrameworkContext, level: str, since: int, part: str, lines: i
 
 @logs.command('export')
 @click.argument('file', type=click.Path(dir_okay=False, writable=True))
-@click.option('--level', type=LOG_LEVEL_CHOICE, default="debug", show_default=True,
+@click.option('--level', type=LOG_LEVEL_CHOICE, default="trace", show_default=True,
               help='The lowest level exported')
 @click.option('--since', 'since', type=click.IntRange(min=0), default=0, metavar='MINUTES',
               help='Only the last MINUTES minutes (0: all)')
@@ -7437,7 +7437,7 @@ def logs_export(ctx: FrameworkContext, file: str, level: str, since: int, fmt: O
     console.print(f"[green]{len(entries)} entries written to {escape(str(path))} ({chosen}).[/green]")
 
 
-PART_LEVEL_CHOICE = click.Choice(["debug", "info", "warning", "error", "critical"], case_sensitive=False)
+PART_LEVEL_CHOICE = click.Choice(["trace", "debug", "info", "warning", "error", "critical"], case_sensitive=False)
 
 
 @logs.command('level')
@@ -7447,8 +7447,9 @@ PART_LEVEL_CHOICE = click.Choice(["debug", "info", "warning", "error", "critical
 @pass_context
 def logs_level(ctx: FrameworkContext, part: str, level: Optional[str], reset: bool):
     """Give one part of the framework its own log level: PART is a name as `logs show` shows it (for example
-    BuildEngine or ToolRegistry) or a dotted prefix of one (orchestrator.Core covers everything below it), LEVEL debug,
-    info, warning, error or critical. Saved in your settings; this command and every process started later use it
+    BuildEngine or ToolRegistry) or a dotted prefix of one (orchestrator.Core covers everything below it), LEVEL trace
+    (the finest: a board's operations, the tool calls, a job's state changes), debug, info, warning, error or
+    critical. Saved in your settings; this command and every process started later use it
     (a running GUI takes it in Help > Framework Log... or at its next start). Only you set it; an AI may read it."""
     from orchestrator.utils.logging import set_part_level
     if reset == (level is not None):

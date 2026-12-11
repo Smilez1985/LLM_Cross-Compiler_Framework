@@ -1863,6 +1863,8 @@ class ToolRegistry:
                         reason_code=reason_code, **confirmation)
 
         token = _CALL.set((self, ctx.actor))
+        # the tool and the caller's kind (ditto, mcp, cli, gui) only, never an argument (DESIGN round 143)
+        self.logger.trace(f"tool {spec.name} called by {ctx.actor.split(':', 1)[0]}")
         try:
             # a call slower than SLOW_CALL_MS gets its duration in the framework's log; its errors are logged below
             with log_step("ToolRegistry", f"tool {spec.name}", SLOW_CALL_MS, errors=False):

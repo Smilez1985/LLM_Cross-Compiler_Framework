@@ -11,7 +11,8 @@ TEXTS = {
         "logs.intro": "What every process of the framework (the CLI, this window, the MCP server) did and what "
                       "failed: {path}",
         "logs.level": "Level:",
-        "logs.level.debug": "Everything (debug)",
+        "logs.level.debug": "Debug and up",
+        "logs.level.trace": "Everything (trace)",
         "logs.level.info": "Information and up",
         "logs.level.warning": "Warnings and errors",
         "logs.level.error": "Errors only",
@@ -47,7 +48,8 @@ TEXTS = {
         "logs.intro": "Was jeder Prozess des Frameworks (die CLI, dieses Fenster, der MCP-Server) getan hat und was "
                       "fehlschlug: {path}",
         "logs.level": "Stufe:",
-        "logs.level.debug": "Alles (Debug)",
+        "logs.level.debug": "Debug und höher",
+        "logs.level.trace": "Alles (Trace)",
         "logs.level.info": "Informationen und höher",
         "logs.level.warning": "Warnungen und Fehler",
         "logs.level.error": "Nur Fehler",

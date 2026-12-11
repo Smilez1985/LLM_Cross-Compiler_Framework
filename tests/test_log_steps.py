@@ -124,7 +124,9 @@ class TestReader:
                  {"timestamp": "2026-11-27T10:00:01", "level": "TRACE", "logger_name": "x", "message": "t"}]
         (tmp_path / "framework.log").write_text("\n".join(json.dumps(e) for e in lines) + "\n", encoding="utf-8")
         assert [e["level"] for e in read_entries(tmp_path, level="info")] == ["PERFORMANCE"]
-        assert len(read_entries(tmp_path, level="debug")) == 2
+        # TRACE ranks below DEBUG (DESIGN round 143): only the trace level shows it
+        assert [e["level"] for e in read_entries(tmp_path, level="debug")] == ["PERFORMANCE"]
+        assert len(read_entries(tmp_path, level="trace")) == 2
         assert read_entries(tmp_path, level="warning") == []
 
 
