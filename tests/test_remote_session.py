@@ -714,10 +714,13 @@ def test_every_command_reaches_the_login_shell_as_one_sh_c(manager, board, packa
 
 def _login_shell(name, tmp_path):
     """argv that runs a command the way sshd does, through the account's login shell `name`."""
-    from conftest import posix_shell
+    from conftest import BOARD_INSTALL_TOOLS, posix_shell, stand_in_skip_reason
     sh = posix_shell("sh")
     if sh is None:
         pytest.skip("needs a POSIX sh to stand in for the board's sh (on Windows: Git for Windows)")
+    reason = stand_in_skip_reason(sh, BOARD_INSTALL_TOOLS + ("head", "sha256sum", "mktemp", "tail"))
+    if reason:
+        pytest.skip(reason)
     if name == "sh":
         return lambda command: [sh, "-c", command]
     stub = tmp_path / "not_posix_login_shell.py"
@@ -775,7 +778,7 @@ def test_the_commands_do_their_job_under_any_login_shell(login_shell, manager, b
         if on_board(poll).stdout.strip().isdigit():
             break
         time.sleep(0.05)
-    assert on_board(poll).stdout.strip() == "0"
+    assert on_board(poll).stdout.strip() == "0", on_board(by_tool["tail"][0]).stdout   # the installation's log
     assert "installed-on-the-board" in on_board(by_tool["tail"][0]).stdout
     assert (folder.parent / "runs").read_text().splitlines() == ["run"], "deploy.sh ran exactly once"
     assert on_board(by_tool["rm"][-1]).returncode == 0 and not folder.exists()

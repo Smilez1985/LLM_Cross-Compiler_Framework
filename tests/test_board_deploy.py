@@ -28,7 +28,7 @@ from orchestrator.remote import reasons  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
 
 import test_deploy_tools as dt  # noqa: E402
-from conftest import posix_shell  # noqa: E402
+from conftest import BOARD_INSTALL_TOOLS, posix_shell, stand_in_skip_reason  # noqa: E402
 from test_deployment import FakeFramework, config  # noqa: E402,F401
 from orchestrator.remote.session import RemoteSession  # noqa: E402
 
@@ -487,6 +487,9 @@ class TestWaitingForTheBoard:
         sh = posix_shell("sh")
         if sh is None:
             pytest.skip("needs a POSIX sh to stand in for the board's shell (on Windows: Git for Windows)")
+        reason = stand_in_skip_reason(sh, BOARD_INSTALL_TOOLS)
+        if reason:
+            pytest.skip(reason)
         board_dir = tmp_path / "board"
         board_dir.mkdir()
         counter = tmp_path / "runs"
@@ -504,7 +507,8 @@ class TestWaitingForTheBoard:
             if status.exists() and status.read_text().strip():
                 break
             time.sleep(0.05)
-        assert status.read_text().strip() == "0"
+        log = board_dir / dmod.INSTALL_LOG
+        assert status.read_text().strip() == "0", log.read_text() if log.exists() else "no installation log"
         assert counter.read_text().splitlines() == ["run"], "deploy.sh ran exactly once"
         assert "installed" in (board_dir / dmod.INSTALL_LOG).read_text()
 
