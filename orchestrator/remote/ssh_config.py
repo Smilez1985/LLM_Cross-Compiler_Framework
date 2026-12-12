@@ -407,7 +407,8 @@ def prepare(state_dir: Path) -> Path:
     if pending:
         problems = []
         for number, (host, line) in enumerate(pending, 1):
-            keyword = _LINE.match(line).group(1)
+            match = _LINE.match(line)
+            keyword = match.group(1) if match else line.strip()
             where = f" for {host}" if host else " before the first Host block"
             problems.append(LineProblem(number, keyword, "knowingly",
                                         f"{line}{where} has no yes of yours yet (it was changed by hand, or written "

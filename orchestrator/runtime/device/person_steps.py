@@ -586,7 +586,9 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
     except SessionFailure as failed:
         e = failed.error
         if failed.kind == "key_read":   # unreachable, no SSH server, a broken known_hosts file
-            raise unreachable_error(e, host, port, state_dir=state_dir, device_id=device_id, step=step) from None
+            # the failure's own error, or the failure itself when it wraps none
+            raise unreachable_error(e if e is not None else failed, host, port, state_dir=state_dir,
+                                    device_id=device_id, step=step) from None
         if failed.kind == "key_changed":
             _note(state_dir, device_id, step, reasons.HOST_KEY_CHANGED)
             raise BoardStepError(str(ssh_trust.HostKeyChanged(host, port)), "host_key_changed",
@@ -599,7 +601,7 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
                                  "it again before deploying to it.", "other_device") from None
         # the login: authentication, network, a host key that changed meanwhile
         code = reasons.classify(e) if e is not None else None
-        if code not in (None, reasons.AUTH_FAILED):
+        if e is not None and code not in (None, reasons.AUTH_FAILED):
             raise unreachable_error(e, host, port, state_dir=state_dir, device_id=device_id, step=step) from None
         if code == reasons.AUTH_FAILED:
             _note(state_dir, device_id, step, reasons.AUTH_FAILED)

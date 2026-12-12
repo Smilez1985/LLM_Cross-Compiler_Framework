@@ -26,7 +26,7 @@ import subprocess
 import sys
 import threading
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 SETTING = "audio_announcements"
 TIMEOUT = 30.0
@@ -116,17 +116,25 @@ def _mac_voice(say: str, lang: str) -> Optional[str]:
     return None
 
 
-def speech_commands(text: str, lang: str) -> List[Tuple[List[str], Dict[str, Any]]]:
+class RunExtra(TypedDict, total=False):
+    """The subprocess.run arguments a speech engine adds (bytes in, never text mode)."""
+    env: Dict[str, str]
+    creationflags: int
+    input: bytes
+    stdin: int
+
+
+def speech_commands(text: str, lang: str) -> List[Tuple[List[str], RunExtra]]:
     """(argv, extra subprocess.run arguments) of the installed speech engines, in the order they are tried."""
     platform = _platform()
     if platform == "win32":
         exe = _windows_powershell()
         if not exe:
             return []
-        extra = {"env": dict(os.environ, LCF_TTS_TEXT=text, LCF_TTS_LANG=lang),
+        extra: RunExtra = {"env": dict(os.environ, LCF_TTS_TEXT=text, LCF_TTS_LANG=lang),
                  "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)}
         return [([exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS_SCRIPT], extra)]
-    data = {"input": text.encode("utf-8")}
+    data: RunExtra = {"input": text.encode("utf-8")}
     if platform == "darwin":
         say = shutil.which("say")
         if not say:
@@ -136,7 +144,7 @@ def speech_commands(text: str, lang: str) -> List[Tuple[List[str], Dict[str, Any
     commands = []
     spd = shutil.which("spd-say")
     if spd:
-        commands.append(([spd, "-w", "-l", lang, "--", text], {}))
+        commands.append(([spd, "-w", "-l", lang, "--", text], RunExtra()))
     for name in ("espeak-ng", "espeak"):
         exe = shutil.which(name)
         if exe:
@@ -172,7 +180,7 @@ def _speak(text: str, lang: str) -> None:
     try:
         for argv, extra in speech_commands(text, lang):
             if "input" not in extra:
-                extra = dict(extra, stdin=subprocess.DEVNULL)
+                extra = RunExtra(**extra, stdin=subprocess.DEVNULL)
             # Adapted from rag4ll scripts/rag-usb-watcher (MIT, (c) 2026 Smilez1985, https://github.com/Smilez1985/rag4ll).
             try:
                 done = subprocess.run(argv, check=False, timeout=TIMEOUT, stdout=subprocess.DEVNULL,

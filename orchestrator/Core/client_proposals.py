@@ -17,7 +17,7 @@ import json
 import os
 import secrets
 import tempfile
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -108,7 +108,7 @@ class ClientProposalStore:
 
     def add(self, proposal: ClientProposal) -> ClientProposal:
         """Keeps a proposal (with its creation time); refuses the eleventh one of a build request."""
-        proposal = ClientProposal(**{**asdict(proposal), "created": proposal.created or _now()})
+        proposal = replace(proposal, created=proposal.created or _now())
         with file_lock(self._lock_path, timeout=10):
             items = self._read()
             if sum(1 for i in items if i.get("request_id") == proposal.request_id) >= MAX_PER_REQUEST:

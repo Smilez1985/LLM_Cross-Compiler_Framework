@@ -468,9 +468,9 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
             session.close()   # the client of its current login
         else:
             client.close()
-    switched = getattr(paired, "endpoint", None) is not None and getattr(paired, "key", None) is not None
+    switched = paired is not None and paired.endpoint is not None and paired.key is not None
     old_id = device_id_for_host_key(ssh_trust.fingerprint(key))
-    if switched:
+    if paired is not None and switched:
         # the switch to OpenSSH: the board is reached at its new sshd from now on (its own port and host key)
         port, key = paired.endpoint.port, paired.key
     device_id = device_id_for_host_key(ssh_trust.fingerprint(key))

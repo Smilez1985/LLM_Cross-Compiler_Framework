@@ -371,8 +371,11 @@ class BridgeServer:
 
     def _serve(self) -> None:
         while not self._stop.is_set():
+            listener = self._listener
+            if listener is None:   # closed by stop()
+                break
             try:
-                conn = self._listener.accept()
+                conn = listener.accept()
             except (OSError, EOFError):
                 if self._stop.is_set():
                     break

@@ -20,13 +20,14 @@ blocks of a target's target.yml (schemas in orchestrator/schemas/targets.py), ma
   Targets... and the Builder's board line; list_targets and get_target_capabilities carry the same data.
 """
 
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypeGuard
 
 # The server's share, the tight share, the one verdict and the need of the board's memory rule live in memory_estimate
 # (the lower module, which the estimate before the build reads); the warning after the build uses them from here.
 from orchestrator.Core.memory_estimate import SERVER_SHARE, TIGHT_SHARE, memory_need_mib, memory_state  # noqa: F401
-from orchestrator.schemas.targets import (BENCHMARK_VALUES, MEASURED_VALUES, OPTIMIZATION_LEVELS, BenchmarkEntry,
-                                          BenchmarkSource, BoardData, OptimizationProfile, TargetCapabilities)
+from orchestrator.schemas.targets import (BENCHMARK_VALUES, MEASURED_VALUES, OPTIMIZATION_LEVELS,
+                                          PROFILE_CPU_FEATURES, BenchmarkEntry, BenchmarkSource, BoardData, CpuFeature,
+                                          OptimizationProfile, ProfileArch, TargetCapabilities)
 
 DEFAULT_OPTIMIZATION = "balanced"
 # The reference probe of a SoC: the facts the recipe needs for a cross build of a Linux board (decision 8: the plan
@@ -157,7 +158,16 @@ def planned_profile_values(profile: OptimizationProfile, catalog: Any = None) ->
     return {"cmake_options": keep, "cpu_flags": " ".join(plan.verify.get("compile_check_flags") or [])}
 
 
-_MODULE_ARCH = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x86_64"}
+_MODULE_ARCH: Dict[str, ProfileArch] = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "x86_64"}
+
+
+def _profile_features(names: Iterable[str]) -> List[CpuFeature]:
+    """The names among `names` a profile can carry (CpuFeature), in their order."""
+    return [name for name in names if _is_profile_feature(name)]
+
+
+def _is_profile_feature(name: str) -> TypeGuard[CpuFeature]:
+    return name in PROFILE_CPU_FEATURES
 
 
 def generated_profile(architecture: str, probe: Any = None, quantizations: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
@@ -173,14 +183,15 @@ def generated_profile(architecture: str, probe: Any = None, quantizations: Seque
     flag = getattr(probe, "flag", None)
     if callable(flag):
         if arch == "arm64":
-            features = ["neon"] + [name for name, key in _ARM_KEYS.items() if name != "neon" and flag(key) == "ON"]
+            features = _profile_features(["neon"] + [name for name, key in _ARM_KEYS.items()
+                                                     if name != "neon" and flag(key) == "ON"])
         else:
-            features = [key[len("SUPPORTS_"):].lower() for key in X86_FEATURES if flag(key) == "ON"]
+            features = _profile_features(key[len("SUPPORTS_"):].lower() for key in X86_FEATURES if flag(key) == "ON")
         model = re.sub(r"[^a-z0-9.+-]+", "-", str(probe.get("CPU_MODEL") or "").lower()).strip("-")
         cpu = model if re.fullmatch(r"[a-z0-9][a-z0-9.+-]{1,63}", model) else "generic"
         ram = probe.int_value("RAM_TOTAL_MB")
     else:
-        features, cpu, ram = (["neon"] if arch == "arm64" else []), "generic", None
+        features, cpu, ram = _profile_features(["neon"] if arch == "arm64" else []), "generic", None
     memory = ("low_memory" if ram < 4096 else "medium_memory" if ram < 8192 else "high_memory") if ram else \
         "medium_memory"
     base = OptimizationProfile(arch=arch, cpu=cpu, cpu_features=features, memory_profile=memory,
@@ -313,8 +324,10 @@ def newest_measured(records: Iterable[Tuple[Mapping[str, Any], Mapping[str, Any]
         except ValueError:   # a model id or label a benchmark row cannot carry
             continue
         at = str(entry.get("at") or "")
-        key = (row.board.casefold(), row.model, row.quantization.casefold()) if row else None
-        if key is not None and (key not in newest or at > newest[key][0]):
+        if row is None:
+            continue
+        key = (row.board.casefold(), row.model, row.quantization.casefold())
+        if key not in newest or at > newest[key][0]:
             newest[key] = (at, row)
     return [row for _, row in sorted(newest.values(), key=lambda pair: pair[0], reverse=True)]
 

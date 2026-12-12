@@ -39,9 +39,9 @@ class ArchiveRecorder:
 
     def attach(self, registry: Any) -> "ArchiveRecorder":
         """Subscribes to the registry's result observers (nothing happens for a registry without them)."""
-        results = getattr(registry, "results", None)
-        if callable(getattr(results, "subscribe", None)):
-            self._unsubscribe = results.subscribe(self.on_result)
+        subscribe = getattr(getattr(registry, "results", None), "subscribe", None)
+        if callable(subscribe):
+            self._unsubscribe = subscribe(self.on_result)
         return self
 
     def on_result(self, tool: str, inp: Any, result: Any) -> None:
@@ -126,10 +126,10 @@ def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
         except Exception:  # noqa: BLE001 - an unknown target declares nothing
             return None
     recorder = ArchiveRecorder(archive, capabilities).attach(registry)
-    orchestrator = getattr(framework, "orchestrator", None)
-    if service is not None and callable(getattr(orchestrator, "add_end_listener", None)):
+    add_end_listener = getattr(getattr(framework, "orchestrator", None), "add_end_listener", None)
+    if service is not None and callable(add_end_listener):
         recorder.status_of = service.get_status
-        unsubscribe = orchestrator.add_end_listener(recorder.on_build_end)
+        unsubscribe = add_end_listener(recorder.on_build_end)
         previous = recorder._unsubscribe
 
         def both() -> None:

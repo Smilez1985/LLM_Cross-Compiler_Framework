@@ -19,13 +19,11 @@ from typing import Any, Iterable, List, Optional, Sequence, Tuple
 
 from orchestrator.Core import modules_env
 from orchestrator.Core.community_pack import PROVENANCE_NAME
-from orchestrator.Core.deletion import DeletionResult, note_kept, plan_of, require_person, require_same
+from orchestrator.Core.deletion import MODES, DeletionResult, note_kept, plan_of, require_person, require_same
 from orchestrator.Core.trash import tree_size
-from orchestrator.tools.spec import DeletionItem, DeletionPlan
+from orchestrator.tools.spec import DeletionItem, DeletionMode, DeletionPlan
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.actors import is_person
-
-MODES = ("trash", "permanent")
 
 
 class ModuleDeleteError(ValueError):
@@ -79,7 +77,7 @@ def _busy(folder: Path, target_id: str, busy: Iterable[str]) -> bool:
 
 
 def module_plan(roots: Sequence[Path], own: Path, name: str, state_dir: Any, busy: Iterable[str] = (),
-                mode_offered: Sequence[str] = MODES) -> DeletionPlan:
+                mode_offered: Sequence[DeletionMode] = MODES) -> DeletionPlan:
     """What deleting the module `name` removes, as the person sees it before anything goes: its folder and the file of
     its private values (the number of values, never a name or a value). `busy`: the targets a running build uses (the
     build engine's targets_in_use); the module of one of them is refused. Raises ModuleDeleteError."""

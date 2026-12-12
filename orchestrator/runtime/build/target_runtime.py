@@ -34,7 +34,7 @@ NO_PROBE_NOTE = ("no hardware probe of the device was given: its runtime is plan
 _MAX_NOTES = 12
 
 
-def _toolchain(profile: HardwareProfile) -> Optional[ToolchainInfo]:
+def _toolchain(profile: HardwareProfile) -> ToolchainInfo:
     """The build host a device runtime is planned with: the framework's Linux PC for Linux devices (builder container),
     the machine itself for Windows and macOS (their binaries are built there)."""
     if profile.os == "linux":

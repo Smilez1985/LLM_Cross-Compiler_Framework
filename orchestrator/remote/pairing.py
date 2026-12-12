@@ -220,7 +220,7 @@ def _step(audit: Any, via: str, tool: str, arguments: Dict[str, Any], status: st
 def pair(client: Any, state_dir: Path, bundle: Any = None, *, allow_unrestricted: bool = False,
          password: str = "", chooser: Optional[TierChooser] = None, mode: str = "private", audit: Any = None,
          via: str = "", host: str = "", port: int = 22, user: str = "", switch: bool = True,
-         access: Any = None) -> str:
+         access: Any = None) -> PairOutcome:
     """Installs the framework's own SSH key on the board over `client`, a session the person logged in to with a
     one-time password (used for that connection only, never stored): ssh_trust.install_public_key, with `bundle`
     (runtime/device/board_ops.bundle()) as llmcf's command gate and the key's restricted line. `password`: the person's
@@ -286,7 +286,8 @@ def pair(client: Any, state_dir: Path, bundle: Any = None, *, allow_unrestricted
 
 
 def _switch_to_openssh(client: Any, state_dir: Path, bundle: Any, line: str, offer: Any, chooser: TierChooser, *,
-                       password: str, mode: str, audit: Any, via: str, host: str, port: int, user: str) -> str:
+                       password: str, mode: str, audit: Any, via: str, host: str, port: int,
+                       user: str) -> PairOutcome:
     """The switch to OpenSSH the person chose (remote/openssh_switch.py): its plan first and the person's yes to it,
     then OpenSSH installed if it is not there (sudo once), sshd checked and started on its own port, the current
     session kept until the new sshd answers, its host key trusted by the person, the root-owned key line over a new
@@ -801,7 +802,8 @@ def complete_pairing(state_dir: Path, result: PairingResult, *, via: str, audit:
             before = _done_before(offers, _load(pins_path, "boards"), result, want)
             if before is not None:
                 return before
-        if kind:
+        if kind or row is None:   # no row is always the kind "unknown"
+            kind = kind or "unknown"
             raise PairingRefused(f"Pairing refused: {REFUSAL_TEXTS[kind]}. The hardware data is kept.", kind)
         log = _open_audit(audit)
         arguments = {"device_id": result.device_id, "fingerprints": result.fingerprints, "tier": result.tier,

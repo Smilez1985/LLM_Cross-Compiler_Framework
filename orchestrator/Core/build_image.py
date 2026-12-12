@@ -39,7 +39,6 @@ import stat
 import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.utils.locality import BUILD_SOURCE_SETTINGS
@@ -359,13 +358,11 @@ def local_llama_copy(state_dir: Any) -> Optional[Path]:
     """The verified local copy of the pinned llama.cpp commit (the local runtime's source store,
     runtime/build/source.cached_source), or None."""
     from orchestrator.runtime.build.source import cached_source
-    from orchestrator.utils.llama_pin import pinned_source
-    pin = pinned_source()
-    if not pin:
-        return None
+    from orchestrator.runtime.catalog import load_catalog
     try:
-        return cached_source(SimpleNamespace(commit=pin["commit"]), state_dir)
-    except Exception:  # noqa: BLE001 - git missing or the store unreadable: no copy
+        source = load_catalog().llama_cpp.source
+        return cached_source(source, state_dir) if source is not None else None
+    except Exception:  # noqa: BLE001 - the catalog unreadable, git missing or the store unreadable: no copy
         return None
 
 

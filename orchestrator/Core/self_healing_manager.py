@@ -335,7 +335,8 @@ class SelfHealingManager:
                 size = self._folder_size(path) if path.exists() else 0
                 rows.append(f"{label}: {gb(size) if size is not None else 'size unknown'} (its disk has "
                             f"{gb(state[1])} free)")
-        if docker is not None and docker[0] and (not full_devices or device_of(root) in full_devices):
+        if root is not None and docker is not None and docker[0] and \
+                (not full_devices or device_of(root) in full_devices):
             return HealingProposal(
                 summary="Detected known issue: Disk full (Docker's data root).",
                 root_cause=f"The disk with Docker's data root is full ({gb(docker[1])} free).",

@@ -145,16 +145,16 @@ class Mojo:
         entries: List[MiracleEntry] = []
         deleted: Dict[str, Tuple[int, str]] = {}
         for offer in (offered if offered is not None else offers(self.framework, before)):
-            finding = offer.finding
-            if offer.verdict == "miracle":
+            finding, plan = offer.finding, offer.plan   # a repair's verdict always comes with its plan (offer_for)
+            if offer.verdict == "miracle" and plan is not None:
                 result = apply_repair(self.framework, finding.code, actor=actor, decision=decision,
                                       answered_by=answered_by, confirm_channel=confirm_channel,
-                                      expect_sha256=offer.plan.sha256())
+                                      expect_sha256=plan.sha256())
                 outcome = "not_done" if result.outcome == "refused" else result.outcome
                 entries.append(MiracleEntry(finding, offer.verdict, outcome, result.summary or offer.summary,
                                             result.reason, result.steps_done, result.steps_total,
                                             result.continued_after))
-            elif offer.verdict == "miracle_yes":
+            elif offer.verdict == "miracle_yes" and plan is not None:
                 if not (at_terminal and confirm is not None and decision == "person"):
                     entries.append(MiracleEntry(finding, offer.verdict, "not_done", "", offer.reason))
                 elif not confirm(offer):
@@ -163,7 +163,7 @@ class Mojo:
                 else:
                     result = apply_repair(self.framework, finding.code, actor=actor, decision=decision,
                                           answered_by=answered_by, confirm_channel=confirm_channel,
-                                          expect_sha256=offer.plan.sha256())
+                                          expect_sha256=plan.sha256())
                     outcome = "not_done" if result.outcome == "refused" else result.outcome
                     entries.append(MiracleEntry(finding, offer.verdict, outcome, result.summary or offer.summary,
                                                 result.reason, result.steps_done, result.steps_total,

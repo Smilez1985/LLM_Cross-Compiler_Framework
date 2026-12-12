@@ -20,13 +20,13 @@ Overview...); an address given to the panel or typed there is remembered for tha
 import threading
 from functools import partial
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QGroupBox,
-                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton, QRadioButton,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QButtonGroup, QCheckBox, QDialog, QDialogButtonBox, QFormLayout,
+                               QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox,
+                               QPushButton, QRadioButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from orchestrator.gui.plain import button_text, plain_label
 from orchestrator.gui.worker_relay import worker_relay
@@ -149,7 +149,14 @@ class MethodCard(QFrame):
         super().mousePressEvent(event)
 
 
-class KeyForm(QWidget):
+class MethodForm(QWidget):
+    """The form of one sign-in method; `buttons` are the ones a running request disables."""
+
+    def buttons(self) -> Tuple[QAbstractButton, ...]:
+        return ()
+
+
+class KeyForm(MethodForm):
     """api_key and bearer_optional: key page, password field, the catalog's extra fields, Check, Save, Sign out; the
     method's environment variables and note, and "Store the key from <VARIABLE> in the vault" while one is set."""
 
@@ -248,7 +255,7 @@ class KeyForm(QWidget):
         return (self.btn_check, self.btn_save, self.btn_sign_out, self.btn_from_env)
 
 
-class NoneForm(QWidget):
+class NoneForm(MethodForm):
     """none: no sign-in; Check lists the models, the method can be chosen explicitly, and Forget drops the
     remembered server address and method (`llmcf ditto logout PROVIDER`)."""
 
@@ -274,7 +281,7 @@ class NoneForm(QWidget):
         return (self.btn_check, self.btn_use, self.btn_forget)
 
 
-class ManagedForm(QWidget):
+class ManagedForm(MethodForm):
     """The managed local server: its per-start key is passed automatically."""
 
     def __init__(self, preset, spec, parent=None):
@@ -292,7 +299,7 @@ class ManagedForm(QWidget):
         return (self.btn_check,)
 
 
-class CliSessionForm(QWidget):
+class CliSessionForm(MethodForm):
     """cli_session (the `ant` profile): the official command to run, the profile name, Check, Use, Stop using.
     The framework never starts the CLI or reads its files; the SDK checks the profile."""
 
@@ -353,7 +360,7 @@ class CliSessionForm(QWidget):
         return (self.btn_check, self.btn_use, self.btn_sign_out)
 
 
-class LaterForm(QWidget):
+class LaterForm(MethodForm):
     """A type without a sign-in in this version (OAuth flows, cloud credentials come later)."""
 
     def __init__(self, preset, spec, parent=None):
@@ -434,6 +441,8 @@ class StorageChooser(QGroupBox):
         """Marks and selects the protection in use ("... (current)"); the others keep their labels."""
         for name, label in self.labels.items():
             button = self.radio(name)
+            if button is None:
+                continue
             button.setText(ui_text("signin.keystore.current", self.lang, label=label) if name == mode else label)
         button = self.radio(mode or "")
         if button is not None:
@@ -536,7 +545,7 @@ class SignInPanel(QWidget):
         self._status_request = 0
         self._http_confirmed = set()  # origins the user agreed to send a key to over plain http
         self.worker = Worker(self._set_busy, self)
-        self.forms: Dict[str, QWidget] = {}
+        self.forms: Dict[str, MethodForm] = {}
         self.cards: Dict[str, MethodCard] = {}
 
         layout = QVBoxLayout(self)
@@ -593,7 +602,7 @@ class SignInPanel(QWidget):
         self.refresh()
 
     # --- building -------------------------------------------------------------------------------------------
-    def _make_form(self, info) -> QWidget:
+    def _make_form(self, info) -> MethodForm:
         spec = info.spec
         if not info.built:
             return LaterForm(self.preset, spec)
@@ -775,6 +784,8 @@ class SignInPanel(QWidget):
 
     def save(self, method_id: str) -> None:
         spec, form = self._spec(method_id), self.forms[method_id]
+        if not isinstance(form, KeyForm):   # Save is a button of the key form only
+            return
         service, preset, base_url = self.service(), self.preset, self.base_url
         key, fields = form.key(), form.field_values()
         remember = self._remember_url()

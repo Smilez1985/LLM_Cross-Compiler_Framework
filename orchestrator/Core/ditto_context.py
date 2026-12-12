@@ -104,9 +104,11 @@ def cloud_cache_view(ditto: Any, history: Optional[ChatHistory], config: Any, *,
     catalog = getattr(client, "catalog", None)
     if provider is None or model is None:
         try:
+            if client is None:
+                raise LookupError("Ditto has no chat client")
             target = client.resolve("chat")
             provider, model = target.provider, target.model
-        except Exception:  # noqa: BLE001 - no provider configured: no cloud cache to show
+        except Exception:  # noqa: BLE001 - no client or no provider configured: no cloud cache to show
             provider, model = provider or "", model or ""
     preset = catalog.get(provider) if catalog is not None and provider else None
     totals = CacheTally.read_from(getattr(history, "cache", None)) if history is not None else CacheTally()

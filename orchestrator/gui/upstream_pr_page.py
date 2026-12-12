@@ -113,7 +113,7 @@ class UpstreamPullRequestPage(QWidget):
     def _t(self, key: str, **values) -> str:
         return ui_text(key, self.lang, **values)
 
-    def _button(self, key: str, name: str, slot: Callable[[], None]) -> QPushButton:
+    def _button(self, key: str, name: str, slot: Callable[[], object]) -> QPushButton:
         button = QPushButton(button_text(self._t(key)), self)
         button.setObjectName(name)
         button.setAutoDefault(False)

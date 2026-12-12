@@ -412,6 +412,8 @@ class MojoWindow(QDialog):
         """Every finding as `llmcf mojo` prints it, the summary sentence, the overall line and the boards."""
         from orchestrator.Core.mojo.views import miracle_can, oracle_summary, person_findings, plan_steps
         self.tree.clear()
+        if self.report is None:   # nothing checked yet
+            return
         for finding, offer in person_findings(self.report, self.offered):
             severity = finding.severity.value
             item = QTreeWidgetItem([severity_text(severity, self.lang), one_line(finding.subsystem),
@@ -444,7 +446,8 @@ class MojoWindow(QDialog):
 
     def _show_boards(self) -> None:
         while self.board_rows.count():
-            widget = self.board_rows.takeAt(0).widget()
+            item = self.board_rows.takeAt(0)
+            widget = item.widget() if item is not None else None
             if widget is not None:
                 widget.deleteLater()
         self.board_buttons = {}

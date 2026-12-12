@@ -25,11 +25,19 @@ LONG_QUESTION = 1500  # characters: a longer question (up to 16,000) is shown in
 ALWAYS = 2            # the long dialog's result code for "Allow and do not ask again..."
 
 
+class QuestionDialog(QDialog):
+    """The dialog of a long question; `always_button` is its "Allow and do not ask again..." (None without an offer)."""
+
+    def __init__(self, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.always_button: Optional[QPushButton] = None
+
+
 def long_question_dialog(parent: Optional[QWidget], title: str, text: str, offer=None):
     """(dialog, allow button) for a long question: the whole text read-only and scrollable (plain text, never rich
     text), "Deny" the default and the Escape answer. With an offer the dialog also has "Allow and do not ask
     again..." (dialog.always_button), which ends it with the result code ALWAYS."""
-    dialog = QDialog(parent)
+    dialog = QuestionDialog(parent)
     dialog.setWindowTitle(f"Confirm: {title}")
     layout = QVBoxLayout(dialog)
     view = QPlainTextEdit(dialog)
@@ -45,7 +53,6 @@ def long_question_dialog(parent: Optional[QWidget], title: str, text: str, offer
     buttons.addButton(deny, QDialogButtonBox.ButtonRole.RejectRole)
     allow.setAutoDefault(False)
     deny.setDefault(True)
-    dialog.always_button = None
     if offer is not None:
         always = QPushButton("Allow and do not ask again...", dialog)
         always.setAutoDefault(False)
@@ -117,7 +124,8 @@ class ToolConfirmation(QObject):
         """The modal question; "Deny" is the default and the Escape answer. A long question is shown whole in a
         scrollable dialog. With an offer, "Allow and do not ask again..." shows its warning and asks how wide and
         for how long."""
-        parent = self.parent() if isinstance(self.parent(), QWidget) else None
+        owner = self.parent()
+        parent = owner if isinstance(owner, QWidget) else None
         if len(text) > LONG_QUESTION:
             dialog, _ = long_question_dialog(parent, title, text, offer)
             result = dialog.exec()
@@ -146,7 +154,8 @@ class ToolConfirmation(QObject):
         without the offer."""
         from orchestrator.gui.approvals_window import choose_grant
         from orchestrator.tools.grants import GrantChoice
-        parent = self.parent() if isinstance(self.parent(), QWidget) else None
+        owner = self.parent()
+        parent = owner if isinstance(owner, QWidget) else None
         choice = choose_grant(offer, parent)
         return GrantChoice(*choice) if choice else self.ask_user(title, text, None)
 

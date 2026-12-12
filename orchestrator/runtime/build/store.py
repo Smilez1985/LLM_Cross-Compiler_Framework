@@ -388,7 +388,10 @@ class BuildStore:
             if build_id is None:
                 data.pop("docker_build_id", None)
             else:
-                data["docker_build_id"] = self.get(build_id).build_id
+                stored = self.get(build_id)
+                if stored is None:   # removed since the check above
+                    raise StoreError(f"there is no stored build {build_id[:16]}")
+                data["docker_build_id"] = stored.build_id
             _write_private(self.active_file, json.dumps(data))
 
     def forget(self, build_id: str) -> List[str]:

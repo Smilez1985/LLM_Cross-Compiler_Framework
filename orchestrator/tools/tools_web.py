@@ -16,7 +16,7 @@ path (`crawl_docs_site`) with its notice and its opt-out checks.
   repository, a forum or something else. Nothing a search returns is stored.
 """
 
-from typing import Annotated, Any, List, Literal
+from typing import Annotated, Any, List
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -45,14 +45,14 @@ class HitOut(BaseModel):
     title: Annotated[str, Untrusted(engine.TITLE_MAX)]
     snippet: Annotated[str, Untrusted(engine.SNIPPET_MAX)]
     domain: Annotated[str, Untrusted(120)]
-    origin: Literal["vendor", "repository", "forum", "other"] = Field(
+    origin: engine.HitOrigin = Field(
         description="vendor: a listed manufacturer's website; repository; forum; other")
     ways: List[str] = Field(description="Which ways found it (searxng, api:<provider>, html)")
 
 
 class WayOut(BaseModel):
     way: str
-    status: Literal["ok", "failed", "skipped", "refused"]
+    status: engine.WayStatus
     count: int = 0
     reason: Annotated[str, Untrusted(300)] = ""
 

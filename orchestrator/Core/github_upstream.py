@@ -27,7 +27,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
 API = "https://api.github.com"
 API_VERSION = "2022-11-28"
@@ -47,6 +47,7 @@ RULE_FILES = ("CONTRIBUTING.md", ".github/CONTRIBUTING.md", "AGENTS.md", ".githu
               ".github/PULL_REQUEST_TEMPLATE.md", "PULL_REQUEST_TEMPLATE.md")
 STATES = ("open", "closed", "all")
 KINDS = ("issue", "pr", "both")
+ItemKind = Literal["issue", "pr"]   # what one found item is
 READ_SECRET, PR_SECRET = "github_token", "github_pr_token"
 _REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 
@@ -135,7 +136,7 @@ def repositories_for(question: str, limit: int = SEARCH_REPOS) -> List[str]:
 class Hit:
     repository: str
     number: int
-    kind: str            # issue | pr
+    kind: ItemKind
     state: str
     title: str
     address: str
@@ -164,7 +165,7 @@ class Comment:
 class Issue:
     repository: str
     number: int
-    kind: str
+    kind: ItemKind
     state: str
     title: str
     address: str
@@ -431,7 +432,7 @@ def target(framework: Any, repository: str = "", question: str = "") -> Tuple[st
     return sent, repos
 
 
-__all__ = ["API", "Answer", "ChangedFile", "Comment", "GitHubReader", "Hit", "Issue", "KINDS", "PR_SECRET", "Pull",
-           "READ_SECRET", "RULE_FILES", "Rules", "RuleFile", "STATES", "SearchResult", "UpstreamError",
+__all__ = ["API", "Answer", "ChangedFile", "Comment", "GitHubReader", "Hit", "Issue", "ItemKind", "KINDS", "PR_SECRET",
+           "Pull", "READ_SECRET", "RULE_FILES", "Rules", "RuleFile", "STATES", "SearchResult", "UpstreamError",
            "manifest_repositories", "prepare_question", "read_token", "reader_for", "repositories_for", "resolve",
            "secret_of", "target"]

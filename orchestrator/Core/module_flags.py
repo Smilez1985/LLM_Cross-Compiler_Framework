@@ -121,23 +121,26 @@ def module_cmake_words(target_folder: Optional[Path]) -> List[str]:
     return m.group(1).split()
 
 
-def module_version(target_folder: Optional[Path]) -> str:
+def _target_meta(target_folder: Optional[Path]) -> Dict[str, Any]:
+    """The target's target.yml as a mapping ({} without a folder, or when it is missing, unreadable or not a
+    mapping)."""
+    if target_folder is None:
+        return {}
     try:
         import yaml
-        meta = yaml.safe_load((Path(target_folder) / "target.yml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001 - no readable target.yml: no version
-        return ""
-    info = meta.get("metadata") if isinstance(meta, dict) else None
-    return str((info or {}).get("version") or "")[:40] if isinstance(info, dict) else ""
+        meta = yaml.safe_load((Path(target_folder) / "target.yml").read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 - no readable target.yml: nothing to read from it
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def module_version(target_folder: Optional[Path]) -> str:
+    info = _target_meta(target_folder).get("metadata")
+    return str(info.get("version") or "")[:40] if isinstance(info, dict) else ""
 
 
 def _recommended_quantizations(target_folder: Optional[Path], board: Optional[str]) -> List[str]:
-    try:
-        import yaml
-        meta = yaml.safe_load((Path(target_folder) / "target.yml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001
-        return []
-    profiles = meta.get("optimization_profiles") if isinstance(meta, dict) else None
+    profiles = _target_meta(target_folder).get("optimization_profiles")
     if not isinstance(profiles, dict):
         return []
     board = str(board or "").lower()
@@ -151,12 +154,7 @@ def _recommended_quantizations(target_folder: Optional[Path], board: Optional[st
 
 def _runtime_summary(target_folder: Optional[Path]) -> str:
     """The target's recipe plan for its hardware, in a few words (the runtime: block of target.yml)."""
-    try:
-        import yaml
-        meta = yaml.safe_load((Path(target_folder) / "target.yml").read_text(encoding="utf-8")) or {}
-    except Exception:  # noqa: BLE001
-        return ""
-    block = meta.get("runtime") if isinstance(meta, dict) else None
+    block = _target_meta(target_folder).get("runtime")
     if not isinstance(block, dict):
         return ""
     parts = []

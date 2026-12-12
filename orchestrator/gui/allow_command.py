@@ -314,7 +314,7 @@ def ask_to_run(window: Any, step: Any, parent: Optional[QWidget] = None, lang: O
     dialog = AllowCommandDialog(prop, window, parent=parent, runner=runner)
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
     if window is not None:
-        window.allow_command_dialog = dialog   # kept alive while it runs
+        setattr(window, "allow_command_dialog", dialog)   # kept alive while it runs
     dialog.show()
     dialog.raise_()
     return dialog

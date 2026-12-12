@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from orchestrator.tools.grants import tool_rule
 from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import ToolTier
-from orchestrator.tools.registry import ToolContext, ToolRegistry, ToolSpec
+from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import FieldMeta, GrantRule
 
 PROPOSAL_NOTE = ("Shown to the person as a manual step, marked as written by an AI client; the framework never runs "
@@ -63,6 +63,9 @@ def register_healing_tools(registry: ToolRegistry, framework, request_field: Fie
     service = getattr(framework, "build_service", None)
 
     def propose_healing_fix(inp: ProposeHealingIn, ctx: ToolContext) -> ProposeHealingOut:
+        if service is None:
+            raise ToolError("No build service runs in this framework, so there is no failed build to propose a fix "
+                            "for.", code="not_supported")
         proposal = service.propose_fix(inp.request_id, inp.summary, inp.root_cause, inp.manual_step, inp.confidence,
                                        inp.where, proposed_by=ctx.actor, client=ctx.client,
                                        module_diff=inp.module_diff, module_variables=inp.module_variables)

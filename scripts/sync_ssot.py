@@ -93,6 +93,9 @@ def compare(prod_text: str, detailed_text: str) -> Tuple[List[Tuple[int, int, st
         if not isinstance(node, yaml.ScalarNode) or node.style in ("|", ">"):
             notes.append(f"not changed, not a one-line value: {where}")
             continue
+        if node.start_mark is None or node.end_mark is None:   # composed from text, every node has its place
+            notes.append(f"not changed, its place in the text is not known: {where}")
+            continue
         edits.append((node.start_mark.index, node.end_mark.index, render(value, node),
                       f"{where}: {current!r} -> {value!r}"))
     return edits, notes

@@ -235,8 +235,9 @@ class Operation:
         if len(args) < n or (self.rest is None and len(args) > n) or len(args) > n + self.rest_max:
             raise GateRefused(f"{self.verb} takes {n} argument(s)" + (f" and up to {self.rest_max} more"
                                                                        if self.rest else ""))
-        for i, value in enumerate(args):
-            kind = KINDS[self.kinds[i] if i < n else self.rest]
+        names = self.kinds + ((self.rest,) * (len(args) - n) if self.rest is not None else ())
+        for i, (value, name) in enumerate(zip(args, names)):
+            kind = KINDS[name]
             if not isinstance(value, str) or not kind.check(value):
                 raise GateRefused(f"argument {i + 1} of {self.verb} is not a {kind.name}")
         why = self.refuse(args) if self.refuse is not None else ""

@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from orchestrator.Core.deletion import AcceptedDeletion, require_person, require_same
-from orchestrator.tools.spec import DeletionItem, DeletionPlan
+from orchestrator.tools.spec import DeletionItem, DeletionMode, DeletionPlan
 from orchestrator.utils.helpers import try_sha256_file as _sha256  # None for a link, a non-file or OSError
 from orchestrator.utils.next_steps import WithSteps
 
@@ -161,7 +161,7 @@ class ArtifactStore:
         size = _tree_size(real) + sum(z.stat().st_size for z in zips)
         return ArtifactTarget(aid, label, real, zips, current, size, (st.st_dev, st.st_ino))
 
-    def plan(self, target: ArtifactTarget, modes: Tuple[str, ...] = ("trash", "permanent")) -> DeletionPlan:
+    def plan(self, target: ArtifactTarget, modes: Tuple[DeletionMode, ...] = ("trash", "permanent")) -> DeletionPlan:
         """What the person is shown in the framework's own window, item by item with the full path (an AI sees labels
         and sizes only): exactly the folder and the golden ZIP a deletion moves or deletes. OSError or ValueError
         when the folder changed while it was looked up."""
@@ -190,7 +190,7 @@ class ArtifactStore:
             current = self.plan(target, accepted.plan.mode_offered)
         except (OSError, ValueError):
             current = None
-        require_same(accepted, current, f"the built model {target.label}")
+        current = require_same(accepted, current, f"the built model {target.label}")
         result = ArtifactDeletion()
         if accepted.mode == "trash":
             if trash is None:

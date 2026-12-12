@@ -65,7 +65,7 @@ class SearchUpstreamIn(BaseModel):
 class UpstreamHitOut(BaseModel):
     repository: str
     number: int
-    kind: Literal["issue", "pr"]
+    kind: gh.ItemKind
     state: str
     title: Annotated[str, Untrusted(300)]
     address: Annotated[str, Untrusted(300)]
@@ -84,7 +84,7 @@ class UpstreamCommentOut(BaseModel):
 class UpstreamIssueOut(BaseModel):
     repository: str
     number: int
-    kind: Literal["issue", "pr"]
+    kind: gh.ItemKind
     state: str
     merged: Optional[bool] = None
     title: Annotated[str, Untrusted(300)]

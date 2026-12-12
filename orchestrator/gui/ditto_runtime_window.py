@@ -203,7 +203,7 @@ class LocalRuntimeWindow(QDialog):
         from orchestrator.runtime.llama_server import LocalLLMRuntime
         return LocalLLMRuntime.from_framework(self.framework)
 
-    def _button(self, key: str, name: str, handler: Callable[[], None], tip: str = "") -> QPushButton:
+    def _button(self, key: str, name: str, handler: Callable[[], object], tip: str = "") -> QPushButton:
         button = QPushButton(button_text(self._t(key)), self)
         button.setObjectName(name)
         button.setAutoDefault(False)
@@ -426,7 +426,7 @@ class LocalRuntimeWindow(QDialog):
     def _status_done(self, result: Any) -> None:
         self._status_token = None
         kind, value = result if isinstance(result, tuple) and len(result) == 2 else ("error", "")
-        if kind == "ok":
+        if kind == "ok" and isinstance(value, tuple) and len(value) == 2:
             text, problems = value
             self.txt_status.setPlainText(text)
             self.box.note_problems(problems)

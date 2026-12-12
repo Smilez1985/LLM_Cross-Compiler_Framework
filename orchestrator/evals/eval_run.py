@@ -419,8 +419,9 @@ def run_retrieval(framework: Any, cases: Sequence[Any], source: Path, variants: 
             if not ready:
                 raise EvalRunError(str(knowledge.last_error), 1, "reranker_failed")
         for variant in dict.fromkeys(variants):
+            # the rerank variant always has its reranker (checked above)
             label, reranked = f"retrieval {variant}", variant == "rerank"
-            model = f"{embedding} + {reranker.model_id}" if reranked else embedding
+            model = f"{embedding} + {reranker.model_id}" if reranked and reranker is not None else embedding
             events.run_started(label, None, model, len(cases), repeat)
             report = ev.run(cases, variant=variant, repeat=repeat, on_result=events.result, stop=stop)
             try:
@@ -428,9 +429,11 @@ def run_retrieval(framework: Any, cases: Sequence[Any], source: Path, variants: 
                 rss_mb = round(psutil.Process().memory_info().rss / 2 ** 20)  # models loaded
             except Exception:
                 rss_mb = None
-            used = {"model": reranker.model_id, "min_score": knowledge.rerank_floor(reranker)} if reranked else None
+            used = {"model": reranker.model_id, "min_score": knowledge.rerank_floor(reranker)} \
+                if reranked and reranker is not None else None
             carrier_setup = {"carrier_documents": len(carriers), "carriers": getattr(ev, "carrier_checks", []),
-                             "carriers_sha256": de.corpus_digest(carrier_folder, "*.html")} if carriers else {}
+                             "carriers_sha256": de.corpus_digest(carrier_folder, "*.html")} \
+                if carriers and carrier_folder is not None else {}
             report.setup = de.run_setup(
                 label, "knowledge base", model, source, cases, repeat, variant=variant, reranker=used,
                 model_reason=knowledge.model_reason, corpus_sha256=de.corpus_digest(folder), corpus_documents=len(docs),

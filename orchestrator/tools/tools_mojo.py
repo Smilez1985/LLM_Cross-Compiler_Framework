@@ -185,13 +185,13 @@ def mojo_tool_specs(framework) -> List[ToolSpec]:
                                  "'miracle'.")
         offer = offer_for(framework, problem)
         label = views.labeller(framework)
-        if offer.verdict != "miracle":
+        plan = offer.plan   # a repair Miracle makes always has its plan (offer_for)
+        if offer.verdict != "miracle" or plan is None:
             # Extension point M3a (with WP11): these refusals get the catalogue's blocker codes (repair_manual,
             # repair_needs_person); new blocker codes change DELEGATION_RULES_VERSION, so they land with delegations.
             raise ToolError(f"Mojo Miracle does not repair '{inp.code}': {label(offer.reason)}. Nothing was changed.",
                             code="not_supported" if offer.verdict == "not_automatic" else "needs_person",
                             next=views.ai_next(offer.verdict, inp.code))
-        plan = offer.plan
         facts = [Fact("Problem", f"{problem.code}: {label(problem.message)}")]
         if problem.why:
             facts.append(Fact("Why it matters", label(problem.why)))

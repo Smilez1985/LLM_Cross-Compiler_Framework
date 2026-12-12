@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Callable, Dict, Generator, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, Generator, List, Optional, Sequence, Union
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -285,7 +285,7 @@ def _plain(text: str) -> str:
     return " ".join(str(text or "").split()).casefold()
 
 
-def check_retrieval_cases(cases: Sequence["Case"], docs: Sequence[CorpusDoc]) -> None:
+def check_retrieval_cases(cases: Sequence["Case"], docs: Sequence[Union[CorpusDoc, CarrierDoc]]) -> None:
     """A case may only expect documents the corpus has (otherwise it can never pass)."""
     unknown = sorted({d for c in cases if c.kind == "retrieval" for d in c.expect.relevant} - {d.id for d in docs})
     if unknown:
@@ -749,8 +749,8 @@ class EvalReport:
 
     def conversations(self) -> List[Dict[str, Any]]:
         """Per tokens case and attempt: the conversation's token sums and its cache-read share."""
-        return [{"id": r.case.id, "attempt": i, **a.conversation} for r in self.results
-                for i, a in enumerate(r.attempts, 1) if getattr(a, "conversation", None)]
+        return [{"id": r.case.id, "attempt": i, **conversation} for r in self.results
+                for i, a in enumerate(r.attempts, 1) if (conversation := a.conversation)]
 
     def to_dict(self) -> Dict[str, Any]:
         cases = []
@@ -912,9 +912,13 @@ class DittoEval:
 
         class Settings:
             def get(self, key, default=None):
-                return fixed[key] if key in fixed else base.get(key, default)
+                if key in fixed:
+                    return fixed[key]
+                return base.get(key, default) if base is not None else default
 
             def set(self, key, value):
+                if base is None:
+                    raise RuntimeError("Ditto has no settings to change.")
                 return base.set(key, value)
 
         return DittoCoder(self.ditto.framework, config_manager=Settings(), client=client or self.ditto.client,
@@ -1170,8 +1174,9 @@ class RetrievalEval:
             # The search keeps the fused order when the reranker cannot run; graded as reranked it would mislead.
             reason = getattr(self.knowledge, "last_error", "") or "no reranker"
             return Attempt(False, seconds, error=f"The reranker did not run: {reason}"[:500], retrieved=[])
-        retrieved = [{"doc": self._doc_id(h), "score": round(float(h.score), 4)} for h in hits]
-        problems = grade_retrieval(case.expect, [r["doc"] for r in retrieved])
+        docs = [self._doc_id(h) for h in hits]
+        retrieved = [{"doc": doc, "score": round(float(h.score), 4)} for doc, h in zip(docs, hits)]
+        problems = grade_retrieval(case.expect, docs)
         answer = "; ".join(f"{i}. {r['doc']} ({r['score']:.4f})" for i, r in enumerate(retrieved[:5], 1))
         return Attempt(not problems, seconds, problems, answer=answer or "(no excerpt)", retrieved=retrieved)
 

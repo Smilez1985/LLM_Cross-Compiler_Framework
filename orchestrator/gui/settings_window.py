@@ -330,7 +330,7 @@ class SettingsDialog(QDialog):
             self.reject()
             return
         if name == "ai":
-            config = dialog.get_config()
+            config = self.ai_settings.get_config()   # the "ai" page is this section's AIConfigurationDialog
             self.lbl_status.setText(self._t("bld.settings.ai_saved", provider=one_line(
                 str(config.get("provider_label") or config.get("provider") or "-")),
                 model=one_line(str(config.get("model") or "-"))))

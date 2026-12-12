@@ -161,6 +161,8 @@ class Recipe(_Strict):
         if not (re.fullmatch(_HF_REPO, repo) and revision):
             raise ValueError("Only builds of a Hugging Face model at a known commit can become a recipe; "
                              "a local model cannot be rebuilt by others.")
+        if not info.get("target"):
+            raise ValueError("The build did not record its target.")
         if not info.get("target_pack_sha256"):
             raise ValueError("The build did not record its target fingerprint (built with an older version).")
         artifact = next((a for a in info.get("artifacts") or [] if a.get("file") == info.get("primary")), None)
@@ -175,7 +177,7 @@ class Recipe(_Strict):
         return cls(
             id=recipe_id,
             model=RecipeModel(repo=repo, revision=revision, license=license),
-            target=RecipeTarget(id=info.get("target"), pack_sha256=info["target_pack_sha256"],
+            target=RecipeTarget(id=str(info["target"]), pack_sha256=info["target_pack_sha256"],
                                 pack_version=pack_version if re.fullmatch(_VERSION, pack_version) else None),
             board=board, format=fmt.lower(), quantization=quant,
             options=RecipeOptions(

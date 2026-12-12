@@ -77,7 +77,7 @@ def _stamp(path: Path) -> str:
         return ""
 
 
-def _canon(text: str) -> str:
+def _canon(text: Optional[str]) -> str:
     return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
 
 

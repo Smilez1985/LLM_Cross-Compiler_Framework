@@ -17,7 +17,7 @@ decides.
 
 import json
 import unicodedata
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypeGuard
 
 # Shown first in a confirmation, because they decide what a call touches.
 PRIORITY_FIELDS = ("model", "dataset_path", "use_gpu", "target", "format", "board", "quantization",
@@ -212,7 +212,7 @@ def person_summary(facts: Any, lang: Optional[str] = None, *, title: str = "", w
     lines.append(what or _localized("summary.what", lang, {"title": visible(title or tool or "?")}))
     amounts = []
 
-    def whole(value: Any) -> bool:
+    def whole(value: Any) -> TypeGuard[int]:
         return isinstance(value, int) and not isinstance(value, bool)
 
     # what is still to download: the commit's bytes less what is staged for it already

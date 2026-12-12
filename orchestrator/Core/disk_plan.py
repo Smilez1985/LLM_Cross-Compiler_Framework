@@ -31,9 +31,12 @@ import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.utils.file_lock import file_lock
+
+if TYPE_CHECKING:
+    from orchestrator.utils.next_steps import NextStep
 
 GIB = 1024 ** 3
 GB = 1000 ** 3
@@ -58,6 +61,8 @@ DiskUsage = Callable[[str], "shutil._ntuple_diskusage"]
 class InsufficientSpace(ValueError):
     """A file system cannot hold what would land on it (reason code insufficient_resources)."""
     code = "insufficient_resources"
+    # what the person can do about it (utils/next_steps NextStep), set where the error is made (refusal)
+    steps: Tuple["NextStep", ...] = ()
 
     def __init__(self, message: str, checks: Optional[List["DiskCheck"]] = None):
         super().__init__(message)
@@ -276,7 +281,7 @@ def disk_full_text(error: BaseException, folders: Dict[str, Path],
     for label, folder in folders.items():
         folder = Path(folder)
         try:
-            free.append(f"{label} disk {gb(usage(folder if folder.exists() else folder.parent).free)} free")
+            free.append(f"{label} disk {gb(usage(str(folder if folder.exists() else folder.parent)).free)} free")
         except (OSError, ValueError):
             continue
     where = f" ({', '.join(free)})" if free else ""

@@ -282,7 +282,7 @@ def _without_token_hint_query(m: "re.Match[str]") -> str:
     word = m.group(0)
     scheme = _SCHEME.search(word)
     query = word.find("?", scheme.end()) if scheme else -1
-    if query < 0 or "#" in word[scheme.end():query] or not _TOKEN_HINT.search(word, query):
+    if scheme is None or query < 0 or "#" in word[scheme.end():query] or not _TOKEN_HINT.search(word, query):
         return word
     return word[:query] + "?REDACTED"
 
