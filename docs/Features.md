@@ -645,6 +645,11 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   `deploy.sh` runs on the board on its own (detached, its output in a log file there) and is started once, never
   twice, even when the connection drops while it runs. A board that restarted (its upload folder is gone) ends the
   deploy with the reason: deploy again. A failure on the board itself, such as a full disk, ends it at once.
+  A deploy that ends before `deploy.sh` started (cancelled after the upload, the connection given up, an error)
+  leaves its upload folder on the board; the next deploy of the same package (same name and sha256) continues in it
+  and sends nothing again when the whole package arrived, while a deploy of any other package removes it first. What
+  earlier runs left on the board and no run uses any more (nothing changed in it for over four hours) goes before a
+  run makes its own folder ([decision](DESIGN.md#decision-round-144)).
 - **Why a board cannot be reached:** four reason codes, each with what happened and what you can do, in English and
   German, in the GUI and the CLI: `device_host_down` (nothing answers: switched off, another network, a host name
   that does not resolve, or a firewall that drops the connection), `device_port_closed` (the board answers but

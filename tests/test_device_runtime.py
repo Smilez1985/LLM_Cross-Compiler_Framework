@@ -701,7 +701,8 @@ class FakeDevice:
                        .replace("/proc/device-tree/", f"{self.fakeroot}/proc/device-tree/") \
                        .replace("/proc/meminfo", f"{self.fakeroot}/proc/meminfo") \
                        .replace("/sys/block/", f"{self.fakeroot}/sys/block/") \
-                       .replace("/sys/devices/system/cpu/", f"{self.fakeroot}/sys/devices/system/cpu/")
+                       .replace("/sys/devices/system/cpu/", f"{self.fakeroot}/sys/devices/system/cpu/") \
+                       .replace(" /tmp/llm_deploy.", f" {self.fakeroot}/tmp/llm_deploy.")   # the sweep's look
         env = {"HOME": str(self.home), "PATH": f"{self.stubs}:/usr/bin:/bin", "LANG": "C",
                "FAKE_LOG": str(self.log), "LLAMA_ARG_TOOLS": "all", "LLAMA_ARG_HOST": "0.0.0.0"}
         res = subprocess.run([SHELL, "-c", moved], input=stdin, env=env, capture_output=True, timeout=120,
@@ -715,6 +716,12 @@ class FakeDevice:
     def sudo_calls(self):
         log = self.log / "sudo.log"
         return log.read_text().splitlines() if log.exists() else []
+
+
+def without_sweep(commands):
+    """The board's commands but the sweep's look at what earlier runs left (board_ops.LEFTOVERS_SCRIPT, DESIGN round
+    144): it only lists llmcf's folders, also a package deploy's upload folders in /tmp."""
+    return [c for c in commands if "llmcf_left" not in c]
 
 
 @pytest.fixture
@@ -772,7 +779,8 @@ class TestDeploy:
         assert re.fullmatch(r"[0-9a-f]{64}\n", key.read_text()) and stat.S_IMODE(key.stat().st_mode) == 0o600
         assert not list(dev.root.glob(".staging-*")), "the staging folder is removed"
         assert dev.sudo_calls() == [], "the user-level install never runs sudo"
-        assert not any("/tmp" in c and str(dev.home) not in c for c in dev.commands), "nothing is put into /tmp"
+        assert not any("/tmp" in c and str(dev.home) not in c for c in without_sweep(dev.commands)), \
+            "nothing is put into /tmp"
         assert not (dev.fakeroot / "etc" / "systemd" / "system" / launcher.UNIT_NAME).exists()
 
     def test_the_checks_run_on_the_device_as_the_user_with_a_cleared_environment(self, tmp_path, source,

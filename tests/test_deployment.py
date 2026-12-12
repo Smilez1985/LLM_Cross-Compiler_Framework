@@ -367,9 +367,11 @@ class TestSSHDeployment:
         assert dm.deploy_package(pkg, "192.168.1.50", "radxa").success is True
         calls = board.fake.calls
         from orchestrator.Core.deployment_manager import OLD_SIDECAR_CHECK
-        # the login, the private folder, ..., and a look for the old Qdrant sidecar (never a removal)
+        # the login, the look at what earlier runs left (it only lists), the private folder, ..., and a look for the
+        # old Qdrant sidecar (never a removal)
+        from orchestrator.runtime.device.board_ops import LEFTOVERS_SCRIPT
         assert [c.program for c in calls] == ["ssh"] * len(calls)
-        assert [c.script for c in calls][:2] == ["true", DeploymentManager.REMOTE_MKTEMP]
+        assert [c.script for c in calls][:3] == ["true", LEFTOVERS_SCRIPT, DeploymentManager.REMOTE_MKTEMP]
         assert calls[-1].script == OLD_SIDECAR_CHECK
         assert calls[0].rest[0] == "radxa@192.168.1.50"
         for call in calls:

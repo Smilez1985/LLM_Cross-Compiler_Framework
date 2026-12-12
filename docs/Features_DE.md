@@ -693,7 +693,12 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   dem Board geprüft, bevor es umbenannt wird. `deploy.sh` läuft auf dem Board für sich (abgekoppelt, seine Ausgabe in
   einer Log-Datei dort) und wird einmal gestartet, nie zweimal, auch wenn die Verbindung abreißt, während es läuft. Ein
   Board, das neu gestartet hat (sein Upload-Ordner ist weg), beendet das Deployment mit dem Grund: neu deployen. Ein
-  Fehler auf dem Board selbst, etwa eine volle Platte, beendet es sofort.
+  Fehler auf dem Board selbst, etwa eine volle Platte, beendet es sofort. Ein Deploy, der endet, bevor `deploy.sh`
+  startete (abgebrochen nach dem Upload, die Verbindung aufgegeben, ein Fehler), lässt seinen Upload-Ordner auf dem
+  Board; der nächste Deploy desselben Pakets (gleicher Name und sha256) macht darin weiter und sendet nichts erneut,
+  wenn das ganze Paket angekommen war, ein Deploy jedes anderen Pakets entfernt ihn zuerst. Was frühere Läufe auf dem
+  Board ließen und kein Lauf mehr nutzt (seit über vier Stunden änderte sich nichts darin), geht, bevor ein Lauf
+  seinen eigenen Ordner anlegt ([Entscheidung](DESIGN_DE.md#decision-round-144)).
 - **Warum ein Board nicht erreichbar ist:** vier Grund-Codes, jeder mit dem, was passiert ist, und dem, was du tun
   kannst, auf Englisch und Deutsch, in GUI und CLI: `device_host_down` (nichts antwortet: ausgeschaltet, ein anderes
   Netzwerk, ein Hostname, der nicht aufgelöst wird, oder eine Firewall, die die Verbindung verwirft),

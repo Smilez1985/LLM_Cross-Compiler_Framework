@@ -25,7 +25,9 @@ one-time password on stdin for `sudo -S`).
 
 import dataclasses
 import hashlib
+import re
 from pathlib import Path
+from typing import Any, List, Sequence
 
 from orchestrator.remote import gate
 from orchestrator.remote import openssh_switch  # noqa: F401 - defines the setup steps of the switch to OpenSSH
@@ -47,8 +49,13 @@ BENCH_STOP_GRACE = 10
 BENCH_PREFIX = ".bench"   # the benchmark's private folder in the install folder: <root>/.bench.XXXXXXXX
 BENCH_TIMEOUT = 900
 # A benchmark folder unchanged this long belongs to no run that can still follow its job (each gives up after
-# BENCH_TIMEOUT from its start): the next run on the board removes it (remote.sweep_bench_folders).
+# BENCH_TIMEOUT from its start): the next run on the board removes it (sweep_leftovers).
 BENCH_STALE_MINUTES = BENCH_TIMEOUT // 60 + 1
+# Every other folder of llmcf's runs on a board (an upload folder of a package deploy, a staging, job or preload folder,
+# a checked folder) unchanged this long belongs to no run any more: the longest a run can wait without writing into it
+# is a job on the board (the bundle installer's 4 hours; tests/test_cleanup_after_runs.py checks every limit).
+LONGEST_BOARD_WAIT = 4 * 3600
+LEFTOVER_STALE_MINUTES = LONGEST_BOARD_WAIT // 60 + 1
 INSTALL_LOG = gate.JOB_LOG
 OLD_SIDECAR = "qdrant-sidecar"
 OLD_SIDECAR_SECONDS = 20
@@ -337,11 +344,64 @@ define("bench-stop", ("place",), lambda folder, rest="": bench_stop_command(fold
 define("bench-stop-group", ("place",), lambda folder, rest="": bench_stop_command(folder, True),
        doc="stops exactly the process group the framework started")
 define("file-read", ("place",), "cat {0}", doc="the benchmark's output files")
-define("bench-sweep", ("root",), lambda root, rest="": (
-    f"for d in {root}/{BENCH_PREFIX}.????????; do "
-    '[ -d "$d" ] && [ ! -L "$d" ] || continue; '
-    f'[ -n "$(find "$d" -maxdepth 0 -mmin +{BENCH_STALE_MINUTES} 2>/dev/null)" ] && rm -rf -- "$d"; '
-    "done; true"), doc="benchmark folders no run follows any more")
+
+
+def _leftovers_script() -> str:
+    """leftovers: llmcf's folders of earlier runs of this account (the names mktemp gives them, folders and no links,
+    owned by the account), each with `stale` when nothing in it changed for longer than any run can take (a benchmark
+    folder BENCH_STALE_MINUTES, every other LEFTOVER_STALE_MINUTES) or `fresh`. It only lists: the framework decides
+    what goes (sweep_leftovers) and removes it with dir-remove, whose gate check is the same as every removal's."""
+    root = f'"$HOME"/{gate.INSTALL_ROOT_REL}'
+    return "\n".join([
+        "llmcf_left() {",
+        '  [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] || return 0',
+        '  if [ -n "$(find "$1" -mmin -"$2" 2>/dev/null)" ]; then echo "fresh $1"; else echo "stale $1"; fi',
+        "}",
+        f'for d in {root}/{gate.BENCH_PREFIX}????????; do llmcf_left "$d" {BENCH_STALE_MINUTES}; done',
+        f'for d in {root}/{gate.STAGING_PREFIX}???????? {root}/{gate.VERIFY_PREFIX}???????? '
+        f'{gate.PLACE_TMP_PREFIX}????????; do llmcf_left "$d" {LEFTOVER_STALE_MINUTES}; done',
+        "true",
+    ])
+
+
+LEFTOVERS_SCRIPT = _leftovers_script()
+define("leftovers", (), _const(LEFTOVERS_SCRIPT), doc="llmcf's folders of earlier runs, stale or fresh (lists only)")
+# What a listed folder may be, checked here before a removal is even asked for (a build folder never is one)
+_RE_LEFTOVER = re.compile("|".join([
+    r"/.+/" + re.escape(gate.INSTALL_ROOT_REL + "/") + "(?:" + "|".join(re.escape(p) for p in (
+        gate.STAGING_PREFIX, gate.BENCH_PREFIX, gate.VERIFY_PREFIX)) + r")[A-Za-z0-9]{8}",
+    re.escape(gate.PLACE_TMP_PREFIX) + r"[A-Za-z0-9]{8}"]), re.ASCII)
+
+
+def sweep_leftovers(run: Any, *, keep: Sequence[str] = (), ended: Sequence[str] = ()) -> List[str]:
+    """Removes what earlier runs on the board left (DESIGN round 144): every folder `leftovers` lists as stale, and the
+    folders in `ended` (the framework's own record says their run ended: an upload folder of another package) also
+    while fresh; never one in `keep` (the folder this run continues in). `run` is a board session's run (a gate script
+    in, a result with status and out back). A run a connection could not end (a Cancel that closed it, a framework
+    that ended) cannot remove its folder itself; the next run does, once no run can use it. An older gate that does
+    not know the operation sweeps nothing. Returns the folders removed; a failure of the connection is raised to the
+    caller, which never fails its run for it."""
+    try:
+        listed = run(gate.script("leftovers"))
+    except gate.GateRefused:
+        return []
+    if int(getattr(listed, "status", 1)) != 0:
+        return []
+    removed: List[str] = []
+    for line in str(getattr(listed, "out", "")).splitlines():
+        state, _, folder = line.strip().partition(" ")
+        if folder in keep or state not in ("stale", "fresh") or (state == "fresh" and folder not in ended) \
+                or not _RE_LEFTOVER.fullmatch(folder) or ".." in folder.split("/"):
+            continue
+        try:
+            result = run(gate.script("dir-remove", folder))
+        except gate.GateRefused:   # not a folder a removal may name (the gate's own check, here first)
+            continue
+        if int(getattr(result, "status", 1)) == 0:
+            removed.append(folder)
+    return removed
+
+
 define("model-sha256", ("path",), lambda path, rest="": f"[ -f {path} ] && sha256sum {path} | cut -d ' ' -f 1",
        doc="the sha256 of a model on the board")
 define("thermal", (), _const(thermal.THERMAL_COMMAND), doc="the board's temperature (reads only)")
@@ -677,10 +737,11 @@ def gate_path(home: str) -> str:
     return f"{home.rstrip('/')}/{gate.GATE_REL}"
 
 
-__all__ = ["BENCH_PID", "FACTS_SCRIPT", "INSTALL_LOG", "NO_FRAMEWORK_STORE", "OLD_SIDECAR", "REQUIRED_TOOLS",
+__all__ = ["BENCH_PID", "FACTS_SCRIPT", "INSTALL_LOG", "LEFTOVERS_SCRIPT", "NO_FRAMEWORK_STORE", "OLD_SIDECAR",
+           "REQUIRED_TOOLS",
            "ROOT_HELPER", "SUDO_SCRIPT", "bench_stop_command", "bundle", "gate_path", "old_sidecar_check",
            "render_root_helper", "key_facts", "key_state", "framework_signer", "pairing_bundle", "resolve_signer",
-           "forbidden_refusal", "restrict_key", "sudoers_path", "sudoers_text"]
+           "forbidden_refusal", "restrict_key", "sudoers_path", "sudoers_text", "sweep_leftovers"]
 
 # The install folder lies in llmcf's place of the gate (tests/test_board_gate.py checks it with KEY_REL's folder).
 PLACES_FOLLOW_LAUNCHER = (INSTALL_REL == gate.INSTALL_ROOT_REL and INSTALL_REL.startswith(gate.PLACE_HOME_REL + "/")
