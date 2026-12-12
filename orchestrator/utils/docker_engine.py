@@ -388,27 +388,18 @@ def _rootless(client: Any) -> bool:
 PROCESS_LABEL = "org.llm-framework.process"
 
 
+# The label's value names the process: utils/process_identity, one answer for every place that asks (imported at the
+# call: this module also runs on its own under an isolated Python, the engine helper, without the framework).
 def process_label() -> str:
-    """This process as PROCESS_LABEL names it: host, pid and start time (utils/process_identity)."""
-    from orchestrator.utils.process_identity import this_process
-    pid, started = this_process()
-    return f"{socket.gethostname()}|{pid}|{started if started is not None else ''}"
+    """This process as PROCESS_LABEL names it (process_identity.owner_label: host|pid|start)."""
+    from orchestrator.utils.process_identity import owner_label
+    return owner_label()
 
 
 def label_process_gone(value: str, *, host: Optional[str] = None) -> bool:
-    """True only when PROCESS_LABEL `value` names a process of this host (`host`: this computer's name) that is
-    provably gone (utils/process_identity.is_running). A label of another host, one that cannot be read, or a process
-    that cannot be inspected counts as running: never removed on a guess."""
-    from orchestrator.utils.process_identity import is_running
-    parts = str(value or "").split("|")
-    if len(parts) != 3 or parts[0] != (host if host is not None else socket.gethostname()):
-        return False
-    try:
-        pid = int(parts[1])
-        started = float(parts[2]) if parts[2] else None
-    except ValueError:
-        return False
-    return not is_running(pid, started)
+    """Whether PROCESS_LABEL `value` names a provably gone process of this computer (process_identity.owner_gone)."""
+    from orchestrator.utils.process_identity import owner_gone
+    return owner_gone(value, host=host)
 
 
 def sweep_dead_containers(client: Any, log: Optional[Callable[[str], None]] = None) -> List[str]:

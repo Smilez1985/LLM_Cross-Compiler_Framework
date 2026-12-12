@@ -137,6 +137,34 @@ def _new_folder(shell: Any, root: str) -> str:
     return folder
 
 
+def _sweep(shell: Any, store: Optional[BundleStore], device_id: str, bid: str, keep: str = "") -> None:
+    """What earlier runs left on the board goes before this run makes a folder (DESIGN round 144): the stale folders
+    of every run (remote.sweep_leftovers), and at once the upload folder of another bundle on this board whose run
+    ended (its record says so, or names a process of this computer that is provably gone); its record then names none,
+    so a later deploy of that bundle makes a new one. Never `keep`, the folder this run continues in, nor the upload
+    folder of this bundle (kept for its next deploy). Never fails the run."""
+    from orchestrator.runtime.device.remote import sweep_leftovers
+    from orchestrator.utils.process_identity import owner_gone
+    ended: Dict[str, str] = {}
+    own = ""
+    if store is not None and device_id:
+        for other, entry in store.on_board(device_id).items():
+            folder = str(entry.get("staging") or "")
+            if not folder:
+                continue
+            if other == bid:
+                own = folder
+            elif entry.get("last") != "uploading" or owner_gone(entry.get("owner")):
+                ended[folder] = other
+    removed = sweep_leftovers(shell, keep=tuple(f for f in (keep, own) if f), ended=tuple(ended))
+    for folder in removed:
+        if folder in ended and store is not None:
+            try:
+                store.record_board(ended[folder], device_id, stamp="staging_removed_at", staging="")
+            except OSError:
+                pass   # the record names a folder that is gone: a later deploy of that bundle makes a new one
+
+
 def _on_board(shell: Any, remote: str, sha256: str) -> bool:
     res = shell.run(gate.script("file-sha256", remote), again=True)
     return res.status == 0 and res.out.split()[:1] == [sha256]
@@ -188,6 +216,9 @@ def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[B
     root = facts.root
     bid = built.bundle_id
     if action in inst.KEPT_ACTIONS:
+        _sweep(shell, store, device_id, bid,
+               keep=(store.boards(bid).get(device_id) or {}).get("staging", "") if store is not None and device_id
+               else "")
         say("asking the installer the board kept ...")
         folder = _new_folder(shell, root)
         status, log = _job(shell, folder, gate.job("bundle-kept", action, bid), "bundle")
@@ -206,11 +237,13 @@ def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[B
     if known and posixpath.dirname(known) == root and shell.run(gate.script("dir-exists", known), again=True).status == 0:
         staging = known
         say("continuing in the upload folder of the last deploy ...")
+    _sweep(shell, store, device_id, bid, keep=staging)
     if not staging:
         say("making an upload folder on the board ...")
         staging = _new_folder(shell, root)
     if store is not None and device_id:
-        store.record_board(bid, device_id, staging=staging, last="uploading")
+        from orchestrator.utils.process_identity import owner_label
+        store.record_board(bid, device_id, staging=staging, last="uploading", owner=owner_label())
     names = SIGNED_FILES + ((inst.ROOT_HELPER_FILE,) if built.file(inst.ROOT_HELPER_FILE).is_file() else ())
     signed: List[Tuple[str, Path, str]] = [(name, built.file(name), sha256_file(built.file(name))) for name in names]
     _send(shell, staging, signed, say)

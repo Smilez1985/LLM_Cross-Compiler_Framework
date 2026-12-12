@@ -29,7 +29,8 @@ APPLY = ("llmcf-bundle: installed fake-hwclock 0.13\n"
 
 
 class FakeBoard:
-    """The board session: answers package-facts, package-root, the upload folder, the upload and package-take; keeps
+    """The board session: answers package-facts, package-root, the look at earlier runs' folders (none), the upload
+    folder, the upload and package-take; keeps
     every operation it was sent and on which thread."""
 
     def __init__(self, facts=FACTS, take="taken=yes"):
@@ -39,7 +40,7 @@ class FakeBoard:
         self.threads.append(threading.current_thread() is threading.main_thread())
         self.sent.append((script.verb, tuple(script.args)))
         out = {"package-facts": self.facts, "staging-create": ROOT + "/.staging-abcdefgh",
-               "package-take": self.take, "dir-remove": ""}.get(script.verb)
+               "package-take": self.take, "dir-remove": "", "leftovers": ""}.get(script.verb)
         if script.verb == "package-root":
             out = PLAN if script.args[0] == "plan" else APPLY
         if out is None:

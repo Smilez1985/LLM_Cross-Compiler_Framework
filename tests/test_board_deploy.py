@@ -25,6 +25,7 @@ paramiko = pytest.importorskip("paramiko")
 from orchestrator.Core import deployment_manager as dmod  # noqa: E402
 from orchestrator.Core.deployment_manager import DeploymentManager  # noqa: E402
 from orchestrator.remote import reasons  # noqa: E402
+from orchestrator.runtime.device import board_ops  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
 
 import test_deploy_tools as dt  # noqa: E402
@@ -195,6 +196,7 @@ class Board:
         self.docker_commands = []
         self.wire = []                 # every command as it reached the board's login shell
         self.timeouts = []             # and the time limit each one had
+        self.stale = set()             # folders of earlier runs nothing changed in for longer than any run takes
 
     def go_offline(self):
         self.online = False
@@ -207,6 +209,12 @@ class Board:
         if command == DeploymentManager.REMOTE_MKTEMP:
             self.dirs.add(TARGET)
             return 0, TARGET + "\n"
+        if command == board_ops.LEFTOVERS_SCRIPT:   # llmcf's folders of earlier runs (DESIGN round 144)
+            return 0, "".join(f"{'stale' if d in self.stale else 'fresh'} {d}\n" for d in sorted(self.dirs))
+        if command.startswith("if [ -f ") and command.endswith("; else echo none; fi"):   # file-size
+            path = shlex.split(command)[3]
+            data = self.files.get(path)
+            return 0, ("none" if data is None else str(len(data))) + "\n"
         if "docker " in command:
             self.docker_commands.append(command)
             if command == dmod.OLD_SIDECAR_CHECK:
@@ -511,6 +519,111 @@ class TestWaitingForTheBoard:
         assert status.read_text().strip() == "0", log.read_text() if log.exists() else "no installation log"
         assert counter.read_text().splitlines() == ["run"], "deploy.sh ran exactly once"
         assert "installed" in (board_dir / dmod.INSTALL_LOG).read_text()
+
+
+# --- round 144: the upload folder an earlier deploy left on the board ------------------------------------------------
+
+class TestTheUploadFolderOfAnEarlierDeploy:
+    """A deploy that ends before its installation leaves its upload folder with the package on the board (often a
+    tmpfs). The next deploy of the same package (name and sha256) continues there; any other deploy removes it at once;
+    a folder in which the installation began is never continued in (DESIGN round 144)."""
+
+    FINAL = f"{TARGET}/deploy_model_1.zip"
+
+    @staticmethod
+    def store(manager):
+        from orchestrator.runtime.device.trusted import TrustedDevices
+        return TrustedDevices(manager._state_dir())
+
+    def device(self, board):
+        from orchestrator.runtime.profile import device_id_for_host_key
+        from orchestrator.utils.ssh_trust import fingerprint
+        return device_id_for_host_key(fingerprint(board.key))
+
+    def cancel_after_the_upload(self, manager, board, package):
+        result = manager.deploy_package(package, HOST, "radxa", cancelled=lambda: self.FINAL in board.files)
+        assert not result.success and "after the upload" in result.reason and board.starts == 0
+        return result
+
+    def test_a_deploy_cancelled_after_the_upload_records_its_folder(self, manager, board, package):
+        self.cancel_after_the_upload(manager, board, package)
+        upload = self.store(manager).last_deploys()[self.device(board)]["upload"]
+        assert upload["folder"] == TARGET and upload["package"] == package.name
+        assert upload["sha256"] == hashlib.sha256(package.read_bytes()).hexdigest()
+        assert TARGET in board.dirs, "nothing was installed: the folder rests on the board"
+
+    def test_the_next_deploy_of_the_same_package_continues_there_without_uploading_again(self, manager, board,
+                                                                                          package):
+        self.cancel_after_the_upload(manager, board, package)
+        board.wire.clear()
+        sent = board.sent
+        result, events = run(manager, package)
+        assert result.success and board.starts == 1
+        assert board.sent == sent, "the package arrived before: nothing is sent again"
+        assert DeploymentManager.REMOTE_MKTEMP not in [shlex.split(c)[2] for c in board.wire], "no new folder"
+        assert not [e for e in events if e.kind == "uploading"]
+        assert "upload" not in self.store(manager).last_deploys()[self.device(board)], "taken, then removed"
+        assert TARGET not in board.dirs
+
+    def test_a_half_upload_of_the_same_package_resumes_there(self, manager, board, package):
+        board.drop_after = 1_300_000
+        board.back_at = None   # the board does not come back: the deploy gives up
+        result, _events = run(manager, package, wait_seconds=30)
+        assert not result.success and board.starts == 0
+        assert self.store(manager).last_deploys()[self.device(board)]["upload"]["folder"] == TARGET
+        board.online = True
+        board.sent = 0
+        result, _events = run(manager, package)
+        assert result.success
+        assert board.sent == package.stat().st_size - 1_300_000, "it continued at what arrived"
+
+    def test_another_package_removes_the_resting_folder_at_once(self, manager, board, package, tmp_path):
+        self.cancel_after_the_upload(manager, board, package)
+        board.wire.clear()
+        other = tmp_path / "deploy_model_2.zip"
+        other.write_bytes(b"another package" * 1000)
+        result, _events = run(manager, other)
+        assert result.success
+        scripts = [shlex.split(c)[2] for c in board.wire]
+        assert scripts.index(f"rm -rf {TARGET}") < scripts.index(DeploymentManager.REMOTE_MKTEMP), \
+            "the folder of the other package went before the new one was made"
+        assert "upload" not in self.store(manager).last_deploys()[self.device(board)]
+
+    def test_a_folder_whose_installation_began_is_never_recorded(self, manager, board, package):
+        real_run = board.run
+
+        def on_board(command):
+            if command.startswith(f"cat {TARGET}/{dmod.INSTALL_STATUS}"):
+                raise ValueError("the board answered something unreadable")
+            return real_run(command)
+        board.run = on_board
+        result, _events = run(manager, package)
+        assert not result.success and board.starts == 1 and result.device_state == "unknown"
+        assert "upload" not in self.store(manager).last_deploys().get(self.device(board), {})
+
+    def test_a_recorded_folder_whose_installation_began_is_not_continued_in(self, manager, board, package):
+        self.cancel_after_the_upload(manager, board, package)
+        board.files[f"{TARGET}/{dmod.INSTALL_STARTED}"] = bytearray()   # started by something else meanwhile
+        board.wire.clear()
+        result, _events = run(manager, package)
+        assert result.success
+        scripts = [shlex.split(c)[2] for c in board.wire]
+        assert DeploymentManager.REMOTE_MKTEMP in scripts, "a new folder: the old one is not continued in"
+        assert f"rm -rf {TARGET}" in scripts[:scripts.index(DeploymentManager.REMOTE_MKTEMP)]
+
+    def test_stale_folders_of_earlier_runs_go_and_fresh_ones_stay(self, manager, board, package):
+        stale, fresh = "/tmp/llm_deploy.Old11111", "/tmp/llm_deploy.New22222"
+        board.dirs.update({stale, fresh})
+        board.stale.add(stale)
+        result, _events = run(manager, package)
+        assert result.success
+        assert stale not in board.dirs and fresh in board.dirs, "a fresh folder may belong to a run that goes on"
+
+    def test_two_deploys_never_take_the_same_folder(self, manager, board, package):
+        self.cancel_after_the_upload(manager, board, package)
+        store = self.store(manager)
+        first, second = store.take_upload(self.device(board)), store.take_upload(self.device(board))
+        assert first["folder"] == TARGET and second == {}
 
 
 # --- N6: why a board cannot be reached -----------------------------------------------------------------------------
