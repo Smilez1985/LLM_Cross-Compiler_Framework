@@ -359,6 +359,10 @@ class DeletionItem(BaseModel):
         return self
 
 
+# How a deletion goes: into the framework's trash (undone from there) or for good.
+DeletionMode = Literal["trash", "permanent"]
+
+
 class DeletionPlan(BaseModel):
     """Everything one call would delete (design 3.10). The person accepts exactly this plan; its sha256 is audited
     (`deletion_sha256`) and binds the deletion to it. `mode_offered`: "trash" first when a trash exists for the
@@ -367,7 +371,7 @@ class DeletionPlan(BaseModel):
 
     items: List[DeletionItem] = Field(min_length=1, max_length=1000)
     total_bytes: int = Field(ge=0)
-    mode_offered: Tuple[Literal["trash", "permanent"], ...] = Field(min_length=1, max_length=2)
+    mode_offered: Tuple[DeletionMode, ...] = Field(min_length=1, max_length=2)
 
     @model_validator(mode="after")
     def _consistent(self) -> "DeletionPlan":

@@ -190,7 +190,7 @@ class CheckBuildOut(ToolOutput):
 
 # --- the plan as tool output -------------------------------------------------------------------------------------
 
-def check_out(plan, decision: str, standing: bool) -> CheckBuildOut:
+def check_out(plan, decision: Literal["allow", "ask", "deny"], standing: bool) -> CheckBuildOut:
     r = plan.request
     facts = plan.facts
     source = ModelSourceOut(kind=plan.source, ref=plan.model, commit=plan.commit,

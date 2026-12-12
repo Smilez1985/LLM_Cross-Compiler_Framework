@@ -65,7 +65,9 @@ def container_resources(stats: Optional[Mapping[str, Any]]) -> Optional[Dict[str
     """{"cpu_percent", "memory_bytes", "memory_limit_bytes"} of one `docker stats` sample (stream=False), or None when
     the sample has no memory figures (the container has ended). The limit is the container's own, else all memory
     Docker may use (the host's, or the WSL2 / Docker Desktop VM's)."""
-    memory = (stats or {}).get("memory_stats") or {}
+    if not stats:
+        return None
+    memory = stats.get("memory_stats") or {}
     if not memory.get("usage"):
         return None
     return {"cpu_percent": cpu_percent(stats), "memory_bytes": float(memory_used(memory)),
@@ -118,8 +120,11 @@ class DockerManager:
 
         # Check Docker Connectivity
         try:
-            if self.builder and hasattr(self.builder, 'docker_client'):
-                self.builder.docker_client.ping()
+            if self.builder is not None:
+                client = self.builder.docker_client
+                if client is None:   # the engine found no Docker
+                    raise ConnectionError("no Docker client")
+                client.ping()
                 self.logger.info("Docker Daemon connectivity established.")
                 return True
         except Exception as e:

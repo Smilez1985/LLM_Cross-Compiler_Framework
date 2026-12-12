@@ -87,7 +87,7 @@ def default_tool_runner(argv: Sequence[str], timeout: float, cwd: Optional[str] 
     if os.name == "nt":  # pragma: no cover - Windows
         env.update({k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP") if k in os.environ})
     from orchestrator.utils.helpers import execute_command
-    return execute_command(argv, cwd=cwd, timeout=timeout, env=env)
+    return execute_command(list(argv), cwd=cwd, timeout=timeout, env=env)
 
 
 # --- parsers ------------------------------------------------------------------------------------------------------
@@ -241,8 +241,9 @@ def detect_toolchain(*, run: Optional[ToolRunner] = None, which: Optional[Which]
     compiler = None
     ids: List[Optional[str]] = []
     for key in ("cc", "cxx"):
-        if found[key]:
-            rc, out, err = run([found[key], "--version"], TOOL_TIMEOUT, None)
+        program = found[key]
+        if program:
+            rc, out, err = run([program, "--version"], TOOL_TIMEOUT, None)
             ids.append(compiler_id(out + "\n" + err) if rc == 0 else None)
         else:
             ids.append(None)

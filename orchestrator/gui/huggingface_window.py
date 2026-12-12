@@ -432,8 +432,10 @@ class HuggingFaceWindow(QMainWindow):
             return
         if self._refused_offline():
             return
-        model_id = self.table.item(row, 0).text()
-        access_item = self.table.item(row, 3)
+        model_item, access_item = self.table.item(row, 0), self.table.item(row, 3)
+        if model_item is None or access_item is None:   # a row the list is being refilled under
+            return
+        model_id = model_item.text()
         is_gated = "🔒" in access_item.text()
         
         token = None

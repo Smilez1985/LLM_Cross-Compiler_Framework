@@ -624,6 +624,14 @@ def mouse_path(object_name: str, lang: Optional[str] = None) -> str:
     return " > ".join(clean_label(_ui_text(key, lang)) for key in label_chain(object_name))
 
 
+def target_path(step: Step, lang: Optional[str] = None) -> str:
+    """The mouse path of the window object `step` opens (KeyError for a step without one, or one the catalogue does
+    not know)."""
+    if not step.target:
+        raise KeyError(step.id)
+    return mouse_path(step.target, lang)
+
+
 def button_label(object_name: str, lang: Optional[str] = None) -> str:
     """Only the last element of the path: what the object itself reads (for a text shown inside its own window)."""
     return clean_label(_ui_text(label_chain(object_name)[-1], _lang(lang)))
@@ -1364,4 +1372,4 @@ __all__ = ["AUDIENCES", "CHANNELS", "CommandProposal", "ErrorReport", "FORMAL_LA
            "checked_values", "child_argv", "clean_label", "command_line", "error_report", "fill_paths",
            "form_of_address", "framework_python", "get", "known_paths", "label_chain", "menu_layout", "mouse_labels",
            "mouse_path", "own_text", "proposal", "render", "rendered", "run_proposal", "shown_values", "step_text",
-           "steps", "steps_of", "validate", "window_of", "without_paths"]
+           "steps", "steps_of", "target_path", "validate", "window_of", "without_paths"]

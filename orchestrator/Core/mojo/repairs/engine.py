@@ -186,23 +186,25 @@ def _apply(framework, repair, code: str, *, actor: str, decision: str, answered_
                                                   f"Mojo Miracle applied {done} step(s)")[:1000], extra=extra)
     except Exception:  # noqa: BLE001 - what happened is reported below; its start is recorded
         pass
-    steps = {"steps_done": done, "plan_sha256": sha, "steps_total": total, "continued_after": skip}
+
+    def result(outcome: str, reason: str = "") -> RepairResult:
+        return RepairResult(outcome, code, plan.summary, reason, steps_done=done, plan_sha256=sha, steps_total=total,
+                            continued_after=skip)
+
     if failure:
         # the next run of the same plan continues after the steps done here
         _write_progress(framework, code, {"plan_sha256": sha, "steps_done": done, "steps_total": total,
                                           "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-        return RepairResult("failed", code, plan.summary, failure + (f" ({done} of {total} steps were done)"
-                                                                      if done else "; nothing was changed"), **steps)
+        return result("failed", failure + (f" ({done} of {total} steps were done)" if done else
+                                           "; nothing was changed"))
     _write_progress(framework, code, None)   # every step is done
     try:
         still = _problems(framework, repair.check, code)
     except Exception as e:  # noqa: BLE001
-        return RepairResult("failed", code, plan.summary, f"the change was made, but the check could not run again "
-                                                          f"to confirm it: {e}", **steps)
+        return result("failed", f"the change was made, but the check could not run again to confirm it: {e}")
     if still:
-        return RepairResult("still_present", code, plan.summary,
-                            f"it was changed, but Mojo Oracle still finds the problem: {still[0].message}", **steps)
-    return RepairResult("repaired", code, plan.summary, **steps)
+        return result("still_present", f"it was changed, but Mojo Oracle still finds the problem: {still[0].message}")
+    return result("repaired")
 
 
 def lock_path(framework) -> Path:

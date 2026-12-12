@@ -161,6 +161,7 @@ class ErrorDialog(QDialog):
         self.setWindowTitle(_shown(title) or ui_text("words.error.title", self.lang))
         self.setMinimumWidth(480)
         layout = QVBoxLayout(self)
+        self.main_layout = layout   # subclasses insert their rows into it (crash_dialog.CrashDialog)
         top = QHBoxLayout()
         icon = QLabel(self)
         icon.setPixmap(self.style().standardIcon(ICONS.get(kind, ICONS["critical"])).pixmap(32, 32))

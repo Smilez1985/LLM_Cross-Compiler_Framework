@@ -158,10 +158,9 @@ def _run_packages(run: str, arch: str, values: Dict[str, Any], stage: Stage) -> 
         if _adds_source(tokens):
             stage.problems.append("the Dockerfile adds a package source of its own")
             continue
-        assignments = [t for t in tokens if _ASSIGN.match(t)]
+        assignments = [m.groups() for m in map(_ASSIGN.match, tokens) if m]
         if len(assignments) == len(tokens):   # NAME=VALUE ...: shell variables of this RUN line
-            for token in tokens:
-                name, value = _ASSIGN.match(token).groups()
+            for name, value in assignments:
                 if state is False:
                     continue
                 local[name] = _expand(value, local) if state else _UNKNOWN

@@ -49,17 +49,18 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union, cast
 
 from acp import RequestError, run_agent
+from acp.interfaces import Agent
 from acp.schema import (AgentCapabilities, AgentMessageChunk, AgentPlanUpdate, AgentThoughtChunk,
                         AuthenticateResponse, AvailableCommand, AvailableCommandInput, AvailableCommandsUpdate,
                         CloseSessionResponse, ContentToolCallContent, DeniedOutcome, Implementation,
                         InitializeResponse, McpCapabilities, NewSessionResponse, PermissionOption, PlanEntry,
                         PromptCapabilities, PromptResponse, SessionCapabilities, SessionCloseCapabilities,
                         SessionConfigOptionSelect, SessionConfigSelectOption, SetSessionConfigOptionResponse,
-                        TerminalAuthMethod, TextContentBlock, ToolCallProgress, ToolCallStart, ToolCallUpdate,
-                        UnstructuredCommandInput)
+                        StopReason, TerminalAuthMethod, TextContentBlock, ToolCallProgress, ToolCallStart,
+                        ToolCallUpdate, ToolKind, UnstructuredCommandInput)
 
 from orchestrator import __version__
 from orchestrator.tools.confirm_channel import asks_through
@@ -100,7 +101,7 @@ def _label_text(value: Any, limit: int = 64) -> str:
     return label(value, limit)
 
 
-def tool_kind(spec: Any) -> str:
+def tool_kind(spec: Any) -> ToolKind:
     """The ACP kind of a registry tool, for the editor's icon: read, search, fetch, delete or execute."""
     name = str(getattr(spec, "name", "") or "")
     if getattr(spec, "deletes", False) or name.startswith(("delete_", "remove_")):
@@ -464,7 +465,7 @@ class DittoAcpAgent:
             return ditto.for_run(session.provider or None, session.model or None)
         return ditto
 
-    def _turn(self, session: AcpSession, question: str) -> Tuple[str, str]:
+    def _turn(self, session: AcpSession, question: str) -> Tuple[StopReason, str]:
         """One Ditto turn in a worker thread: (stop reason, the answer's text)."""
         from orchestrator.Core.ditto_manager import ChatTurn, DittoError
         with self._lock:
@@ -479,8 +480,9 @@ class DittoAcpAgent:
                                on_tool=lambda use: self._tool_done(session, use), turn=turn)
             session.history.apply(reply)
             session.turns += 1
-            stop = {"end": "end_turn", "max_tokens": "max_tokens", "max_steps": "max_turn_requests",
-                    "cancelled": "cancelled"}.get(reply.stop, "end_turn")
+            stops: Dict[str, StopReason] = {"end": "end_turn", "max_tokens": "max_tokens",
+                                            "max_steps": "max_turn_requests", "cancelled": "cancelled"}
+            stop = stops.get(reply.stop, "end_turn")
             if session.cancel.is_set():
                 stop = "cancelled"
             return stop, reply.text
@@ -660,7 +662,7 @@ class DittoAcpAgent:
 
 # --- stdio: stdout belongs to the protocol -----------------------------------------------------------------------
 
-class _ProtocolOut(asyncio.BaseTransport):
+class _ProtocolOut(asyncio.WriteTransport):
     """Writes the protocol to its own copy of the stdout descriptor (every other writer gets stderr)."""
 
     def __init__(self, stream):
@@ -669,7 +671,7 @@ class _ProtocolOut(asyncio.BaseTransport):
         self._closing = False
         self._lock = threading.Lock()
 
-    def write(self, data: bytes) -> None:
+    def write(self, data: Union[bytes, bytearray, memoryview]) -> None:
         if self._closing:
             return
         with self._lock:
@@ -733,7 +735,10 @@ def _take_stdout():
 async def serve_streams(agent: DittoAcpAgent, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     """Runs `agent` over the given streams until the editor closes them (also the tests' entry point)."""
     try:
-        await run_agent(agent, writer, reader)
+        # The SDK's Agent protocol lists every method of the protocol, the unstable ones too (providers, NES); its
+        # router looks each method up on the agent and answers one the agent does not have with "method not found"
+        # (acp/router.py _resolve_handler, Route.handle). Ditto implements the stable methods it supports.
+        await run_agent(cast(Agent, agent), writer, reader)
     finally:
         agent.close()
 

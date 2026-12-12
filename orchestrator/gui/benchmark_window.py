@@ -54,6 +54,8 @@ class LocalBenchWorker(QThread):
         from orchestrator.utils.helpers import sha256_file
         state = getattr(getattr(self.framework, "config", None), "user_state_dir", None)
         try:
+            if state is None:
+                raise RuntimeError("no settings are loaded, so there is no folder to keep benchmark results in")
             runner = BenchRunner(Path(state), cache_dir=folder(self.framework, "cache_dir", "cache"))
             digest = sha256_file(self.model)
             trusted = digest in runner.trusted_sha256()

@@ -105,7 +105,7 @@ def windowless_children(force: bool = False) -> bool:
             kwargs["creationflags"] = windowless_flags(int(kwargs.get("creationflags") or 0))
         original(self, *args, **kwargs)
 
-    __init__.__wrapped__ = original   # type: ignore[attr-defined]
+    setattr(__init__, "__wrapped__", original)   # marks the patch; the original stays reachable
     subprocess.Popen.__init__ = __init__   # type: ignore[method-assign]
     _PATCHED = True
     return True

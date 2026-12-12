@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
-from orchestrator.runtime.catalog import RuntimeCatalog, load_catalog, version_tuple
+from orchestrator.runtime.catalog import RuntimeCatalog, load_catalog, version_key, version_tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -200,7 +200,7 @@ def _catalogue(catalog: RuntimeCatalog) -> Iterable[PinnedVersion]:
         yield PinnedVersion(path, "whisper_cpp.source", "source-pin", catalog.whisper_cpp.source.tag, True,
                             note=f"commit {catalog.whisper_cpp.source.commit}")
     if catalog.cuda is not None and catalog.cuda.toolkits:
-        newest = max(catalog.cuda.toolkits, key=lambda t: version_tuple(t.version))
+        newest = max(catalog.cuda.toolkits, key=lambda t: version_key(t.version))   # catalog-checked versions
         yield PinnedVersion(path, "cuda.toolkits (the newest)", "cuda-toolkit", newest.version, True,
                             note=f"manifest {newest.manifest.name}")
     for base in catalog.build_bases:

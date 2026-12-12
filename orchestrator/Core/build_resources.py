@@ -139,10 +139,10 @@ class ResourceCheck:
             out.append(self.gpu.sentence("Graphics memory of this computer for the quantization"))
         if self.f16_kept_bytes and self.disk_state == "does_not_fit":
             from orchestrator.Core.disk_plan import gb
-            from orchestrator.utils.next_steps import command_line, get, mouse_path
+            from orchestrator.utils.next_steps import command_line, get, target_path
             step = get("build.f16_delete")
             out.append(f"Kept F16 intermediates use {gb(self.f16_kept_bytes)} of the build cache "
-                       f"({command_line(step)}; {mouse_path(step.target, 'en')}).")
+                       f"({command_line(step)}; {target_path(step, 'en')}).")
         return out + list(self.notes)
 
     def as_dict(self) -> Dict[str, Any]:

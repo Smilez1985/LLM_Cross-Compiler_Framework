@@ -1291,7 +1291,7 @@ class ModuleGenerator:
             existing = modules_env.read(self._local_state(), module_slug(name))
         except (modules_env.LocalValuesError, OSError):
             existing = {}
-        fields = {f: data.get(f) for f in private_values.SHELL_FIELDS if isinstance(data.get(f), str)}
+        fields = {f: value for f in private_values.SHELL_FIELDS if isinstance(value := data.get(f), str)}
         clean, values, moved = private_values.extract(fields, existing)
         data.update(clean)
         data["_private_values"] = values
@@ -1490,7 +1490,7 @@ class ModuleGenerator:
             return content
         match = CUDA_OPT_IN_RE.fullmatch(base_os)
         runtime = _catalog_base(f"ubuntu-{match.group(2)}") if match else None
-        if runtime is None:
+        if match is None or runtime is None:
             raise ValueError("the runtime catalogue has no pinned base of the Ubuntu release of this NVIDIA image")
         content, stages = re.subn(r"^FROM \S+ AS builder$", f"FROM {base_os} AS builder", content, count=1,
                                   flags=re.MULTILINE)

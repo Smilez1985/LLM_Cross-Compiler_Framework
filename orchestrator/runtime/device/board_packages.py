@@ -544,20 +544,11 @@ def plan_lines(run: PackageRun) -> List[str]:
 
 # --- the board preload ---------------------------------------------------------------------------------------------
 
-_SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
-_DEB_PRELOAD: Any = None
-
-def deb_preload():
-    """scripts/deb_preload.py of this installation (standard library only; the preload scripts carry it), loaded
-    once by its path (as Core/build_preload loads scripts/preload_lock.py)."""
-    global _DEB_PRELOAD
-    if _DEB_PRELOAD is None:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("llmcf_deb_preload", _SCRIPTS / "deb_preload.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _DEB_PRELOAD = module
-    return _DEB_PRELOAD
+def deb_preload() -> Any:
+    """scripts/deb_preload.py of this installation (standard library only; the preload scripts carry it), the one
+    module object every caller shares (utils/script_modules.py)."""
+    from orchestrator.utils.script_modules import script_module
+    return script_module("deb_preload")
 
 
 def recipe_for(state_dir: Path, device_id: str, scope: str, words: Sequence[str], *, distribution: str = "",

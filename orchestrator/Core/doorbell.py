@@ -463,6 +463,8 @@ def send_test_doorbell(framework: Any, client_factory: Optional[ClientFactory] =
     bell = Doorbell(config, lambda: password_of(framework), client_factory=client_factory,
                     state_dir=getattr(config, "user_state_dir", None))
     body = payload({"request_id": TEST_REQUEST_ID, "end_reason": "done"})
+    if body is None:   # the test's request id and reason are valid, so payload always makes one
+        return False, "The test doorbell's payload could not be made."
     if bell.ring(body):
         return True, f"A test doorbell was sent to {broker.label()} (topics {broker.prefix}/v1/events and " \
                      f"{broker.prefix}/v1/build/{TEST_REQUEST_ID}/end)."

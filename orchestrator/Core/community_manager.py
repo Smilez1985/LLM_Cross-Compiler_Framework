@@ -63,7 +63,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Literal, Mapping, Optional, Sequence, Tuple
 
 import yaml
 from packaging.version import InvalidVersion, Version
@@ -84,6 +84,9 @@ from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.helpers import ensure_directory, redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.atomic import remove_tree
+
+if TYPE_CHECKING:
+    from orchestrator.tools.spec import DeletionMode
 
 KINDS = PACK_KINDS
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
@@ -1599,7 +1602,7 @@ class CommunityManager:
         return holder, [m for m in markers if m.is_file() and not m.is_symlink()]
 
     def uninstall_plan(self, kind: str, pack_id: str, rag_manager=None,
-                       mode_offered: Sequence[str] = ("trash", "permanent")):
+                       mode_offered: Sequence["DeletionMode"] = ("trash", "permanent")):
         """What uninstalling an installed pack (knowledge, target or recipe) deletes, as the person sees it before
         anything goes (Core/deletion.py): its folder with its provenance, its import markers, and, said with the
         folder, the excerpts only it holds in the knowledge base (those another pack or your own crawl also holds

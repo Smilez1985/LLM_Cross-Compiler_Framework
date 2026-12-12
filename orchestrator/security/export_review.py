@@ -54,7 +54,7 @@ def _find(pattern: "re.Pattern[str]", text: str, kind: str, proposal: "str | Cal
         original = m.group(group)
         if not original or (accept is not None and not accept(m)):
             continue
-        new = proposal(m) if callable(proposal) else proposal
+        new = proposal if isinstance(proposal, str) else proposal(m)
         if new == original:
             continue
         found.append(Finding(kind, m.start(group), m.end(group), _line_of(text, m.start(group)), original, new, certain))

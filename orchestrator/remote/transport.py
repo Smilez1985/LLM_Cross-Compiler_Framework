@@ -113,7 +113,9 @@ def available() -> Tuple[bool, str]:
     if _ssh_trust_seam() is None:
         return False, "the 'paramiko' package is not installed"
     module = paramiko_module()
-    return module is not None, ("" if module is not None else _loaded[1])
+    if module is not None:
+        return True, ""
+    return False, _loaded[1] if _loaded is not None else "the 'paramiko' package is not installed"
 
 
 class _Availability:

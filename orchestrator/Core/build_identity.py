@@ -125,7 +125,7 @@ def _same(key: str, a: Any, b: Any) -> bool:
     return a == b
 
 
-def compare(wanted: Dict[str, Any], earlier: Dict[str, Any]) -> Tuple[str, List[str]]:
+def compare(wanted: Dict[str, Any], earlier: Any) -> Tuple[str, List[str]]:
     """("identical" | "commit_unchecked" | "different", the options that differ). commit_unchecked: everything is the
     same, but the commit the new build would fetch is not known (it may differ). A target whose definition could not be
     hashed is never the same."""

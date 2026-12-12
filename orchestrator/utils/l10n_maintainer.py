@@ -527,7 +527,7 @@ def places(lang: str = "en", audience: str = "cli") -> dict:
     found = {}
     for name, step_id in STEP_PLACES.items():
         step = next_steps.get(step_id)
-        found[name] = (next_steps.mouse_path(step.target, lang) if audience == "gui"
+        found[name] = (next_steps.target_path(step, lang) if audience == "gui"
                        else next_steps.command_line(step))
     return found
 

@@ -30,7 +30,6 @@ licence forbids passing it on stays with the person (their cache, their image, t
 """
 
 import hashlib
-import importlib.util
 import json
 import os
 import re
@@ -44,6 +43,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from orchestrator.utils.next_steps import NextStep, WithSteps
+from orchestrator.utils.script_modules import SCRIPTS as SCRIPTS_FOLDER, script_module
 from orchestrator.utils.actors import is_person
 
 STORE = "build-preload"
@@ -74,33 +74,19 @@ class PreloadProblem(WithSteps, ValueError):
         self.code, self.next = code, next
 
 
-_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
-_LOADED: Dict[str, Any] = {}
-
-
-def _script(name: str):
-    """A standard-library program of scripts/ (the preload scripts carry them), loaded once."""
-    if name not in _LOADED:
-        spec = importlib.util.spec_from_file_location(f"llmcf_{name}", _SCRIPTS / f"{name}.py")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _LOADED[name] = module
-    return _LOADED[name]
-
-
-def _preload_lock():
+def _preload_lock() -> Any:
     """scripts/preload_lock.py of this installation (the installer's preload; standard library only)."""
-    return _script("preload_lock")
+    return script_module("preload_lock")
 
 
-def reader():
+def reader() -> Any:
     """scripts/image_files.py: reads images through the registry without running them (standard library only)."""
-    return _script("image_files")
+    return script_module("image_files")
 
 
-def deb_preload():
+def deb_preload() -> Any:
     """scripts/deb_preload.py: the board preload's distribution packages (standard library only)."""
-    return _script("deb_preload")
+    return script_module("deb_preload")
 
 
 def _sha256_file(path: Path) -> str:
@@ -289,7 +275,7 @@ def file_repository(folder: Path, dest: Path) -> List[str]:
     if not stanzas:
         raise PreloadProblem("The distribution packages of the preload name no suite.", "mismatch")
     (dest / "llmcf-preload.sources").write_bytes("\n".join(stanzas).encode("utf-8"))
-    (dest / "llmcf-apt.sh").write_bytes((_SCRIPTS / "build_apt_preload.sh").read_bytes())
+    (dest / "llmcf-apt.sh").write_bytes((SCRIPTS_FOLDER / "build_apt_preload.sh").read_bytes())
     return suites
 
 

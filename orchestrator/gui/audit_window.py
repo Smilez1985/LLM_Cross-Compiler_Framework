@@ -63,7 +63,7 @@ class AuditLogWindow(QDialog):
         self.setWindowTitle(self._t("tmcp.audit.title"))
         self.resize(1180, 620)
         layout = QVBoxLayout(self)
-        path = str(getattr(self.audit, "path", "")) if self.audit is not None else ""
+        path = self._audit_path()
         self.intro = plain_label(self._t("tmcp.audit.intro", path=path) if self.audit is not None
                                  else self._t("tmcp.audit.none"))
         layout.addWidget(self.intro)
@@ -130,6 +130,12 @@ class AuditLogWindow(QDialog):
 
     def _t(self, key: str, **values) -> str:
         return ui_text(key, self.lang, **values)
+
+    def _audit_path(self) -> str:
+        """The audit log's path as text; empty when no audit log is open."""
+        if self.audit is None:
+            return ""
+        return str(getattr(self.audit, "path", ""))
 
     def _button(self, name: str, key: str, slot) -> QPushButton:
         button = QPushButton(button_text(self._t(key)), self)
@@ -204,7 +210,7 @@ class AuditLogWindow(QDialog):
             rows = list(audit_rows(self.registry, self.audit.entries(limit, self.offset), details))
         except (sqlite3.Error, OSError) as e:
             self.total, rows = 0, []
-            self.page.setText(self._t("tmcp.audit.unreadable", path=str(self.audit.path), reason=one_line(str(e))))
+            self.page.setText(self._t("tmcp.audit.unreadable", path=self._audit_path(), reason=one_line(str(e))))
         else:
             self.page.setText(self._t("tmcp.audit.page", first=self.offset + 1, last=self.offset + len(rows),
                                       total=self.total) if rows else self._t("tmcp.audit.empty"))
@@ -249,7 +255,7 @@ class AuditLogWindow(QDialog):
         """Moves the log and its anchor aside after the person's yes ("No" is the default); nothing is deleted."""
         if self.audit is None or self.running is not None:
             return False
-        if not ask(self, self.windowTitle(), self._t("tmcp.audit.archive.question", path=str(self.audit.path))):
+        if not ask(self, self.windowTitle(), self._t("tmcp.audit.archive.question", path=self._audit_path())):
             return False
         started = self._run("archive", self.audit.archive, self._archived)
         if started:
@@ -260,7 +266,7 @@ class AuditLogWindow(QDialog):
     def _archived(self, ok: bool, result: Any) -> None:
         self.check_result.setText("")
         if not ok:
-            plain_box(self, "warning", self.windowTitle(), self._t("tmcp.audit.archive.failed", path=str(self.audit.path),
+            plain_box(self, "warning", self.windowTitle(), self._t("tmcp.audit.archive.failed", path=self._audit_path(),
                                                                    reason=one_line(str(result))))
             return
         if result is None:
@@ -286,7 +292,7 @@ class AuditLogWindow(QDialog):
         from orchestrator.tools.audit_view import SUMMARY_ENTRIES
         from orchestrator.tools.registry import caller_label
         if not ok:
-            self.summary_note.setText(self._t("tmcp.audit.unreadable", path=str(self.audit.path),
+            self.summary_note.setText(self._t("tmcp.audit.unreadable", path=self._audit_path(),
                                               reason=one_line(str(result))))
             return
         self.summarized = True

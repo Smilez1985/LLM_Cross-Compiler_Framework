@@ -888,8 +888,9 @@ def plan_build(service, request, *, look_up_hub: bool = True, ledger=None, stand
             plan.problems.append(Problem(getattr(e, "code", "failed") or "failed", str(e), getattr(e, "next", "")))
 
     plan.confirm_record = confirm_record(plan, framework, target_folder, recipe)
-    plan.weights = (plan.facts.weights if plan.facts is not None else "") if plan.source == "hf" else \
-        _local_weights(Path(pin.path))
+    # a local model (source "local") is the pin; a Hugging Face model's weights are in its facts
+    plan.weights = _local_weights(Path(pin.path)) if pin is not None else \
+        (plan.facts.weights if plan.facts is not None else "")
     pending, plan.unconfirmed_images = confirmation_state(framework, plan.confirm_record)
     plan.outside_images = [i for i in plan.confirm_record.get("base_images") or [] if not _official(i)]
     plan.first_build = [(kind, item) for kind, item, _via in pending]

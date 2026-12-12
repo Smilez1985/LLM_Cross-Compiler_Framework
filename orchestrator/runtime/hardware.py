@@ -104,7 +104,7 @@ class BackendChoice(BaseModel):
 def _default_runner(cmd: Sequence[str], timeout: float) -> Tuple[int, str, str]:
     """Runs a probe command; a missing tool or a hang counts as "not available" (utils/helpers.execute_command)."""
     from orchestrator.utils.helpers import execute_command
-    return execute_command(cmd, timeout=timeout)
+    return execute_command(list(cmd), timeout=timeout)
 
 
 def normalize_platform(system: Optional[str] = None, machine: Optional[str] = None) -> Tuple[str, str]:
@@ -285,7 +285,8 @@ def cuda_problem(asset: RuntimeAsset, gpu: GpuInfo) -> Optional[str]:
     native = asset.has_native_code(cap)
     need = asset.min_driver if native else (asset.jit_min_driver or asset.min_driver)
     have = version_tuple(gpu.driver_version)
-    if need and (have is None or have < version_tuple(need)):
+    needed = version_tuple(need) if need else None
+    if need and (have is None or needed is None or have < needed):   # a need that cannot be read is not met
         jit = ""
         if not native and asset.jit_min_driver:
             what = f"compute {cap:g}" if cap is not None else "this GPU"
@@ -305,7 +306,8 @@ def prebuilt_libc_problem(asset: RuntimeAsset, hw: HardwareInfo) -> Optional[str
         return (f"the official Linux archives are built against glibc, and this machine has {what}: only the "
                 "self-built server runs here")
     have = version_tuple(hw.libc_version)
-    if asset.glibc_min and (have is None or have < version_tuple(asset.glibc_min)):
+    needed = version_tuple(asset.glibc_min) if asset.glibc_min else None
+    if asset.glibc_min and (have is None or needed is None or have < needed):   # a need that cannot be read is not met
         return (f"the {asset.id} archive needs glibc {asset.glibc_min} or newer, this machine has "
                 f"{hw.libc_version or 'an unknown version'}")
     return None

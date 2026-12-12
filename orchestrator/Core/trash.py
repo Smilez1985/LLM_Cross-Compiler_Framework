@@ -37,8 +37,8 @@ from typing import Any, Callable, Dict, Iterable, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from orchestrator.Core.deletion import (AcceptedDeletion, PlanChanged, note_kept, plan_of, require_person,
-                                        require_same, size_text)
+from orchestrator.Core.deletion import (AcceptedDeletion, AcceptingActor, PlanChanged, note_kept, plan_of,
+                                        require_person, require_same, size_text)
 from orchestrator.tools.signing import SignatureError, sign, verify
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
 from orchestrator.utils.atomic import remove_tree
@@ -93,7 +93,7 @@ class TrashEntry(BaseModel):
     sha256: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     deleted_at: str
     deleted_by: str = Field(min_length=1, max_length=200)    # who asked: "gui", "cli", "mcp:laptop", "ditto", ...
-    confirmed_by: Literal["gui", "cli", "framework"]          # where the person accepted the deletion plan
+    confirmed_by: AcceptingActor          # where the person accepted the deletion plan
     remind_at: str
     plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -223,6 +223,8 @@ class Trash:
         registry = getattr(framework, "tool_registry", None)
         policy_store = getattr(registry, "policy_store", None)
         key = getattr(policy_store, "key", None)
+        if config is None:   # as before: the missing configuration is an AttributeError for the callers
+            raise AttributeError("the framework has no configuration, so there is no trash folder")
         try:
             days = int(config.get("trash_retention_days", DEFAULT_RETENTION_DAYS) or DEFAULT_RETENTION_DAYS)
         except (AttributeError, TypeError, ValueError):
@@ -309,7 +311,7 @@ class Trash:
 
     # --- moving into the trash ------------------------------------------------------------------------------------
 
-    def move(self, kind: str, path: Path, root: Path, root_label: str, label: str, accepted: AcceptedDeletion,
+    def move(self, kind: EntryKind, path: Path, root: Path, root_label: str, label: str, accepted: AcceptedDeletion,
              deleted_by: str = "") -> TrashEntry:
         """Moves `path` (inside the data folder `root`, named `root_label` for the origin) into the trash, as part of
         the deletion the person accepted in the mode "trash". TrashError when it lies outside `root`, is a link, is
@@ -343,7 +345,8 @@ class Trash:
         entry = TrashEntry(id=entry_id, kind=kind, label=label, origin=f"{root_label}:{relative.as_posix()}",
                            root=str(real_root), name=real.name, is_dir=is_dir, size=size, sha256=digest,
                            deleted_at=now.isoformat(), deleted_by=deleted_by or accepted.actor,
-                           confirmed_by=accepted.actor, remind_at=(now + timedelta(days=self.retention_days)).isoformat(),
+                           confirmed_by=accepted.accepting_actor,
+                           remind_at=(now + timedelta(days=self.retention_days)).isoformat(),
                            plan_sha256=accepted.sha256)
         with self._lock():
             entries, roots = self._load()

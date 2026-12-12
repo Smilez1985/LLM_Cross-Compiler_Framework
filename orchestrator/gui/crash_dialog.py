@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal, Slot
+from PySide6.QtCore import QCoreApplication, QObject, Qt, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QPushButton
 
@@ -60,7 +60,7 @@ class CrashDialog(ErrorDialog):
         self.lbl_more = plain_label("", self)
         self.lbl_more.setObjectName("lbl_crash_more")
         self.lbl_more.setVisible(False)
-        self.layout().insertWidget(2, self.lbl_more)
+        self.main_layout.insertWidget(2, self.lbl_more)
         self.btn_open_log = QPushButton(button_text(ui_text("crash.open_log", self.lang)), self)
         self.btn_open_log.setObjectName("btn_crash_open_log")
         self.btn_open_log.setAutoDefault(False)
@@ -75,7 +75,7 @@ class CrashDialog(ErrorDialog):
         row.addWidget(self.btn_open_log)
         row.addWidget(self.btn_report)
         row.addStretch(1)
-        self.layout().insertLayout(3, row)
+        self.main_layout.insertLayout(3, row)
 
     def set_more(self, count: int) -> None:
         """How many more errors were logged while this dialog was open or waiting."""
@@ -100,7 +100,7 @@ class CrashReporter(QObject):
 
     reported = Signal(str)
 
-    def __init__(self, folder: Path, app: Optional[QApplication] = None,
+    def __init__(self, folder: Path, app: Optional[QCoreApplication] = None,
                  opener: Optional[Callable[[Path], bool]] = None, telemetry: Optional[Callable[[], bool]] = None):
         super().__init__(None)
         app = app or QApplication.instance()

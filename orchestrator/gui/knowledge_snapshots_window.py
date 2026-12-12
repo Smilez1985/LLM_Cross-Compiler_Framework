@@ -258,7 +258,7 @@ class KnowledgeSnapshotsDialog(QDialog):
 
     def ticked(self) -> List[str]:
         return [self.snapshots[r].name for r in range(self.table.rowCount())
-                if self.table.item(r, 0).checkState() == Qt.CheckState.Checked]
+                if (item := self.table.item(r, 0)) is not None and item.checkState() == Qt.CheckState.Checked]
 
     def _box(self, kind: str, text: str) -> None:
         from orchestrator.gui.plain import plain_box
@@ -321,9 +321,9 @@ class KnowledgeSnapshotsDialog(QDialog):
         if accepted is None:
             return
         audit = getattr(getattr(self.framework, "tool_registry", None), "audit", None)
-        rag = getattr(self.framework, "rag_manager", None)
-        if callable(getattr(rag, "close", None)):
-            rag.close()  # the GUI's own hold on the knowledge base (its lock) is released first
+        close = getattr(getattr(self.framework, "rag_manager", None), "close", None)
+        if callable(close):
+            close()  # the GUI's own hold on the knowledge base (its lock) is released first
         try:
             result = migration.delete_old_store(self.state_dir, accepted, trash=Trash.for_framework(self.framework),
                                                 audit=audit)
@@ -359,7 +359,7 @@ class KnowledgeSnapshotsDialog(QDialog):
         except KnowledgeBaseError as e:
             self._box("warning", self._t("knowledge.clear.failed", reason=one_line(str(e))))
             return None
-        if plan is None:
+        if rag is None or plan is None:
             self._box("information", self._t("knowledge.clear.none"))
             return None
         accepted = ask_deletion(self, plan, title=self._t("knowledge.clear.title"),

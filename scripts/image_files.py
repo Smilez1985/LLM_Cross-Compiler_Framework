@@ -362,12 +362,17 @@ def check_pinned(folder: Path, ref: str, name: str, platform: str = "") -> dict:
             if listing != [{"Config": config_name, "RepoTags": [name], "Layers": members}]:
                 raise ImageFilesError("the image archive's listing is not the one the preload writes")
             for member, want in [(config_name, config), *zip(members, layers)]:
-                check, handle = hashlib.sha256(), tar.extractfile(member)
-                for block in iter(lambda: handle.read(1 << 20), b""):
+                check, part = hashlib.sha256(), tar.extractfile(member)
+                if part is None:   # the members were checked to be files above
+                    raise ImageFilesError(f"a part of the image archive ({member[:19]}...) is not a file")
+                for block in iter(lambda: part.read(1 << 20), b""):
                     check.update(block)
                 if "sha256:" + check.hexdigest() != want:
                     raise ImageFilesError(f"a part of the image archive ({member[:19]}...) does not have its digest")
-            body = tar.extractfile(config_name).read(MAX_MANIFEST)
+            config_file = tar.extractfile(config_name)
+            if config_file is None:
+                raise ImageFilesError("the image archive's config is not a file")
+            body = config_file.read(MAX_MANIFEST)
     except (tarfile.TarError, OSError, EOFError, KeyError, UnicodeDecodeError, ValueError) as error:
         raise ImageFilesError(f"the image archive is not readable ({error})") from None
     facts = json.loads(body)

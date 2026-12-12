@@ -621,7 +621,10 @@ class AgentStore:
         from orchestrator.Core.secret_entries import SecretNotStored, SecretsUnavailable, store_secret
         with self._lock():
             entries = self.list()
-            entry = next((e for e in entries if e.id == self.get(name).id), None)
+            wanted = self.get(name).id
+            entry = next((e for e in entries if e.id == wanted), None)
+            if entry is None:   # removed by another process between get and list
+                raise AgentError(f"There is no agent named {_text(name, 64)!r}. Add it first.", "unknown")
             try:
                 store_secret(self.secrets, entry.secret_name(variable), value)
             except (SecretsUnavailable, SecretNotStored) as e:

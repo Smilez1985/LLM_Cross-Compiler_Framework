@@ -92,8 +92,8 @@ class TrashDialog(QDialog):
             button.setEnabled(has)
 
     def ticked(self) -> List[str]:
-        return [self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) for r in range(self.table.rowCount())
-                if self.table.item(r, 0).checkState() == Qt.CheckState.Checked]
+        return [item.data(Qt.ItemDataRole.UserRole) for r in range(self.table.rowCount())
+                if (item := self.table.item(r, 0)) is not None and item.checkState() == Qt.CheckState.Checked]
 
     def _need_ticks(self) -> Optional[List[str]]:
         ids = self.ticked()

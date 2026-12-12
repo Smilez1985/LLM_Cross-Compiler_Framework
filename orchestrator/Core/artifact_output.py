@@ -48,7 +48,7 @@ import shutil
 import stat
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from orchestrator.utils.file_lock import file_lock
@@ -158,7 +158,7 @@ def _real(path: Path) -> Path:
     return real
 
 
-def _inside(path: Path, folder: Path) -> bool:
+def _inside(path: PurePath, folder: PurePath) -> bool:
     return path == folder or folder in path.parents
 
 
@@ -568,7 +568,7 @@ def _remove_moved_source(folder: Path, zip_file: Optional[Path]) -> List[str]:
     return problems
 
 
-def _rename(folder: Path, zip_file: Optional[Path], target: Path, target_zip: Optional[Path]) -> bool:
+def _rename(folder: Path, target: Path, zip_move: Optional[Tuple[Path, Path]]) -> bool:
     """One disk: the artifact folder and its ZIP are renamed (nothing copied, nothing removed). False when the system
     cannot rename between these folders (two mounts of one disk): then they are copied and checked instead."""
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -579,7 +579,8 @@ def _rename(folder: Path, zip_file: Optional[Path], target: Path, target_zip: Op
             return False
         raise DestinationRefused(f"Not saved: {folder} could not be moved ({e.strerror or e}); it stays where it was.",
                                  "Choose another folder.", code="failed") from None
-    if zip_file is not None:
+    if zip_move is not None:
+        zip_file, target_zip = zip_move
         try:
             os.rename(zip_file, target_zip)
         except OSError as e:
@@ -622,7 +623,8 @@ def save_artifact(framework, folder: Any, destination: Any, *, create: bool = Fa
         listed = {}
     result = SaveResult(folder=target, zip=(target.parent / f"{target.name}.zip") if zip_file else None)
     if _device(real) == _device(parent):
-        result.renamed = _rename(real, zip_file, target, result.zip)
+        zip_move = (zip_file, result.zip) if zip_file is not None and result.zip is not None else None
+        result.renamed = _rename(real, target, zip_move)
     if result.renamed:
         result.files = sum(1 for p in target.rglob("*") if p.is_file()) + (1 if zip_file else 0)
         result.bytes = _tree_size(target) + (result.zip.stat().st_size if result.zip else 0)

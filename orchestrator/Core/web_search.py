@@ -27,7 +27,7 @@ import html as htmllib
 import re
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, get_args
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 WAYS = ("searxng", "api", "html")
@@ -41,7 +41,8 @@ MAX_BODY = 2 * 1024 * 1024
 SNIPPET_MAX = 300
 TITLE_MAX = 200
 QUERY_MAX = 300
-ORIGINS = ("vendor", "repository", "forum", "other")
+HitOrigin = Literal["vendor", "repository", "forum", "other"]
+ORIGINS: Tuple[str, ...] = get_args(HitOrigin)
 REPOSITORY_HOSTS = ("github.com", "gitlab.com", "codeberg.org", "bitbucket.org", "sr.ht", "git.sr.ht")
 FORUM_HOSTS = ("reddit.com", "stackoverflow.com", "stackexchange.com", "superuser.com", "serverfault.com",
                "askubuntu.com", "news.ycombinator.com", "discourse.org", "hackster.io", "electronics.stackexchange.com")
@@ -64,6 +65,10 @@ class SearchRefused(ValueError):
     """The whole search is refused before any request (a query that holds a path or a secret, no query, no way on)."""
 
 
+# What one way did (WayReport); the tool's answer names the same values.
+WayStatus = Literal["ok", "failed", "skipped", "refused"]
+
+
 @dataclass
 class SearchHit:
     """One result: a public https address, its title and a short snippet, where it comes from and which ways found it."""
@@ -71,7 +76,7 @@ class SearchHit:
     title: str
     snippet: str
     domain: str
-    origin: str
+    origin: HitOrigin
     ways: List[str] = field(default_factory=list)
 
 
@@ -80,7 +85,7 @@ class WayReport:
     """What one way did: `ok`, `failed` (with the reason), `skipped` (not turned on or no key) or `refused` (offline
     mode, robots.txt)."""
     way: str
-    status: str
+    status: WayStatus
     count: int = 0
     reason: str = ""
 
@@ -243,7 +248,7 @@ def clean_text(text: str, limit: int) -> str:
     return plain if len(plain) <= limit else plain[:limit - 1].rstrip() + "…"
 
 
-def origin_of(address: str, table: Optional[Dict[str, Any]] = None) -> str:
+def origin_of(address: str, table: Optional[Dict[str, Any]] = None) -> HitOrigin:
     """vendor (a listed manufacturer's website), repository, forum or other."""
     from orchestrator.utils import archive_sources
     host = (urlsplit(address).hostname or "").lower()
@@ -653,6 +658,8 @@ def status(search: WebSearch) -> Dict[str, Any]:
                       "needs": list(p.needs)} for p in PROVIDERS.values()]}
 
 
-__all__ = ["DEFAULT_URL", "ENGINES", "ENGINE_START_EXTRA", "engine_for", "JSON_OFF", "OFF", "ORIGINS", "PROVIDERS", "Provider", "Request", "Response", "SearchHit",
-           "SearchRefused", "SearchResult", "WAYS", "WayError", "WayReport", "WebSearch", "clean_text", "default_fetch",
-           "configure", "for_framework", "merge", "normalize", "origin_of", "parse_duckduckgo", "parse_searxng", "prepare_query", "public_https", "status"]
+__all__ = ["HitOrigin", "WayStatus", "DEFAULT_URL", "ENGINES", "ENGINE_START_EXTRA", "engine_for", "JSON_OFF", "OFF",
+           "ORIGINS", "PROVIDERS", "Provider", "Request", "Response", "SearchHit", "SearchRefused", "SearchResult",
+           "WAYS", "WayError", "WayReport", "WebSearch", "clean_text", "default_fetch", "configure", "for_framework",
+           "merge", "normalize", "origin_of", "parse_duckduckgo", "parse_searxng", "prepare_query", "public_https",
+           "status"]

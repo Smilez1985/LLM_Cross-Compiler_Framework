@@ -19,7 +19,7 @@ import shutil
 import ssl
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, List, Optional, Set
 from urllib.parse import urlparse
 
 import requests
@@ -120,7 +120,8 @@ def certificate_failed(error: BaseException) -> bool:
     proxy that inspects TLS, an expired certificate, another host's name): ssl.SSLCertVerificationError anywhere in
     what requests and urllib3 wrapped. Every other TLS error (the connection ended during its handshake, a TLS record
     that broke on the way) is a dropped connection and is retried like one."""
-    seen, todo = set(), [error]
+    seen: Set[int] = set()
+    todo: List[object] = [error]
     while todo:
         e = todo.pop()
         if not isinstance(e, BaseException) or id(e) in seen:
@@ -348,8 +349,8 @@ class SnapshotProgress:
                  already: Optional[Dict[str, int]] = None, every: float = 1.0,
                  clock: Callable[[], float] = time.monotonic):
         self._sizes = dict(sizes)
-        known = all(isinstance(s, int) and s >= 0 for s in self._sizes.values())
-        self.total: Optional[int] = sum(self._sizes.values()) if known else None
+        known = [s for s in self._sizes.values() if isinstance(s, int) and s >= 0]
+        self.total: Optional[int] = sum(known) if len(known) == len(self._sizes) else None
         self._done: Dict[str, int] = {name: max(0, int(n)) for name, n in (already or {}).items() if name in sizes}
         self._report, self._every, self._clock = report, every, clock
         self._last_time: Optional[float] = None

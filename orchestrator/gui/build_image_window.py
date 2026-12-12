@@ -17,7 +17,7 @@ text; nothing is deleted here.
 
 import threading
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
@@ -390,7 +390,7 @@ class PreloadDialog(QDialog):
         self.setWindowTitle(ui_text("bimg.preload.dialog.title", self.lang))
         self.resize(640, 360)
         self.needed = None   # None: not known yet; False: nothing to do
-        self._token = None
+        self._token: Optional[Tuple[str, object]] = None
         self._relay = worker_relay()
         self._relay.done.connect(self._on_result, Qt.ConnectionType.QueuedConnection)
         layout = QVBoxLayout(self)
@@ -447,9 +447,10 @@ class PreloadDialog(QDialog):
         threading.Thread(target=run, name=f"build-preload-{kind}", daemon=True).start()
 
     def _on_result(self, token: object, result) -> None:
-        if token is not self._token or not isinstance(result, tuple):
+        current = self._token
+        if current is None or token is not current or not isinstance(result, tuple):
             return
-        kind, (state, text) = token[0], result
+        kind, (state, text) = current[0], result
         try:
             if kind == "check":
                 if state == "ok" and (not text or text.startswith("\x00")):

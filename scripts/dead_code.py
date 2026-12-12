@@ -24,7 +24,10 @@ REGISTERED = re.compile(r"^@(\w+\.(command|group|setter|deleter)|field_validator
 
 
 def allowed() -> Dict[str, str]:
-    spec = importlib.util.spec_from_file_location("vulture_allowlist", ROOT / "configs" / "vulture_allowlist.py")
+    path = ROOT / "configs" / "vulture_allowlist.py"
+    spec = importlib.util.spec_from_file_location("vulture_allowlist", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"{path} cannot be loaded as a module")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return dict(module.ALLOWED)

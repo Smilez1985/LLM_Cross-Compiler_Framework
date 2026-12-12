@@ -96,10 +96,11 @@ class InputHistory:
         self.path = Path(state_dir) / self.FILE_NAME
 
     @staticmethod
-    def _field(field: str) -> str:
-        if field not in FIELDS:
-            raise ValueError(f"Unknown input history field: {field!r}")
-        return field
+    def _field(field: str) -> Field:
+        for known in FIELDS:
+            if field == known:
+                return known
+        raise ValueError(f"Unknown input history field: {field!r}")
 
     def _load(self) -> HistoryFile:
         try:
@@ -133,7 +134,7 @@ class InputHistory:
     def add(self, field: str, *values: Optional[str]) -> bool:
         """Remembers values (the first one ends up newest). Refused or empty values are left out; returns
         False when nothing was remembered."""
-        field = self._field(field)
+        key = self._field(field)
         new = [v.strip() for v in values if isinstance(v, str) and v.strip()]
         accepted = [v for v in new if refusal(v) is None]
         if len(accepted) < len(new):
@@ -142,7 +143,7 @@ class InputHistory:
         if not accepted:
             return False
         data = self._load()
-        data.fields[field] = _bounded(accepted + data.fields.get(field, []))
+        data.fields[key] = _bounded(accepted + data.fields.get(key, []))
         return self._save(data)
 
     def _paths(self) -> Tuple[Path, Path]:
