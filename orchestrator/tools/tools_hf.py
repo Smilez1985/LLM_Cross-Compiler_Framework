@@ -18,7 +18,7 @@ No input takes a token or a path; repository names and file names from the Hub a
 
 import threading
 from pathlib import Path
-from typing import Annotated, Any, Dict, List, Literal, Optional
+from typing import Annotated, Any, Dict, List, Literal, Optional, Set
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -189,15 +189,21 @@ class LocalFilesOut(ToolOutput):
 
 # --- the tools -------------------------------------------------------------------------------------------------------
 
-_ACTIVE: Dict[str, threading.Thread] = {}   # download threads that still run (also after a cancel)
+# Downloads whose work still runs (also after a cancel, until the fetch has stopped): counted from the accepted call
+# to the end of the work itself, not by the job's thread, which still keeps the job's record after the work ended
+# (DESIGN round 144) and would otherwise refuse the next download for that moment.
+_ACTIVE: Set[object] = set()
 _ACTIVE_LOCK = threading.Lock()
 
 
 def active_downloads() -> int:
     with _ACTIVE_LOCK:
-        for key in [k for k, t in _ACTIVE.items() if not t.is_alive()]:
-            _ACTIVE.pop(key, None)
         return len(_ACTIVE)
+
+
+def _download_ended(token: object) -> None:
+    with _ACTIVE_LOCK:
+        _ACTIVE.discard(token)
 
 
 def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
@@ -371,6 +377,9 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
         stop = threading.Event()
         reservation = take_reservation(repo, commit, name, size, dest, ctx.owner,
                                        standing=unattended(ctx.confirm_channel))
+        running = object()
+        with _ACTIVE_LOCK:
+            _ACTIVE.add(running)
 
         def work(handle) -> Dict[str, Any]:
             from orchestrator.tools.local_files import LocalFiles
@@ -391,6 +400,7 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
                                next="Start the download again to resume it.") from None
             finally:
                 reservation.release()
+                _download_ended(running)
             ref = f"models:{path.relative_to(models_dir()).as_posix()}"
             pin = LocalFiles.for_framework(framework).resolve(ref)
             return {"file_id": pin.file_id, "ref": pin.ref, "size_bytes": file.size, "sha256": digest,
@@ -400,11 +410,8 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
             job = jobs.start("hf_download", ctx.owner, work, on_cancel=stop.set)
         except Exception:
             reservation.release()
+            _download_ended(running)
             raise
-        thread = next((t for t in threading.enumerate() if t.name == f"job-{job.job_id}"), None)
-        if thread is not None:
-            with _ACTIVE_LOCK:
-                _ACTIVE[job.job_id] = thread
         return DownloadStartedOut(job_id=job.job_id, state=job.state, commit=commit, size_bytes=file.size)
 
     def take_reservation(repo: str, commit: str, name: str, size: int, dest: Path, owner: str,

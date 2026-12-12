@@ -595,6 +595,27 @@ class TestDownload:
         release.set()
         wait_job(env, first.job_id)
 
+    def test_a_download_whose_work_ended_is_not_counted_while_its_job_is_put_away(self, env, monkeypatch):
+        """CI finding (Windows, round 144): the limit counted the job's thread, which still writes the job's record
+        after the download ended, so a second download right after the first was refused as running."""
+        recorded, release = threading.Event(), threading.Event()
+        keep = env.jobs._store_outcome
+
+        def slow_store(job):
+            recorded.set()
+            release.wait(5)
+            keep(job)
+
+        monkeypatch.setattr(env.jobs, "_store_outcome", slow_store)
+        first = call(env, "download_hf_file", {"model": REPO, "filename": "tiny-q4_k_m.gguf"})
+        assert recorded.wait(5), "the first job did not end"
+        try:
+            second = call(env, "download_hf_file", {"model": REPO, "filename": "config.json"})
+        finally:
+            release.set()
+        wait_job(env, first.job_id)
+        wait_job(env, second.job_id)
+
     def test_the_handler_refuses_without_the_facts_the_person_was_shown(self, env):
         spec = env.registry.get("download_hf_file")
         with pytest.raises(ToolError, match="not bound"):
