@@ -892,7 +892,10 @@ def llama_tokens(gguf: Path, tools: Path, text: str, seconds: int) -> Tuple[Opti
     marker = out.find("number of tokens in prompt =")
     if run.returncode != 0 or marker < 0:
         return None, f"llama-completion could not tokenize the text (exit {run.returncode})"
-    count = int(re.match(r"number of tokens in prompt = (\d+)", out[marker:]).group(1))
+    counted = re.match(r"number of tokens in prompt = (\d+)", out[marker:])
+    if counted is None:
+        return None, "llama-completion printed no token count"
+    count = int(counted.group(1))
     ids = [int(m.group(1)) for m in _VERBOSE_TOKEN.finditer(out[marker:])][:count]
     if len(ids) != count:
         return None, "llama-completion's list of prompt tokens could not be read"

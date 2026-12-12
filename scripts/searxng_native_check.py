@@ -13,6 +13,7 @@ import json
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -46,13 +47,13 @@ def main(argv: list) -> int:
         print(f"settings file: {settings} (copied: {copied})", flush=True)
         process = searxng_native.start(folder / "native", settings, secret, PORT)
         print("SearXNG answers on /healthz", flush=True)
-        status, text = fetch(f"/search?q={urllib.request.quote(QUERY)}&format=json")
+        status, text = fetch(f"/search?q={urllib.parse.quote(QUERY)}&format=json")
         assert status == 200, f"format=json answered HTTP {status}"
         data = json.loads(text)
         assert isinstance(data.get("results"), list), "the JSON has no list of results"
         print(f"format=json: HTTP 200, {len(data['results'])} results, unresponsive engines: "
               f"{[e[0] for e in data.get('unresponsive_engines', [])][:6]}", flush=True)
-        status, _ = fetch(f"/search?q={urllib.request.quote(QUERY)}&format=csv")
+        status, _ = fetch(f"/search?q={urllib.parse.quote(QUERY)}&format=csv")
         assert status == 403, f"format=csv should be refused (403), answered HTTP {status}"
         print("format=csv: HTTP 403 (not allowed by the settings file, as intended)", flush=True)
         print("OK: SearXNG runs in its own Python folder here.", flush=True)

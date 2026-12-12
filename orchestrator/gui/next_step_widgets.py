@@ -69,11 +69,11 @@ def open_object(window: Any, object_name: str) -> bool:
         found = widget.findChild(QObject, object_name)
         _focus(found if isinstance(found, QWidget) else _holder(widget, found, chain))
         return True
-    opener = next((name for name in chain[1:] if place.find_entry(menubar, name) is not None), None)
+    opener = next((entry for name in chain[1:] if (entry := place.find_entry(menubar, name)) is not None), None)
     if opener is None:
         return False
     before = set(map(id, QApplication.topLevelWidgets()))
-    place.find_entry(menubar, opener).trigger()
+    opener.trigger()
     QApplication.processEvents()
     candidates = [w for w in QApplication.topLevelWidgets() if w.isVisible()]
     candidates.sort(key=lambda w: id(w) in before)   # a window the entry just opened first

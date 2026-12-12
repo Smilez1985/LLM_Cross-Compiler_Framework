@@ -119,7 +119,7 @@ def card_from_facts(meta, input_shape, outputs, configs, settings):
                        + ", ".join(str(s) for s in shapes)
                        + " (a single combined output, as the stock Ultralytics export has, needs Rockchip's export "
                          "or a card given with the model)")
-    if missing:
+    if missing or roles is None:   # roles is set together with post
         return None, missing
     card = {
         "schema": CARD_SCHEMA,

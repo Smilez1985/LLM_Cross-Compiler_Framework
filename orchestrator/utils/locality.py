@@ -515,7 +515,7 @@ class Locality:
         found = self.local_addresses
         return found[0] if found else None
 
-    def why(self, lang: str = "en") -> str:
+    def why(self, lang: Optional[str] = "en") -> str:
         """Why the host counts as local or not, in plain words (English by default, as the framework's refusals are;
         the window and the command line pass the person's language). A local name with addresses outside the own
         network says that those are never used."""
@@ -809,7 +809,7 @@ class VpnCheck:
     # may lie in a peer's subnet route is not decided until it ran ("not checked yet", never "own network").
     pending: bool = field(default=False, compare=False)
 
-    def why(self, lang: str = "en") -> str:
+    def why(self, lang: Optional[str] = "en") -> str:
         from orchestrator.utils.localization import ui_text
         return ui_text(f"net.vpn.{self.reason}", lang, control=self.control, relays=", ".join(self.relays[:3]),
                        detail=f" ({self.detail})" if self.detail else "")

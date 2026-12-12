@@ -340,7 +340,7 @@ def compare(ranking: Optional[Ranking], ditto_model: str, expert_model: str,
                           ["Without a ranking it is not known whether the expert is the stronger model: you decide."])
     names = (table or aliases()).get(ranking.source, {})
     ditto, expert = standing(ranking, names, ditto_model), standing(ranking, names, expert_model)
-    if not ditto.listed or not expert.listed:
+    if ditto.score is None or expert.score is None:   # not listed
         missing = " and ".join(s.model for s in (ditto, expert) if not s.listed)
         return Comparison("unknown", ditto, expert, ranking,
                           [f"{missing} is not listed in this ranking (or not in the framework's table of its names): "

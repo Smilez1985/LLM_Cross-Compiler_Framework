@@ -19,7 +19,7 @@ the title and the whole text, as they will be sent. A project that refuses AI pu
 call before the question: Ditto shows its local solution instead.
 """
 
-from typing import Any, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -113,6 +113,7 @@ def person_step(framework: Any, registry: Any, actor: str, action: str, reposito
         raise ValueError(f"unknown step {action!r}")
     pr.check_not_community(framework, pr.stance(repository).repository)
     writer = pr.writer_for(framework)
+    record: Dict[str, Any]
     if action == "fork":
         result: Any = writer.fork(repository, assistant)
         record = {"repository": result.repository, "fork": result.fork}

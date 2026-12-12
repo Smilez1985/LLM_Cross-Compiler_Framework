@@ -17,7 +17,7 @@ import copy
 import re
 import typing
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Type, TypeGuard
 
 from pydantic import BaseModel, ValidationError
 from pydantic_core import PydanticUndefined
@@ -80,11 +80,11 @@ def _unwrap_optional(annotation: Any) -> Tuple[Any, bool]:
     return annotation, False
 
 
-def _is_model(annotation: Any) -> bool:
+def _is_model(annotation: Any) -> TypeGuard[Type[BaseModel]]:
     return isinstance(annotation, type) and issubclass(annotation, BaseModel)
 
 
-def _fields_of(model: type, prefix: str = "", group: str = "", in_group: bool = False) -> List[FieldSpec]:
+def _fields_of(model: Type[BaseModel], prefix: str = "", group: str = "", in_group: bool = False) -> List[FieldSpec]:
     out: List[FieldSpec] = []
     for name, info in model.model_fields.items():
         path = f"{prefix}{name}"

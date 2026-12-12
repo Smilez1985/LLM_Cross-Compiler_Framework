@@ -188,7 +188,8 @@ def canonical(data: Dict[str, Any]) -> Dict[str, Any]:
     options = data.get("options")
     empty = [k for k in (VARIABLE, "tensor_types") if isinstance(options, dict) and k in options
              and options.get(k) is None]
-    if empty:   # a field of a later format left empty: the digest of an earlier recipe stays what it was
+    # a field of a later format left empty: the digest of an earlier recipe stays what it was
+    if empty and isinstance(options, dict):
         data = {**data, "options": {k: v for k, v in options.items() if k not in empty}}
     return data
 

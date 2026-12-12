@@ -105,6 +105,8 @@ _KIB, _MIB = 1024, 1024 * 1024
 _BODY_LABELS = {"html": "HTML pages", "pdf": "PDFs", "robots": "robots.txt", "tdmrep": "tdmrep.json"}
 _READ_SIZE = 64 * 1024
 _PDF_TDM_RESERVATION = re.compile(rb"tdm:reservation\s*(?:=\s*[\"']\s*1\s*[\"']|>\s*1\s*<)")
+# A robots.txt user-agent value from the first character a product token cannot hold (letters, "_", "-") to its end.
+_PRODUCT_TOKEN = re.compile(r"[^a-z_-].*", re.DOTALL)
 # Only a crawl the person starts (utils/actors.is_person) may read the own network in offline mode.
 OFFLINE_REFUSAL = ("Offline mode is on, so this crawl reads no web site: only a crawl the person starts reads sites in "
                    "the own network then.")
@@ -279,7 +281,7 @@ def robots_rules(text: str, bot: Union[str, Iterable[str]] = BOT_TOKENS) -> List
                 groups.append((set(), []))
                 in_rules = False
             # The product token is letters, '_' and '-' (RFC 9309 2.2.1): "Bot/3.1" names "bot".
-            groups[-1][0].add(value if value == "*" else re.match(r"[a-z_-]*", value.lower()).group(0))
+            groups[-1][0].add(value if value == "*" else _PRODUCT_TOKEN.sub("", value.lower()))
         elif key in ("allow", "disallow") and groups:
             in_rules = True
             if value:   # "Disallow:" (empty) allows everything
@@ -435,12 +437,15 @@ class CrawlerManager:
         Headers and body must arrive within the deadline (ResponseTooSlow); a set stop event ends the wait at once.
         The request runs in a worker thread, so neither a slow server nor a stop has to wait for a socket read."""
         prepared = self.session.prepare_request(requests.Request("GET", url))
-        refused = self._address_refusal(prepared.url)
+        sent = prepared.url
+        if not sent:   # requests prepares every URL it accepts; none means nothing is sent
+            raise PermissionError(f"{url} could not be prepared as a request")
+        refused = self._address_refusal(sent)
         if refused:
             raise PermissionError(refused)
         # send() alone skips what get() does: env proxies and REQUESTS_CA_BUNDLE / CURL_CA_BUNDLE. Streamed: the
         # body is read below, within its limit.
-        settings = self.session.merge_environment_settings(prepared.url, {}, True, None, None)
+        settings = self.session.merge_environment_settings(sent, {}, True, None, None)
         if self.own_network:
             settings["proxies"] = {}   # offline mode: no proxy, which would resolve the name itself
         start = time.monotonic()
@@ -810,7 +815,9 @@ class CrawlerManager:
         """Links to the crawled site's hosts, without fragment links."""
         links = []
         for a_tag in soup.find_all('a', href=True):
-            href = a_tag['href']
+            href = a_tag.get('href')
+            if not isinstance(href, str):
+                continue
             full_url = urljoin(url, href)
             if urlparse(full_url).netloc in allowed_hosts and '#' not in href:
                 links.append(full_url)

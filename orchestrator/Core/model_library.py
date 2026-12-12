@@ -452,6 +452,8 @@ def build_info_text(framework: Any, row: LibraryRow) -> str:
     build container)."""
     service = getattr(framework, "build_service", None)
     if service is None or not row.artifact_id:
+        if row.path is None:
+            return ""
         try:
             data = json.loads((Path(row.path) / "build_info.json").read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError):

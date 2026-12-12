@@ -283,7 +283,8 @@ class TargetsDialog(QDialog):
     def _busy_targets(self) -> Any:
         engine = getattr(self.framework, "build_engine", None) or getattr(
             getattr(self.framework, "orchestrator", None), "build_engine", None)
-        return engine.targets_in_use() if callable(getattr(engine, "targets_in_use", None)) else ()
+        in_use = getattr(engine, "targets_in_use", None)
+        return in_use() if callable(in_use) else ()
 
     def _update_delete(self) -> None:
         """The delete button is enabled for a module of your own only (never a shipped target or a pack's)."""

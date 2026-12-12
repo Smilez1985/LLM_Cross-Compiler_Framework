@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from orchestrator.schemas.targets import SdkNeeds
+from orchestrator.schemas.targets import InputFormat, SdkNeeds
 
 # The placeholders a converter argument may hold; the convert stage puts the build's values in their place.
 PLACEHOLDERS = ("input", "output", "output_dir", "quant", "model_name", "work_dir")
@@ -46,7 +46,6 @@ HTTPS_RE = (r"^https://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(?::\d{1,5
 # A label or note: printable text without quotes, backslash, $, backtick, brackets or braces.
 TEXT_RE = r"^[^\"'\\$`\[\]{}<>\x00-\x1f\x7f]*$"
 SHA256_HEX_RE = r"^[0-9a-f]{64}$"
-InputFormat = Literal["hf", "onnx", "gguf"]
 
 
 def _no_dots(value: str, what: str) -> str:
@@ -337,13 +336,15 @@ class SourceImage(BaseModel):
     @property
     def key(self) -> str:
         """What names the image in a plan and a recipe: its pinned reference, or file:sha256:HEX for a file."""
-        return self.image if self.image else f"file:sha256:{self.archive.sha256}"
+        if self.image or self.archive is None:   # one of the two is set (_unique)
+            return self.image or ""
+        return f"file:sha256:{self.archive.sha256}"
 
     @property
     def label(self) -> str:
         """The image as the person reads it: its name without the digest, or the file by its name and sha256."""
-        if self.image:
-            return self.image.split("@")[0]
+        if self.image or self.archive is None:   # one of the two is set (_unique)
+            return (self.image or "").split("@")[0]
         return archive_label(self.archive.name or "", self.archive.sha256)
 
 

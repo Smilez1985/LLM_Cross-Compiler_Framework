@@ -341,7 +341,7 @@ def bundle_tool_specs(registry: Any, framework: Any, jobs: Any, h: Any) -> List[
         draft = prop.propose(summary)
         labels = draft.labels()
         kept = False
-        if inp.note:
+        if inp.note and inp.model:   # a note without model was refused above
             prop.ProposalNotes(h.state_dir()).add(inp.model, inp.note, ctx.actor)
             kept = True
         return ProposeBlockOut(facts=labels["facts"], rule=draft.rule, block=labels["block"],

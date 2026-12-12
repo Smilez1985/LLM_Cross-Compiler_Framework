@@ -271,6 +271,8 @@ def owner_only(path) -> None:
 def _windows_api():
     """advapi32 and kernel32 with the argument types owner_only uses (own instances, so the types stay local; tests
     replace this with fakes)."""
+    if sys.platform != "win32":
+        raise OSError("the Windows API exists only on Windows")
     import ctypes
     from ctypes import wintypes
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)

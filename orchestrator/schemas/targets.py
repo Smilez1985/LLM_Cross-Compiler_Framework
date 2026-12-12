@@ -75,11 +75,19 @@ class SdkNeeds(BaseModel):
         return self
 
 
+# The model formats a conversion takes (target.yml formats.input, the module template's input list).
+InputFormat = Literal["hf", "onnx", "gguf"]
+
+
+def _hf_only() -> List[InputFormat]:
+    return ["hf"]
+
+
 class FormatCapability(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     label: Annotated[str, Untrusted(200)]
-    input: List[Literal["hf", "onnx", "gguf"]] = Field(default_factory=lambda: ["hf"])
+    input: List[InputFormat] = Field(default_factory=_hf_only)
     quantizations: List[str] = Field(min_length=1)
     default_quantization: str
     # Boards that can run this format (None: every board of the target).
@@ -348,6 +356,8 @@ CpuFeature = Literal["neon", "dotprod", "fp16", "i8mm", "sve", "sse42", "avx", "
                      "avx512", "avx512_vbmi", "avx512_vnni", "avx512_bf16", "avx_vnni", "amx_tile", "amx_int8",
                      "amx_bf16"]
 PROFILE_CPU_FEATURES: Tuple[str, ...] = get_args(CpuFeature)
+# The architectures an optimization profile is planned for (the build recipe plans no other).
+ProfileArch = Literal["arm64", "x86_64"]
 _OPTION_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$", re.ASCII)
 _OPTION_VALUE = re.compile(r"^[A-Za-z0-9._+-]{1,64}$", re.ASCII)
 
@@ -361,7 +371,7 @@ class OptimizationProfile(BaseModel):
     optimization level the Builder, the CLI and AI callers start from."""
     model_config = ConfigDict(extra="forbid")
 
-    arch: Literal["arm64", "x86_64"]
+    arch: ProfileArch
     # The cores as GCC's -mcpu names them (cortex-a76.cortex-a55 for big.LITTLE): for the reader and the tuning note;
     # the plan sets the architecture (-march) from cpu_features, so a board of the same SoC never gets more.
     cpu: str = Field(pattern=r"^[a-z0-9][a-z0-9.+-]{1,63}$")

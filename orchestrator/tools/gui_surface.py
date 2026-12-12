@@ -418,6 +418,8 @@ class GuiForm:
         after = self._values()
         for fid in changed:
             f = self.field(fid)
+            if f is None:   # changed names only fields of this surface
+                continue
             f.ai_value = after.get(fid)
             f.ai_ever = True
             f.ai_by = by

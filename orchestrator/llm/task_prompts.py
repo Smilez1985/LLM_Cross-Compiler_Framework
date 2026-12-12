@@ -14,7 +14,7 @@ to state, not a reason to refuse.
 """
 
 import sys
-from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, get_args
+from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, get_args
 
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils.image_ref import is_official_image, split_image  # noqa: F401 (moved there, re-exported)
@@ -340,7 +340,7 @@ def module_parts(probe: str = "", board: str = "", knowledge: str = "") -> List[
     return parts
 
 
-def format_listing(options: Dict[str, Sequence[str]], notes: Optional[Dict[str, str]] = None) -> str:
+def format_listing(options: Mapping[str, Sequence[str]], notes: Optional[Dict[str, str]] = None) -> str:
     """One line per offered format with its quantization types (format notes are target texts: cleaned)."""
     notes = notes or {}
     return "\n".join(f"- {fmt}" + (f" ({sanitize_untrusted(notes[fmt], 300)})" if notes.get(fmt) else "")

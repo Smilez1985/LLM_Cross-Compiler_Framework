@@ -40,7 +40,7 @@ def _docker_mode(root: Path, pin) -> List[Finding]:
         reason = docker.unavailable()
     except Exception as e:  # noqa: BLE001 - the docker module is missing
         docker, reason = None, f"Docker cannot be used from the framework ({type(e).__name__})"
-    if reason:
+    if reason or docker is None:   # no docker module always has its reason
         return [Finding("runtime", "runtime.docker.unavailable", Severity.WARN,
                         f"Ditto's server runs in Docker mode (image {name}), but {reason}.",
                         f"Start Docker, or switch Ditto to bare metal: {SWITCH} (the models stay).", where=name,

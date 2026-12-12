@@ -347,6 +347,8 @@ class ToolSetStore:
             with open(self.window_path, "rb") as f:
                 raw = f.read(4097)
             data = json.loads(raw.decode("utf-8")) if len(raw) <= 4096 else None
+            if not isinstance(data, dict):
+                return None
             window, pid = data["window"], int(data["pid"])
             if window not in _window_ids() or pid <= 0:
                 return None

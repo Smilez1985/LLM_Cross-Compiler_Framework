@@ -29,6 +29,7 @@ import hmac
 import json
 import logging
 import os
+import sys
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -353,6 +354,8 @@ _FILE_BASIC_INFO = 0                     # FILE_INFO_BY_HANDLE_CLASS FileBasicIn
 def _windows_file_api() -> Any:
     """kernel32 with the argument types windows_change_time uses (an own instance, so the types stay local) and the
     FILE_BASIC_INFO structure."""
+    if sys.platform != "win32":
+        raise OSError("kernel32 exists on Windows only")
     import ctypes
     from ctypes import wintypes
 

@@ -26,16 +26,17 @@ delete them by hand. Full paths never go into `failed`, which any caller may pas
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, TypeGuard
 
-from orchestrator.tools.spec import DeletionItem, DeletionPlan
+from orchestrator.tools.spec import DeletionItem, DeletionMode, DeletionPlan
 from orchestrator.utils.actors import PERSON_ACTORS
 
 # Who accepts a deletion: the person, in the GUI or at a terminal, or in the framework's own window the tool registry
 # asked in for an AI's request (Ditto's dialog or prompt, a pending approval decided in the GUI or CLI: "framework").
 # Every other actor (an MCP client, Ditto, a standing approval, a delegation) is refused.
 ACCEPTING_ACTORS = PERSON_ACTORS | {"framework"}
-MODES = ("trash", "permanent")
+AcceptingActor = Literal["gui", "cli", "framework"]
+MODES: Tuple[DeletionMode, ...] = ("trash", "permanent")
 
 
 class PlanChanged(RuntimeError):
@@ -46,7 +47,7 @@ class PlanChanged(RuntimeError):
                          "new list and confirm it again.")
 
 
-def person_actor(actor: Any) -> bool:
+def person_actor(actor: Any) -> TypeGuard[AcceptingActor]:
     """Whether `actor` may accept a deletion: the person (utils/actors) or the framework's own window asked on their
     behalf (ACCEPTING_ACTORS). Each store's delete checks the accepted plan's actor again with is_person."""
     return isinstance(actor, str) and actor in ACCEPTING_ACTORS
@@ -60,6 +61,14 @@ class AcceptedDeletion:
     mode: str
     actor: str
     channel: str = ""
+
+    @property
+    def accepting_actor(self) -> AcceptingActor:
+        """`actor` as one of the accepting actors (checked when the deletion was accepted)."""
+        actor = self.actor
+        if not person_actor(actor):
+            raise PermissionError("Only the person accepts a deletion, in the GUI or at a terminal.")
+        return actor
 
     def __post_init__(self):
         from orchestrator.Core.confirmed_builds import person_confirmed
@@ -167,10 +176,12 @@ def require_person(accepted: Any) -> AcceptedDeletion:
     return accepted
 
 
-def require_same(accepted: AcceptedDeletion, current: Optional[DeletionPlan], what: str = "the list") -> None:
-    """PlanChanged unless `current` (the plan built again from what is on disk now) is exactly the accepted plan."""
+def require_same(accepted: AcceptedDeletion, current: Optional[DeletionPlan], what: str = "the list") -> DeletionPlan:
+    """`current` (the plan built again from what is on disk now) when it is exactly the accepted plan; PlanChanged
+    otherwise."""
     if current is None or current.sha256() != accepted.sha256:
         raise PlanChanged(what)
+    return current
 
 
 def item_key(item: DeletionItem) -> tuple:
@@ -178,7 +189,7 @@ def item_key(item: DeletionItem) -> tuple:
     return item.kind, item.full_path, item.file_name
 
 
-def plan_of(items: Sequence[DeletionItem], mode_offered: Iterable[str]) -> Optional[DeletionPlan]:
+def plan_of(items: Sequence[DeletionItem], mode_offered: Iterable[DeletionMode]) -> Optional[DeletionPlan]:
     """A plan of exactly `items` (None when there are none)."""
     items = list(items)
     if not items:
@@ -202,15 +213,18 @@ def same_items(current: Optional[DeletionPlan], chosen: DeletionPlan) -> Optiona
     if current is None:
         return None
     now = {item_key(i): i for i in current.items}
-    items = [now.get(item_key(i)) for i in chosen.items]
-    if any(i is None for i in items):
-        return None
+    items = []
+    for i in chosen.items:
+        item = now.get(item_key(i))
+        if item is None:
+            return None
+        items.append(item)
     return plan_of(items, chosen.mode_offered)
 
 
-def size_text(n: int, lang: str = "en") -> str:
+def size_text(n: int, lang: Optional[str] = "en") -> str:
     """Bytes in decimal units, as the deletion lists show them (English for the command line; the GUI passes the
-    person's language): the one size formatter, utils/sizes.py."""
+    person's language; None: the UI language): the one size formatter, utils/sizes.py."""
     from orchestrator.utils.sizes import format_size
     return format_size(n, lang)
 
@@ -221,6 +235,6 @@ def rows(plan: DeletionPlan) -> List[Dict[str, Any]]:
              "size": size_text(i.size_bytes), "what": i.what, "kind": i.kind} for i in plan.items]
 
 
-__all__ = ["AcceptedDeletion", "DeletionResult", "ACCEPTING_ACTORS", "MODES", "PlanChanged", "accept",
+__all__ = ["AcceptedDeletion", "AcceptingActor", "DeletionResult", "ACCEPTING_ACTORS", "MODES", "PlanChanged", "accept",
            "accepted_through_registry", "choose", "item_key", "person_actor", "plan_of", "require_person",
            "require_same", "rows", "same_items", "size_text"]

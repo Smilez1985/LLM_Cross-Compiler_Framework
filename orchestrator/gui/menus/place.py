@@ -73,7 +73,7 @@ def all_menus(menubar: Any) -> List[QMenu]:
     while pending:
         menu = pending.pop(0)
         found.append(menu)
-        pending.extend(a.menu() for a in menu.actions() if a.menu() is not None)
+        pending.extend(sub for a in menu.actions() if isinstance(sub := a.menu(), QMenu))
     return found
 
 

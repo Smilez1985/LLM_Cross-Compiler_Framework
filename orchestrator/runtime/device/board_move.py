@@ -346,7 +346,7 @@ _WORDS = {"probe": "stored probe", "deploy_settings": "deploy settings", "limits
 
 def kind_words(kinds: Iterable[str], word: Optional[Callable[[str], str]] = None) -> str:
     """The kinds as one list for a sentence (the English words, or `word(kind)`)."""
-    return ", ".join((word or _WORDS.get)(k) for k in kinds)
+    return ", ".join(word(k) if word is not None else _WORDS.get(k, k) for k in kinds)
 
 
 __all__ = ["BoardDataMove", "BoardMoveError", "KINDS", "MovedData", "kind_words"]

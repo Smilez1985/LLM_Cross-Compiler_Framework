@@ -74,6 +74,8 @@ def register_framework_resources(registry: ToolRegistry, framework) -> ToolRegis
     service = getattr(framework, "build_service", None)
 
     def target_ids(_args, _ctx) -> List[str]:
+        if service is None:
+            return []
         try:
             return list(service.target_choices()[0])
         except Exception:  # noqa: BLE001 - a completion is a hint
@@ -81,6 +83,8 @@ def register_framework_resources(registry: ToolRegistry, framework) -> ToolRegis
 
     def own_builds(_args, ctx) -> List[str]:
         """Completion offers only the caller's own build requests."""
+        if service is None:
+            return []
         try:
             return [b.request_id for b in service.list_requests().builds if b.owner == ctx.actor]
         except Exception:  # noqa: BLE001
@@ -119,6 +123,8 @@ def register_framework_resources(registry: ToolRegistry, framework) -> ToolRegis
     ]
     if "get_artifact_details" in {s.name for s in registry.list()}:
         def artifact_ids(_args, _ctx) -> List[str]:
+            if service is None:
+                return []
             try:
                 return [a.artifact_id for a in service.list_artifacts().artifacts]
             except Exception:  # noqa: BLE001 - a completion is a hint

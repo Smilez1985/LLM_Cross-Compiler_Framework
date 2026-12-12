@@ -70,7 +70,7 @@ def _exec_once(client, command: str, stdin_data: Optional[bytes], timeout: float
     """One command; with `session`, a command of _OPS goes in the session's form (its gate call on a gated board), and
     the gate's refusal of the script form makes the session gated and sends it again as a gate call."""
     verb = _OPS.get(command) if session is not None else None
-    sent = sh_command(session.wire(gate.script(verb))) if verb else command
+    sent = sh_command(session.wire(gate.script(verb))) if verb and session is not None else command
     stdin, stdout, stderr = client.exec_command(sent, timeout=timeout)
     if stdin_data is not None:
         try:
@@ -89,7 +89,7 @@ def _exec_once(client, command: str, stdin_data: Optional[bytes], timeout: float
             err = _read_limited(stderr, 4096).decode("utf-8", "replace")
         except Exception:  # noqa: BLE001 - a stand-in without stderr: no refusal to read
             err = ""
-        if session.refused(gate.script(verb), status, err):
+        if session is not None and session.refused(gate.script(verb), status, err):
             return _exec_once(client, command, stdin_data, timeout, limit, session)
     return status, data
 

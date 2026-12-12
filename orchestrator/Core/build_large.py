@@ -177,7 +177,7 @@ def keep_f16(config: Any, progress: Any, cache_dir: Path, build_temp: Path, fram
         why = f"the setting {f16_cache.SETTING} is off"
     elif not f16_cache.keep_allowed(cache.root.parent, disk_usage):
         why = "the disk would keep less than twice its reserve free"
-    if why:
+    if why or key is None:   # key None always has its reason above
         opts["f16"] = {"state": "not_kept", "bytes": size, "reason": why}
         progress.add_log(f"F16 intermediate not kept: {why}.")
         return

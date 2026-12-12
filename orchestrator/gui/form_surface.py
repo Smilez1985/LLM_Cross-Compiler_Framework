@@ -90,7 +90,7 @@ class FormBinding:
         self.widgets: Dict[str, List[QWidget]] = {}
         self.form: Optional[GuiForm] = None
         self.banners: List["FillBanner"] = []
-        self._pending_edits: List[Callable[[GuiForm], None]] = []
+        self._pending_edits: List[Callable[[GuiForm], object]] = []
 
     # --- fields ------------------------------------------------------------------------------------------------
 

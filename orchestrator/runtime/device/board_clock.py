@@ -372,7 +372,7 @@ def keep_after_apply(run: Callable[..., Any], state_dir: Optional[Path], device_
     """After a bundle's successful root apply (within the person's yes for it, whose question says so: KEEP_NOTE):
     `clock keep` when the board's last clock reading shows no working RTC (None: it has one, or no reading says
     otherwise). Audited (`audit` None: the per-user audit log) and recorded."""
-    if not needs_keep(state_dir, device_id):
+    if state_dir is None or not needs_keep(state_dir, device_id):
         return None
     if audit is None:
         audit = default_audit(Path(state_dir))

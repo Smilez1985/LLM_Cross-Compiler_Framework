@@ -349,6 +349,8 @@ def target_marks(framework: Any, tid: str, index: Any = None) -> Dict[str, Any]:
     out: Dict[str, Any] = {"trust": "unknown", "untested": False}
     try:
         tm = getattr(framework, "target_manager", None)
+        if tm is None:
+            return out
         folder, data = tm.folder_of(tid), tm.get_target(tid) or {}
     except Exception:  # noqa: BLE001 - a stand-in framework or a target that vanished
         return out

@@ -104,6 +104,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     ctx = FrameworkContext()
     ctx.initialize()
     framework = ctx.framework_manager
+    if framework is None:
+        print("The framework did not start.", file=sys.stderr)
+        return 1
     ditto = framework.get_component("ditto_manager")
     if ditto is None:
         print("Ditto is not available.", file=sys.stderr)

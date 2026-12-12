@@ -32,9 +32,11 @@ import unicodedata
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, Type, TypeVar, Union, get_args
+from typing import (Any, Callable, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Type, TypeVar, Union,
+                    get_args)
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, create_model, field_validator, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, JsonValue, ValidationError, create_model, field_validator,
+                      model_validator)
 
 from orchestrator.Core.ai_override import SettingsOverlay as RunSettings, provider_problem  # noqa: F401 - shared
 from orchestrator.Core.module_generator import (ArchitectureName, INPUT_LIST_BOUNDS, MODULE_NAME_RE,
@@ -1086,7 +1088,7 @@ class DittoCoder:
             caps = None
         return format_notes(caps) if caps is not None else {}
 
-    def recommend_build_settings(self, model: str, target: str, options: Dict[str, Sequence[str]],
+    def recommend_build_settings(self, model: str, target: str, options: Mapping[str, Sequence[str]],
                                  board: Optional[str] = None, use_knowledge: bool = False,
                                  notes: Optional[Dict[str, str]] = None,
                                  memory: Optional[Callable[[str], Any]] = None,
@@ -1101,14 +1103,14 @@ class DittoCoder:
         computer's check before the build per format and quantization (BuildService.host_for): its verdict per format
         goes to Ditto as a fact, and the chosen build's check comes back with the answer, with a warning and what would
         work instead when a part does not fit (the person decides, as before every build)."""
-        options = {str(fmt): [str(q) for q in qs] for fmt, qs in options.items() if qs}
-        if not options:
+        choices: Dict[str, List[str]] = {str(fmt): [str(q) for q in qs] for fmt, qs in options.items() if qs}
+        if not choices:
             raise DittoError("This target offers no format with quantization types to choose from.")
-        estimates, smallest = self._memory_choices(options, memory)
+        estimates, smallest = self._memory_choices(choices, memory)
         if estimates and smallest is not None:   # none of the offered quantizations fits: no model call, the warning
             fmt, quant, est = smallest
             try:
-                others = list(alternatives(options[fmt])) if alternatives else []
+                others = list(alternatives(choices[fmt])) if alternatives else []
             except Exception:  # noqa: BLE001 - no alternatives found: the warning alone
                 others = []
             return BuildAdvice(format=fmt, quantization=quant, optimization="SIZE", alternatives=others,
@@ -1123,30 +1125,32 @@ class DittoCoder:
                                            for a in others) + ". " if others else "Choose a smaller model. ")
                                        + "The measurement on the board says the real need.")
         if estimates:
-            options = {fmt: [q for q in qs if estimates[(fmt, q)].state != "does_not_fit"]
-                       for fmt, qs in options.items()}
-            options = {fmt: qs for fmt, qs in options.items() if qs}
-        per_format = self._host_per_format(options, host)
-        formats = list(options)
-        quants = sorted({q for qs in options.values() for q in qs})
+            choices = {fmt: [q for q in qs if estimates[(fmt, q)].state != "does_not_fit"]
+                       for fmt, qs in choices.items()}
+            choices = {fmt: qs for fmt, qs in choices.items() if qs}
+        per_format = self._host_per_format(choices, host)
+        formats = list(choices)
+        quants = sorted({q for qs in choices.values() for q in qs})
         # The JSON schema itself lists the choices, so constrained decoding can only produce offered values;
         # the quantization is checked below per format (case-insensitively, like the target capabilities). The
         # formats are this target's, known only now: a Literal made at run time, which no type checker reads.
+        format_enum: Dict[str, JsonValue] = {"enum": [*formats]}
+        quantization_enum: Dict[str, JsonValue] = {"enum": [*quants]}
         schema = create_model(
             "OptimizerRecommendation", __base__=OptimizerRecommendation,
             format=(Literal[tuple(formats)],  # ty: ignore[invalid-type-form]
-                    Field(description="One of the offered formats", json_schema_extra={"enum": formats})),
+                    Field(description="One of the offered formats", json_schema_extra=format_enum)),
             quantization=(str, Field(description="A quantization type offered for that format",
-                                     json_schema_extra={"enum": quants})))
+                                     json_schema_extra=quantization_enum)))
         notes = self._format_notes(target) if notes is None else notes
         known = (self._knowledge(f"{target} {board or ''} {model} quantization performance", rerank=True)
                  if use_knowledge else "")
-        parts = optimizer_parts(model, target, board, format_listing(options, notes), known)
+        parts = optimizer_parts(model, target, board, format_listing(choices, notes), known)
         if estimates:
             parts.append("The framework's memory estimate on the board for each offered type (a fact; types that do "
                          "not fit were left out):\n" + "\n".join(
                              f"{fmt} {q}: {est.state}, about {est.need_mib} MB of {est.ram_mib} MB"
-                             for (fmt, q), est in estimates.items() if q in options.get(fmt, ())
+                             for (fmt, q), est in estimates.items() if q in choices.get(fmt, ())
                              and est.need_mib is not None))
         if per_format:
             parts.append("The framework's check of this computer before the build, per format (a fact; a build that "
@@ -1160,7 +1164,7 @@ class DittoCoder:
         if danger:
             raise DittoError(f"Ditto's recommendation contained a dangerous command ({danger}), so it was discarded. "
                              "Check the model name for instructions aimed at the AI.")
-        offered = {q.lower(): q for q in options[answer.format]}
+        offered = {q.lower(): q for q in choices[answer.format]}
         if answer.quantization.lower() not in offered:
             raise DittoError(f"Ditto recommended {answer.quantization} for {answer.format}, which this target does "
                              "not offer for that format. Nothing was changed; try again or choose the settings "

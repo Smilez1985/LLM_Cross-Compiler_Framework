@@ -251,9 +251,11 @@ def open_crawl_notice(window, lang: Optional[str] = None) -> str:
     from orchestrator.utils.crawl_notice import CrawlNotice, acknowledge_and_audit, notice_text
     lang = lang or current_language()
     title, text = notice_text(lang)
-    framework = getattr(window, "framework", None)
+    state = getattr(getattr(getattr(window, "framework", None), "config", None), "user_state_dir", None)
     try:
-        notice = CrawlNotice(framework.config.user_state_dir)
+        if state is None:
+            raise AttributeError("no settings are loaded, so there is no folder to remember the acknowledgement in")
+        notice = CrawlNotice(state)
         needed = notice.needed()
     except (OSError, AttributeError, TypeError) as e:
         plain_box(window, "warning", title, f"{text}\n\n" + ui_text("tmcp.crawl.not_saved", lang,
