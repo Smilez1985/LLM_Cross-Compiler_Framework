@@ -1552,6 +1552,19 @@ class BundleStore:
         except (OSError, ValueError):
             return {}
 
+    def on_board(self, device_id: str) -> Dict[str, Dict[str, Any]]:
+        """Every stored bundle's record of board `device_id` (boards.json), by bundle id: what the store knows of the
+        board without reading a manifest (a bundle whose manifest no longer reads keeps its record too)."""
+        found: Dict[str, Dict[str, Any]] = {}
+        if not self.root.is_dir():
+            return found
+        for folder in sorted(self.root.iterdir()):
+            if folder.is_dir() and RE_ID.fullmatch(folder.name):
+                entry = self.boards(folder.name).get(device_id)
+                if isinstance(entry, dict):
+                    found[folder.name] = entry
+        return found
+
     def deletion_plan(self, bundle_ids: Optional[List[str]] = None):
         """What `llmcf bundle delete` and the Board bundle window list for the person's multiple choice: the stored
         bundles (all, or exactly `bundle_ids`), each folder with its full path, size and what it is (a bundle a board

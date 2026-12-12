@@ -12,9 +12,13 @@ reservation, a download lock's owner, a container's process label, Ditto's recor
 - is_running(pid, started): the process still runs and is the one that started at `started`. Provably gone (no such
   process, a zombie, another start time) is False; a process that cannot be inspected counts as running, so nothing
   is ever removed, taken over or marked interrupted on a guess.
+- owner_label() / owner_gone(value): the same as one text, host|pid|start, for what outlives the moment it was
+  written (a container's label, the record of an upload folder on a board): gone only when it names a process of this
+  computer that is provably gone.
 """
 
 import os
+import socket
 from typing import Any, Optional, Tuple
 
 # create_time is the boot time plus the process's start ticks: the same process reads the same value, and a reused pid
@@ -67,3 +71,24 @@ def is_running(pid: Any, started: Any = None) -> bool:
     except Exception:  # noqa: BLE001 - exists but cannot be inspected: never treated as gone on a guess
         return True
     return started is None or started == "" or same_start(now, started)
+
+
+def owner_label() -> str:
+    """This process as one text: host, pid and start time (host|pid|start)."""
+    pid, started = this_process()
+    return f"{socket.gethostname()}|{pid}|{started if started is not None else ''}"
+
+
+def owner_gone(value: Any, *, host: Optional[str] = None) -> bool:
+    """True only when the owner_label `value` names a process of this computer (`host`: its name) that is provably
+    gone (is_running). A label of another computer, one that cannot be read, or a process that cannot be inspected
+    counts as running: nothing is removed or taken over on a guess."""
+    parts = str(value or "").split("|")
+    if len(parts) != 3 or parts[0] != (host if host is not None else socket.gethostname()):
+        return False
+    try:
+        pid = int(parts[1])
+        started = float(parts[2]) if parts[2] else None
+    except ValueError:
+        return False
+    return not is_running(pid, started)

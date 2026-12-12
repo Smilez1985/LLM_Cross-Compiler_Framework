@@ -49,8 +49,12 @@ _STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", re.ASCII)
 # last contact found (note_reach), kept until a contact reaches the board again, and the board's temperature at the last
 # checks on it (note_heat), kept until the next reading.
 # The tier of the framework's key on the board (note_key_tier: remote/key_tiers.py), kept until a pairing or a
-# verify reads it again.
-BOARD_FACTS = ("old_sidecar", "board_checked_at", "reach", "heat", "key_tier")
+# verify reads it again. The upload folder a package deploy left resting on the board before its installation began
+# (note_upload), kept until the next deploy continues in it or removes it (take_upload, DESIGN round 144).
+BOARD_FACTS = ("old_sidecar", "board_checked_at", "reach", "heat", "key_tier", "upload")
+# The upload folder of a package deploy (remote/session.py PRIVATE_PARENT and PRIVATE_PREFIX, mktemp's eight letters)
+_UPLOAD_FOLDER = re.compile(r"^/tmp/llm_deploy\.[A-Za-z0-9]{8}$", re.ASCII)
+_SHA256 = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
 # The framework's contacts with a board whose failure is recorded for Mojo (note_reach), in plain words.
 REACH_STEPS = {"deploy": "deploy", "runtime_deploy": "runtime deploy", "verify": "verify", "benchmark": "benchmark",
                "probe": "probe", "bundle": "bundle deploy"}
@@ -319,6 +323,51 @@ class TrustedDevices:
                 self._write(self.deploys_path, rows)
         except (OSError, TimeoutError, DeviceStoreError, AttributeError, TypeError):
             pass  # bookkeeping never fails a deploy, a verify or a benchmark
+
+    def note_upload(self, device_id: str, folder: str, package: str, sha256: str) -> None:
+        """The upload folder a package deploy leaves resting on the board (its run ended before the installation
+        began: a cancel after the upload, a connection given up, an error), with the package's name and sha256, so the
+        next deploy of the same package continues there (take_upload). "" as `folder` forgets it. Never fails the
+        deploy."""
+        if not DEVICE_ID_RE.fullmatch(device_id or ""):
+            return
+        if folder and not (_UPLOAD_FOLDER.fullmatch(folder) and _SHA256.fullmatch(sha256 or "")
+                           and 0 < len(package or "") <= 255 and "/" not in package):
+            return
+        try:
+            with file_lock(self.state_dir / ".devices.lock"):
+                rows = self.last_deploys()
+                row = dict(rows.get(device_id) or {})
+                if folder:
+                    row["upload"] = {"folder": folder, "package": package, "sha256": sha256, "at": _now()}
+                elif "upload" in row:
+                    del row["upload"]
+                else:
+                    return
+                rows[device_id] = row
+                self._write(self.deploys_path, rows)
+        except (OSError, TimeoutError, DeviceStoreError):
+            pass  # bookkeeping never fails a deploy
+
+    def take_upload(self, device_id: str) -> Dict[str, str]:
+        """Takes the resting upload folder of the board out of its record ({} when there is none): one deploy only
+        continues in it or removes it, also when two start at once. Its run has ended, so it is used by nothing."""
+        if not DEVICE_ID_RE.fullmatch(device_id or ""):
+            return {}
+        try:
+            with file_lock(self.state_dir / ".devices.lock"):
+                rows = self.last_deploys()
+                row = dict(rows.get(device_id) or {})
+                upload = row.pop("upload", None)
+                if upload is None:
+                    return {}
+                rows[device_id] = row
+                self._write(self.deploys_path, rows)
+        except (OSError, TimeoutError, DeviceStoreError):
+            return {}
+        if not isinstance(upload, dict) or not _UPLOAD_FOLDER.fullmatch(str(upload.get("folder") or "")):
+            return {}
+        return {k: str(upload.get(k) or "") for k in ("folder", "package", "sha256", "at")}
 
     def note_key_tier(self, device_id: str, tier: str) -> None:
         """The tier of the framework's key on the board (remote/key_tiers.py TIERS: root, dropbear, home, password,

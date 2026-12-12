@@ -260,7 +260,7 @@ class TestTheBenchmarkOnTheBoard:
         steps = [(e.kind, e.step) for e in events]
         assert ("waiting", "bench") in steps and ("back", "bench") in steps
         assert not list(board.root.glob(".bench.*")), "its folder goes afterwards"
-        assert not any("/tmp" in c.replace(str(board.home), "") for c in board.commands)
+        assert not any("/tmp" in c.replace(str(board.home), "") for c in tdr.without_sweep(board.commands))
 
     def bench(self, board, session, build):
         model = board.home / "models" / "qwen.gguf"
@@ -272,10 +272,12 @@ class TestTheBenchmarkOnTheBoard:
 
     @staticmethod
     def age(folder, minutes):
+        """Nothing in the folder changed for `minutes`: the folder itself and everything in it."""
         import os
         import time
         then = time.time() - minutes * 60
-        os.utime(folder, (then, then))
+        for path in [*folder.rglob("*"), folder]:
+            os.utime(path, (then, then), follow_symlinks=False)
 
     def test_the_next_run_removes_what_an_earlier_run_left(self, tmp_path, source, board_session):
         """A folder of an earlier run that nothing changed for longer than any run can take goes with the next run;

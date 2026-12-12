@@ -55,7 +55,9 @@ KEEP_SUMMARIES = 200
 # whole outcome (result, error, note, progress, owner) is written to its record on disk (OUTCOMES, private) at once;
 # its object is let go from memory this long after its end (at once when more than KEEP_SUMMARIES finished ones are
 # held), and get_job_status then reads the record back: the same answer as before. A job whose outcome could not be
-# written stays in memory.
+# written stays in memory. The records are kept: only the summaries (the job list) are limited to KEEP_SUMMARIES. A
+# record is never removed until it is checked, for each kind of job, that its answers are in the work's own result as
+# well (the maintainer's decision, DESIGN round 144).
 HOLD_SECONDS = 3600
 OUTCOMES = "outcomes"
 # A summary's temporary file older than this was left by a process that died between writing and renaming it.
@@ -521,17 +523,11 @@ class JobService:
         if self.folder is None:
             return
         files = sorted(self.folder.glob("job_*.json"), key=self._mtime, reverse=True)
-        for old in files[self.keep:]:
+        for old in files[self.keep:]:   # the job list only: the job's record stays (OUTCOMES, HOLD_SECONDS)
             try:
                 old.unlink()
             except OSError:
                 pass
-            outcome = self._outcome_path(old.stem)   # a job's record goes with its summary, never earlier
-            if outcome is not None:
-                try:
-                    outcome.unlink()
-                except OSError:
-                    pass
         # a temporary file of a process that died between writing and renaming it (never one being written now)
         cutoff = time.time() - TMP_STALE_SECONDS
         for left in [*self.folder.glob(".job_*.tmp"), *self.folder.glob(f"{OUTCOMES}/.job_*.tmp")]:

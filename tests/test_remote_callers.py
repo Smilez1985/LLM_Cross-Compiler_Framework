@@ -122,7 +122,8 @@ class TestRuntimeDeployOnTheBoard:
         tdr.deploy(dev, build, packaged)
         staging = [c for c in dev.commands if ".staging-XXXXXXXX" in c]
         assert len(staging) == 1 and "umask 077" in staging[0] and f"{dev.root}/.staging-XXXXXXXX" in staging[0]
-        assert not any("/tmp" in c.replace(str(dev.home), "") for c in dev.commands), "nothing is put into /tmp"
+        assert not any("/tmp" in c.replace(str(dev.home), "") for c in tdr.without_sweep(dev.commands)), \
+            "nothing is put into /tmp"
 
     def test_the_tarball_and_then_every_file_are_checked_on_the_board(self, tmp_path, source, device_base):
         build, packaged = tdr.packaged_build(tmp_path, source)

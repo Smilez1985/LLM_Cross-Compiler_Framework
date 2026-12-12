@@ -616,7 +616,7 @@ def take_preload(session: Any, state_dir: Path, device_id: str, archive: Path, s
                  audit: Any = None, say: Callable[[str], None] = lambda _t: None) -> Dict[str, str]:
     """Checks the board preload `archive` on the PC and copies it to the board over `session` (into an upload folder
     of the install folder, then package-take): the board account's packages/<scope>/ holds it afterwards."""
-    from orchestrator.runtime.device.remote import RemoteShell
+    from orchestrator.runtime.device.remote import RemoteShell, sweep_leftovers
     from orchestrator.runtime.device.remote import read_facts as device_facts
     scope = check_scope(scope)
     facts = stored_facts(state_dir, device_id)
@@ -625,6 +625,7 @@ def take_preload(session: Any, state_dir: Path, device_id: str, archive: Path, s
         say(f"The preload was made for {manifest.get('scope')}; it is taken in for {scope}.")
     shell = session if hasattr(session, "session") else RemoteShell(session)
     root = device_facts(shell).root
+    sweep_leftovers(shell)   # what earlier runs left on the board goes first (DESIGN round 144)
     res = shell.run(gate.script("staging-create", root))
     staging = res.out.strip()
     if res.status != 0 or not staging.startswith(root + "/" + gate.STAGING_PREFIX):

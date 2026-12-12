@@ -340,6 +340,7 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
                                             for n in result.notes):
         facts = replace(facts, helper=True)
 
+    sweep_leftovers(shell)   # what earlier runs left on the board goes first (DESIGN round 144)
     say("creating a private staging folder on the device ...")
     res = shell.run(gate.script("staging-create", root))
     staging = res.out.strip()
@@ -667,7 +668,7 @@ def follow_job(shell: RemoteShell, root: str, job: str, timeout: float, group: b
     both files and removes the folder: the follower of _run_on_its_own, also for the board measurement
     (runtime/device/measure.py). A Cancel, a Ctrl+C or the follower's time limit stops exactly the recorded PID (or
     its group)."""
-    sweep_bench_folders(shell, root)
+    sweep_leftovers(shell)
     folder = shell.private_dir(root, BENCH_PREFIX)
     try:
         try:
@@ -684,7 +685,7 @@ def follow_job(shell: RemoteShell, root: str, job: str, timeout: float, group: b
     finally:
         # also on a failure and on a cancel that leaves the connection standing (a Ctrl+C at the terminal); a cancel
         # that closed the connection (the Boards window, an AI's cancel_job) cannot reach the board any more: the
-        # next run's sweep_bench_folders removes the folder then
+        # next run's sweep_leftovers removes the folder then
         try:
             shell.run(gate.script("dir-remove", folder), again=True)
         except RemoteError:
@@ -692,16 +693,17 @@ def follow_job(shell: RemoteShell, root: str, job: str, timeout: float, group: b
     return Result(status, out, err)
 
 
-def sweep_bench_folders(shell: RemoteShell, root: str) -> None:
-    """Removes what earlier on-board benchmarks left in the install folder `root`: a run whose connection a Cancel
-    closed (or whose framework ended) could not remove its private folder itself. A folder goes only when its name is
-    exactly <root>/.bench.XXXXXXXX (mktemp's), it is a folder and no link, and nothing in it changed for longer than
-    any run can take (BENCH_STALE_MINUTES: no session follows its job any more), as the local benchmark removes the
-    sandbox folders a crash left behind (runtime/bench.py BenchRunner._sweep). Never fails the benchmark."""
+def sweep_leftovers(shell: RemoteShell, *, keep: Sequence[str] = (), ended: Sequence[str] = ()) -> List[str]:
+    """Removes what earlier runs on the board left before this run makes its own folder (board_ops.sweep_leftovers,
+    DESIGN round 144): a folder of llmcf's whose name is exactly mktemp's, that is a folder and no link, is owned by the
+    account, and in which nothing changed for longer than any run can take (a benchmark folder BENCH_STALE_MINUTES,
+    every other LEFTOVER_STALE_MINUTES), as the local benchmark removes the sandbox folders a crash left behind
+    (runtime/bench.py BenchRunner._sweep); `ended` also while fresh, never `keep`. A run whose connection a Cancel
+    closed (or whose framework ended) could not remove its folder itself. Never fails the run that sweeps."""
     try:
-        shell.run(gate.script("bench-sweep", root), again=True)
+        return board_ops.sweep_leftovers(lambda script: shell.run(script, again=True), keep=keep, ended=ended)
     except RemoteError:
-        pass   # the benchmark itself says what is wrong with the board
+        return []   # the run's own step says what is wrong with the board
 
 
 def model_sha256(shell: RemoteShell, path: str) -> Optional[str]:
@@ -886,4 +888,4 @@ def start_command(home: str, model: Optional[str] = None, port: int = DEVICE_DEF
 
 __all__ = ["BoardBuild", "DeployResult", "DeviceFacts", "RemoteError", "RemoteShell", "board_cleanup_plan",
            "deploy_runtime", "model_sha256", "older_builds", "read_facts", "remove_older_builds", "start_command",
-           "start_script_path", "sweep_bench_folders", "verify_on_device"]
+           "start_script_path", "sweep_leftovers", "verify_on_device"]

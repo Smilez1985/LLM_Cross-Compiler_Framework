@@ -33,6 +33,7 @@ from orchestrator.Core import deployment_manager as dmod  # noqa: E402
 from orchestrator.Core.deployment_manager import DeploymentManager  # noqa: E402
 from orchestrator.remote import reasons  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
+from orchestrator.runtime.device import board_ops  # noqa: E402
 
 import test_board_deploy as tbd  # noqa: E402
 from test_board_deploy import HOST, TARGET, board, manager, package, run  # noqa: E402,F401 - the fake board
@@ -89,6 +90,7 @@ def test_a_clean_deploy_runs_these_commands_in_this_order(manager, board, packag
     from orchestrator.runtime.device import board_clock
     assert commands == [
         board_clock.READ_SCRIPT,          # the board's clock, read over the deploy's login (it changes nothing)
+        board_ops.LEFTOVERS_SCRIPT,       # what earlier runs left on the board (none here: nothing goes)
         DeploymentManager.REMOTE_MKTEMP,
         f"sha256sum {PART}",
         f"mv -f {PART} {FINAL}",

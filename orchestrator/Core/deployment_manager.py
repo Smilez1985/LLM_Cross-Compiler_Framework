@@ -21,7 +21,7 @@ import json
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional, List, Dict
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.remote.transport import PARAMIKO_AVAILABLE   # true while paramiko imports (tested on first use)
 from orchestrator.remote import session as remote_session
@@ -866,6 +866,11 @@ class _BoardSession:
         self.on_event = on_event or (lambda _e: None)
         self.cancel = remote_session.CancelToken(stop)
         self.session: Optional[remote_session.RemoteSession] = None
+        # the board, the upload folder of this deploy (folder, package name, sha256) and whether it was removed: a
+        # folder left before the installation began is recorded for the next deploy of the same package (rest_upload)
+        self.device_id = ""
+        self.upload: Optional[Tuple[str, str, str]] = None
+        self.upload_removed = False
 
     def _session(self, pair: bool) -> remote_session.RemoteSession:
         """The board session of this deploy: the person's one-time password when one was given (pairing installs the
@@ -958,7 +963,75 @@ class _BoardSession:
                 return self.stopped()
             return self.result(False, device_state=self.state_after_stop, reason=f"SSH Deployment Error: {e}")
         finally:
+            self.rest_upload()
             session.close()
+
+    def rest_upload(self) -> None:
+        """At the end of the deploy: an upload folder it leaves on the board before its installation began (a cancel
+        after the upload, a connection given up, an error) is recorded with the board's last deploy, so the next deploy
+        of the same package continues in it and any other deploy removes it at once (DESIGN round 144). A folder in
+        which the installation started is never recorded: a deploy that continued there would only follow that
+        installation (its start marker), so it waits for the sweep of stale folders. Never fails the deploy."""
+        session = self.session
+        if self.upload is None or self.upload_removed or not self.device_id or session is None \
+                or session.detached_sent:
+            return
+        try:
+            from orchestrator.runtime.device.trusted import TrustedDevices
+            TrustedDevices(self.manager._state_dir()).note_upload(self.device_id, *self.upload)
+        except Exception as e:  # noqa: BLE001 - bookkeeping never fails a deploy
+            self.logger.debug(f"The resting upload folder was not recorded: {type(e).__name__}")
+
+    def _upload_folder(self, session: remote_session.RemoteSession, name: str, sha256: str) -> Tuple[str, bool]:
+        """The upload folder of this deploy and whether it continues in one an earlier deploy left: the resting folder
+        recorded for this board when it holds the same package (name and sha256) and no installation began in it;
+        else a new private folder. Before that, what earlier runs left on the board goes (board_ops.sweep_leftovers:
+        the stale folders of every run, and at once the recorded resting folder of another package)."""
+        resting: Dict[str, str] = {}
+        if self.device_id:
+            try:
+                from orchestrator.runtime.device.trusted import TrustedDevices
+                resting = TrustedDevices(self.manager._state_dir()).take_upload(self.device_id)
+            except Exception:  # noqa: BLE001 - bookkeeping never fails a deploy: a new folder then
+                resting = {}
+        folder = resting.get("folder", "")
+        same = bool(folder) and resting.get("package") == name and resting.get("sha256") == sha256 \
+            and self._unstarted(session, folder)
+        try:
+            board_ops.sweep_leftovers(session.run, keep=(folder,) if same else (),
+                                      ended=(folder,) if folder and not same else ())
+        except remote_session.Stopped:
+            raise
+        except Exception as e:  # noqa: BLE001 - the sweep never fails the deploy; its own steps say what is wrong
+            self.logger.debug(f"What earlier runs left on the board was not removed: {type(e).__name__}")
+        if same:
+            self.logger.info("Continuing in the upload folder the last deploy of this package left on the board...")
+            return folder, True
+        return session.private_dir(), False
+
+    @staticmethod
+    def _unstarted(session: remote_session.RemoteSession, folder: str) -> bool:
+        """The folder is still on the board and no installation began in it (no start marker)."""
+        try:
+            if session.run(gate.script("dir-exists", folder)).status != 0:
+                return False
+            marker = session.run(gate.script("file-size", f"{folder}/{INSTALL_STARTED}"))
+        except remote_session.Stopped:
+            raise
+        except Exception:  # noqa: BLE001 - a folder that cannot be looked at is not continued in
+            return False
+        return marker.status == 0 and marker.out.strip() == "none"
+
+    @staticmethod
+    def _arrived(session: remote_session.RemoteSession, remote: str, size: int, sha256: str) -> bool:
+        """The whole package is in the folder already, with its sha256 (the upload ended before the installation)."""
+        try:
+            result = session.run(gate.script("file-sha256", remote), timeout=remote_session.hash_timeout(size))
+        except remote_session.Stopped:
+            raise
+        except Exception:  # noqa: BLE001 - not known to be there: it is uploaded (and resumed) as always
+            return False
+        return result.status == 0 and result.out.split()[:1] == [sha256]
 
     def _deploy(self, fh, name: str, size: int, sha256: str) -> DeployResult:
         session = self._live()
@@ -996,11 +1069,16 @@ class _BoardSession:
         clock = board_clock.on_contact(session, self.manager._state_dir(), device_id, via="deploy")
         if clock is not None and clock.warning:
             self.lines.append(clock.warning)
-        target_dir = session.private_dir()
+        self.device_id = device_id
+        target_dir, continued = self._upload_folder(session, name, sha256)
+        self.upload = (target_dir, name, sha256)
         if self.cancel.cancelled:
             raise remote_session.Stopped()
         signature = signer.sign_stream(fh) if signer is not None else ""
-        session.upload(fh, f"{target_dir}/{name}", size, sha256)
+        if continued and self._arrived(session, f"{target_dir}/{name}", size, sha256):
+            self.logger.info("The package is on the board already (its sha256 matches); it is not uploaded again.")
+        else:
+            session.upload(fh, f"{target_dir}/{name}", size, sha256)
         if signature:   # next to the package: the board's install job checks it before anything is unpacked
             import hashlib
             import io
@@ -1029,6 +1107,7 @@ class _BoardSession:
             self.logger.info(f"[REMOTE] {line.strip()}")
             DeploymentManager._keep(self.lines, line)
         session.run(_op("dir-remove", f"rm -rf {d}", target_dir))
+        self.upload_removed = True
         if code == 0:
             self.logger.info("Remote deployment successful.")
             try:

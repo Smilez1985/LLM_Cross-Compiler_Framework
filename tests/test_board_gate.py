@@ -28,10 +28,11 @@ OTHER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPersonsOwnKeyPersonsOwnKeyPersonsO
 # Every operation the framework sends to a board (characterization: a new command needs its operation here and in
 # board_ops.py; a gated board runs nothing else).
 EXPECTED_GATE_OPS = {
-    "bench-stop", "bench-stop-group", "bench-sweep", "bench-tools", "build-remove", "builds-list", "dir-exists",
+    "bench-stop", "bench-stop-group", "bench-tools", "build-remove", "builds-list", "dir-exists",
     "dir-remove", "facts", "facts-sudo", "file-append", "file-create", "file-move", "file-prefix-sha256", "file-read",
     "file-remove", "file-sha256", "file-size", "file-write", "file-write-private", "install-log", "job-poll", "keygen",
-    "login-check", "mkprivate", "model-sha256", "old-sidecar", "ping", "probe-python", "probe-python-check",
+    "leftovers", "login-check", "mkprivate", "model-sha256", "old-sidecar", "ping", "probe-python",
+    "probe-python-check",
     "probe-shell", "programs-check", "root-unit-enable", "root-unit-install", "root-unit-start", "run-program",
     "run-program-split", "runtime-activate", "runtime-check", "runtime-install", "server-tools-check",
     "staging-create", "start-bench-job", "start-bundle-kept", "start-bundle-run", "bundle-root", "bundle-ready",

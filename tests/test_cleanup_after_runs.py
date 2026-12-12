@@ -104,17 +104,21 @@ class TestFinishedJobsInMemory:
         assert [i for i in ids if i in jobs._jobs] == ids[-3:]
         assert jobs.get(ids[3]).result == {"i": 3}
 
-    def test_a_record_goes_only_together_with_its_kept_summary(self, tmp_path):
+    def test_a_record_stays_when_its_summary_leaves_the_job_list(self, tmp_path):
+        """The maintainer's decision: no record is removed until it is checked, for each kind of job, that its answers
+        are in the work's own result as well; only the job list is limited."""
         jobs, _clock = service(tmp_path, keep=2)
         ids = []
-        for _ in range(3):
+        for i in range(3):
             job = jobs.create("crawl", "mcp#s1")
-            jobs.update(job.job_id, state="done")
+            jobs.update(job.job_id, state="done", result={"pages": i})
             ids.append(job.job_id)
             time.sleep(0.02)   # distinct file times
-        kept = {s["job_id"] for s in jobs.summaries()}
+        assert ids[0] not in {s["job_id"] for s in jobs.summaries()}, "the job list keeps the newest two"
         for job_id in ids:
-            assert (tmp_path / OUTCOMES / f"{job_id}.json").exists() == (job_id in kept)
+            assert (tmp_path / OUTCOMES / f"{job_id}.json").exists()
+        jobs._jobs.clear()   # memory let go: the oldest answers as before, from its record
+        assert jobs.get(ids[0]).result == {"pages": 0}
 
     def test_an_id_with_no_record_is_unknown(self, tmp_path):
         jobs, _clock = service(tmp_path)
@@ -290,3 +294,169 @@ class TestContainersOfADeadProcess:
         engine.sweep_once()
         engine.sweep_once()
         assert calls == ["the-client"], "once per engine, before its first container"
+
+
+# --- (4) folders on the board ----------------------------------------------------------------------------------------
+
+class Answer:
+    def __init__(self, status=0, out=""):
+        self.status, self.out, self.err = status, out, ""
+
+
+class FakeBoardRun:
+    """A board session's run for the sweep: `listing` is what the leftovers operation answers."""
+
+    def __init__(self, listing="", status=0):
+        self.listing, self.status, self.scripts = listing, status, []
+
+    def __call__(self, script):
+        self.scripts.append(script)
+        if script.verb == "leftovers":
+            return Answer(self.status, self.listing)
+        assert script.verb == "dir-remove", script.verb
+        return Answer(0)
+
+    def removed(self):
+        return [s.args[0] for s in self.scripts if s.verb == "dir-remove"]
+
+
+ROOT = "/home/dietpi/.local/share/llm-framework/llama.cpp"
+
+
+class TestTheSweepOnTheBoard:
+
+    def test_stale_folders_go_fresh_ones_only_when_their_run_ended_and_never_the_one_kept(self):
+        from orchestrator.runtime.device.board_ops import sweep_leftovers
+        run = FakeBoardRun("\n".join([
+            f"stale {ROOT}/.staging-Ab12Cd34", f"stale {ROOT}/.bench.Ab12Cd34", f"stale {ROOT}/.verify-Ab12Cd34",
+            "stale /tmp/llm_deploy.Kept0001", "fresh /tmp/llm_deploy.Ended001", "fresh /tmp/llm_deploy.Runs0001"]))
+        removed = sweep_leftovers(run, keep=("/tmp/llm_deploy.Kept0001",), ended=("/tmp/llm_deploy.Ended001",))
+        assert removed == [f"{ROOT}/.staging-Ab12Cd34", f"{ROOT}/.bench.Ab12Cd34", f"{ROOT}/.verify-Ab12Cd34",
+                           "/tmp/llm_deploy.Ended001"]
+        assert run.removed() == removed
+
+    def test_a_listed_folder_that_is_not_one_of_llmcfs_is_never_removed(self):
+        """The board's answer is the board's words: a build, the install folder, another folder or a path with .. is
+        never asked to be removed, whatever the listing says."""
+        from orchestrator.runtime.device.board_ops import sweep_leftovers
+        run = FakeBoardRun("\n".join([
+            f"stale {ROOT}/0123456789abcdef", f"stale {ROOT}/current", f"stale {ROOT}", "stale /home/dietpi",
+            "stale /tmp/llm_deploy.Short", "stale /tmp/other.Ab12Cd34", f"stale {ROOT}/../x/.staging-Ab12Cd34",
+            f"gone {ROOT}/.staging-Ab12Cd34", "stale"]))
+        assert sweep_leftovers(run) == [] and run.removed() == []
+
+    def test_a_board_whose_gate_does_not_know_the_operation_sweeps_nothing(self):
+        from orchestrator.runtime.device.board_ops import sweep_leftovers
+        run = FakeBoardRun(f"stale {ROOT}/.staging-Ab12Cd34", status=126)
+        assert sweep_leftovers(run) == [] and run.removed() == []
+
+    def test_every_run_on_the_board_waits_less_than_a_folder_takes_to_go_stale(self):
+        """A folder goes stale only after the longest a run can leave it untouched: a job on the board (the bundle
+        installer, deploy.sh, the benchmark) or a wait for the board after a drop."""
+        from orchestrator.Core import deployment_manager
+        from orchestrator.remote import session
+        from orchestrator.runtime.bundle import board
+        from orchestrator.runtime.device import board_ops
+        stale = board_ops.LEFTOVER_STALE_MINUTES * 60
+        for limit in (board.JOB_TIMEOUT, session.JOB_TIMEOUT, session.WAIT_SECONDS, deployment_manager.INSTALL_TIMEOUT,
+                      board_ops.BENCH_TIMEOUT):
+            assert limit < stale
+        assert board_ops.BENCH_TIMEOUT < board_ops.BENCH_STALE_MINUTES * 60
+
+    @pytest.mark.skipif(os.name != "posix", reason="the listing runs in a POSIX shell")
+    def test_the_listing_on_a_board(self, tmp_path):
+        """leftovers in a real shell: llmcf's folders by mktemp's names, stale when nothing in them changed for
+        longer than any run can take; a fresh file keeps its folder; links and other names are never listed."""
+        import subprocess
+
+        from orchestrator.remote import gate
+        from orchestrator.runtime.device import board_ops
+        home = tmp_path / "home"
+        root = home / gate.INSTALL_ROOT_REL
+        root.mkdir(parents=True)
+        tmp = tmp_path / "tmp"
+        tmp.mkdir()
+
+        def folder(path, minutes, inner_minutes=None):
+            path.mkdir()
+            (path / "f").write_text("x")
+            for item, age in ((path / "f", inner_minutes if inner_minutes is not None else minutes), (path, minutes)):
+                then = time.time() - age * 60
+                os.utime(item, (then, then))
+            return path
+        old = board_ops.LEFTOVER_STALE_MINUTES + 5
+        staging = folder(root / ".staging-Ab12Cd34", old)
+        busy = folder(root / ".staging-Busy1234", old, inner_minutes=1)   # an upload still writes into it
+        bench = folder(root / ".bench.Ab12Cd34", board_ops.BENCH_STALE_MINUTES + 2)
+        deploy = folder(tmp / "llm_deploy.Ab12Cd34", old)
+        folder(root / ".staging-short", old)
+        (root / ".staging-Li11Nk22").symlink_to(staging, target_is_directory=True)
+        script = board_ops.LEFTOVERS_SCRIPT.replace(" /tmp/llm_deploy.", f" {tmp}/llm_deploy.")
+        out = subprocess.run(["sh", "-c", script], env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+                             capture_output=True, text=True, timeout=60, check=True).stdout
+        assert sorted(out.splitlines()) == sorted([f"stale {bench}", f"stale {staging}", f"fresh {busy}",
+                                                   f"stale {deploy}"])
+
+
+class TestTheBundlesUploadFolders:
+
+    def store(self, tmp_path, records):
+        from orchestrator.runtime.bundle.generator import BundleStore
+        store = BundleStore(tmp_path / "state")
+        for bid, entry in records.items():
+            store.folder(bid).mkdir(parents=True)
+            store.record_board(bid, "0123456789abcdef", **entry)
+        return store
+
+    def test_another_bundles_folder_goes_when_its_run_ended_and_its_record_says_so(self, tmp_path, monkeypatch):
+        from orchestrator.runtime.bundle import board
+        from orchestrator.runtime.device import remote
+        from orchestrator.utils.process_identity import owner_label
+        ended, living, gone, own = (f"{ROOT}/.staging-Ended001", f"{ROOT}/.staging-Lives001",
+                                    f"{ROOT}/.staging-Gone0001", f"{ROOT}/.staging-Own00001")
+        store = self.store(tmp_path, {
+            "a-ended": {"staging": ended, "last": "apply:failed"},
+            "b-living": {"staging": living, "last": "uploading", "owner": owner_label()},
+            "c-gone": {"staging": gone, "last": "uploading",
+                       "owner": f"{owner_label().split('|')[0]}|{_ended_pid()}|1"},
+            "d-own": {"staging": own, "last": "apply:failed"}})
+        asked = {}
+
+        def sweep(shell, *, keep=(), ended=()):
+            asked.update(keep=set(keep), ended=set(ended))
+            return list(ended)
+        monkeypatch.setattr(remote, "sweep_leftovers", sweep)
+        board._sweep("shell", store, "0123456789abcdef", "d-own")
+        assert asked == {"keep": {own}, "ended": {ended, gone}}, "a run that may go on keeps its folder"
+        boards = {bid: store.boards(bid)["0123456789abcdef"] for bid in ("a-ended", "b-living", "c-gone", "d-own")}
+        assert boards["a-ended"]["staging"] == "" and boards["c-gone"]["staging"] == ""
+        assert boards["b-living"]["staging"] == living and boards["d-own"]["staging"] == own
+
+    def test_a_bundle_run_records_which_process_uploads(self):
+        import inspect
+
+        from orchestrator.runtime.bundle import board
+        assert 'last="uploading", owner=owner_label()' in inspect.getsource(board.run_bundle)
+
+
+class TestOneOwnerLabel:
+
+    def test_containers_and_board_folders_ask_the_same_place(self):
+        import inspect
+
+        from orchestrator.utils import docker_engine, process_identity
+        assert docker_engine.process_label() == process_identity.owner_label()
+        assert "owner_label()" in inspect.getsource(docker_engine.process_label)
+        assert "owner_gone(value, host=host)" in inspect.getsource(docker_engine.label_process_gone)
+
+    def test_gone_only_when_provably_gone_on_this_computer(self):
+        import socket
+
+        from orchestrator.utils.process_identity import owner_gone, owner_label, this_process
+        host = socket.gethostname()
+        pid, started = this_process()
+        assert owner_label() == f"{host}|{pid}|{started}"
+        assert not owner_gone(owner_label())
+        assert owner_gone(f"{host}|{_ended_pid()}|{started}")
+        assert not owner_gone(f"not-{host}|{_ended_pid()}|1.0"), "another computer's process is never judged here"
+        assert not owner_gone("") and not owner_gone("a|b|c") and not owner_gone(None)
