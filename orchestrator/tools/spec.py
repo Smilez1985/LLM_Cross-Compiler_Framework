@@ -312,6 +312,7 @@ DeletionKind = Literal["artifact", "model_file", "download", "knowledge_snapshot
                        "f16_intermediate",  # a kept F16 intermediate of GGUF builds (Core/f16_cache.py)
                        "model_archive",  # a model archive taken in (Core/model_archive.py)
                        "board_files",  # a board's stored probe, settings and measurement (deploy devices remove)
+                       "job_record",  # an ended job's record (Core/job_service.py, llm-cli jobs delete)
                        "knowledge_collection"]  # a collection of the knowledge base, emptied by `knowledge clear`
 DELETION_KINDS: Tuple[str, ...] = get_args(DeletionKind)
 # Docker's own objects have no host path; every other item is listed with its full path.

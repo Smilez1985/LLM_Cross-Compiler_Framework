@@ -18,6 +18,11 @@ only then runs `sh install.sh ACTION RUNDIR SOURCE BUNDLE_ID`. The installer the
   checks the state first (a file with the right sha256, an unpacked runtime whose SHA256SUMS pass, the start script
   with exactly its text), so a second run changes nothing; a run cut off in a step continues at that step (the
   marker of a step is written only after it is done, a copy lands under its name only after its sha256 passed).
+  It writes only what changed and keeps what the person changed (DESIGN round 145, as dpkg treats its conffiles):
+  what it wrote is in its journal (a file's sha256, the start script's arguments); a file still equal to what it
+  wrote is replaced by the new version, one the person changed since (or one it never wrote) is kept and the new
+  version put beside it as <name>.llmcf-new, said in a `kept` line; a runtime folder changed after its unpack is
+  kept the same way. Undoing a step keeps a file the person changed and removes only its .llmcf-new.
   Root actions stop it before them with the plain words that they need llmcf-install, unless the bundle is the
   "unprivileged only" variant (then they are skipped and reported);
 - status: what is in place, without changing anything;
@@ -173,6 +178,9 @@ remove_root_file|run_harness|allow_unit_control) return 0 ;; esac
   return 1
 }
 sha_of() { sha256sum "$1" 2>/dev/null | cut -d ' ' -f 1; }
+NEW=.llmcf-new   # the new version beside a file the person changed (round 145)
+sfx=             # step_run writes to the file's own name, or with $NEW beside it
+KEPT_WHY="changed on the board since the installer wrote it"
 
 # --- the steps file: its header, then every line checked before anything happens
 mode=
@@ -247,11 +255,54 @@ step_done() {
     *) return 1 ;;
   esac
 }
+# what this installer last wrote for the step (file/fetch: its sha256; start: the sha256 of the text its arguments
+# render), from its journal; empty when it never wrote it
+recorded_sha() {
+  [ -f "$S/journal" ] || return 0
+  case $t in
+    file|fetch) awk -F "$TAB" -v c="$1" -v n="$2" \
+                  '($2 == "file" || $2 == "fetch") && $3 == c && $4 == n { s = $5 } END { print s }' "$S/journal" ;;
+    start) l_=$(awk -F "$TAB" -v c="$1" '$2 == "start" && $3 == c { l = $0 } END { print l }' "$S/journal")
+           [ -n "$l_" ] || return 0
+           l_=${l_#*"$TAB"}; l_=${l_#start"$TAB"}
+           (IFS=$TAB
+            # shellcheck disable=SC2086 # the journal line is split at its tabs on purpose (globbing is off)
+            set -- $l_
+            unset IFS
+            render_start "$@" | sha256sum | cut -d ' ' -f 1) ;;
+  esac
+}
+# a step that is not done whose file is there but changed since this installer wrote it (or never written by it): kept
+step_kept() {
+  case $t in
+    file|fetch) [ -f "$C/$1/$2" ] && [ "$(sha_of "$C/$1/$2")" != "$(recorded_sha "$@")" ] ;;
+    start) [ -f "$C/$1/start.sh" ] && [ "$(sha_of "$C/$1/start.sh")" != "$(recorded_sha "$@")" ] ;;
+    unpack) [ -f "$C/$1/runtime/.unpacked-$3" ] && [ -d "$C/$1/runtime/$3" ] ;;
+    *) return 1 ;;
+  esac
+}
+# the new version of a kept step is beside it already
+beside_done() {
+  case $t in
+    file|fetch) [ "$(sha_of "$C/$1/$2$NEW")" = "$3" ] ;;
+    start) c_=$1; shift; [ -f "$C/$c_/start.sh$NEW" ] &&
+           [ "$(render_start "$c_" "$@" | sha256sum | cut -d ' ' -f 1)" = "$(sha_of "$C/$c_/start.sh$NEW")" ] ;;
+    unpack) [ -d "$C/$1/runtime/$3$NEW" ] && (cd "$C/$1/runtime/$3$NEW" && sha256sum -c SHA256SUMS >/dev/null 2>&1) ;;
+    *) return 1 ;;
+  esac
+}
+kept_name() {
+  case $t in
+    file|fetch) printf '%s' "$2$NEW" ;;
+    start) printf '%s' "start.sh$NEW" ;;
+    unpack) printf '%s' "runtime/$3$NEW" ;;
+  esac
+}
 step_run() {
   case $t in
     dir) mkdir -p "$C/$1" ;;
     file|fetch)
-      out_="$C/$1/$2"; rm -f "$out_.part"
+      out_="$C/$1/$2$sfx"; rm -f "$out_.part"
       if [ -f "$src/$1--$2" ]; then
         cp -- "$src/$1--$2" "$out_.part" || return 1
       elif [ "$t" = fetch ]; then
@@ -270,20 +321,34 @@ step_run() {
       [ "$(ls -A "$r_/.tmp-$3")" = "$3" ] || { say "failed unpack $1 (the package holds more than its build)"; return 1; }
       (cd "$r_/.tmp-$3/$3" && sha256sum -c SHA256SUMS >/dev/null) || { say "failed unpack $1 (SHA256SUMS)"; return 1; }
       chmod -R go-rwx "$r_/.tmp-$3"
-      rm -rf "${r_:?}/${3:?}"; mv "$r_/.tmp-$3/$3" "$r_/$3" && rmdir "$r_/.tmp-$3" && : > "$r_/.unpacked-$3" ;;
+      rm -rf "${r_:?}/${3:?}$sfx"; mv "$r_/.tmp-$3/$3" "$r_/$3$sfx" && rmdir "$r_/.tmp-$3" || return 1
+      [ -n "$sfx" ] || : > "$r_/.unpacked-$3" ;;
     keygen) sh "$C/$1/runtime/$2/llama-server.sh" keygen >/dev/null ;;
-    start) c_=$1; shift; render_start "$c_" "$@" > "$C/$c_/start.sh.part" && chmod 0700 "$C/$c_/start.sh.part" &&
-           mv -f "$C/$c_/start.sh.part" "$C/$c_/start.sh" ;;
+    start) c_=$1; shift; o_="$C/$c_/start.sh$sfx"
+           render_start "$c_" "$@" > "$o_.part" && chmod 0700 "$o_.part" && mv -f "$o_.part" "$o_" ;;
   esac
 }
+changed_note() { say "kept $t $(what_of "$@") ($KEPT_WHY; yours stays)"; }
 step_undo() {
   case $t in
     dir) rmdir "$C/$1" 2>/dev/null || { say "kept dir $1 (not empty)"; return 0; } ;;
-    file|fetch) rm -f "$C/$1/$2" "$C/$1/$2.part" ;;
-    unpack) rm -rf "$C/$1/runtime/$3" "$C/$1/runtime/.tmp-$3" "$C/$1/runtime/.unpacked-$3"
+    file|fetch) rm -f "$C/$1/$2$NEW" "$C/$1/$2$NEW.part"
+                if [ -f "$C/$1/$2" ] && [ "$(sha_of "$C/$1/$2")" != "$3" ]; then changed_note "$@"; return 0; fi
+                rm -f "$C/$1/$2" "$C/$1/$2.part" ;;
+    unpack) rm -rf "$C/$1/runtime/$3$NEW" "$C/$1/runtime/.tmp-$3"
+            if [ -f "$C/$1/runtime/.unpacked-$3" ] && [ -d "$C/$1/runtime/$3" ] &&
+               ! (cd "$C/$1/runtime/$3" && sha256sum -c SHA256SUMS >/dev/null 2>&1); then
+              changed_note "$@"; return 0
+            fi
+            rm -rf "$C/$1/runtime/$3" "$C/$1/runtime/.unpacked-$3"
             rmdir "$C/$1/runtime" 2>/dev/null || true ;;
     keygen) say "kept keygen $1 (the runtime's key file is shared with deploy way 2)"; return 0 ;;
-    start) rm -f "$C/$1/start.sh" "$C/$1/start.sh.part" ;;
+    start) c_=$1; shift; rm -f "$C/$c_/start.sh$NEW" "$C/$c_/start.sh$NEW.part"
+           if [ -f "$C/$c_/start.sh" ] &&
+              [ "$(render_start "$c_" "$@" | sha256sum | cut -d ' ' -f 1)" != "$(sha_of "$C/$c_/start.sh")" ]; then
+             say "kept start $c_ ($KEPT_WHY; yours stays)"; return 0
+           fi
+           rm -f "$C/$c_/start.sh" "$C/$c_/start.sh.part"; set -- "$c_" ;;
   esac
   say "removed $t $1 ${2-}"
 }
@@ -311,6 +376,7 @@ precheck() {   # every file of the bundle hash-checked before anything changes, 
     t=$1; shift
     case $t in file|fetch) ;; *) continue ;; esac
     if step_done "$@"; then continue; fi
+    if step_kept "$@" && beside_done "$@"; then continue; fi
     if [ -f "$src/$1--$2" ]; then
       [ "$(sha_of "$src/$1--$2")" = "$3" ] || stop refused "the bundle's file $2 of $1 does not match its sha256 (nothing was changed)"
     elif [ "$t" = file ]; then
@@ -344,6 +410,32 @@ each_step() {   # $1: plan, apply or status
       if [ "$act" = apply ] && [ ! -f "$S/done/$(key_of "$line")" ]; then
         mkdir -p "$S/done" && : > "$S/done/$(key_of "$line")" && printf '%s\t%s\n' "$(key_of "$line")" "$line" >> "$S/journal"
       fi
+      continue
+    fi
+    if step_kept "$@"; then
+      kept_=$(kept_name "$@")
+      if beside_done "$@"; then
+        say "kept $t $(what_of "$@") ($KEPT_WHY; the new version is beside it as $kept_)"
+        continue
+      fi
+      case $act in
+        apply)
+          sfx=$NEW
+          if step_run "$@"; then
+            sfx=
+            printf '%s\t%s\n' "$(key_of "$line")" "$line" >> "$S/last-run"
+            changed=$((changed + 1))
+            say "kept $t $(what_of "$@") ($KEPT_WHY; the new version was put beside it as $kept_)"
+          else
+            sfx=
+            say "failed $t $(what_of "$@")"
+            stop failed "a step failed; run the deploy again to continue where it stopped, or roll back" 3
+          fi ;;
+        plan) say "would-keep $t $(what_of "$@") (changed on the board; the new version would go beside it as $kept_)"
+              pending=$((pending + 1)) ;;
+        *) say "pending $t $(what_of "$@") (changed on the board; the new version is not beside it yet)"
+           pending=$((pending + 1)) ;;
+      esac
       continue
     fi
     case $act in
@@ -454,7 +546,7 @@ def installer_sh() -> str:
 @dataclass
 class Report:
     """What the installer said: its result word, the changed count, the rest of its last line, and every report line
-    (states such as already, would, done, failed, needs-root, skipped, removed)."""
+    (states such as already, would, would-keep, done, kept, failed, needs-root, skipped, removed)."""
     result: str = ""
     changed: int = 0
     detail: str = ""

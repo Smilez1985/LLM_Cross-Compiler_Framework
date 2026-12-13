@@ -21,6 +21,7 @@ Back to the [README](../README.md) · Features in detail: [Features.md](Features
 - [mojo](#mojo): health check (Mojo Oracle) and repairs (Mojo Miracle)
 - [doctor](#doctor): the old name of `mojo`
 - [logs](#logs): the framework's log (`show`, `export`)
+- [jobs](#jobs): the records of ended jobs (`list`, `delete`)
 - [update](#update): update the framework (git fast-forward, then the installer again)
 - [launcher](#launcher): the start entry without a terminal (`status`, `install`, `remove`)
 - [knowledge](#knowledge): `snapshots` (`list`, `prune`, `delete`, `export`)
@@ -130,6 +131,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `mojo` | Check the installation (Mojo Oracle) and repair what can be repaired safely (Mojo Miracle) |
 | `doctor` | The old name of `mojo`, with its options of 3.0.0 |
 | `logs show` / `logs export` | The newest entries of the framework's log / the log written to a file |
+| `jobs list` / `jobs delete` | The records of ended jobs with their size / delete the ones you pick |
 | `update` | Update the framework: the checkout you installed from moves forward, then its installer runs again with the newest compatible dependencies |
 | `launcher status` / `install` / `remove` | The start entry that opens the GUI without a terminal (the Linux application-menu entry, the Windows Start-menu shortcut): show it, create or repair it, remove your own |
 | `knowledge snapshots` | List the knowledge base's snapshots with full path, name, size and what each is; delete the ones you pick, or export them |
@@ -388,6 +390,34 @@ In the GUI: **Help > Framework Log...** shows the same entries with the same cho
 newest entries), **Export...** writes the entries of that choice to a file (a `.json` name is JSON), **Open Log
 Folder** shows the folder, and the row **Level of a part** sets (**Set Level**) and removes (**Reset**) a part's own
 level, with the parts that have one beside it.
+
+---
+
+## jobs
+
+```
+llm-cli jobs list
+llm-cli jobs delete JOB_ID... | --older-than DAYS | --all-ended
+```
+
+The records of ended jobs: a crawl, a deploy, a package, a download, a runtime build and the other long operations
+that are not model builds. Each record is what `get_job_status` answers for that job (its result, error and notes)
+and its entry in the job list. They are kept until you delete them ([decision](DESIGN.md#decision-round-145)).
+`list` shows every record with its job id, kind, how and when it ended and its size, the total in its title. `delete`
+offers the records you name: by id, those of jobs that ended more than DAYS days ago, or all ended ones (with ids and
+`--older-than` together: the named ones that are older). It shows the full list with the size first, nothing ticked,
+and asks whether to move them to the trash (`llm-cli trash restore` brings one back) or delete them for good, with
+"No" as the default; without a terminal nothing is deleted. A running job's record is never offered, also not one
+another process runs.
+
+```bash
+llm-cli jobs list
+llm-cli jobs delete --older-than 30
+```
+
+In the GUI: **Help > Job Records...** lists the same records with the total, **Delete Selected...** offers the rows
+you selected, **Delete Older...** those older than the days set beside it, and **Delete All Ended...** all of them,
+each through the same deletion list.
 
 ---
 

@@ -133,6 +133,70 @@ class DeployResult:
 DeployEvent = remote_session.RemoteEvent
 
 
+# The container a package's deploy.sh starts on the Docker opt-in, and the label that marks it as the package's own:
+# deploy.sh run again replaces only a container with this label (DESIGN round 145).
+CONTAINER_NAME = "llm-node"
+CONTAINER_LABEL = "org.llmcf.package"
+
+# deploy.sh: each packed image is loaded only when the board's Docker does not hold its id yet. The id is the one the
+# tarball's own manifest.json names ("Config": "<id>.json" of docker save, "blobs/sha256/<id>" of its OCI layout); a
+# tarball whose id cannot be read is loaded, as before.
+_LOAD_MISSING_IMAGES = (
+    "image_id() { tar -xOf \"$1\" manifest.json 2>/dev/null | tr ',' '\\n' | sed -n "
+    "'s/.*\"Config\": *\"\\(blobs\\/sha256\\/\\)\\{0,1\\}\\([0-9a-f]\\{64\\}\\)\\(\\.json\\)\\{0,1\\}\".*/\\2/p' "
+    "| head -n 1; }",
+    "for img in images/*.tar; do",
+    "  [ -e \"$img\" ] || continue",
+    "  id=$(image_id \"$img\")",
+    "  if [ -n \"$id\" ] && docker image inspect \"sha256:$id\" >/dev/null 2>&1; then",
+    "    echo \"Image already loaded: $img\"",
+    "  else",
+    "    docker load -i \"$img\"",
+    "  fi",
+    "done",
+)
+
+
+def _install_model_lines(quoted: str, sha256: Optional[str], installed: str) -> List[str]:
+    """deploy.sh's lines that put the model (`quoted`, shell-quoted) into $MODEL_DIR (default ~/models) only when the
+    board's copy has another sha256 than the package's (`sha256`; None: hashed from the package's copy there), under a
+    temporary name first; `installed` starts the line said after a copy."""
+    want = sha256 if sha256 is not None else f"$(sha256sum {quoted} | cut -d ' ' -f 1)"
+    return [
+        'MODEL_DIR="${MODEL_DIR:-$HOME/models}"',
+        'mkdir -p "$MODEL_DIR"',
+        f'want="{want}"',
+        f'have=$(sha256sum "$MODEL_DIR/"{quoted} 2>/dev/null | cut -d \' \' -f 1)',
+        'if [ "$have" = "$want" ]; then',
+        f'  echo "Model already in place (same sha256): $MODEL_DIR/"{quoted}',
+        "else",
+        f'  cp {quoted} "$MODEL_DIR/"{quoted}.llmcf-part',
+        f'  mv -f "$MODEL_DIR/"{quoted}.llmcf-part "$MODEL_DIR/"{quoted}',
+        f'  echo "{installed}$MODEL_DIR/"{quoted}',
+        "fi",
+    ]
+
+
+def _replace_own_container_lines() -> List[str]:
+    """deploy.sh's lines before `docker run`: the package's own container from an earlier run is removed (it carries
+    CONTAINER_LABEL); a container of that name without the label is the person's, and deploy.sh stops and says so."""
+    name, label = CONTAINER_NAME, CONTAINER_LABEL
+    return [
+        f"if docker container inspect {name} >/dev/null 2>&1; then",
+        f"  owner=$(docker container inspect --format '{{{{index .Config.Labels \"{label}\"}}}}' {name} "
+        "2>/dev/null || true)",
+        f'  if [ "$owner" = "{name}" ]; then',
+        f"    docker rm -f {name} >/dev/null",
+        f"    echo 'Replaced the container {name} an earlier run of this deploy started.'",
+        "  else",
+        f"    echo 'A container named {name} is on this board, but not one a package of the framework started. "
+        f"Nothing was removed: rename or remove it yourself (docker rm -f {name}), then run deploy.sh again.' >&2",
+        "    exit 1",
+        "  fi",
+        "fi",
+    ]
+
+
 def image_problem(image: str, client: Any) -> Optional[str]:
     """Why `image` cannot go into a deployment package (None: it can). An image is taken only when it is pinned by its
     digest (name@sha256:...), or when it was built on this computer: it exists locally and no registry digest is
@@ -394,7 +458,8 @@ class DeploymentManager:
             # D. Script Generation (Deploy + Compose Logic)
             try:
                 script_content = self._generate_deploy_script(
-                    artifact_path.name, flags_str, use_docker, inference_image, load_names, kv_cache=kv_cache)
+                    artifact_path.name, flags_str, use_docker, inference_image, load_names, kv_cache=kv_cache,
+                    model_sha256=sha256_file(artifact_path))
             except ValueError as e:
                 raise DeployError(str(e), code="not_supported") from None
 
@@ -525,11 +590,20 @@ class DeploymentManager:
     def _generate_deploy_script(self, artifact, flags, use_docker,
                                 inference_image: str = DEFAULT_INFERENCE_IMAGE,
                                 load_names: Optional[Dict[str, str]] = None, *,
-                                kv_cache: Optional[str] = None) -> str:
+                                kv_cache: Optional[str] = None, model_sha256: Optional[str] = None) -> str:
         """deploy.sh of a package. The packed images are started by the names their tarballs carry (`load_names`,
         from _export_docker_images) with `--pull never`: the device runs exactly what the package holds, and a device
-        where an image is missing fails instead of pulling a look-alike from a registry."""
+        where an image is missing fails instead of pulling a look-alike from a registry.
+
+        Running it again writes only what changed (DESIGN round 145): the model is copied only when the board's copy
+        has another sha256 (`model_sha256`, the package's model; without it deploy.sh hashes the package's copy), an
+        image is loaded only when the board's Docker does not hold its id yet, and the package's own container
+        (labelled CONTAINER_LABEL) is replaced; a container of that name the framework did not start is never
+        removed: deploy.sh stops and says so."""
         names = load_names or {}
+        q = shlex.quote(str(artifact))
+        if model_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", model_sha256):
+            raise ValueError("the model's sha256 is not 64 lower-case hex characters")
         script = [
             "#!/bin/sh",
             "set -e",
@@ -543,23 +617,21 @@ class DeploymentManager:
             # there through a read-only mount of that folder at /models (as Ditto's container server mounts its
             # models: runtime/container_server.py MODELS_MOUNT), named by MODEL_FILE; the package folder is temporary.
             from orchestrator.runtime.container_server import MODELS_MOUNT as CONTAINER_MODELS
-            q = shlex.quote(str(artifact))
             script.extend([
                 "echo '[2/3] Loading Images (Air-Gap Support)...'",
-                "for img in images/*.tar; do if [ -e \"$img\" ]; then docker load -i \"$img\"; fi; done",
+                *_LOAD_MISSING_IMAGES,
                 *[f"# {pinned} is packed as {name}" for pinned, name in sorted(names.items()) if pinned != name],
-                'MODEL_DIR="${MODEL_DIR:-$HOME/models}"',
-                'mkdir -p "$MODEL_DIR"',
-                f'cp {q} "$MODEL_DIR/"',
-                f'echo "Model installed: $MODEL_DIR/"{q}',
+                *_install_model_lines(q, model_sha256, "Model installed: "),
                 "",
                 "echo '[3/3] Starting Stack...'",
-                "docker network create llm-net || true",
+                "docker network create llm-net >/dev/null 2>&1 || true",
+                *_replace_own_container_lines(),
                 ""
             ])
             node = [
                 "# Inference Node (with Hardware Access)",
-                "docker run -d --name llm-node \\",
+                f"docker run -d --name {CONTAINER_NAME} \\",
+                f"  --label {CONTAINER_LABEL}={CONTAINER_NAME} \\",
                 "  --network llm-net \\",
             ]
             if flags:
@@ -576,13 +648,9 @@ class DeploymentManager:
             script.extend(node)
         elif str(artifact).lower().endswith(MODEL_SUFFIXES):
             # A model file is data, not a program: install it and say how to run it.
-            q = shlex.quote(str(artifact))
             script.extend([
                 "echo '[2/3] Installing model...'",
-                'MODEL_DIR="${MODEL_DIR:-$HOME/models}"',
-                'mkdir -p "$MODEL_DIR"',
-                f'cp {q} "$MODEL_DIR/"',
-                f'echo "[3/3] Model installed: $MODEL_DIR/"{q}',
+                *_install_model_lines(q, model_sha256, "[3/3] Model installed: "),
             ])
             if str(artifact).lower().endswith(".gguf"):
                 from orchestrator.runtime.server_policy import kv_cache_args

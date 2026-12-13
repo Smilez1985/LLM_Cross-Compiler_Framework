@@ -629,8 +629,8 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   der CLI, für beide Schaltflächen.
 - **Auf dem Board:** Das Paket kommt in einen privaten temporären Ordner (`mktemp -d`), `deploy.sh` (mit `sh`
   ausgeführt, also auch auf Boards, die `/tmp` mit `noexec` einhängen oder kein bash haben) prüft jede Prüfsumme mit
-  `sha256sum -c`, kopiert das Modell nach `~/models` (oder `$MODEL_DIR`), und der temporäre Ordner wird
-  gelöscht. Für GGUF gibt es aus, wie du das Modell mit dem Startskript der
+  `sha256sum -c`, kopiert das Modell nach `~/models` (oder `$MODEL_DIR`), nur wenn die Kopie dort eine andere
+  sha256 hat (dasselbe Paket noch einmal deployt kopiert nichts), und der temporäre Ordner wird gelöscht. Für GGUF gibt es aus, wie du das Modell mit dem Startskript der
   [selbst gebauten Laufzeit](#laufzeit-auf-dem-board-selbst-gebautes-llamacpp) startest, wenn sie auf dem Board
   installiert ist (auf 127.0.0.1 mit dem Schlüssel des Boards), sonst, wie du sie deployst; auf einen
   `llama-server` aus dem `PATH` des Boards verweist es nie. Für RKLLM nennt es die RKLLM-Runtime.
@@ -647,7 +647,10 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   eingepackte Image aus, und ein Board, auf dem es fehlt, bricht ab, statt eines aus einer Registry zu ziehen.
   `deploy.sh` installiert das Modell wie ohne Docker (nach `$MODEL_DIR`, standardmäßig `~/models`) und gibt diesen
   Ordner dem Inferenz-Container nur lesbar unter `/models`, wobei `MODEL_FILE` das Modell dort nennt (vorher startete
-  der Container ohne das Modell). Pakete früherer Versionen starteten außerdem einen Qdrant-Sidecar (`qdrant-sidecar`), den nichts mehr nutzt: Nach
+  der Container ohne das Modell). Erneut deployt, lädt es ein Image nur, wenn das Docker des Boards seine ID noch nicht hat,
+  und ersetzt den Container `llm-node`, den es vorher gestartet hat (er trägt das Label `org.llmcf.package`); einen
+  Container dieses Namens, den es nicht gestartet hat, entfernt es nie: `deploy.sh` hört auf und sagt dir, ihn
+  umzubenennen oder zu entfernen. Pakete früherer Versionen starteten außerdem einen Qdrant-Sidecar (`qdrant-sidecar`), den nichts mehr nutzt: Nach
   einem Deployment schaut das Framework, ob er noch auf dem Board ist, und sagt es dir (im Ergebnis des Deployments
   und in einer Zeile von Mojo Oracle für dieses Board), mit dem Befehl, um ihn dort zu entfernen. Das Framework
   stoppt oder entfernt ihn nie.
@@ -937,7 +940,10 @@ Laufzeitpaket. Ein Baustein, dessen Teile eigenen Lizenzbedingungen unterliegen,
 verwendet, wenn du sie annimmst; einer mit Bedingungen, die keine freie Lizenz sind (Modelle von NVIDIA NeMo, ein
 Weckwort-Modell, trainiert auf GigaSpeech), ist ein Opt-in, nie Teil einer Vorlage. Das Bündel wird mit dem Schlüssel des Frameworks signiert und im Speicher
 dieses Frameworks aufbewahrt; sein Installer auf dem Board installiert nur die Schritte ohne Sonderrechte, jeden nur
-einmal (ein zweiter Lauf ändert nichts, ein abgebrochener macht weiter), und zeigt einen Probelauf, einen Status, ein
+einmal (ein zweiter Lauf ändert nichts, ein abgebrochener macht weiter), schreibt nur, was sich geändert hat, und
+behält, was du auf dem Board geändert hast: Eine Datei, die du dort bearbeitet hast (das Startskript, ein Modell),
+bleibt, und die neue Version kommt als `<name>.llmcf-new` daneben, mit einer Zeile, die das sagt; das
+Rückgängigmachen behält deine Datei ebenfalls und entfernt nur dieses `.llmcf-new`. Er zeigt einen Probelauf, einen Status, ein
 Zurückrollen und ein Deinstallieren seiner eigenen Schritte. Die Root-Aktionen (das Konto eines Bestandteils,
 seine Autostart-Unit, seine Speicher- und CPU-Grenzen) laufen nur über llmcf-install, den Root-Helfer des Frameworks
 in Rust, den das Bündel signiert mitbringt: Er zeigt seinen eigenen Plan und läuft nach einem zweiten Ja dafür über
@@ -4774,6 +4780,12 @@ ab 2 Sekunden, eine Mojo-Prüfung ab 1 Sekunde); seine Zeile **Stufe eines Teils
 des Frameworks eine eigene Stufe, zum Beispiel `BuildEngine` auf debug, während alles andere auf info bleibt, oder einen Teil auf trace für seine feinsten Einträge
 (jeder Tool-Aufruf, jede Board-Operation und jeder Zustandswechsel eines Jobs, in geschlossenen Wörtern).
 
+**Job-Datensätze:** Was ein langer Vorgang außer einem Modell-Build (ein Crawl, ein Deployment, ein Download, ein
+Laufzeit-Build) antwortete, bleibt als sein Datensatz, bis du ihn löschst. **Hilfe > Job-Datensätze...** (`llmcf jobs
+list`) listet sie mit ihrer Größe und löscht die gewählten (`llmcf jobs delete`): nach ID, älter als eine Zahl von
+Tagen oder alle beendeten, mit der ganzen Liste und ihrer Größe zuerst, in den Papierkorb oder für immer. Der
+Datensatz eines laufenden Jobs wird nie angeboten.
+
 **Die Menüleiste** (übersetzt, mit Alt-Tastenkürzeln; die Objektnamen der Einträge bleiben gleich, so behält jeder
 Pfad der Kommandozeile seinen Mausweg):
 
@@ -4790,7 +4802,7 @@ Pfad der Kommandozeile seinen Mausweg):
   Wissens-Snapshots..., Wissensquellen..., Dokumentation des Frameworks indexieren..., Hinweis zu Deep Ingest...),
   **Wartung** (Build-Images des Frameworks..., Mojo-Gesundheitscheck...), Gesprochene Ansagen, Eingabeverlauf
   löschen....
-- **Hilfe:** Über....
+- **Hilfe:** Framework-Log..., Job-Datensätze..., Über....
 
 **Ein Einstellungsfenster:** **Datei > Einstellungen…** ist die eine Stelle für jede Einstellung, du brauchst dafür
 nie die Kommandozeile. Seine Seiten, in einer Liste links: **Allgemein** (die Sprache, English oder Deutsch, neben der

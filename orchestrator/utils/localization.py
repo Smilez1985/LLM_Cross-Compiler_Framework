@@ -567,6 +567,7 @@ TEXT_MODULES += ("orchestrator.utils.l10n_build_image",)   # Build > Build Conta
 TEXT_MODULES += ("orchestrator.utils.l10n_acp",)   # Ditto in editors (ACP agent) and Ditto > Agents... (ACP client)
 TEXT_MODULES += ("orchestrator.utils.l10n_pairing",)   # the pairing during the hardware probe (both ways)
 TEXT_MODULES += ("orchestrator.utils.l10n_tuning",)   # the Auto-Tuning tab
+TEXT_MODULES += ("orchestrator.utils.l10n_jobs",)   # Help > Job Records... (llm-cli jobs list / delete)
 TEXT_MODULES += ("orchestrator.utils.l10n_large",)   # the large models: Builder fields, F16 Intermediates...
 TEXT_MODULES += ("orchestrator.utils.l10n_models",)   # the Models tab and Build > Benchmark...
 TEXT_MODULES += ("orchestrator.utils.l10n_launch",)   # the crash dialog and the start entry (llm-cli launcher)

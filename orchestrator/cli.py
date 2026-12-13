@@ -7877,6 +7877,84 @@ def _print_deletion_result(result, accepted) -> None:
 
 
 # ============================================================================
+# JOB RECORDS (kept until the person deletes them: DESIGN round 145)
+# ============================================================================
+
+@cli.group()
+def jobs():
+    """The records of ended jobs (a crawl, a deploy, a download, a runtime build...): what get_job_status answers for
+    them. They are kept until you delete them; a running job's record is never offered"""
+
+
+def _job_service(ctx: FrameworkContext):
+    """The job service of this user (Core/job_service.py): its folder holds every process's job records."""
+    ctx.require_framework()
+    service = getattr(ctx.framework_manager, "job_service", None)
+    if service is None or getattr(service, "folder", None) is None:
+        console.print("[red]The job records of this user are not available here.[/red]")
+        sys.exit(1)
+    return service
+
+
+@jobs.command('list')
+@pass_context
+def jobs_list(ctx: FrameworkContext):
+    """Every ended job's record with its kind, how it ended, when, and its size, the total first"""
+    from orchestrator.Core.deletion import size_text
+    records = _job_service(ctx).records()
+    if not records:
+        console.print("No record of an ended job is kept.")
+        return
+    table = Table(title=f"Job records ({len(records)}, {size_text(sum(r.size_bytes for r in records))})")
+    for column in ("Job", "Kind", "Ended", "When (UTC)", "Size"):
+        table.add_column(column, overflow="fold")
+    for r in records:
+        table.add_row(r.job_id, escape(r.kind), r.state, escape(r.ended[:16].replace("T", " ")),
+                      size_text(r.size_bytes))
+    console.print(table)
+    console.print("Delete them with 'llm-cli jobs delete JOB_ID...', '--older-than DAYS' or '--all-ended'.")
+
+
+@jobs.command('delete')
+@click.argument('job_ids', nargs=-1)
+@click.option('--older-than', 'older_than', type=click.FloatRange(min=0), default=None,
+              help="Offer the records of jobs that ended more than this many days ago")
+@click.option('--all-ended', is_flag=True, help="Offer the records of all ended jobs")
+@pass_context
+def jobs_delete(ctx: FrameworkContext, job_ids: Tuple[str, ...], older_than: Optional[float], all_ended: bool):
+    """Delete job records you pick (by id, older than N days, or all ended ones), after you confirm them in a
+    terminal: the full list with their size first, into the trash or for good"""
+    from orchestrator.Core import job_records
+    from orchestrator.Core.deletion import PlanChanged, size_text
+    from orchestrator.Core.job_service import JobError
+    if not job_ids and older_than is None and not all_ended:
+        raise click.UsageError("Name the records: JOB_ID..., --older-than DAYS or --all-ended.")
+    if all_ended and (job_ids or older_than is not None):
+        raise click.UsageError("--all-ended offers every ended job's record; leave out the ids and --older-than.")
+    service = _job_service(ctx)
+    try:
+        plan = job_records.deletion_plan(service, job_ids, older_than)
+    except JobError as e:
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        sys.exit(1)
+    if plan is None:
+        console.print("No record of an ended job matches." if older_than is not None
+                      else "No record of an ended job is kept.")
+        return
+    accepted = confirm_deletion(plan, title=f"Job records ({len(plan.items)}, {size_text(plan.total_bytes)})",
+                                multiple=True, again="llm-cli jobs delete")
+    if accepted is None:
+        return
+    trash, audit = _person_trash(ctx, Path(service.folder).parent)   # the user's state folder holds jobs/
+    try:
+        result = job_records.delete(service, accepted, trash=trash, audit=audit)
+    except (PlanChanged, PermissionError, RuntimeError) as e:
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        return
+    _print_deletion_result(result, accepted)
+
+
+# ============================================================================
 # KNOWLEDGE BASE (what the person sees of it on the command line)
 # ============================================================================
 
