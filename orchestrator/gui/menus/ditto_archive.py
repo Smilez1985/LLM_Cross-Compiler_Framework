@@ -33,6 +33,8 @@ CLI_PATHS: Dict[str, str] = {
     "ditto archive unconfirm": "btn_archive_unconfirm",
     "ditto archive delete": "btn_archive_delete",
     "ditto archive undo": "btn_archive_undo",
+    "ditto archive export": "btn_archive_export",            # Export as Markdown...
+    "ditto archive export --to": "btn_archive_export",       # the folder dialog it opens
     "ditto archive level": "cb_archive_level",               # with its Set Level button
     "ditto archive ranking": "lbl_archive_ranking",          # the model ranking kept on this computer
     "ditto archive ranking --fetch": "btn_archive_ranking_fetch",   # with its source box
@@ -58,6 +60,7 @@ MACHINE_ONLY: Dict[str, str] = {
     "ditto archive list --json": "machine output for scripts; the table shows the same entries",
     "ditto archive search --json": "machine output for scripts; the table shows the same hits",
     "ditto archive show --json": "machine output for scripts; the detail shows the same entry",
+    "ditto archive export --json": "machine output for scripts; the window says the same folder and numbers",
     "ditto archive level --json": "machine output for scripts; the level box shows the same level",
     "ditto archive ranking --json": "machine output for scripts; the ranking line shows the same ranking",
     "ditto archive expert --json": "machine output for scripts; the expert line shows the same check",

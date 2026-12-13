@@ -5970,7 +5970,8 @@ def _archive_show_line(archive: Any) -> str:
 @click.pass_context
 def ditto_archive(click_ctx):
     """What Ditto learned from tool results (a build that passed its functional test, a manufacturer's own page): list,
-    search, confirm, withdraw, delete and undo, and the level that decides when Ditto confirms by itself"""
+    search, confirm, withdraw, delete, undo and export as Markdown, and the level that decides when Ditto confirms by
+    itself"""
     if click_ctx.invoked_subcommand is None:
         click_ctx.invoke(ditto_archive_list, status=None, copies=False, as_json=False)
 
@@ -6221,6 +6222,35 @@ def ditto_archive_undo(ctx: FrameworkContext, key_or_id: str, yes: bool):
         return
     _archive_run(lambda: archive.undo(key))
     console.print("[green]Undone: your text is the entry again.[/green]")
+
+
+@ditto_archive.command('export')
+@click.option('--to', 'destination', required=True, type=click.Path(path_type=Path),
+              help='An existing folder: on this computer, a USB stick or a network share')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def ditto_archive_export(ctx: FrameworkContext, destination: Path, as_json: bool):
+    """Export the archive as Markdown, one file per topic (readable in any editor or Obsidian), into a new folder inside
+    the folder you choose; the archive itself is not changed"""
+    archive = _archive(ctx)
+    try:
+        done = _archive_run(lambda: archive.export_markdown(destination))
+    except ValueError as e:
+        console.print(f"[red]{escape(_printable(str(e)))}[/red]")
+        sys.exit(2)
+    except OSError as e:
+        console.print(f"[red]The export could not be written: {escape(_printable(str(e)))}[/red]")
+        sys.exit(1)
+    if as_json:
+        click.echo(json.dumps({"folder": str(done.folder), "topics": done.topics, "entries": done.entries,
+                               "copies_left_out": done.copies_left_out}, indent=2, sort_keys=True))
+        return
+    console.print(f"[green]Exported {done.entries} entr{'y' if done.entries == 1 else 'ies'} in {done.topics} "
+                  f"topic{'' if done.topics == 1 else 's'} to {escape(_printable(str(done.folder)))}[/green]")
+    console.print("Open index.md there in any editor, or open the folder as a vault in Obsidian.")
+    if done.copies_left_out:
+        console.print(f"{done.copies_left_out} cop{'y' if done.copies_left_out == 1 else 'ies'} kept for undoing a "
+                      "replacement {} not exported.".format('is' if done.copies_left_out == 1 else 'are'))
 
 
 @ditto_archive.command('level')

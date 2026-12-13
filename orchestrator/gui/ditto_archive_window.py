@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Ditto > Ditto's Archive...: `llm-cli ditto archive list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`,
-`ask-expert` and `level` by mouse (GUI parity; DESIGN, Ditto, the archive's rows).
+`ask-expert`, `export` and `level` by mouse (GUI parity; DESIGN, Ditto, the archive's rows).
 
 The table lists Ditto's archive entries (or, with "Show the copies of replaced entries", the copies kept of replaced,
 person-confirmed entries) with their status, ground, independent sources, key and sentence; the search box and "Confirmed
@@ -20,8 +20,8 @@ import threading
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QHBoxLayout, QHeaderView, QLineEdit,
-                               QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
+                               QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
@@ -178,10 +178,11 @@ class DittoArchiveWindow(QDialog):
         self.btn_delete = self._button("archive.delete", "btn_archive_delete", self.delete)
         self.btn_undo = self._button("archive.undo", "btn_archive_undo", self.undo)
         self.btn_ask_expert = self._button("archive.ask_expert", "btn_archive_ask_expert", self.ask_expert)
+        self.btn_export = self._button("archive.export", "btn_archive_export", self.export_markdown)
         self.btn_refresh = self._button("archive.refresh", "btn_archive_refresh", self.refresh)
         self.btn_close = self._button("archive.close", "btn_archive_close", self.close)
         for button in (self.btn_confirm, self.btn_unconfirm, self.btn_delete, self.btn_undo, self.btn_ask_expert,
-                       self.btn_refresh):
+                       self.btn_export, self.btn_refresh):
             row.addWidget(button)
         row.addStretch(1)
         row.addWidget(self.btn_close)
@@ -378,6 +379,37 @@ class DittoArchiveWindow(QDialog):
         if not ask(self, self._t("archive.title"), self._t("archive.undo.ask", entry=one_line(entry.key))):
             return
         self._act(lambda archive: archive.undo(entry.key), "archive.done", entry)
+
+    # --- the export in its Markdown form (`ditto archive export`) -----------------------------------------------------
+
+    def export_markdown(self, folder: Optional[str] = None) -> None:
+        """Writes the archive as Markdown, one file per topic, into a new folder inside the folder the person chooses
+        (Core/archive_markdown.py); the archive is only read."""
+        target = folder if folder is not None else QFileDialog.getExistingDirectory(self, self._t("archive.export.to"))
+        if not target:
+            return
+        factory = self._factory
+        self.lbl_state.setText(self._t("archive.export.running"))
+        self.btn_export.setEnabled(False)
+
+        def run():
+            archive = factory()
+            if archive is None:
+                raise RuntimeError("-")
+            return archive.export_markdown(target)
+
+        def finished(ok: bool, value: Any) -> None:
+            self.btn_export.setEnabled(True)
+            if not ok:
+                self.lbl_state.setText("")
+                self._tell("warning", self._t("archive.export.failed", reason=one_line(value)))
+                return
+            text = self._t("archive.export.done", entries=value.entries, topics=value.topics, folder=str(value.folder))
+            if value.copies_left_out:
+                text += " " + self._t("archive.export.copies", copies=value.copies_left_out)
+            self.lbl_state.setText(text)
+            self._tell("information", text)
+        self._start(run, finished)
 
     def ask_expert(self) -> None:
         """Ask the Expert... for the selected unconfirmed entry (`ditto archive ask-expert`; gui/expert_dialog.py);

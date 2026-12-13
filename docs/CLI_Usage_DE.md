@@ -165,7 +165,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `ditto ask` | Ditto eine Frage stellen |
 | `ditto console` | Was Ditto und KI-Apps tippen und tun, wie die Ditto-Konsole neben dem Chat es zeigt; `--follow` druckt weiter |
 | `ditto context` | Das Kontextfenster von Dittos Chat-Modell mit seiner Quelle, das Zählen der Token, die Verdichtungen (`original`, `undo`) und der Cloud-Cache (`cache`) |
-| `ditto archive` | Dittos Archiv dessen, was es aus Tool-Ergebnissen gelernt hat: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo` und die `level`-Stufe, die entscheidet, wann Ditto von selbst bestätigt |
+| `ditto archive` | Dittos Archiv dessen, was es aus Tool-Ergebnissen gelernt hat: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`, `export` als Markdown und die `level`-Stufe, die entscheidet, wann Ditto von selbst bestätigt |
 | `ditto eval` | Ditto anhand fester Testfälle bewerten, oder die Suche der Wissensbasis |
 | `ditto runtime install/start/status/stop/import/export/prune` | Der verwaltete lokale Modellserver (llama.cpp, auf diesem Rechner gebaut) für den Offline-Modus |
 | `ditto runtime ensure` | Dittos lokalen Modellserver installieren, wenn er fehlt, direkt oder in Docker; `--force` wechselt die Art |
@@ -1876,6 +1876,7 @@ llm-cli ditto archive confirm ID
 llm-cli ditto archive unconfirm ID
 llm-cli ditto archive delete ID [--yes]
 llm-cli ditto archive undo SCHLÜSSEL_ODER_ID [--yes]
+llm-cli ditto archive export --to ORDNER [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 llm-cli ditto archive expert [PROVIDER:MODELL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
@@ -1908,6 +1909,7 @@ herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag mit demselben Schlü
 | `confirm ID` / `unconfirm ID` | Du bestätigst einen Eintrag, welche Grundlage er auch hat, oder nimmst das zurück (der Eintrag bleibt). |
 | `delete ID` | Löscht einen Eintrag oder eine Kopie nach einer Frage (Vorgabe Nein; `--yes` überspringt sie). Nur ein neuerer Eintrag, der ihn ersetzt, löscht sonst einen Eintrag. |
 | `undo SCHLÜSSEL_ODER_ID` | Holt nach einer Frage den Text der neuesten Ersetzung dieses Schlüssels zurück: Dein bestätigter Text wird wieder der Eintrag, und der neuere Text wird die Kopie. |
+| `export --to ORDNER` | Schreibt das Archiv als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian (öffne den Ordner als Vault): ein neuer Ordner `ditto-archive-<UTC-Zeit>` in `ORDNER`, einem vorhandenen Ordner auf diesem Computer, einem USB-Stick oder einer Netzwerkfreigabe. Ein Thema ist der Schlüssel vor seinem letzten Teil (`target:rk3588`), seine Datei `target/rk3588.md` enthält jeden Eintrag mit Satz, Status, Grundlage, Wert, Belegen mit Herkunft und anderen Werten; `index.md` verlinkt jedes Thema. Das Archiv selbst wird nur gelesen, ein früherer Export wird nie überschrieben, und die für `undo` aufbewahrten Kopien werden nicht exportiert. `--json` gibt den Ordner und die Zahlen aus. Exit-Code 2, wenn `ORDNER` kein Ordner ist. |
 | `level [STUFE]` | Zeigt die Stufe oder setzt sie (die Einstellung `ditto_archive_security`; nur du änderst sie, eine KI-App kann es nicht). |
 | `ranking` | Die öffentliche Rangliste der Modelle, die auf diesem Computer liegt und entscheidet, ob ein Experte stärker ist als Dittos Modell: ihre Quelle, das Datum, das sie nennt, wann sie geholt wurde, ihre Lizenz und Quellenangabe und ihre ersten Plätze. `--fetch QUELLE` holt eine jetzt, nur auf deinen Wunsch (nie im Offline-Modus, nie durch eine KI-App): `lmarena` (die Text-Rangliste von LMArena, CC BY 4.0), `epoch` (der Capabilities Index von Epoch AI, CC BY 4.0) oder `artificial_analysis` (der Intelligence Index von Artificial Analysis mit deinem eigenen kostenlosen Key, dem Geheimnis `artificial_analysis_api_key`; seine Bedingungen erlauben keine Kopie über deinen Computer hinaus). Sie bleibt nur auf diesem Computer. |
 | `expert [PROVIDER:MODELL]` | Das stärkere Modell, das zu einer unbestätigten Aussage als Experte gefragt wird (`ask-expert`): gezeigt mit seiner Prüfung, oder gesetzt mit `PROVIDER:MODELL` und `--effort` (Vorgabe medium); `--clear` setzt keinen. Nur du setzt ihn. Abgelehnt: Dittos eigenes Modell, ein Anbieter, den der Katalog nicht kennt, und ein Modell, das die vorhandene Rangliste gleich oder tiefer setzt als Dittos (ein anderes Modell desselben Anbieters geht); ein Modell, das die Rangliste nicht führt, bekommt eine Warnung, und du entscheidest. Es nennt die eigene Websuche des Anbieters, wo das Framework sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist in der Beta für einen anderen Endpunkt), sonst die des Frameworks, und den Preis des Modells je Million Tokens mit Quelle und Datum (der von OpenRouter wird vor dem Aufruf aus seiner API gelesen; ein Modell ohne bekannten Preis sagt das). |
@@ -1927,7 +1929,7 @@ llm-cli ditto archive level high
 
 In der GUI: **Ditto > Dittos Archiv...** zeigt die Liste mit dem Suchfeld, **Nur bestätigte**, dem Status-Filter und
 **Die Kopien ersetzter Einträge zeigen**; der gewählte Eintrag erscheint darunter ganz; **Bestätigen**,
-**Bestätigung zurücknehmen**, **Löschen ...** und **Ersetzung rückgängig ...** (beide fragen zuerst, Vorgabe Nein) und das
+**Bestätigung zurücknehmen**, **Löschen ...** und **Ersetzung rückgängig ...** (beide fragen zuerst, Vorgabe Nein), **Als Markdown exportieren ...** und das
 Feld **Stufe** mit **Stufe setzen** erledigen den Rest; das Feld **Rangliste der Modelle** mit **Holen** holt eine
 Rangliste, und die Zeile darunter zeigt die vorhandene.
 

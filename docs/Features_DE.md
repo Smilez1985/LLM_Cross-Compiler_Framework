@@ -1576,6 +1576,16 @@ bestimmt, so gilt eine neue Zeile der Tabelle für jeden gespeicherten Eintrag. 
 gilt und ob er noch funktioniert, Issues und Pull Requests, gespeichert wie bei Deep Ingest, und Forks mit ihren
 Unterschieden und einem Weg, sie nachzubauen, folgen (siehe Roadmap).
 
+**Als Markdown exportieren ...** im Archiv-Fenster (oder `llm-cli ditto archive export --to ORDNER`) schreibt das Archiv
+als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian
+([Entscheidung](DESIGN_DE.md#decision-round-145)): Wähle einen Ordner, und darin entsteht ein neuer Ordner
+`ditto-archive-<UTC-Zeit>` mit `index.md`, das jedes Thema verlinkt, und einer Datei je Thema wie `target/rk3588.md`,
+mit Satz, Status, Grundlage, Wert, Belegen mit Herkunft und den getrennt aufbewahrten anderen Werten jedes Eintrags.
+Öffne den Ordner in Obsidian als Vault, oder öffne `index.md` in einem beliebigen Editor. Es ist eine Kopie zum Lesen:
+Das Archiv bleibt der eine Speicher und wird nicht verändert, ein früherer Export wird nie überschrieben, und die für
+**Ersetzung rückgängig ...** aufbewahrten Kopien werden nicht exportiert. Der Import eines Exports und Schnappschüsse
+des Archivs folgen (siehe Roadmap).
+
 ### Der Chat-Bereich
 
 Der Chat sitzt in einem Bereich rechts im Hauptfenster; der frühere Reiter **AI Chat** ist dorthin umgezogen, und

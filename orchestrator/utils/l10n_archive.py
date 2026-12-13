@@ -75,6 +75,15 @@ TEXTS = {
                             "the newer text becomes the copy.",
         "archive.done": "Done: {entry}",
         "archive.deleted": "Deleted: {entry}",
+        # the archive's export in its Markdown form (Core/archive_markdown.py)
+        "archive.export": "Export as Markdown...",
+        "archive.export.to": "Choose the folder for the export",
+        "archive.export.running": "Exporting the archive as Markdown...",
+        "archive.export.done": "Exported to {folder} (entries: {entries}, topics: {topics}). Open index.md there in "
+                               "any editor, or open the folder as a vault in Obsidian. The archive itself is "
+                               "unchanged.",
+        "archive.export.copies": "Copies kept for undoing a replacement are not in the export: {copies}.",
+        "archive.export.failed": "The export could not be written: {reason}",
         # the model ranking of the expert (Core/model_ranking.py)
         "archive.ranking.label": "Model ranking:",
         "archive.ranking.source.lmarena": "LMArena (CC BY 4.0)",
@@ -196,6 +205,15 @@ TEXTS = {
                             "Eintrag, und der neuere Text wird die Kopie.",
         "archive.done": "Erledigt: {entry}",
         "archive.deleted": "Gelöscht: {entry}",
+        "archive.export": "Als Markdown exportieren ...",
+        "archive.export.to": "Wähle den Ordner für den Export",
+        "archive.export.running": "Das Archiv wird als Markdown exportiert ...",
+        "archive.export.done": "Exportiert nach {folder} (Einträge: {entries}, Themen: {topics}). Öffne dort "
+                               "index.md in einem beliebigen Editor, oder öffne den Ordner in Obsidian als Vault. "
+                               "Das Archiv selbst ist unverändert.",
+        "archive.export.copies": "Kopien, die zum Rückgängigmachen einer Ersetzung aufbewahrt sind, "
+                                 "sind nicht im Export: {copies}.",
+        "archive.export.failed": "Der Export konnte nicht geschrieben werden: {reason}",
         "archive.ranking.label": "Rangliste der Modelle:",
         "archive.ranking.source.lmarena": "LMArena (CC BY 4.0)",
         "archive.ranking.source.epoch": "Epoch AI (CC BY 4.0)",
