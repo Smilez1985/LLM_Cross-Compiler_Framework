@@ -30,7 +30,9 @@ question has "No" as its default; packaging and the deploy run in worker threads
 Docker containers (DESIGN round 23, item 6): the "Use Docker Containerization?" group lists the containers a package
 with Docker images carries for the chosen profile, from the list the CLI's `deploy package --docker` packs
 (deployment_manager.package_containers: the image of the settings, the hardware access of the target profile). The
-person's ticks decide which go into the package (package_docker_config); the CLI packs every one.
+person's ticks decide which go into the package (package_docker_config); the CLI packs every one. The group follows
+the measured memory of the board the address names (Core/docker_offer.py, DESIGN round 145): off and not tickable
+below 2 GB, a tight-memory note from 2 to under 4 GB, offered without a recommendation from 4 GB.
 Every text that can hold a value from outside the framework is plain text (gui/plain.py).
 """
 
@@ -151,9 +153,13 @@ class DeploymentWorker(QThread):
                                 remember=lambda key: self._remember_device(key=key), on_step=self._on_step,
                                 chooser=self.chooser if password else None)
             if done.package_error is not None:
+                # no package made, or a package refused before the upload (Docker on a board below 2 GB)
+                from orchestrator.utils.localization import current_language
+                from orchestrator.utils.next_steps import render, steps_of
                 error = done.package_error
-                self.deployed.emit(False, "\n\n".join(
-                    p for p in (ui_text("deploy.package_failed", reason=str(error)), getattr(error, "next", "")) if p))
+                reason = str(error) if self.package is not None else ui_text("deploy.package_failed", reason=str(error))
+                steps = render(steps_of(error), "gui", current_language())   # the catalogue's step, as the GUI shows it
+                self.deployed.emit(False, "\n\n".join(p for p in (reason, getattr(error, "next", ""), steps) if p))
                 return
             pkg_path, result = done.package, done.result
 
@@ -476,6 +482,13 @@ class DeploymentWindow(QWidget):
         layout_docker.addWidget(self.table_docker)
         self.grp_docker.setLayout(layout_docker)
         layout.addWidget(self.grp_docker)
+        # Docker by the board's measured memory (Core/docker_offer.py): below 2 GB the group is off and cannot be
+        # ticked, from 2 to under 4 GB a note, from 4 GB offered without a recommendation (outside the group, so it
+        # stays readable while the group is off)
+        self.lbl_docker_offer = QLabel()
+        self.lbl_docker_offer.setObjectName("lbl_deploy_docker_offer")
+        self.lbl_docker_offer.setWordWrap(True)
+        layout.addWidget(self.lbl_docker_offer)
         self._init_board_bench(layout)
         
         # --- Progress Bar and the visible state of the deploy (uploading, waiting for the board) ---
@@ -882,12 +895,28 @@ class DeploymentWindow(QWidget):
         except (OSError, ValueError, TypeError):
             return None
 
+    def _update_docker_offer(self, profile) -> None:
+        """The Docker group follows the board the address names (Core/docker_offer.py): refused below 2 GB (unticked
+        and off, with the reason), the tight-memory note from 2 to under 4 GB, offered without a recommendation from
+        4 GB, and for a board never probed the sentence that deploy.sh checks it there."""
+        from orchestrator.Core.docker_offer import docker_offer
+        if not hasattr(self, "lbl_docker_offer"):
+            return
+        ram = profile.int_value("RAM_TOTAL_MB") if hasattr(profile, "int_value") else None
+        offer = docker_offer(ram)
+        if offer.refused:
+            self.grp_docker.setChecked(False)
+        self.grp_docker.setEnabled(not offer.refused)
+        self.lbl_docker_offer.setText(ui_text(f"deploy.docker.{offer.state}", gib=offer.gib))
+
     def _update_kv_auto(self):
         """The automatic choice for this board and model. When the address names another known board, its saved
-        choice is preselected; a choice the person made here is never replaced by a change of the model."""
+        choice is preselected; a choice the person made here is never replaced by a change of the model. The Docker
+        group follows the same board (_update_docker_offer)."""
         if not hasattr(self, "cb_kv"):
             return
         device_id, profile, settings = self._board()
+        self._update_docker_offer(profile)
         auto = settings.changed(kv_cache=None).kv_choice(profile, self._model_bytes())
         why = ui_text(f"device.kv.why_{auto.why}", free=auto.free_gib)
         self.cb_kv.setItemText(0, ui_text("device.kv.auto", kind=auto.kind, why=why))

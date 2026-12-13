@@ -650,7 +650,13 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   der Container ohne das Modell). Erneut deployt, lädt es ein Image nur, wenn das Docker des Boards seine ID noch nicht hat,
   und ersetzt den Container `llm-node`, den es vorher gestartet hat (er trägt das Label `org.llmcf.package`); einen
   Container dieses Namens, den es nicht gestartet hat, entfernt es nie: `deploy.sh` hört auf und sagt dir, ihn
-  umzubenennen oder zu entfernen. Pakete früherer Versionen starteten außerdem einen Qdrant-Sidecar (`qdrant-sidecar`), den nichts mehr nutzt: Nach
+  umzubenennen oder zu entfernen. Ein Board läuft bare metal, und Docker richtet sich nach seinem
+  Arbeitsspeicher (aufgerundet auf ganze GB, wie Boards verkauft werden): Unter 2 GB bricht `deploy.sh` ab, bevor
+  es ein Image lädt, und sagt warum, von 2 bis unter 4 GB weist es darauf hin, dass der Speicher für eine
+  Container-Engine neben dem Modell knapp ist, und ab 4 GB läuft Docker, wird aber nicht empfohlen. Ein Board,
+  das schon untersucht wurde, wird bereits auf deinem Rechner geprüft: Das Deployment lehnt ein Docker-Paket dafür
+  ab, bevor etwas hochgeladen wird, und der Deployment-Tab nimmt den Haken seiner Docker-Gruppe weg und sperrt sie,
+  mit dem Grund daneben. Pakete früherer Versionen starteten außerdem einen Qdrant-Sidecar (`qdrant-sidecar`), den nichts mehr nutzt: Nach
   einem Deployment schaut das Framework, ob er noch auf dem Board ist, und sagt es dir (im Ergebnis des Deployments
   und in einer Zeile von Mojo Oracle für dieses Board), mit dem Befehl, um ihn dort zu entfernen. Das Framework
   stoppt oder entfernt ihn nie.

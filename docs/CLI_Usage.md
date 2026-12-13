@@ -1329,7 +1329,7 @@ Creates a ZIP file for the board: the model file, the build's manifest and model
 |---|---|
 | `ARTIFACT_NAME` | A build folder as shown by `list-artifacts` (relative to the output folder or the framework's build folder), or any existing path to a build folder or model file. |
 | `--profile TEXT` | **Required.** The target, e.g. `Rockchip` (used for device options in Docker mode). |
-| `--docker / --no-docker` | Also pack container images (default off). Experimental and not verified in this version; leave it off for a model file. The image (`image_inference_runtime`; a package never carries the knowledge base) must be pinned by its digest (`name@sha256:...`) or built on this computer; an image named only by a tag that was pulled is refused with the reason, and so is the default `llm-framework/inference:local` (a local name) until you have built it here. A failed image export stops the package. |
+| `--docker / --no-docker` | Also pack container images (default off). Experimental and not verified in this version; leave it off for a model file. The image (`image_inference_runtime`; a package never carries the knowledge base) must be pinned by its digest (`name@sha256:...`) or built on this computer; an image named only by a tag that was pulled is refused with the reason, and so is the default `llm-framework/inference:local` (a local name) until you have built it here. A failed image export stops the package. A board runs bare metal: `deploy.sh` measures the board's memory before it loads an image, stops below 2 GB with the reason, and notes from 2 to under 4 GB that memory is tight; Docker is never recommended on a board. |
 
 Only model files are deployed without Docker; builds that produced several weight files are refused. A package that
 cannot be made prints the reason and exits with 1; the ZIP is written under a temporary name and renamed when it is
@@ -1361,7 +1361,7 @@ a matching `llama-server` command if `llama-server` is installed on the board.
 
 | Argument / option | Meaning |
 |---|---|
-| `PACKAGE_PATH` | The ZIP file from `deploy package`, which prints its full path (must exist). |
+| `PACKAGE_PATH` | The ZIP file from `deploy package`, which prints its full path (must exist). A package with Docker images for a board probed before with less than 2 GB of memory is refused before the upload, with the reason (exit code 1). |
 | `--host TEXT` | **Required.** The board's address or host name, for example `192.168.1.50` or `myboard.local`. `--ip` is the old name and still works. |
 | `--user TEXT` | **Required.** User on the board. |
 | `--port INTEGER` | SSH port (default 22). |

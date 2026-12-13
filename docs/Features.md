@@ -607,7 +607,12 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   with `MODEL_FILE` naming the model there (before, the container started without the model). Deployed again, it
   loads an image only when the board's Docker does not hold its id yet and replaces the container `llm-node` it
   started before (it carries the label `org.llmcf.package`); a container of that name it did not start is never
-  removed: `deploy.sh` stops and tells you to rename or remove it. Packages of earlier
+  removed: `deploy.sh` stops and tells you to rename or remove it. A board runs bare metal, and Docker goes by
+  the board's memory (rounded up to whole GB, as boards are sold): below 2 GB `deploy.sh` stops before it loads
+  an image and says why, from 2 to under 4 GB it notes that memory is tight for a container engine beside the
+  model, and from 4 GB Docker runs but is not recommended. A board probed before is checked already on your
+  computer: the deploy refuses a Docker package for it before anything is uploaded, and the Deployment tab
+  unticks and locks its Docker group for it, with the reason beside it. Packages of earlier
   versions also started a
   Qdrant sidecar (`qdrant-sidecar`) that nothing uses any more: after a deploy the framework looks whether it is
   still on the board and tells you (the deploy result, and a Mojo Oracle line for that board), with the command to
