@@ -9590,7 +9590,8 @@ def list_artifacts(ctx: FrameworkContext):
 @deploy.command('package')
 @click.argument('artifact_name')
 @click.option('--profile', required=True, help="Target Hardware Profile (from targets/profiles)")
-@click.option('--docker/--no-docker', default=False, help="Include Docker images (Air-Gap)")
+@click.option('--docker/--no-docker', default=False, help="Include Docker images (Air-Gap); deploy.sh refuses them "
+              "on a board below 2 GB of memory")
 @pass_context
 def create_package(ctx: FrameworkContext, artifact_name, profile, docker):
     """
@@ -9617,6 +9618,10 @@ def create_package(ctx: FrameworkContext, artifact_name, profile, docker):
         sys.exit(1)
     console.print(f"[bold green]Package created successfully![/bold green]")
     console.print(f"Path: {pkg_path}")
+    if docker:  # the board decides by its own memory (Core/docker_offer.py)
+        console.print("deploy.sh measures the board's memory before it loads an image: below 2 GB it stops (no "
+                      "Docker there), from 2 to under 4 GB it notes that memory is tight. Docker is never "
+                      "recommended on a board; the model runs bare metal without it.")
 
 
 # `--password` without a value: asked with hidden input. A value on the command line still works for scripts, but
@@ -9729,6 +9734,9 @@ def run_deploy(ctx: FrameworkContext, package_path, host, user, port, password, 
                             state_dir=lambda: _state_dir(ctx), audit=lambda: _device_audit(ctx, _state_dir(ctx)),
                             # a password deploy offers the key tiers as a scan does (the terminal's questions)
                             chooser=_tier_chooser() if password else None, mode=_framework_mode(ctx))
+    if done.package_error is not None:  # refused before the upload (a Docker package for a board below 2 GB)
+        _say_error(done.package_error)   # the facts, then its "Next:" line (the catalogue's step)
+        sys.exit(1)
     result = done.result
 
     if result.success:

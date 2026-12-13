@@ -1385,7 +1385,7 @@ geschrieben.
 |---|---|
 | `ARTIFACT_NAME` | Ein Build-Ordner, wie ihn `list-artifacts` zeigt (relativ zum Ausgabeordner oder zum Build-Ordner des Frameworks), oder ein beliebiger vorhandener Pfad zu einem Build-Ordner oder einer Modelldatei. |
 | `--profile TEXT` | **Pflicht.** Das Target, z. B. `Rockchip` (für Geräteoptionen im Docker-Modus). |
-| `--docker / --no-docker` | Zusätzlich Container-Images einpacken (Standard aus). Experimentell und in dieser Version nicht geprüft; für eine Modelldatei aus lassen. Das Image (`image_inference_runtime`; ein Paket enthält nie die Wissensdatenbank) muss per Digest festgelegt sein (`name@sha256:...`) oder auf diesem Rechner gebaut worden sein; ein gezogenes Image, das nur über ein Tag benannt ist, wird mit Grund abgelehnt, und ebenso das voreingestellte `llm-framework/inference:local` (ein lokaler Name), bis du es hier gebaut hast. Ein fehlgeschlagener Image-Export bricht das Paket ab. |
+| `--docker / --no-docker` | Zusätzlich Container-Images einpacken (Standard aus). Experimentell und in dieser Version nicht geprüft; für eine Modelldatei aus lassen. Das Image (`image_inference_runtime`; ein Paket enthält nie die Wissensdatenbank) muss per Digest festgelegt sein (`name@sha256:...`) oder auf diesem Rechner gebaut worden sein; ein gezogenes Image, das nur über ein Tag benannt ist, wird mit Grund abgelehnt, und ebenso das voreingestellte `llm-framework/inference:local` (ein lokaler Name), bis du es hier gebaut hast. Ein fehlgeschlagener Image-Export bricht das Paket ab. Ein Board läuft bare metal: `deploy.sh` misst den Arbeitsspeicher des Boards, bevor es ein Image lädt, bricht unter 2 GB mit Grund ab und weist von 2 bis unter 4 GB auf knappen Speicher hin; Docker wird auf einem Board nie empfohlen. |
 
 Ohne Docker werden nur Modelldateien übertragen; Builds mit mehreren Gewichtsdateien werden abgelehnt. Ein Paket,
 das nicht erstellt werden kann, gibt den Grund aus und endet mit 1; das ZIP wird unter einem vorläufigen Namen
@@ -1418,7 +1418,7 @@ gibt es eine passende `llama-server`-Befehlszeile aus, wenn `llama-server` auf d
 
 | Argument / Option | Bedeutung |
 |---|---|
-| `PACKAGE_PATH` | Die ZIP-Datei aus `deploy package`, das ihren vollständigen Pfad ausgibt (muss existieren). |
+| `PACKAGE_PATH` | Die ZIP-Datei aus `deploy package`, das ihren vollständigen Pfad ausgibt (muss existieren). Ein Paket mit Docker-Images für ein schon untersuchtes Board mit weniger als 2 GB Arbeitsspeicher wird vor dem Upload mit Grund abgelehnt (Exit-Code 1). |
 | `--host TEXT` | **Pflicht.** Die Adresse oder der Hostname des Boards, zum Beispiel `192.168.1.50` oder `myboard.local`. `--ip` ist der alte Name und funktioniert weiter. |
 | `--user TEXT` | **Pflicht.** Benutzer auf dem Board. |
 | `--port INTEGER` | SSH-Port (Standard 22). |

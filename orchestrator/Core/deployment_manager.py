@@ -370,15 +370,30 @@ def package_model_name(package: Path) -> Optional[str]:
     """The GGUF model a package's deploy.sh copies to models/ on the board (for the benchmark there): the model file at
     the package's top level, None when the package carries Docker images (the model then goes into the container),
     has no GGUF model or cannot be read. Reads only the ZIP's list of names."""
-    try:
-        with zipfile.ZipFile(package) as zf:
-            names = zf.namelist()
-    except (OSError, zipfile.BadZipFile, ValueError):
-        return None
-    if any(name.startswith("images/") for name in names):
+    names = _package_names(package)
+    if names is None or _carries_images(names):
         return None
     models = [name for name in names if "/" not in name and name.lower().endswith(".gguf")]
     return models[0] if len(models) == 1 else None
+
+
+def package_carries_images(package: Path) -> bool:
+    """Whether a package carries Docker images (its deploy.sh then runs the model in a container). Reads only the
+    ZIP's list of names; a package that cannot be read counts as none (its deploy fails on its own)."""
+    names = _package_names(package)
+    return names is not None and _carries_images(names)
+
+
+def _package_names(package: Path) -> Optional[List[str]]:
+    try:
+        with zipfile.ZipFile(package) as zf:
+            return zf.namelist()
+    except (OSError, zipfile.BadZipFile, ValueError):
+        return None
+
+
+def _carries_images(names: List[str]) -> bool:
+    return any(name.startswith("images/") for name in names)
 
 
 class DeploymentManager:
@@ -599,7 +614,8 @@ class DeploymentManager:
         has another sha256 (`model_sha256`, the package's model; without it deploy.sh hashes the package's copy), an
         image is loaded only when the board's Docker does not hold its id yet, and the package's own container
         (labelled CONTAINER_LABEL) is replaced; a container of that name the framework did not start is never
-        removed: deploy.sh stops and says so."""
+        removed: deploy.sh stops and says so. Before it loads an image, deploy.sh measures the board's memory and stops
+        below 2 GB, with a note from 2 to under 4 GB (Core/docker_offer.py deploy_sh_lines)."""
         names = load_names or {}
         q = shlex.quote(str(artifact))
         if model_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", model_sha256):
@@ -616,8 +632,11 @@ class DeploymentManager:
             # The model goes where the native branch puts it ($MODEL_DIR, default ~/models), and the container reads it
             # there through a read-only mount of that folder at /models (as Ditto's container server mounts its
             # models: runtime/container_server.py MODELS_MOUNT), named by MODEL_FILE; the package folder is temporary.
+            from orchestrator.Core.docker_offer import deploy_sh_lines
             from orchestrator.runtime.container_server import MODELS_MOUNT as CONTAINER_MODELS
             script.extend([
+                # the board's own memory decides before any image is loaded (DESIGN round 145, Core/docker_offer.py)
+                *deploy_sh_lines(),
                 "echo '[2/3] Loading Images (Air-Gap Support)...'",
                 *_LOAD_MISSING_IMAGES,
                 *[f"# {pinned} is packed as {name}" for pinned, name in sorted(names.items()) if pinned != name],

@@ -82,6 +82,16 @@ TEXTS = {
                                  "go into the package; untick one to leave it out.",
         "deploy.containers.none": "No container is ticked: tick at least one in the Docker table, or switch Docker "
                                   "off for this package. Nothing was packaged.",
+        # Docker by the board's measured memory (Core/docker_offer.py, DESIGN round 145)
+        "deploy.docker.refused": "This board has about {gib} GB of memory: Docker is not offered below 2 GB, a "
+                                 "container engine needs memory the model needs. The package runs the model bare "
+                                 "metal.",
+        "deploy.docker.tight": "This board has about {gib} GB of memory: Docker is offered, but memory is tight for a "
+                               "container engine beside the model. Bare metal leaves the model more of it.",
+        "deploy.docker.offered": "This board has about {gib} GB of memory: Docker can run on it, but it is not "
+                                 "recommended; the board runs bare metal without Docker's overhead.",
+        "deploy.docker.unknown": "The board's memory is not known yet (probe it: {path:act_deploy_scan_remote}). "
+                                 "Docker is not used on a board below 2 GB: deploy.sh checks it there and stops.",
 
         # the host-key question (trust on first use)
         "deploy.hostkey.title": "New device",
@@ -269,6 +279,17 @@ TEXTS = {
                                  "Angehakte Container kommen ins Paket; nimm den Haken weg, um einen wegzulassen.",
         "deploy.containers.none": "Kein Container ist angehakt: hake in der Docker-Tabelle mindestens einen an oder "
                                   "schalte Docker für dieses Paket aus. Es wurde nichts verpackt.",
+        "deploy.docker.refused": "Dieses Board hat etwa {gib} GB Arbeitsspeicher: Unter 2 GB wird Docker nicht "
+                                 "angeboten, eine Container-Engine braucht Speicher, den das Modell braucht. Das "
+                                 "Paket führt das Modell direkt auf dem Board aus (bare metal).",
+        "deploy.docker.tight": "Dieses Board hat etwa {gib} GB Arbeitsspeicher: Docker wird angeboten, aber der "
+                               "Speicher ist knapp für eine Container-Engine neben dem Modell. Ohne Docker bleibt "
+                               "dem Modell mehr davon.",
+        "deploy.docker.offered": "Dieses Board hat etwa {gib} GB Arbeitsspeicher: Docker kann darauf laufen, wird "
+                                 "aber nicht empfohlen; das Board läuft ohne den Mehraufwand von Docker (bare metal).",
+        "deploy.docker.unknown": "Der Arbeitsspeicher des Boards ist noch nicht bekannt (untersuche es: "
+                                 "{path:act_deploy_scan_remote}). Auf einem Board unter 2 GB wird Docker nicht "
+                                 "genutzt: deploy.sh prüft das dort und bricht ab.",
 
         "deploy.hostkey.title": "Neues Gerät",
         "deploy.hostkey.question": "Erste Verbindung zu {address}:{port}.\n\nSchlüsseltyp: {key_type}\n"

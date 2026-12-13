@@ -869,10 +869,20 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
     board that cannot take the root-owned key line with the person's choice of a key tier, as a scan does
     (PersonPairer; `mode` None: the framework's own mode). After the switch to OpenSSH the deploy stops (it ran over
     Dropbear), the board's data and record move to its new sshd (adopt_switched_board) and `device` is that record;
-    the result's reason says to deploy again there."""
-    from orchestrator.Core.deployment_manager import DeployError, make_package, package_folder
+    the result's reason says to deploy again there.
+
+    A package with Docker images (`docker`, or `package` carrying them) for a board whose stored probe measured less
+    than 2 GB of memory is refused before anything is packaged or uploaded (docker_refusal, as `package_error`); a
+    board never probed is left to deploy.sh, which measures it there (Core/docker_offer.py)."""
+    from orchestrator.Core.deployment_manager import DeployError, make_package, package_carries_images, package_folder
     done = BuildDeploy(package=Path(package) if package is not None else None)
     stop = getattr(cancel, "is_set", None)
+    with_docker = package_carries_images(done.package) if done.package is not None else bool(docker)
+    if with_docker:
+        refusal = docker_refusal(framework, state_dir, endpoint.host)
+        if refusal is not None:
+            done.package_error = refusal
+            return done
     if done.package is None:
         on_step("package")
         try:
@@ -930,6 +940,33 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
                 done.device = remember_deployed(Path(folder), endpoint.host, endpoint.port, user, key, via=via,
                                                 actor=actor, label=label, audit=audit, framework=framework)
     return done
+
+
+def docker_refusal(framework: Any, state_dir: Any, address: str) -> Optional[Exception]:
+    """Why a package with Docker images may not go to the board at `address` (a DeployError carrying the next step
+    "deploy.package" of orchestrator/utils/next_steps), or
+    None: Core/docker_offer.py's rule over the memory of the board's stored probe (`state_dir` the per-user folder or
+    a function that names it; None: the framework's). A board the store does not know, or whose probe holds no memory,
+    is not refused here: deploy.sh measures it on the board."""
+    from orchestrator.Core.deployment_manager import DeployError
+    from orchestrator.Core.docker_offer import docker_offer
+    from orchestrator.runtime.device.devices import DeviceNotFound, resolve_device
+    from orchestrator.runtime.profile import ProfileError, ProfileStore
+    folder = state_dir() if callable(state_dir) else state_dir
+    folder = folder or getattr(getattr(framework, "config", None), "user_state_dir", None)
+    if not folder:
+        return None
+    try:
+        store = ProfileStore(Path(folder))
+        profile = store.load_device(resolve_device(store, address))
+        ram = profile.int_value("RAM_TOTAL_MB") if profile is not None else None
+    except (DeviceNotFound, ProfileError, ValueError, OSError):
+        return None
+    offer = docker_offer(ram)
+    if not offer.refused:
+        return None
+    return DeployError(offer.text + " Nothing was packaged or uploaded.",
+                       code="not_supported").with_steps("deploy.package")
 
 
 # --- older builds on the board (device runtime prune --on-device) ------------------------------------------------
