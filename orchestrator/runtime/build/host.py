@@ -288,6 +288,10 @@ def install_host_runtime(plan: HostPlan, *, store: BuildStore, source: Optional[
             except StoreError as e:
                 problems.append(f"{gpu.backend}: {e}; the CPU build stays active")
     store.sweep_leftovers()   # only the staging folders of interrupted builds
+    try:
+        store.note_install(problems)   # kept with the build store, so the status shows it after the job is gone
+    except (OSError, StoreError) as e:
+        say(f"The problems of this install could not be recorded with the runtime: {e}")
     older = [b.build_id for b in store.removable(purpose=PURPOSE)]   # never a device's build (same store)
     missing = plan.requested not in ("auto", "cpu") and active.backend != plan.requested
     return HostInstallResult(active=active, fallback=fallback, built=built, reused=reused, problems=problems,

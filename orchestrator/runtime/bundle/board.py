@@ -272,8 +272,24 @@ def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[B
         shell.run(gate.script("dir-remove", staging), again=True)
         run.staging = ""
     if store is not None and device_id:
-        store.record_board(bid, device_id, staging=run.staging, last=f"{action}:{run.report.result or 'none'}")
+        store.record_board(bid, device_id, staging=run.staging, last=f"{action}:{run.report.result or 'none'}",
+                           report=report_record(run.report))
     return run
+
+
+# the report lines worth keeping with the board's record (DESIGN round 145, item 3): the person's own files the
+# installer kept (the new version beside them as <name>.llmcf-new), what failed and what needs root; the rest is in the
+# installer's own log on the board
+REPORT_KEPT_STATES = ("kept", "would-keep", "failed", "needs-root")
+REPORT_KEPT_LINES = 30
+
+
+def report_record(report: inst.Report) -> Dict[str, Any]:
+    """The part of an installer report kept in the board's record of the bundle (boards.json): its result, how many
+    things changed, and the lines of REPORT_KEPT_STATES."""
+    lines = [{"state": line["state"], "step": line["step"][:60], "what": line["what"][:200]}
+             for line in report.lines if line["state"] in REPORT_KEPT_STATES][:REPORT_KEPT_LINES]
+    return {"result": report.result[:30], "changed": int(report.changed), "lines": lines}
 
 
 def helper_sha256(built: BuiltBundle) -> str:
@@ -308,5 +324,5 @@ def run_root(shell: Any, built: BuiltBundle, action: str, *, password: str = "",
     return BoardRun("root-" + action, int(getattr(res, "status", 3)), inst.report(getattr(res, "out", "")))
 
 
-__all__ = ["BoardRun", "GATEWAY_TIMEOUT", "JOB_TIMEOUT", "check_gateway", "gateway_components", "helper_sha256",
-           "parse_probe", "run_bundle", "run_root"]
+__all__ = ["BoardRun", "GATEWAY_TIMEOUT", "JOB_TIMEOUT", "REPORT_KEPT_STATES", "check_gateway", "gateway_components",
+           "helper_sha256", "parse_probe", "report_record", "run_bundle", "run_root"]

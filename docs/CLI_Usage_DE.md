@@ -2118,7 +2118,7 @@ llm-cli ditto runtime status [--json]
 Zeigt die Art, wie der Server läuft (direkt oder in Docker, im Docker-Modus mit Dittos Image); die erkannte
 Hardware; den direkten Build mit seiner Herkunft (`self-built`, `imported` oder `prebuilt, not
 self-built`), Build-ID, llama.cpp-Commit, Backend, wo und wie lange er gebaut wurde, wann er geprüft wurde und welche
-Geräte er gefunden hat; warum ein gespeicherter Build nicht genutzt werden kann; ob ein neuer Build nötig (die
+Geräte er gefunden hat; warum ein gespeicherter Build nicht genutzt werden kann; was die letzte Installation als Probleme nannte (ein GPU-Build nicht gebaut oder gescheitert, stattdessen der CPU-Build in Gebrauch), mit ihrer Zeit, bis zur nächsten Installation; ob ein neuer Build nötig (die
 Festlegung hat sich geändert) oder empfohlen ist (der Bauplan dieses Rechners hat sich geändert); das GPU-Backend,
 das das Bau-Rezept für diesen Rechner wählt, und warum; welches offizielle vorgebaute Archiv `--prebuilt`
 installieren würde und warum (oder warum keines passt, zum Beispiel bei musl oder einer älteren glibc); ob der Server
@@ -3907,7 +3907,7 @@ llm-cli device settings "ZERO 3W" --install systemd --model models/qwen3.5-2b-q4
 Das Board-Bündel, Deploy-Weg 3 ([Funktionen](Features_DE.md#das-board-bündel)): Bausteine mit ihren Variablen und
 Dateien, ein gegen die Untersuchung des Boards geprüfter Plan, ein mit dem Schlüssel des Frameworks signiertes Bündel
 im Speicher dieses Frameworks und sein Installer auf dem Board. `GERÄT` ist ein gespeichertes Board wie bei
-[`device`](#device); `BUNDLE` ist die ID eines Bündels, wie `bundle list` sie zeigt.
+[`device`](#device); `BUNDLE` ist die ID eines Bündels, wie `bundle list` sie zeigt; je Board zeigt es den letzten Lauf und in Klammern die Dateien, die sein Installer behielt, die gescheiterten Schritte und die, die Root brauchen.
 
 In der GUI: **Boards > Board-Bündel...**: das Board, eine Vorlage und die Bausteine, eine Tabelle der Variablen (jede
 beim Tippen gegen ihren Typ geprüft) und eine der Dateien (**Datei wählen...** oder eine https-Adresse mit sha256 und

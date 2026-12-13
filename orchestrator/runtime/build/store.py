@@ -51,6 +51,8 @@ STORE_FORMAT = 1
 MAX_STAMP_BYTES = 1024 * 1024
 MAX_IMPORT_BYTES = 4 * 1024 ** 3   # packed and unpacked
 MAX_IMPORT_MEMBERS = 1024
+LAST_INSTALL_MAX = 10        # problems of the last install kept in active.json
+LAST_INSTALL_LENGTH = 500
 
 _RE_ID = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
 _RE_ID16 = re.compile(r"^[0-9a-f]{16}$", re.ASCII)
@@ -355,6 +357,28 @@ class BuildStore:
             if isinstance(value, str) and _RE_ID.fullmatch(value):
                 refs[role] = value
         return refs
+
+    def note_install(self, problems: List[str]) -> None:
+        """Records what the last install named as problems (a GPU build not built or failed, the CPU build active
+        instead) in active.json beside the build it made active, with the time (UTC): the runtime's status shows it
+        until the next install replaces it; an install without problems clears it (DESIGN round 145, item 3: what only
+        the job record held is kept with the work where it is useful)."""
+        from orchestrator.utils.atomic import write_private_exclusive as _write_private
+        kept = [str(p)[:LAST_INSTALL_LENGTH] for p in problems if str(p).strip()][:LAST_INSTALL_MAX]
+        with self._lock(".lock", timeout=60):
+            data = self._read_active()
+            data["last_install"] = {"at": _now(), "problems": kept}
+            _write_private(self.active_file, json.dumps(data))
+
+    def last_install(self) -> Dict[str, Any]:
+        """{"at": time, "problems": [...]} of the last install (note_install); {} when none was recorded."""
+        found = self._read_active().get("last_install")
+        if not isinstance(found, dict):
+            return {}
+        problems = found.get("problems")
+        return {"at": str(found.get("at") or ""),
+                "problems": [str(p)[:LAST_INSTALL_LENGTH] for p in problems[:LAST_INSTALL_MAX]]
+                if isinstance(problems, list) else []}
 
     def activate(self, build_id: str, *, role: str = "active") -> StoredBuild:
         """Makes a verified build the active one (or the CPU fallback). Unverified, changed or damaged builds are

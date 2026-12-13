@@ -118,6 +118,9 @@ def status_text(view: Any, lang: Optional[str] = None) -> str:
         row("in_use", ui_text("ditto_runtime.status.nothing", lang))
     for problem in view.extra_problems():
         row("problem", one_line(problem))
+    for problem in view.install_problems():
+        row("last_install", ui_text("ditto_runtime.status.last_install", lang, problem=one_line(problem),
+                                    at=one_line(str(status.last_install.get("at") or "?"))))
     if status.rebuild:
         row("rebuild", one_line(status.rebuild))
     plan_key = "ditto_runtime.status.plan.gpu" if view.gpu_after_cpu else "ditto_runtime.status.plan.only"

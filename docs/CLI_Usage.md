@@ -2031,7 +2031,7 @@ llm-cli ditto runtime status [--json]
 Shows the runtime mode (bare metal or Docker, with Ditto's image in Docker mode); the detected hardware; the
 bare-metal build with its origin (`self-built`, `imported` or `prebuilt, not
 self-built`), build ID, llama.cpp commit, backend, where and how long it was built, when it was verified and which
-devices it found; why a stored build cannot be used; whether a rebuild is required (the pin changed) or recommended
+devices it found; why a stored build cannot be used; what the last install named as problems (a GPU build not built or failed, the CPU build in use instead), with its time, until the next install; whether a rebuild is required (the pin changed) or recommended
 (this machine's build plan changed); the GPU backend the build recipe chooses for this machine and why; which
 official prebuilt archive `--prebuilt` would install and why (or why none fits, for example on musl or an older
 glibc); whether the server runs (address, process, model, context); the recommended model and why; and the log
@@ -3739,7 +3739,7 @@ llm-cli device settings "ZERO 3W" --install systemd --model models/qwen3.5-2b-q4
 The board bundle, deploy way 3 ([Features](Features.md#the-board-bundle)): building blocks with their variables and
 files, a plan checked against the board's probe, a bundle signed with the framework's key in this framework's store,
 and its installer on the board. `DEVICE` is a stored board as in [`device`](#device); `BUNDLE` is a bundle's ID as
-`bundle list` shows it.
+`bundle list` shows it; per board it shows the last run, and in brackets the files its installer kept, the steps that failed and those that need root.
 
 In the GUI: **Boards > Board bundle...**: the board, a preset and the building blocks, a table of the variables (each
 checked against its type as you type it) and one of the files (**Choose file...**, or an https address with its

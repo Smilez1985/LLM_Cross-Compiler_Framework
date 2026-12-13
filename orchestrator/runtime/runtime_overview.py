@@ -80,6 +80,11 @@ class RuntimeOverview:
         inst = self.installed
         return [p for p in self.status.problems if inst is None or p not in inst.notes]
 
+    def install_problems(self) -> List[str]:
+        """What the last self-built install named as problems (a GPU build not built or failed), kept with the build
+        store until the next install; [] when it named none."""
+        return list((self.status.last_install or {}).get("problems") or [])
+
     def as_json(self) -> Dict[str, Any]:
         """What `llm-cli ditto runtime status --json` prints."""
         status = self.status
@@ -87,6 +92,7 @@ class RuntimeOverview:
             "build": status.build, "hardware": self.hardware.model_dump(mode="json"), "mode": status.mode,
             "docker": status.docker, "container": status.container,
             "installed": installed_json(status.installed), "problems": status.problems, "rebuild": status.rebuild,
+            "last_install": status.last_install,
             "recommended_backend": self.backend, "backend_reason": self.backend_reason,
             "prebuilt_option": self.prebuilt.asset.id if self.prebuilt.asset else None,
             "prebuilt_reason": self.prebuilt.reason,

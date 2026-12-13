@@ -4585,6 +4585,9 @@ def runtime_status(ctx: FrameworkContext, as_json: bool):
         table.add_row("In use", "[yellow]nothing[/yellow] (llm-cli ditto runtime install builds llama-server)")
     for problem in view.extra_problems():
         table.add_row("Problem", f"[red]{escape(problem)}[/red]")
+    for problem in view.install_problems():
+        table.add_row("Last install", f"[yellow]{escape(problem)}[/yellow] "
+                                      f"({escape(str(status.last_install.get('at') or '?'))})")
     if status.rebuild:
         table.add_row("Rebuild", f"[yellow]{escape(status.rebuild)}[/yellow]")
     table.add_row("Self-built plan", escape(f"CPU build, then {backend}: {backend_reason}" if view.gpu_after_cpu
@@ -12049,6 +12052,7 @@ def bundle_list(ctx: FrameworkContext, as_json: bool):
         table.add_column(column, overflow="fold")
     for row in rows:
         last = "; ".join(f"{d}: {b['last']}" + (f" ({b['gateway']})" if b.get("gateway") else "")
+                         + (f" [{b['report']}]" if b.get("report") else "")
                          for d, b in row["boards"].items()) or "-"
         table.add_row(row["bundle_id"], row["device_id"],
                       escape(", ".join(f"{c['id']} ({c['block']})" for c in row["components"])), row["mode"],
