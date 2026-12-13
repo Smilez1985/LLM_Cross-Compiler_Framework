@@ -588,8 +588,8 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   the tab are the CLI's `--port`, `--label` and `--wait`, for both buttons.
 - **On the board:** the package goes into a private temporary folder (`mktemp -d`), `deploy.sh` (run with `sh`,
   so boards that mount `/tmp` with `noexec` or have no bash work too) checks every checksum with `sha256sum -c`,
-  copies the model to `~/models` (or `$MODEL_DIR`) and the temporary folder is
-  removed. For GGUF it prints how to start the model with the start script of the
+  copies the model to `~/models` (or `$MODEL_DIR`), only when the copy there has another sha256 (deploying the
+  same package again copies nothing), and the temporary folder is removed. For GGUF it prints how to start the model with the start script of the
   [self-built runtime](#runtime-on-the-board-self-built-llamacpp) when that is installed on the board (on
   127.0.0.1 with the board's key), otherwise how to deploy it; it never points to a `llama-server` found on the
   board's `PATH`. For RKLLM it names the RKLLM runtime.
@@ -604,7 +604,10 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   `deploy.sh` starts every packed image with `--pull never`: the board runs exactly the packed image, and a board
   where it is missing stops instead of pulling one from a registry. `deploy.sh` installs the model as without Docker
   (into `$MODEL_DIR`, by default `~/models`) and gives that folder to the inference container read-only at `/models`,
-  with `MODEL_FILE` naming the model there (before, the container started without the model). Packages of earlier
+  with `MODEL_FILE` naming the model there (before, the container started without the model). Deployed again, it
+  loads an image only when the board's Docker does not hold its id yet and replaces the container `llm-node` it
+  started before (it carries the label `org.llmcf.package`); a container of that name it did not start is never
+  removed: `deploy.sh` stops and tells you to rename or remove it. Packages of earlier
   versions also started a
   Qdrant sidecar (`qdrant-sidecar`) that nothing uses any more: after a deploy the framework looks whether it is
   still on the board and tells you (the deploy result, and a Mojo Oracle line for that board), with the command to
@@ -862,7 +865,9 @@ after your yes through the same self-build path as the runtime package. A block 
 licence terms shows them in full and is used only after you accept them; one with terms that are not a free licence
 (NVIDIA NeMo models, a wake word model trained on GigaSpeech) is an opt-in, never part of a preset. The bundle is signed with the framework's key and kept in this framework's store; its installer on the
 board installs only the unprivileged steps, each only once (a second run changes nothing, a run cut off continues),
-and shows a dry run, a status, a rollback and an uninstall of its own steps. The root actions (the account of a
+writes only what changed and keeps what you changed on the board: a file you edited there (the start script, a
+model) stays, and the new version goes beside it as `<name>.llmcf-new` with a line that says so; undoing keeps your
+file too and removes only that `.llmcf-new`. It shows a dry run, a status, a rollback and an uninstall of its own steps. The root actions (the account of a
 component, its autostart unit, its memory and CPU limits) run only through llmcf-install, the framework's root
 helper in Rust, which the bundle carries signed; it runs only from a fixed root-owned place that the board's root readiness sets up like a dependency (sudo if missing, the program, a sudo rule for it only; its plan first, your yes, Prepare root... in the Board bundle window or `llmcf bundle prepare-root`): it shows its own plan, and after a second yes for them it runs as
 root through `sudo -n` (in private mode you may instead type the board account's password once for this run; it is
@@ -4309,6 +4314,11 @@ more); its row **Level of a part** (`llmcf logs level`) gives one part of the fr
 `BuildEngine` on debug while everything else stays at info, or a part on trace for its finest entries (each tool
 call, board operation and job state change, in closed words).
 
+**Job records:** what a long operation other than a model build (a crawl, a deploy, a download, a runtime build)
+answered is kept as its record until you delete it. **Help > Job Records...** (`llmcf jobs list`) lists them with
+their size and deletes the ones you pick (`llmcf jobs delete`): by id, older than a number of days, or all ended
+ones, with the full list and its size first, into the trash or for good. A running job's record is never offered.
+
 **The menu bar** (translated, with Alt shortcuts; the object names of the entries stay the same, so every path of the
 command line keeps its mouse path):
 
@@ -4324,7 +4334,7 @@ command line keeps its mouse path):
 - **Tools:** Create Hardware Module..., Hugging Face Model Browser..., **Knowledge** (Open Community Hub,
   Knowledge Snapshots..., Knowledge Sources..., Index the Framework's Documentation..., Deep Ingest Notice...), **Maintenance**
   (Framework Build Images..., Mojo Health Check...), Spoken Announcements, Clear Input History....
-- **Help:** About....
+- **Help:** Framework Log..., Job Records..., About....
 
 **One settings window:** **File > Settings...** is the one place for every setting, so you never need the command
 line for one. Its pages, in a list on the left: **General** (the language, English or Deutsch, beside the German form

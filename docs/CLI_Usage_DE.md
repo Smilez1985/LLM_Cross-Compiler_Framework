@@ -21,6 +21,7 @@ Zurück zur [README](../README_DE.md) · Funktionen im Detail: [Features_DE.md](
 - [mojo](#mojo): Gesundheitscheck (Mojo Oracle) und Reparaturen (Mojo Miracle)
 - [doctor](#doctor): der alte Name von `mojo`
 - [logs](#logs): das Log des Frameworks (`show`, `export`)
+- [jobs](#jobs): die Datensätze beendeter Jobs (`list`, `delete`)
 - [update](#update): das Framework aktualisieren (Git-Vorspulen, dann erneut der Installer)
 - [launcher](#launcher): der Starteintrag ohne Terminal (`status`, `install`, `remove`)
 - [knowledge](#knowledge): `snapshots` (`list`, `prune`, `delete`, `export`)
@@ -131,6 +132,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `mojo` | Die Installation prüfen (Mojo Oracle) und reparieren, was sich sicher reparieren lässt (Mojo Miracle) |
 | `doctor` | Der alte Name von `mojo`, mit seinen Optionen aus 3.0.0 |
 | `logs show` / `logs export` | Die neuesten Einträge des Logs des Frameworks / das Log in eine Datei geschrieben |
+| `jobs list` / `jobs delete` | Die Datensätze beendeter Jobs mit ihrer Größe / die gewählten löschen |
 | `update` | Das Framework aktualisieren: Der Checkout, aus dem du installiert hast, wird vorgespult, dann läuft sein Installer erneut mit den neuesten passenden Abhängigkeiten |
 | `launcher status` / `install` / `remove` | Der Starteintrag, der die GUI ohne Terminal öffnet (der Eintrag im Linux-Anwendungsmenü, die Windows-Verknüpfung im Startmenü): zeigen, anlegen oder reparieren, den eigenen entfernen |
 | `knowledge snapshots` | Die Snapshots der Wissensbasis mit vollem Pfad, Namen, Größe und was jeder ist auflisten; die ausgewählten löschen oder exportieren |
@@ -394,6 +396,35 @@ In der GUI: **Hilfe > Framework-Log...** zeigt dieselben Einträge mit derselben
 neueste Einträge), **Exportieren...** schreibt die Einträge dieser Auswahl in eine Datei (ein Name mit `.json` ist
 JSON), **Log-Ordner öffnen** zeigt den Ordner, und die Zeile **Stufe eines Teils** setzt (**Stufe setzen**) und
 entfernt (**Zurücksetzen**) die eigene Stufe eines Teils, mit den Teilen, die eine haben, daneben.
+
+---
+
+## jobs
+
+```
+llm-cli jobs list
+llm-cli jobs delete JOB_ID... | --older-than TAGE | --all-ended
+```
+
+Die Datensätze beendeter Jobs: ein Crawl, ein Deployment, ein Paket, ein Download, ein Laufzeit-Build und die anderen
+langen Vorgänge, die keine Modell-Builds sind. Jeder Datensatz ist, was `get_job_status` für diesen Job antwortet (sein
+Ergebnis, sein Fehler und seine Hinweise), und sein Eintrag in der Job-Liste. Sie bleiben, bis du sie löschst
+([Entscheidung](DESIGN_DE.md#decision-round-145)). `list` zeigt jeden Datensatz mit Job-ID, Art, wie und wann er endete
+und seiner Größe, die Summe im Titel. `delete` bietet die Datensätze an, die du nennst: nach ID, die von Jobs, die vor
+mehr als TAGE Tagen endeten, oder alle beendeten (IDs und `--older-than` zusammen: die genannten, die älter sind). Es
+zeigt zuerst die ganze Liste mit der Größe, nichts angekreuzt, und fragt, ob sie in den Papierkorb kommen (`llm-cli
+trash restore` holt einen zurück) oder für immer gelöscht werden, mit „Nein“ als Vorgabe; ohne Terminal wird nichts
+gelöscht. Der Datensatz eines laufenden Jobs wird nie angeboten, auch nicht der eines Jobs, den ein anderer Prozess
+ausführt.
+
+```bash
+llm-cli jobs list
+llm-cli jobs delete --older-than 30
+```
+
+In der GUI: **Hilfe > Job-Datensätze...** listet dieselben Datensätze mit der Summe, **Ausgewählte löschen...** bietet
+die markierten Zeilen an, **Ältere löschen...** die, die älter sind als die Tage daneben, und **Alle beendeten
+löschen...** alle, jeweils über dieselbe Löschliste.
 
 ---
 

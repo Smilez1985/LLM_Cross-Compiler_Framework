@@ -93,6 +93,7 @@ MENU_LAYOUT = (
     )),
     ("menu_help", "main.menu.help", (
         ("act_framework_log", "logs.menu"),
+        ("act_job_records", "jobs.menu"),
         "-",
         ("act_help_about", "main.help.about"),
     )),

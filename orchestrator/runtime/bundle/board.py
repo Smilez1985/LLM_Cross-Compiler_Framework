@@ -188,7 +188,8 @@ def _send(shell: Any, staging: str, uploads: List[Tuple[str, Path, str]], say: C
 
 def _installed_files(shell: Any, root: str, staging: str, bid: str) -> set:
     """The staged names (<component>--<file>) of the bundle's files the board's installer reports in place with
-    their sha256 (its status from the upload folder; an empty set when the bundle is not on the board yet)."""
+    their sha256, or kept with their new version beside them (its status from the upload folder; an empty set when
+    the bundle is not on the board yet)."""
     folder = _new_folder(shell, root)
     status, log = _job(shell, folder, gate.job("bundle-run", staging, "status", bid), "bundle")
     found = inst.report(log)
@@ -197,7 +198,9 @@ def _installed_files(shell: Any, root: str, staging: str, bid: str) -> set:
     out = set()
     for line in found.lines:
         parts = line["what"].split(" ")
-        if line["state"] == "already" and line["step"] in ("file", "fetch") and len(parts) == 2:
+        if line["step"] not in ("file", "fetch") or len(parts) < 2:
+            continue
+        if (line["state"] == "already" and len(parts) == 2) or line["state"] == "kept":
             out.add(inst.staged_name(parts[0], parts[1]))
     return out
 

@@ -333,6 +333,7 @@ def test_text_modules_are_merged_and_never_replace_a_key(monkeypatch):
                                              # the Auto-Tuning tab
                                              "orchestrator.utils.l10n_tuning",
                                              # the large models: Builder fields, Build > F16 Intermediates...
+                                             "orchestrator.utils.l10n_jobs",
                                              "orchestrator.utils.l10n_large",
                                              # the Models tab and Build > Benchmark...
                                              "orchestrator.utils.l10n_models",

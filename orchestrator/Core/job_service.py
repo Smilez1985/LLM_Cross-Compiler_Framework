@@ -7,6 +7,10 @@ and times. Tools that take longer than an inline call may (a crawl, a deploy, a 
 a job id at once; the client polls with `get_job_status(wait_seconds)` and stops it with `cancel_job`. Waiting holds
 no worker thread: an async waiter is woken through its event loop when the job changes. A summary of each job (never
 its result) is kept in the per-user folder so the GUI and the CLI can show it.
+
+The records of ended jobs are kept until the person deletes them by hand (DESIGN round 145, "alle hybrid"): records()
+lists them with their size and pick_records() picks them by id, older than N days or all ended ones (a running job's
+record is never offered); Core/job_records.py deletes them by the rule of deletion and the trash.
 """
 
 import asyncio
@@ -67,6 +71,29 @@ TMP_STALE_SECONDS = 600
 EXTERNAL_KEY = "external_text"
 
 logger = get_logger("JobService")
+
+
+@dataclass(frozen=True)
+class JobRecord:
+    """The record of an ended job on disk: its outcome file (what get_job_status reads back) and its summary (the job
+    list's entry, when it is still kept), with their size together."""
+    job_id: str
+    kind: str
+    state: str
+    ended: str          # ISO time of its last change (its end)
+    size_bytes: int
+    path: Path          # outcomes/<job id>.json
+    summary: Optional[Path]
+
+    def age_days(self, now: Optional[datetime] = None) -> float:
+        """Days since the job ended (0 when its time cannot be read)."""
+        try:
+            ended = datetime.fromisoformat(self.ended)
+        except ValueError:
+            return 0.0
+        if ended.tzinfo is None:
+            ended = ended.replace(tzinfo=timezone.utc)
+        return max(0.0, ((now or datetime.now(timezone.utc)) - ended).total_seconds() / 86400.0)
 
 
 class JobError(ValueError):
@@ -550,3 +577,63 @@ class JobService:
             if isinstance(data, dict) and JOB_ID_RE.fullmatch(str(data.get("job_id", ""))):
                 found.append(data)
         return found
+
+    # --- the records of ended jobs: kept until the person deletes them (DESIGN round 145) ----------------------------
+
+    def records(self) -> List[JobRecord]:
+        """Every ended job's record on disk, newest first. A job that runs (in this process, or by its summary in
+        another one) is never listed."""
+        if self.folder is None:
+            return []
+        with self._lock:
+            running = {j.job_id for j in self._jobs.values() if not j.finished}
+        found: List[JobRecord] = []
+        for path in (self.folder / OUTCOMES).glob("job_*.json"):
+            job_id = path.stem
+            if not JOB_ID_RE.fullmatch(job_id) or job_id in running:
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                size = path.stat().st_size
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict) or data.get("job_id") != job_id or data.get("state") not in TERMINAL_STATES:
+                continue
+            summary: Optional[Path] = self.folder / f"{job_id}.json"
+            try:
+                listed = json.loads(summary.read_text(encoding="utf-8"))
+                if isinstance(listed, dict) and listed.get("state") not in TERMINAL_STATES:
+                    continue   # its summary says it runs again elsewhere: never offered
+                size += summary.stat().st_size
+            except (OSError, ValueError):
+                summary = None
+            found.append(JobRecord(job_id, str(data.get("kind") or ""), str(data["state"]),
+                                   str(data.get("updated") or ""), size, path, summary))
+        return sorted(found, key=lambda r: (r.ended, r.job_id), reverse=True)
+
+    def pick_records(self, job_ids: Iterable[str] = (), older_than_days: Optional[float] = None,
+                     now: Optional[datetime] = None) -> List[JobRecord]:
+        """The records to offer: by id (JobError for an id that is not an ended job's record), older than
+        `older_than_days`, or all ended ones when neither is given; both given: the named ones that are older."""
+        records = self.records()
+        ids = [str(i) for i in job_ids]
+        if ids:
+            known = {r.job_id: r for r in records}
+            missing = [i for i in ids if i not in known]
+            if missing:
+                raise JobError(f"No record of an ended job with the id {missing[0]} (a running job's record is never "
+                               "deleted).")
+            records = [known[i] for i in dict.fromkeys(ids)]
+        if older_than_days is not None:
+            if older_than_days < 0:
+                raise JobError("The age in days is 0 or more.", code="invalid_value")
+            records = [r for r in records if r.age_days(now) > older_than_days]
+        return records
+
+    def forget_ended(self, job_id: str) -> None:
+        """Lets go of an ended job held in memory (its record was deleted: Core/job_records.delete); a running job
+        stays."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is not None and job.finished:
+                del self._jobs[job_id]

@@ -751,6 +751,89 @@ def test_a_second_apply_does_not_send_the_files_the_board_holds_already(tmp_path
     assert not payload & set(again.uploaded), again.uploaded
 
 
+
+# --- installing again writes only what changed and keeps what the person changed (DESIGN round 145) -----------------
+
+def _kept(run):
+    return [line for line in run.report.lines if line["state"] == "kept"]
+
+
+@POSIX
+@VERIFIER
+def test_a_file_the_person_changed_is_kept_and_the_new_version_put_beside_it(tmp_path):
+    from orchestrator.runtime.bundle.board import run_bundle
+    board = _fake_board(tmp_path, "root")
+    store, built = _built(tmp_path, board)
+    assert run_bundle(GateShell(board), built, "apply", store=store, device_id=DEVICE).report.result == "ok"
+    llm = board.components / "llm"
+    start = llm / "start.sh"
+    shipped = start.read_text()
+    mine = shipped + "# my own tuning\n"
+    start.write_text(mine)
+    (llm / "model.gguf").write_bytes(b"GGUF my own fine-tune")
+    planned = run_bundle(GateShell(board), built, "plan", store=store, device_id=DEVICE)
+    assert planned.report.count("would-keep") == 2 and planned.report.count("would") == 0, planned.lines()
+    again = run_bundle(GateShell(board), built, "apply", store=store, device_id=DEVICE)
+    assert again.report.result == "ok" and again.report.changed == 2, again.lines()
+    kept = _kept(again)
+    assert {(k["step"], k["what"].split(" ")[0]) for k in kept} == {("start", "llm"), ("file", "llm")}
+    assert all("the new version was put beside it as" in k["what"] for k in kept), kept
+    assert start.read_text() == mine and (llm / "start.sh.llmcf-new").read_text() == shipped
+    assert (llm / "model.gguf").read_bytes() == b"GGUF my own fine-tune"
+    assert (llm / "model.gguf.llmcf-new").read_bytes() == GGUF
+    third = CountingShell(board)
+    run = run_bundle(third, built, "apply", store=store, device_id=DEVICE)
+    assert run.report.result == "ok" and run.report.changed == 0, run.lines()
+    assert len(_kept(run)) == 2 and all("is beside it as" in k["what"] for k in _kept(run))
+    assert "llm--model.gguf" not in third.uploaded, "a kept file whose new version is beside it is not sent again"
+    assert run_bundle(GateShell(board), built, "status").report.result == "installed"
+
+
+@POSIX
+@VERIFIER
+def test_a_new_version_replaces_what_the_person_left_alone_and_is_put_beside_what_they_changed(tmp_path):
+    from orchestrator.runtime.bundle.board import run_bundle
+    board = _fake_board(tmp_path, "root")
+    store, built = _built(tmp_path, board)
+    assert run_bundle(GateShell(board), built, "apply", store=store, device_id=DEVICE).report.result == "ok"
+    llm, stt = board.components / "llm", board.components / "stt"
+    (stt / "start.sh").write_text((stt / "start.sh").read_text() + "# mine\n")
+    # the new version of the same bundle (built into a store of its own: one store holds a bundle id once)
+    plan = _plan(tmp_path, _selection(tmp_path, values={"llm": {"port": "8081"}, "stt": {"port": "8091"}}))
+    assert plan.ok, plan.problems
+    newer_store = gen.BundleStore(tmp_path / "state-newer")
+    newer = gen.build_bundle(plan, newer_store, board.signer)
+    run = run_bundle(GateShell(board), newer, "apply", store=newer_store, device_id=DEVICE)
+    assert run.report.result == "ok", run.lines()
+    assert "'8081'" in (llm / "start.sh").read_text(), "left alone: replaced by the new version"
+    assert not (llm / "start.sh.llmcf-new").exists()
+    assert (stt / "start.sh").read_text().endswith("# mine\n") and "'8090'" in (stt / "start.sh").read_text()
+    assert "'8091'" in (stt / "start.sh.llmcf-new").read_text()
+    assert [(k["step"], k["what"].split(" ")[0]) for k in _kept(run)] == [("start", "stt")]
+
+
+@POSIX
+@VERIFIER
+@pytest.mark.parametrize("action", ["uninstall", "rollback"])
+def test_undoing_keeps_what_the_person_changed_and_removes_only_the_new_version_beside_it(tmp_path, action):
+    from orchestrator.runtime.bundle.board import run_bundle
+    board = _fake_board(tmp_path, "root")
+    store, built = _built(tmp_path, board)
+    assert run_bundle(GateShell(board), built, "apply", store=store, device_id=DEVICE).report.result == "ok"
+    start = board.components / "llm" / "start.sh"
+    start.write_text("#!/bin/sh\n# my own start\n")
+    assert run_bundle(GateShell(board), built, "apply", store=store, device_id=DEVICE).report.changed == 1
+    assert (start.parent / "start.sh.llmcf-new").exists()
+    undone = run_bundle(GateShell(board), built, action)
+    assert undone.report.result == "ok", undone.lines()
+    assert start.read_text() == "#!/bin/sh\n# my own start\n"
+    assert not (start.parent / "start.sh.llmcf-new").exists()
+    assert any(k["step"] == "start" and "yours stays" in k["what"] for k in _kept(undone)), undone.lines()
+    if action == "rollback":   # the last run only put the new version beside it: the rest stays installed
+        assert (board.components / "llm" / "model.gguf").read_bytes() == GGUF
+    else:
+        assert not (board.components / "llm" / "model.gguf").exists()
+
 def test_a_block_the_signed_index_revoked_is_not_used(tmp_path):
     app = tmp_path / "app"
     _indexed_block(app)
