@@ -164,6 +164,16 @@ class HealedStep(BaseModel):
                                                             "one ended done")
 
 
+class FailedWith(BaseModel):
+    """The fingerprint of a build of the request that failed with a cause of the self-healing pattern library, and that
+    cause (Core/build_lessons.py): what Ditto's archive learns as a lesson for the next build. Closed words only."""
+    target: str
+    format: str
+    quantization: str = Field(description="The quantization; default: the target's default type")
+    pins: str = Field(description="The target's pins: the first 12 hex characters of its folder's content digest")
+    cause: str = Field(description="The pattern library's cause the build failed with")
+
+
 class BuildStatusOut(BaseModel):
     request_id: str
     status: str
@@ -193,6 +203,9 @@ class BuildStatusOut(BaseModel):
     healed: Optional[HealedStep] = Field(default=None, description="What healed a failed build of it, by the "
                                                                    "self-healing pattern library; None when nothing "
                                                                    "did")
+    failed_with: Optional[FailedWith] = Field(default=None, description="A failed build of it with a known cause of "
+                                                                         "the pattern library, by its fingerprint; "
+                                                                         "None when none")
 
 
 class BuildList(BaseModel):

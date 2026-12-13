@@ -8,7 +8,9 @@ extractors.py) takes typed fields out of the result, and the archive stores an e
 ground. The subscriber only queues the work; one worker thread does it, so a call is never slowed or changed and a
 failure is logged once and ignored. A build that ends in this process is offered too, as get_build_status shows it
 (`on_build_end`, the orchestrator's end listener): a build the person ran in the GUI or llmcf that a step of the
-self-healing pattern library healed teaches the archive without any tool call (step 5 of the one log). The work never downloads a model (`local_models_only`): without the embedding model
+self-healing pattern library healed teaches the archive without any tool call (step 5 of the one log), and so does a
+build that failed with a cause of the library (its lesson, Core/build_lessons.py, DESIGN round 145). The work never
+downloads a model (`local_models_only`): without the embedding model
 on this computer the archive is simply not offered anything.
 """
 
@@ -21,6 +23,10 @@ from orchestrator.Core.ditto_archive import DittoArchive
 from orchestrator.utils import archive_sources
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
+
+
+# The ends of a build request the archive is offered (a cancelled one teaches nothing: the person stopped it)
+LESSON_ENDS = ("done", "failed", "idle", "soft_cap")
 
 
 class ArchiveRecorder:
@@ -55,10 +61,12 @@ class ArchiveRecorder:
                 self._worker.start()
 
     def on_build_end(self, facts: Any) -> None:
-        """The orchestrator's end listener: a request that ended done is offered as get_build_status shows it (its
-        status is read on the worker, never on the build's thread); every other end is not looked at."""
+        """The orchestrator's end listener: a request that ended done, failed, idle or past its soft cap is offered as
+        get_build_status shows it (its status is read on the worker, never on the build's thread): a healed one
+        teaches its step, a failed build with a known cause its lesson (Core/build_lessons.py); a cancelled one is not
+        looked at."""
         rid = str((facts or {}).get("request_id") or "") if isinstance(facts, dict) else ""
-        if not rid or facts.get("end_reason") != "done" or "get_build_status" not in self._listened \
+        if not rid or facts.get("end_reason") not in LESSON_ENDS or "get_build_status" not in self._listened \
                 or self.status_of is None:
             return
         status_of = self.status_of

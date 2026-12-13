@@ -179,6 +179,10 @@ class WorkflowState:
     # failed with the cause within HEALED_DAYS and this one ended done). Only closed words of the library. The archive
     # learns from it only when the request ended done (archive_extractors.from_healing).
     healed: Optional[Dict[str, str]] = None
+    # The fingerprint of that first failed build with its cause (Core/build_lessons.py failed_with_of): target, format,
+    # quantization, the target's pins and the library's cause; None when the library knows no cause or the target's
+    # folder gives no pins. What Ditto's archive learns from a failed build (archive_extractors.from_build_status).
+    failed_with: Optional[Dict[str, str]] = None
 
     @property
     def progress_percent(self) -> int:
@@ -196,7 +200,7 @@ class WorkflowState:
 
 # WorkflowState fields whose change is written to the shared build state (request_store)
 WATCHED_FIELDS = frozenset({"status", "current_stage", "total_builds", "completed_builds", "failed_builds",
-                            "end_time", "end_reason", "known_cause", "healed"})
+                            "end_time", "end_reason", "known_cause", "healed", "failed_with"})
 
 class BuildQueueFull(RuntimeError):
     """The build queue holds MAX_UNFINISHED_REQUESTS unfinished requests; a tool caller's new one is refused, not
@@ -781,13 +785,27 @@ class LLMOrchestrator:
         return ok
 
     def _note_cause(self, state: "WorkflowState", job: "BuildJob") -> None:
-        """Keeps the pattern library's cause of the request's first failed build that it knows (known_cause)."""
+        """Keeps the pattern library's cause of the request's first failed build that it knows (known_cause) and that
+        build's fingerprint (failed_with)."""
         if state.known_cause is not None:
             return
         from orchestrator.Core.self_healing_manager import known_issue
         issue = known_issue(job.error_log or "")
         if issue is not None:
             state.known_cause = issue[1]
+            state.failed_with = self._failed_with(job, issue[1])
+
+    def _failed_with(self, job: "BuildJob", cause: str) -> Optional[Dict[str, str]]:
+        """The failed build's fingerprint with its cause (build_lessons.failed_with_of), None without pins."""
+        from orchestrator.Core.build_lessons import failed_with_of, target_pins
+        resolve = getattr(self.build_engine, "resolve_target_dir", None)
+        try:
+            folder = resolve(str(job.target_architecture)) if callable(resolve) else None
+        except Exception:  # noqa: BLE001 - a target that cannot be found has no pins
+            folder = None
+        fmt = getattr(job.target_format, "value", job.target_format)
+        return failed_with_of({"target": str(job.target_architecture), "format": str(fmt),
+                               "quantization": job.quantization, "pins": target_pins(folder), "cause": cause})
 
     def _healed_by_person(self, state: "WorkflowState") -> None:
         """A request that ended done after the same build (model, target, format, quantization) failed with a cause

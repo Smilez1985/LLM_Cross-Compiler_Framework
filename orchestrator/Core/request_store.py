@@ -47,6 +47,7 @@ def snapshot(state: Any) -> Dict[str, Any]:
     """The summary of a WorkflowState as it is shared: no host path (the model by its label, no artifact paths), the
     owner by its caller class only (never an MCP session key), errors and warnings redacted and capped."""
     from orchestrator.Core.job_service import owner_actor
+    from orchestrator.Core.build_lessons import failed_with_of
     from orchestrator.Core.self_healing_manager import healed_of, library_step
     cause = getattr(state, "known_cause", None)
     status = getattr(getattr(state, "status", None), "value", str(getattr(state, "status", "")))
@@ -69,6 +70,8 @@ def snapshot(state: Any) -> Dict[str, Any]:
         # the pattern library's cause of its first failed build and what healed it (closed words of the library only)
         "known_cause": cause if isinstance(cause, str) and library_step(cause) is not None else None,
         "healed": healed_of(getattr(state, "healed", None)),
+        # the fingerprint of that failed build (Core/build_lessons.py: closed words, the library's cause)
+        "failed_with": failed_with_of(getattr(state, "failed_with", None)),
         "owner": owner_actor(getattr(state, "owner", "") or ""),
         "label": _text(getattr(state, "label", "") or ""),
         "summary": {k: (None if summary.get(k) is None else str(summary.get(k))) for k in SUMMARY_KEYS},

@@ -1354,6 +1354,16 @@ with `llm-cli` teaches it as well as one an AI app starts. Only the patterns' ow
 AI's or your text; a step whose text the cleaning would change (a command with `sudo`, a path) is named only as the
 patterns' step. Ditto finds the entry the next time the error comes.
 
+A failed build teaches above all, and the same failure should not happen twice. A build that fails with a cause
+the patterns know keeps its fingerprint (target, format, quantization and the target's pins: a digest of its
+folder, so its Dockerfile with every pinned image and tool version), shown in the build's status (field
+`failed_with`), and the archive learns it as a lesson, whatever the build's end. The pre-flight check of the next
+build with the same fingerprint (`llm-cli build preflight`, `build start`, the Builder's **Pre-flight check**, the
+plan Ditto and AI apps read before a build) names each lesson as a warning with the patterns' step, and says when
+that step healed such a build before. It never stops the build: the cause may be gone. A changed target is a new
+fingerprint. Without the archive (it needs the knowledge base) the check says that earlier failures were not looked
+at.
+
 An entry is a claim until it is confirmed. You confirm at will. Ditto confirms by itself only when enough independent
 sources, that is different domains, say the same: 3 at the level low, 5 at mid (the default), 7 at high; only you set
 the level, never an AI app. A manufacturer's page or a passed test lets an entry in but never confirms it alone. A newer

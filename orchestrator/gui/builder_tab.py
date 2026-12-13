@@ -1987,7 +1987,8 @@ class BuilderTab(QWidget):
         service = self._build_service() or BuildService(self.framework)
         try:
             result = service.preflight_for(target, self.format_combo.currentData(), self._selected_board(),
-                                           self._board_probe_id(target), self.chk_gpu.isChecked())
+                                           self._board_probe_id(target), self.chk_gpu.isChecked(),
+                                           quantization=self.quant_combo.currentText().strip() or None)
         except BuildServiceError as e:
             plain_box(self, "warning", ui_text("bld.preflight.title"),
                       "\n".join(getattr(e, "problems", None) or [str(e)]))

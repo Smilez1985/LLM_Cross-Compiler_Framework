@@ -152,7 +152,9 @@ class EarlierBuildOut(BaseModel):
 
 class PreflightFindingOut(BaseModel):
     code: str = Field(description="cuda_driver, npu_driver (these stop the build), cuda_minor, no_nvidia_gpu, "
-                                  "no_gpu_image, npu_driver_old, npu_runtime (warnings)")
+                                  "no_gpu_image, npu_driver_old, npu_runtime, known_failure (warnings; known_failure: "
+                                  "an earlier build with the same fingerprint failed with a known cause, and the "
+                                  "message names it and the pattern library's step)")
     stop: bool = Field(description="True: the build cannot succeed as asked; only the person can build anyway")
     where: str
     message: str

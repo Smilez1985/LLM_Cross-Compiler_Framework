@@ -1483,6 +1483,16 @@ Quantisierung) an der Ursache scheiterte und innerhalb von 7 Tagen mit done ende
 Satz, nie der Text einer KI oder deiner; ein Schritt, dessen Text das Bereinigen ändern würde (ein Befehl mit `sudo`, ein
 Pfad), wird nur als Schritt der Muster genannt. Ditto findet den Eintrag, wenn der Fehler das nächste Mal kommt.
 
+Ein gescheiterter Build lehrt am meisten, und derselbe Fehler soll nicht zweimal passieren. Ein Build, der an einer
+Ursache scheitert, die die Muster kennen, behält seinen Fingerabdruck (Target, Format, Quantisierung und die Pins des
+Targets: ein Digest seines Ordners, also sein Dockerfile mit jedem festgelegten Image und jeder Werkzeugversion), im
+Status des Builds zu sehen (Feld `failed_with`), und das Archiv lernt ihn als Lehre, wie auch immer der Build endet.
+Die Vorabprüfung des nächsten Builds mit demselben Fingerabdruck (`llm-cli build preflight`, `build start`, die
+**Pre-flight check** im Builder, der Plan, den Ditto und KI-Apps vor einem Build lesen) nennt jede Lehre als Warnung
+mit dem Schritt der Muster und sagt, wenn dieser Schritt einen solchen Build schon geheilt hat. Sie hält den Build nie
+an: Die Ursache kann behoben sein. Ein geändertes Target ist ein neuer Fingerabdruck. Ohne Archiv (es braucht die
+Wissensdatenbank) sagt die Prüfung, dass frühere Fehler nicht angesehen wurden.
+
 Ein Eintrag ist eine Behauptung, bis er bestätigt ist. Du bestätigst nach Belieben. Ditto bestätigt nur von selbst, wenn
 genug unabhängige Quellen, also verschiedene Domains, dasselbe sagen: 3 bei der Stufe niedrig, 5 bei mittel (die
 Vorgabe), 7 bei hoch; die Stufe stellst nur du ein, nie eine KI-App. Die Seite eines Herstellers oder ein bestandener Test

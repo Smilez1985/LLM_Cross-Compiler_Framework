@@ -14,6 +14,10 @@ title that matches a strict pattern. A tool that has no extractor teaches the ar
   library's step (the framework's automatic step in the same run, or the person's step and the same build done within
   7 days: the request's `healed`) is the ground `tested` for that step on its target (step 5 of the one log). The cause
   and the step are the library's own words (self_healing_manager.healed_of), never a text of the result.
+- `get_build_status` also: a build of the request that failed with a cause of the pattern library is the ground
+  `tested` for the lesson of its fingerprint (target, format, quantization, the target's pins; Core/build_lessons.py),
+  whatever the request's end, so the next build with the same fingerprint hears it in its pre-flight check (DESIGN
+  round 145).
 - `search_knowledge` and `read_knowledge_source`: a page of a listed manufacturer's website (by registrable domain) is
   the ground `vendor`: the entry says that the manufacturer's own page exists for a target; the page's statements are
   not copied.
@@ -109,6 +113,33 @@ def from_healing(result: Any, ctx: ExtractContext) -> List[Candidate]:
     return [Candidate(key, text, "tested", [f"build:{request_id}"], value_type="flag", value="true")]
 
 
+def from_failure(result: Any, ctx: ExtractContext) -> List[Candidate]:
+    """A build of the request that failed with a cause of the pattern library: the lesson of its fingerprint
+    (Core/build_lessons.py), whatever the request's end; the next build with the same fingerprint hears it in its
+    pre-flight check. Every word is closed: a target the framework declares, a format, a quantization, the target's
+    pins (hex) and the library's cause."""
+    from orchestrator.Core.build_lessons import failed_with_of, fingerprint, lesson_key
+    failed = getattr(result, "failed_with", None)
+    found = failed_with_of(failed.model_dump() if hasattr(failed, "model_dump") else failed)
+    request_id = str(getattr(result, "request_id", "") or "")
+    if found is None or not _REQUEST.match(request_id) or ctx.capabilities(found["target"]) is None:
+        return []
+    fp = fingerprint(found["target"], found["format"], found["quantization"], found["pins"])
+    if fp is None:
+        return []
+    cause = found["cause"].rstrip(".")
+    text = (f"A {fp.format} build for target {fp.target}, quantization {fp.quantization}, target pins "
+            f"{fp.pins}, failed with the known cause \"{cause}\".")
+    return [Candidate(lesson_key(fp, found["cause"]), text, "tested", [f"build:{request_id}"], value_type="flag",
+                      value="true")]
+
+
+def from_build_status(result: Any, ctx: ExtractContext) -> List[Candidate]:
+    """What an ended build request teaches: the lesson of a failed build (from_failure) and the step that healed one
+    (from_healing)."""
+    return from_failure(result, ctx) + from_healing(result, ctx)
+
+
 def _pages(result: Any) -> List[Any]:
     """The hits of a search or the one source of a read, whatever the tool's result model is called."""
     hits = getattr(result, "results", None)
@@ -150,7 +181,7 @@ def from_pages(result: Any, ctx: ExtractContext) -> List[Candidate]:
 
 EXTRACTORS: Dict[str, Callable[[Any, ExtractContext], List[Candidate]]] = {
     "get_artifact_details": from_artifact,
-    "get_build_status": from_healing,
+    "get_build_status": from_build_status,
     "search_knowledge": from_pages,
     "read_knowledge_source": from_pages,
 }
@@ -168,4 +199,5 @@ def extract(tool: str, result: Any, ctx: ExtractContext) -> List[Candidate]:
         return []
 
 
-__all__ = ["EXTRACTORS", "ExtractContext", "HEALED_BY", "extract", "from_artifact", "from_healing", "from_pages"]
+__all__ = ["EXTRACTORS", "ExtractContext", "HEALED_BY", "extract", "from_artifact", "from_build_status", "from_failure",
+           "from_healing", "from_pages"]

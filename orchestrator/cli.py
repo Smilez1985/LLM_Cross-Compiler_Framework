@@ -1991,7 +1991,7 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
         # override for this build (asked at a terminal, No by default; --ignore-preflight)
         try:
             preflight = service.preflight_for(request.target, request.format, request.board, request.probe,
-                                              request.use_gpu)
+                                              request.use_gpu, quantization=request.quantization)
         except BuildServiceError as e:
             for problem in getattr(e, "problems", None) or [str(e)]:
                 console.print(f"[red]{escape(problem)}[/red]")
@@ -2963,7 +2963,7 @@ def build_preflight(ctx: FrameworkContext, target: str, format: str, board: Opti
     ctx.require_framework()
     service = _build_service(ctx)
     try:
-        result = service.preflight_for(target, format, board, probe, gpu)
+        result = service.preflight_for(target, format, board, probe, gpu, quantization=quantization)
         request = service.validate(service.request_in(model=model, target=target, format=format, board=board,
                                                       quantization=quantization, use_gpu=gpu, probe=probe,
                                                       tensor_types=list(tensor_types) or None),

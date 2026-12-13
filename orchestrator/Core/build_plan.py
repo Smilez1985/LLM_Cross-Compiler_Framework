@@ -883,7 +883,8 @@ def plan_build(service, request, *, look_up_hub: bool = True, ledger=None, stand
     check = getattr(service, "preflight_for", None)
     if callable(check):
         try:
-            plan.preflight = check(req.target, req.format, req.board, req.probe, req.use_gpu, local_paths=False)
+            plan.preflight = check(req.target, req.format, req.board, req.probe, req.use_gpu, local_paths=False,
+                                   quantization=req.quantization)
         except Exception as e:  # noqa: BLE001 - start_build runs it again and refuses what it refuses
             plan.problems.append(Problem(getattr(e, "code", "failed") or "failed", str(e), getattr(e, "next", "")))
 
