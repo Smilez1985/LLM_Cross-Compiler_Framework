@@ -21,6 +21,7 @@ from orchestrator.security import secret_patterns
 from orchestrator.utils import helpers
 
 spec = importlib.util.spec_from_file_location("secret_scan", REPO_ROOT / "scripts" / "secret_scan.py")
+assert spec is not None and spec.loader is not None
 secret_scan = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(secret_scan)
 
@@ -134,7 +135,8 @@ def test_every_rule_has_a_sample():
 def test_the_pattern_table_needs_only_the_standard_library():
     tree = ast.parse(secret_scan.PATTERN_TABLE.read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    # a relative import (no module name) is no module of the standard library: "." fails the check below
+    imported |= {node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert {name.split(".")[0] for name in imported} <= sys.stdlib_module_names
 
 
@@ -302,7 +304,8 @@ def test_the_marker_does_not_silence_an_exact_format(kind, value):
 def test_an_exact_format_is_no_redaction_gap(kind, value):
     # Scan only, but never something runtime redaction misses: the rule of the same name blanks the whole value.
     rule = next(p for p in secret_patterns.PATTERNS if p.name == kind)
-    assert rule.redact and rule.regex.search(value).group(0) == value
+    found = rule.regex.search(value)
+    assert rule.redact and found is not None and found.group(0) == value
     assert value not in helpers.redact_secrets(f"request failed: {value}\n")
 
 
@@ -977,7 +980,8 @@ def test_the_rule_modules_hold_nothing_their_own_rules_flag():
         assert secret_scan.scan_text(path.name, text) == []
     tree = ast.parse(secret_scan.PERSONAL_DATA_RULES.read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    # a relative import (no module name) is no module of the standard library: "." fails the check below
+    imported |= {node.module or "." for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert {name.split(".")[0] for name in imported} <= sys.stdlib_module_names
 
 

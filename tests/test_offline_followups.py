@@ -20,11 +20,13 @@ import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from orchestrator.llm.catalog import is_local_url, load_catalog
 from orchestrator.utils import locality
+from orchestrator.utils.logging import FrameworkLogger
 from orchestrator.utils.locality import (
     LocalityRefused,
     VpnCheck,
@@ -126,6 +128,7 @@ def test_one_api_for_two_questions(names):
     assert check_reach(url, opted).local and check_reach(url, opted).reason == "opt_out_host"
     assert not check_location(url).local and check_location(url).reason == "public"
     custom = load_catalog().get("custom")
+    assert custom is not None
     assert custom.offline_refusal(url, opted) is None, "offline mode may reach the opted-in host"
     assert custom.is_local(url) is False and is_local_url(url) is False, "but it keeps its label"
     # the label has no opt-out argument any more: nobody can pass the person's settings to it by mistake
@@ -381,14 +384,16 @@ def test_an_international_mirror_host_is_refused_with_its_xn_form(names):
 # --- (f) the pin-bump check reads offline mode -------------------------------------------------------------------
 
 def test_the_pin_bump_check_reaches_only_a_mirror_in_the_own_network(names):
-    from orchestrator.runtime.build.source import SourceError, check_pin_upstream, upstream_tag_commit
+    from orchestrator.runtime.build.source import Git, SourceError, check_pin_upstream, upstream_tag_commit
+    from orchestrator.runtime.catalog import LlamaCppSource
     names["github.example"] = ["203.0.113.4"]
     names["mirror.lan"] = ["192.168.1.5"]
     calls = []
 
-    def git(args, **kwargs):
+    def record(args, **kwargs):
         calls.append((list(args), kwargs.get("resolve"), kwargs.get("offline")))
         return SimpleNamespace(stdout=f"{'c' * 40}\trefs/tags/b42\n", returncode=0)
+    git = cast(Git, record)   # a stand-in for Git that records how it is called
     offline = Settings(offline_mode=True)
     with pytest.raises(SourceError, match="github.example resolves to 203.0.113.4 on the internet"):
         upstream_tag_commit("b42", repo="https://github.example/ggml-org/llama.cpp", git=git, settings=offline)
@@ -399,7 +404,9 @@ def test_the_pin_bump_check_reaches_only_a_mirror_in_the_own_network(names):
     assert calls[-1][1:] == (None, True), "an address: no pin, but no proxy and no redirect either"
     upstream_tag_commit("b42", repo="https://github.example/ggml-org/llama.cpp", git=git, settings=Settings())
     assert calls[-1][1:] == (None, None), "online: as before"
-    source = SimpleNamespace(tag="b42", commit="c" * 40, repo="https://github.example/ggml-org/llama.cpp")
+    # a stand-in for the catalog's source pin with only what the check reads
+    source = cast(LlamaCppSource, SimpleNamespace(tag="b42", commit="c" * 40,
+                                                  repo="https://github.example/ggml-org/llama.cpp"))
     with pytest.raises(SourceError):
         check_pin_upstream(source, git=git, settings=offline)
     assert check_pin_upstream(source, repo="https://mirror.lan/llama.cpp.git", git=git, settings=offline) == "c" * 40
@@ -574,7 +581,7 @@ def test_the_rag_manager_hands_the_persons_actor_to_the_crawler(monkeypatch):
 
     rag = rag_module.RAGManager.__new__(rag_module.RAGManager)
     rag.framework = SimpleNamespace(config=Settings())
-    rag.logger = SimpleNamespace(info=lambda *a: None, error=lambda *a: None)
+    rag.logger = cast(FrameworkLogger, SimpleNamespace(info=lambda *a: None, error=lambda *a: None))   # a quiet one
     rag._connect = lambda: True
     rag.create_snapshot = lambda *a, **k: None
     monkeypatch.setattr(rag_module, "CrawlerManager", Crawler)
@@ -667,6 +674,7 @@ def test_the_sign_in_check_refuses_a_cloud_provider_before_any_socket_opens(tmp_
     custom = service.catalog.get("custom")
     result = service.check(custom, custom.method(custom.auth[0]), "https://llm.example.com/v1")
     assert not result.ok and "on the internet" in str(result.error)
+    assert result.error is not None
     assert [s.id for s in result.error.steps] == ["settings.local_network"]
 
 

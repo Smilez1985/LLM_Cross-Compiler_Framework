@@ -110,7 +110,9 @@ class TestModelNames:
     def test_a_local_model_given_as_a_windows_path_builds_into_the_output_folder(self, tmp_path):
         """The output folder took the model's part after the last '/': for 'C:\\\\...\\\\SmolLM2' that is the whole
         path, and pathlib then put the build into the model's own folder instead of the output folder."""
-        from orchestrator.Core.builder import ModelFormat, OptimizationLevel
+        from typing import cast
+
+        from orchestrator.Core.builder import BuildEngine, ModelFormat, OptimizationLevel
         from orchestrator.Core.config_manager import ConfigManager
         from orchestrator.Core.orchestrator import (BuildRequest, LLMOrchestrator, OrchestrationStatus, PriorityLevel,
                                                     WorkflowState, WorkflowType)
@@ -119,7 +121,9 @@ class TestModelNames:
         (tmp_path / "targets" / "Rockchip").mkdir(parents=True)
         cfg.set("targets_dir", str(tmp_path / "targets"))
         orch = LLMOrchestrator(cfg)
-        orch.build_engine = FakeBuildEngine()
+        fake = FakeBuildEngine()
+        # The fake deliberately replaces the real engine: it records each config instead of building.
+        orch.build_engine = cast(BuildEngine, fake)
         req = BuildRequest(request_id="r1", workflow_type=WorkflowType.SIMPLE_CONVERSION, priority=PriorityLevel.NORMAL,
                            models=[r"C:\Users\someone\models\SmolLM2"], targets=["Rockchip"],
                            target_formats=[ModelFormat.RKLLM], optimization_level=OptimizationLevel.BALANCED,
@@ -127,7 +131,7 @@ class TestModelNames:
                            output_base_dir=str(tmp_path / "out"), target_board="rk3588")
         orch._workflows["r1"] = WorkflowState("r1", OrchestrationStatus.PREPARING, datetime.now())
         asyncio.run(orch._run_build_pipeline(req))
-        config = orch.build_engine.configs[0]
+        config = fake.configs[0]
         assert config.output_dir == str(tmp_path / "out" / "Rockchip" / "SmolLM2" / "w4a16")
 
 
@@ -175,7 +179,8 @@ def test_an_approval_is_stored_while_a_reader_holds_the_file(tmp_path, monkeypat
 
     monkeypatch.setattr(os, "replace", busy_once)
     assert store.update(record.id, question="Start a build of x") is not None
-    assert refused and store.get(record.id).question == "Start a build of x"
+    stored = store.get(record.id)
+    assert refused and stored is not None and stored.question == "Start a build of x"
     assert not list(store.path.parent.glob(".tool_approvals.*.tmp")), "no temporary file is left behind"
 
 

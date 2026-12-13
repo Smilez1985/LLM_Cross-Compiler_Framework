@@ -11,6 +11,7 @@ test_knowledge_order.py):
 import json
 import threading
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -19,6 +20,9 @@ pytest.importorskip("PySide6")
 from test_knowledge_gui_parity import ListingRag, hub_for, settle, spy, wait_until  # noqa: E402
 from test_knowledge_order import PAGES, RecordingRag, loose  # noqa: E402
 from test_zoo import World, make_target  # noqa: E402
+
+if TYPE_CHECKING:
+    from orchestrator.Core.framework import FrameworkManager
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -98,7 +102,8 @@ def test_only_a_snapshot_that_did_not_fit_offers_the_snapshot_list(qapp, tmp_pat
                           refresh_list=lambda: None, lang="en")
     prepared = SimpleNamespace(manifest=SimpleNamespace(kind="knowledge", id="rk-docs"), imports_knowledge=True,
                                loose_file=None)
-    community_hub.CommunityHubWindow._installed(hub, (prepared, tmp_path / "rk-docs"))
+    window = cast(community_hub.CommunityHubWindow, hub)   # the namespace stands in for the hub window
+    community_hub.CommunityHubWindow._installed(window, (prepared, tmp_path / "rk-docs"))
     assert offered == ([why] if no_room else [])
     if not no_room:
         assert ui_text("zoo.install.waiting", "en", why=why) in hub.status_label.text()
@@ -137,6 +142,7 @@ def test_the_knowledge_export_needs_its_topic_or_target(qapp, world, monkeypatch
         dialog.author_edit.setText("pat")
         dialog.create_pack()
         assert told[-1] == ui_text("knowledge.scope.missing", "en") and calls == []
+        assert dialog.scope is not None
         dialog.scope.scope.setCurrentIndex(dialog.scope.scope.findData("target"))
         assert dialog.scope.name.currentText() == "Rockchip" and not dialog.scope.name.isEditable()
     finally:
@@ -163,8 +169,10 @@ def test_the_sources_window_filters_by_topic_and_shows_it(qapp, monkeypatch):
     try:
         assert wait_until(qapp, lambda: dialog.table.rowCount() == 3)
         topic_column = window.COLUMNS.index("sources.col.topic")
-        assert dialog.table.item(0, topic_column).text() == ui_text("sources.topic.target", "de", name="Rockchip")
-        assert dialog.table.item(1, topic_column).text() == "-"
+        first, second = dialog.table.item(0, topic_column), dialog.table.item(1, topic_column)
+        assert first is not None and second is not None
+        assert first.text() == ui_text("sources.topic.target", "de", name="Rockchip")
+        assert second.text() == "-"
         dialog.topic.setText("rockchip")
         dialog.topic.editingFinished.emit()
         assert wait_until(qapp, lambda: dialog.table.rowCount() == 1)
@@ -183,7 +191,7 @@ def invoke(world, *args):
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = framework
+            self.framework_manager = cast("FrameworkManager", framework)   # a stand-in framework
             return self
 
     return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx(), terminal_width=200)

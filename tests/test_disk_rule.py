@@ -11,6 +11,7 @@ approval) beside what accepted calls of any process reserved in the cross-proces
 tests/test_disk_callers.py pins how each check reads the disk and its numbers.
 """
 
+import inspect
 import json
 import os
 import shutil
@@ -60,9 +61,11 @@ class TestDownloads:
         assert text.endswith("A running build or download has reserved 30.0 GB on that disk: try again once it has "
                              "finished (its reservation ends with it, also when its program has ended), or free disk "
                              "space.")
-        assert e.value.code == "insufficient_resources" and str(tmp_path) not in text
+        # the refusal's reason fields are set on the error where it is made (utils/download.with_reason)
+        assert getattr(e.value, "code", None) == "insufficient_resources" and str(tmp_path) not in text
         assert [s.id for s in e.value.steps] == ["build.history"], "the person's way to the running build"
-        assert "running build or download has reserved 30.0 GB" in e.value.next, "and the AI's next step"
+        next_step = getattr(e.value, "next", "")   # the AI's next step
+        assert "running build or download has reserved 30.0 GB" in next_step, "and the AI's next step"
 
     def test_the_person_reads_why_in_english_and_german(self, tmp_path, held, monkeypatch):
         from orchestrator.Core.disk_plan import person_reason
@@ -119,7 +122,8 @@ class TestDownloads:
         zoo._downloads().ensure_space(tmp_path / "packs", 10 * GB)
         with pytest.raises(DownloadError) as e:
             zoo._downloads().ensure_space(tmp_path / "packs", 10 * GB + 1)
-        assert "30.0 GB reserved by other calls" in str(e.value) and e.value.code == "insufficient_resources"
+        assert "30.0 GB reserved by other calls" in str(e.value)
+        assert getattr(e.value, "code", None) == "insufficient_resources"
 
     def test_the_zoo_install_keeps_the_refusal_for_the_community_hub(self, tmp_path, monkeypatch):
         """The Community Hub shows person_reason of a failed install: the pack download's refusal must reach it with
@@ -135,7 +139,7 @@ class TestDownloads:
         with pytest.raises(PackError) as e:
             world.cm.prepare_install("target", "demo-board")
         assert str(e.value).startswith("Not enough disk space for the download: download disk: ")
-        assert e.value.code == "insufficient_resources"
+        assert getattr(e.value, "code", None) == "insufficient_resources"
         assert person_reason(e.value, "de").startswith("Nicht genug Speicherplatz: "), "the window's German text"
         assert list((world.root / "targets" / ".quarantine").iterdir()) == [], "nothing is left in quarantine"
 
@@ -303,7 +307,7 @@ def test_the_bench_copy_counts_them(tmp_path, monkeypatch):
     from test_closing_leftovers import sandbox_bench as fixture
 
     from orchestrator.Core import disk_plan
-    env = fixture.__wrapped__(tmp_path, monkeypatch)
+    env = inspect.unwrap(fixture)(tmp_path, monkeypatch)   # the fixture's own function
     ledger = disk_plan.ReservationLedger(tmp_path / "state")
     rid, _ = ledger.reserve([disk_plan.DiskNeed("cache", tmp_path, 30 * GB, "a build")], "gui", "a build",
                             disk_usage=fixed(900 * GB))

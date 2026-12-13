@@ -233,6 +233,7 @@ class Board:
 
     def engine_log(self):
         self.stop()
+        assert self.detect.stderr is not None
         return self.detect.stderr.read().decode("utf-8", "replace")
 
     def post(self, path, body, ctype, headers=None):
@@ -323,7 +324,7 @@ def test_the_event_stream_comes_in_order_and_counts_the_dropped_frames(tmp_path,
         conn = http.client.HTTPConnection("127.0.0.1", b.ports["gateway"], timeout=30)
         conn.request("GET", "/api/detect/events")
         r = conn.getresponse()
-        assert r.status == 200 and r.getheader("Content-Type").startswith("text/event-stream")
+        assert r.status == 200 and (r.getheader("Content-Type") or "").startswith("text/event-stream")
         events = []
         while len(events) < 6:
             line = r.fp.readline()
@@ -420,6 +421,7 @@ def test_the_vision_engine_is_the_one_glibc_program_and_its_elf_is_checked():
 
 def test_the_framework_block_reaches_the_engine_through_its_routes():
     block = blk.load_catalog().get("vision-rknn-detect")
+    assert block is not None and block.reach is not None
     assert block.trust == "framework" and block.kind == "detect" and block.ready
     assert [(r.method, r.path, r.protocol, r.upstream_path) for r in block.reach.routes] == [
         ("POST", "/api/detect", "http-multipart", "/detect"), ("POST", "/api/detect/image", "http-binary",
@@ -428,7 +430,8 @@ def test_the_framework_block_reaches_the_engine_through_its_routes():
     assert (block.memory_base_mb, block.memory_model_factor) == (96, 2.0)
     assert {f.role: f.formats for f in block.files} == {"program": ("elf",), "model": ("rknn",),
                                                          "data": ("model-card",)}
-    assert block.variable("user").default == "llmcf-vision"
+    user = block.variable("user")
+    assert user is not None and user.default == "llmcf-vision"
 
 
 def test_the_plan_checks_that_card_and_model_are_a_pair(tmp_path):

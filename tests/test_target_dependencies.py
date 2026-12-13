@@ -9,6 +9,7 @@ Every hash is made at run time from random characters, so this file holds no sec
 import random
 import shutil
 import subprocess
+from typing import Any, Dict
 
 import pytest
 import yaml
@@ -26,7 +27,7 @@ def sha(seed):
 
 
 def entry(**fields):
-    base = dict(name="libusb-1.0-0", version="2:1.0.26-1", kind="system_package", origin="distribution",
+    base: Dict[str, Any] = dict(name="libusb-1.0-0", version="2:1.0.26-1", kind="system_package", origin="distribution",
                 source="template", check=["dpkg", "-s", "libusb-1.0-0"])
     return Dependency(**{**base, **fields})
 
@@ -105,7 +106,8 @@ def test_a_vendor_file_the_store_has_is_checked_like_any_entry():
 
 
 def test_a_check_with_a_program_that_is_not_allowed_is_not_run():
-    bad = Dependency.model_construct(**{**entry().model_dump(), "check": ["rm", "-rf", "/"]})
+    values: Dict[str, Any] = {**entry().model_dump(), "check": ["rm", "-rf", "/"]}
+    bad = Dependency.model_construct(**values)
     ran = []
     rows = deps.statuses([bad], lambda argv: ran.append(argv) or 0)
     assert rows[0].state == "unchecked" and ran == [] and "not a program a check may start" in rows[0].why

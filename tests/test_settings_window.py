@@ -168,9 +168,10 @@ def test_open_settings_opens_again_in_the_new_language(qapp, tmp_path, monkeypat
     from orchestrator.gui.menus import build
     get_instance("en").set_language("en")
     window = QWidget()
-    window.framework = SimpleNamespace(config=ConfigManager(tmp_path / "cfg"))
+    # a plain widget as the main window: only the framework and the close hook the settings read
+    setattr(window, "framework", SimpleNamespace(config=ConfigManager(tmp_path / "cfg")))
     closed, opened = [], []
-    window.settings_closed = lambda: closed.append(True)
+    setattr(window, "settings_closed", lambda: closed.append(True))
 
     def exec_(dialog):
         opened.append((dialog.lang, dialog.page_name()))
@@ -265,7 +266,7 @@ def window(qapp, tmp_path, monkeypatch, memory_keyring):
     monkeypatch.setattr(main_window.MainOrchestrator, "_open_tool_permissions",
                         lambda self, first_run=False: None if first_run else real(self))
     win = main_window.MainOrchestrator(REPO_ROOT)
-    win.shown = shown
+    setattr(win, "shown", shown)   # the dialogs the window opened, for the tests
     qapp.processEvents()
     yield win
     win.update_timer.stop()

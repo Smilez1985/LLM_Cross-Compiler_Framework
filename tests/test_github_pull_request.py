@@ -70,6 +70,7 @@ class FakeGitHub:
             raw = self.blobs[path.rsplit("/", 1)[1]]
             return self.json({"content": base64.b64encode(raw).decode(), "encoding": "base64", "size": len(raw)})
         if method == "POST" and path == f"/repos/{FORK}/git/blobs":
+            assert data is not None, "a blob is written with a body"
             self.written.append(data["content"])
             return self.json({"sha": f"NB{len(self.written)}"}, 201)
         if method == "POST" and path == f"/repos/{FORK}/git/trees":
@@ -77,6 +78,7 @@ class FakeGitHub:
         if method == "POST" and path == f"/repos/{FORK}/git/commits":
             return self.json({"sha": "c" * 40}, 201)
         if method == "POST" and path == f"/repos/{FORK}/git/refs":
+            assert data is not None, "a branch is made with a body"
             name = data["ref"][len("refs/heads/"):]
             if name in self.branches:
                 return Answer(422, {}, b'{"message": "Reference already exists"}')
@@ -496,7 +498,8 @@ def page(qapp, framework, monkeypatch):
     monkeypatch.setattr(upstream_pr_page, "ask", lambda parent, title, text: asked.append(text) or True)
     monkeypatch.setattr(upstream_pr_page, "plain_box", lambda *a, **k: asked.append(a[3] if len(a) > 3 else ""))
     p = upstream_pr_page.UpstreamPullRequestPage(framework, lang="en", step=step)
-    p.steps, p.asked = steps, asked
+    setattr(p, "steps", steps)   # what the page did and asked, for the tests
+    setattr(p, "asked", asked)
     yield p
     p.deleteLater()
 

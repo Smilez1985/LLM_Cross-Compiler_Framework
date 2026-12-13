@@ -41,6 +41,13 @@ GGUF = b"GGUF" + b"\0" * (2 * 1024 * 1024)
 WHISPER = b"lmgg" + b"\1" * (2 * 1024 * 1024)
 
 
+def _block(catalog: blk.BlockCatalog, block_id: str) -> blk.Block:
+    """A block the catalog must have."""
+    block = catalog.get(block_id)
+    assert block is not None, f"no block {block_id}"
+    return block
+
+
 def _signer():
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     from orchestrator.Core.community_pack import BoardSigner
@@ -176,7 +183,8 @@ def test_the_framework_ships_llm_and_stt_blocks_and_the_others_as_documented_tem
         assert block.trust == "framework"
         assert blk.check_block_folder(block.folder) == []
         assert "## Models" in block.guide()
-    assert "mmproj" in catalog.get("vision-mmproj").guide() and "sherpa-onnx" in catalog.get("tts-sherpa-onnx").guide()
+    assert "mmproj" in _block(catalog, "vision-mmproj").guide()
+    assert "sherpa-onnx" in _block(catalog, "tts-sherpa-onnx").guide()
 
 
 def test_a_block_folder_holds_only_its_spec_and_guide_and_the_wizard_writes_one(tmp_path):
@@ -369,8 +377,10 @@ def _fake_board(tmp_path, tier: str):
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "SSH_ORIGINAL_COMMAND": line}
         done = subprocess.run(["sh", str(path)], input=stdin, env=env, capture_output=True, timeout=120)
         return Result(done.returncode, done.stdout.decode(), done.stderr.decode())
-    run.home, run.signer = home, signer
-    run.components = home / inst.BUNDLE_REL / "voice-test" / "components"
+    # the board's home, the signer and the bundle's components folder, for the tests that look there
+    setattr(run, "home", home)
+    setattr(run, "signer", signer)
+    setattr(run, "components", home / inst.BUNDLE_REL / "voice-test" / "components")
     return run
 
 
@@ -643,11 +653,11 @@ def test_an_indexed_block_changed_after_its_install_is_no_longer_indexed(tmp_pat
     install is no longer what the index checked, so it counts as the person's own (and enterprise mode refuses it)."""
     app = tmp_path / "app"
     folder = _indexed_block(app)
-    assert blk.load_catalog(app).get("stt-indexed").trust == "indexed"
+    assert _block(blk.load_catalog(app), "stt-indexed").trust == "indexed"
     spec = folder / blk.BLOCK_FILE
     spec.write_text(spec.read_text().replace("default: 8090", "default: 8091"), encoding="utf-8")
     changed = blk.load_catalog(app)
-    assert changed.get("stt-indexed").trust == "own"
+    assert _block(changed, "stt-indexed").trust == "own"
     assert any("changed since" in n for n in changed.notes), changed.notes
     selection = _selection(tmp_path, blocks=["stt-indexed"])
     del selection.files["llm"]
@@ -750,4 +760,4 @@ def test_a_block_the_signed_index_revoked_is_not_used(tmp_path):
             return object() if (kind, pack_id) == ("block", "stt-indexed") else None
     catalog = blk.load_catalog(app, index=Index())
     assert catalog.get("stt-indexed") is None and any("revoked" in n for n in catalog.notes), catalog.notes
-    assert blk.load_catalog(app).get("stt-indexed").trust == "indexed"
+    assert _block(blk.load_catalog(app), "stt-indexed").trust == "indexed"

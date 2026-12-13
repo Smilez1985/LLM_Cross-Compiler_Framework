@@ -20,6 +20,7 @@ import tempfile
 import threading
 import types
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -74,6 +75,12 @@ class FakeClient:
 
     def ping(self):
         return True
+
+
+def engine_with(client):
+    """A stand-in for the BuildEngine with only its Docker client."""
+    from orchestrator.Core.builder import BuildEngine
+    return cast(BuildEngine, types.SimpleNamespace(docker_client=client))
 
 
 # --- the choice ------------------------------------------------------------------------------------------------------
@@ -271,6 +278,7 @@ class TestRefusals:
         """The way out of Podman's limits is rootless Docker (install.sh --engine=docker), not Docker as root:
         rootless is the default (DESIGN, no standing rights that can do more than needed)."""
         text = docker_engine.podman_refusal(feature, "podman")
+        assert text is not None
         assert text.startswith("Under Podman this does not work: ") and words in text
         assert "rootless Docker" in text and "sudo ./install.sh --engine=docker" in text
         assert "sudo dnf remove podman-docker" in text
@@ -279,7 +287,9 @@ class TestRefusals:
     def _service(self, client, monkeypatch, nvidia=True):
         from orchestrator.Core.build_service import BuildService
         monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/nvidia-smi" if nvidia else None)
-        service = types.SimpleNamespace(framework=types.SimpleNamespace(get_component=lambda name: client))
+        # a stand-in for the BuildService with only the framework the check reads
+        service = cast(BuildService, types.SimpleNamespace(
+            framework=types.SimpleNamespace(get_component=lambda name: client)))
         return lambda request: BuildService._refuse_what_the_engine_cannot(service, request)
 
     def test_an_nvidia_gpu_build_under_podman_is_refused_before_it_is_queued(self, monkeypatch):
@@ -306,10 +316,9 @@ class TestRefusals:
 
     def test_the_builder_never_runs_a_gpu_build_on_the_cpu_under_podman(self):
         from orchestrator.Core.builder import BuildEngine
-        engine = types.SimpleNamespace(docker_client=FakeClient(PODMAN_VERSION))
         with pytest.raises(RuntimeError, match="Under Podman this does not work"):
-            BuildEngine._refuse_gpu_under_podman(engine)
-        BuildEngine._refuse_gpu_under_podman(types.SimpleNamespace(docker_client=FakeClient(DOCKER_VERSION)))
+            BuildEngine._refuse_gpu_under_podman(engine_with(FakeClient(PODMAN_VERSION)))
+        BuildEngine._refuse_gpu_under_podman(engine_with(FakeClient(DOCKER_VERSION)))
 
     def test_under_podman_images_are_built_through_its_api(self, monkeypatch):
         """Podman's 'docker buildx' is buildah, or Docker's CLI asking Podman for BuildKit: the builder uses
@@ -317,8 +326,8 @@ class TestRefusals:
         from orchestrator.Core.builder import BuildEngine
         monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/docker")
         monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
-        assert not BuildEngine._buildkit_available(types.SimpleNamespace(docker_client=FakeClient(PODMAN_VERSION)))
-        assert BuildEngine._buildkit_available(types.SimpleNamespace(docker_client=FakeClient(DOCKER_VERSION)))
+        assert not BuildEngine._buildkit_available(engine_with(FakeClient(PODMAN_VERSION)))
+        assert BuildEngine._buildkit_available(engine_with(FakeClient(DOCKER_VERSION)))
 
     def test_dittos_container_gets_no_nvidia_gpu_under_podman_and_says_why(self):
         from orchestrator.runtime import container_server as cs
@@ -395,7 +404,8 @@ class RealApiClient:
         from docker.models.containers import ContainerCollection
         self.client = docker.DockerClient(base_url="unix:///nonexistent/docker.sock", version="1.41")
         self.created = []
-        self.client.api.create_container = lambda **kw: self.created.append(kw) or {"Id": "c0ffee"}
+        monkeypatch.setattr(self.client.api, "create_container",
+                            lambda **kw: self.created.append(kw) or {"Id": "c0ffee"})
         self.client.version = lambda: version
         self.client.info = lambda: info
         self.container = types.SimpleNamespace(
@@ -467,7 +477,7 @@ class TestRootlessPodmanKeepsThePersonsUid:
 
     def test_a_podman_that_does_not_answer_info_is_not_taken_for_rootless(self):
         client = FakeClient(PODMAN_VERSION)
-        client.info = lambda: (_ for _ in ()).throw(ConnectionError("gone"))
+        setattr(client, "info", lambda: (_ for _ in ()).throw(ConnectionError("gone")))   # info() fails
         assert docker_engine.rootless_podman(client) is False
 
 
@@ -539,7 +549,7 @@ def test_the_build_engine_calls_the_helper_when_it_starts(monkeypatch):
     monkeypatch.setattr(builder, "ensure_docker_host", lambda: seen.append(1) or EngineChoice("", False, "tests"))
     monkeypatch.setattr(builder.docker, "from_env", lambda: (_ for _ in ()).throw(ConnectionError("no daemon")))
     config = types.SimpleNamespace(get=lambda key, default=None: default)
-    builder.BuildEngine(config, base_dir=str(REPO_ROOT))
+    builder.BuildEngine(config, base_dir=REPO_ROOT)
     assert seen == [1]
 
 

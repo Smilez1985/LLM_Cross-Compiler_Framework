@@ -113,7 +113,7 @@ class TestFilter:
         with pytest.raises(ToolError) as exc:
             run(reg)
         assert "256 KiB" in str(exc.value) and "Ask for fewer lines." in str(exc.value)
-        assert reg.audit.entries(1)[0]["outcome"] == "error"
+        assert reg.audit is not None and reg.audit.entries(1)[0]["outcome"] == "error"
 
     def test_a_service_model_becomes_the_tools_model(self, tmp_path):
         reg = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"))

@@ -124,6 +124,7 @@ def test_a_changed_layer_is_restored_delegably_and_checked_again(fw):
     assert found and found[0].severity == Severity.ERROR and found[0].repair_id == "runtime_layer.restore"
     assert "runner.sh" in found[0].message
     offer = offer_for(fw, found[0])
+    assert offer.plan is not None
     assert offer.verdict == "miracle" and offer.plan.repair_class() == "delegable"
     assert [s.kind for s in offer.plan.steps] == ["restore_file"]
     assert offer.plan.steps[0].target_label == "the runtime layer: runner.sh"
@@ -152,6 +153,7 @@ def test_a_tool_of_the_layer_is_restored_from_the_toolbox(fw):
 def test_a_step_is_a_compare_and_swap(fw):
     path = _change(fw)
     offer = offer_for(fw, next(f for f in check_runtime_layer(fw) if f.code == "runtime_layer.changed"))
+    assert offer.plan is not None
     _change(fw, text="changed again\n")
     with pytest.raises(StepChanged):
         restore.apply_step(fw, offer.plan.steps[0])

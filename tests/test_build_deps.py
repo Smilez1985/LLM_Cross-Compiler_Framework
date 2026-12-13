@@ -15,6 +15,7 @@ import tarfile
 import threading
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -372,17 +373,19 @@ def test_the_builder_fetches_before_and_mounts(tmp_path, monkeypatch, archive_se
     (folder / "modules").mkdir(parents=True)
     (folder / "modules" / "config_module.sh").write_text("CMAKE_OPTIONS='-DLLAMA_BUILD_LIBRESSL=ON'\n")
     logs = []
-    fake = SimpleNamespace(cache_dir=tmp_path / "cache", config=SimpleNamespace(), framework=None,
-                           _dependency_ledger=lambda: None)
-    vols, env = builder_mod.BuildEngine._build_dependencies(fake, SimpleNamespace(build_id="b1"),
-                                                            SimpleNamespace(add_log=logs.append), folder)
+    # Stand-ins for the engine, the build's configuration and its progress: only the fields the step reads.
+    fake = cast(builder_mod.BuildEngine, SimpleNamespace(cache_dir=tmp_path / "cache", config=SimpleNamespace(),
+                                                         framework=None, _dependency_ledger=lambda: None))
+    progress = cast(builder_mod.BuildProgress, SimpleNamespace(add_log=logs.append))
+    vols, env = builder_mod.BuildEngine._build_dependencies(
+        fake, cast(builder_mod.BuildConfiguration, SimpleNamespace(build_id="b1")), progress, folder)
     assert list(vols.values()) == [{"bind": f"{deps.MOUNT_ROOT}/libressl", "mode": "ro"}]
     assert env == {"LLMCF_DEPS": f"LIBRESSL={deps.MOUNT_ROOT}/libressl"}
     assert any("read-only" in line for line in logs)
     # without the option nothing is fetched or mounted
     (folder / "modules" / "config_module.sh").write_text("CMAKE_OPTIONS='-DGGML_NATIVE=OFF'\n")
-    assert builder_mod.BuildEngine._build_dependencies(fake, SimpleNamespace(build_id="b2"),
-                                                       SimpleNamespace(add_log=logs.append), folder) == ({}, {})
+    assert builder_mod.BuildEngine._build_dependencies(
+        fake, cast(builder_mod.BuildConfiguration, SimpleNamespace(build_id="b2")), progress, folder) == ({}, {})
 
 
 # --- deletion ------------------------------------------------------------------------------------------------------
@@ -438,8 +441,10 @@ def test_cli_build_deps_fetch_in_offline_mode_downloads_nothing(tmp_path, monkey
     from orchestrator import cli
     monkeypatch.setattr(cli, "_dependency_cache", lambda ctx: DependencyCache(tmp_path / "cache"))
     monkeypatch.setattr("orchestrator.utils.locality.offline_mode", lambda config=None: True)
+    from orchestrator.Core.framework import FrameworkManager
     ctx = cli.FrameworkContext()
-    ctx.framework_manager = SimpleNamespace(config=None)
+    # a stand-in framework without a configuration: the command reads only its config
+    ctx.framework_manager = cast(FrameworkManager, SimpleNamespace(config=None))
     result = CliRunner().invoke(cli.build_deps_fetch, ["kleidiai"], obj=ctx, catch_exceptions=False,
                                 env={"COLUMNS": "250"})
     assert result.exit_code == 1 and "offline mode is on" in result.output
@@ -458,12 +463,14 @@ def test_the_build_dependencies_window_lists_fetches_offline_never_and_deletes_t
     monkeypatch.setattr(build_deps_window, "plain_box", lambda parent, kind, title, text: shown.append((kind, text)))
     dialog = build_deps_window.BuildDependenciesDialog(SimpleNamespace(config=None))
     assert dialog.table.rowCount() == len(DEPENDENCIES)
-    assert dialog.table.item(0, 4).text() == "no"
+    cell = dialog.table.item(0, 4)
+    assert cell is not None and cell.text() == "no"
     assert dialog.delete_entries() is None and shown[-1][0] == "information"
     # Fetch in offline mode: the plain reason, nothing downloaded
     monkeypatch.setattr("orchestrator.utils.locality.offline_mode", lambda config=None: True)
     dialog.table.selectRow(0)
     assert dialog.fetch_selected()
+    assert dialog.worker is not None
     dialog.worker.wait(10000)
     qapp.processEvents()
     assert shown[-1][0] == "warning" and "offline mode is on" in shown[-1][1]

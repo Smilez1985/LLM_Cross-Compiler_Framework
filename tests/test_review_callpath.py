@@ -9,7 +9,7 @@ reported, refusals of the question limits on Ditto's path, the global build queu
 import asyncio
 from datetime import datetime
 from types import SimpleNamespace
-from typing import Literal
+from typing import Literal, cast
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
@@ -49,14 +49,15 @@ def text_of(result):
 @pytest.fixture
 def registry(tmp_path):
     registry = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"))
-    registry.ran = []
+    ran = []
+    setattr(registry, "ran", ran)   # the tests read here what the tools ran
     registry.register(ToolSpec("change_item", "Change an item", "", ToolTier.LOCAL_WRITE, ItemIn, Out,
-                               lambda i: registry.ran.append(i.item_id) or Out()))
+                               lambda i: ran.append(i.item_id) or Out()))
     registry.register(ToolSpec("wipe_item", "Wipe an item", "", ToolTier.LOCAL_WRITE, ItemIn, Out,
-                               lambda i, c: registry.ran.append(i.item_id) or Out(), takes_context=True,
+                               lambda i, c: ran.append(i.item_id) or Out(), takes_context=True,
                                prepare=lambda i, c: CallFacts(consequence=f"Deletes item {i.item_id}.", cap="ask")))
     registry.register(ToolSpec("create_module", "Create a target module", "", ToolTier.LOCAL_WRITE, LongIn, Out,
-                               lambda i: registry.ran.append("module") or Out()))
+                               lambda i: ran.append("module") or Out()))
     registry.policy_store.replace(ToolPolicy(configured=True, overrides={"wipe_item": Decision.ALLOW},
                                           reviewed=[s.name for s in registry.list()]))
     return registry
@@ -238,9 +239,10 @@ GOOD = {"name": "board", "architecture": "aarch64", "cores": 4}
 @pytest.fixture
 def modules(tmp_path):
     registry = ToolRegistry(PolicyStore(tmp_path))
-    registry.created = []
+    created = []
+    setattr(registry, "created", created)   # the tests read here what the tool created
     registry.register(ToolSpec("create_target_module", "Create a target module", "", ToolTier.READ, ModuleIn, Out,
-                               lambda i: registry.created.append(i.name) or Out()))
+                               lambda i: created.append(i.name) or Out()))
     return registry
 
 
@@ -258,7 +260,7 @@ def ditto_loop(registry, calls):
                 return ChatResult(text="", stop="tool_use", tool_calls=[call], usage=Usage(),
                                   message=Message(role="assistant", tool_calls=[call]))
             return ChatResult(text="done", stop="end", usage=Usage(), message=Message(role="assistant", content="done"))
-    execute = DittoCoder._executor(SimpleNamespace(), registry, None, [], None)
+    execute = DittoCoder._executor(cast(DittoCoder, SimpleNamespace()), registry, None, [], None)   # a stand-in
     tools = [ToolSpecLLM(name="create_target_module", description="", input_schema={"type": "object"})]
     return run_tool_loop(Model(), ChatRequest(messages=[Message.user("add my board")], tools=tools), execute,
                          max_steps=8)
@@ -335,12 +337,12 @@ class TestQuestionLimitsAreNotFailures:
 # --- S8: the global build queue never refuses the person's own builds ------------------------------------------------
 
 def test_a_queue_full_of_ai_builds_never_refuses_the_persons_own_build(tmp_path):
-    from orchestrator.Core.builder import ModelFormat, OptimizationLevel
+    from orchestrator.Core.builder import BuildEngine, ModelFormat, OptimizationLevel
     from orchestrator.Core.orchestrator import (MAX_UNFINISHED_REQUESTS, BuildQueueFull, BuildRequest,
                                                 LLMOrchestrator, OrchestrationStatus, PriorityLevel, WorkflowState,
                                                 WorkflowType)
     orch = LLMOrchestrator(SimpleNamespace(targets_dir=str(tmp_path), get=lambda k, d=None: d),
-                           build_engine=SimpleNamespace(targets_dir=str(tmp_path)))
+                           build_engine=cast(BuildEngine, SimpleNamespace(targets_dir=str(tmp_path))))   # a stand-in
     for i in range(MAX_UNFINISHED_REQUESTS):
         orch._workflows[f"q{i}"] = WorkflowState(f"q{i}", OrchestrationStatus.QUEUED, datetime.now(),
                                                  owner=f"mcp#{i}")

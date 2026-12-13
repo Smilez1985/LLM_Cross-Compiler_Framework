@@ -247,7 +247,8 @@ class ToolSpec(Generic[In, Out]):
     tier: ToolTier
     input_model: Type[In]
     output_model: Type[Out]
-    handler: Callable[..., Out]   # handler(inp), or handler(inp, ctx) when takes_context
+    # handler(inp), or handler(inp, ctx) when takes_context; a plain dict is validated against output_model (_output)
+    handler: Callable[..., Union[Out, Dict[str, Any]]]
     idempotent: bool = False
     open_world: bool = False  # talks to services outside this computer
     # Framework notes for a result (e.g. "nothing found, the source is reachable"); built from framework facts only.

@@ -7,6 +7,7 @@ its reference results are compared with the new build, its target pin decides wh
 import hashlib
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -36,8 +37,12 @@ def service(booted_framework, monkeypatch):
     from test_foundation import FakeOrchestrator
     booted_framework.orchestrator = FakeOrchestrator()
     svc = BuildService(booted_framework)
-    svc.installed = make_recipe()
-    monkeypatch.setattr(svc, "installed_recipe", lambda rid: (svc.installed, SimpleNamespace(id=svc.installed.id)))
+    setattr(svc, "installed", make_recipe())   # the installed recipe; a test may put another in its place
+
+    def installed_recipe(rid):
+        recipe = getattr(svc, "installed")
+        return recipe, SimpleNamespace(id=recipe.id)
+    monkeypatch.setattr(svc, "installed_recipe", installed_recipe)
     return svc
 
 
@@ -154,11 +159,12 @@ def record(service, changed=()):
 
 
 def test_the_target_pin_is_compared(service, tmp_path):
-    from orchestrator.Core.builder import BuildEngine
+    from orchestrator.Core.builder import BuildEngine, BuildProgress
     folder = tmp_path / "Target"
     folder.mkdir()
     (folder / "target.yml").write_text("metadata: {}\n", encoding="utf-8")
-    progress = SimpleNamespace(warnings=[], add_warning=lambda w: progress.warnings.append(w))
+    warnings = []   # a stand-in progress that keeps only the warnings
+    progress = cast(BuildProgress, SimpleNamespace(warnings=warnings, add_warning=warnings.append))
     config = engine_config(record(service))
     BuildEngine._compare_recipe_target(config, config.recipe, progress, folder)
     assert config.recipe["target"] == "different" and "target's files differ" in progress.warnings[0]
@@ -176,10 +182,11 @@ def test_the_target_pin_is_compared(service, tmp_path):
     ((), "different", "f" * 64, None),
 ])
 def test_the_result_is_compared_with_the_reference(service, changed, target, sha, reproduced):
-    from orchestrator.Core.builder import BuildEngine
+    from orchestrator.Core.builder import BuildEngine, BuildProgress
     ref = service.installed.results[0].artifact.sha256
     config = engine_config({**record(service, changed), "target": target})
-    progress = SimpleNamespace(warnings=[], add_warning=lambda w: progress.warnings.append(w))
+    warnings = []   # a stand-in progress that keeps only the warnings
+    progress = cast(BuildProgress, SimpleNamespace(warnings=warnings, add_warning=warnings.append))
     primary = {"file": "model.gguf", "sha256": ref if sha == "REF" else sha}
     out = BuildEngine._recipe_outcome(config, primary, progress)
     assert out["reproduced"] is reproduced and out["changed"] == list(changed) and out["target"] == target

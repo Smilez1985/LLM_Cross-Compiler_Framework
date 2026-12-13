@@ -502,10 +502,14 @@ def test_cli_rerank_variant_without_a_reranker_is_refused(tmp_path, monkeypatch,
 
 
 def test_cli_variant_choices_match_the_runner():
+    import click
+
     from orchestrator import cli
     option = next(p for p in cli.ditto_eval.params if p.name == "rag_variants")
+    assert isinstance(option.type, click.Choice)
     assert list(option.type.choices) == list(ditto_eval.RAG_VARIANTS)
     kind = next(p for p in cli.ditto_eval.params if p.name == "kinds")
+    assert isinstance(kind.type, click.Choice)
     assert list(kind.type.choices) == list(ditto_eval.KINDS)
 
 

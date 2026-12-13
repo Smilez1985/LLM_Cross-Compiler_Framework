@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 from pydantic import ValidationError
@@ -162,8 +163,8 @@ class TestModuleProposal:
     def test_the_person_reads_a_speaking_reason_never_the_code(self):
         """What the person sees uses speaking names (DESIGN round 4 item 1), not the reason codes the model uses."""
         for code in task_prompts.CANNOT_REASONS:
-            text = str(DittoCannot(ditto_manager.CannotAnswer(reason=code, missing="m", next_step="n"),
-                                   confirmed=True))
+            cannot = ditto_manager.CannotAnswer.model_validate({"reason": code, "missing": "m", "next_step": "n"})
+            text = str(DittoCannot(cannot, confirmed=True))
             assert code not in text and "_" not in text.split("(")[1].split(":")[0], text
 
     def test_nothing_to_base_a_module_on_is_the_frameworks_own_cannot(self, tmp_path, llm):
@@ -207,7 +208,8 @@ class TestModuleProposal:
 class TestOptimizerAndHealing:
 
     def test_an_optimizer_cannot_is_asked_again(self, tmp_path, llm):
-        good = {"format": "gguf", "quantization": "Q4_K_M", "optimization": "SPEED", "explanation": "Estimate."}
+        good: Dict[str, Any] = {"format": "gguf", "quantization": "Q4_K_M", "optimization": "SPEED",
+                                "explanation": "Estimate."}
         llm.script += [answer({**good, "cannot": {**CANNOT, "reason": "missing_information"}}), answer(good)]
         rec = make_ditto(tmp_path).recommend_build_settings("m", "Rockchip", OPTIONS, notes={})
         assert OptimizerRecommendation(**rec.model_dump(include=set(OptimizerRecommendation.model_fields))) == \
@@ -354,7 +356,8 @@ class TestTheWizardMarksAiModules:
         monkeypatch.setattr(wizards, "QMessageBox", Box)
         monkeypatch.setattr(wizards, "ModuleGenerator", Generator)
         w = wizards.ModuleCreationWizard(tmp_path / "targets")
-        w.boxes, w.saved = boxes, saved
+        setattr(w, "boxes", boxes)   # the tests read the boxes and what was saved here
+        setattr(w, "saved", saved)
         yield w
         w.close()
 

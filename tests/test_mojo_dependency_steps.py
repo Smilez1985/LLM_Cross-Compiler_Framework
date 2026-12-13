@@ -16,7 +16,7 @@ import yaml
 
 from orchestrator.Core import target_dependencies as deps
 from orchestrator.Core.mojo.checks import check_dependencies
-from orchestrator.Core.mojo.findings import Severity
+from orchestrator.Core.mojo.findings import MojoReport, Severity
 from orchestrator.Core.mojo.offers import offers
 from orchestrator.Core.mojo.repairs import REPAIRS, repair_for
 from orchestrator.Core.mojo.repairs import dependencies as repair
@@ -98,7 +98,7 @@ def test_a_target_the_framework_ships_is_the_persons_to_change(tmp_path):
     framework, _ = world(tmp_path, own=False)
     found = finding(framework)
     assert found.repair_id == "" and found.cannot == "person"
-    assert offers(framework, SimpleNamespaceReport([found]))[0].verdict == "person"
+    assert offers(framework, MojoReport([found]))[0].verdict == "person"
 
 
 def test_a_dockerfile_without_the_place_is_the_persons_to_change(tmp_path):
@@ -107,22 +107,18 @@ def test_a_dockerfile_without_the_place_is_the_persons_to_change(tmp_path):
     assert found.repair_id == "" and found.cannot == "person"
 
 
-class SimpleNamespaceReport:
-    """The part of a MojoReport `offers` reads."""
-    def __init__(self, findings):
-        self.findings = findings
-
-
 # --- the plan ----------------------------------------------------------------------------------------------------------
 
 def test_the_plan_is_one_add_steps_step_per_dockerfile_and_needs_the_persons_yes(tmp_path):
     framework, folder = world(tmp_path)
     (folder / "Dockerfile.gpu").write_text(BEFORE, encoding="utf-8")
     plan = REPAIRS["dependencies.add_steps"].plan(framework, finding(framework))
+    assert plan is not None
     assert plan.repair_class() == "person_yes"
     assert [(s.kind, Path(s.full_path).name) for s in plan.steps] == [("add_steps", "Dockerfile"),
                                                                        ("add_steps", "Dockerfile.gpu")]
-    assert plan.sha256() == REPAIRS["dependencies.add_steps"].plan(framework, finding(framework)).sha256()
+    again = REPAIRS["dependencies.add_steps"].plan(framework, finding(framework))
+    assert again is not None and plan.sha256() == again.sha256()
 
 
 def test_no_plan_when_nothing_is_lacking_or_the_folder_is_not_the_persons(tmp_path):
@@ -131,8 +127,9 @@ def test_no_plan_when_nothing_is_lacking_or_the_folder_is_not_the_persons(tmp_pa
 
 
 def test_the_code_with_a_target_name_finds_its_repair():
-    assert repair_for("dependencies.npu.steps").repair_id == "dependencies.add_steps"
-    assert repair_for("dependencies.Rockchip.v2.steps").repair_id == "dependencies.add_steps"
+    for code in ("dependencies.npu.steps", "dependencies.Rockchip.v2.steps"):
+        found = repair_for(code)
+        assert found is not None and found.repair_id == "dependencies.add_steps", code
     assert repair_for("dependencies.npu.vendor") is None
 
 
@@ -142,6 +139,7 @@ def test_the_steps_are_pinned_and_the_pip_wheel_is_hash_checked(tmp_path):
     framework, folder = world(tmp_path)
     (gap,) = deps.dockerfile_gaps(folder, deps.load(folder))
     text = repair.with_steps(BEFORE, gap, "2026-11-23")
+    assert text is not None
     assert "libusb-1.0-0=2:1.0.26-1" in text and "--no-install-recommends" in text
     assert f"numpy==2.1.0 --hash=sha256:{WHEEL}" in text and "--require-hashes" in text and "--no-deps" in text
     assert text.index("Vendor Python packages") < text.index("added by Mojo Miracle") < text.index("CMD")
@@ -152,6 +150,7 @@ def test_a_yes_writes_the_steps_keeps_the_old_file_and_audits(tmp_path):
     old = (folder / "Dockerfile").read_bytes()
     code = "dependencies.npu.steps"
     shown = REPAIRS["dependencies.add_steps"].plan(framework, finding(framework))
+    assert shown is not None
     result = apply_repair(framework, code, actor="cli", decision="person", answered_by="person",
                           expect_sha256=shown.sha256())
     assert result.outcome == "repaired", result.reason
@@ -175,6 +174,7 @@ def test_without_the_persons_own_yes_nothing_is_written(tmp_path):
 def test_a_file_changed_since_the_plan_is_not_written(tmp_path):
     framework, folder = world(tmp_path)
     shown = REPAIRS["dependencies.add_steps"].plan(framework, finding(framework))
+    assert shown is not None
     (folder / "Dockerfile").write_text(BEFORE + "# the person edited it\n", encoding="utf-8")
     result = apply_repair(framework, "dependencies.npu.steps", actor="cli", decision="person", answered_by="person",
                           expect_sha256=shown.sha256())
@@ -197,5 +197,5 @@ def test_miracle_asks_first_and_a_no_changes_nothing(tmp_path):
 
 def test_an_ai_is_told_the_repair_is_the_persons(tmp_path):
     framework, _ = world(tmp_path)
-    (offer,) = offers(framework, SimpleNamespaceReport([finding(framework)]))
-    assert offer.verdict == "miracle_yes" and offer.plan.repair_class() == "person_yes"
+    (offer,) = offers(framework, MojoReport([finding(framework)]))
+    assert offer.verdict == "miracle_yes" and offer.plan is not None and offer.plan.repair_class() == "person_yes"

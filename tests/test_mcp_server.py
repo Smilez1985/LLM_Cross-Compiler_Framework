@@ -34,11 +34,12 @@ class Out(BaseModel):
 @pytest.fixture
 def registry(tmp_path):
     reg = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"))
-    reg.writes = []
+    writes = []
+    setattr(reg, "writes", writes)   # what the write tool wrote, for the tests
     reg.register(ToolSpec("echo", "Echo", "Echo text", ToolTier.READ, In, Out,
                           lambda i: Out(echoed=i.text * i.count), idempotent=True))
     reg.register(ToolSpec("write", "Write", "Writes", ToolTier.LOCAL_WRITE, In, Out,
-                          lambda i: reg.writes.append(i.text) or Out(echoed="written")))
+                          lambda i: writes.append(i.text) or Out(echoed="written")))
     return reg
 
 
@@ -144,7 +145,8 @@ class TestHttpTransport:
     def test_token_is_private_and_stored_only_as_a_hash(self, tmp_path):
         tokens = TokenStore(tmp_path)
         token = tokens.add("client")
-        assert len(token) >= 32 and tokens.find(token).name == "client"
+        record = tokens.find(token)
+        assert len(token) >= 32 and record is not None and record.name == "client"
         assert token not in tokens.path.read_text(encoding="utf-8")
         if os.name == "posix":
             assert tokens.path.stat().st_mode & 0o077 == 0

@@ -19,6 +19,7 @@ import json
 import struct
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from conftest import REPO_ROOT
@@ -78,8 +79,10 @@ def test_the_shape_explains_the_safetensors_parameter_count():
 
 def test_parameters_the_shape_does_not_explain_are_added_at_the_types_bits():
     shape = shape_of("SmolLM2 135M Instruct")
+    assert shape.parameters is not None
     plain, _ = me.weights_bytes(shape, "Q8_0")
     more, _ = me.weights_bytes(shape_of("SmolLM2 135M Instruct", parameters=shape.parameters + 100_000_000), "Q8_0")
+    assert more is not None and plain is not None
     assert more - plain == int(100_000_000 * me.QUANT_BITS["Q8_0"] / 8)
 
 
@@ -91,7 +94,8 @@ def test_one_table_of_bits_per_weight_from_ggmls_block_sizes():
     named = {"IQ4_XS": 4.25, "IQ4_NL": 4.5, "IQ2_XXS": 2.06, "IQ2_XS": 2.31, "IQ1_S": 1.56, "IQ1_M": 1.75,
              "IQ3_XXS": 3.06, "TQ1_0": 1.69, "TQ2_0": 2.06, "Q2_0": 2.25, "IQ3_S": 3.44, "IQ3_M": 3.44}
     for quant, bits in named.items():
-        assert round(me.bits_per_weight(quant), 2) == bits, quant
+        got = me.bits_per_weight(quant)
+        assert got is not None and round(got, 2) == bits, quant
     assert me.bits_per_weight("q4_k_m") == 4.5 and me.bits_per_weight("Q8_0") == 8.5
     assert me.bits_per_weight("F16") == 16 and me.bits_per_weight("w4a16") == 4.5
     assert me.bits_per_weight("nonsense") is None
@@ -142,6 +146,7 @@ def test_a_local_gguf_file_and_a_local_folder_give_the_shape(tmp_path):
                                                  "attention.head_count": 9, "attention.head_count_kv": 3,
                                                  "feed_forward_length": 1536, "context_length": 8192}, 64)
     shape = me.shape_from_local(gguf)
+    assert shape is not None
     assert (shape.hidden, shape.layers, shape.kv_heads, shape.head_dim, shape.vocab) == (576, 30, 3, 64, 64)
     assert shape.detailed and not shape.tied and shape.train_ctx == 8192
     folder = tmp_path / "model"
@@ -150,6 +155,7 @@ def test_a_local_gguf_file_and_a_local_folder_give_the_shape(tmp_path):
     (folder / "model.safetensors.index.json").write_text(json.dumps({"metadata": {"total_size": 269030016}}),
                                                          encoding="utf-8")
     local = me.shape_from_local(folder)
+    assert local is not None
     assert local.detailed and local.parameters == 134515008 and local.source == "the model folder's config.json"
     assert me.shape_from_local(tmp_path / "missing") is None
 
@@ -166,12 +172,14 @@ def test_the_estimate_and_the_warning_after_the_build_never_disagree(name, quant
     """The real file equal to the estimated weights and the same KV cache: the warning after the build is there
     exactly when the estimate is tight or does not fit, with the same need; never a refusal either way."""
     est = me.estimate(shape_of(name), quant, board="bcm2837", ram_mib=ram, ram_source="the board's probe")
+    assert est.need_mib is not None and est.weights_bytes is not None
     assert est.state == bp.memory_state(est.need_mib, ram)
     after = bp.memory_warning(est.weights_bytes, ram, "bcm2837", "the board's probe", kv_bytes=est.kv_bytes,
                               estimate_mib=est.need_mib)
     assert abs(bp.memory_need_mib(est.weights_bytes, est.kv_bytes) - est.need_mib) <= 1
     assert (after is None) == (est.state == "fits")
     if est.state == "does_not_fit":
+        assert after is not None
         assert "Your choice" in after and "your choice" in est.text() and "not stopped" in est.text()
 
 
@@ -334,7 +342,7 @@ def test_the_builder_shows_the_estimate_under_the_quantization_and_keeps_it(boot
 def test_build_info_records_the_estimate_next_to_the_real_size_and_the_warning_counts_its_kv_cache(tmp_path):
     from test_arm64_target import targets_manager
 
-    from orchestrator.Core.builder import BuildEngine, BuildProgress, BuildStatus
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress, BuildStatus
     from orchestrator.runtime.profile import ProfileStore, read_profile
     state = tmp_path / "state"
     probe = store(state, "zero", ZERO2W_PROBE)
@@ -346,15 +354,18 @@ def test_build_info_records_the_estimate_next_to_the_real_size_and_the_warning_c
     engine.target_manager = targets_manager()
     engine.target_manager.initialize()
     real = MODELS["Llama 3.2 1B Instruct"]["gguf_bytes"]["IQ4_XS"]
-    config = SimpleNamespace(hardware_probe=probe, target_board="bcm2837", target_arch="ARM64",
-                             quantization="IQ4_XS", memory_estimate=est)
+    # Stand-ins deliberately replace the build's configuration: the methods read only these fields.
+    config = cast(BuildConfiguration, SimpleNamespace(hardware_probe=probe, target_board="bcm2837",
+                                                      target_arch="ARM64", quantization="IQ4_XS",
+                                                      memory_estimate=est))
     progress = BuildProgress("b", BuildStatus.COMPLETED, "done")
     engine._board_memory_warning(config, {"primary": "m.gguf", "artifacts": [{"file": "m.gguf", "bytes": real}]},
                                  progress)
     (warning,) = progress.warnings
     assert "KV cache" in warning and f"estimated before the build: about {est['need_mib']} MB" in warning
     assert engine._memory_estimate(config) == est
-    assert engine._memory_estimate(SimpleNamespace(**{**config.__dict__, "quantization": "Q8_0"})) is None
+    other = cast(BuildConfiguration, SimpleNamespace(**{**config.__dict__, "quantization": "Q8_0"}))
+    assert engine._memory_estimate(other) is None
 
 
 def test_build_info_json_holds_the_estimate_next_to_the_real_file_size(tmp_path, monkeypatch):

@@ -19,6 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -29,6 +30,13 @@ from test_review_capabilities_paths import make_cli, no_docker
 
 
 FIXTURE_PROBE = REPO_ROOT / "tests" / "fixtures" / "hardware_probe" / "schema2_rk3566_dietpi.txt"
+
+
+def first_group(pattern, text):
+    """The first group of the first match of `pattern` in `text` (the text must have one)."""
+    found = re.search(pattern, text)
+    assert found is not None, pattern
+    return found.group(1)
 
 
 @pytest.fixture
@@ -305,7 +313,7 @@ def test_module_create_names_the_file_the_build_runs(tmp_path, monkeypatch):
     assert result.code == 0, out
     assert "config_module.sh" not in out
     # The build runs the stage modules (DESIGN U9): the hint names the stage a person changes, not the runner.
-    hint = re.search(r"2\. Customize (\S+)", out).group(1)
+    hint = first_group(r"2\. Customize (\S+)", out)
     assert hint.endswith("modules/convert_module.sh") and Path(hint).is_file()
     assert "target_module.sh" in out and Path(hint).with_name("target_module.sh").is_file()
 
@@ -339,7 +347,9 @@ class TestFailedSaves:
                             lambda parent, title, text: shown.append((title, text)))
         config = SimpleNamespace(set=lambda key, value: values.__setitem__(key, value) or True,
                                  save_user_config=lambda: saved)
-        window = SimpleNamespace(framework=SimpleNamespace(config=config), i18n=get_instance())
+        # A stand-in deliberately replaces the main window: the method reads only its framework and texts.
+        window = cast(main_window.MainOrchestrator,
+                      SimpleNamespace(framework=SimpleNamespace(config=config), i18n=get_instance()))
         main_window.MainOrchestrator._set_audio_announcements(window, False)
         assert values == {"audio_announcements": False}
         if saved:
@@ -401,7 +411,7 @@ class TestWindowsScripts:
         # It lies in scripts\ (the updater, still in development, copies it into the framework folder): both work.
         assert 'if not exist "orchestrator\\main.py" if exist "..\\orchestrator\\main.py" cd ..' in text
         assert 'set "PYTHONPATH=%FRAMEWORK_ROOT%"' in text and 'set "PYTHONPATH=%~dp0"' not in text
-        started = re.search(r'"%PYTHON_EXE%" (\S+)', text).group(1)
+        started = first_group(r'"%PYTHON_EXE%" (\S+)', text)
         assert (REPO_ROOT / started.replace("\\", "/")).is_file()
         # Files that are not shipped (planned updater, portable Python) are used only when present.
         for optional in ("updater.bat", "updater.sh", "python_embed\\python.exe"):
@@ -410,7 +420,7 @@ class TestWindowsScripts:
     def test_the_uninstaller_reads_the_marker_install_bat_writes(self):
         uninstall = (SCRIPTS / "Uninstall-LLM-Cross-Compiler-Framework.bat").read_text(encoding="utf-8")
         install = (REPO_ROOT / "install.bat").read_text(encoding="utf-8")
-        marker = re.search(r'SET "MARKER_FILE=([^"]+)"', uninstall).group(1)
+        marker = first_group(r'SET "MARKER_FILE=([^"]+)"', uninstall)
         assert f'Join-Path $ScriptPath "{marker}"' in install and "-Value $InstallDir" in install
         # The marker lies next to install.bat, one level above the uninstaller in scripts\.
         assert (SCRIPTS / ".." / "install.bat").is_file()
@@ -418,8 +428,8 @@ class TestWindowsScripts:
         assert (uninstall.index('IF EXIST "..\\install.bat" cd ..') < uninstall.index('SET "SOURCE_REPO=%CD%"')
                 < uninstall.index('IF NOT EXIST "%MARKER_FILE%"'))
         # The shortcut it removes is the one install.bat creates.
-        shortcut = re.search(r'SET "SHORTCUT_NAME=([^"]+)"', uninstall).group(1)
-        app = re.search(r'\$AppName = "([^"]+)"', install).group(1)
+        shortcut = first_group(r'SET "SHORTCUT_NAME=([^"]+)"', uninstall)
+        app = first_group(r'\$AppName = "([^"]+)"', install)
         assert shortcut == f"{app}.lnk" and '"$AppName.lnk"' in install
 
     def test_the_uninstaller_finds_the_new_and_the_old_installation(self):
@@ -429,11 +439,11 @@ class TestWindowsScripts:
         install = (REPO_ROOT / "install.bat").read_text(encoding="utf-8")
 
         def setting(name):
-            return re.search(rf'SET "{name}=([^"]+)"', uninstall).group(1)
+            return first_group(rf'SET "{name}=([^"]+)"', uninstall)
 
-        assert setting("APP_NAME") == re.search(r'\$AppName = "([^"]+)"', install).group(1) == \
+        assert setting("APP_NAME") == first_group(r'\$AppName = "([^"]+)"', install) == \
             "LLM-Cross-Compiler-Framework"
-        assert setting("OLD_APP_NAME") == re.search(r'\$OldAppName = "([^"]+)"', install).group(1) == \
+        assert setting("OLD_APP_NAME") == first_group(r'\$OldAppName = "([^"]+)"', install) == \
             "LLM-Conversion-Framework"
         assert setting("OLD_SHORTCUT_NAME") == setting("OLD_APP_NAME") + ".lnk"
         # Every line of the marker, then the folder under each name in Program Files.
@@ -539,10 +549,12 @@ def test_the_session_end_cleanup_is_not_stopped_by_a_dead_weak_proxy():
     proxy = weakref.proxy(gone)
     del gone
     fm = FrameworkManager.__new__(FrameworkManager)  # not booted; only its loop field matters here
-    fm._loop = "a running loop"
+    loop = asyncio.new_event_loop()   # never run: only that the field holds a loop matters
+    fm._loop = loop
     try:
         left = conftest.frameworks_left_running(FrameworkManager)
         assert any(obj is fm for obj in left)
         assert proxy is not None  # alive (and dead) during the call
     finally:
         fm._loop = None  # nothing for the real session end to stop
+        loop.close()

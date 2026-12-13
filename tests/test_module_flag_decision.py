@@ -27,6 +27,7 @@ def module(tmp_path: Path, options: str, version: str = "1.2.0") -> Path:
 def test_the_question_names_each_option_and_a_recommendation_for_this_model(tmp_path):
     folder = module(tmp_path, "-DGGML_NATIVE=OFF -G Ninja --trace")
     question = module_flags.question_for("myboard", folder, model="org/model", quantization="Q4_K_M", board="rk3588")
+    assert question is not None
     assert [o for o, _ in question.options] == ["-G Ninja", "--trace"]
     assert "build tool" in question.options[0][1]
     text = question.text()
@@ -44,6 +45,7 @@ def test_only_allowed_options_ask_nothing(tmp_path):
 
 def test_diagnostic_options_are_recommended_as_harmless(tmp_path):
     question = module_flags.question_for("myboard", module(tmp_path, "--log-level=VERBOSE"), quantization="Q8_0")
+    assert question is not None
     assert "change only what CMake prints" in question.recommendation
 
 
@@ -51,12 +53,13 @@ def test_the_decision_is_remembered_per_module_version_and_flag_set(tmp_path):
     from orchestrator.Core.confirmed_builds import ConfirmedBuilds
     store = ConfirmedBuilds(tmp_path / "state")
     question = module_flags.question_for("myboard", module(tmp_path, "-G Ninja"))
+    assert question is not None
     assert module_flags.remembered(store, question) is None
     assert not module_flags.remember(store, question, module_flags.decide(question, "allow"), "grant:g_1"), \
         "a standing approval is never the person's decision"
     assert module_flags.remember(store, question, module_flags.decide(question, "allow"), "framework-gui")
     kept = module_flags.remembered(store, question)
-    assert kept.decision == "allow" and kept.allowed == ("-G Ninja",)
+    assert kept is not None and kept.decision == "allow" and kept.allowed == ("-G Ninja",)
     other_version = module_flags.FlagQuestion("myboard", "1.3.0", list(question.options))
     other_flags = module_flags.FlagQuestion("myboard", "1.2.0", [("-G Ninja", ""), ("--trace", "")])
     assert module_flags.remembered(store, other_version) is None

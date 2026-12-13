@@ -16,6 +16,7 @@
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -113,7 +114,7 @@ def install_under_grant(env, trust="verified", **pack):
     out, shown = ask(env, "add_pack_from_index", {"kind": "target", "pack_id": "demo-board"})
     assert shown == [] and wait_job(env, out.job_id).state == "done"
     prov = read_provenance(env.cm.targets_dir / "demo-board")
-    assert prov.installed_via == f"grant:{granted.id}"
+    assert prov is not None and prov.installed_via == f"grant:{granted.id}"
     return prov
 
 
@@ -199,9 +200,9 @@ def test_a_confirmed_vendor_image_stays_a_security_warning_for_the_person(zoo):
     zoo.world.install()
     _, shown = ask(zoo, "start_build", BUILD)
     assert len(shown) == 1 and "Needs you (security / legal):" in shown[0]
-    assert ConfirmedBuilds(zoo.state).image_confirmed("demo-board", L4T, installed_via="",
-                                                      pack_sha256=read_provenance(
-                                                          zoo.cm.targets_dir / "demo-board").pack_sha256)
+    prov = read_provenance(zoo.cm.targets_dir / "demo-board")
+    assert prov is not None
+    assert ConfirmedBuilds(zoo.state).image_confirmed("demo-board", L4T, installed_via="", pack_sha256=prov.pack_sha256)
     spec = zoo.registry.get("start_build")
     facts = zoo.registry.look_up(spec, zoo.registry.validate_input(spec, dict(BUILD)), ToolContext("ditto"))
     found = {w.code: w for w in facts.warnings}
@@ -216,7 +217,8 @@ def test_only_digest_pinned_images_are_remembered(tmp_path):
     store.record("target", "t", base_images=[L4T, "nvcr.io/nvidia/l4t-base:r36"], channel="framework-gui")
     assert store.image_confirmed("t", L4T)
     assert not store.image_confirmed("t", "nvcr.io/nvidia/l4t-base:r36")
-    assert store.get("target", "t")["base_images"] == [L4T]
+    entry = store.get("target", "t")
+    assert entry is not None and entry["base_images"] == [L4T]
 
 
 # --- the larger reserve, under the ledger's lock --------------------------------------------------------------------
@@ -289,7 +291,7 @@ def test_a_download_under_a_standing_approval_keeps_the_larger_reserve_under_the
     ctx.facts = env.registry.look_up(spec, spec.input_model(**arguments), ctx)
     offer = env.registry.grant_offer(spec, spec.input_model(**arguments), ctx)
     env.registry.create_grant(offer, "this", "revoke", "gui", "gui")
-    disk = SimpleNamespace(total=10 ** 12, used=0, free=10 ** 12)
+    disk = shutil._ntuple_diskusage(10 ** 12, 0, 10 ** 12)
     ledger = ReservationLedger(tmp_path / "state")
     ledger.reserve([DiskNeed("models", tmp_path / "models", 950 * GB, "a build")], "other", "a build",
                    disk_usage=lambda p: disk)
@@ -491,6 +493,7 @@ def test_the_benchmark_reads_the_open_file_it_hashed_even_if_the_path_is_swapped
         path = argv[argv.index("-m") + 1]
         assert kw.get("pass_fds"), "the checked descriptor is handed to llama-bench"
         seen["read"] = Path(path).read_bytes()
+        assert stdout is not None
         stdout.write(RESULT)
         return Proc()
     run = bench_runner(tmp_path, popen, pinned=(digest,)).run(model, kind="tier_speed", label="tier", trusted=True,

@@ -107,6 +107,7 @@ class TestTheInventory:
 
 def load_script():
     spec = importlib.util.spec_from_file_location("versions_report", REPO_ROOT / "scripts" / "versions_report.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

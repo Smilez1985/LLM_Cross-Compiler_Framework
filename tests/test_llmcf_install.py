@@ -147,7 +147,8 @@ def test_a_bundle_with_root_actions_is_built_only_with_the_helper_and_a_changed_
     with pytest.raises(gen.BundleError, match="need llmcf-install"):
         gen.build_bundle(plan, store, _signer())
     built = gen.build_bundle(plan, store, _signer(), helper=_helper(tmp_path, plan))
-    assert built.needs_root and built.root_helper["target"] == "aarch64-unknown-linux-musl"
+    assert built.needs_root and built.root_helper is not None
+    assert built.root_helper["target"] == "aarch64-unknown-linux-musl"
     assert store.check(built) == [] and (built.path / "llmcf-install.sig").is_file()
     (built.path / "llmcf-install").write_bytes(b"changed")
     assert any("llmcf-install changed" in p for p in store.check(built))
@@ -452,7 +453,7 @@ def _cli_bundle(board):
     res = invoke_plain("bundle", "build", "ZERO 3W", *board.choice)
     assert res.code == 0 and "Built bundle" in res.out, res.out
     [built] = gen.BundleStore(board.state).list()
-    assert built.needs_root and built.root_helper["sha256"]
+    assert built.needs_root and built.root_helper is not None and built.root_helper["sha256"]
     return built.bundle_id
 
 

@@ -66,6 +66,14 @@ def test_find_board_takes_a_label_a_device_id_or_an_address_and_says_why_not(tmp
     assert find_board(framework_at(empty), "x").boards == ()
 
 
+def chosen(plan, ticked):
+    """The plan of the ticked items; the tests always tick at least one."""
+    from orchestrator.Core.deletion import choose
+    picked = choose(plan, ticked)
+    assert picked is not None, ticked
+    return picked
+
+
 def test_check_board_contacts_only_that_board_once_and_returns_its_finding(tmp_path, monkeypatch):
     from orchestrator.Core.mojo.boards import check_board, trusted_boards
     from orchestrator.remote import reasons
@@ -77,12 +85,14 @@ def test_check_board_contacts_only_that_board_once_and_returns_its_finding(tmp_p
     assert [d.label for d in trusted_boards(framework)] == ["Desk", "Garage board"]
     asked = counted_port_checks(monkeypatch)
     finding = check_board(framework, garage.device_id)
+    assert finding is not None
     assert asked == [("192.0.2.11", 22)], "one connection to that board's SSH port, no other board"
     assert finding.code == f"devices.{garage.device_id}" and finding.severity == Severity.OK
     assert "checked now" in finding.message and "radxa" not in finding.message + finding.fix_hint
     asked.clear()
     counted_port_checks(monkeypatch, answer=reasons.PORT_CLOSED)
     closed = check_board(framework, garage.device_id)
+    assert closed is not None
     assert closed.severity == Severity.WARN and reasons.PORT_CLOSED in closed.message and closed.fix_hint
     asked = counted_port_checks(monkeypatch)
     assert check_board(framework, "0" * 16) is None and asked == [], "no trusted board: nothing is contacted"
@@ -155,7 +165,7 @@ def test_what_became_of_each_problem_after_miracle():
 
 def test_offer_image_list_lists_asks_the_persons_channel_and_deletes_exactly_what_was_accepted():
     from test_doctor_fixes import FakeClient, deletions, fake_framework, images
-    from orchestrator.Core.deletion import accept, choose
+    from orchestrator.Core.deletion import accept
     from orchestrator.Core.mojo.docker_objects import offer_image_list
     asked = []
     outcome = offer_image_list(fake_framework(None), lambda plan, root: asked.append(plan), actor="gui")
@@ -171,22 +181,23 @@ def test_offer_image_list_lists_asks_the_persons_channel_and_deletes_exactly_wha
         "the person chose nothing: no reason, nothing deleted"
     assert deletions(client) == []
     shown = asked[0][0]
-    outcome = offer_image_list(framework, lambda plan, root: accept(choose(plan, [0]), "gui", "permanent"),
+    outcome = offer_image_list(framework, lambda plan, root: accept(chosen(plan, [0]), "gui", "permanent"),
                                actor="gui")
     assert outcome.count == 1 and outcome.why == "" and len(deletions(client)) == 1
+    assert outcome.result is not None
     assert outcome.result.deleted == [shown.items[0].speaking_name]
     assert framework.tool_registry.audit.entries[0]["actor"] == "gui"
 
 
 def test_offer_image_list_says_why_nothing_was_deleted():
     from test_doctor_fixes import FakeClient, deletions, fake_framework, images
-    from orchestrator.Core.deletion import accept, choose
+    from orchestrator.Core.deletion import accept
     from orchestrator.Core.mojo.docker_objects import offer_image_list
     client = FakeClient(images())
     framework = fake_framework(client)
 
     def changed_meanwhile(plan, root):
-        accepted = accept(choose(plan, [0]), "gui", "permanent")
+        accepted = accept(chosen(plan, [0]), "gui", "permanent")
         client.images.images = client.images.images[1:]   # the chosen image changed while the person read the list
         return accepted
     outcome = offer_image_list(framework, changed_meanwhile, actor="gui")
@@ -196,8 +207,9 @@ def test_offer_image_list_says_why_nothing_was_deleted():
     client.images.refuse = "sha256:" + "a" * 64
     framework = fake_framework(client)
     outcome = offer_image_list(framework, lambda plan, root: accept(
-        choose(plan, [i for i, item in enumerate(plan.items) if item.file_name == client.images.refuse]), "gui",
+        chosen(plan, [i for i, item in enumerate(plan.items) if item.file_name == client.images.refuse]), "gui",
         "permanent"), actor="gui")
+    assert outcome.result is not None
     assert outcome.count == 0 and outcome.result.failed and outcome.why.startswith("Docker kept every image")
     with pytest.raises(PermissionError):
         offer_image_list(framework, lambda plan, root: accept(plan, "gui", "permanent"), actor="mcp")
@@ -213,4 +225,5 @@ def test_the_cli_calls_the_shared_core_functions():
     assert "find_board" in inspect.getsource(cli._mojo_board)
     assert "offer_image_list" in inspect.getsource(cli._doctor_free_space)
     assert "miracle_line" in inspect.getsource(cli._mojo_miracle_line)
+    assert cli.mojo.callback is not None
     assert "miracle_acts" in inspect.getsource(cli.mojo.callback)

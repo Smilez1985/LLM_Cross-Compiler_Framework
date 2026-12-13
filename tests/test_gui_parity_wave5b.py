@@ -9,6 +9,7 @@
   with its reason (the full walk over every area is tests/test_cli_gui_parity.py of the final integrator)."""
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -54,6 +55,7 @@ def test_the_overlay_entries_read_like_the_settings_own(tmp_path):
     config = ConfigManager(tmp_path / "cfg")
     config.set("ai_provider", "anthropic")
     overlay = SettingsOverlay(config, {"ai_provider": "ollama"})
+    assert overlay.config_values is not None
     entry = overlay.config_values["ai_provider"]
     assert (entry.key, entry.value, entry.is_secret) == ("ai_provider", "ollama", False)
     assert entry.schema is config.config_values["ai_provider"].schema
@@ -72,7 +74,7 @@ def test_for_run_refuses_a_provider_with_the_shared_words():
     words = ai_override.provider_problem(load_catalog(), "no-such-provider")
     ditto = SimpleNamespace(client=SimpleNamespace(catalog=load_catalog()))
     with pytest.raises(DittoError) as caught:
-        DittoCoder.for_run(ditto, "no-such-provider")
+        DittoCoder.for_run(cast(DittoCoder, ditto), "no-such-provider")   # the namespace stands in for Ditto
     assert str(caught.value) == words
 
 

@@ -13,10 +13,11 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pyrage
 import pytest
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from orchestrator.Core import community_pack as cp
 from orchestrator.Core.community_pack import (PackError, PackManifest, TrustedKey, build_manifest, decrypt_pack,
@@ -371,7 +372,8 @@ class TestEncryption:
         assert parts[cp.AGE_NAME].startswith(b"age-encryption.org/v1\n-> X25519 ")
         assert pyrage.decrypt(parts[cp.AGE_NAME], [bob]) == SECRET_TEXT
         signature = cp.PackSignature.model_validate_json(parts[cp.AGE_SIG_NAME])
-        assert signature.embedded_key().public_bytes_raw() == alice_sign.public_key().public_bytes_raw()
+        key = signature.embedded_key()
+        assert key is not None and key.public_bytes_raw() == alice_sign.public_key().public_bytes_raw()
 
     def test_passphrase_round_trip(self, passphrase_pack, people):
         sender, blob = passphrase_pack
@@ -567,6 +569,7 @@ class TestUserKeys:
         keys = cp.UserKeys(secrets_store())
         text = keys.export_public()
         recipient, signing = cp.parse_public_keys(text)
+        assert isinstance(recipient, pyrage.x25519.Recipient) and isinstance(signing, Ed25519PublicKey)
         assert str(recipient) == str(keys.age_identity().to_public()) and str(recipient).startswith("age1")
         assert signing.public_bytes_raw() == keys.signing_key().public_key().public_bytes_raw()
         assert cp.key_id(keys.signing_key().public_key()) in text and "AGE-SECRET-KEY" not in text
@@ -597,6 +600,7 @@ class TestUserKeys:
     def test_a_damaged_key_is_never_replaced_and_the_advice_works(self, secrets_store, name):
         from click.testing import CliRunner
         from orchestrator import cli as cli_module
+        from orchestrator.Core.framework import FrameworkManager
         sm = secrets_store()
         sm.set_secret(name, "not a key")
         load = cp.UserKeys(sm).signing_key if name == cp.UserKeys.SIGNING_SECRET else cp.UserKeys(sm).age_identity
@@ -611,7 +615,7 @@ class TestUserKeys:
 
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
-                self.framework_manager = SimpleNamespace(secrets_manager=sm)
+                self.framework_manager = cast(FrameworkManager, SimpleNamespace(secrets_manager=sm))   # a stand-in
                 return self
         result = CliRunner().invoke(cli_module.cli, ["-q", *command.group(2).split()], obj=Ctx(), input=new_key)
         assert result.exit_code == 0, result.output

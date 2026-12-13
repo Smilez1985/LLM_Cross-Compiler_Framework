@@ -10,12 +10,14 @@ against the framework's own state and answers with facts it wrote itself, withou
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import shutil
 
 pytest.importorskip("mcp")
 
+from orchestrator.Core.framework import FrameworkManager  # noqa: E402
 from orchestrator.tools import tools_status  # noqa: E402
 from orchestrator.tools.policy import Decision, ToolPolicy  # noqa: E402
 from orchestrator.tools.registry import ToolContext, ToolError, current_question  # noqa: E402
@@ -335,7 +337,8 @@ class TestReportCannotDo:
 
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
-                self.framework_manager = SimpleNamespace(tool_registry=fw.tool_registry)
+                # the stand-in has only the tool registry the audit summary reads
+                self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=fw.tool_registry))
                 return self
         result = CliRunner().invoke(cli_module.cli, ["-q", "tools", "audit", "--summary"], obj=Ctx())
         assert result.exit_code == 0, result.output
@@ -351,6 +354,7 @@ class TestSections:
         gpu = SimpleNamespace(vendor="nvidia", name="RTX‮ 4090", vram_mib=24576, unified=False)
         hw = SimpleNamespace(os="linux", arch="x86_64", ram_total=64 * 1024 ** 3, gpus=[gpu])
         section = tools_status.host_section(SimpleNamespace(config=None), lambda: hw)
+        assert section is not None
         assert section.gpus[0].name == "RTX 4090" and section.gpus[0].vram_bytes == 24576 * 1024 ** 2
 
     def test_a_prebuilt_runtime_is_labelled_not_self_built(self, monkeypatch):

@@ -17,7 +17,7 @@ RemoteSession:
 import io
 import socket
 from types import SimpleNamespace
-from typing import Any, Dict
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -312,7 +312,8 @@ class TestCancelHoldsTheClient:
         flag = CancelToken()
         flag.cancel()
         window = SimpleNamespace(_cancel=flag, _client=None)
-        BoardsWindow._keep_client(window, SimpleNamespace(close=lambda: closed.append("closed")))
+        # the stand-in has only the window's cancel flag and client
+        BoardsWindow._keep_client(cast(BoardsWindow, window), SimpleNamespace(close=lambda: closed.append("closed")))
         assert closed == ["closed"]
 
     def test_the_deploy_worker_closes_its_client_on_cancel(self):

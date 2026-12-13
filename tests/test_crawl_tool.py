@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -272,6 +273,7 @@ def test_the_crawl_runs_the_plan_the_person_saw(env):
 def notice_cli(tmp_path, monkeypatch, terminal, answer):
     from click.testing import CliRunner
     from orchestrator import cli as cli_module
+    from orchestrator.Core.framework import FrameworkManager
     state = tmp_path / "cli-state"
     state.mkdir(exist_ok=True)
     audit = AuditLog(state / "audit.db")
@@ -280,7 +282,7 @@ def notice_cli(tmp_path, monkeypatch, terminal, answer):
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = fw
+            self.framework_manager = cast(FrameworkManager, fw)   # a stand-in with only the registry and config
             return self
     monkeypatch.setattr(cli_module, "_interactive", lambda: terminal)
     result = CliRunner().invoke(cli_module.cli, ["-q", "tools", "crawl-notice"], obj=Ctx(), input=answer)

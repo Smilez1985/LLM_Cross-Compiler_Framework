@@ -15,6 +15,7 @@ and templates", the row of the chip variants).
 
 import json
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -49,7 +50,8 @@ def test_the_rockchip_target_names_its_chips_with_the_board_the_reason_and_the_s
         assert entry.board == "rk3588" and chip not in caps.boards
         assert entry.reason and entry.source and chip.upper() in entry.label
     assert "rk3588 platform for RKNN and RKLLM" in caps.variants["rk3582"].reason
-    assert "docs.radxa.com" in caps.variants["rk3582"].source
+    source = caps.variants["rk3582"].source
+    assert source is not None and "docs.radxa.com" in source
     assert "industrial-grade" in caps.variants["rk3588j"].reason
     assert "smaller package" in caps.variants["rk3588s"].reason
 
@@ -73,6 +75,7 @@ def test_a_request_for_a_chip_is_the_request_for_its_board():
     assert caps.check_request("rkllm", "rk3582", None) == []
     assert caps.canonical_board("rk3399") is None
     note = caps.variant_note("rk3582")
+    assert note is not None
     assert note.startswith("rk3582 has no board of its own and is built as rk3588: ") and "source:" in note
     assert caps.variant_note("rk3588") is None
 
@@ -80,6 +83,7 @@ def test_a_request_for_a_chip_is_the_request_for_its_board():
 def test_the_model_sizes_are_written_for_the_zero_2_w_only():
     data = bp.board_data(target_meta("ARM64"))
     sizes = data.optimization_profiles["bcm2837"].model_sizes
+    assert sizes is not None
     for words in ("135M to 360M", "MQTT", "not chat or writing code", "1B", "memory warning", "you decide"):
         assert words in sizes
     assert [b for b, p in data.optimization_profiles.items() if p.model_sizes] == ["bcm2837"]
@@ -109,13 +113,15 @@ def test_a_probe_of_a_chip_finds_its_board(tmp_path):
     tm.initialize()
     profile = probe_of("rk3582", "Some RK3582 board", "rockchip")
     found = match_target(profile, tm)
+    assert found is not None
     assert (found.target, found.board) == ("Rockchip", "rk3588")
     rec = recommend_board(profile, tm, "Rockchip")
     assert rec.sure and rec.board == "rk3588" and "no board of its own" in rec.reason
     ProfileStore(tmp_path).save_device("00000000000000c1", profile, label="e54c")
     probes = HardwareProbes(tmp_path)
     assert probes.for_board("rk3588") is None, "without the chips, an rk3582 probe is no rk3588's"
-    assert probes.for_board("rk3588", rockchip().variants_of("rk3588")).probe_id == "00000000000000c1"
+    probe = probes.for_board("rk3588", rockchip().variants_of("rk3588"))
+    assert probe is not None and probe.probe_id == "00000000000000c1"
 
 
 # --- the CLI, the AI tools, the Builder ----------------------------------------------------------------------------
@@ -210,7 +216,7 @@ def test_a_135m_class_model_builds_for_the_zero_2_w_without_a_memory_warning(env
     gets no memory warning, neither in the start question nor after the build (with the Zero 2 W's probe or the most
     memory the board comes with), and the question shows the guidance."""
     from orchestrator.Core import disk_plan
-    from orchestrator.Core.builder import BuildEngine, BuildProgress, BuildStatus
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress, BuildStatus
     from orchestrator.runtime.profile import ProfileStore, read_profile
     env.service.hub = small_model_facts()
     out, shown = ask(env, {"model": "example/small-135m", "target": "ARM64", "format": "gguf", "board": "bcm2837"})
@@ -231,7 +237,9 @@ def test_a_135m_class_model_builds_for_the_zero_2_w_without_a_memory_warning(env
     manifest = {"primary": "m.gguf", "artifacts": [{"file": "m.gguf", "bytes": output}]}
     for probe in ("00000000000000e3", None):
         progress = BuildProgress("b", BuildStatus.COMPLETED, "done")
-        config = SimpleNamespace(hardware_probe=probe, target_board="bcm2837", target_arch="ARM64")
+        # A stand-in deliberately replaces the build's configuration: the method reads only these fields.
+        config = cast(BuildConfiguration, SimpleNamespace(hardware_probe=probe, target_board="bcm2837",
+                                                          target_arch="ARM64"))
         engine._board_memory_warning(config, manifest, progress)
         assert progress.warnings == []
     # and a model of about 1B is accepted with the warning, never refused

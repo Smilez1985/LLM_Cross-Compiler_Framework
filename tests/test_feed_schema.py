@@ -6,6 +6,7 @@ chat feed's references (`FeedRefs.delegation_id`, WP3) all take exactly the ids 
 """
 
 import re
+from typing import Any, Dict
 
 import pytest
 from pydantic import ValidationError
@@ -45,8 +46,9 @@ def test_feed_refs_accept_delegation_ids(value, tmp_path):
     except ValueError:
         recorded = False
     assert recorded is good or value == "", value  # an empty field is simply not recorded
-    pack = dict(kind="target", id="demo", version="1.0.0", trust="verified", source="index", pack_sha256="a" * 64,
-                content_sha256="b" * 64, author="someone", installed_at="2026-10-12T10:00:00")
+    pack: Dict[str, Any] = dict(kind="target", id="demo", version="1.0.0", trust="verified", source="index",
+                                pack_sha256="a" * 64, content_sha256="b" * 64, author="someone",
+                                installed_at="2026-10-12T10:00:00")
     try:
         Provenance(**pack, installed_via=f"delegation:{value}")
         installed = True

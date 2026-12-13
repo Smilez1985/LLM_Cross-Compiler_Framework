@@ -82,7 +82,7 @@ class JobRefusal(ValueError):
     an AI), its reason code, and text from outside the framework that explains it (a device's or a program's own
     words), which is returned marked as external text and never goes into the message."""
 
-    def __init__(self, message: str, code: str = "failed", external_text: Iterable[str] = ()):
+    def __init__(self, message: str, code: str = "failed", external_text: Iterable[object] = ()):
         super().__init__(message)
         self.code = code
         self.external_text: List[str] = [str(line) for line in external_text]

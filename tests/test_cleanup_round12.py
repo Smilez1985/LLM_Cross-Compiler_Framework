@@ -5,8 +5,12 @@ both sides of it."""
 import os
 import sys
 import types
+from typing import TYPE_CHECKING, cast
 
 import pytest
+
+if TYPE_CHECKING:
+    import requests
 
 
 # --- item 10: Mojo's Python check runs on the original version check of utils/validation.py -------------------------
@@ -141,7 +145,7 @@ def _engine_warnings(client):
     warnings = []
     engine = types.SimpleNamespace(docker_client=client,
                                    logger=types.SimpleNamespace(warning=warnings.append))
-    BuildEngine._validate_docker_environment(engine)
+    BuildEngine._validate_docker_environment(cast(BuildEngine, engine))   # the namespace stands in for the engine
     return warnings
 
 
@@ -209,6 +213,11 @@ class _Response:
             sent += 10
 
 
+def as_session(fake) -> "requests.Session":
+    """A _Session where requests' session is expected: it stands in for one."""
+    return cast("requests.Session", fake)
+
+
 class _Session:
     def __init__(self, script):
         self.script, self.ranges = list(script), []
@@ -230,7 +239,7 @@ def test_the_pinned_downloader_rides_out_a_lost_connection_and_resumes(tmp_path)
                         requests.ConnectionError("network unreachable"),
                         _Response(206, data[40:], {"Content-Range": "bytes 40-99/100"})])
     sleeps = []
-    dest = PinnedDownloader(session, sleep=sleeps.append).fetch("https://files.example/model.bin",
+    dest = PinnedDownloader(as_session(session), sleep=sleeps.append).fetch("https://files.example/model.bin",
                                                                 tmp_path / "model.bin", 100,
                                                                 hashlib.sha256(data).hexdigest())
     assert dest.read_bytes() == data and session.ranges == [None, "bytes=40-", "bytes=40-"]
@@ -245,7 +254,7 @@ def test_the_pinned_downloader_gives_up_with_a_plain_reason_and_keeps_the_part(t
     session = _Session([_Response(200, data, {"Content-Length": "100"}, drop_after=40)]
                        + [requests.ConnectionError("offline")] * 4)
     with pytest.raises(DownloadError, match="did not complete after 5 attempts; run the command again to resume"):
-        PinnedDownloader(session, sleep=lambda s: None).fetch("https://files.example/model.bin",
+        PinnedDownloader(as_session(session), sleep=lambda s: None).fetch("https://files.example/model.bin",
                                                               tmp_path / "model.bin", 100,
                                                               hashlib.sha256(data).hexdigest())
     assert (tmp_path / "model.bin.part").stat().st_size == 40 and not (tmp_path / "model.bin").exists()
@@ -255,14 +264,16 @@ def test_the_pinned_downloader_checks_what_network_guard_left_optional(tmp_path)
     from orchestrator.utils.download import IntegrityError, PinnedDownloader
     data = bytes(range(100))
     with pytest.raises(IntegrityError, match="No sha256 and size pinned"):
-        PinnedDownloader(_Session([])).fetch("https://files.example/model.bin", tmp_path / "a.bin", None, None)
+        PinnedDownloader(as_session(_Session([]))).fetch("https://files.example/model.bin", tmp_path / "a.bin",
+                                                         None, None)
     with pytest.raises(IntegrityError, match="does not match its pin"):
-        PinnedDownloader(_Session([_Response(200, data, {"Content-Length": "100"})]), sleep=lambda s: None).fetch(
+        PinnedDownloader(as_session(_Session([_Response(200, data, {"Content-Length": "100"})])),
+                         sleep=lambda s: None).fetch(
             "https://files.example/model.bin", tmp_path / "b.bin", 100, "0" * 64)
     assert not (tmp_path / "b.bin").exists() and not (tmp_path / "b.bin.part").exists()
     redirected = _Response(200, data, {"Content-Length": "100"}, url="http://files.example/model.bin")
     with pytest.raises(Exception, match="redirected away from HTTPS"):
-        PinnedDownloader(_Session([redirected]), sleep=lambda s: None).fetch(
+        PinnedDownloader(as_session(_Session([redirected])), sleep=lambda s: None).fetch(
             "https://files.example/model.bin", tmp_path / "c.bin", 100, "0" * 64)
 
 
@@ -429,20 +440,23 @@ def test_grant_facts_is_the_one_standing_approval_check(monkeypatch):
     fits = []
     monkeypatch.setattr(build_plan, "_standing_fits", lambda plan, service, ledger: fits.append(plan) or True)
     monkeypatch.setattr(build_plan, "grant_scope", lambda *a, **k: pytest.fail("the given scope is not worked out again"))
-    plan = types.SimpleNamespace()
+    plan = cast(build_plan.BuildPlan, types.SimpleNamespace())   # a stand-in plan
     assert build_plan.grant_facts(plan, None, None, None, None, None, scope={"k": 1}) == {"k": 1}
     assert build_plan.grant_facts(plan, None, None, None, None, None, scope=None) is None
     assert fits == [plan]   # no scope (a plan problem): no disk check either
 
 
 def test_list_workflows_is_a_plain_snapshot():
-    from orchestrator.Core.orchestrator import LLMOrchestrator
+    from datetime import datetime
+
+    from orchestrator.Core.orchestrator import LLMOrchestrator, OrchestrationStatus, WorkflowState
+    first, second, third = (WorkflowState(r, OrchestrationStatus.QUEUED, datetime.now()) for r in ("a", "b", "c"))
     orchestrator = object.__new__(LLMOrchestrator)
-    orchestrator._workflows = {"a": "first", "b": "second"}
+    orchestrator._workflows = {"a": first, "b": second}
     flows = orchestrator.list_workflows()
-    assert flows == ["first", "second"]
-    orchestrator._workflows["c"] = "third"
-    assert flows == ["first", "second"], "a snapshot: the caller's list does not change under it"
+    assert flows == [first, second]
+    orchestrator._workflows["c"] = third
+    assert flows == [first, second], "a snapshot: the caller's list does not change under it"
 
 
 def test_the_leftovers_of_moved_code_are_gone():

@@ -83,10 +83,10 @@ def test_an_ai_may_only_shorten_the_soft_cap_and_never_touches_the_idle_timeout(
     assert TIGHTEN_ONLY["build_timeout"] == "lower" and "build_timeout" in WRITABLE
     assert "build_timeout" not in READ_ONLY
     assert direction_problem("build_timeout", 3600, 600) is None
-    assert "may only be lowered" in direction_problem("build_timeout", 3600, 7200)
+    assert "may only be lowered" in (direction_problem("build_timeout", 3600, 7200) or "")
     assert "build_idle_timeout" in PERSON_ONLY_SETTINGS and "build_idle_timeout" not in WRITABLE
     for new in (600, 7200):
-        assert "long builds" in direction_problem("build_idle_timeout", 1800, new)
+        assert "long builds" in (direction_problem("build_idle_timeout", 1800, new) or "")
 
 
 def test_both_settings_are_in_the_schema_the_settings_views_show(tmp_path):
@@ -167,7 +167,7 @@ def test_the_device_runtime_build_of_an_ai_stops_at_its_soft_cap(tmp_path, monke
     monkeypatch.setattr("orchestrator.runtime.build.source.cached_source", lambda pin, state: tmp_path)
     monkeypatch.setattr("orchestrator.runtime.build.store.BuildStore.find", lambda self, plan: None)
     monkeypatch.setattr("orchestrator.runtime.build.store.BuildStore.build",
-                        lambda self, plan, executor=None, **kw: executor.build(plan))
+                        lambda self, plan, executor, **kw: executor.build(plan))
     for ai in (True, False):
         with pytest.raises(Stop):
             steps.build_runtime(tmp_path, "0123456789abcdef", SimpleNamespace(perf_key=lambda: "k"), object(),
@@ -229,7 +229,7 @@ def test_the_device_runtime_build_reads_the_configured_idle_timeout(tmp_path, mo
     monkeypatch.setattr("orchestrator.runtime.build.source.cached_source", lambda pin, state: tmp_path)
     monkeypatch.setattr("orchestrator.runtime.build.store.BuildStore.find", lambda self, plan: None)
     monkeypatch.setattr("orchestrator.runtime.build.store.BuildStore.build",
-                        lambda self, plan, executor=None, **kw: executor.build(plan))
+                        lambda self, plan, executor, **kw: executor.build(plan))
     for settings in (_Settings(build_idle_timeout=2468), None):
         with pytest.raises(Stop):
             steps.build_runtime(tmp_path, "0123456789abcdef", SimpleNamespace(perf_key=lambda: "k"), object(),

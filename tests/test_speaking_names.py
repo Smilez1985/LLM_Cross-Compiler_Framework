@@ -74,6 +74,7 @@ class TestRender:
             raise RuntimeError("lookup failed")
         renderer = SpeakingNames({"job": lambda v: "line one\nline two  " + "x" * 300, "request": broken})
         name = renderer.resolve(JOB)
+        assert name is not None
         assert "\n" not in name and len(name) == speaking_names.MAX_NAME and name.endswith("…")
         assert renderer.resolve(REQ) is None and renderer.render(REQ)[0].text == REQ
         assert SpeakingNames({"job": lambda v: v}).resolve(JOB) is None, "a name that is the id itself is no name"
@@ -110,7 +111,8 @@ class TestRender:
         assert ID_KINDS["entry"] == ENTRY_ID_RE.strip("^$") and ID_KINDS["message"] == MESSAGE_ID_RE.strip("^$")
         assert ID_KINDS["request"] == REQUEST_ID_RE.strip("^$")
         assert id_kind(JOB) == "job" and id_kind(REQ) == "request" and id_kind("job_1") is None
-        assert FRAMEWORK_ID_RE.search(f"x {DELEGATION} y").lastgroup == "delegation"
+        match = FRAMEWORK_ID_RE.search(f"x {DELEGATION} y")
+        assert match is not None and match.lastgroup == "delegation"
 
 
 class TestFrameworkNames:

@@ -11,6 +11,13 @@ import pytest
 from test_tier_check import FakeBench, FakePerplexity, record_for, runtime, stage_rt  # noqa: F401 - the fixture
 
 
+def cell_text(table, row, column):
+    """The text of a filled cell of a QTableWidget."""
+    item = table.item(row, column)
+    assert item is not None, (row, column)
+    return item.text()
+
+
 def wait_until(qapp, condition, timeout=10.0):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -37,7 +44,7 @@ def test_local_models_names_the_candidate_and_evaluate_first_presets_the_evaluat
     wait_until(qapp, lambda: win.view is not None)
     assert "No local model is recommended yet: small-q2 is a candidate to evaluate first" in \
         win.lbl_recommended.text()
-    notes = {win.table.item(r, 0).text(): win.table.item(r, 5).text() for r in range(win.table.rowCount())}
+    notes = {cell_text(win.table, r, 0): cell_text(win.table, r, 5) for r in range(win.table.rowCount())}
     assert notes["small-q2"].startswith("candidate to evaluate") and notes["default-q2"].startswith(
         "not evaluated here")
     assert win.btn_evaluate.isEnabled() and win.evaluation_tier() == "small-q2"
@@ -54,7 +61,7 @@ def test_a_passed_tier_is_recommended_in_the_window(qapp, tmp_path, boxes):
     win = LocalModelsWindow(SimpleNamespace(), runtime_factory=lambda: rt, lang="de")
     wait_until(qapp, lambda: win.view is not None)
     assert win.lbl_recommended.text().startswith("Empfohlen für diesen Computer: small-q2")
-    notes = {win.table.item(r, 0).text(): win.table.item(r, 5).text() for r in range(win.table.rowCount())}
+    notes = {cell_text(win.table, r, 0): cell_text(win.table, r, 5) for r in range(win.table.rowCount())}
     assert notes["small-q2"].startswith("empfohlen")
     win.close()
 
@@ -87,7 +94,7 @@ def test_the_evaluation_window_measures_asks_for_the_reference_and_says_a_failur
     log = win.log.toPlainText()
     assert "tiny-q2 FAILED on this computer" in log and "5.0 tokens/s, at least 8 needed" in log
     assert win.tbl_measure.isVisible() or win.tbl_measure.rowCount() == 1
-    assert win.tbl_measure.item(0, 1).text() == "failed"
+    assert cell_text(win.tbl_measure, 0, 1) == "failed"
     assert rt.tier_checks().get("tiny-q2")["verdict"] == "failed"
     win.close()
 

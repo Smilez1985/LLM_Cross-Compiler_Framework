@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, Dict, cast
 
 import pytest
 from click.testing import CliRunner
@@ -28,6 +29,9 @@ from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy, ToolTie
 from orchestrator.tools.registry import ToolContext, ToolDenied, ToolRegistry, ToolSpec  # noqa: E402
 from tests.file_modes import MODE_640, MODE_644, MODE_666
 
+if TYPE_CHECKING:
+    from orchestrator.Core.framework import FrameworkManager
+
 
 class In(BaseModel):
     text: str = "x"
@@ -45,10 +49,11 @@ def tokens(tmp_path):
 @pytest.fixture
 def registry(tmp_path, tokens):
     reg = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"), tokens=tokens)
-    reg.writes = []
+    writes = []
+    setattr(reg, "writes", writes)   # the tests read here what the write tool got
     reg.register(ToolSpec("echo", "Echo", "Echo text", ToolTier.READ, In, Out, lambda i: Out(echoed=i.text)))
     reg.register(ToolSpec("write", "Write", "Writes", ToolTier.LOCAL_WRITE, In, Out,
-                          lambda i: reg.writes.append(i.text) or Out(echoed="written")))
+                          lambda i: writes.append(i.text) or Out(echoed="written")))
     return reg
 
 
@@ -61,7 +66,7 @@ def run(coro):
     return asyncio.run(coro)
 
 
-async def accept(ctx, params):
+async def accept(context, params) -> ElicitResult:
     return ElicitResult(action="accept", content={"approve": True})
 
 
@@ -220,7 +225,7 @@ def test_the_framework_registry_has_the_token_store(tmp_path, monkeypatch):
 
 # --- HTTP: a real server on a free loopback port -----------------------------------------------------------------
 
-INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+INIT: Dict[str, Any] = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "raw", "version": "1"}}}
 JSON_HEADERS = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
 
@@ -590,7 +595,7 @@ class FakeContext:
 
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
-                self.framework_manager = SimpleNamespace(tool_registry=registry)
+                self.framework_manager = cast("FrameworkManager", SimpleNamespace(tool_registry=registry))   # stand-in
                 return self
         return Ctx()
 

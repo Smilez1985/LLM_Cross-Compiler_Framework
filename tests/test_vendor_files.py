@@ -11,6 +11,7 @@ import os
 import stat
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -187,17 +188,20 @@ def test_the_build_stages_the_file_into_the_image_and_stops_without_it(module, s
 
 
 def test_the_build_engine_stages_vendor_files_before_the_image(module, state, tmp_path):
-    from orchestrator.Core.builder import BuildEngine
-    engine = SimpleNamespace(resolve_target_dir=lambda name: module, config=SimpleNamespace(user_state_dir=state))
-    progress = SimpleNamespace(add_log=lambda line: None)
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress
+    # Stand-ins for the engine, the build's configuration and its progress: only the fields the step reads.
+    engine = cast(BuildEngine, SimpleNamespace(resolve_target_dir=lambda name: module,
+                                               config=SimpleNamespace(user_state_dir=state)))
+    progress = cast(BuildProgress, SimpleNamespace(add_log=lambda line: None))
+    config = cast(BuildConfiguration, SimpleNamespace(target_arch="x"))
     dockerfile = tmp_path / "ctx" / "Dockerfile"
     dockerfile.parent.mkdir()
     with pytest.raises(vf.VendorProblem, match="vendor files that are not in your vendor store"):
-        BuildEngine._stage_vendor_files(engine, SimpleNamespace(target_arch="x"), progress, dockerfile)
+        BuildEngine._stage_vendor_files(engine, config, progress, dockerfile)
     name = "vendor_sdk-1.0-py3-none-any.whl"
     vf.accept(state, vf.question(module, name, fetch_text), actor="cli", accepted=True)
     vf.add_file(state, module, name, downloaded(tmp_path), actor="cli")
-    BuildEngine._stage_vendor_files(engine, SimpleNamespace(target_arch="x"), progress, dockerfile)
+    BuildEngine._stage_vendor_files(engine, config, progress, dockerfile)
     assert (dockerfile.parent / "sources" / "image-files" / "opt" / "vendor" / name).is_file()
 
 

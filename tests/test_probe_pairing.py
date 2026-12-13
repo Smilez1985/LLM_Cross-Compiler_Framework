@@ -379,7 +379,9 @@ def _sh_board(tmp_path, kit, uid, line):
     for name in ("id", "ssh-keygen"):
         (bindir / name).unlink(missing_ok=True)
     if not (bindir / "sh").exists():   # the probe starts the kit's root step with sh
-        (bindir / "sh").symlink_to(shutil.which("sh"))
+        sh = shutil.which("sh")
+        assert sh is not None
+        (bindir / "sh").symlink_to(sh)
     fp = fingerprint_of(line)
     stubs = {"id": f'case "$1" in -u) echo {uid} ;; -un) echo radxa ;; *) echo "uid={uid}" ;; esac',
              "ssh-keygen": f'echo "256 {fp} root@board.example.test (ED25519)"'}
@@ -396,7 +398,9 @@ def _run_sh(kit, root, bindir, tmp_path, *extra):
     script = kit.folder / "hardware_probe.sh"
     env = {"PATH": str(bindir), "HW_PROBE_SYSROOT": str(root),
            "HOME": str(tmp_path), "SUDO_USER": "radxa"}
-    done = subprocess.run([shutil.which("sh"), str(script), "--output", "-", "--no-toolchain", *extra],
+    sh = shutil.which("sh")
+    assert sh is not None
+    done = subprocess.run([sh, str(script), "--output", "-", "--no-toolchain", *extra],
                           capture_output=True, text=True, timeout=120, env=env, stdin=subprocess.DEVNULL, check=False)
     return done
 
@@ -466,7 +470,8 @@ def test_the_import_completes_the_pairing_once_and_keeps_the_hardware_data(tmp_p
     imported = import_probe(probes, path, label="Board A", via="cli", audit=log)
     assert imported.pairing.state == "paired" and imported.probe_id == device_id_for(fp)
     assert not [k for k in imported.profile.values if k.startswith("PAIR_")]   # never stored
-    assert TrustStore(state).pinned(fp)["probe_id"] == imported.probe_id
+    pinned = TrustStore(state).pinned(fp)
+    assert pinned is not None and pinned["probe_id"] == imported.probe_id
     stored = probes.store.device_path(imported.probe_id).read_text(encoding="utf-8")
     assert kit.offer.nonce not in stored and fp not in stored
     # importing the same file again brings the hardware data again under the board's ID; the pairing counts as done

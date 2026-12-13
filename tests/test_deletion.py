@@ -11,6 +11,7 @@ listed here, so it cannot slip in without a decision.
 import ast
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -376,13 +377,19 @@ def deletion_sites():
     return found
 
 
-ITEM = dict(kind="knowledge_snapshot", speaking_name="pre_ingest_1", full_path="/srv/lcf/knowledge_snapshots/a.gz",
-            file_name="a.gz", size_bytes=10, what="backup of the knowledge base")
+ITEM: Dict[str, Any] = dict(
+    kind="knowledge_snapshot", speaking_name="pre_ingest_1", full_path="/srv/lcf/knowledge_snapshots/a.gz",
+    file_name="a.gz", size_bytes=10, what="backup of the knowledge base")
+
+
+def item_of(name: str) -> DeletionItem:
+    fields: Dict[str, Any] = {**ITEM, "speaking_name": name, "full_path": f"/srv/lcf/{name}.gz",
+                              "file_name": f"{name}.gz"}
+    return DeletionItem(**fields)
 
 
 def plan_of(*names, modes=("trash", "permanent")):
-    items = [DeletionItem(**{**ITEM, "speaking_name": n, "full_path": f"/srv/lcf/{n}.gz", "file_name": f"{n}.gz"})
-             for n in names]
+    items = [item_of(n) for n in names]
     return DeletionPlan(items=items, total_bytes=sum(i.size_bytes for i in items), mode_offered=modes)
 
 
@@ -419,8 +426,8 @@ def test_every_deletion_path_needs_an_accepted_deletion_plan(tmp_path):
     (out / "m" / "build_info.json").write_text('{"primary": null}')
     store = ArtifactStore(out, lambda: [("a_" + "1" * 16, "output:m", {"path": str(out / "m")})], lambda: [])
     target = store.resolve("a_" + "1" * 16)
-    with pytest.raises(PermissionError):
-        store.delete("a_" + "1" * 16, None, list(target.identity), None)
+    with pytest.raises(PermissionError):   # deliberately no accepted plan: the runtime guard refuses it
+        store.delete("a_" + "1" * 16, None, list(target.identity), cast(AcceptedDeletion, None))
     with pytest.raises(PlanChanged):   # an accepted plan of something else
         store.delete("a_" + "1" * 16, None, list(target.identity), accept(plan_of("x"), "gui", "permanent"))
     assert (out / "m").is_dir()
@@ -430,7 +437,9 @@ def test_every_deletion_path_needs_an_accepted_deletion_plan(tmp_path):
     folder = tmp_path / "state" / "knowledge_snapshots"
     folder.mkdir(parents=True)
     (folder / "s1.jsonl.gz").write_bytes(b"1")
-    accepted = AcceptedDeletion(snapshot_plan(folder), "permanent", "framework")
+    listed = snapshot_plan(folder)
+    assert listed is not None
+    accepted = AcceptedDeletion(listed, "permanent", "framework")
     with pytest.raises(PermissionError):   # never through a tool, only the person's own window or terminal
         delete_snapshots(folder, accepted, audit=Audit())
     accepted = accept(snapshot_plan(folder), "gui", "permanent")
@@ -447,6 +456,7 @@ def test_every_deletion_path_needs_an_accepted_deletion_plan(tmp_path):
     snap = accept(snapshot_plan(folder), "gui", "trash")
     delete_snapshots(folder, snap, trash=trash, audit=Audit())
     empty = trash.plan()
+    assert empty is not None
     with pytest.raises(PermissionError):
         trash.empty(AcceptedDeletion(empty, "permanent", "framework"))
     assert len(trash.entries()) == 1
@@ -514,16 +524,19 @@ def test_multiple_choice_rebuilds_the_plan_from_exactly_the_ticked_items():
     plan = plan_of("a", "b", "c")
     assert choose(plan, []) is None, "nothing is ticked by default: nothing to delete"
     chosen = choose(plan, [2, 0])
+    assert chosen is not None
     assert [i.speaking_name for i in chosen.items] == ["a", "c"] and chosen.total_bytes == 20
     assert chosen.mode_offered == plan.mode_offered and chosen.sha256() != plan.sha256()
     assert chosen.sha256() == plan_of("a", "c").sha256(), "the hash covers exactly the ticked items"
     with pytest.raises(ValueError):
         choose(plan, [3])
     # A look-up again: unchanged items give the same plan; a changed or vanished one never does.
-    assert same_items(plan, chosen).sha256() == chosen.sha256()
+    again = same_items(plan, chosen)
+    assert again is not None and again.sha256() == chosen.sha256()
     changed = DeletionPlan(items=[plan.items[0], plan.items[1], plan.items[2].model_copy(update={"size_bytes": 11})],
                            total_bytes=31, mode_offered=plan.mode_offered)
-    assert same_items(changed, chosen).sha256() != chosen.sha256()
+    changed_again = same_items(changed, chosen)
+    assert changed_again is not None and changed_again.sha256() != chosen.sha256()
     assert same_items(plan_of("a", "b"), chosen) is None
     accepted = accept(chosen, "cli", "permanent")
     assert accepted.audit_extra() == {"deletion_sha256": chosen.sha256(), "answered_by": "person",

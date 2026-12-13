@@ -7,6 +7,7 @@ log_levels applies the levels per part again.
 
 import logging
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -40,9 +41,11 @@ def test_a_setting_another_process_saved_reaches_this_one_with_the_levels_per_pa
     assert cli.set("log_levels", {"ReloadProbe": "DEBUG"}) and cli.save_user_config()
     logger = get_logger("ReloadProbe")
     result = take_saved_settings(gui)
+    assert result is not None
     assert "log_levels" in result.changed and gui.get("log_levels") == {"ReloadProbe": "DEBUG"}
     assert logger.level == logging.DEBUG, "the levels per part are applied again"
-    assert take_saved_settings(gui, ["log_levels"]).changed == ()
+    again = take_saved_settings(gui, ["log_levels"])
+    assert again is not None and again.changed == ()
     assert take_saved_settings(None) is None and take_saved_settings(SimpleNamespace()) is None
 
 
@@ -55,8 +58,9 @@ def test_the_chat_panel_takes_the_keys_an_ai_app_changed(monkeypatch):
     config = object()
     panel = SimpleNamespace(feed_view=SimpleNamespace(append_entries=lambda entries: None),
                             _after_new_rows=lambda: None, ditto=None, framework=SimpleNamespace(config=config))
-    ChatPanel._on_new_entries(panel, [row(tool="update_settings", keys="build_jobs")])
-    ChatPanel._on_new_entries(panel, [row(tool="start_build")])
+    stand_in = cast(ChatPanel, panel)   # the namespace stands in for the panel
+    ChatPanel._on_new_entries(stand_in, [row(tool="update_settings", keys="build_jobs")])
+    ChatPanel._on_new_entries(stand_in, [row(tool="start_build")])
     assert taken == [(config, ["build_jobs"])]
 
 

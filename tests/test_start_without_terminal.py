@@ -316,6 +316,7 @@ class TestCrashReport:
 
     def test_gui_log_is_written_through_the_redaction(self, tmp_path):
         handler = crash_report.add_gui_log(tmp_path / "logs")
+        assert handler is not None
         try:
             logging.getLogger("llmcf.test").warning("token %s", TOKEN)
             handler.flush()
@@ -331,18 +332,21 @@ class TestCrashReport:
         monkeypatch.setattr(crash_report, "has_console", lambda: False)
         path = crash_report.report_early_crash(raised(f"broken {TOKEN}"), {"logs_dir": str(tmp_path / "logs")},
                                                message=lambda title, text: shown.append((title, text)) or True)
+        assert path is not None
         assert path.parent == tmp_path / "logs" and path.name.startswith("crash-") and path.suffix == ".txt"
         assert "RuntimeError" in path.read_text(encoding="utf-8") and TOKEN not in path.read_text(encoding="utf-8")
         assert len(shown) == 1 and path.name in shown[0][1] and TOKEN not in shown[0][1]
         again = crash_report.report_early_crash(raised("again"), {"logs_dir": str(tmp_path / "logs")},
                                                 message=lambda *a: True)
+        assert again is not None
         assert again != path and again.exists(), "a second crash in the same second gets its own file"
 
     def test_with_a_console_no_box_is_shown(self, tmp_path, monkeypatch):
         monkeypatch.setattr(crash_report, "WINDOWS", True)
         monkeypatch.setattr(crash_report, "has_console", lambda: True)
         shown = []
-        crash_report.report_early_crash(raised("x"), {"logs_dir": str(tmp_path)}, message=lambda *a: shown.append(a))
+        crash_report.report_early_crash(raised("x"), {"logs_dir": str(tmp_path)},
+                                        message=lambda *a: shown.append(a) or True)
         assert shown == []
 
 
@@ -375,7 +379,9 @@ def reporter(qapp, tmp_path, monkeypatch):
     opened, dialogs = [], []
     monkeypatch.setattr(crash_dialog, "_exec", lambda dialog: dialogs.append(dialog) or 0)
     found = crash_dialog.CrashReporter(tmp_path / "logs", opener=lambda folder: opened.append(folder) or True)
-    found.opened, found.dialogs = opened, dialogs
+    # what the fake opener and the fake dialog run saw, for the tests
+    setattr(found, "opened", opened)
+    setattr(found, "dialogs", dialogs)
     yield found
     found.deleteLater()
 

@@ -431,7 +431,8 @@ def test_the_family_table_is_the_hardware_probes():
 
 def test_the_rpm_fingerprint_is_dockers_published_one_with_its_source_named():
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert re.search(r'^DOCKER_RPM_KEY_FINGERPRINT="([0-9A-F]{40})"$', text, re.M).group(1) == RPM_FINGERPRINT
+    pinned = re.search(r'^DOCKER_RPM_KEY_FINGERPRINT="([0-9A-F]{40})"$', text, re.M)
+    assert pinned is not None and pinned.group(1) == RPM_FINGERPRINT
     head = text[:text.index("DOCKER_RPM_KEY_FINGERPRINT=")]
     assert "060A 61C5\n# 1B55 8A7F 742B 77AA C52F EB6B 621E 9F35" in head
     assert "docs.docker.com/engine/install/fedora/" in head

@@ -8,8 +8,10 @@ was introduced; they must keep passing.
 
 import json
 import os
+from typing import cast
 
 import pytest
+import requests
 
 from orchestrator.runtime.catalog import load_catalog
 from orchestrator.runtime.hardware import (GIB, GpuInfo, HardwareInfo, backend_choice, choose_model_tier,
@@ -86,6 +88,7 @@ def _budget(name, tier=None, saved=None, ctx=None):
     hw, backend = MACHINES[name]
     choice = backend_choice(hw, backend)
     model = CATALOG.model(tier) if tier else choose_model_tier(hw, CATALOG, choice)[0]
+    assert model.size is not None and model.kv_bytes_per_token is not None
     return model, hw, choice, local_budget(hw, model.size, model.kv_bytes_per_token, ctx or CATALOG.server.ctx_min,
                                            saved=saved, choice=choice)
 
@@ -138,6 +141,7 @@ def test_the_automatic_prompt_cache_is_never_larger_than_before_and_never_makes_
     hw = HardwareInfo(os="linux", arch="x86_64", ram_total=ram_gib * GIB,
                       ram_available=int(ram_gib * GIB * free_share))
     model = CATALOG.model(tier)
+    assert model.size is not None and model.kv_bytes_per_token is not None
     budget = local_budget(hw, model.size, model.kv_bytes_per_token, CATALOG.server.ctx_min)
     assert 0 <= budget.ram_mib <= max(256, min(8192, hw.ram_total // (8 * MIB)))
     ctx, _ = compute_context(model, hw, None, CATALOG.server, model_bytes=model.size, kv_kind=budget.kv_cache,
@@ -155,6 +159,7 @@ def test_a_dedicated_gpu_that_holds_the_model_keeps_the_f16_cache():
                       gpus=[GpuInfo(vendor="nvidia", name="NVIDIA Example 12G", discrete=True, vram_mib=12288,
                                     vram_free_mib=11800)])
     model = CATALOG.model("large")
+    assert model.size is not None and model.kv_bytes_per_token is not None
     gpu = backend_choice(hw, "cuda")
     budget = local_budget(hw, model.size, model.kv_bytes_per_token, CATALOG.server.ctx_min, choice=gpu)
     assert budget.kv_cache == "f16" and budget.auto["local_kv_cache"] == "f16"
@@ -238,10 +243,11 @@ def test_a_board_like_machine_gets_less_prompt_cache_and_a_quantised_kv_cache(fa
     assert state["kv_cache"] == "q8_0" and state["cache_ram"] == int(_value(argv, "--cache-ram"))
     assert state["cache_settings"] == {"local_cache_ram_mib": "auto", "local_cache_keep_minutes": "auto",
                                        "local_kv_cache": "auto"}
-    assert ep.n_ctx == int(_value(argv, "-c")) and state["n_ctx_slot"] == ep.n_ctx
+    assert ep is not None and ep.n_ctx == int(_value(argv, "-c")) and state["n_ctx_slot"] == ep.n_ctx
     status = rt.status()
     assert status.n_ctx_slot == ep.n_ctx and status.kv_cache == "q8_0" and status.build_info == "b1-fake31m"
-    assert ls.read_endpoint(rt.root).n_ctx == ep.n_ctx
+    again = ls.read_endpoint(rt.root)
+    assert again is not None and again.n_ctx == ep.n_ctx
 
 
 @POSIX_ONLY
@@ -271,6 +277,7 @@ def test_the_server_gets_exactly_the_planned_context_and_props_confirms_it(fake_
     rt.start()
     started = int(_value(_argv(rt), "-c"))
     endpoint = ls.read_endpoint(rt.root)
+    assert endpoint is not None
     assert endpoint.ctx == started == endpoint.n_ctx
     assert rt.status().ctx_confirmed is True
 
@@ -302,11 +309,11 @@ def test_props_are_read_on_loopback_with_the_key_only():
             pytest.fail("nothing is ever posted to /props")
 
     ep = ls.LocalEndpoint(base_url="http://127.0.0.1:4100/v1", api_key="k3y", model="m", port=4100, pid=1)
-    props = ls.read_props(ep, Session())
+    props = ls.read_props(ep, cast(requests.Session, Session()))   # the fake session records the requests
     assert props == ls.Props(n_ctx=8192, total_slots=1, build_info="b11429-abc", is_sleeping=True)
     assert seen == [("http://127.0.0.1:4100/props", {"Authorization": "Bearer k3y"})]
     other = ep.model_copy(update={"base_url": "http://192.0.2.10:4100/v1"})
-    assert ls.read_props(other, Session()) is None and len(seen) == 1
+    assert ls.read_props(other, cast(requests.Session, Session())) is None and len(seen) == 1
 
 
 def test_both_launchers_build_the_same_options():

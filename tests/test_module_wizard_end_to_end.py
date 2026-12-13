@@ -157,7 +157,8 @@ def test_the_probe_board_is_the_soc_and_refuses_what_is_no_board_id():
     found = probe_board({"SOC_MODEL": "BCM2712", "BOARD_MODEL": "Raspberry Pi 5 [Model B]"})
     assert found == {"board": "bcm2712", "info": {"label": "Raspberry Pi 5 Model B (bcm2712)",
                                                   "examples": ["Raspberry Pi 5 Model B"]}}
-    assert probe_board({"SOC_MODEL": "bcm2712"})["info"] == {"label": "bcm2712"}
+    bare = probe_board({"SOC_MODEL": "bcm2712"})
+    assert bare is not None and bare["info"] == {"label": "bcm2712"}
     assert probe_board({"SOC_MODEL": "a soc with spaces"}) is None
     assert probe_board({}) is None and probe_board(None) is None
     assert GNU_TRIPLETS["armv7l"] == "arm-linux-gnueabihf"

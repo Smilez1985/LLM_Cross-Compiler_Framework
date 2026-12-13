@@ -23,6 +23,7 @@ import tarfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -30,8 +31,8 @@ from orchestrator.runtime import server_policy
 from orchestrator.runtime.build.executor import BuildExecutor, BuildResult
 from orchestrator.runtime.build.recipe import PlanError
 from orchestrator.runtime.build.store import BuildStore
-from orchestrator.runtime.build.verify import Check, VerifyReport
-from orchestrator.runtime.catalog import load_catalog
+from orchestrator.runtime.build.verify import Check, Verifier, VerifyReport
+from orchestrator.runtime.catalog import LlamaCppSource, load_catalog
 from orchestrator.runtime.device import launcher
 from orchestrator.runtime.device.devices import DeviceNotFound, resolve_device, split_address
 from orchestrator.runtime.device.package import (DeviceRuntimeStore, PackageError, package_runtime,
@@ -45,7 +46,15 @@ ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "tests" / "fixtures" / "hardware_probe"
 GOLDEN = ROOT / "tests" / "fixtures" / "build_plans"
 CATALOG = load_catalog()
-PIN = CATALOG.llama_cpp.source
+
+
+def _pinned_source() -> LlamaCppSource:
+    source = CATALOG.llama_cpp.source
+    assert source is not None, "the catalog pins the llama.cpp source"
+    return source
+
+
+PIN = _pinned_source()
 HOST = ("linux", "x86_64")
 RK3566 = read_profile(PROBES / "schema2_rk3566_dietpi.txt")            # glibc 2.36, systemd
 ALPINE = read_profile(PROBES / "schema2_rk3566_alpine_musl.txt")       # musl 1.2.5, OpenRC
@@ -382,7 +391,8 @@ class TestStartScript:
 class TestSystemdUnit:
 
     def unit(self, **kw):
-        values = dict(user="dietpi", home="/home/dietpi", model="/home/dietpi/models/qwen.gguf", port=8080)
+        values: Dict[str, Any] = dict(user="dietpi", home="/home/dietpi", model="/home/dietpi/models/qwen.gguf",
+                                      port=8080)
         values.update(kw)
         return launcher.render_systemd_unit(**values)
 
@@ -461,13 +471,14 @@ class TestSettings:
 
 # --- 6. the tarball -----------------------------------------------------------------------------------------------
 
-class FakeDeviceExecutor:
-    """Builds the device plan's programs as small scripts that answer like llama.cpp, plus libgomp.so.1."""
+class FakeDeviceExecutor(BuildExecutor):
+    """Builds the device plan's programs as small scripts that answer like llama.cpp, plus libgomp.so.1 (a stand-in
+    for the real executor: it overrides build() and needs none of the executor's settings)."""
 
     def __init__(self, server=None, bench=None):
         self.server, self.bench = server, bench
 
-    def build(self, plan, *, source, work, jobs, toolchain=None, ccache_dir=None):
+    def build(self, plan, *, source, work, jobs=None, toolchain=None, ccache_dir=None):
         dirs = BuildExecutor._prepare(work)
         (dirs["logs"] / "build.log").write_text("built\n")
         files = {}
@@ -482,11 +493,12 @@ class FakeDeviceExecutor:
         for path in dirs["bin"].iterdir():
             files[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         return BuildResult(build_id=plan.build_id, work=Path(work), bin_dir=dirs["bin"], files=files, links={},
-                           duration_s=1.0, jobs=jobs, placement=plan.placement)
+                           duration_s=1.0, jobs=jobs or 1, placement=plan.placement)  # one job without a choice
 
 
-class FormatOnlyVerifier:
-    """A cross build is format-checked on the build host; its programs run on the device."""
+class FormatOnlyVerifier(Verifier):
+    """A cross build is format-checked on the build host; its programs run on the device (a stand-in for the real
+    verifier: it overrides verify() and needs none of the verifier's settings)."""
 
     def __init__(self, ok=True):
         self.ok = ok
@@ -502,6 +514,13 @@ def source(tmp_path):
     (src / "CMakeLists.txt").write_text("project(llama.cpp)\n")
     (src / "LICENSE").write_bytes(LICENCE.encode("utf-8"))  # the pinned source as git checks it out: LF
     return src
+
+
+def read_member(tar, member):
+    """The bytes of the regular file `member` of `tar` (extractfile gives None for any other member)."""
+    handle = tar.extractfile(member)
+    assert handle is not None, member
+    return handle.read()
 
 
 def stored_build(state, source, profile=RK3566, **kw):
@@ -541,15 +560,15 @@ class TestPackage:
                 assert members[f"{id16}/bin/{name}"].mode == 0o755
             assert members[f"{id16}/lib/libgomp.so.1"].isfile() and f"{id16}/bin/libgomp.so.1" not in members
             assert members[f"{id16}/{launcher.START_SCRIPT}"].mode == 0o755
-            assert tar.extractfile(f"{id16}/{launcher.START_SCRIPT}").read().decode() == \
+            assert read_member(tar, f"{id16}/{launcher.START_SCRIPT}").decode() == \
                 launcher.render_start_script()
-            assert tar.extractfile(f"{id16}/LICENSE-llama.cpp").read().decode() == LICENCE
-            assert json.loads(tar.extractfile(f"{id16}/build.json").read())["build_id"] == build.build_id
+            assert read_member(tar, f"{id16}/LICENSE-llama.cpp").decode() == LICENCE
+            assert json.loads(read_member(tar, f"{id16}/build.json"))["build_id"] == build.build_id
             assert all(m.uid == 0 and m.gid == 0 and not m.uname for m in members.values())
-            sums = tar.extractfile(f"{id16}/SHA256SUMS").read().decode().splitlines()
+            sums = read_member(tar, f"{id16}/SHA256SUMS").decode().splitlines()
             for line in sums:
                 digest, rel = line.split("  ", 1)
-                assert hashlib.sha256(tar.extractfile(f"{id16}/{rel}").read()).hexdigest() == digest
+                assert hashlib.sha256(read_member(tar, f"{id16}/{rel}")).hexdigest() == digest
             assert {line.split("  ", 1)[1] for line in sums} == {
                 n[len(id16) + 1:] for n, m in members.items() if m.isfile() and not n.endswith("SHA256SUMS")}
 
@@ -582,7 +601,8 @@ class TestPackage:
         devices = DeviceRuntimeStore(tmp_path / "state", "0123456789abcdef")
         assert devices.tarball(build) is None
         packaged = package_runtime(store, build, licence=source / "LICENSE", out_dir=devices.root)
-        assert devices.tarball(build).sha256 == packaged.sha256
+        found = devices.tarball(build)
+        assert found is not None and found.sha256 == packaged.sha256
         old = devices.root / "llama-runtime-arm64-ffffffffffffffff.tar.gz"
         old.write_bytes(b"old")
         devices.save_record({"build_id": build.build_id})
@@ -705,6 +725,7 @@ class FakeDevice:
                        .replace(" /tmp/llm_deploy.", f" {self.fakeroot}/tmp/llm_deploy.")   # the sweep's look
         env = {"HOME": str(self.home), "PATH": f"{self.stubs}:/usr/bin:/bin", "LANG": "C",
                "FAKE_LOG": str(self.log), "LLAMA_ARG_TOOLS": "all", "LLAMA_ARG_HOST": "0.0.0.0"}
+        assert SHELL is not None, "a POSIX system has a shell"
         res = subprocess.run([SHELL, "-c", moved], input=stdin, env=env, capture_output=True, timeout=120,
                              cwd=str(self.home))
         return res.returncode, res.stdout, res.stderr
@@ -871,8 +892,9 @@ class TestDeploy:
         assert os.readlink(dev.root / "current") == good.build_id[:16]
         assert not (dev.root / new.build_id[:16]).exists()
         with pytest.raises(RemoteError, match="needs the checks"):
+            no_check: Any = None   # deliberately not a check: the run-time guard of a caller without one
             deploy_runtime(RemoteShell(dev), tarball=packaged.path, tarball_sha256=packaged.sha256,
-                           build_id=new.build_id, arch="arm64", settings=USER, check=None)
+                           build_id=new.build_id, arch="arm64", settings=USER, check=no_check)
 
     def test_a_failing_build_never_reaches_the_systemd_unit(self, tmp_path, source, device_base):
         dev = FakeDevice(device_base)
@@ -942,7 +964,9 @@ class TestDeploy:
         # 26.04's rust-coreutils) the program picks its utility by the name it was started under, and a copy
         # under another name exits at once ("unknown program").
         sleeper = dev.root / first.build_id[:16] / "bin" / "sleep"
-        shutil.copy2(shutil.which("sleep"), sleeper)
+        sleep = shutil.which("sleep")
+        assert sleep is not None, "the test needs the sleep program"
+        shutil.copy2(sleep, sleeper)
         proc = subprocess.Popen([str(sleeper), "30"])
         deadline = time.monotonic() + 10
         while os.path.realpath(f"/proc/{proc.pid}/exe") != os.path.realpath(sleeper):
@@ -1040,7 +1064,7 @@ class TestDeploy:
         tampered = tmp_path / "tampered.tar.gz"
         with tarfile.open(packaged.path) as src, tarfile.open(tampered, "w:gz") as out:
             for member in src.getmembers():
-                data = src.extractfile(member).read() if member.isfile() else None
+                data = read_member(src, member) if member.isfile() else None
                 if member.name.endswith("/bin/llama-server"):
                     data = b"#!/bin/sh\necho evil\n"
                     member.size = len(data)
@@ -1124,6 +1148,7 @@ class TestOlderBuildsOnTheBoard:
         root = board_builds(dev, self.A, self.B, self.C, current=self.C)
         plan = board_cleanup_plan(older_builds(RemoteShell(dev), root), root)
         ticked = choose(plan, [[i.file_name for i in plan.items].index(self.A)])
+        assert ticked is not None
         audit = BoardAudit()
         result = remove_older_builds(RemoteShell(dev), accept(ticked, "cli", "permanent"), root=root,
                                      device_id="0" * 16, audit=audit)
@@ -1172,7 +1197,7 @@ class TestOlderBuildsOnTheBoard:
         _store, device_id = stored_device(ssh_user="dietpi")
         dev = FakeDevice(device_base)
         board_builds(dev, self.A, self.B, current=self.B)
-        TestCli.fake_ssh(None, monkeypatch, dev)
+        TestCli().fake_ssh(monkeypatch, dev)
         from rich.console import Console
         monkeypatch.setattr(cli_module, "console", Console(width=1000, color_system=None))  # one row per line, also for a long temp path
         res = invoke_plain("device", "runtime", "prune", "ZERO 3W", "--on-device")
@@ -1190,8 +1215,9 @@ class TestOlderBuildsOnTheBoard:
         assert not (dev.root / self.A).exists() and (dev.root / self.B).is_dir() and "Deleted" in res.out
 
 
-class ScriptedShell:
-    """A device that answers the facts script with a fixed text."""
+class ScriptedShell(RemoteShell):
+    """A device that answers the facts script with a fixed text (a stand-in for the real shell: it overrides run()
+    and opens no session)."""
 
     def __init__(self, out, status=0):
         self.out, self.status = out, status
@@ -1586,9 +1612,11 @@ def test_gui_ssh_probe_sends_the_probe_on_stdin_and_stores_the_profile(qapp, tmp
     from test_hardware_probe import FakeDevice as ProbeDevice, make_sysroot, tool_dir
 
     board = ProbeDevice(make_sysroot(tmp_path, "rk3566"), tool_dir(tmp_path))
-    board.get_transport = lambda: SimpleNamespace(get_remote_server_key=lambda: FakeHostKey())
-    board.open_sftp = lambda: pytest.fail("the GUI probe must not upload a script")
-    board.close = lambda: None
+    monkeypatch.setattr(board, "get_transport", lambda: SimpleNamespace(get_remote_server_key=lambda: FakeHostKey()),
+                        raising=False)
+    monkeypatch.setattr(board, "open_sftp", lambda: pytest.fail("the GUI probe must not upload a script"),
+                        raising=False)
+    monkeypatch.setattr(board, "close", lambda: None, raising=False)
     monkeypatch.setattr(builder_tab, "PARAMIKO_AVAILABLE", True)
     monkeypatch.setattr(ssh_trust, "connect", lambda host, user, state, port=22, password=None: board)
     worker = builder_tab.SSHProbeWorker("192.0.2.10", "dietpi", None, tmp_path / "state", tmp_path / "probes")
@@ -1631,7 +1659,8 @@ def test_a_cli_consent_is_written_to_the_real_audit_log(tmp_path, monkeypatch):
     # the CLI's one opener of the person's device rows (round 25 Q3: _device_audit, the registry's log or audit.db)
     monkeypatch.setattr(cli_module, "_state_dir", lambda ctx: tmp_path)
     monkeypatch.setattr(cli_module, "_device_audit", lambda ctx, state: audit)
-    cli_module._record_consent(None, "device_runtime_deploy", {"device": "dev-1"}, "systemd unit allowed")
+    cli_module._record_consent(cli_module.FrameworkContext(), "device_runtime_deploy", {"device": "dev-1"},
+                               "systemd unit allowed")
     entry = audit.entries(1)[0]
     assert (entry["tool"], entry["outcome"], entry["approved"]) == ("device_runtime_deploy", "ok", 1)
     extra = entry["extra"] if isinstance(entry["extra"], dict) else json.loads(entry["extra"])

@@ -17,12 +17,13 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 import yaml
 
 from conftest import NO_POSIX_BASH, REPO_ROOT, posix_shell
-from orchestrator.Core.builder import BuildProgress, BuildStatus, ModelFormat
+from orchestrator.Core.builder import BuildEngine, BuildProgress, BuildStatus, ModelFormat
 from test_foundation import FakeOrchestrator
 from test_review_capabilities_paths import (HF_MODEL, ROCKCHIP_DIR, FakeDeploymentManager, build_start,
                                             framework_with_targets, make_cli, no_docker, write_manifest)
@@ -81,7 +82,7 @@ class TestVersionStrings:
 
     def test_module_docstring_has_no_stale_version(self):
         from orchestrator import cli as cli_module
-        assert not re.search(r"v\d+\.\d+\.\d+", cli_module.__doc__)
+        assert cli_module.__doc__ is not None and not re.search(r"v\d+\.\d+\.\d+", cli_module.__doc__)
 
     def test_version_option(self):
         from orchestrator import __version__
@@ -362,7 +363,8 @@ class TestCtrlC:
         from orchestrator import cli as cli_module
         from orchestrator.Core.orchestrator import LLMOrchestrator
         engine = RunningEngine(REPO_ROOT / "targets")
-        orch = LLMOrchestrator(booted_framework.config, build_engine=engine)
+        # The fake deliberately replaces the build engine: its build runs until it is cancelled.
+        orch = LLMOrchestrator(booted_framework.config, build_engine=cast(BuildEngine, engine))
         booted_framework.orchestrator = orch
         cli = make_cli(booted_framework, tmp_path, monkeypatch)
 
@@ -436,6 +438,7 @@ class TestCtrlC:
             raise KeyboardInterrupt
 
         monkeypatch.setattr(cli_module, "_pause", interrupt)
+        from orchestrator.Core.orchestrator import LLMOrchestrator
         from test_review_capabilities_paths import CliOrchestrator
 
         class Running(CliOrchestrator):
@@ -445,7 +448,8 @@ class TestCtrlC:
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
                 self.framework_manager = booted_framework
-                self.orchestrator = Running()
+                # The fake deliberately replaces the orchestrator: it only reports the workflows it holds.
+                self.orchestrator = cast(LLMOrchestrator, Running())
                 return self
 
         printed = quiet_console(monkeypatch)
@@ -564,6 +568,7 @@ def state_dir():
 
 
 class TestScan:
+    kwargs: Dict[str, Any] = {}   # the keyword arguments of the last faked run of the probe script
 
     def fake_probe(self, monkeypatch, write=True, content="ARCH=aarch64\n"):
         """The fallback script, faked where the probe service runs it (orchestrator/runtime/probe_service.py)."""
@@ -630,7 +635,7 @@ class TestScan:
         written = read_profile(tmp_path / "probes" / "board.txt")
         assert written == board_profile()
         stored = ProfileStore(state_dir()).load_local()
-        assert stored == board_profile().stable() and "RAM_AVAILABLE_MB" not in stored
+        assert stored is not None and stored == board_profile().stable() and "RAM_AVAILABLE_MB" not in stored
         assert "disk_path" in seen
 
     def test_json_view(self, tmp_path, monkeypatch):
@@ -656,6 +661,7 @@ class TestScan:
         assert result.code == 0, result.out
         assert len(calls) == 1 and "fallback script" in result.out and "probe file missing" in result.out
         stored = ProfileStore(state_dir()).load_local()
+        assert stored is not None
         assert stored.converted and stored.get("ARCH") == "arm64"  # the fake script wrote a schema 1 line
         assert "run the probe again" in result.out
 
@@ -972,6 +978,7 @@ def test_doctor_tier_help_names_only_existing_fixes():
     assert "deletes exactly those you pick and confirm in a terminal" in text
     assert "Docker build cache is never cleared" in text and "removes" not in text
     from orchestrator.Core import doctor
+    assert doctor.__doc__ is not None
     assert "create a folder" not in doctor.__doc__  # the module's description of the tiers is true as well
 
 

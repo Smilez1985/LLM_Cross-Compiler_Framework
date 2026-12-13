@@ -9,6 +9,7 @@ import json
 import time
 import zipfile
 from pathlib import Path
+from typing import Any, List
 from types import SimpleNamespace
 
 import pytest
@@ -177,7 +178,7 @@ def test_take_in_checks_asks_for_the_licence_and_puts_the_files_in_place(framewo
     assert archive.taken["actor"] == "cli" and archive.taken["licence_accepted"] is True
     from orchestrator.Core.disk_plan import folder as cfg_folder
     copy = local_copy(cfg_folder(framework, "cache_dir", "cache"), models(framework), REPO, COMMIT)
-    assert copy.where == "model_archive" and copy.path == archive.model_folder
+    assert copy is not None and copy.where == "model_archive" and copy.path == archive.model_folder
     labels = {m.label: m for m in models_here(framework, for_ai=True)}
     assert f"{REPO}@{COMMIT}" in labels and labels[f"{REPO}@{COMMIT}"].where == "model_archive"
     nothing_left = ma.store_root(models(framework)) / ma.QUARANTINE
@@ -209,7 +210,7 @@ def test_only_the_person_takes_an_archive_in(framework, hub, tmp_path):
 def rewrite(src: Path, dest: Path, change) -> Path:
     """A copy of the archive with `change(members)` applied: members is a list of [ZipInfo, bytes]."""
     with zipfile.ZipFile(src) as zf:
-        members = [[i, zf.read(i.filename)] for i in zf.infolist()]
+        members: List[List[Any]] = [[i, zf.read(i.filename)] for i in zf.infolist()]
     change(members)
     import warnings
     with warnings.catch_warnings(), zipfile.ZipFile(dest, "w") as out:
@@ -556,7 +557,7 @@ def test_build_menu_opens_the_model_archives_window(qapp, framework):
     from PySide6.QtWidgets import QWidget
     from orchestrator.gui.menus import models as menu
     window = QWidget()
-    window.framework = framework
+    setattr(window, "framework", framework)   # the main window's framework, which the menu reads
     dialog = menu.open_archives(window)
     try:
         assert dialog.objectName() == "dlg_model_archives" and menu.open_archives(window) is dialog

@@ -197,9 +197,9 @@ def test_ui_text_reads_the_formal_overlay_only_for_german_with_sie(form):
 
 def _module(monkeypatch, name, texts, formal=None):
     module = types.ModuleType(name)
-    module.TEXTS = texts
+    setattr(module, "TEXTS", texts)
     if formal is not None:
-        module.FORMAL = formal
+        setattr(module, "FORMAL", formal)
     monkeypatch.setitem(sys.modules, name, module)
     return name
 

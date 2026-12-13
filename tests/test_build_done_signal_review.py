@@ -108,18 +108,24 @@ def test_the_cli_waits_for_the_end_announcement_and_the_doorbell(monkeypatch):
 
 # --- 2. plain mqtt only for a broker that is surely this computer -------------------------------------------------
 
+def sure_broker(config):
+    broker = broker_of(config)
+    assert broker is not None
+    return broker
+
+
 @pytest.mark.parametrize("url", ["mqtt://broker.localhost:1883", "mqtt://evil.localhost."])
 def test_a_name_under_localhost_needs_tls(url):
     config = Config(mqtt_broker_url=url)
     with pytest.raises(DoorbellRefused) as refused:
-        check_broker(broker_of(config), config, password=True)
+        check_broker(sure_broker(config), config, password=True)
     assert refused.value.code == "no_tls"
 
 
 @pytest.mark.parametrize("url", ["mqtt://localhost:1883", "mqtt://LOCALHOST", "mqtt://127.0.0.1", "mqtt://[::1]"])
 def test_this_computer_still_takes_plain_mqtt(url):
     config = Config(mqtt_broker_url=url)
-    check_broker(broker_of(config), config, password=True)
+    check_broker(sure_broker(config), config, password=True)
 
 
 # --- 3. a build Ditto only cancelled gives it no turn -------------------------------------------------------------
@@ -143,6 +149,7 @@ def test_the_persons_build_that_ditto_cancelled_gives_no_turn(tmp_path, no_waits
     # the producer's row of the person's build that Ditto cancelled: its caller is Ditto (the canceller)
     row = row_for_build({"request_id": REQ, "status": "cancelled", "end_reason": "cancelled", "owner": "",
                          "cancelled_by": "ditto"})
+    assert row is not None
     assert row.caller == "ditto" and row.params["by"] == "ditto"
     assert BuildTurns().offer(_row("cancelled", "ditto", "ditto")) is None
 

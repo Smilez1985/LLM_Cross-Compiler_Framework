@@ -19,6 +19,7 @@ import os
 import tarfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -216,7 +217,7 @@ def engine(tmp_path, monkeypatch):
 
 
 def config(**overrides):
-    values = dict(build_id="b1", timestamp="t", model_source="acme/tiny-model", target_arch="Rockchip",
+    values: Dict[str, Any] = dict(build_id="b1", timestamp="t", model_source="acme/tiny-model", target_arch="Rockchip",
                   target_format=ModelFormat.GGUF, output_dir="out", quantization="Q4_K_M", target_board="rk3566",
                   target_pack_sha256="f" * 64)
     values.update(overrides)

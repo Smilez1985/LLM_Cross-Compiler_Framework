@@ -73,7 +73,9 @@ def test_a_card_and_its_model_are_a_pair(tmp_path):
 
 
 def test_a_builds_cards_are_checked_when_its_artefact_is_taken_in(tmp_path):
-    from orchestrator.Core.builder import BuildEngine
+    from typing import cast
+
+    from orchestrator.Core.builder import BuildEngine, BuildProgress
     from orchestrator.utils.helpers import sha256_file
     good, bad, bare = (tmp_path / f"{n}.rknn" for n in ("good", "bad", "bare"))
     for p in (good, bad, bare):
@@ -90,7 +92,8 @@ def test_a_builds_cards_are_checked_when_its_artefact_is_taken_in(tmp_path):
             self.warnings.append(text)
     arts = [{"file": p.name, "sha256": sha256_file(p)} for p in (good, bad, bare)] + [{"file": "x.gguf", "sha256": ""}]
     progress = Progress()
-    cards = BuildEngine._model_cards(tmp_path, arts, progress)
+    # the stand-in collects the warnings the real BuildProgress would show
+    cards = BuildEngine._model_cards(tmp_path, arts, cast(BuildProgress, progress))
     assert [(c["file"], c["result"]) for c in cards] == [("good.rknn", "passed"), ("bad.rknn", "refused"),
                                                         ("bare.rknn", "missing")]
     assert "yolo-dfl" in cards[0]["detail"] and len(progress.warnings) == 2

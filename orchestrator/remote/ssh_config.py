@@ -47,7 +47,7 @@ import logging
 import os
 import re
 from dataclasses import dataclass, field
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Dict, List, Optional, Sequence, Tuple
 
 CONFIG_NAME = "ssh_config"
@@ -173,7 +173,7 @@ def tokens(text: str) -> str:
     return str(text).replace("%", "%%")
 
 
-def argument(path: Path) -> str:
+def argument(path: PurePath) -> str:
     """The file as the argument of -F: OpenSSH opens it as written (no token expansion, no '~'); a Windows path is
     written with forward slashes, which OpenSSH for Windows reads as the same path (subprocess quotes a space)."""
     return path.as_posix() if isinstance(path, PureWindowsPath) or os.name == "nt" else str(path)

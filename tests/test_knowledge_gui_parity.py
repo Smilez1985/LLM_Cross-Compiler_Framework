@@ -35,6 +35,33 @@ def usage(free, total=100 * GB):
     return lambda path: shutil._ntuple_diskusage(total, total - free, free)
 
 
+def status_of(dialog):
+    """The storage status the snapshots window shows (it always reads one)."""
+    status = dialog.storage_status
+    assert status is not None
+    return status
+
+
+def disk_of(dialog):
+    """The verdict on the next snapshot the snapshots window shows (it always reads one)."""
+    disk = dialog.snapshot_disk
+    assert disk is not None
+    return disk
+
+
+def cell(table, row, column):
+    """The item of a filled cell of a QTableWidget."""
+    item = table.item(row, column)
+    assert item is not None, (row, column)
+    return item
+
+
+def header_text(table, column):
+    item = table.horizontalHeaderItem(column)
+    assert item is not None, column
+    return item.text()
+
+
 def wait_until(qapp, condition, seconds=60):
     deadline = time.monotonic() + seconds
     while not condition() and time.monotonic() < deadline:
@@ -66,14 +93,14 @@ def test_the_snapshots_window_says_beforehand_whether_the_next_snapshot_fits(tmp
     try:
         assert calls and calls[0][0] == Path(tmp_path), "the core function of `llm-cli knowledge snapshots`"
         text = dialog.disk.text()
-        assert dialog.snapshot_disk.verdict == "does_not_fit"
+        assert disk_of(dialog).verdict == "does_not_fit"
         assert ui_text("snapshots.next.no_room", lang, size=format_size(3_000_000, lang)) in text
         assert ui_text("snapshots.next.step", lang) in text
         # wave 6 (design A.1, changed on purpose): the window names the place, never the CLI's commands, which
         # the command line's warning keeps
         assert "llm-cli" not in text and "terminal" not in text
         if lang == "en":
-            assert "llm-cli knowledge snapshots prune" in dialog.snapshot_disk.warning()
+            assert "llm-cli knowledge snapshots prune" in disk_of(dialog).warning()
     finally:
         dialog.close()
     monkeypatch.setattr(ks, "_disk_usage", usage(int(3.5 * GB)))
@@ -118,7 +145,7 @@ def test_convert_now_is_offered_before_any_attempt_and_runs_off_the_gui_thread(q
     told = boxes(monkeypatch)
     dialog = window.KnowledgeSnapshotsDialog(state, framework=framework, lang=lang)
     try:
-        assert dialog.storage_status.state == "" and dialog.storage_status.reason_code == "not_converted"
+        assert status_of(dialog).state == "" and status_of(dialog).reason_code == "not_converted"
         assert not dialog.btn_convert.isHidden() and dialog.btn_convert.isEnabled()
         assert dialog.btn_convert.text() == ui_text("storage.convert.now", lang)
         text = dialog.storage.text()
@@ -128,11 +155,11 @@ def test_convert_now_is_offered_before_any_attempt_and_runs_off_the_gui_thread(q
         assert ui_text("storage.converting", lang) in dialog.storage.text()
         assert wait_until(qapp, lambda: bool(told))
         assert rag.threads and rag.threads[0] != threading.current_thread().name
-        assert ui_text("storage.convert.done", lang, points=dialog.storage_status.points) in told[-1]
-        assert dialog.btn_convert.isHidden() and dialog.storage_status.state == "converted"
+        assert ui_text("storage.convert.done", lang, points=status_of(dialog).points) in told[-1]
+        assert dialog.btn_convert.isHidden() and status_of(dialog).state == "converted"
         assert ui_text("storage.used.edge", lang, folder=str(state / "qdrant_edge")) in dialog.storage.text()
         assert ui_text("storage.old.folder.kept", lang, folder=str(state / "qdrant"),
-                       size=format_size(dialog.storage_status.old_folder_bytes, lang)) in dialog.storage.text()
+                       size=format_size(status_of(dialog).old_folder_bytes, lang)) in dialog.storage.text()
         assert not dialog.btn_old.isHidden(), "the old folder is offered for deletion only now"
     finally:
         dialog.close()
@@ -187,7 +214,7 @@ def test_the_storage_line_is_shown_in_every_other_state(tmp_path, monkeypatch):
                                              lang="en")
     try:
         assert ui_text("storage.reason.engine_missing", "en") in dialog.storage.text()
-        assert dialog.btn_convert.isHidden() and dialog.storage_status.reason_code == "engine_missing"
+        assert dialog.btn_convert.isHidden() and status_of(dialog).reason_code == "engine_missing"
     finally:
         dialog.close()
     # Qdrant Edge in use but not loadable: refused with the reason, the old folder never stands in.
@@ -195,8 +222,8 @@ def test_the_storage_line_is_shown_in_every_other_state(tmp_path, monkeypatch):
     try:
         text = dialog.storage.text()
         assert ui_text("storage.used.none", "de", reason=ui_text("storage.reason.edge_unavailable", "de")) in text
-        assert ui_text("storage.converted", "de", when=dialog.storage_status.converted_at[:16].replace("T", " "),
-                       points=dialog.storage_status.points) in text
+        assert ui_text("storage.converted", "de", when=status_of(dialog).converted_at[:16].replace("T", " "),
+                       points=status_of(dialog).points) in text
     finally:
         dialog.close()
 
@@ -257,17 +284,17 @@ def test_the_sources_window_lists_by_kind_through_the_core_off_the_gui_thread(qa
     try:
         assert wait_until(qapp, lambda: dialog.table.rowCount() == 3)
         assert calls[0][0] == "any" and calls[0][1] != threading.current_thread().name
-        headers = [dialog.table.horizontalHeaderItem(c).text() for c in range(dialog.table.columnCount())]
+        headers = [header_text(dialog.table, c) for c in range(dialog.table.columnCount())]
         assert headers == [ui_text(k, lang) for k in window.COLUMNS]
-        row = [dialog.table.item(0, c).text() for c in range(len(window.COLUMNS))]
+        row = [cell(dialog.table, 0, c).text() for c in range(len(window.COLUMNS))]
         # Hidden text left out before storing (recon P1): kind by kind in a fixed order, in the window's language.
         left_out = (f"{ui_text('sources.removed.display_none', lang)} 2, "
                     f"{ui_text('sources.removed.invisible_characters', lang)} 5")
         assert row == ["https://docs.example/a", ui_text("sources.filter.web", lang), "-", left_out, "MIT",
                        "(c) 2026 A <a href=x>", ui_text("sources.carried.full_text", lang), "MIT allows it"]
         removed = window.COLUMNS.index("sources.col.removed")
-        assert [dialog.table.item(r, removed).text() for r in (1, 2)] == [ui_text("sources.removed.none", lang), "-"]
-        assert "&lt;b&gt;A&lt;/b&gt;" in dialog.table.item(0, 0).toolTip(), "the title is plain text"
+        assert [cell(dialog.table, r, removed).text() for r in (1, 2)] == [ui_text("sources.removed.none", lang), "-"]
+        assert "&lt;b&gt;A&lt;/b&gt;" in cell(dialog.table, 0, 0).toolTip(), "the title is plain text"
         assert dialog.summary.text() == ui_text("sources.totals", lang, n=3, full=1, facts=1)
         dialog.kind.setCurrentIndex(dialog.kind.findData("web"))
         assert wait_until(qapp, lambda: dialog.shown_kind == "web")
@@ -818,7 +845,9 @@ def test_export_a_finished_build_chooses_its_build_info(qapp, tmp_path, monkeypa
         dialog.kind.setCurrentIndex(dialog.kind.findData("recipe"))
         dialog._check()
         assert dialog.problem.text() and dialog.result() == 0
-        dialog.findChild(type(dialog.btn_next), "btn_zoo_export_build").click()
+        button = dialog.findChild(type(dialog.btn_next), "btn_zoo_export_build")
+        assert button is not None
+        button.click()
         dialog._check()
         assert dialog.values() == ("recipe", str(tmp_path / "build_info.json")) and dialog.result() == 1
         dialog.kind.setCurrentIndex(dialog.kind.findData("knowledge"))

@@ -138,7 +138,7 @@ class TestTheVerdict:
         long = call.ExpertVerdict(verdict="doubtful", reasons=["x " * 400, "  "])
         assert len(long.reasons) == 1 and len(long.reasons[0]) == 400
         with pytest.raises(ValueError):
-            call.ExpertVerdict(verdict="maybe")
+            call.ExpertVerdict(verdict="maybe")  # ty: ignore[invalid-argument-type] - the refused case
 
     def test_the_lines_say_when_it_did_not_search(self):
         from orchestrator.llm.model_prices import Cost
@@ -201,7 +201,8 @@ class TestThePlan:
     def test_the_expert_s_searcher_runs_web_search_as_the_expert_and_nothing_else(self, archive):
         registry = Registry()
         fw = framework(archive, FakeClient([]), registry)
-        asked = object()
+        def asked(*args):   # the person's confirm, handed on as it is
+            return True
         search = call.framework_searcher(fw, asked)
         assert "example5.org" in search("web_search", {"query": "RK3588"})
         (name, arguments, actor, confirm), = registry.calls
@@ -254,13 +255,14 @@ class TestTheCall:
         the_plan = call.plan(fw, entry_of(archive), 1_000, expert_check=usable_check())
         for actor in ("mcp", "framework", "", None):
             with pytest.raises(PermissionError):
-                call.ask(fw, the_plan, actor, without_balance=True)
+                call.ask(fw, the_plan, actor, without_balance=True)  # ty: ignore[invalid-argument-type] - refused case
 
     def test_knowledge_only_with_the_json_task_its_effort_and_the_person_s_limit(self, archive):
         client = FakeClient([verdict_result(VERDICT)])
         fw = framework(archive, client)
         the_plan = call.plan(fw, entry_of(archive), 3_000, expert_check=usable_check())
         result = call.ask(fw, the_plan, "gui", without_balance=True)
+        assert result.verdict is not None
         request, = client.requests
         assert (request.task, request.effort, request.max_tokens) == ("json", "high", 3_000)
         assert request.output_model is call.ExpertVerdict and not request.tools and request.server_search is None
@@ -278,6 +280,7 @@ class TestTheCall:
         result = call.ask(fw, the_plan, "cli", without_balance=True,
                           execute_tool=lambda name, args: searched.append((name, args))
                           or "1. RK3588 datasheet https://example5.org/datasheet/ (2026)")
+        assert result.verdict is not None
         assert searched == [("web_search", {"query": "RK3588 NPU INT8 TOPS 0"})]
         assert [t.name for t in client.requests[0].tools] == ["web_search"] and client.fallbacks == [False, False]
         assert result.web == call.WEB_FRAMEWORK and result.searches == 1 and result.verdict.searched
@@ -302,6 +305,7 @@ class TestTheCall:
         fw = framework(archive, client)
         the_plan = call.plan(fw, entry_of(archive), 2_000, 4, expert_check=provider_check())
         result = call.ask(fw, the_plan, "gui", without_balance=True)
+        assert result.verdict is not None
         request, = client.requests
         assert request.server_search.tool == "web_search_20260318" and request.server_search.max_uses == 4
         assert not request.tools and client.fallbacks == [False]
@@ -318,6 +322,7 @@ class TestTheCall:
         fw = framework(archive, client)
         the_plan = call.plan(fw, entry_of(archive), 2_000, 2, expert_check=provider_check())
         result = call.ask(fw, the_plan, "gui", without_balance=True)
+        assert result.verdict is not None
         assert result.verdict.searched is False and result.verdict.new_sources == []
 
     def test_without_an_executor_it_answers_from_knowledge(self, archive):

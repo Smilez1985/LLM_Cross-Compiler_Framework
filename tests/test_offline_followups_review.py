@@ -20,6 +20,7 @@ import ssl
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -251,7 +252,10 @@ def test_a_qdrant_client_opened_online_is_not_used_once_offline_mode_is_on(names
     settings = Settings(qdrant_url="https://qdrant.example.com:6333")
     framework = SimpleNamespace(config=settings, info=None,
                                 secrets_manager=SimpleNamespace(get_secret=lambda key: "key-123"))
-    rag = RAGManager(framework, embedder=SimpleNamespace(model_id="test-model", dim=4), sparse_embedder=object())
+    from orchestrator.rag.embeddings import DenseEmbedder, SparseEmbedder
+    # stand-in embedders: opening the store reads only the model id and the size
+    rag = RAGManager(framework, embedder=cast(DenseEmbedder, SimpleNamespace(model_id="test-model", dim=4)),
+                     sparse_embedder=cast(SparseEmbedder, object()))
     store = rag._ensure_store()
     assert len(opened) == 1 and "transport" not in opened[0], "online: qdrant-client as before"
     assert rag._ensure_store() is store, "online the open client is used again"

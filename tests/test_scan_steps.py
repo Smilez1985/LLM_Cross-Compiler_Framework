@@ -191,6 +191,7 @@ class TestScanDevice:
         assert (info["label"], info["address"]) == ("ZERO 3W", "192.0.2.10:2222")
         assert store.load_deploy_settings(device_id)["ssh_user"] == "dietpi"
         trusted = TrustedDevices(state).get(device_id)
+        assert trusted is not None
         assert scan.trusted == trusted and trusted.paired and trusted.label == "ZERO 3W"
         assert (trusted.host, trusted.port, trusted.trusted_via) == ("192.0.2.10", 2222, "gui")
         (args, kwargs), = audited

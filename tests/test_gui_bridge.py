@@ -19,6 +19,7 @@ import time
 from multiprocessing.connection import Client, answer_challenge, deliver_challenge
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Optional
 
 import pytest
 
@@ -43,12 +44,20 @@ def app(name="Claude Code", actor="mcp", confirm=yes, **extra):
                        client=f"{name} 2.1 (stdio)", **extra)
 
 
+def bridge_info(state) -> gui_bridge.BridgeInfo:
+    """The bridge's key file that must be there."""
+    info = gui_bridge.read_info(state)
+    assert info is not None
+    return info
+
+
 class Window:
     """A framework window made of plain fields: the build form with a model, a switch, a secret and a note."""
 
     def __init__(self):
         self.state = {"model": "", "use_gpu": True, "api_key": FAKE_KEY, "notes": ""}
         self.shown = []
+        self.server: Optional[gui_bridge.BridgeServer] = None   # the window fixture starts it
         fields = [
             GuiField("model", "Model", "Modell", "model", lambda: self.state["model"], self._setter("model")),
             GuiField("use_gpu", "Use the GPU for the build", "GPU", "bool", lambda: self.state["use_gpu"],
@@ -204,7 +213,7 @@ def test_a_window_that_crashed_leaves_nothing_that_answers(booted_framework):
     win = Window()
     server = gui_bridge.BridgeServer(state_dir(fm), bridge_handler(fm, lambda: win.surface))
     assert server.start()
-    info = gui_bridge.read_info(state_dir(fm))
+    info = bridge_info(state_dir(fm))
     key_file = state_dir(fm) / gui_bridge.BRIDGE_FOLDER / gui_bridge.INFO_FILE
     left_behind = key_file.read_text(encoding="utf-8")
     server.stop()   # the process died: its endpoint is gone, the key file stays behind
@@ -216,7 +225,7 @@ def test_a_window_that_crashed_leaves_nothing_that_answers(booted_framework):
     assert exc.value.blocker == "gui_not_open"
     again = gui_bridge.BridgeServer(state_dir(fm), bridge_handler(fm, lambda: win.surface))
     assert again.start(), again.note
-    assert gui_bridge.read_info(state_dir(fm)).instance != info.instance
+    assert bridge_info(state_dir(fm)).instance != info.instance
     again.stop()
 
 
@@ -276,7 +285,7 @@ def test_a_key_file_of_the_other_system_reads_as_no_window(booted_framework):
                        else ("AF_PIPE", gui_bridge.PIPE_PREFIX + "0" * 32))
     write_private(folder / gui_bridge.INFO_FILE,
                   gui_bridge.BridgeInfo(family, address, os.urandom(32), 1, "elsewhere").to_json())
-    assert gui_bridge.read_info(state_dir(fm)).family == family
+    assert bridge_info(state_dir(fm)).family == family
     assert not gui_bridge.gui_open(state_dir(fm))
     with pytest.raises(gui_bridge.GuiNotOpen):
         gui_bridge.call(state_dir(fm), {"op": "ping"}, timeout=2)
@@ -297,7 +306,7 @@ def test_a_key_file_of_the_other_system_reads_as_no_window(booted_framework):
 @POSIX_MODES_ONLY
 def test_the_bridge_lives_in_a_private_folder_with_a_private_key(booted_framework, window):
     folder = state_dir(booted_framework) / gui_bridge.BRIDGE_FOLDER
-    info = gui_bridge.read_info(state_dir(booted_framework))
+    info = bridge_info(state_dir(booted_framework))
     assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700 and os.stat(folder).st_uid == os.geteuid()
     key_file = folder / gui_bridge.INFO_FILE
     assert stat.S_IMODE(os.stat(key_file).st_mode) == 0o600
@@ -312,7 +321,7 @@ def test_the_bridge_lives_in_a_private_folder_with_a_private_key(booted_framewor
 def test_a_process_without_the_key_is_refused_and_reaches_nothing(booted_framework, window):
     handled = []
     window.server.handler = lambda request: handled.append(request) or {"ok": True}
-    info = gui_bridge.read_info(state_dir(booted_framework))
+    info = bridge_info(state_dir(booted_framework))
     guess = gui_bridge.BridgeInfo(info.family, info.address, os.urandom(32), 0, "guess")
     with pytest.raises(gui_bridge.GuiNotOpen):
         gui_bridge._exchange(guess, {"op": "run", "input": {"action": "read_form"}}, 5)
@@ -383,7 +392,7 @@ def test_another_person_on_the_same_computer_cannot_reach_the_bridge(booted_fram
                                                  "/usr/bin/python3") if p and _runnable_by_anyone(p)), None)
     if python is None:
         pytest.skip("no Python on this computer that another account may run")
-    info = gui_bridge.read_info(state_dir(booted_framework))
+    info = bridge_info(state_dir(booted_framework))
     key_file = state_dir(booted_framework) / gui_bridge.BRIDGE_FOLDER / gui_bridge.INFO_FILE
     probe = ("import sys\nfrom multiprocessing.connection import Client\nout = []\n"
              "try:\n    open(sys.argv[1], 'rb').read()\n    out.append('key read')\n"
@@ -412,7 +421,7 @@ def test_the_bridge_never_unpickles_what_it_receives(booted_framework, window, t
     class Boom:
         def __reduce__(self):
             return (Path.touch, (marker,))
-    info = gui_bridge.read_info(state_dir(booted_framework))
+    info = bridge_info(state_dir(booted_framework))
     conn = Client(info.address, family=info.family)
     try:
         answer_challenge(conn, info.key)
@@ -429,7 +438,7 @@ def test_the_bridge_never_unpickles_what_it_receives(booted_framework, window, t
 
 def test_the_key_and_the_address_never_reach_an_ai_or_the_log(booted_framework, window, caplog):
     fm = booted_framework
-    info = gui_bridge.read_info(state_dir(fm))
+    info = bridge_info(state_dir(fm))
     out = call(fm, "read_form", form="builder").model_dump_json()
     window.server.stop()
     with pytest.raises(ToolError) as exc:
@@ -475,7 +484,7 @@ def test_windows_uses_a_named_pipe_with_a_random_name(tmp_path):
     info = gui_bridge.BridgeInfo("AF_PIPE", first[1], os.urandom(32), 1, "abc")
     from orchestrator.Core.vault_key import write_private
     write_private(folder / gui_bridge.INFO_FILE, info.to_json())
-    assert gui_bridge.read_info(tmp_path / "state").address == first[1]
+    assert bridge_info(tmp_path / "state").address == first[1]
     write_private(folder / gui_bridge.INFO_FILE, info.to_json().replace("llmcf-gui-", "someone-else-"))
     assert gui_bridge.read_info(tmp_path / "state") is None
 
@@ -485,7 +494,7 @@ def test_a_long_per_user_folder_puts_the_socket_into_a_private_temporary_folder(
     deep = tmp_path / ("d" * 60) / ("e" * 60)
     server = gui_bridge.BridgeServer(deep, lambda request: {"ok": True, "echo": request.get("op")})
     assert server.start(), server.note
-    info = gui_bridge.read_info(deep)
+    info = bridge_info(deep)
     sock = Path(info.address)
     assert len(os.fsencode(info.address)) <= gui_bridge.SOCKET_PATH_MAX and sock.parent.name.startswith("llmcf-gui-")
     assert stat.S_IMODE(os.stat(sock.parent).st_mode) == 0o700
@@ -577,7 +586,7 @@ def test_an_mcp_client_fills_the_window_through_the_real_server(booted_framework
     from orchestrator.tools.tool_sets import COMPACT_SET, load_builtin
     asked = []
 
-    async def accept(ctx, params):
+    async def accept(context, params):
         asked.append(params.message)
         return ElicitResult(action="accept", content={"approve": True})
     server = mcp_server.build_mcp_server(booted_framework)

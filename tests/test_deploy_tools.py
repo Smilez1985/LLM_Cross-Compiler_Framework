@@ -64,7 +64,7 @@ def asking(answer=True):
         from orchestrator.tools.registry import current_question
         asked.append(current_question() or "")
         return answer
-    confirm.asked = asked
+    setattr(confirm, "asked", asked)   # the tests read the questions here
     return confirm
 
 

@@ -14,6 +14,7 @@ import tarfile
 import types
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Dict
 
 import pytest
 
@@ -39,6 +40,14 @@ def layer_blob(name: str, data: bytes) -> bytes:
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
     return gzip.compress(buffer.getvalue(), mtime=0)
+
+
+class Answer(io.BytesIO):
+    """A registry's answer: its body and its headers."""
+
+    def __init__(self, data: bytes, headers: Dict[str, str]):
+        super().__init__(data)
+        self.headers = headers
 
 
 class Registry:
@@ -71,12 +80,8 @@ class Registry:
         kind, reference = url.split("/")[-2:]
         if kind == "manifests":
             data, media = self.documents[reference]
-            answer = io.BytesIO(data)
-            answer.headers = {"Content-Type": media}
-            return answer
-        answer = io.BytesIO(self.blobs[reference])
-        answer.headers = {}
-        return answer
+            return Answer(data, {"Content-Type": media})
+        return Answer(self.blobs[reference], {})
 
 
 @pytest.fixture
@@ -111,13 +116,22 @@ def test_the_pinned_base_is_saved_with_its_documents_and_checked_against_the_pin
     facts = check(tmp_path / "base")
     assert facts["config"] == pinned.config and facts["diff_ids"] == pinned.diff_ids
     with tarfile.open(tmp_path / "base" / "image.tar") as tar:
-        listing = json.loads(tar.extractfile("manifest.json").read())
+        listed = tar.extractfile("manifest.json")
+        assert listed is not None
+        listing = json.loads(listed.read())
     assert listing[0]["RepoTags"] == [toolbox_preload.BASE_NAME], "named locally, never by the digest"
+
+
+def extracted(tar: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
+    """The bytes of a file in the archive."""
+    data = tar.extractfile(member)
+    assert data is not None, member.name
+    return data.read()
 
 
 def _retar(path: Path, change) -> None:
     with tarfile.open(path) as tar:
-        members = {m.name: tar.extractfile(m).read() for m in tar.getmembers() if m.isfile()}
+        members = {m.name: extracted(tar, m) for m in tar.getmembers() if m.isfile()}
     change(members)
     with tarfile.open(path, "w") as tar:
         for name, data in members.items():
@@ -207,7 +221,9 @@ def test_the_scripts_say_they_fetch_the_tools_sources_and_carry_the_programs(tmp
     assert "def save_pinned" in text and "def _gather_toolbox" in text and '"toolbox": {' in text
     body = Path(ps).read_text(encoding="utf-8")
     assert '+ "`n", $Utf8' in body, "the here-string's last line break is written back"
-    part = re.search(r'Write-Part \(Join-Path \$Spec "sources.json"\) @\'\r?\n(.*?)\r?\n\'@', body, re.S).group(1)
+    found = re.search(r'Write-Part \(Join-Path \$Spec "sources.json"\) @\'\r?\n(.*?)\r?\n\'@', body, re.S)
+    assert found is not None
+    part = found.group(1)
     assert (part.replace("\r\n", "\n") + "\n").encode("utf-8") == \
         build_preload.recipe_bytes(recipe_data(section_without_packages()))
 
@@ -302,7 +318,7 @@ def test_the_builders_packages_are_checked_for_the_release_of_the_checked_base(t
     apt = {"distribution": None, "release": None, "arch": "amd64", "key": "k", "stages": []}
     checked = toolbox_preload.check(tmp_path / "top", {"toolbox_packages_release": "bookworm", "packages_arch": "x"},
                                     dict(section_without_packages(), apt=apt))
-    assert checked.packages == ["gcc=14"]
+    assert checked is not None and checked.packages == ["gcc=14"]
     assert seen["top"] == folder and seen["apt"]["release"] == "trixie" and seen["apt"]["distribution"] == "debian"
     assert seen["manifest"] == {"packages_release": "bookworm"}, "only the archive's lines of the builder's packages"
 
@@ -400,6 +416,7 @@ def test_the_offline_builder_loads_the_checked_base_and_builds_without_a_network
     made = packed()
     build_preload.take(made.state, "Vendor", made.archive, client=None)
     folder = toolbox_preload.kept(made.state)
+    assert folder is not None
     images = Images(Registry().diff_ids)
     client = SimpleNamespace(images=images)
     monkeypatch.setattr(docker_engine, "create_container", lambda _c, image, **_kw: _FakeContainer(image, []))
@@ -420,6 +437,7 @@ def test_a_loaded_base_with_other_layers_and_a_changed_kept_tarball_are_refused(
     made = packed()
     build_preload.take(made.state, "Vendor", made.archive, client=None)
     folder = toolbox_preload.kept(made.state)
+    assert folder is not None
     client = SimpleNamespace(images=Images(["sha256:" + "0" * 64]))
     with pytest.raises(ValueError, match="layers"):
         toolbox_preload.ready_base(client, folder)

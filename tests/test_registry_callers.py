@@ -11,6 +11,7 @@ SEC-M13; round 5 f).
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 from pydantic import BaseModel
@@ -182,7 +183,7 @@ def test_an_elicitation_answer_never_confirms_a_call_the_framework_window_must_a
     registry.register(spec("bench", channels=("framework",)))
     registry.register(spec("note"))
     registry.policy_store.replace(ToolPolicy(configured=True, overrides={"bench": Decision.ASK, "note": Decision.ASK}))
-    answered = dict(confirm_channel="elicitation", answer="accepted", question_sha256="a" * 64)
+    answered: Dict[str, Any] = dict(confirm_channel="elicitation", answer="accepted", question_sha256="a" * 64)
     with pytest.raises(ToolError) as exc:
         registry.call("bench", {}, ToolContext("mcp", **answered), approved=True)
     assert exc.value.code == "needs_person" and RAN == []

@@ -22,6 +22,7 @@ import shlex
 import subprocess
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -63,6 +64,8 @@ def openssh_refuses_key(key, why="bad permissions"):
 class OpenSshBoard(tbd.Board):
     """test_board_deploy's fake board as OpenSSH reaches it: a login (`true`), files written from stdin (`cat > f`,
     `cat >> f`), a file's size and the 1.x fallback's attached installation; everything else as the board there."""
+
+    fake: "FakeOpenSSH"                 # the OpenSSH calls (set by openssh_board)
 
     def __init__(self, clock):
         super().__init__(clock)
@@ -251,9 +254,10 @@ class FakeProcess:
     def wait(self, timeout=None):
         if not self.ended.is_set() and self.stdin is not None and self.stdin.closed:
             self.end(0)
-        if not self.ended.wait(0 if timeout is None and self.stdin is not None and not self.stdin.closed else
-                               (30 if timeout is None else timeout)):
-            raise subprocess.TimeoutExpired(self.args, timeout)
+        limit = (0 if timeout is None and self.stdin is not None and not self.stdin.closed else
+                 (30 if timeout is None else timeout))
+        if not self.ended.wait(limit):
+            raise subprocess.TimeoutExpired(self.args, limit)
         return self.returncode
 
     def kill(self):
@@ -325,7 +329,6 @@ class FakeOpenSSH:
             return
         if call.kwargs.get("stdin") is subprocess.PIPE:
             process.stdin = io.BytesIO()
-            process.stdin.closed_flag = False
         board.wire.append(script)
         try:
             status, out = board.run(script)
@@ -944,7 +947,7 @@ class TestTheFrameworkKeyIsOwnerOnly:
             seen["set"] = (path, kind, info, owner, group, sacl, ctypes.sizeof(dacl))
             return 0
 
-        advapi32, kernel32 = type("Advapi32", (), {})(), type("Kernel32", (), {})()
+        advapi32, kernel32 = SimpleNamespace(), SimpleNamespace()   # advapi32.dll and kernel32.dll
         advapi32.OpenProcessToken = Fn("OpenProcessToken", open_token)
         advapi32.GetTokenInformation = Fn("GetTokenInformation", token_information)
         advapi32.GetLengthSid = Fn("GetLengthSid", lambda s: 28 if s.value == ctypes.addressof(sid) else 0)
@@ -1164,6 +1167,7 @@ def real_sshd(tmp_path):
         f"PidFile {server}/sshd.pid", "LogLevel ERROR", ""]))
     process = subprocess.Popen([sshd, "-D", "-e", "-f", str(config_file)], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    assert process.stderr is not None
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline and process.poll() is None:
         try:

@@ -14,6 +14,7 @@ import re
 import time
 from datetime import timedelta
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 import pytest
@@ -26,6 +27,7 @@ from orchestrator import cli as cli_module  # noqa: E402
 from mcp import Client  # noqa: E402
 from mcp_types import ElicitResult  # noqa: E402
 from orchestrator import mcp_server  # noqa: E402
+from orchestrator.Core.framework import FrameworkManager  # noqa: E402
 from orchestrator.tools import approvals as approvals_module  # noqa: E402
 from orchestrator.tools.approvals import MAX_PENDING_PER_CALLER, ApprovalStoreError  # noqa: E402
 from orchestrator.tools.output import ToolOutput  # noqa: E402
@@ -34,6 +36,12 @@ from orchestrator.tools.registry import ToolContext, ToolError, ToolSpec  # noqa
 from pydantic import BaseModel, Field  # noqa: E402
 
 JOB_RE = re.compile(r"job_[a-z0-9]{16}")
+
+
+def job_in(text):
+    found = JOB_RE.search(text)
+    assert found is not None, text
+    return found.group(0)
 
 
 class NoteIn(BaseModel):
@@ -86,7 +94,8 @@ async def wait_for_job(client, job_id, states=("done", "failed", "expired", "can
 def cli(registry, *args, input=None, terminal=True):
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            # a stand-in framework that only carries the tool registry
+            self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))
             return self
     with mock.patch.object(cli_module, "_interactive", lambda: terminal):
         return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx(), input=input)
@@ -222,7 +231,7 @@ class TestPendingApproval:
             with pytest.raises(ToolError) as info:
                 registry.call("write_note", {"text": "same"}, ctx)
             assert info.value.code == "waiting_for_approval"
-            jobs.append(JOB_RE.search(str(info.value)).group(0))
+            jobs.append(job_in(str(info.value)))
         assert jobs[0] != jobs[1] and len(env.store.pending()) == 2
         first = next(r for r in env.store.pending() if r.job_id == jobs[0])
         env.store.decide(first.id, True, "cli")
@@ -239,7 +248,7 @@ class TestPendingApproval:
         ctx = ToolContext("mcp", connection="x", pending_approvals=True)
         with pytest.raises(ToolError) as info:
             registry.call("write_note", {"text": "late"}, ctx)
-        job_id = JOB_RE.search(str(info.value)).group(0)
+        job_id = job_in(str(info.value))
         record = env.store.pending()[0]
         # Its time is up before the holder looked: the person can no longer approve it.
         env.store.update(record.id, expires=approvals_module._iso(approvals_module._now() - timedelta(seconds=1)))
@@ -305,7 +314,7 @@ class TestPendingApproval:
         a = ToolContext("mcp", connection="a", pending_approvals=True)
         with pytest.raises(ToolError) as info:
             env.registry.call("write_note", {"text": "mine"}, a)
-        job_id = JOB_RE.search(str(info.value)).group(0)
+        job_id = job_in(str(info.value))
         env.store.decide(env.store.pending()[0].id, True, "gui")
         env.registry.approvals.poll_once()
         deadline = time.monotonic() + 10

@@ -39,6 +39,7 @@ def test_uninstall_runs_off_the_gui_thread_with_the_buttons_off(qapp, two_packs,
         row = next(r for r, item in enumerate(hub.shown_items) if item.id == "pack-b")
         hub.table.selectRow(row)
         button = hub.findChild(community_hub.QPushButton, "btn_zoo_uninstall")
+        assert button is not None
         button.click()   # returns at once: the uninstall waits in its worker
         assert entered.wait(10)
         assert ran_in[0] is not threading.main_thread()
@@ -72,6 +73,7 @@ def test_a_failed_uninstall_turns_the_buttons_on_again(qapp, two_packs, monkeypa
         wait(hub, qapp)
         hub.table.selectRow(next(r for r, item in enumerate(hub.shown_items) if item.id == "pack-b"))
         button = hub.findChild(community_hub.QPushButton, "btn_zoo_uninstall")
+        assert button is not None
         button.click()
         wait(hub, qapp)
         assert errors and "read-only" in errors[0]

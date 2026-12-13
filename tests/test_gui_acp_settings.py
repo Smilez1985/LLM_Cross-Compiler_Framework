@@ -27,19 +27,23 @@ def test_the_tab_copies_the_entry_and_records_consent(qapp, tmp_path):
     assert json.loads(QGuiApplication.clipboard().text()) == json.loads(tab.text_json.toPlainText())
     tab.btn_copy_command.click()
     assert QGuiApplication.clipboard().text() == tab.edit_command.text() and "orchestrator.cli" in tab.edit_command.text()
-    assert tab.table.rowCount() == 1 and tab.table.item(0, 1).text() == "files"
-    assert tab.table.item(0, 0).checkState() == Qt.CheckState.Unchecked, "nothing is enabled without the person"
-    tab.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+    name, switch = tab.table.item(0, 1), tab.table.item(0, 0)
+    assert name is not None and switch is not None
+    assert tab.table.rowCount() == 1 and name.text() == "files"
+    assert switch.checkState() == Qt.CheckState.Unchecked, "nothing is enabled without the person"
+    switch.setCheckState(Qt.CheckState.Checked)
     assert EditorServers(state).list()[0].enabled is True
     assert "connects to no editor MCP server" in tab.lbl_result.text()
-    tab.table.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
+    switch.setCheckState(Qt.CheckState.Unchecked)
     assert EditorServers(state).list()[0].enabled is False
 
 
 def test_the_settings_dialog_has_the_tab(qapp, booted_framework):
     from orchestrator.gui.settings_window import SettingsDialog
     dialog = SettingsDialog(booted_framework, lang="de")
-    names = [dialog.tabs.widget(i).objectName() for i in range(dialog.tabs.count())]
+    tabs = [dialog.tabs.widget(i) for i in range(dialog.tabs.count())]
+    names = [tab.objectName() for tab in tabs if tab is not None]
+    assert len(names) == dialog.tabs.count()
     assert "tab_settings_acp" in names
     assert dialog.tabs.tabText(names.index("tab_settings_acp")) == "Ditto in Editoren"
     dialog.close()

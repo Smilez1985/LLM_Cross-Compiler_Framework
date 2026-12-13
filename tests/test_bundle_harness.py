@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tarfile
 import zipfile
+from typing import Any, Dict
 from dataclasses import replace
 from pathlib import Path
 
@@ -64,8 +65,9 @@ def tar_source(path: Path, top: str = "") -> Path:
 
 
 def spec(**kw):
-    base = dict(id="demo", title="Demo", kind="folder", location="", installer="installer/install.sh",
-                dry_run_args=("--dry-run",), assume_yes="DEMO_YES=1", exit_codes={0: "done", 1: "findings"})
+    base: Dict[str, Any] = dict(id="demo", title="Demo", kind="folder", location="", installer="installer/install.sh",
+                                dry_run_args=("--dry-run",), assume_yes="DEMO_YES=1",
+                                exit_codes={0: "done", 1: "findings"})
     base.update(kw)
     return h.HarnessSpec(**base)
 

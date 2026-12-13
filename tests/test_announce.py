@@ -164,6 +164,7 @@ class TestBestEffort:
 
         start = time.monotonic()
         thread = an.announce("slow")
+        assert thread is not None
         assert time.monotonic() - start < 0.5 and thread.is_alive()
         release.set()
         thread.join(5)
@@ -185,6 +186,7 @@ class TestBestEffort:
         runs.results["spd-say"] = engine
         threads = [an.announce(f"cue {i}") for i in range(3)]
         for thread in threads:
+            assert thread is not None
             thread.join(5)
         assert peak[0] == 1 and len(runs.calls) == 3
 

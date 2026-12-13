@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -62,9 +63,11 @@ def deploy_run(tmp_path, monkeypatch, manager, *args):
     package.write_bytes(b"PK")
     ctx = cli_module.FrameworkContext()
     ctx._initialized = True
-    ctx.framework_manager = SimpleNamespace(
+    from orchestrator.Core.framework import FrameworkManager
+    # A stand-in deliberately replaces the framework: the command reads only these fields.
+    ctx.framework_manager = cast(FrameworkManager, SimpleNamespace(
         config=SimpleNamespace(get=lambda key, default=None: default, user_state_dir=str(tmp_path / "state")),
-        resolve_path=lambda p: tmp_path / p, tool_registry=SimpleNamespace(audit=Audit()))
+        resolve_path=lambda p: tmp_path / p, tool_registry=SimpleNamespace(audit=Audit())))
     ctx.deployment_manager = manager
     out = CliRunner().invoke(cli_module.cli, ["-q", "deploy", "run", str(package), "--host", HOST, "--user", "radxa",
                                               "--port", "2222", *args], obj=ctx)
@@ -139,6 +142,7 @@ def test_the_deployment_tab_reads_and_trusts_through_its_manager(qapp, tmp_path,
             return "unknown", FakeHostKey()
 
         def trust_host(self, host, key, port=22, *, person=None, pinned=False):
+            assert person is not None, "the person's trust step names the person"
             calls.append(("trust", host, port, person.via, person.actor, pinned))
 
     monkeypatch.setattr(host_key, "read_host_key", lambda *a: pytest.fail("the manager reads the key"))

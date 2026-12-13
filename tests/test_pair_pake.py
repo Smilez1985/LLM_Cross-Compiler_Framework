@@ -388,6 +388,7 @@ def _start(binary, tmp_path, **extra):
     proc = subprocess.Popen([binary, "announce", "--out", str(out), "--identity", str(identity), "--host-keys",
                              str(keys), "--window", "60", "--test-loopback", "0"],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert proc.stderr is not None
     tcp = mdns = 0
     code = ""
     while not (tcp and code):

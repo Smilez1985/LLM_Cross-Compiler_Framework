@@ -12,6 +12,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -22,6 +23,7 @@ from mcp_types import ElicitResult  # noqa: E402
 
 from orchestrator import mcp_server  # noqa: E402
 from orchestrator.Core.build_service import BuildService, proposal_fingerprint  # noqa: E402
+from orchestrator.Core.builder import BuildEngine  # noqa: E402
 from orchestrator.Core.orchestrator import (BuildRequest, LLMOrchestrator, OrchestrationStatus,  # noqa: E402
                                             PriorityLevel, WorkflowState, WorkflowType, model_label, request_label)
 from orchestrator.Core.self_healing_manager import HealingProposal, HealingStrategy  # noqa: E402
@@ -271,9 +273,10 @@ class LongIn(BaseModel):
 @pytest.fixture
 def long_registry(tmp_path):
     registry = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"))
-    registry.ran = []
+    ran = []
+    setattr(registry, "ran", ran)   # the definitions the tool ran with, for the tests
     registry.register(ToolSpec("create_module", "Create a target module", "", ToolTier.LOCAL_WRITE, LongIn, Out,
-                               lambda i: registry.ran.append(i.definition) or Out(done="ok")))
+                               lambda i: ran.append(i.definition) or Out(done="ok")))
     registry.policy_store.replace(ToolPolicy(configured=True, reviewed=["create_module"]))
     return registry
 
@@ -285,7 +288,7 @@ class TestChannelLimits:
         definition = "RUN apt-get install -y vendor-sdk\n" * 260
         confirm = tool_confirmation.ToolConfirmation()
         shown = []
-        confirm.ask_user = lambda title, text: shown.append(text) or True
+        confirm.ask_user = lambda title, text, offer=None: shown.append(text) or True
         long_registry.call("create_module", {"definition": definition}, ToolContext("ditto", confirm=confirm.confirm))
         assert 9000 <= len(shown[0]) <= confirmation.MAX_FRAMEWORK and long_registry.ran == [definition]
         dialog, allow = tool_confirmation.long_question_dialog(None, "Create a target module", shown[0])
@@ -340,7 +343,8 @@ class StubEngine:
 def healing(tmp_path):
     config = SimpleNamespace(targets_dir=str(tmp_path), get=lambda key, default=None: default,
                              user_state_dir=str(tmp_path / "state"))
-    orchestrator = LLMOrchestrator(config, build_engine=StubEngine())
+    # StubEngine stands in for the BuildEngine: no real build starts here.
+    orchestrator = LLMOrchestrator(config, build_engine=cast(BuildEngine, StubEngine()))
     framework = SimpleNamespace(orchestrator=orchestrator, config=config, target_manager=None,
                                 resolve_path=lambda p: Path(p), job_service=None)
     framework.build_service = BuildService(framework)
@@ -501,7 +505,7 @@ class TestNamesNotPaths:
                 return None
         (tmp_path / "Rockchip").mkdir()
         config = SimpleNamespace(targets_dir=str(tmp_path), get=lambda key, default=None: default)
-        orch = LLMOrchestrator(config, build_engine=Engine())
+        orch = LLMOrchestrator(config, build_engine=cast(BuildEngine, Engine()))   # a stand-in engine
         orch.self_healing = Healing()
         orch._target_exists = lambda target: True
         request = BuildRequest("r1", WorkflowType.SIMPLE_CONVERSION, PriorityLevel.NORMAL,

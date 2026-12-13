@@ -88,7 +88,7 @@ def test_the_build_service_names_why_it_is_unknown(monkeypatch, tmp_path):
     monkeypatch.setattr(build_plan, "_HARDWARE", {"error": "no memory reading"})
     service = BuildService.__new__(BuildService)
     service.framework = SimpleNamespace(config=SimpleNamespace(get=lambda key, default=None: str(tmp_path / key)))
-    service.disk_usage = roomy
+    monkeypatch.setattr(service, "disk_usage", roomy, raising=False)
     monkeypatch.setattr(BuildService, "host_hardware", lambda self: None)
     monkeypatch.setattr(BuildService, "disk_ledger", lambda self: None)
     found = service.largest_model({"id": "rkllm", "default_quantization": "w8a8"})

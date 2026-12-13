@@ -20,6 +20,7 @@ import signal
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
@@ -91,7 +92,7 @@ def keys(tmp_path_factory):
     folder = tmp_path_factory.mktemp("keys")
     home = folder / "gnupg"
     pinned, other = make_key(home, "docker"), make_key(home, "other")
-    files = {"pinned": pinned, "other": other,
+    files: Dict[str, Any] = {"pinned": pinned, "other": other,   # the fingerprints and the files
              "docker.asc": export(home, [pinned], folder / "docker.asc"),
              "other.asc": export(home, [other], folder / "other.asc")}
     # Two keys in one download, in both orders (the pinned one first, then last).
@@ -119,8 +120,9 @@ class Sandbox:
             self.debian_version.write_text(debian_version)
         self.pinned = pinned
         for tool in REAL_TOOLS:
-            if shutil.which(tool):
-                (self.bin / tool).symlink_to(shutil.which(tool))
+            found = shutil.which(tool)
+            if found:
+                (self.bin / tool).symlink_to(found)
         log = f'echo "$(basename "$0") $*" >> "{self.calls}"'
         source = f'cp "{key_file}" "$out"' if key_file else "exit 22"
         self.fake("curl", f'{log}\nout=""\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\n'
@@ -186,7 +188,8 @@ def short_tmp():
 
 def test_the_fingerprint_is_dockers_published_one_with_its_source_named():
     text = INSTALL_SH.read_text(encoding="utf-8")
-    assert re.search(r'^DOCKER_KEY_FINGERPRINT="([0-9A-F]{40})"$', text, re.M).group(1) == DOCKER_FINGERPRINT
+    pinned = re.search(r'^DOCKER_KEY_FINGERPRINT="([0-9A-F]{40})"$', text, re.M)
+    assert pinned is not None and pinned.group(1) == DOCKER_FINGERPRINT
     head = text[:text.index("DOCKER_KEY_FINGERPRINT=")]
     assert "docs.docker.com/engine/install" in head and "9DC8 5822 9FC7 DD38 854A  E2D8 8D81 803C 0EBF CD88" in head
     assert f'DOCKER_MANUAL_URL="{MANUAL}"' in text
@@ -409,7 +412,9 @@ def test_setup_system_installs_a_missing_docker_this_way(tmp_path, keys):
     box = Sandbox(tmp_path, "debian", keys["docker.asc"], pinned=keys["pinned"])
     for name in ("usermod", "groups"):
         box.fake(name, 'echo "$(basename "$0") $*" >> "' + str(box.calls) + '"\n')
-    (box.bin / "python3").symlink_to(shutil.which("python3"))
+    python3 = shutil.which("python3")
+    assert python3 is not None
+    (box.bin / "python3").symlink_to(python3)
     run, calls = box.run('wait_for_internet() { :; }; SUDO_USER=lcf; ROOTFUL=1; setup_system')
     assert run.returncode == 0, run.stdout + run.stderr
     assert "https://download.docker.com/linux/debian/gpg" in calls and "get.docker.com" not in calls

@@ -31,7 +31,7 @@ is this module itself, so every old import and every test that patches it reache
 
 import errno
 import socket
-from typing import Optional
+from typing import Optional, Union
 
 HOST_DOWN = "device_host_down"
 PORT_CLOSED = "device_port_closed"
@@ -209,7 +209,7 @@ def classify_ssh_output(text: str) -> Optional[str]:
     return None
 
 
-def check_port(host: str, port: int = 22, timeout: float = CONNECT_TIMEOUT) -> Optional[str]:
+def check_port(host: str, port: Union[int, str] = 22, timeout: float = CONNECT_TIMEOUT) -> Optional[str]:
     """One TCP connection to the board's SSH port: None when it opens, HOST_DOWN when nothing answers (or the name
     does not resolve), PORT_CLOSED when the board refuses it, LOCAL_PROBLEM when this computer does not allow it."""
     try:

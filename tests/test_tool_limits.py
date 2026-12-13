@@ -10,6 +10,7 @@ early only on failures without progress and gives a fix a few more steps.
 import asyncio
 from datetime import datetime
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -80,10 +81,11 @@ def clock():
 def make(tmp_path, clock):
     def build(limits=CallerLimits(), **tool_limits):
         registry = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"), limits=limits, clock=clock)
-        registry.ran = []
+        ran = []
+        setattr(registry, "ran", ran)   # what the change tool ran, for the tests
         registry.register(ToolSpec("look", "Look", "", ToolTier.READ, ItemIn, Out, lambda i: Out()))
         registry.register(ToolSpec("change", "Change", "", ToolTier.LOCAL_WRITE, ItemIn, Out,
-                                   lambda i: registry.ran.append(i.item) or Out(), limits=ToolLimits(**tool_limits)))
+                                   lambda i: ran.append(i.item) or Out(), limits=ToolLimits(**tool_limits)))
         registry.policy_store.replace(ToolPolicy(configured=True, reviewed=["look", "change"]))
         return registry
     return build
@@ -186,11 +188,11 @@ class TestRatesAndQuotas:
 class TestGlobalQueue:
 
     def test_the_build_queue_holds_at_most_20_unfinished_requests(self, tmp_path):
-        from orchestrator.Core.builder import ModelFormat, OptimizationLevel
+        from orchestrator.Core.builder import BuildEngine, ModelFormat, OptimizationLevel
         from orchestrator.Core.orchestrator import (MAX_UNFINISHED_REQUESTS, BuildQueueFull, BuildRequest,
                                                     LLMOrchestrator, OrchestrationStatus, PriorityLevel,
                                                     WorkflowState, WorkflowType)
-        engine = SimpleNamespace(targets_dir=str(tmp_path))
+        engine = cast(BuildEngine, SimpleNamespace(targets_dir=str(tmp_path)))   # a stand-in with only the folder
         orch = LLMOrchestrator(SimpleNamespace(targets_dir=str(tmp_path), get=lambda k, d=None: d),
                                build_engine=engine)
         for i in range(MAX_UNFINISHED_REQUESTS - 1):
@@ -454,7 +456,7 @@ class TestEarlyHonestStop:
         registry.register(ToolSpec("fail", "Fail", "", ToolTier.READ, ItemIn, Out,
                                    lambda i: (_ for _ in ()).throw(ToolError("no", code="not_supported",
                                                                              field="item"))))
-        execute = DittoCoder._executor(SimpleNamespace(), registry, None, [], None)
+        execute = DittoCoder._executor(cast(DittoCoder, SimpleNamespace()), registry, None, [], None)   # no coder state
         with pytest.raises(ToolError) as exc:
             execute("fail", {})
         assert (exc.value.code, exc.value.field) == ("not_supported", "item")

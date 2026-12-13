@@ -257,7 +257,7 @@ def test_over_mcp_run_doctor_is_unlisted_but_answers_and_miracle_asks_without_a_
     server = mcp_server.build_mcp_server(booted_framework, events=False)
     asked = []
 
-    async def accept(_ctx, params):
+    async def accept(context, params):
         asked.append(params.message)
         return ElicitResult(action="accept", content={"approve": True})
 

@@ -234,9 +234,13 @@ def test_hidden_text_left_out_reads_the_same_in_the_cli(tmp_path, monkeypatch):
 
 
 def test_the_cli_kind_choices_are_the_core_ones():
+    import click
+
     from orchestrator.cli import cli
-    option = next(p for p in cli.commands["knowledge"].commands["sources"].params if p.name == "kind")
-    assert tuple(option.type.choices) == sources_mod.KIND_CHOICES
+    knowledge = cli.commands["knowledge"]
+    assert isinstance(knowledge, click.Group)
+    option = next(p for p in knowledge.commands["sources"].params if p.name == "kind")
+    assert isinstance(option.type, click.Choice) and tuple(option.type.choices) == sources_mod.KIND_CHOICES
 
 
 def test_a_knowledge_base_that_is_off_is_refused_with_the_same_words(tmp_path, monkeypatch):

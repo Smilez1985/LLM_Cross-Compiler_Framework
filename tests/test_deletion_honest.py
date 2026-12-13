@@ -7,6 +7,7 @@ read-only mount stays), so the tests behave the same on Linux and Windows."""
 
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -147,6 +148,7 @@ def test_a_trash_entry_that_stayed_is_kept_with_its_path(tmp_path, monkeypatch):
     box.move("model_file", source, state, "state", "m1", deletion.accept(_plan([item], ("trash",)), "cli", "trash"),
              "cli")
     plan = box.plan()
+    assert plan is not None
     monkeypatch.setattr(trash_module, "remove_tree", _stuck_remove_tree(), raising=False)
 
     result = box.empty(deletion.accept(plan, "cli", "permanent"))
@@ -182,7 +184,7 @@ def test_the_gui_names_the_same_paths(tmp_path):
     pytest.importorskip("PySide6")
     from orchestrator.gui.runtime_mode_box import RuntimeModeBox
     removal = _kept_removal(tmp_path)
-    text = RuntimeModeBox._removed_text(None, removal)
+    text = RuntimeModeBox._removed_text(cast(RuntimeModeBox, None), removal)   # the text needs no box: self is unused
     for line in deletion.kept_lines(removal):
         assert line in text
     assert str(tmp_path / "b" / "stuck.bin") in text

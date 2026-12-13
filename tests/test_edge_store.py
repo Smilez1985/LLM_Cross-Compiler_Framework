@@ -46,14 +46,16 @@ def backend(request, tmp_path):
     """A store of each backend, opened in tmp_path; closed afterwards."""
     if request.param == "edge":
         from orchestrator.rag.edge_store import EdgeKnowledgeStore, EdgeStorage
-        client = EdgeStorage(tmp_path / "qdrant_edge")
-        make = lambda model="fake/model", dim=DIM: EdgeKnowledgeStore(client, ALIAS, model, dim)  # noqa: E731
+        edge = EdgeStorage(tmp_path / "qdrant_edge")
+        make = lambda model="fake/model", dim=DIM: EdgeKnowledgeStore(edge, ALIAS, model, dim)  # noqa: E731
+        client = edge
     else:
         from qdrant_client import QdrantClient
 
         from orchestrator.rag.client_store import ClientKnowledgeStore
-        client = QdrantClient(path=str(tmp_path / "qdrant"))
-        make = lambda model="fake/model", dim=DIM: ClientKnowledgeStore(client, ALIAS, model, dim)  # noqa: E731
+        local = QdrantClient(path=str(tmp_path / "qdrant"))
+        make = lambda model="fake/model", dim=DIM: ClientKnowledgeStore(local, ALIAS, model, dim)  # noqa: E731
+        client = local
     yield SimpleNamespace(kind=request.param, client=client, make=make)
     client.close()
 

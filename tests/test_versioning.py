@@ -8,7 +8,8 @@ from orchestrator import __version__
 
 def test_pyproject_matches_the_package_version():
     text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert re.search(r'^version = "([^"]+)"', text, re.M).group(1) == __version__
+    version = re.search(r'^version = "([^"]+)"', text, re.M)
+    assert version is not None and version.group(1) == __version__
 
 
 def test_changelog_has_an_entry_for_the_current_version():

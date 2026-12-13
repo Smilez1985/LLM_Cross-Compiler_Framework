@@ -8,6 +8,7 @@ import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -265,6 +266,7 @@ class TestTheTool:
         while not job.finished and time.monotonic() < deadline:
             job = self.jobs.wait(out.job_id, 1)
         assert job.state == "done", job.error
+        assert job.result is not None
         assert job.result["files_indexed"] == 4 and str(tmp_path) not in str(job.result)
         status = registry.call("get_job_status", {"job_id": out.job_id}, ToolContext("ditto"))
         assert status.kind == "docs_index" and status.state == "done", "an AI can follow the job"
@@ -384,6 +386,7 @@ class TestTheTool:
         while not job.finished and time.monotonic() < deadline:
             job = self.jobs.wait(out.job_id, 1)
         assert job.state == "done", job.error
+        assert job.result is not None
         assert job.result["not_indexed"] == [{"file": "docs/Empty.md", "reason": "empty"}]
         ends = [e for e in registry.audit.entries(20) if e["tool"] == "index_framework_docs"
                 and "job end" in str(e.get("detail", ""))]
@@ -394,11 +397,12 @@ class TestExportsAndDocs:
 
     def test_a_knowledge_export_never_carries_the_framework_documents(self, make_rag, tmp_path):  # noqa: F811
         from orchestrator.Core.community_manager import CommunityManager
+        from orchestrator.utils.logging import FrameworkLogger
         rag = make_rag()
         fill(rag)
         manager = CommunityManager.__new__(CommunityManager)
         manager.framework = SimpleNamespace(get_component=lambda name: rag if name == "rag_manager" else None)
-        manager.logger = SimpleNamespace(error=lambda *a, **k: None)
+        manager.logger = cast(FrameworkLogger, SimpleNamespace(error=lambda *a, **k: None))   # a silent stand-in
         pages, left_out = manager._knowledge_pages()
         sources = {p["source"] for p in pages}
         assert "https://docs.example/npu" in sources and not any(s.startswith("code:") for s in sources)

@@ -14,6 +14,7 @@ import string
 import threading
 import time
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -142,7 +143,7 @@ def test_the_security_menu_opens_the_three_windows(qapp, tmp_path, monkeypatch, 
     win = main_window.MainOrchestrator(REPO_ROOT)
     qapp.processEvents()
     try:
-        menu = win.menu_security
+        menu = getattr(win, "menu_security")   # set by the Security menu's install, not declared on the window
         # wave 6: a translated title with its mnemonic; the entry opens a window, so it ends with "..."
         assert menu.objectName() == menu_module.MENU_NAME and menu.title() == "&Security"
         actions = {a.objectName(): a for a in menu.actions() if a.objectName()}
@@ -644,10 +645,11 @@ def test_the_secrets_window_says_when_nothing_was_saved_and_names_the_vault(qapp
     from orchestrator.gui.signin_windows import SecretsWindow
     from orchestrator.utils.localization import ui_text
     shown = []
-    window = SimpleNamespace(_t=lambda key, **kw: ui_text(key, "en", **kw),
-                             _show=lambda label, text, ok: shown.append((text, ok)), lbl_result=None,
-                             txt_value=SimpleNamespace(clear=lambda: None), txt_repeat=SimpleNamespace(clear=lambda: None),
-                             reload=lambda: None)
+    # a stand-in for the window with only what _on_stored uses
+    window = cast(SecretsWindow, SimpleNamespace(
+        _t=lambda key, **kw: ui_text(key, "en", **kw), _show=lambda label, text, ok: shown.append((text, ok)),
+        lbl_result=None, txt_value=SimpleNamespace(clear=lambda: None),
+        txt_repeat=SimpleNamespace(clear=lambda: None), reload=lambda: None))
     SecretsWindow._on_stored(window, SimpleNamespace(name="openai_api_key", memory_only=True), None)
     SecretsWindow._on_stored(window, SimpleNamespace(name="openai_api_key", memory_only=False), None)
     assert shown == [("Secret 'openai_api_key' is kept in memory for this run only (secret_storage: ephemeral); "
@@ -683,7 +685,7 @@ class MainStandIn:
     def __init__(self, framework):
         from PySide6.QtWidgets import QWidget
         self.widget = QWidget()
-        self.widget.framework = framework
+        setattr(self.widget, "framework", framework)   # the main window's framework, as the windows read it
 
 
 def gated_check(monkeypatch, gate, seen):
@@ -734,14 +736,14 @@ class TestReviewFindings:
         service.save_key(openai, openai.method("api_key"), OPENAI_KEY)
         main = MainStandIn(framework)
         dialog = open_overview(main.widget)
-        assert wait_for(qapp, lambda: not dialog.busy and not dialog.panel.busy)
+        assert wait_for(qapp, lambda: not dialog.busy and dialog.panel is not None and not dialog.panel.busy)
         gate, seen = _threading.Event(), []
         gated_check(monkeypatch, gate, seen)
         dialog.btn_check_all.click()
         assert wait_for(qapp, lambda: "openai" in seen)
         assert open_overview(main.widget) is dialog  # the person clicks Security > Sign-in Overview... again
         gate.set()
-        assert wait_for(qapp, lambda: not dialog.busy and not dialog.panel.busy)
+        assert wait_for(qapp, lambda: not dialog.busy and dialog.panel is not None and not dialog.panel.busy)
         assert check_cell(dialog) == "Valid, 3 models", "the check's result is shown, not thrown away"
         assert dialog.lbl_state.text().startswith("Checked: ")
         dialog.close()
@@ -776,7 +778,7 @@ class TestReviewFindings:
         vault = open_vault(home)
         main = MainStandIn(framework_for(tmp_path, vault))
         dialog = open_overview(main.widget)
-        assert wait_for(qapp, lambda: not dialog.busy and not dialog.panel.busy)
+        assert wait_for(qapp, lambda: not dialog.busy and dialog.panel is not None and not dialog.panel.busy)
         panel = dialog.panel
         refreshed = []
         monkeypatch.setattr(panel, "refresh", lambda: refreshed.append(True))

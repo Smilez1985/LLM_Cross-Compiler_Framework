@@ -54,6 +54,29 @@ jobs:
           actionlint
           actionlint scripts/community_repo/validate-contribution.yml
 
+  types:
+    name: Types (ty)
+    # Astral's type checker over the whole Python code, with its default rules and the settings in pyproject.toml
+    # [tool.ty] (docs/DESIGN.md, decision round 140): any finding fails the job. It reads the installed packages to
+    # check calls into them, so the dependencies are installed as the test jobs install them.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+          # pip cache off for now: the account's cache and egress quota ran out and a job hung at the cache restore
+
+      - name: Install dependencies (with the GUI extra, so the Qt code is checked against PySide6)
+        run: python -m pip install --no-deps -r requirements-gui.txt -r requirements-dev.txt
+
+      - name: ty check (orchestrator, scripts, tests, targets)
+        run: ty check --python "$(python -c 'import sys; print(sys.prefix)')" --error-on-warning --output-format github
+
   lock:
     name: Lock files (uv.lock and the requirements exports)
     runs-on: ubuntu-latest

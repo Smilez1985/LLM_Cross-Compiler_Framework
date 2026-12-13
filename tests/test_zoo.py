@@ -14,6 +14,7 @@ import zipfile
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, List, cast
 
 import pyrage
 import pytest
@@ -117,9 +118,11 @@ class World:
         self.maintainer = Ed25519PrivateKey.generate()
         self.session = FakeSession()
         self.secrets = FakeSecrets()
-        self.values = {"community_index_url": INDEX_URL, "community_repo": REPO, "targets_dir": "targets"}
+        self.values: Dict[str, Any] = {"community_index_url": INDEX_URL, "community_repo": REPO,
+                                       "targets_dir": "targets"}
         self.config = SimpleNamespace(get=lambda k, d=None: self.values.get(k, d), user_state_dir=tmp_path / "state")
-        self.rag = SimpleNamespace(records=[], ingested=[])
+        # a stand-in for the RAG manager (the knowledge tests put a recording one of their own here)
+        self.rag: Any = SimpleNamespace(records=[], ingested=[])
         self.rag.export_records = lambda: iter(self.rag.records)
         self.rag.ingest_document = lambda s, c, m: self.rag.ingested.append((s, c)) or True
         self.framework = SimpleNamespace(info=SimpleNamespace(installation_path=self.root), config=self.config,
@@ -505,8 +508,10 @@ class TestInstall:
         world.cm.finish_install(world.cm.prepare_install_file(tmp_path / "k.zip"))
         assert world.rag.ingested == []
         monkeypatch.setattr(framework_mod, "RAGManager", lambda fm: world.rag)
-        framework = SimpleNamespace(rag_manager=None, community_manager=world.cm,
-                                    config=SimpleNamespace(get=lambda k, d=None: k == "enable_rag_knowledge" or d))
+        # a stand-in for the FrameworkManager with only what ensure_rag_manager reads
+        framework = cast(framework_mod.FrameworkManager, SimpleNamespace(
+            rag_manager=None, community_manager=world.cm,
+            config=SimpleNamespace(get=lambda k, d=None: k == "enable_rag_knowledge" or d)))
         assert framework_mod.FrameworkManager.ensure_rag_manager(framework) is world.rag  # the user turns it on
         assert world.rag.ingested == [("s", "c")]
         framework.rag_manager = None
@@ -607,7 +612,7 @@ class TestRevocation:
         hub = CommunityHubWindow(SimpleNamespace(community_manager=world.cm, secrets_manager=world.secrets))
         try:
             wait(hub, qapp)
-            assert [(hub.table.item(r, 3).text(), hub.table.cellWidget(r, 6).text())
+            assert [(cell_text(hub.table, r, 3), cell_button(hub.table, r, 6).text())
                     for r in range(hub.table.rowCount())] == [("revoked", "Revoked")]
         finally:
             hub.close()
@@ -620,16 +625,19 @@ class TestRevocation:
     def test_local_target_warns_on_every_build(self, world, tmp_path):
         (tmp_path / "p.zip").write_bytes(world.target_pack())
         dest = world.cm.finish_install(world.cm.prepare_install_file(tmp_path / "p.zip"))
-        assert "trust: local" in build_trust_check(dest, world.cm.cache_dir)
+        warning = build_trust_check(dest, world.cm.cache_dir)
+        assert warning is not None and "trust: local" in warning
         assert build_trust_check(world.tmp, world.cm.cache_dir) is None, "own targets carry no provenance"
 
     def test_builder_records_the_warning(self, world, tmp_path):
-        from orchestrator.Core.builder import BuildEngine
+        from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress
         (tmp_path / "p.zip").write_bytes(world.target_pack())
         dest = world.cm.finish_install(world.cm.prepare_install_file(tmp_path / "p.zip"))
-        engine = SimpleNamespace(config=SimpleNamespace(user_state_dir=world.tmp / "state"))
+        # stand-ins for the engine, the configuration and the progress with only what _record_target uses
+        engine = cast(BuildEngine, SimpleNamespace(config=SimpleNamespace(user_state_dir=world.tmp / "state")))
         warnings = []
-        BuildEngine._record_target(engine, SimpleNamespace(), SimpleNamespace(add_warning=warnings.append), dest)
+        BuildEngine._record_target(engine, cast(BuildConfiguration, SimpleNamespace()),
+                                   cast(BuildProgress, SimpleNamespace(add_warning=warnings.append)), dest)
         assert any("trust: local" in w for w in warnings)
 
 
@@ -651,7 +659,11 @@ class TestExport:
         assert names == {"pack.json", "pack.sig", "target.yml", "Dockerfile", "modules/build.sh"}
         assert "jenny" not in script and "192.168.7.20" not in script
         contents = cp.read_pack(result.path, world.tmp / "check")
-        assert cp.verify_manifest(contents.manifest, contents.signature, [contents.signature.embedded_key()])
+        signature = contents.signature
+        assert signature is not None
+        key = signature.embedded_key()
+        assert key is not None
+        assert cp.verify_manifest(contents.manifest, signature, [key])
         assert world.secrets.store, "signed with the user's key from the secrets store"
         assert CommunityManager(None).verify_file(result.path)[1] == []
 
@@ -1089,9 +1101,12 @@ def test_wizard_snapshot_and_export_are_off_by_default(qapp, tmp_path):
 
 def invoke(world, *args, input=None):
     from orchestrator import cli as cli_module
+    from orchestrator.Core.framework import FrameworkManager
 
-    framework = SimpleNamespace(get_component=lambda n: world.cm if n == "community_manager" else None,
-                                target_manager=None, secrets_manager=world.secrets, config=world.config)
+    # a stand-in for the FrameworkManager with only what the zoo commands use
+    framework = cast(FrameworkManager, SimpleNamespace(
+        get_component=lambda n: world.cm if n == "community_manager" else None,
+        target_manager=None, secrets_manager=world.secrets, config=world.config))
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
@@ -1104,8 +1119,11 @@ def invoke(world, *args, input=None):
 class TestCli:
 
     def test_commands(self):
+        import click
         from orchestrator.cli import cli
-        assert {"list", "show", "install", "verify", "export", "keys"} <= set(cli.commands["zoo"].commands)
+        zoo = cli.commands["zoo"]
+        assert isinstance(zoo, click.Group)
+        assert {"list", "show", "install", "verify", "export", "keys"} <= set(zoo.commands)
 
     def test_list_install_and_verify(self, world):
         world.add(world.target_pack())
@@ -1118,10 +1136,12 @@ class TestCli:
         assert invoke(world, "verify").exit_code == 0
 
     def test_yes_skips_the_question_only_for_packs_the_index_lists(self, world, tmp_path):
+        import click
         from orchestrator.cli import cli
         rule = "a file without an index entry is 'local' and is always confirmed"
-        assert rule in " ".join(cli.commands["zoo"].commands["install"].get_help(
-            __import__("click").Context(cli)).split())
+        zoo = cli.commands["zoo"]
+        assert isinstance(zoo, click.Group)
+        assert rule in " ".join(zoo.commands["install"].get_help(click.Context(cli)).split())
         (tmp_path / "p.zip").write_bytes(world.target_pack())
         result = invoke(world, "install", "--file", str(tmp_path / "p.zip"), "--yes")
         assert result.exit_code == 1 and "No terminal" in result.output and rule in " ".join(result.output.split())
@@ -1239,6 +1259,8 @@ def test_automation_code_never_publishes_or_installs_a_pack_from_a_file():
     offenders = []
     for path in files:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.expr, ast.stmt)):
+                continue   # every node looked at below is an expression or a statement (with a line number)
             names = []
             if isinstance(node, ast.Attribute):
                 names.append(node.attr)
@@ -1274,6 +1296,21 @@ def wait(hub, qapp):
         time.sleep(0.02)
 
 
+def cell_text(table, row: int, column: int) -> str:
+    """The text of a table cell that must be there."""
+    item = table.item(row, column)
+    assert item is not None, (row, column)
+    return item.text()
+
+
+def cell_button(table, row: int, column: int):
+    """The button the hub puts in a table cell."""
+    from PySide6.QtWidgets import QPushButton
+    button = table.cellWidget(row, column)
+    assert isinstance(button, QPushButton), (row, column)
+    return button
+
+
 def test_hub_smoke(qapp, world, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     from orchestrator.gui import community_hub
@@ -1298,7 +1335,7 @@ def test_hub_smoke(qapp, world, tmp_path, monkeypatch):
     hub = community_hub.CommunityHubWindow(framework, on_build_recipe=built.append)
     try:
         wait(hub, qapp)
-        rows = {hub.table.item(r, 0).text(): (hub.table.item(r, 3).text(), hub.table.cellWidget(r, 6).text())
+        rows = {cell_text(hub.table, r, 0): (cell_text(hub.table, r, 3), cell_button(hub.table, r, 6).text())
                 for r in range(hub.table.rowCount())}
         assert rows == {"Demo-Board": ("community", "Install"), "Revoked-Board": ("revoked", "Revoked"),
                         "demo-recipe": ("local", "Build")}
@@ -1306,13 +1343,13 @@ def test_hub_smoke(qapp, world, tmp_path, monkeypatch):
         assert hub.table.rowCount() == 1
         hub.trust_filter.setCurrentIndex(0)
         hub.kind_filter.setCurrentIndex(hub.kind_filter.findData("recipe"))
-        hub.table.cellWidget(0, 6).click()
+        cell_button(hub.table, 0, 6).click()
         assert built[0].id == "demo-recipe" and built[0].quantization == "Q8_0"
         hub.kind_filter.setCurrentIndex(hub.kind_filter.findData("target"))
         installed = []
         hub.installed.connect(installed.append)
-        next(hub.table.cellWidget(r, 6) for r in range(hub.table.rowCount())
-             if hub.table.cellWidget(r, 6).text() == "Install").click()
+        next(cell_button(hub.table, r, 6) for r in range(hub.table.rowCount())
+             if cell_button(hub.table, r, 6).text() == "Install").click()
         wait(hub, qapp)
         assert installed == ["target"] and (world.root / "targets" / "demo-board").is_dir()
         assert "QInputDialog" not in Path(community_hub.__file__).read_text()
@@ -1413,12 +1450,15 @@ def test_builder_fills_in_a_recipe_with_its_commit(qapp, booted_framework, monke
 
 
 def test_download_helper_get_bytes_is_https_only(tmp_path):
+    import requests
+
     from orchestrator.utils.download import DownloadError, PinnedDownloader
     session = FakeSession()
     session.files["https://a.invalid/x"] = b"abc"
     session.redirects["https://a.invalid/x"] = "http://a.invalid/x"
     with pytest.raises(DownloadError, match="away from HTTPS"):
-        PinnedDownloader(session).get_bytes("https://a.invalid/x", 10)
+        # FakeSession stands in for the requests session
+        PinnedDownloader(cast(requests.Session, session)).get_bytes("https://a.invalid/x", 10)
     assert session.calls == ["https://a.invalid/x"]
 
 
@@ -1427,6 +1467,7 @@ def test_maintainer_signing_script(tmp_path, memory_keyring, capsys, world):
     import yaml
     from conftest import REPO_ROOT
     spec = importlib.util.spec_from_file_location("zoo_sign_index", REPO_ROOT / "scripts" / "zoo_sign_index.py")
+    assert spec is not None and spec.loader is not None
     tool = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tool)
     assert tool.main(["keygen", "maintainers"]) == 0
@@ -1452,7 +1493,9 @@ def test_hub_tooltips_show_the_description_as_plain_text(qapp):
         hub.populate_table([SimpleNamespace(title="T", description=description, id="t", kind="target",
                                             version="1.0.0", trust=TrustLevel.COMMUNITY, author="a", revoked=None,
                                             installed_version=None, path=None)])
-        tip = hub.table.item(0, 0).toolTip()
+        item = hub.table.item(0, 0)
+        assert item is not None
+        tip = item.toolTip()
         assert "&lt;b&gt;Fast&lt;/b&gt;" in tip and "<a " not in tip and "<img" not in tip and "&amp;" in tip
     finally:
         hub.close()
@@ -1857,7 +1900,7 @@ def test_a_contribution_adds_a_pack_only_by_its_exact_path(tmp_path):
     repo = CommunityRepo(tmp_path)
     repo.advance_main(files={"contributions/recipe/merged.zip": b"PK merged"})
     workflow = ".github/workflows/validate-contribution.yml"
-    cases = [{"files": {path: b"PK"}} for path in (
+    cases: List[Dict[str, Any]] = [{"files": {path: b"PK"}} for path in (
         "Contributions/target/x.zip", "contributions/Target/x.zip", "contributions/target/x.ZIP",
         "contributions/target/-x.zip", "contributions/target/.x.zip", "contributions/target/x.zip/inner",
         "contributions/tools/x.zip", "contributions/x.zip", "x.zip", ".github/workflows/own-check.yml",

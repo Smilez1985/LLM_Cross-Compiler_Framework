@@ -3,15 +3,17 @@ filter, waits for the person's approval like any local change, is shown with who
 `llm-cli build status`, the GUI) and is never applied."""
 
 import json
-from dataclasses import asdict
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from conftest import POSIX_MODES_ONLY
 from orchestrator.Core.build_service import BuildService
+from orchestrator.Core.builder import BuildEngine
 from orchestrator.Core.client_proposals import MAX_PER_REQUEST, ClientProposal, ClientProposalStore
 from orchestrator.Core.orchestrator import LLMOrchestrator, OrchestrationStatus, WorkflowState
 from orchestrator.Core.self_healing_manager import HealingProposal, HealingStrategy
@@ -41,7 +43,8 @@ def env(tmp_path):
     state_dir = tmp_path / "state"
     config = SimpleNamespace(targets_dir=str(tmp_path), get=lambda key, default=None: default,
                              user_state_dir=str(state_dir))
-    orchestrator = LLMOrchestrator(config, build_engine=StubEngine())
+    # The stub deliberately replaces the build engine: it knows no build.
+    orchestrator = LLMOrchestrator(config, build_engine=cast(BuildEngine, StubEngine()))
     framework = SimpleNamespace(orchestrator=orchestrator, config=config, target_manager=None,
                                 resolve_path=lambda p: Path(p), job_service=None)
     framework.build_service = BuildService(framework)
@@ -167,7 +170,7 @@ class TestShownToThePerson:
         kept = ClientProposalStore(Path(env.tmp / "state")).list("req_1")
         assert [p.summary for p in kept] == [GOOD["summary"], "Second idea."]
         assert kept[0].who() == "a local AI client (stdio) (Claude Code 2.1 (test), self-reported)"
-        named = ClientProposal(**{**asdict(kept[0]), "proposed_by": "mcp:laptop", "client": ""})
+        named = replace(kept[0], proposed_by="mcp:laptop", client="")
         assert named.who() == "the AI client with the token 'laptop'"
         assert kept[1].who().startswith("Ditto") and kept[0].request.startswith("Qwen/")
 

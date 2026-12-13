@@ -17,6 +17,7 @@ import socket
 import subprocess
 import time
 import zipfile
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -32,6 +33,9 @@ import test_deploy_tools as dt  # noqa: E402
 from conftest import BOARD_INSTALL_TOOLS, posix_shell, stand_in_skip_reason  # noqa: E402
 from test_deployment import FakeFramework, config  # noqa: E402,F401
 from orchestrator.remote.session import RemoteSession  # noqa: E402
+
+if TYPE_CHECKING:
+    from orchestrator.Core.framework import FrameworkManager
 
 fw = dt.fw
 online = dt.online
@@ -177,6 +181,8 @@ class Client:
 
 class Board:
     """A board with a private folder, files, an installation that runs on its own and a network that can drop."""
+
+    key: "paramiko.PKey"   # its host key, given by the board fixture
 
     def __init__(self, clock):
         self.clock = clock
@@ -930,12 +936,14 @@ class TestTheDeployTool:
         from orchestrator import cli as cli_module
         waiting = DeployEvent("waiting", elapsed=12.0, limit=300.0, step="install")
         back = DeployEvent("back", step="install")
-        for text in (event_text(waiting, "Living room board"), cli_module._deploy_event_text(None, waiting, HOST)):
+        no_context = cast(cli_module.FrameworkContext, None)   # these texts need no context
+        for text in (event_text(waiting, "Living room board"),
+                     cli_module._deploy_event_text(no_context, waiting, HOST)):
             assert "upload" not in text and "installation" in text, text
-        for text in (event_text(back, "Living room board"), cli_module._deploy_event_text(None, back, HOST)):
+        for text in (event_text(back, "Living room board"), cli_module._deploy_event_text(no_context, back, HOST)):
             assert "upload" not in text and "twice" in text, text
         upload = DeployEvent("waiting", elapsed=12.0, limit=300.0, step="upload")
-        assert "upload" in cli_module._deploy_event_text(None, upload, HOST)
+        assert "upload" in cli_module._deploy_event_text(no_context, upload, HOST)
 
 
 # --- the CLI ---------------------------------------------------------------------------------------------------------
@@ -959,9 +967,10 @@ class TestTheCli:
         from orchestrator import cli as cli_module
         ctx = cli_module.FrameworkContext()
         ctx._initialized = True
-        ctx.framework_manager = SimpleNamespace(config=SimpleNamespace(get=lambda key, default=None: default,
-                                                                       user_state_dir=str(tmp_path / "state")),
-                                                resolve_path=lambda p: tmp_path / p)
+        framework = SimpleNamespace(config=SimpleNamespace(get=lambda key, default=None: default,
+                                                           user_state_dir=str(tmp_path / "state")),
+                                    resolve_path=lambda p: tmp_path / p)
+        ctx.framework_manager = cast("FrameworkManager", framework)   # a stand-in framework
         ctx.deployment_manager = dep_mgr
         return ctx
 

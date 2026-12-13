@@ -137,7 +137,7 @@ def test_the_doctor_says_where_docker_keeps_the_images(tmp_path):
     from orchestrator.Core import doctor
     client = FakeClient([FakeImage("a", 2_000_000_000), FakeImage("b", 1_000_000_000,
                                                                   tags=["llm-framework/aarch64:last-build"])])
-    client.info = lambda: {"DockerRootDir": str(tmp_path / "docker-data")}
+    setattr(client, "info", lambda: {"DockerRootDir": str(tmp_path / "docker-data")})   # the daemon's answer
     (tmp_path / "docker-data").mkdir()
     framework = fake_framework(client)
     finding = next(f for f in doctor.check_docker(framework) if f.code == "docker.storage")

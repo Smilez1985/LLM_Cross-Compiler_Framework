@@ -117,7 +117,8 @@ def test_dry_run_then_the_run_with_a_live_answer_and_the_report(harness_board):
     assert again.exit_code == 1
     rep = hr.collect_report(shell, built, again, state_dir=state_dir, audit=audit)
     assert rep.outcome == "findings" and again.outcome == "findings"
-    assert hr.stored_report(state_dir, again).outcome == "findings"
+    stored = hr.stored_report(state_dir, again)
+    assert stored is not None and stored.outcome == "findings"
     # the installer brought its own account and service unit: the report says so, the framework adds none
     assert rep.accounts_added == ["demo-agent"] and rep.own_units == ["demo-agent.service"] and rep.brings == "both"
     assert (again.own_accounts, again.own_units, again.brings) == (1, 1, "both")
@@ -125,7 +126,8 @@ def test_dry_run_then_the_run_with_a_live_answer_and_the_report(harness_board):
     assert "brought its own accounts (demo-agent) and its own service units (demo-agent.service)" in text
     assert "adds no account and no service of its own" in text
     assert "eigene Konten (demo-agent)" in "\n".join(hr.report_lines(again, rep, "de"))
-    assert hr.stored_report(state_dir, again).own_units == ["demo-agent.service"]
+    stored = hr.stored_report(state_dir, again)
+    assert stored is not None and stored.own_units == ["demo-agent.service"]
     assert "truncated" not in (hr.run_folder(state_dir, again) / hr.REPORT_FILE).read_text()
 
     # an AI reads states, numbers and flag codes only

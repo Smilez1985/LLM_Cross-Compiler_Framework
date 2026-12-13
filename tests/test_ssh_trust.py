@@ -6,6 +6,7 @@ import shutil
 import socket
 import subprocess
 import threading
+from typing import Any, Tuple
 
 import pytest
 
@@ -68,8 +69,11 @@ class TestHostKeys:
 
         # A line that is not a plain public key never reaches the device's shell (bandit B601: the command is fixed,
         # its only value checked and quoted).
-        for bad in ("ssh-ed25519 AAAA'; rm -rf ~; echo ' x", "ssh-ed25519 AAAAexampleonlyfortests $(id)",
-                    "ssh-ed25519 AAAAexampleonlyfortests\nrm -rf ~", "", None):
+        # deliberately not plain public keys, None among them
+        bad_lines: Tuple[Any, ...] = ("ssh-ed25519 AAAA'; rm -rf ~; echo ' x",
+                                      "ssh-ed25519 AAAAexampleonlyfortests $(id)",
+                                      "ssh-ed25519 AAAAexampleonlyfortests\nrm -rf ~", "", None)
+        for bad in bad_lines:
             with pytest.raises(ssh_trust.HostKeyError):
                 ssh_trust.install_public_key(Client(), bad)
         assert seen == []

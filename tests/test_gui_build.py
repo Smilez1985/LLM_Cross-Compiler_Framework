@@ -13,6 +13,7 @@ import string
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 import yaml
@@ -48,6 +49,13 @@ class Boxes:
     @property
     def texts(self):
         return [text for _, _, text, _ in self.shown]
+
+
+def cell_text(table, row, column):
+    """The text of a table cell that must be there."""
+    item = table.item(row, column)
+    assert item is not None, (row, column)
+    return item.text()
 
 
 # --- texts --------------------------------------------------------------------------------------------------------
@@ -144,10 +152,17 @@ def test_each_menu_entry_opens_its_window_with_the_framework(window, monkeypatch
 
 def test_the_menu_labels_follow_the_language(qapp, monkeypatch):
     from PySide6.QtGui import QAction
-    from PySide6.QtWidgets import QMainWindow
+    from PySide6.QtWidgets import QMainWindow, QMenu
     from orchestrator.gui.menus import build as menu_build
     monkeypatch.setattr(menu_build, "current_language", lambda: "de")
-    win = QMainWindow()
+
+    class MainWindow(QMainWindow):
+        """The attributes of the framework's main window that menus.build uses."""
+        i18n: Any
+        act_output_folder: QAction
+        menu_build: QMenu
+
+    win = MainWindow()
     win.i18n = SimpleNamespace(t=lambda key, default=None: default)
     file_menu = win.menuBar().addMenu("File")
     win.act_output_folder = QAction("Output Folder...", win)
@@ -195,7 +210,7 @@ def test_targets_window_lists_ids_boards_formats_and_support_level(qapp, tmp_pat
     from orchestrator.gui.targets_window import TargetsDialog
     framework, folder = targets_framework(tmp_path)
     dialog = TargetsDialog(framework, select="MyBoard", lang="en")
-    rows = {dialog.table.item(r, 0).text(): [dialog.table.item(r, c).text() for c in range(6)]
+    rows = {cell_text(dialog.table, r, 0): [cell_text(dialog.table, r, c) for c in range(6)]
             for r in range(dialog.table.rowCount())}
     assert set(rows) == {"Rockchip", "MyBoard"}
     assert "rk3588" in rows["Rockchip"][3] and rows["Rockchip"][4] == "gguf, rkllm, rknn"
@@ -203,7 +218,8 @@ def test_targets_window_lists_ids_boards_formats_and_support_level(qapp, tmp_pat
     assert rows["MyBoard"][4] == "- (no capabilities declared)" and rows["MyBoard"][5] == "-"
     assert dialog.selected() == "MyBoard" and str(folder) in dialog.intro.text()
     german = TargetsDialog(framework, lang="de")
-    assert german.table.horizontalHeaderItem(5).text() == "Unterstützungsgrad"
+    header = german.table.horizontalHeaderItem(5)
+    assert header is not None and header.text() == "Unterstützungsgrad"
     dialog.close()
     german.close()
 
@@ -219,11 +235,11 @@ def test_targets_window_names_an_invalid_capabilities_block(qapp, tmp_path):
     (folder / "Broken" / "target.yml").write_text(yaml.safe_dump({"metadata": {"name": "Broken"},
                                                                   "capabilities": caps}), encoding="utf-8")
     dialog = TargetsDialog(framework, lang="en")
-    rows = {dialog.table.item(r, 0).text(): dialog.table.item(r, 4).text() for r in range(dialog.table.rowCount())}
+    rows = {cell_text(dialog.table, r, 0): cell_text(dialog.table, r, 4) for r in range(dialog.table.rowCount())}
     assert "invalid" in rows["Broken"] and "Check target" in rows["Broken"]
     assert rows["MyBoard"] == "- (no capabilities declared)"
     german = TargetsDialog(framework, lang="de")
-    rows = {german.table.item(r, 0).text(): german.table.item(r, 4).text() for r in range(german.table.rowCount())}
+    rows = {cell_text(german.table, r, 0): cell_text(german.table, r, 4) for r in range(german.table.rowCount())}
     assert "ungültig" in rows["Broken"]
     dialog.close()
     german.close()
@@ -398,9 +414,9 @@ def test_the_history_lists_every_build_of_every_process(qapp, history_framework)
     from orchestrator.gui.build_history_window import BuildHistoryDialog
     dialog = BuildHistoryDialog(history_framework, lang="en")
     assert dialog.table.rowCount() == 27, "all of them, as build status --all"
-    first = [dialog.table.item(0, c).text() for c in range(10)]
+    first = [cell_text(dialog.table, 0, c) for c in range(10)]
     assert first[0] == "req_wait" and first[1] == "-" and first[2] == "queued" and first[9] == "mcp"
-    second = [dialog.table.item(1, c).text() for c in range(10)]
+    second = [cell_text(dialog.table, 1, c) for c in range(10)]
     assert second[:3] == ["req_fail", "req_fail_001", "failed"] and second[9] == "cli"
     assert "1 failed build" in dialog.notice.text() and "req_fail" in dialog.notice.text()
     dialog.close()
@@ -530,7 +546,7 @@ def test_the_removal_question_has_no_as_its_default_button(qapp, monkeypatch):
 
 # --- the module wizard ----------------------------------------------------------------------------------------------
 
-MODULE = {"module_name": "Orange_Pi_5", "architecture": "aarch64", "sdk": "rknn-toolkit2",
+MODULE: Dict[str, Any] = {"module_name": "Orange_Pi_5", "architecture": "aarch64", "sdk": "rknn-toolkit2",
           "base_os": f"debian:bookworm-slim@{DIGEST}", "packages": ["build-essential"], "cpu_flags": "",
           "cmake_flags": "", "setup_commands": "", "quantization_logic": "", "assumptions": ["NPU driver 0.9.8"],
           "base_image_reason": "", "pip_packages": ["rknn-toolkit2==2.3.0"]}
@@ -577,7 +593,7 @@ def wizard(qapp, tmp_path, monkeypatch):
 
     monkeypatch.setattr(wizards, "ModuleGenerator", Generator)
     w = wizards.ModuleCreationWizard(tmp_path / "targets")
-    w.generated = generated
+    setattr(w, "generated", generated)   # the tests read what the generator was given here
     yield w
     w.close()
 
@@ -899,7 +915,9 @@ def test_the_worker_pins_the_proposed_image_before_the_person_sees_it(qapp, tmp_
 
     real = image_registry.inspect_image
     monkeypatch.setattr(image_registry, "inspect_image", inspect)
-    unpinned = ModuleDefinition(**{**MODULE, "base_os": "debian:bookworm-slim"})
+    data = dict(MODULE)
+    data["base_os"] = "debian:bookworm-slim"
+    unpinned = ModuleDefinition(**data)
     results = []
     relay = SimpleNamespace(done=SimpleNamespace(emit=lambda token, result: results.append(result)))
     ditto = SimpleNamespace(generate_module=lambda path: unpinned)
@@ -948,11 +966,12 @@ def test_a_community_target_install_is_checked_and_shown(qapp, tmp_path, monkeyp
     # work and its done slot run in turn, as the hub's _run does with them.
     window = community_hub.CommunityHubWindow
     hub._run = lambda work, done, *args: done(work(*args))
-    hub._finish_install = lambda prepared: window._finish_install(hub, prepared)
-    hub._installed = lambda result: window._installed(hub, result)
+    stand_in = cast(community_hub.CommunityHubWindow, hub)   # the namespace takes the window's place
+    hub._finish_install = lambda prepared: window._finish_install(stand_in, prepared)
+    hub._installed = lambda result: window._installed(stand_in, result)
     prepared = SimpleNamespace(trust="community", summary=lambda: "pack", manifest=SimpleNamespace(kind="target",
                                                                                                 id="demo-board"))
-    window.confirm_install(hub, prepared)
+    window.confirm_install(stand_in, prepared)
     assert checks == [("demo-board", "Check of the installed target:")]
     assert "Installed target demo-board" in hub.status_label.text()
 

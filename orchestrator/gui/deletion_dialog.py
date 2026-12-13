@@ -18,7 +18,7 @@ looks the plan up again and deletes only when it is unchanged.
 """
 
 from pathlib import Path
-from typing import List, Optional
+from typing import TYPE_CHECKING, List, Optional
 
 from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
@@ -28,6 +28,9 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFrame, QHBoxLa
 from orchestrator.Core.deletion import AcceptedDeletion, accept, choose, size_text
 from orchestrator.gui.plain import button_text, one_line, plain_label
 from orchestrator.utils.localization import current_language, ui_text
+
+if TYPE_CHECKING:
+    from orchestrator.Core.mojo.docker_objects import ImageDeletion
 
 ARM_DELAY_MS = 600   # the yes button reacts only after this long (round 6 7.8: clicks count after 600 ms)
 
@@ -188,7 +191,8 @@ def ask_deletion(parent: Optional[QWidget], plan, **kwargs) -> Optional[Accepted
         dialog.deleteLater()
 
 
-def free_framework_images(parent: Optional[QWidget], framework, lang: Optional[str] = None) -> Optional[object]:
+def free_framework_images(parent: Optional[QWidget], framework,
+                          lang: Optional[str] = None) -> Optional["ImageDeletion"]:
     """Tools > Framework Build Images... (and the healing dialog's "Free Docker space..."): the one deletion path for
     the framework's Docker images, the same as 'llm-cli doctor --fix --tier 2'. Lists every framework build image
     (name, id, size, what it is) with nothing ticked and deletes exactly the ticked ones after the person's yes.

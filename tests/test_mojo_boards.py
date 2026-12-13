@@ -11,6 +11,7 @@ pulled or removed by Mojo.
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -28,6 +29,13 @@ def state(tmp_path):
     folder = tmp_path / "state"
     folder.mkdir()
     return folder
+
+
+def problem_of(store, device) -> Dict[str, Any]:
+    """The reach problem the store records for a board that has one."""
+    problem = store.reach_problem(device)
+    assert problem is not None, device.label
+    return problem
 
 
 def board(state, host, port=22, label=None, trusted_key=True, key=None):
@@ -145,9 +153,9 @@ def test_a_contact_that_reaches_the_board_ends_its_record_and_a_newer_trust_outd
     off = board(state, "192.0.2.11", label="Garage")
     store = TrustedDevices(state)
     record(state, off, "verify", reasons.PORT_CLOSED)
-    assert store.reach_problem(off)["code"] == reasons.PORT_CLOSED
+    assert problem_of(store, off)["code"] == reasons.PORT_CLOSED
     store.note_deploy(off.device_id, False, "pkg.zip")
-    assert store.reach_problem(off)["step"] == "verify", "a deploy's bookkeeping keeps the record"
+    assert problem_of(store, off)["step"] == "verify", "a deploy's bookkeeping keeps the record"
     store.note_reach(off.device_id, "deploy", "")
     assert store.reach_problem(off) is None, "reached and logged in: the problem is over"
     record(state, off, "deploy", reasons.HOST_DOWN, at="2020-01-01T00:00:00Z")
@@ -215,10 +223,10 @@ def test_every_board_contact_records_what_it_found(state, monkeypatch, tmp_path)
         False, code=reasons.PORT_CLOSED))
     manager.deploy_package(tmp_path / "p.zip", "192.0.2.11", "radxa")
     assert store.reach_problem(off) == {"step": "deploy", "code": reasons.PORT_CLOSED,
-                                        "at": store.reach_problem(off)["at"]}
+                                        "at": problem_of(store, off)["at"]}
     monkeypatch.setattr(DeploymentManager, "_deploy_package", lambda self, *a, **k: DeployResult(False))
     manager.deploy_package(tmp_path / "p.zip", "192.0.2.11", "radxa")
-    assert store.reach_problem(off)["code"] == reasons.PORT_CLOSED, "a failure of another kind changes nothing"
+    assert problem_of(store, off)["code"] == reasons.PORT_CLOSED, "a failure of another kind changes nothing"
     monkeypatch.setattr(DeploymentManager, "_deploy_package", lambda self, *a, **k: DeployResult(
         False, exit_status=3, device_state="failed", reason="deploy.sh failed on the device (exit 3)."))
     manager.deploy_package(tmp_path / "p.zip", "192.0.2.11", "radxa")
@@ -227,7 +235,7 @@ def test_every_board_contact_records_what_it_found(state, monkeypatch, tmp_path)
     monkeypatch.setattr(DeploymentManager, "_deploy_package", lambda self, *a, **k: DeployResult(
         False, exit_status=255, device_state="failed", reason="deploy.sh failed on the device (exit 255)."))
     manager.deploy_package(tmp_path / "p.zip", "192.0.2.11", "radxa")
-    assert store.reach_problem(off)["code"] == reasons.PORT_CLOSED, "ssh's own 255 does not say the board was reached"
+    assert problem_of(store, off)["code"] == reasons.PORT_CLOSED, "ssh's own 255 does not say the board was reached"
     monkeypatch.setattr(DeploymentManager, "_deploy_package", lambda self, *a, **k: DeployResult(True))
     manager.deploy_package(tmp_path / "p.zip", "192.0.2.11", "radxa")
     assert store.reach_problem(off) is None
@@ -235,7 +243,7 @@ def test_every_board_contact_records_what_it_found(state, monkeypatch, tmp_path)
         ConnectionRefusedError(111, "refused")))
     with pytest.raises(dev.DeviceRuntimeError) as e:
         dev.read_key(off, state, step="benchmark")
-    assert e.value.reason == reasons.PORT_CLOSED and store.reach_problem(off)["step"] == "benchmark"
+    assert e.value.reason == reasons.PORT_CLOSED and problem_of(store, off)["step"] == "benchmark"
     key = NS()
     monkeypatch.setattr(ssh_trust, "fetch_host_key", lambda host, port: key)
     monkeypatch.setattr(ssh_trust, "check_host_key", lambda *a: "known")
@@ -248,7 +256,7 @@ def test_every_board_contact_records_what_it_found(state, monkeypatch, tmp_path)
         paramiko.AuthenticationException("no")))
     with pytest.raises(dev.DeviceRuntimeError):
         dev.connect(off, state, "radxa", off.fingerprint, step="probe")
-    assert store.reach_problem(off)["code"] == reasons.AUTH_FAILED
+    assert problem_of(store, off)["code"] == reasons.AUTH_FAILED
 
 
 def test_the_cli_records_in_its_own_state_folder_and_a_verify_rewrites_no_trust(state, monkeypatch):
@@ -270,16 +278,17 @@ def test_the_cli_records_in_its_own_state_folder_and_a_verify_rewrites_no_trust(
     monkeypatch.setattr(ssh_trust, "fetch_host_key", refused)
     with pytest.raises(SystemExit):
         cli_module._connect_device(state, off.device_id, "192.0.2.11", 22, "radxa", None, step="verify")
-    assert store.reach_problem(off)["step"] == "verify", "recorded in the state folder the command works in"
+    assert problem_of(store, off)["step"] == "verify", "recorded in the state folder the command works in"
     remembered = []
     monkeypatch.setattr(cli_module, "_remember_device", lambda *a, **k: remembered.append(a))
     monkeypatch.setattr(ssh_trust, "fetch_host_key", lambda host, port, **kw: key)
     monkeypatch.setattr(ssh_trust, "connect", lambda *a, **k: NS(close=lambda: None))
-    cli_module._connect_device(state, off.device_id, "192.0.2.11", 22, "checker", None, ctx=NS(), step="verify")
+    ctx = cast(cli_module.FrameworkContext, NS())   # a stand-in for the command's context
+    cli_module._connect_device(state, off.device_id, "192.0.2.11", 22, "checker", None, ctx=ctx, step="verify")
     assert store.reach_problem(off) is None, "the verify reached the board and logged in: the record ends"
     assert remembered == [] and store.path.read_text(encoding="utf-8") == trust, "a verify trusts nothing anew"
-    cli_module._connect_device(state, off.device_id, "192.0.2.11", 22, "radxa", None, ctx=NS(),
-                               step="runtime_deploy")
+    cli_module._connect_device(state, off.device_id, "192.0.2.11", 22, "radxa", None,
+                               ctx=cast(cli_module.FrameworkContext, NS()), step="runtime_deploy")
     assert len(remembered) == 1, "a runtime deploy records the pairing as before"
 
 

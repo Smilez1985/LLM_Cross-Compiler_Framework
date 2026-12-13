@@ -5,6 +5,7 @@ count; an unknown size shows bytes without a percent; nothing changes after a ca
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -171,7 +172,7 @@ def test_after_a_cancel_the_stage_stays(engine, monkeypatch):  # noqa: F811
 def test_the_build_status_carries_the_download_stage():
     """The service's status (get_build_status, the CLI's follow line, the Builder) shows the engine's stage."""
     from orchestrator.Core.build_service import BuildService
-    from orchestrator.Core.orchestrator import OrchestrationStatus
+    from orchestrator.Core.orchestrator import OrchestrationStatus, WorkflowState
     build = SimpleNamespace(status=SimpleNamespace(value="building"),
                             current_stage="Fetching model 37 % (3.7 MB of 10.0 MB)", progress_percent=43)
     engine_ = SimpleNamespace(get_build_status=lambda bid: build)
@@ -181,7 +182,7 @@ def test_the_build_status_carries_the_download_stage():
     service = Service.__new__(Service)
     state = SimpleNamespace(status=OrchestrationStatus.BUILDING, total_builds=1, build_ids=["b1"],
                             current_stage="Building", progress_percent=10, completed_builds=0, failed_builds=0)
-    stage, percent = service.live_progress(state)
+    stage, percent = service.live_progress(cast(WorkflowState, state))   # the namespace stands in
     assert stage == "Building: Fetching model 37 % (3.7 MB of 10.0 MB)" and percent == 43
     assert time is not None
 

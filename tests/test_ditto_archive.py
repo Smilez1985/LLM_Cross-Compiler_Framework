@@ -63,7 +63,8 @@ class TestRules:
         assert archive_sources.host_of("https://Docs.VendorExample.com./a") == "docs.vendorexample.com"
 
     def test_a_vendor_is_found_by_its_registrable_domain(self):
-        assert archive_sources.vendor_of("https://docs.vendorexample.com/x", TABLE)["vendor"] == "Example Vendor"
+        vendor = archive_sources.vendor_of("https://docs.vendorexample.com/x", TABLE)
+        assert vendor is not None and vendor["vendor"] == "Example Vendor"
         assert archive_sources.vendor_of("https://vendorexample.com.evil.org/x", TABLE) is None
 
     def test_keys_and_evidence_have_one_shape(self):
@@ -82,7 +83,8 @@ class TestRules:
     def test_the_shipped_table_is_data_the_rules_can_read(self):
         table = archive_sources.load_table()
         assert "get_artifact_details" in archive_sources.listened_tools(table)
-        assert archive_sources.vendor_of("https://docs.radxa.com/en/rock5/", table)["vendor"] == "Radxa"
+        vendor = archive_sources.vendor_of("https://docs.radxa.com/en/rock5/", table)
+        assert vendor is not None and vendor["vendor"] == "Radxa"
         assert "co.uk" in archive_sources.suffixes_of(table)
 
 
@@ -242,7 +244,8 @@ class TestStorage:
         rag = archive._rag()
         offer(archive)
         from orchestrator.rag.store import KnowledgeStore
-        assert KnowledgeStore.alias_target(rag.client, ARCHIVE_ALIAS).startswith(ARCHIVE_ALIAS + "__")
+        target = KnowledgeStore.alias_target(rag.client, ARCHIVE_ALIAS)
+        assert target is not None and target.startswith(ARCHIVE_ALIAS + "__")
         assert rag.get_status()["vector_count"] == 0                  # the knowledge base itself is untouched
         assert rag.get_status()["other_collections"] == []
 

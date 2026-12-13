@@ -73,6 +73,13 @@ def add_fake(framework, tmp_path, name="Fake Agent"):
     return store, report
 
 
+def cell_text(table, row, column):
+    """The text of a filled cell of a QTableWidget."""
+    item = table.item(row, column)
+    assert item is not None, (row, column)
+    return item.text()
+
+
 def wait_until(qapp, condition, seconds=30.0):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -190,6 +197,7 @@ def test_the_terminal_does_not_ask_allow_once_when_the_agent_offers_none(monkeyp
 
 def test_the_window_adds_an_own_command_after_the_question_and_removes_it_through_the_list(qapp, framework, tmp_path,
                                                                                             monkeypatch):
+    from PySide6.QtCore import QObject
     from PySide6.QtWidgets import QDialog
     from orchestrator.gui import acp_agents_window as module
     from orchestrator.gui import deletion_dialog
@@ -203,7 +211,7 @@ def test_the_window_adds_an_own_command_after_the_question_and_removes_it_throug
     for name in ("tbl_acp_agents", "tbl_acp_registry", "btn_acp_refresh", "btn_acp_add_registry", "cb_acp_kind",
                  "txt_acp_command", "txt_acp_name", "txt_acp_args", "chk_acp_local", "txt_acp_keys",
                  "btn_acp_remove", "btn_acp_login", "btn_acp_key"):
-        assert window.findChild(object, name) is not None, name
+        assert window.findChild(QObject, name) is not None, name
     window.txt_name.setText("Own Agent")
     window.txt_command.setText(sys.executable)
     window.txt_args.setText("-c pass")
@@ -214,7 +222,7 @@ def test_the_window_adds_an_own_command_after_the_question_and_removes_it_throug
     text = question.plain_text()
     assert "Own Agent" in question.windowTitle() and "Command:" in text and "-c pass" in text
     assert question.btn_no.isDefault()
-    assert window.tbl_agents.item(0, 0).text() == "Own Agent"
+    assert cell_text(window.tbl_agents, 0, 0) == "Own Agent"
 
     asked = []
     monkeypatch.setattr(deletion_dialog, "ask_deletion",
@@ -244,7 +252,7 @@ def test_the_registry_is_fetched_only_on_the_click(qapp, framework, monkeypatch)
     assert window.tbl_registry.rowCount() == 0 and fetched == []
     window.btn_refresh.click()
     assert wait_until(qapp, lambda: window.tbl_registry.rowCount() == 1)
-    assert fetched == ["gui"] and window.tbl_registry.item(0, 0).text() == "Npx Agent"
+    assert fetched == ["gui"] and cell_text(window.tbl_registry, 0, 0) == "Npx Agent"
     window.close()
 
 

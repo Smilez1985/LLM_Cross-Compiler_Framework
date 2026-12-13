@@ -51,7 +51,8 @@ def test_the_local_and_cloud_labels_of_the_bundled_presets_do_not_change():
                       "openrouter": ("cloud", False), "ollama": ("local", True), "local": ("local", True),
                       "custom": ("auto", False)}
     # a configurable local engine keeps its label whatever its address; offline mode judges the address on its own
-    assert catalog.get("ollama").is_local("https://ollama.example.com/v1") is True
+    ollama = catalog.get("ollama")
+    assert ollama is not None and ollama.is_local("https://ollama.example.com/v1") is True
 
 
 # --- the AI provider's address ----------------------------------------------------------------------------------------
@@ -101,6 +102,7 @@ def test_the_provider_table_judges_a_custom_server_by_its_addresses(names):
     import re
     from conftest import REPO_ROOT
     custom = load_catalog().get("custom")
+    assert custom is not None
     names.update({"box.local": ["203.0.113.4"], "gpu.lan": ["192.168.1.40"]})
     assert custom.is_local("http://box.local:8000/v1") is False, "a home suffix never makes a public address local"
     assert custom.is_local("http://gpu.lan:8000/v1") is True
@@ -269,6 +271,7 @@ def test_runtime_downloads_in_offline_mode_reach_only_the_own_network(names, tmp
         rt._fetch("https://huggingface.co/x/y/resolve/c/m.gguf", tmp_path / "m.gguf", 1, "0" * 64)
     assert not (tmp_path / "m.gguf").exists() and not (tmp_path / "m.gguf.part").exists()
     session = rt._offline_session("https://models.lan/x/y/resolve/c/m.gguf")
+    assert session is not None
     assert type(session.get_adapter("https://models.lan/")).__name__ == "LocalOnlyAdapter"
     online = LocalLLMRuntime(data_dir=tmp_path / "state", models_dir=tmp_path / "models", settings=Settings())
     assert online._offline_session("https://huggingface.co/x") is None, "online: the downloads as before"

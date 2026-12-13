@@ -54,10 +54,12 @@ class TestTheReader:
 
     def test_an_amount_becomes_euro_by_dividing_and_eur_needs_no_rate(self):
         rates = er.Rates(er.parse(csv(CNY, USD), {"USD", "CNY"}, date(2026, 12, 2)))
-        assert rates.to_euro(Decimal("6.60"), "USD").quantize(Decimal("0.01")) == Decimal("6.08")
+        euro = rates.to_euro(Decimal("6.60"), "USD")
+        assert euro is not None and euro.quantize(Decimal("0.01")) == Decimal("6.08")
         assert rates.to_euro(Decimal("5"), "EUR") == Decimal("5")
         assert rates.to_euro(Decimal("5"), "JPY") is None, "no rate: no euro value, never a rate of 1"
-        assert rates.convert(Decimal("72.306"), "CNY", "USD").quantize(Decimal("0.0001")) == Decimal("10.8560")
+        dollar = rates.convert(Decimal("72.306"), "CNY", "USD")
+        assert dollar is not None and dollar.quantize(Decimal("0.0001")) == Decimal("10.8560")
         assert "1 EUR = 1.0856 USD" in rates.note("USD") and rates.note("EUR") == ""
 
 

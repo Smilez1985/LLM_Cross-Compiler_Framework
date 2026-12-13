@@ -16,6 +16,7 @@ import tarfile
 import threading
 import time
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -210,7 +211,7 @@ def test_the_client_answers_every_method_of_the_sdk_client():
         def _notice(self, text):
             self.notices.append(text)
 
-    client = _Client(Session())
+    client = _Client(cast(AgentSession, Session()))   # a stand-in session that only records notices
     for call, method in ((client.connect_mcp("server-1"), "mcp/connect"),
                          (client.disconnect_mcp("connection-1"), "mcp/disconnect"),
                          (client.mcp_message("connection-1", "tools/list"), "mcp/message")):
@@ -246,6 +247,7 @@ def test_the_process_stops_on_close(store, tmp_path):
     session.start()
     pid = session.pid
     session.close()
+    assert session.process is not None
     assert session.process.returncode is not None and session.pid == pid
     whats = [r.get("arguments", {}).get("what", "") for r in store.audit.rows]
     assert any(w.startswith("started (process") for w in whats) and "stopped" in whats

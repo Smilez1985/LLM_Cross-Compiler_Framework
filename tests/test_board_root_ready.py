@@ -2,6 +2,7 @@
 with stub sudo, su, visudo and package managers and the real llmcf-install test build (tests/test_llmcf_install.py
 builds it, or LLMCF_INSTALL_TEST_BIN names it)."""
 
+import dataclasses
 import os
 import shutil
 
@@ -96,7 +97,7 @@ def test_a_board_without_sudo_gets_it_through_its_package_manager_as_root_once_w
     (tmp_path / "root-password").write_text("root-once")
     (tmp_path / "sudo-password").write_text("pw-once")   # the account's sudo asks for a password once it is there
     found = _check(board)
-    found = readiness.Readiness(**{**found.__dict__, "family": "alpine", "managers": ("apk",)})
+    found = dataclasses.replace(found, family="alpine", managers=("apk",))
     assert found.sudo == "no" and found.su == "yes" and found.way() == "su" and found.manager == "apk", found
     assert "apk add --no-cache sudo" in " ".join(readiness.plan_lines(found))
     # enterprise mode never goes through su
@@ -121,7 +122,7 @@ def test_a_board_without_sudo_gets_it_through_its_package_manager_as_root_once_w
 def test_an_unknown_distribution_without_sudo_is_refused_before_anything_runs(board, tmp_path, monkeypatch):
     _no_sudo_path(tmp_path, monkeypatch)
     (tmp_path / "shim" / "apk").unlink()
-    found = readiness.Readiness(**{**_check(board).__dict__, "family": "unknown", "managers": ()})
+    found = dataclasses.replace(_check(board), family="unknown", managers=())
     assert found.problem() == readiness.REASONS["no-manager"]
 
 

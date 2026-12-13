@@ -362,7 +362,8 @@ class TestSchema2Rejections:
         exact = flags[:4096].rsplit(",", 1)[0]
         exact += "," + "x" * (4096 - len(exact) - 1)
         assert len(exact) == 4096
-        assert len(parse_profile(edit(text, "CPU_FLAGS_ALL", exact)).get("CPU_FLAGS_ALL")) == 4096
+        value = parse_profile(edit(text, "CPU_FLAGS_ALL", exact)).get("CPU_FLAGS_ALL")
+        assert value is not None and len(value) == 4096
         with pytest.raises(ProfileError, match="longer than 4096 characters"):
             parse_profile(edit(text, "CPU_FLAGS_ALL", exact + "y"))
         as_json = parse_profile(text).as_dict()
@@ -638,6 +639,7 @@ class TestProfileStore:
         path = store.save_local(parse_profile(fixture("schema2_pc_two_nvidia.txt")))
         assert path == tmp_path / "hardware" / "local.txt"
         loaded = store.load_local()
+        assert loaded is not None
         for key in ("RAM_AVAILABLE_MB", "DISK_FREE_MB", "GPU0_VRAM_FREE_MB", "GPU1_VRAM_FREE_MB"):
             assert key not in loaded
         assert loaded.perf_key() == parse_profile(fixture("schema2_pc_two_nvidia.txt")).perf_key()
@@ -669,7 +671,8 @@ class TestProfileStore:
         other = new_device_id()
         store.save_device(other, parse_profile(fixture("schema1_sh_rk3566.txt")))
         assert store.list_devices() == sorted([device, other])
-        assert store.load_device(other).converted
+        loaded = store.load_device(other)
+        assert loaded is not None and loaded.converted
         assert store.remove_device(device) and not store.remove_device(device)
         assert store.list_devices() == [other]
 
@@ -691,7 +694,7 @@ class TestProfileStore:
         assert store.list_devices() == [], "nothing is stored when the label or address is refused"
         for fp in ("SHA256:short", "MD5:" + "a" * 43, "", None):
             with pytest.raises(ValueError):
-                device_id_for_host_key(fp)
+                device_id_for_host_key(fp)  # ty: ignore[invalid-argument-type] - None is a refused case too
 
     def test_device_info_ignores_tampered_fields(self, tmp_path):
         store = ProfileStore(tmp_path)
@@ -730,7 +733,7 @@ class TestProfileStore:
             store.save_local(broken)
         assert not store.local_path().exists()
         with pytest.raises(TypeError):
-            store.save_local(board().as_dict())
+            store.save_local(board().as_dict())  # ty: ignore[invalid-argument-type] - the refused case
 
     def test_default_state_dir(self, tmp_path, monkeypatch):
         monkeypatch.setenv("LLM_FRAMEWORK_HOME", str(tmp_path / "home"))

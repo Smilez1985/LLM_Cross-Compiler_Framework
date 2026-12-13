@@ -8,6 +8,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -16,6 +17,7 @@ from orchestrator.Core import module_test
 from orchestrator.Core.community_manager import SHIPPED_TARGETS_DIR, installed_digest
 from orchestrator.Core.module_edit import ModuleEdit
 from orchestrator.Core.module_generator import ModuleGenerator
+from orchestrator.schemas.build import BuildTestOut
 
 DATA = {"module_name": "Test_Board", "architecture": "aarch64", "sdk": "none", "base_os": "debian:bookworm-slim",
         "packages": ["cmake"], "cpu_flags": "", "cmake_flags": "", "supported_boards": []}
@@ -44,6 +46,20 @@ def fix_diff(folder: Path, rel: str = "modules/config_module.sh") -> str:
     return edit.diff()
 
 
+def build_test(folder: Path) -> BuildTestOut:
+    """The build test of a module that gets marks (a generated module always has one)."""
+    test = module_test.state_of(folder)
+    assert test is not None, f"{folder.name} gets no build test"
+    return test
+
+
+def record_of(folder: Path) -> Dict[str, Any]:
+    """The build-test record beside the module's target.yml, which must exist."""
+    record = module_test.read_record(folder)
+    assert record is not None, f"{folder.name} has no build-test record"
+    return record
+
+
 def fail(folder: Path, build_id: str = "b_fail", request_id: str = "req_1"):
     return module_test.record_build(folder, build_id=build_id, passed=False, request_id=request_id, stage="config",
                                     error="Build script failed with exit code 127\nmore", log=FAILED_LOG,
@@ -56,10 +72,11 @@ def fail(folder: Path, build_id: str = "b_fail", request_id: str = "req_1"):
 def test_a_new_module_is_untested_and_a_passed_build_marks_it_tested_with_id_date_and_version(module):
     yml = (module / "target.yml").read_text()
     digest = installed_digest(module)
-    assert module_test.state_of(module).line == "untested: not built yet"
+    assert build_test(module).line == "untested: not built yet"
     module_test.record_build(module, build_id="b_pass", passed=True, now=datetime(2026, 11, 10, 9, 30))
-    test = module_test.state_of(module)
+    test = build_test(module)
     assert (test.state, test.tested_build, test.tested_version) == ("tested", "b_pass", __version__)
+    assert test.tested_date is not None
     assert test.tested_date.startswith("2026-11-10") and "tested: build b_pass passed on 2026-11-10" in test.line
     # the record is beside target.yml: target.yml, its marks and the target's digest stay as they were
     assert (module / "target.yml").read_text() == yml and "untested: true" in yml
@@ -68,7 +85,7 @@ def test_a_new_module_is_untested_and_a_passed_build_marks_it_tested_with_id_dat
         assert (module / module_test.RECORD_NAME).stat().st_mode & 0o077 == 0
     # a later pass keeps the first passed build as the tested mark
     module_test.record_build(module, build_id="b_again", passed=True)
-    assert module_test.state_of(module).tested_build == "b_pass"
+    assert build_test(module).tested_build == "b_pass"
 
 
 def test_a_shipped_target_gets_no_record():
@@ -81,7 +98,7 @@ def test_a_shipped_target_gets_no_record():
 
 def test_a_failed_build_marks_rework_with_its_log_and_settings(module):
     fail(module)
-    test = module_test.state_of(module)
+    test = build_test(module)
     assert (test.state, test.failed_build, test.failed_request, test.failed_stage) == (
         "needs_rework", "b_fail", "req_1", "config")
     assert test.failed_error == "Build script failed with exit code 127"
@@ -96,7 +113,7 @@ def test_a_change_of_the_files_makes_a_tested_module_untested_again(module):
     module_test.record_build(module, build_id="b_pass", passed=True)
     rel = module / "modules" / "convert_module.sh"
     rel.write_text(rel.read_text() + "\n# changed outside the framework\n")
-    test = module_test.state_of(module)
+    test = build_test(module)
     assert (test.state, test.changed_since) == ("untested", "b_pass")
     assert test.line == "untested: changed since build b_pass"
 
@@ -156,7 +173,7 @@ def test_the_engine_marks_a_generated_module_tested_after_a_completed_build(engi
     folder = engine.targets_dir / made.name
     progress = run_build(engine, made.name)
     assert progress.status == BuildStatus.COMPLETED, progress.errors
-    test = module_test.state_of(folder)
+    test = build_test(folder)
     assert (test.state, test.tested_build) == ("tested", "b1")
     assert any("marked tested by this build" in line for line in progress.logs)
 
@@ -172,13 +189,13 @@ def test_the_engine_marks_rework_after_a_failure_in_the_modules_stage(engine, ma
 
     progress = run_build(engine, made.name, modules)
     assert progress.status == BuildStatus.FAILED
-    test = module_test.state_of(folder)
+    test = build_test(folder)
     assert (test.state, test.failed_build, test.failed_request) == ("needs_rework", "b1", "req_9")
     assert any("vendor_tool: command not found" in line for line in module_test.failed_log(folder))
     assert any("marked for rework" in line for line in progress.logs)
     # a later passed build of the same module marks it tested
     run_build(engine, made.name, build_id="b2")
-    assert module_test.state_of(folder).state == "tested"
+    assert build_test(folder).state == "tested"
 
 
 def test_a_failure_of_the_host_does_not_mark_the_module(engine, made):
@@ -189,7 +206,7 @@ def test_a_failure_of_the_host_does_not_mark_the_module(engine, made):
         raise RuntimeError("Could not resolve host: github.com")
 
     run_build(engine, made.name, network)
-    assert module_test.read_record(folder) is None and module_test.state_of(folder).state == "untested"
+    assert module_test.read_record(folder) is None and build_test(folder).state == "untested"
 
 
 # --- the repair -------------------------------------------------------------------------------------------------------
@@ -200,14 +217,14 @@ def test_a_repair_by_hand_keeps_the_module_untested_until_a_build_passes(module)
     edit.apply_diff(fix_diff(module))
     edit.repair = {"how": "by hand", "by": "person"}
     assert edit.save() == ["modules/config_module.sh"]
-    test = module_test.state_of(module)
+    test = build_test(module)
     assert (test.state, test.changed_since, test.repairs) == ("untested", "b_fail", 1)
-    history = module_test.read_record(module)["history"]
+    history = record_of(module)["history"]
     assert history[-1]["event"] == "repair" and history[-1]["how"] == "by hand"
     assert history[-1]["after_build"] == "b_fail"
     module_test.record_build(module, build_id="b_ok", passed=True)
-    assert module_test.state_of(module).state == "tested"
-    assert [h["event"] for h in module_test.read_record(module)["history"]] == ["failed", "repair", "passed"]
+    assert build_test(module).state == "tested"
+    assert [h["event"] for h in record_of(module)["history"]] == ["failed", "repair", "passed"]
 
 
 def test_an_edit_of_a_module_never_built_records_nothing(module):
@@ -242,7 +259,7 @@ def test_a_proposal_from_the_log_waits_for_the_person_and_saves_nothing(module):
     assert "vendor_tool: command not found" in ditto.seen["log"]
     assert "modules/config_module.sh" in ditto.seen["files"] and "modules/runner.sh" not in ditto.seen["files"]
     assert (module / "modules" / "config_module.sh").read_text() == before, "nothing saved by the analysis"
-    test = module_test.state_of(module)
+    test = build_test(module)
     assert test.proposal_waiting and "a repair proposal waits" in test.line
 
 
@@ -306,12 +323,14 @@ def test_the_edit_step_shows_the_error_applies_the_proposal_and_only_the_persons
         assert (module / rel).read_text() == before, "the proposal is only in the editors"
         dialog.undo_proposal()
         assert FIX_LINE.strip() not in dialog.panel.editors[rel].toPlainText()
-        dialog.apply_proposal(module_test.waiting_proposal(module))
+        waiting = module_test.waiting_proposal(module)
+        assert waiting is not None
+        dialog.apply_proposal(waiting)
         assert dialog.save() == [rel]
         assert FIX_LINE in (module / rel).read_text()
-        last = module_test.read_record(module)["history"][-1]
+        last = record_of(module)["history"][-1]
         assert (last["event"], last["how"], last["by"]) == ("repair", "proposal", "ditto")
-        assert module_test.state_of(module).state == "untested"
+        assert build_test(module).state == "untested"
         assert retried and retried[0]["target"] == module.name and retried[0]["model"].startswith("HuggingFaceTB/")
     finally:
         dialog.reject()
@@ -331,8 +350,10 @@ def test_the_targets_window_shows_the_build_test(qapp, module, monkeypatch):
     dialog = targets_window.TargetsDialog(SimpleNamespace(), lang="en")
     try:
         column = len(targets_window.COLUMNS) - 1
-        assert dialog.table.item(0, column).text().startswith("needs rework: build b_fail")
-        assert dialog.table.item(1, column).text() == "- (shipped)"
+        own, shipped = dialog.table.item(0, column), dialog.table.item(1, column)
+        assert own is not None and shipped is not None
+        assert own.text().startswith("needs rework: build b_fail")
+        assert shipped.text() == "- (shipped)"
         assert test_line(module_test.state_of(module), "de").startswith("Nacharbeit nötig: Build b_fail")
     finally:
         dialog.deleteLater()
@@ -366,7 +387,7 @@ def test_module_repair_shows_the_failed_build_and_saves_a_waiting_proposal_only_
     assert result.exit_code == 0, result.output
     assert FIX_LINE in rel.read_text() and "stays untested until a build passes" in result.output
     assert "Build it again: llm-cli build start --target" in result.output
-    assert module_test.read_record(module)["history"][-1]["how"] == "proposal"
+    assert record_of(module)["history"][-1]["how"] == "proposal"
 
 
 def test_module_repair_refuses_a_shipped_target(cli_targets, tmp_path):
@@ -381,6 +402,7 @@ def test_module_repair_refuses_a_shipped_target(cli_targets, tmp_path):
 @pytest.fixture
 def env(tmp_path, module):
     from orchestrator.Core.build_service import BuildService
+    from orchestrator.Core.builder import BuildEngine
     from orchestrator.Core.orchestrator import LLMOrchestrator, OrchestrationStatus, WorkflowState
     from orchestrator.tools.audit import AuditLog
     from orchestrator.tools.framework_tools import register_framework_tools
@@ -390,7 +412,8 @@ def env(tmp_path, module):
     state_dir = tmp_path / "state"
     config = SimpleNamespace(targets_dir=str(module.parent), get=lambda key, default=None: default,
                              user_state_dir=str(state_dir))
-    orchestrator = LLMOrchestrator(config, build_engine=StubEngine())
+    # StubEngine stands in for the BuildEngine: the tools never start a real build here.
+    orchestrator = LLMOrchestrator(config, build_engine=cast(BuildEngine, StubEngine()))
     tm = SimpleNamespace(folder_of=lambda name: module if str(name).casefold() == module.name.casefold() else None)
     framework = SimpleNamespace(orchestrator=orchestrator, config=config, target_manager=tm,
                                 resolve_path=lambda p: Path(p), job_service=None)
@@ -418,6 +441,7 @@ def test_an_ai_clients_module_diff_waits_for_the_person_and_is_never_saved(env, 
     before = rel.read_text()
     env.registry.call("propose_healing_fix", {**GOOD, "module_diff": fix_diff(module)}, ToolContext("mcp"))
     proposal = module_test.waiting_proposal(module)
+    assert proposal is not None
     assert proposal["by"] == "mcp" and FIX_LINE.strip() in proposal["diff"]
     assert rel.read_text() == before, "an AI never saves the module"
     with pytest.raises(ToolError, match="does not fit"):
@@ -484,9 +508,11 @@ def test_the_builder_logs_the_state_and_offers_the_repair_after_a_failed_build(q
                               build_test=lambda target: module_test.state_of(module))
     logged, opened = [], []
     fake = SimpleNamespace(_build_service=lambda: service, _log=logged.append, open_repair=opened.append)
-    fake._build_test = lambda target: builder_tab.BuilderTab._build_test(fake, target)
+    # The fake stands in for the BuilderTab: these methods use only the attributes it has.
+    tab = cast(builder_tab.BuilderTab, fake)
+    fake._build_test = lambda target: builder_tab.BuilderTab._build_test(tab, target)
     monkeypatch.setattr(builder_tab.QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-    builder_tab.BuilderTab._module_after_build(fake, "req_1", "error")
+    builder_tab.BuilderTab._module_after_build(tab, "req_1", "error")
     assert any("needs rework: build b_fail" in line or "Nacharbeit" in line for line in logged)
     assert opened == [module.name]
-    assert builder_tab.BuilderTab._build_test_line(fake, module.name)
+    assert builder_tab.BuilderTab._build_test_line(tab, module.name)

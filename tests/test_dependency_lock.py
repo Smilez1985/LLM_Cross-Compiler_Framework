@@ -83,7 +83,7 @@ def test_pyproject_is_pep621_and_poetry_is_gone():
                                   "llmcf": "orchestrator.cli:cli"}
     assert {norm(Requirement(r).name) for r in data["dependency-groups"]["dev"]} == {
         "pytest", "pytest-xdist", "ruff", "bandit", "pip-audit", "shellcheck-py", "actionlint-py", "vulture",
-        "pyrage-stubs"}
+        "pyrage-stubs", "ty"}
     # PySide6 is the optional extra 'gui' (A3): the base install, the CLI and the MCP server run without Qt
     assert {norm(Requirement(r).name) for r in project["optional-dependencies"]["gui"]} == {"pyside6-essentials"}
     assert not [r for r in project["dependencies"] if norm(Requirement(r).name).startswith(("pyside6", "shiboken6"))]
@@ -91,8 +91,9 @@ def test_pyproject_is_pep621_and_poetry_is_gone():
     assert not (REPO_ROOT / "Docker Setup" / "pyproject.toml").exists(), "the stale copy must not come back"
 
 
-# The one exact pin (DESIGN round 65): pyrage encrypts and decrypts user data.
-EXACT_PINS = {"pyrage"}
+# The exact pins: pyrage encrypts and decrypts user data (DESIGN round 65); the type checker ty, a dev tool whose new
+# release can add findings that fail the CI job "Types (ty)" (DESIGN round 140).
+EXACT_PINS = {"pyrage", "ty"}
 # 0.x packages whose minor release breaks (the range ends before the next minor), each with its reason in pyproject.
 MINOR_CAPPED = {"fastembed", "qdrant-edge-py", "ruff", "shellcheck-py", "uv"}
 
@@ -103,10 +104,11 @@ def all_requirements(data: dict) -> list:
             + [s for specs in project.get("optional-dependencies", {}).values() for s in specs]]
 
 
-def test_every_dependency_is_a_range_up_to_the_next_major_and_only_pyrage_is_exact():
+def test_every_dependency_is_a_range_up_to_the_next_major_and_only_pyrage_and_ty_are_exact():
     """Round 65: no pins on old versions. Each dependency has a lower bound (the tested version) and an upper bound
     below the next major (below the next minor for the 0.x packages that break in a minor release); uv then takes the
-    newest version inside it (the lock, the scheduled update run and every installer run). Only pyrage stays exact."""
+    newest version inside it (the lock, the scheduled update run and every installer run). Only pyrage stays exact, and
+    the dev tool ty (round 140)."""
     for req in all_requirements(pyproject()):
         name, specs = norm(req.name), list(req.specifier)
         if name in EXACT_PINS:

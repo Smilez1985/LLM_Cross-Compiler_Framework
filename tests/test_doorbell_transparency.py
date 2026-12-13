@@ -49,7 +49,7 @@ def _failed_send(tmp_path):
 def test_the_last_send_error_never_keeps_the_user_name_or_the_password(tmp_path):
     _failed_send(tmp_path)
     status = doorbell.read_status(tmp_path)
-    assert status["ok"] is False
+    assert status is not None and status["ok"] is False
     text = json.dumps(status)
     assert SECRET not in text
     assert USER not in text, "the user name of the broker reached the stored send error"

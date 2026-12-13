@@ -24,7 +24,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Optional
+from typing import Any, Optional, cast
 
 import psutil
 import pytest
@@ -159,13 +159,20 @@ def nvidia(driver="580.95.05", cap=7.5, vram=11264, name="NVIDIA GeForce RTX 208
 
 # --- catalog ---------------------------------------------------------------------------------------------------
 
+def known_version(text):
+    """version_tuple of a version text that has one (None only for text without a version)."""
+    parts = version_tuple(text)
+    assert parts is not None, text
+    return parts
+
+
 class TestCatalog:
 
     def test_every_download_is_pinned_with_size_and_sha256(self):
         for asset in CATALOG.llama_cpp.assets:
             assert asset.pinned, asset.id
             for f in asset.files:
-                assert f.size > 0 and len(f.sha256) == 64
+                assert f.size is not None and f.size > 0 and f.sha256 is not None and len(f.sha256) == 64
         for model in CATALOG.models:
             assert model.pinned and len(model.revision) == 40, model.tier
             assert model.url(CATALOG.model_base_url).startswith(f"https://huggingface.co/{model.repo}/resolve/")
@@ -175,7 +182,7 @@ class TestCatalog:
         assert {a.cuda for a in cuda} >= {"12.8", "13.4", "12.4"}
         for a in cuda:
             assert a.min_driver and a.jit_min_driver and a.native_compute_caps and a.min_compute_cap
-            assert version_tuple(a.jit_min_driver) > version_tuple(a.min_driver)
+            assert known_version(a.jit_min_driver) > known_version(a.min_driver)
             # The CUDA runtime libraries ship as a second archive that goes next to llama-server.
             assert [f.libs for f in a.files] == [False, True], a.id
         assert CATALOG.model("default").pinned and CATALOG.tier_rules[-1].unconditional
@@ -186,8 +193,8 @@ class TestCatalog:
         assert any(rule.tier in {m.tier for m in q2} and rule.max_ram_gib for rule in CATALOG.tier_rules)
 
     def test_versions_compare_part_by_part(self):
-        assert version_tuple("570.124.06") > version_tuple("570.26")  # as floats it would be older
-        assert version_tuple("580") < version_tuple("580.65.06") < version_tuple("615.20")
+        assert known_version("570.124.06") > known_version("570.26")  # as floats it would be older
+        assert known_version("580") < known_version("580.65.06") < known_version("615.20")
         assert version_tuple("[N/A]") is None and version_tuple(None) is None
 
     def _data(self):
@@ -349,7 +356,7 @@ class TestBackend:
     def test_rtx_2080_ti_linux(self, driver, expected, note):
         choice = select_backend(hw([nvidia(driver)], vulkan=True), CATALOG)
         if expected:
-            assert choice.backend == "cuda" and choice.asset.cuda == expected
+            assert choice.backend == "cuda" and choice.asset is not None and choice.asset.cuda == expected
         else:
             assert choice.backend == "vulkan" and "update the NVIDIA driver" in choice.reason
         if expected and note:   # a newer archive was left out for the driver: the person is told what unlocks it
@@ -369,16 +376,17 @@ class TestBackend:
     ])
     def test_cuda_matrix(self, gpu, driver, expected):
         choice = select_backend(hw([nvidia(driver, cap=gpu[1], name=gpu[0], vram=24576)]), CATALOG)
-        assert choice.backend == "cuda" and choice.asset.cuda == expected
+        assert choice.backend == "cuda" and choice.asset is not None and choice.asset.cuda == expected
 
     def test_windows_turing_uses_the_12_4_build(self):
         choice = select_backend(hw([nvidia("572.16")], os_name="windows"), CATALOG)
-        assert choice.asset.id == "windows-x64-cuda-12.4"
+        assert choice.asset is not None and choice.asset.id == "windows-x64-cuda-12.4"
 
     def test_every_nvidia_gpu_must_be_supported(self):
         gpus = [nvidia("580.65.06", 8.6, name="NVIDIA GeForce RTX 3090", vram=24576),
                 nvidia("580.65.06", 6.1, name="NVIDIA GeForce GTX 1080", vram=8192)]
         choice = select_backend(hw(gpus), CATALOG)
+        assert choice.asset is not None and choice.gpu is not None
         assert choice.asset.cuda == "12.8" and choice.gpu.name == "NVIDIA GeForce RTX 3090"
 
     def test_ryzen_z1_extreme_uses_vulkan_with_shared_memory(self, tmp_path, monkeypatch):
@@ -389,6 +397,7 @@ class TestBackend:
                                memory=(16 * GIB, 12 * GIB), sysfs_root=amd_sysfs(tmp_path / "sys", vram=4 * GIB),
                                find_library=lambda n: None, rocm_globs=())
         choice = select_backend(info, CATALOG)
+        assert choice.gpu is not None
         assert choice.backend == "vulkan" and choice.gpu.gfx_target == "gfx1103" and "shared RAM" in choice.reason
         assert usable_vram_gib(choice) is None  # the carve-out is RAM, not extra memory
         model, _ = choose_model_tier(info, CATALOG, choice)
@@ -403,19 +412,21 @@ class TestBackend:
         info = detect_hardware(FakeRunner(powershell=(0, adapters, "")), system="Windows", machine="AMD64",
                                memory=(16 * GIB, 11 * GIB))
         choice = select_backend(info, CATALOG)
+        assert choice.asset is not None and choice.gpu is not None
         assert choice.asset.id == "windows-x64-vulkan" and choice.gpu.unified and choice.gpu.vram_mib is None
 
     def test_rocm_only_when_asked_and_supported(self, tmp_path):
         apu = GpuInfo(vendor="amd", name="AMD Radeon 780M", discrete=False, unified=True, gfx_target="gfx1103")
         assert select_backend(hw([apu], vulkan=True, hip=True), CATALOG).backend == "vulkan"
         rocm = select_backend(hw([apu], vulkan=True, hip=True), CATALOG, "rocm")
-        assert rocm.asset.id == "linux-x64-rocm-10.0"
+        assert rocm.asset is not None and rocm.asset.id == "linux-x64-rocm-10.0"
         no_hip = select_backend(hw([apu], vulkan=True, hip=False), CATALOG, "rocm")
         assert no_hip.asset is None and "HIP runtime" in no_hip.reason
         old = apu.model_copy(update={"gfx_target": "gfx906", "name": "AMD Radeon VII"})
         unsupported = select_backend(hw([old], vulkan=True, hip=True), CATALOG, "rocm")
         assert unsupported.asset is None and "gfx906" in unsupported.reason and "Vulkan" in unsupported.reason
         windows = select_backend(hw([apu.model_copy(update={"gfx_target": None})], os_name="windows"), CATALOG, "rocm")
+        assert windows.asset is not None
         assert windows.asset.id == "windows-x64-rocm-10.0" and "unknown" in windows.reason
         assert select_backend(hw([], hip=True), CATALOG, "rocm").asset is None
 
@@ -538,6 +549,11 @@ class FakeSession:
         return FakeResponse(200, data, {"Content-Length": str(len(data))}, final, cut)
 
 
+def as_session(fake: FakeSession) -> requests.Session:
+    """The fake deliberately replaces the runtime's HTTP session: it serves get() from memory."""
+    return cast(requests.Session, fake)
+
+
 def self_signed_certificate(folder: Path):
     """A throwaway CA and a server certificate for 127.0.0.1 signed by it, as PEM files in `folder`: (the CA's
     certificate, which a client trusts; the server's certificate chain; the server's key). Both carry the extensions a
@@ -631,7 +647,8 @@ def tls_server(cert: Path, key: Path, body: bytes, drops: int = 0):
                     time.sleep(0.2)
                     continue
                 conn = context.wrap_socket(raw, server_side=True)
-                Handler(conn, address, None)
+                no_server: Any = None   # the handler answers this one connection and never reads its server
+                Handler(conn, address, no_server)
                 conn.close()
             except (OSError, ssl.SSLError):
                 pass
@@ -769,7 +786,7 @@ class TestDownloads:
         self.fetch(tmp_path, session, data)
         assert session.calls == []
 
-    def test_tls_failures_are_not_retried_and_name_only_the_host(self, tmp_path):
+    def test_tls_failures_are_not_retried_and_name_only_the_host(self, tmp_path, monkeypatch):
         # A certificate problem does not go away on its own (a TLS-inspecting proxy needs its CA): it used to be
         # retried five times with backoff and to end in "did not complete after 5 attempts".
         session = FakeSession()
@@ -777,12 +794,12 @@ class TestDownloads:
         def get(url, **kw):
             session.calls.append(url)
             raise requests.exceptions.SSLError(f"certificate verify failed for {url}?X-Amz-Signature=secret")
-        session.get = get
+        monkeypatch.setattr(session, "get", get)
         with pytest.raises(LocalRuntimeError, match="TLS certificate of example.invalid") as err:
             self.fetch(tmp_path, session, b"abc")
         assert len(session.calls) == 1 and "Signature" not in str(err.value) and "REQUESTS_CA_BUNDLE" in str(err.value)
 
-    def test_a_tls_failure_after_a_redirect_names_the_host_that_failed(self, tmp_path):
+    def test_a_tls_failure_after_a_redirect_names_the_host_that_failed(self, tmp_path, monkeypatch):
         # Review of port-runtime: release archives and models are redirected to a CDN host. A proxy that inspects only
         # some hosts fails the CDN's certificate; the message named the first host, whose certificate was fine.
         session = FakeSession()
@@ -792,7 +809,7 @@ class TestDownloads:
             session.calls.append(url)
             raise requests.exceptions.SSLError("certificate verify failed",
                                                request=requests.Request("GET", cdn).prepare())
-        session.get = get
+        monkeypatch.setattr(session, "get", get)
         with pytest.raises(LocalRuntimeError, match="TLS certificate of objects.cdn.invalid could not") as err:
             self.fetch(tmp_path, session, b"abc")
         assert "Signature" not in str(err.value) and "example.invalid" not in str(err.value)
@@ -821,7 +838,7 @@ class TestDownloads:
                 rt._fetch(server.url, tmp_path / "dl2" / "blob.bin", len(data), sha(data))
             assert server.connections == 1
 
-    def test_a_tls_record_that_breaks_mid_way_resumes(self, tmp_path):
+    def test_a_tls_record_that_breaks_mid_way_resumes(self, tmp_path, monkeypatch):
         import ssl
         import urllib3
         data = os.urandom(20000)
@@ -839,16 +856,16 @@ class TestDownloads:
                         1, "[SSL: DECRYPTION_FAILED_OR_BAD_RECORD_MAC] decryption failed or bad record mac")))
                 response.iter_content = iter_content
             return response
-        session.get = broken_once
+        monkeypatch.setattr(session, "get", broken_once)
         _, path, sleeps = self.fetch(tmp_path, session, data)
         assert path.read_bytes() == data
         assert session.calls == [(self.URL, None), (self.URL, "bytes=6000-")] and len(sleeps) == 1
 
     @pytest.mark.parametrize("error", [requests.exceptions.TooManyRedirects("30 redirects"),
                                        requests.exceptions.InvalidURL("bad")])
-    def test_other_request_errors_end_with_a_clear_message(self, tmp_path, error):
+    def test_other_request_errors_end_with_a_clear_message(self, tmp_path, error, monkeypatch):
         session = FakeSession()
-        session.get = lambda url, **kw: (_ for _ in ()).throw(error)
+        monkeypatch.setattr(session, "get", lambda url, **kw: (_ for _ in ()).throw(error))
         with pytest.raises(LocalRuntimeError, match=f"failed \\({type(error).__name__}\\)"):
             self.fetch(tmp_path, session, b"abc")
 
@@ -923,8 +940,8 @@ class TestInstall:
         session = FakeSession({self.BASE + names[0]: main, self.BASE + names[1]: libs})
         machine = hw([nvidia("615.20", cap=8.6, name="NVIDIA GeForce RTX 3090")], os_name=os_name)
         rt = LocalLLMRuntime(data_dir=tmp_path / "state", models_dir=tmp_path / "models",
-                             catalog=runtime_catalog(assets=[asset, cpu]), hardware=machine, session=session,
-                             sleep=lambda s: None)
+                             catalog=runtime_catalog(assets=[asset, cpu]), hardware=machine,
+                             session=as_session(session), sleep=lambda s: None)
         return rt, session
 
     def test_linux_cuda_install_merges_the_runtime_libraries(self, tmp_path):
@@ -980,7 +997,7 @@ class TestInstall:
                  "files": [{"name": "llama-b1-cpu.tar.gz", "size": 10}]}
         session = FakeSession()
         rt = LocalLLMRuntime(data_dir=tmp_path / "state", catalog=runtime_catalog(assets=[asset]), hardware=CPU_HW,
-                             session=session, models_dir=tmp_path / "m")
+                             session=as_session(session), models_dir=tmp_path / "m")
         with pytest.raises(IntegrityError, match="refusing to download"):
             rt.install_prebuilt()
         assert session.calls == []
@@ -1069,7 +1086,7 @@ class TestInstall:
             return real_unlink(path, *args, **kwargs)
         if meanwhile:
             other = LocalLLMRuntime(data_dir=rt.data_dir, models_dir=rt.models_dir, catalog=rt.catalog,
-                                    hardware=rt.hardware(), session=FakeSession(dict(session.files)),
+                                    hardware=rt.hardware(), session=as_session(FakeSession(dict(session.files))),
                                     sleep=lambda s: None)
             lock = rt._lock
 
@@ -1157,7 +1174,8 @@ class TestModels:
     def test_unpinned_model_is_refused(self, tmp_path):
         models = [{"tier": "loose", "repo": "example/Loose-GGUF", "revision": "d" * 40, "file": "loose.gguf"}]
         session = FakeSession()
-        rt = LocalLLMRuntime(data_dir=tmp_path / "s", models_dir=tmp_path / "m", hardware=CPU_HW, session=session,
+        rt = LocalLLMRuntime(data_dir=tmp_path / "s", models_dir=tmp_path / "m", hardware=CPU_HW,
+                             session=as_session(session),
                              catalog=runtime_catalog(models=models))
         with pytest.raises(IntegrityError, match="refusing to download"):
             rt.download_model("loose")
@@ -1522,6 +1540,7 @@ class TestServerProcess:
             assert handed_out and not [e for e in handed_out if e is not None and e.port == taken]
             assert all(not s for s in seen)
             again = ls.read_endpoint(rt.root)
+            assert again is not None
             assert (again.port, again.api_key, again.pid) == (ep.port, ep.api_key, ep.pid)
             assert "port_unconfirmed" not in json.loads(rt.state_file.read_text()), "server.json as before"
 
@@ -1837,7 +1856,8 @@ class TestCli:
                   {"tier": "other", "repo": "example/Other-GGUF", "revision": "d" * 40, "file": "other.gguf",
                    "size": len(other), "sha256": sha(other)}]
         session = FakeSession({f"https://models.invalid/example/Other-GGUF/resolve/{'d' * 40}/other.gguf": other})
-        rt = LocalLLMRuntime(data_dir=tmp_path / "s", models_dir=tmp_path / "m", hardware=CPU_HW, session=session,
+        rt = LocalLLMRuntime(data_dir=tmp_path / "s", models_dir=tmp_path / "m", hardware=CPU_HW,
+                             session=as_session(session),
                              catalog=runtime_catalog(models=models), sleep=lambda s: None)
         rt._update_active(tier="other")
         assert rt.resolve_model()[0].tier == "other", "what a plain start loads"

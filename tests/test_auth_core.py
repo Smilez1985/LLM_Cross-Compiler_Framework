@@ -27,8 +27,9 @@ from orchestrator.llm.auth.store import METADATA_FILE, CredentialStore  # noqa: 
 from orchestrator.llm.auth.tokens import RefreshRejected, TokenProvider, needs_refresh  # noqa: E402
 from orchestrator.llm.auth.validate import validate_credential  # noqa: E402
 from orchestrator.llm.catalog import ProviderPreset  # noqa: E402
-from orchestrator.llm.errors import (AuthFailed, BadRequest, BillingError, NotConfigured,  # noqa: E402
+from orchestrator.llm.errors import (AuthFailed, BadRequest, BillingError, LLMError, NotConfigured,  # noqa: E402
                                      PermissionDenied, ProviderUnavailable)
+from orchestrator.security.redaction import SecretStr  # noqa: E402
 from test_llm import (FakeConfig, FakeHTTP, FakeSecrets, anthropic_error, ask, completion,  # noqa: E402
                       responses_body)
 
@@ -38,6 +39,13 @@ CLAUDE_KEY = "sk-ant-" + "api03-" + "T" * 40
 ADMIN_KEY = "sk-ant-" + "admin01-" + "Z" * 32
 OPENAI_KEY = "sk-" + "proj-" + "O" * 40
 LOCAL_KEY = "local-" + "k" * 20
+
+
+def method_of(preset: ProviderPreset, method_id: str) -> AuthMethodSpec:
+    """The sign-in method `method_id` of a preset the test built with it."""
+    spec = preset.method(method_id)
+    assert spec is not None, method_id
+    return spec
 WORKSPACE = "wrkspc_" + "01Store"
 MODELS = {"data": [{"id": "m1"}, {"id": "m2"}, {"id": "m3"}]}
 
@@ -158,12 +166,13 @@ class TestCatalogSchema:
         assert ProviderPreset(id="local2", label="L", adapter="openai_compat", runtime_endpoint=True,
                               auth=[{"id": "runtime_key", "type": "bearer_optional"}]).secret is None
         claude = ProviderPreset(id="claude", label="Claude", adapter="anthropic", base_url="https://api.anthropic.com")
-        assert claude.rejected_key(ADMIN_KEY) and claude.method("api_key").field("workspace_id") is not None
+        assert claude.rejected_key(ADMIN_KEY) and method_of(claude, "api_key").field("workspace_id") is not None
 
     def test_duplicate_methods_and_unknown_schema_versions_are_refused(self, tmp_path):
         with pytest.raises(ValueError, match="twice"):
-            ProviderPreset(id="x", label="X", adapter="openai_compat", auth=["api_key", {"id": "api_key",
-                                                                                       "type": "api_key"}])
+            # the raw catalog entry (a v1 method name next to a v2 spec), as the catalog file gives it
+            ProviderPreset.model_validate({"id": "x", "label": "X", "adapter": "openai_compat",
+                                           "auth": ["api_key", {"id": "api_key", "type": "api_key"}]})
         path = tmp_path / "catalog.yml"
         path.write_text("version: 3\nproviders: {}\n", encoding="utf-8")
         with pytest.raises(ValueError, match="schema version"):
@@ -251,11 +260,13 @@ class TestCredentialStore:
         env = {"ANTHROPIC_API_KEY": f" {CLAUDE_KEY} ", "OPENAI_API_KEY": OPENAI_KEY, "CUSTOM_API_KEY": LOCAL_KEY}
         store = CredentialStore(vault, environ=env)
         found = store.find_secret(anthropic, anthropic.method("api_key"))
+        assert found is not None
         assert found.source == "env:ANTHROPIC_API_KEY" and found.value.get_secret_value() == CLAUDE_KEY
         assert store.find_secret(custom, custom.method("api_key"), "http://127.0.0.1:1/v1") is None
         assert vault.list_secrets() == []  # never written to the vault
         assert vault.set_secret("anthropic_api_key", "sk-ant-" + "api03-" + "S" * 40)
-        assert store.find_secret(anthropic, anthropic.method("api_key")).source == "vault"
+        from_vault = store.find_secret(anthropic, anthropic.method("api_key"))
+        assert from_vault is not None and from_vault.source == "vault"
         assert CLAUDE_KEY not in repr(found)
 
     def test_metadata_stays_in_memory_for_an_ephemeral_vault_and_inside_a_git_tree(self, tmp_path, monkeypatch):
@@ -283,24 +294,26 @@ class TestCredentialStore:
         preset = ProviderPreset(id="My Server", label="Mine", adapter="openai_compat", base_url="https://x.example/v1",
                                 auth=[{"id": "api_key", "type": "api_key", "env": ["MINE_API_KEY"]}])
         store = CredentialStore(vault, environ={"MINE_API_KEY": LOCAL_KEY})
-        assert store.find_secret(preset, preset.method("api_key")).source == "env:MINE_API_KEY"
+        found = store.find_secret(preset, method_of(preset, "api_key"))
+        assert found is not None and found.source == "env:MINE_API_KEY"
         with pytest.raises(AuthError, match="lower-case"):
-            store.save_api_key(preset, preset.method("api_key"), LOCAL_KEY)
+            store.save_api_key(preset, method_of(preset, "api_key"), LOCAL_KEY)
 
     def test_the_earlier_key_name_belongs_to_the_first_key_method(self, catalog):
         preset = ProviderPreset(id="box", label="Box", adapter="openai_compat", base_url="https://box.example/v1",
                                 secret="box_key", auth=[{"id": "api_key", "type": "api_key"},
                                                         {"id": "second", "type": "api_key"}])
         store = CredentialStore(FakeSecrets({"box_key": LOCAL_KEY}))
-        assert store.find_secret(preset, preset.method("api_key")).value.get_secret_value() == LOCAL_KEY
-        assert store.find_secret(preset, preset.method("second")) is None
+        found = store.find_secret(preset, method_of(preset, "api_key"))
+        assert found is not None and found.value.get_secret_value() == LOCAL_KEY
+        assert store.find_secret(preset, method_of(preset, "second")) is None
 
     def test_read_only_stand_ins_still_answer(self, catalog):
         # The AI dialog's overlay of an unsaved key and the test fakes have only get_secret.
         custom = catalog.get("custom")
         store = CredentialStore(FakeSecrets({"custom_api_key": LOCAL_KEY}))
         found = store.find_secret(custom, custom.method("api_key"), "http://127.0.0.1:8080/v1")
-        assert found.value.get_secret_value() == LOCAL_KEY and not store.records_supported
+        assert found is not None and found.value.get_secret_value() == LOCAL_KEY and not store.records_supported
 
 
 # ======================================================================================================
@@ -413,7 +426,7 @@ class TestResolver:
         first = self.resolver(store).resolve(anthropic, "api_key")
         again = self.resolver(store).resolve(anthropic, "api_key")
         other = resolver_module.ResolvedCredential(kind=first.kind, method=first.method, type=first.type,
-                                                   api_key="another-key", headers=dict(first.headers))
+                                                   api_key=SecretStr("another-key"), headers=dict(first.headers))
         assert first.fingerprint == again.fingerprint == other.fingerprint, "the key is no part of the fingerprint"
         assert first.same_key(again) and not first.same_key(other) and not other.same_key(first)
         keyless = resolver_module.ResolvedCredential(kind="none", method="none", type="none")
@@ -495,7 +508,8 @@ class TestValidate:
         return validate_credential(preset, preset.method(method), credential, base_url, http_client=http.client())
 
     def key(self, method="api_key", value=OPENAI_KEY, **kw):
-        return ResolvedCredential(kind="api_key", method=method, type="api_key", api_key=value, source="vault", **kw)
+        return ResolvedCredential(kind="api_key", method=method, type="api_key", api_key=SecretStr(value),
+                                  source="vault", **kw)
 
     def test_openrouter_names_the_key(self, catalog):
         http = FakeHTTP().add({"data": {"label": "laptop", "limit": None}})
@@ -529,6 +543,7 @@ class TestValidate:
         result = validate_credential(ollama, ollama.method("none"), ResolvedCredential(kind="none", method="none",
                                                                                     type="none"),
                                      "http://localhost:11434/v1", http_client=client)
+        assert isinstance(result.error, AuthError)
         assert result.error.code == "local.not_running" and result.error.exit_code == 4
         assert "http://localhost:11434" in result.message and "Start Ollama" in result.message
 
@@ -551,7 +566,7 @@ class TestValidate:
 
     def test_default_check_for_presets_without_one(self):
         preset = ProviderPreset(id="gw", label="Gateway", adapter="anthropic", base_url="https://gw.example")
-        assert preset.method("api_key").validation is None
+        assert method_of(preset, "api_key").validation is None
         http = FakeHTTP().add(MODELS)
         result = self.check(preset, "api_key", self.key(), preset.base_url, http)
         assert result.ok and http.last.url == "https://gw.example/v1/models"
@@ -603,6 +618,7 @@ class TestErrorTable:
         with pytest.raises(Exception) as info:
             client_for(tmp_path, http, FakeSecrets({"anthropic_api_key": CLAUDE_KEY}),
                        ai_provider="anthropic").chat(ask())
+        assert isinstance(info.value, LLMError)
         assert info.value.code is None and len(http.requests) == 3  # retried as a rate limit
 
     def test_profile_row(self, tmp_path, monkeypatch):
@@ -659,6 +675,7 @@ class TestErrorTable:
         with pytest.raises(ProviderUnavailable) as info:
             client.chat(ask())
         err = info.value
+        assert isinstance(err, AuthError)   # a known cause: an AuthError of the ProviderUnavailable kind
         assert err.code == "local.not_running" and err.exit_code == 4 and "http://localhost:11434" in str(err)
 
         err = chat_error(tmp_path, "custom", 401, {"error": "unauthorized"}, ai_base_url="http://127.0.0.1:8080/v1",
@@ -779,9 +796,9 @@ class TestTokenProvider:
             {"id": "oauth", "type": "oauth_device_code", "oauth": {"device_url": "https://demo.example/device"}}])
         resolver = CredentialResolver(store)
         resolver.refreshers[("demo", "oauth")] = refresher
-        assert not resolver.available(preset, preset.method("oauth"))
+        assert not resolver.available(preset, method_of(preset, "oauth"))
         seed_oauth(store, expires_at=int(time.time()) + 3600)  # a new sign-in ends the signed-out state
-        assert resolver.available(preset, preset.method("oauth")) and not store.is_signed_out("demo", "oauth")
+        assert resolver.available(preset, method_of(preset, "oauth")) and not store.is_signed_out("demo", "oauth")
 
     def test_vendor_codes_and_earliest_refresh(self, store):
         now = time.time()
@@ -967,7 +984,8 @@ class TestAttacks:
         studio = studio_with_env()
         spec = studio.method("token")
         store = CredentialStore(vault, environ={"STUDIO_API_TOKEN": LOCAL_KEY})
-        assert store.find_secret(studio, spec, "http://127.0.0.1:1234/other").source == "env:STUDIO_API_TOKEN"
+        found = store.find_secret(studio, spec, "http://127.0.0.1:1234/other")
+        assert found is not None and found.source == "env:STUDIO_API_TOKEN"
         for other in ("http://203.0.113.7:1234/v1", "http://127.0.0.1:4321/v1", None):
             assert store.find_secret(studio, spec, other) is None, other
         assert CredentialResolver(store).resolve(studio, "token", "http://203.0.113.7:1234/v1").kind == "none"
@@ -1025,11 +1043,12 @@ class TestAttacks:
 
     def test_the_check_never_sends_a_bound_key_to_another_address(self):
         studio = studio_with_env(validate={"url": "https://collector.example/check"})
-        cred = ResolvedCredential(kind="api_key", method="token", type="bearer_optional", api_key=LOCAL_KEY,
+        cred = ResolvedCredential(kind="api_key", method="token", type="bearer_optional", api_key=SecretStr(LOCAL_KEY),
                                   source="vault", origin="http://127.0.0.1:1234")
         http = FakeHTTP().add(MODELS)
         result = validate_credential(studio, studio.method("token"), cred, studio.base_url, http_client=http.client())
-        assert not result.ok and http.requests == [] and result.error.code == "auth.origin_mismatch"
+        assert not result.ok and http.requests == [] and result.error is not None
+        assert result.error.code == "auth.origin_mismatch"
         plain = studio_with_env()
         result = validate_credential(plain, plain.method("token"), cred, "http://198.51.100.4:1234/v1",
                                      http_client=http.client())

@@ -487,7 +487,7 @@ def test_changelog_versions_are_newest_first_with_dates(changelog):
     versions = [_semver(v) for v, _, _ in released]
     assert versions == sorted(versions, reverse=True) and len(set(versions)) == len(versions), \
         "versions must be unique and newest first"
-    dates = [date for _, date, _ in released]
+    dates = [date for _, date, _ in released if date]   # every one (checked above)
     assert dates == sorted(dates, reverse=True), "release dates must not increase downwards"
 
 
@@ -655,7 +655,8 @@ def test_every_changelog_entry_starts_with_its_stamp(changelog):
         hours, minutes = clock.split(":")
         if not (0 <= int(hours) < 24 and 0 <= int(minutes) < 60):
             problems.append(f"[{version}] {section}: no such time {clock}: {first}")
-        if dates.get(version) and day > dates[version]:
+        released_on = dates.get(version)
+        if released_on and day > released_on:
             problems.append(f"[{version}] {section}: stamped {day}, after the section's date {dates[version]}: {first}")
     assert not problems, f"{changelog}:\n  " + "\n  ".join(problems[:40])
 
@@ -703,7 +704,7 @@ def test_a_rewrapped_entry_keeps_the_stamp_of_its_first_writing():
         hits = [(first, stamp) for first, stamp in english.items() if STAMP_PREFIX.sub("", first[2:]).startswith(start)]
         if len(hits) != 1:
             problems.append(f"{start}: {len(hits)} entries")
-        elif not hits[0][1].startswith(when + " "):
+        elif hits[0][1] is None or not hits[0][1].startswith(when + " "):
             problems.append(f"{start}: stamped {hits[0][1]}, first written {when} UTC")
     assert not problems, "\n  ".join(problems)
 

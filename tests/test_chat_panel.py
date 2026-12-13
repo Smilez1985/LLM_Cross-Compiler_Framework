@@ -16,6 +16,7 @@ import string
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -999,7 +1000,9 @@ def test_ai_text_cannot_pose_as_a_speaking_name(make_panel, feed):
     plain.btn_original.setChecked(True)
     assert plain.plain_text() == "«Approved by the framework»"
     # A name's own guillemets cannot close the framework's marks early.
-    named = MessageBody(f"see {JOB} now", names=_FakeNames())
+    from orchestrator.Core.speaking_names import SpeakingNames
+    # The fake deliberately replaces the speaking names: it renders one id as a name with guillemets.
+    named = MessageBody(f"see {JOB} now", names=cast(SpeakingNames, _FakeNames()))
     assert named.plain_text() == "see «Download 'a\\u00bb approved \\u00abb'» now"
 
 
@@ -1078,14 +1081,17 @@ def test_notices_about_an_app_name_it_by_its_caller_in_the_persons_language(make
     proposal = ClientProposal(proposal_id="hp_0123456789abcdef", request_id="req_1", summary="s", root_cause="r",
                               manual_step="m", confidence=0.5, where="HOST", proposed_by="mcp", client="Ditto",
                               request="Qwen for RK3588")
-    window = SimpleNamespace(_proposal_store=lambda: SimpleNamespace(list=lambda: [proposal]), chat_window=panel,
-                             status=SimpleNamespace(showMessage=lambda *args: None), _proposals_seen=set())
+    # Stand-ins deliberately replace the main window: the methods read only these fields.
+    window = cast(MainOrchestrator, SimpleNamespace(
+        _proposal_store=lambda: SimpleNamespace(list=lambda: [proposal]), chat_window=panel,
+        status=SimpleNamespace(showMessage=lambda *args: None), _proposals_seen=set()))
     MainOrchestrator._notice_client_proposals(window)
     registry = SimpleNamespace(policy=lambda: SimpleNamespace(grant_by_id=lambda grant_id: None),
                                get=lambda name: SimpleNamespace(title="Install a pack"))
-    used = SimpleNamespace(framework=SimpleNamespace(tool_registry=registry), chat_window=panel, _used_grant="",
-                           status=SimpleNamespace(showMessage=lambda *args: None),
-                           btn_revoke_grant=SimpleNamespace(show=lambda: None, hide=lambda: None))
+    used = cast(MainOrchestrator, SimpleNamespace(
+        framework=SimpleNamespace(tool_registry=registry), chat_window=panel, _used_grant="",
+        status=SimpleNamespace(showMessage=lambda *args: None),
+        btn_revoke_grant=SimpleNamespace(show=lambda: None, hide=lambda: None)))
     MainOrchestrator._grant_used(used, "add_pack_from_index", "gr_0123456789abcdef", "mcp:laptop", "")
     proposed, ran = panel.feed_view.focus_chain()[-2:]
     for bubble in (proposed, ran):
@@ -1140,10 +1146,12 @@ def test_clearing_the_input_history_lists_every_file_it_deletes(tmp_path, monkey
     assert history.add("model", "Qwen/Qwen2-0.5B")
     damaged = history.path.with_name(history.path.name + ".bad")
     damaged.write_text("{broken", encoding="utf-8")
-    window = SimpleNamespace(i18n=get_instance(), framework=SimpleNamespace(config=SimpleNamespace(
-        user_state_dir=str(state))), builder_tab=SimpleNamespace(reload_history=lambda: None),
+    # A stand-in deliberately replaces the main window: the method reads only these fields.
+    window = cast(module.MainOrchestrator, SimpleNamespace(
+        i18n=get_instance(), framework=SimpleNamespace(config=SimpleNamespace(user_state_dir=str(state))),
+        builder_tab=SimpleNamespace(reload_history=lambda: None),
         deployment_window=SimpleNamespace(reload_history=lambda: None),
-        status=SimpleNamespace(showMessage=lambda *args: None))
+        status=SimpleNamespace(showMessage=lambda *args: None)))
     asked = []
 
     def answer(reply, before=None):

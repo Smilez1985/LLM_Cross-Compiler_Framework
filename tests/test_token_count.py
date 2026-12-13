@@ -64,6 +64,7 @@ def test_the_calibration_follows_the_providers_own_numbers(tmp_path):
     first = store.record("p", "m", estimated=100, actual=120)
     assert first == {"factor": 1.2, "answers": 1, "last_error_pct": -16.7}
     second = store.record("p", "m", estimated=100, actual=100)
+    assert second is not None
     assert second["answers"] == 2 and second["factor"] == round(0.7 * 1.2 + 0.3 * 1.0, 4)
     assert second["last_error_pct"] == 20.0, "the calibrated estimate (120) was 20 % too high"
     assert store.record("p", "m", estimated=0, actual=10) is None
@@ -145,6 +146,7 @@ def test_the_measurement_script_reads_the_fixed_corpus():
     import importlib.util
     spec = importlib.util.spec_from_file_location("measure_token_ratio",
                                                   os.path.join(REPO, "scripts", "measure_token_ratio.py"))
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     corpus = module.corpus()

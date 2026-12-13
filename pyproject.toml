@@ -115,6 +115,8 @@ dev = [
     "vulture>=2.16,<3",
     # pyrage's types for the type check (ty), a range like every other dependency; the lock holds pyrage's version
     "pyrage-stubs>=1.4.0,<2",
+    # Astral's type checker, the CI job "Types": pinned exactly, since a new release can add findings ([tool.ty])
+    "ty==1.2.0",
 ]
 # The fresh resolve on the machine (scripts/fresh_deps.py from install.sh and install.bat) and the scheduled update run:
 # uv resolves the newest compatible set, pip-audit audits it. Installed from the hash-pinned export
@@ -142,6 +144,21 @@ override-dependencies = ["soupsieve>=4.0 ; python_full_version >= '3.11.5'"]
 # cooldown has passed its date (then it would only hold the package back): scripts/fresh_deps.py drops it in the
 # scheduled update run and in every installer run.
 # None at the moment (the last ones, pypdf 7.0.0, filelock 4.2.9 and openai 3.45.0, ended on 2026-12-07).
+
+[tool.ty.src]
+# The whole Python code: no file is left out (docs/DESIGN.md, decision round 140).
+include = ["orchestrator", "scripts", "tests", "targets"]
+
+[tool.ty.environment]
+# The oldest Python the framework supports, so code that needs a newer one is found.
+python-version = "3.11"
+# The folders whose modules are imported by their file name (the scripts, a target's stage scripts).
+extra-paths = ["scripts", "targets/_template/scripts"]
+
+[tool.ty.analysis]
+# Imported only inside a target's build container (onnx, the Rockchip toolkits) or by the module wizard's templates
+# when the optional jinja2 is installed; never installed on this computer.
+allowed-unresolved-imports = ["jinja2", "jinja2.**", "onnx", "rknn.**", "rkllm.**"]
 
 [build-system]
 requires = ["uv_build>=0.11.32,<0.14"]

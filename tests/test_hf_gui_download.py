@@ -540,7 +540,8 @@ class TestTheBrowserWindowsDownload:
     def test_a_disk_refusal_is_shown_in_the_persons_language(self):
         from orchestrator.Core.disk_plan import person_reason, refusal, room
         from orchestrator.gui import huggingface_window as hf
-        full = refusal([room(Path("."), 10 ** 9, label="models", disk_usage=lambda p: SimpleNamespace(
+        import shutil
+        full = refusal([room(Path("."), 10 ** 9, label="models", disk_usage=lambda p: shutil._ntuple_diskusage(
             total=100 * 10 ** 9, used=0, free=10 ** 9))], "the download")
         assert full is not None, "1 GB free for a 1 GB room with its margin is a refusal"
 
@@ -563,14 +564,14 @@ class TestTheBrowserWindowsDownload:
         class Manager:
             def download_file(self, repo_id, filename, token=None, progress=None, stop=None):
                 started.set()
-                assert stop.wait(10)
+                assert stop is not None and stop.wait(10)
                 raise DownloadStopped("stopped")
 
         win = hf.HuggingFaceWindow(SimpleNamespace(model_manager=Manager(), secrets_manager=None))
         win.download_file("acme/tiny-GGUF", "x.gguf", None)
         assert started.wait(10) and win.stop_btn.isVisibleTo(win)
         win.stop_btn.click()
-        assert win.dl_worker.wait(10000)
+        assert win.dl_worker is not None and win.dl_worker.wait(10000)
         qapp.processEvents()
         assert not win.stop_btn.isVisibleTo(win)
         assert "x.gguf" in win.status_label.text() and "kept" in win.status_label.text()

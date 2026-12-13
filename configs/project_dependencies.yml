@@ -6,7 +6,7 @@
 # repository and its licence as the registry states them ("" where it gives none). The hand-written catalogue of
 # projects is configs/project_sources.yml. tests/test_project_manifest.py fails when this file does not list exactly
 # what the lock files, the Dockerfiles and the workflows hold.
-generated: '2026-12-09'
+generated: '2026-12-13'
 python:
 - name: actionlint-py
   version: 1.7.12.25
@@ -740,6 +740,12 @@ python:
   registry: https://pypi.org/project/truststore/0.10.5/
   repository: https://github.com/sethmlarson/truststore
   license: MIT
+- name: ty
+  version: 1.2.0
+  source: uv.lock
+  registry: https://pypi.org/project/ty/1.2.0/
+  repository: https://github.com/astral-sh/ty
+  license: MIT License
 - name: typing-extensions
   version: 4.16.0
   source: uv.lock

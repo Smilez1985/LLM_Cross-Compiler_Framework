@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -75,15 +76,17 @@ class TestRecipeBindingOnWindows:
         assert same_content(dest, digest) and installed_digest(dest) == digest
 
     def test_the_builder_records_the_packs_own_digest(self, world, monkeypatch):
-        from orchestrator.Core.builder import BuildEngine
+        from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress
         data, digest = linux_target(world)
         world.add(data)
         world.publish()
         windows_view(monkeypatch)
         dest = world.cm.finish_install(world.cm.prepare_install("target", "demo-board"))
-        engine = SimpleNamespace(config=SimpleNamespace(user_state_dir=world.tmp / "state"))
-        config = SimpleNamespace()
-        BuildEngine._record_target(engine, config, SimpleNamespace(add_warning=lambda w: None), dest)
+        # A stand-in deliberately replaces the engine: the method reads only its settings.
+        engine = cast(BuildEngine, SimpleNamespace(config=SimpleNamespace(user_state_dir=world.tmp / "state")))
+        config = cast(BuildConfiguration, SimpleNamespace())   # a stand-in: the method only records the digest
+        progress = cast(BuildProgress, SimpleNamespace(add_warning=lambda w: None))
+        BuildEngine._record_target(engine, config, progress, dest)
         assert config.target_pack_sha256 == digest, "a recipe made on Windows names the target as Linux does"
 
     def test_an_edited_target_is_still_another_target(self, world, monkeypatch, tmp_path):
@@ -248,7 +251,7 @@ def test_an_index_entry_names_the_topic_or_target_of_a_knowledge_pack(world):
     assert CommunityIndex.model_validate_json(data).entries[0].topic == "npu"
     for wrong in ({"kind": "target"}, {"target": "demo-board"}, {"topic": "../up"}):
         with pytest.raises(ValueError):
-            IndexEntry(**{**entry.model_dump(), **wrong})
+            IndexEntry.model_validate({**entry.model_dump(), **wrong})
     assert "Belongs to: topic npu" in ZooDetails(zoo_item(entry)).lines()
 
 

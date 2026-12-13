@@ -11,12 +11,14 @@ and the build engine's construction, without Qt.
 
 import threading
 from types import SimpleNamespace
+from typing import Optional, cast
 
 import pytest
 
 from orchestrator.Core import docker_manager
 from orchestrator.Core.builder import BuildProgress, BuildStatus
 from orchestrator.Core.docker_manager import DockerManager
+from orchestrator.utils.logging import FrameworkLogger
 
 MIB = 1024 * 1024
 
@@ -95,11 +97,18 @@ def test_cpu_percent_is_dockers_formula():
 
 # --- the build containers' CPU and memory in the one build path -----------------------------------------------------
 
+def memory_bytes(stats):
+    """The memory figure of a statistics sample that has figures."""
+    resources = docker_manager.container_resources(stats)
+    assert resources is not None
+    return resources["memory_bytes"]
+
+
 def test_container_resources_count_memory_as_docker_stats_does():
     sample = docker_manager.container_resources(stats_sample(usage=900 * MIB, limit=1000 * MIB, inactive=300 * MIB))
     assert sample == {"cpu_percent": 40.0, "memory_bytes": 600.0 * MIB, "memory_limit_bytes": 1000.0 * MIB}
-    assert docker_manager.container_resources(stats_sample(v1_inactive=100 * MIB))["memory_bytes"] == 800.0 * MIB
-    assert docker_manager.container_resources(stats_sample())["memory_bytes"] == 900.0 * MIB, "no cache figure"
+    assert memory_bytes(stats_sample(v1_inactive=100 * MIB)) == 800.0 * MIB
+    assert memory_bytes(stats_sample()) == 900.0 * MIB, "no cache figure"
     assert docker_manager.container_resources({"memory_stats": {}}) is None, "an ended container has no figures"
     assert docker_manager.container_resources(None) is None
     assert docker_manager.memory_near_limit({"memory_bytes": 900.0, "memory_limit_bytes": 1000.0})
@@ -114,9 +123,9 @@ def test_memory_on_a_cgroup_v1_host_leaves_out_the_hierarchical_cache_as_docker_
     only when the v1 figure is missing or not below the usage (cgroup v2); the first version took inactive_file first,
     so a container with child cgroups counted their page cache as memory the build needs."""
     v1 = stats_sample(usage=900 * MIB, inactive=100 * MIB, v1_inactive=300 * MIB)
-    assert docker_manager.container_resources(v1)["memory_bytes"] == 600.0 * MIB
+    assert memory_bytes(v1) == 600.0 * MIB
     odd = stats_sample(usage=900 * MIB, inactive=100 * MIB, v1_inactive=900 * MIB)
-    assert docker_manager.container_resources(odd)["memory_bytes"] == 800.0 * MIB, "then the v2 figure, as docker does"
+    assert memory_bytes(odd) == 800.0 * MIB, "then the v2 figure, as docker does"
     assert docker_manager.memory_used({"usage": 900, "stats": {"inactive_file": 950}}) == 900, "never below zero"
 
 
@@ -127,7 +136,7 @@ class StatsContainer:
     def __init__(self, samples, reads_before_end=3):
         self.samples, self.reads, self.reads_before_end = list(samples), 0, reads_before_end
         self.seen_while_running = []
-        self.progress = None
+        self.progress: Optional[BuildProgress] = None
         self.enough = threading.Event()
 
     def start(self):
@@ -146,11 +155,13 @@ class StatsContainer:
 
     def wait(self, timeout=None):
         assert self.enough.wait(10), "the engine never read the container's statistics"
+        progress = self.progress
+        assert progress is not None, "the test gives the container its build's progress"
         for _ in range(200):   # the last read's figures reach the progress
-            if self.progress.resources is not None and any("memory limit" in line for line in self.progress.logs):
+            if progress.resources is not None and any("memory limit" in line for line in progress.logs):
                 break
             threading.Event().wait(0.01)
-        self.seen_while_running.append(self.progress.resources)
+        self.seen_while_running.append(progress.resources)
         return {"StatusCode": 0}
 
     def kill(self):
@@ -169,7 +180,7 @@ def engine(tmp_path, monkeypatch):
     e = BuildEngine.__new__(BuildEngine)
     e.cache_dir, e.base_dir, e.default_timeout = tmp_path / "cache", tmp_path, 60
     e._lock, e._active_containers = threading.Lock(), {}
-    e.logger = SimpleNamespace(info=print, warning=print, debug=print, error=print)
+    e.logger = cast(FrameworkLogger, SimpleNamespace(info=print, warning=print, debug=print, error=print))   # prints
     return e
 
 

@@ -321,7 +321,10 @@ class TestFastembedThroughTheFetcher:
 
     def test_bm25_fetches_only_its_language(self, hub, captured, tmp_path):
         from orchestrator.Core.rag_manager import create_sparse_embedder
-        create_sparse_embedder(tmp_path / "cache", lambda: False).prepare()
+        from orchestrator.rag.embeddings import FastEmbedSparseEmbedder
+        sparse = create_sparse_embedder(tmp_path / "cache", lambda: False)
+        assert isinstance(sparse, FastEmbedSparseEmbedder)
+        sparse.prepare()
         folder = tmp_path / "cache" / "models--Qdrant--bm25" / "snapshots" / COMMIT
         assert sorted(p.name for p in folder.iterdir()) == ["english.txt"]
         assert captured[-1] == ("sparse", {"model_name": "Qdrant/bm25", "cache_dir": str(tmp_path / "cache"),

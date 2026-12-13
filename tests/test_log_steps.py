@@ -253,6 +253,7 @@ class TestPartLevels:
 
     def test_the_global_level_keeps_the_parts(self):
         manager = fw_logging._logging_manager
+        assert manager is not None
         apply_part_levels({"PartKeep": "ERROR"})
         manager.set_global_level(LogLevel.INFO)
         assert get_logger("PartKeep").level == logging.ERROR
@@ -304,7 +305,7 @@ class TestCommandLine:
 
         def run(*args):
             return CliRunner().invoke(cli.cli, ["logs", *args])
-        run.config = config
+        setattr(run, "config", config)
         return run
 
     def test_level_levels_and_reset(self, run):

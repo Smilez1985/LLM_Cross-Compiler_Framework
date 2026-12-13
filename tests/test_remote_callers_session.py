@@ -19,12 +19,16 @@ longer ends them with "the SSH connection failed" (N5):
 import os
 import socket
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, List, cast
 
 import pytest
 
 import test_device_runtime as tdr
 from orchestrator.runtime.device.remote import RemoteError, RemoteShell, deploy_runtime, verify_on_device
 from test_remote_callers import Client, HostKey, device_base, source, trusted_board  # noqa: F401 - fixtures
+
+if TYPE_CHECKING:
+    from orchestrator.remote.transport import Transport
 
 POSIX = tdr.POSIX
 
@@ -102,6 +106,9 @@ class SessionBoard(tdr.FakeDevice):
     """The fake board of tests/test_device_runtime.py behind a network that drops on cue: drop_on (the first command
     with that text runs on the board, then the network drops before its answer), drop_before (it never reaches the
     board), drop_after_bytes (the SFTP upload drops after so many bytes); has_sftp False is a board without SFTP."""
+
+    back: bool          # board_session: the board comes back when this is true
+    logins: List[Any]   # board_session: the password of each login
 
     def __init__(self, base, **kw):
         super().__init__(base, **kw)
@@ -255,6 +262,7 @@ class TestTheBenchmarkOnTheBoard:
                                   pin_build=tdr.PIN.build_number, pin_commit=tdr.PIN.commit, port=8080,
                                   bench_model=str(model), bench_allowed=True)
         smoke = report.check("smoke")
+        assert smoke is not None
         assert smoke.ok and "pp 21.5 t/s" in smoke.detail and smoke.data["bench"][0]["n_prompt"] == 64
         assert len([c for c in board.commands if "nohup" in c and "-o json" in c]) == 1, "started once"
         steps = [(e.kind, e.step) for e in events]
@@ -354,7 +362,8 @@ class TestTheBenchmarkOnTheBoard:
         report = verify_on_device(RemoteShell(session), home=str(board.home), plan_verify=build.plan["verify"],
                                   pin_build=tdr.PIN.build_number, pin_commit=tdr.PIN.commit, port=8080,
                                   bench_model=str(model), bench_allowed=True)
-        assert report.check("smoke").ok and not any("nohup sh -c" in c for c in board.commands)
+        smoke = report.check("smoke")
+        assert smoke is not None and smoke.ok and not any("nohup sh -c" in c for c in board.commands)
 
     def test_a_job_started_before_is_followed_without_starting_it_again(self, board_session):
         from orchestrator.remote.session import RemoteSession
@@ -424,7 +433,8 @@ class TestResumable:
         clock = [0.0]
         session = RemoteSession(Endpoint("192.0.2.31"), "u", tmp_path, clock=lambda: clock[0],
                                 sleep=lambda s: clock.__setitem__(0, clock[0] + s), reachable=lambda h, p: True,
-                                transport_factory=lambda client: Silent())
+                                # Silent is a stand-in for a real Transport
+                                transport_factory=lambda client: cast("Transport", Silent()))
         session.open()
         with pytest.raises(socket.timeout):
             session.run_resumable("cat big", again=True)

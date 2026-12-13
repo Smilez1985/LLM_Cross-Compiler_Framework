@@ -39,7 +39,7 @@ def _number(value: float, decimals: int, lang: str) -> str:
     return text
 
 
-def format_size(n: int, lang: Optional[str] = None, *, exact: bool = False) -> str:
+def format_size(n: Optional[int], lang: Optional[str] = None, *, exact: bool = False) -> str:
     """`n` bytes for the person in `lang` (default: the UI language); with `exact`, the exact number of bytes follows
     in brackets. A negative or missing size counts as 0."""
     lang = lang or _language()

@@ -1,6 +1,8 @@
 """The turn budget (llm/context_budget.py): the rules R1 to R6 on fixed token numbers, and the cut into turns that never
 separates a tool call from its result."""
 
+from typing import Any, Dict
+
 from orchestrator.llm.context_budget import (ANSWER_TOKENS, COMPACT_AT, EXCERPT_TOKENS, KEEP_SHARE, MIN_ANSWER,
                                              answer_reserve, plan_turn, turn_groups)
 from orchestrator.llm.types import Message, ToolCall
@@ -52,7 +54,7 @@ def test_the_persons_limit_lowers_the_room_and_excerpts_take_a_third_at_most():
 
 
 def test_the_same_numbers_decide_the_same_way():
-    args = dict(fixed=700, history=[1200, 900, 1300, 400], excerpts=2000, max_output=4096)
+    args: Dict[str, Any] = dict(fixed=700, history=[1200, 900, 1300, 400], excerpts=2000, max_output=4096)
     assert plan_turn(6000, **args) == plan_turn(6000, **args)
 
 

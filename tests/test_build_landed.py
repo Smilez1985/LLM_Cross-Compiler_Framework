@@ -9,12 +9,14 @@ to the output) through disk_plan.LandedMeter: after each stage and in every roun
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
 from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress, BuildStatus, ModelFormat
 from orchestrator.Core.config_manager import ConfigManager
 from orchestrator.Core.disk_plan import DiskNeed, LandedMeter, ReservationLedger, device_of
+from orchestrator.utils.logging import FrameworkLogger
 
 GB = 10 ** 9
 KB = 1000
@@ -32,7 +34,9 @@ def reservation(state: Path, folder: Path, size: int = 10 ** 6):
 
 
 def landed(ledger: ReservationLedger, rid: str, folder: Path) -> int:
-    return int(ledger.get(rid)["landed"].get(device_of(folder), 0))
+    entry = ledger.get(rid)
+    assert entry is not None
+    return int(entry["landed"].get(device_of(folder), 0))
 
 
 class TestLandedMeter:
@@ -132,9 +136,9 @@ def engine(tmp_path, monkeypatch):
 
 
 def make_config(**overrides):
-    values = dict(build_id="b1", timestamp="t", model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
-                  target_arch="Rockchip", target_format=ModelFormat.GGUF, output_dir="out/b1",
-                  quantization="Q4_K_M", cleanup_after_build=False)
+    values: Dict[str, Any] = dict(build_id="b1", timestamp="t", model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
+                                  target_arch="Rockchip", target_format=ModelFormat.GGUF, output_dir="out/b1",
+                                  quantization="Q4_K_M", cleanup_after_build=False)
     values.update(overrides)
     return BuildConfiguration(**values)
 
@@ -222,7 +226,8 @@ class TestBuildEngine:
 
     def test_without_a_per_user_folder_nothing_is_recorded(self, tmp_path):
         e = BuildEngine.__new__(BuildEngine)  # a stand-in configuration without user_state_dir
-        e.config, e.logger = {}, SimpleNamespace(debug=print)
+        # The stand-in logger deliberately replaces the real one: the method only calls debug().
+        e.config, e.logger = {}, cast(FrameworkLogger, SimpleNamespace(debug=print))
         e._report_landed(make_config(disk_reservation="r_0123456789abcdef"), tmp_path)
         assert not e.__dict__.get("_meters")
 
@@ -245,7 +250,8 @@ def test_the_orchestrator_hands_the_reservation_to_the_build():
                        disk_reservation="r_0123456789abcdef")
     job = BuildJob("j1", "m", "Rockchip", ModelFormat.GGUF, OptimizationLevel.BALANCED, "Q4_K_M", "out",
                    BuildStatus.QUEUED)
-    orchestrator = SimpleNamespace(config=SimpleNamespace())
+    # A stand-in deliberately replaces the orchestrator: the method only reads its config.
+    orchestrator = cast(LLMOrchestrator, SimpleNamespace(config=SimpleNamespace()))
     assert LLMOrchestrator._map_job_to_config(orchestrator, job, req).disk_reservation == "r_0123456789abcdef"
     req.disk_reservation = ""
     assert LLMOrchestrator._map_job_to_config(orchestrator, job, req).disk_reservation == ""

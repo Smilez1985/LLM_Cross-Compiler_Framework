@@ -10,6 +10,7 @@
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 import yaml
@@ -27,10 +28,11 @@ def meta_of(folder: str) -> dict:
 
 
 def profile(**changes) -> OptimizationProfile:
-    values = dict(arch="arm64", cpu="cortex-a55", cpu_features=["neon", "dotprod", "fp16"],
-                  cmake_options={"GGML_NATIVE": "OFF", "GGML_CPU_ARM_ARCH": "armv8.2-a+dotprod+fp16"},
-                  cpu_flags="-march=armv8.2-a+dotprod+fp16", memory_profile="low_memory", optimization="size",
-                  recommended_quantization=["Q4_0", "Q4_K_M"])
+    values: Dict[str, Any] = dict(
+        arch="arm64", cpu="cortex-a55", cpu_features=["neon", "dotprod", "fp16"],
+        cmake_options={"GGML_NATIVE": "OFF", "GGML_CPU_ARM_ARCH": "armv8.2-a+dotprod+fp16"},
+        cpu_flags="-march=armv8.2-a+dotprod+fp16", memory_profile="low_memory", optimization="size",
+        recommended_quantization=["Q4_0", "Q4_K_M"])
     values.update(changes)
     return OptimizationProfile(**values)
 
@@ -162,7 +164,7 @@ def test_published_and_measured_values_need_their_source():
     assert src.label() == "published: https://example.com/bench (read 2026-10-29)"
     src = BenchmarkSource(kind="published", url="https://forum.example.org:8443/t/rk3588-llama/123?page=2#post-4",
                           date="2026-10-29")
-    assert src.url.endswith("#post-4")
+    assert src.url is not None and src.url.endswith("#post-4")
 
 
 @pytest.mark.parametrize("url", [

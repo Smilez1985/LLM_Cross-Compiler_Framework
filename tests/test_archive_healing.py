@@ -11,12 +11,13 @@ Only the library's closed words reach the archive.
 import asyncio
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from orchestrator.Core.archive_extractors import ExtractContext, extract, from_healing
 from orchestrator.Core.archive_recorder import ArchiveRecorder
-from orchestrator.Core.ditto_archive import RecordResult
+from orchestrator.Core.ditto_archive import DittoArchive, RecordResult
 from orchestrator.Core.self_healing_manager import (HEALED_DAYS, KNOWN_ISSUES, SelfHealingManager, cause_code,
                                                     healed_of, library_step)
 from orchestrator.schemas.archive import valid_key
@@ -77,7 +78,9 @@ class TestExtractor:
 
     def test_the_persons_step_is_said_as_the_persons(self):
         [candidate] = from_healing(status(healed(OOM, "person")), context())
-        assert "after the person's step" in candidate.text and library_step(OOM) in candidate.text
+        step = library_step(OOM)
+        assert candidate.text is not None and step is not None
+        assert "after the person's step" in candidate.text and step in candidate.text
         assert candidate.key == f"healing:Rockchip/{cause_code(OOM)}/helps"
 
     def test_a_step_the_archives_cleaners_would_change_is_named_only_as_the_librarys(self):
@@ -238,7 +241,7 @@ class TestRecorder:
 
     def test_a_build_that_ended_done_in_this_process_is_offered_as_get_build_status_shows_it(self):
         archive = FakeArchive()
-        recorder = ArchiveRecorder(archive, lambda target: object())
+        recorder = ArchiveRecorder(cast(DittoArchive, archive), lambda target: object())   # the fake archive
         recorder.status_of = lambda rid: status(healed(), request_id=rid)
         recorder.on_build_end({"request_id": "req_0123abcd", "end_reason": "done"})
         recorder.on_build_end({"request_id": "req_0123abce", "end_reason": "failed"})
@@ -248,7 +251,7 @@ class TestRecorder:
     def test_without_the_listened_tool_a_build_end_is_not_looked_at(self):
         archive = FakeArchive()
         archive.table = {"listen": []}
-        recorder = ArchiveRecorder(archive, lambda target: object())
+        recorder = ArchiveRecorder(cast(DittoArchive, archive), lambda target: object())   # the fake archive
         asked = []
         recorder.status_of = lambda rid: asked.append(rid)
         recorder.on_build_end({"request_id": "req_0123abcd", "end_reason": "done"})
@@ -256,5 +259,6 @@ class TestRecorder:
 
     def test_get_build_status_shows_what_healed_a_build(self):
         from orchestrator.Core.build_service import BuildService
-        assert BuildService._healed(healed(NETWORK, "person", step="rm -rf /")).step == library_step(NETWORK)
+        shown = BuildService._healed(healed(NETWORK, "person", step="rm -rf /"))
+        assert shown is not None and shown.step == library_step(NETWORK)
         assert BuildService._healed({"cause": "foreign", "how": "person", "target": "Rockchip"}) is None

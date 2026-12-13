@@ -141,6 +141,7 @@ class TestMenu:
     def test_ditto_local_runtime_opens_the_window_with_every_object_of_cli_paths(self, qapp, tmp_path, monkeypatch,
                                                                                  memory_keyring, view):
         from PySide6.QtCore import QObject
+        from PySide6.QtWidgets import QMenu
         from orchestrator.Core.framework import FrameworkManager
         from orchestrator.gui import ditto_runtime_window as win_module
         from orchestrator.gui import main_window
@@ -162,20 +163,24 @@ class TestMenu:
             titles = [a.text().replace("&", "") for a in win.menuBar().actions()]   # wave 6: titles with mnemonics
             assert "Ditto" in titles and titles.index("Ditto") < titles.index("Security")
             ditto = next(a.menu() for a in win.menuBar().actions() if a.text().replace("&", "") == "Ditto")
+            assert isinstance(ditto, QMenu)
             assert ditto.objectName() == menu.DITTO_MENU
             # wave 6 (Q2): Ditto's local runtime sits under Ditto > Advanced
             advanced = next(a.menu() for a in ditto.actions() if a.menu() is not None)
+            assert isinstance(advanced, QMenu)
             action = next(a for a in advanced.actions() if a.objectName() == "act_ditto_runtime_open")
-            assert action.text() == "Local Runtime..." and win.act_ditto_runtime is action
+            # The menu module (gui/menus/ditto_runtime.py) attaches act_ditto_runtime and ditto_runtime_window.
+            assert action.text() == "Local Runtime..." and getattr(win, "act_ditto_runtime") is action
             assert menu.ditto_menu(win, win.menuBar()) is ditto, "the shared menu is found, not made twice"
             action.trigger()
-            window = win.ditto_runtime_window
+            window = getattr(win, "ditto_runtime_window")
             assert isinstance(window, win_module.LocalRuntimeWindow) and window.isVisible()
             wait_until(qapp, lambda: window._status_token is None)
             for command, name in menu.CLI_PATHS.items():
                 assert win.findChild(QObject, name) is not None, (command, name)
             action.trigger()
-            assert win.ditto_runtime_window is window and len(win.findChildren(win_module.LocalRuntimeWindow)) == 1
+            assert getattr(win, "ditto_runtime_window") is window
+            assert len(win.findChildren(win_module.LocalRuntimeWindow)) == 1
             wait_until(qapp, lambda: window._status_token is None)
         finally:
             win.close()
@@ -330,6 +335,7 @@ class TestEnsure:
         rt = FakeRuntime(tmp_path)
         box = RuntimeModeBox(None, runtime_factory=lambda: rt)
         assert ui.win.box.btn_details is None, "the window's own box has no button to open itself"
+        assert box.btn_details is not None
         assert box.btn_details.objectName() == "btn_ditto_runtime_details"
         assert box.btn_details.text() == "Status and more…"
         box.btn_details.click()
@@ -922,8 +928,9 @@ class TestDiskRule:
         window's language (disk_plan.person_reason), not the English core text."""
         from orchestrator.Core.disk_plan import DiskCheck
         error = LocalRuntimeError("Not enough disk space for the download: ...")
-        error.checks = [DiskCheck(["download"], 12 * 10 ** 9, 60 * 10 ** 9, 1000 * 10 ** 9, 20 * 10 ** 9, 30 * 10 ** 9,
-                                  "1")]
+        # the disk checks a refused download carries (read by disk_plan.person_reason)
+        setattr(error, "checks", [DiskCheck(["download"], 12 * 10 ** 9, 60 * 10 ** 9, 1000 * 10 ** 9, 20 * 10 ** 9,
+                                            30 * 10 ** 9, "1")])
         ui.win.lang = "de"
         ui.win._failed(error)
         kind, text, _details = ui.shown[-1]

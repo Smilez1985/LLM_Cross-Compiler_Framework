@@ -8,11 +8,13 @@ import threading
 import time
 from datetime import datetime
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
 from orchestrator.Core import request_store
 from orchestrator.Core.build_service import BuildService
+from orchestrator.Core.builder import BuildEngine
 from orchestrator.Core.job_service import JobService, job_end_reason
 from orchestrator.Core.orchestrator import LLMOrchestrator, OrchestrationStatus, WorkflowState
 from orchestrator.utils.step_limits import StepClock, StepLimits, StepTimedOut, stop_kind
@@ -33,7 +35,7 @@ class _Engine:
 
 def _orchestrator(reasons=None):
     orch = LLMOrchestrator.__new__(LLMOrchestrator)
-    orch.build_engine = _Engine(reasons or {})
+    orch.build_engine = cast(BuildEngine, _Engine(reasons or {}))   # a stand-in engine
     return orch
 
 
@@ -67,7 +69,7 @@ def test_the_shared_summary_and_the_history_carry_the_end_reason(tmp_path):
     store = request_store.RequestStore(tmp_path)
     store.save(_state(end_reason="idle", status=OrchestrationStatus.ERROR))
     record = store.get("req_0000aaaa")
-    assert record["end_reason"] == "idle"
+    assert record is not None and record["end_reason"] == "idle"
     assert dict(request_rows(record))["end"] == "idle" and "end" in REQUEST_FIELDS
     assert dict(request_rows({"end_reason": "anything else"}))["end"] is None
 
@@ -78,7 +80,7 @@ class _FakeOrchestrator:
         self.build_engine = _Engine({})
 
     def end_reason_of(self, state):
-        return LLMOrchestrator.end_reason_of(self, state)
+        return LLMOrchestrator.end_reason_of(cast(LLMOrchestrator, self), state)   # this fake in its place
 
 
 def _service(state):
@@ -142,7 +144,8 @@ def test_build_status_wait_says_when_the_build_still_runs(tmp_path, monkeypatch)
     from orchestrator.Core.config_manager import ConfigManager
     store = request_store.RequestStore(ConfigManager.user_state_path())
     store.save(_state(rid="req_0000cccc", status=OrchestrationStatus.BUILDING))
-    assert store.get("req_0000cccc")["pid"] == os.getpid()   # this process still runs it: not interrupted
+    stored = store.get("req_0000cccc")
+    assert stored is not None and stored["pid"] == os.getpid()   # this process still runs it: not interrupted
     printed = quiet_console(monkeypatch)
     result = invoke_plain("build", "status", "req_0000cccc", "--wait", "0")
     assert result.code == 3, printed.getvalue() + result.out
@@ -183,7 +186,11 @@ def test_other_job_kinds_keep_their_summary():
 def test_a_cancelled_runtime_build_job_is_cancelled():
     service = JobService()
     gate = threading.Event()
-    job = service.start("runtime_build", "ditto", lambda h: gate.wait(5) or {})
+
+    def build(handle) -> Dict[str, Any]:   # runs until the gate opens
+        gate.wait(5)
+        return {}
+    job = service.start("runtime_build", "ditto", build)
     service.cancel(job.job_id)
     gate.set()
     assert service.get(job.job_id).end_reason == "cancelled"

@@ -283,15 +283,16 @@ def test_an_existing_module_opens_in_the_same_step(qapp, module, boxes):
     dialog = ModuleEditDialog(module, on_saved=saved.append)
     try:
         panel = dialog.panel
-        assert panel.edit.files == [*STAGES, "target.yml", "Dockerfile"]
+        assert panel.edit is not None and panel.edit.files == [*STAGES, "target.yml", "Dockerfile"]
         rel = "modules/target_module.sh"
         panel.editors[rel].setPlainText(add_line(panel.editors[rel].toPlainText(), "sudo true\n"))
         assert dialog.save() is None and boxes[-1][0] == "plain" and "uses sudo" in boxes[-1][2]
         assert "sudo true" not in (module / rel).read_text()
+        assert panel.edit is not None
         panel.editors[rel].setPlainText(add_line(panel.edit.generated[rel], VENDOR_LINE))
         assert dialog.save() == [rel] and saved == [[rel]]
         assert VENDOR_LINE in (module / rel).read_text()
-        assert panel.edit.diff() == ""
+        assert panel.edit is not None and panel.edit.diff() == ""
     finally:
         dialog.reject()
         dialog.deleteLater()

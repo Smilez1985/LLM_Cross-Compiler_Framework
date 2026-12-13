@@ -32,6 +32,7 @@ def function_block() -> str:
 
 
 def run_pwsh(script: str, tmp_path: Path) -> subprocess.CompletedProcess:
+    assert PWSH is not None, "needs_pwsh: only where pwsh is installed"
     return subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command", function_block() + "\n" + script],
                           capture_output=True, text=True, timeout=120, cwd=tmp_path,
                           env={"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": str(tmp_path),
@@ -144,6 +145,7 @@ class TestTheCheckOfThePowerShellPart:
 
     @needs_pwsh
     def test_install_bat_parses_without_an_error_in_powershell(self):
+        assert PWSH is not None
         run = subprocess.run([PWSH, "-NoProfile", "-File", str(REPO_ROOT / "scripts" / "Check-PowerShell.ps1"), "-SkipAnalyzer"],
                              capture_output=True, text=True, timeout=120,
                              env={"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": "/tmp",
@@ -154,6 +156,7 @@ class TestTheCheckOfThePowerShellPart:
     def test_the_check_fails_on_a_syntax_error(self, tmp_path):
         broken = tmp_path / "broken.bat"
         broken.write_text("<# :\r\n@echo off\r\n#>\r\nif ($x -eq ) { Write-Host 'x' \r\n", encoding="utf-8")
+        assert PWSH is not None
         run = subprocess.run([PWSH, "-NoProfile", "-File", str(REPO_ROOT / "scripts" / "Check-PowerShell.ps1"), "-Path", str(broken),
                               "-SkipAnalyzer"], capture_output=True, text=True, timeout=120,
                              env={"PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": "/tmp",

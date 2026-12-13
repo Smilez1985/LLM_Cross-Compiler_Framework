@@ -8,6 +8,7 @@ denied tools are not listed but explained in get_status; annotations follow the 
 import asyncio
 import json
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from pydantic import BaseModel
@@ -19,6 +20,7 @@ from mcp import Client  # noqa: E402
 from orchestrator import cli as cli_module  # noqa: E402
 from orchestrator import mcp_server  # noqa: E402
 from orchestrator.Core.ditto_manager import DittoCoder  # noqa: E402
+from orchestrator.Core.framework import FrameworkManager  # noqa: E402
 from orchestrator.tools import framework_tools  # noqa: E402
 from orchestrator.tools.audit import AuditLog  # noqa: E402
 from orchestrator.tools.mcp_tokens import TokenStore  # noqa: E402
@@ -230,7 +232,8 @@ class TestCallers:
 
     def test_ditto_and_an_mcp_client_list_the_same_tools_for_the_same_policy(self, registry):
         save(registry, overrides={"export_pack": Decision.DENY})
-        ditto = {t.name for t in DittoCoder._tool_specs(SimpleNamespace(logger=None), registry)}
+        # a stand-in coder: _tool_specs reads only its logger
+        ditto = {t.name for t in DittoCoder._tool_specs(cast(DittoCoder, SimpleNamespace(logger=None)), registry)}
         assert ditto == set(listed(registry, "mcp")) == {s.name for s in registry.visible("ditto")}
         assert "export_pack" not in ditto and "delete_artifact" not in ditto
 
@@ -313,7 +316,8 @@ def invoke(registry, *args, input=None, terminal=True):
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            # a stand-in framework that only carries the tool registry
+            self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))
             return self
     with mock.patch.object(cli_module, "_interactive", lambda: terminal):
         return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx(), input=input)
@@ -360,14 +364,20 @@ class TestCli:
         assert "no standing approval" in out and "use their own default" in out
 
 
+def cell(table, row, column):
+    item = table.item(row, column)
+    assert item is not None
+    return item.text()
+
+
 @pytest.mark.usefixtures("qapp")
 def test_gui_dialog_keeps_caller_permissions_and_marks_tools_reviewed(registry):
     from orchestrator.gui.dialogs import ToolPermissionsDialog
     save(registry, reviewed=[], callers={"mcp": CallerPolicy(tiers={ToolTier.LOCAL_WRITE: Decision.DENY})})
     dialog = ToolPermissionsDialog(registry)
-    assert dialog.table.item(registry.list().index(registry.get("export_pack")), 3).text() == "new"
+    assert cell(dialog.table, registry.list().index(registry.get("export_pack")), 3) == "new"
     # Review fix: the dialog also says whether a confirmation may offer a standing approval (design S3).
-    facts = dialog.table.item(registry.list().index(registry.get("delete_artifact")), 2).text()
+    facts = cell(dialog.table, registry.list().index(registry.get("delete_artifact")), 2)
     assert facts == "deny / ask / no standing approval"
     dialog.save()
     policy = registry.policy()

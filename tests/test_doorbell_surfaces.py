@@ -149,7 +149,9 @@ def test_mojo_warns_about_a_broken_setting_and_a_failed_send(config, tmp_path, m
     config.set("mqtt_broker_url", "mqtt://localhost:1883")
     bell = doorbell.Doorbell(config, lambda: SECRET, state_dir=config.user_state_dir,
                              client_factory=lambda b, p: (_ for _ in ()).throw(ConnectionRefusedError(SECRET)))
-    assert bell.ring(doorbell.payload({"request_id": "req_1a2b3c4d", "end_reason": "done"})) is False
+    sent = doorbell.payload({"request_id": "req_1a2b3c4d", "end_reason": "done"})
+    assert sent is not None
+    assert bell.ring(sent) is False
     (finding,) = check_doorbell(framework)
     assert finding.code == "doorbell.send" and finding.severity.name == "WARN"
     assert SECRET not in finding.message and "mqtt://localhost:1883" in finding.message

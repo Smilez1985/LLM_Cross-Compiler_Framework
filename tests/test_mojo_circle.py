@@ -148,11 +148,14 @@ def test_with_colour_forced_on_every_character_has_its_style(monkeypatch):
             if letter == " ":
                 continue
             got, want = decoded.get_style_at_offset(console, offset + column), Style.parse(banner.STYLES[letter])
+            assert got.color is not None and want.color is not None, (number, column)
             assert (got.color.number, bool(got.bold)) == (want.color.number, bool(want.bold)), (number, column)
         offset += len(art) + 1
     last = lines[-1]
     got = decoded.get_style_at_offset(console, len(text) - len(last) + last.index("[Mojo]"))
-    assert (got.color.number, bool(got.bold)) == (Style.parse("bright_green").color.number, True)
+    green = Style.parse("bright_green").color
+    assert got.color is not None and green is not None
+    assert (got.color.number, bool(got.bold)) == (green.number, True)
 
 
 def test_which_line_a_miracle_earns():

@@ -13,6 +13,7 @@ import struct
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -39,6 +40,14 @@ mc = _load_model_check()
 def _str(text: str) -> bytes:
     data = text.encode("utf-8")
     return struct.pack("<Q", len(data)) + data
+
+
+def f16_key(repo: str, commit: str, pin: str) -> str:
+    """The F16 cache key of a model at a full commit (one always exists for a Hugging Face model with one)."""
+    from orchestrator.Core import f16_cache
+    key = f16_cache.key(repo, commit, pin)
+    assert key is not None
+    return key
 
 
 def kv_u32(key: str, value: int):
@@ -108,6 +117,7 @@ def test_the_memory_estimate_counts_the_per_tensor_types():
                           intermediate=1536, vocab=49152, tied=True)
     plain = me.weights_bytes(shape, "Q4_K_M")[0]
     more = me.weights_bytes(shape, "Q4_K_M", tensor_types=["ffn_.*=q8_0"])[0]
+    assert more is not None and plain is not None
     assert more > plain   # every feed-forward matrix at 8.5 bits instead of the mix's 4.5 to 6.5
     est = me.estimate(shape, "Q4_K_M", board="rk3588", ram_mib=8192, tensor_types=["ffn_.*=q8_0"])
     assert est.weights_bytes == more
@@ -237,10 +247,11 @@ def test_an_f16_is_kept_per_model_commit_and_pin_and_deleted_only_through_the_li
     made = tmp_path / "work" / "model-F16.gguf"
     made.parent.mkdir()
     made.write_bytes(b"GGUF" + b"\0" * 60)
-    key = f16_cache.key("owner/model", COMMIT, "b1")
+    key = f16_key("owner/model", COMMIT, "b1")
     entry = cache.keep(key, made, repo="owner/model", commit=COMMIT, pin="b1")
     assert entry.size_bytes == 64 and not made.exists() and cache.total_bytes() == 64
-    assert cache.entry(key).repo == "owner/model"
+    found = cache.entry(key)
+    assert found is not None and found.repo == "owner/model"
     (entry.folder / f16_cache.FILE_NAME).write_bytes(b"changed")      # a changed file is never reused
     assert cache.entry(key) is None
     (entry.folder / f16_cache.FILE_NAME).write_bytes(b"GGUF" + b"\0" * 60)
@@ -576,9 +587,10 @@ def test_tune_sh_measures_a_recipe_with_its_per_tensor_types(tmp_path):
 
 def test_the_identical_build_check_and_the_recipe_carry_the_per_tensor_types():
     from orchestrator.Core import build_identity as bi
-    base = dict(model="o/m", revision=COMMIT, weights=None, target="ARM64", target_sha256="x", board="b", fmt="gguf",
-                quantization="Q4_K_M", imatrix=True, dataset_sha256=None, optimization="balanced",
-                max_context_length=None, use_gpu=False)
+    base: Dict[str, Any] = dict(
+        model="o/m", revision=COMMIT, weights=None, target="ARM64", target_sha256="x", board="b", fmt="gguf",
+        quantization="Q4_K_M", imatrix=True, dataset_sha256=None, optimization="balanced",
+        max_context_length=None, use_gpu=False)
     plain, recipe = bi.build_options(**base), bi.build_options(**base, tensor_types=["ffn_down=q6_k"])
     assert "tensor_types" not in plain and bi.compare(recipe, plain)[1] == ["tensor_types"]
     assert bi.options_sha256(plain) == bi.options_sha256({**plain, "tensor_types": None})   # the digest stays
@@ -642,6 +654,7 @@ def test_the_service_checks_the_large_model_options(tmp_path, monkeypatch):
     options = service.service.large_model_options(BuildService.request_in(
         model=str(q8), target="ARM64", format="gguf", quantization="Q4_K_M", tensor_types=["ffn_down=q6_k"]),
         tuned={"tensor_types": ["ffn_down=q6_k"]})
+    assert options is not None
     assert options["gguf_input"]["requantize"] and options["tensor_types_measured"] is True
 
 
@@ -657,7 +670,7 @@ def test_cli_build_f16_list_and_the_resource_decision(tmp_path, monkeypatch):
     assert result.exit_code == 0 and "No F16 intermediate is kept" in result.output
     made = tmp_path / "f.gguf"
     made.write_bytes(b"GGUF" + b"\0" * 12)
-    cache.keep(f16_cache.key("owner/model", COMMIT, "b1"), made, repo="owner/model", commit=COMMIT, pin="b1")
+    cache.keep(f16_key("owner/model", COMMIT, "b1"), made, repo="owner/model", commit=COMMIT, pin="b1")
     result = CliRunner(env={"PYTHONUTF8": "1", "COLUMNS": "200"}).invoke(cli.cli, ["build", "f16", "list"])
     assert result.exit_code == 0 and "owner/model" in result.output and COMMIT[:12] in result.output
 
@@ -681,9 +694,10 @@ def test_the_f16_window_lists_and_deletes_through_the_list(qapp, tmp_path, monke
     assert dialog.table.rowCount() == 0 and not dialog.btn_delete.isEnabled()
     made = tmp_path / "f.gguf"
     made.write_bytes(b"GGUF" + b"\0" * 12)
-    cache.keep(f16_cache.key("owner/model", COMMIT, "b1"), made, repo="owner/model", commit=COMMIT, pin="b1")
+    cache.keep(f16_key("owner/model", COMMIT, "b1"), made, repo="owner/model", commit=COMMIT, pin="b1")
     dialog.reload()
-    assert dialog.table.rowCount() == 1 and dialog.table.item(0, 0).text() == "owner/model"
+    item = dialog.table.item(0, 0)
+    assert dialog.table.rowCount() == 1 and item is not None and item.text() == "owner/model"
     monkeypatch.setattr("orchestrator.gui.deletion_dialog.ask_deletion", lambda *a, **k: None)
     assert dialog.delete_entries() is None and cache.entries()     # No: nothing deleted
     dialog.close()
@@ -694,7 +708,9 @@ def test_the_ai_reaches_the_options_and_reads_the_facts():
     from orchestrator.tools.tools_status import FrameworkSection
     from orchestrator.tools.tools_tuning import TuningIn
     fields = StartBuildIn.model_fields
-    assert "imatrix_file" in fields and "tensor_types" in fields and "never a path" in fields["imatrix_file"].description
+    assert "imatrix_file" in fields and "tensor_types" in fields
+    description = fields["imatrix_file"].description
+    assert description is not None and "never a path" in description
     assert "candidates" in TuningIn.model_fields
     assert {"f16_intermediates", "f16_intermediates_bytes"} <= set(FrameworkSection.model_fields)
     # deleting the kept files is the person's alone: the catalogue's step is a deletion

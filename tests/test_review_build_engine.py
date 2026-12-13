@@ -31,11 +31,13 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import docker
 import docker.errors
 import pytest
 import requests
+from urllib3 import HTTPConnectionPool
 from urllib3.exceptions import MaxRetryError, ReadTimeoutError
 
 import orchestrator.Core.builder as builder_module
@@ -49,6 +51,7 @@ from orchestrator.Core.orchestrator import (BuildJob, BuildRequest, LLMOrchestra
 from orchestrator.Core.self_healing_manager import HealingProposal, HealingStrategy
 from orchestrator.utils.calibration import CalibrationDataError
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.step_limits import StepTimedOut
 from test_pipeline import FakeBuildEngine
 
 SAFETY = 10  # seconds; no fake blocks longer than this
@@ -111,6 +114,8 @@ def write_end_record(volumes, name, exit_code):
 class FakeContainer:
     """A Docker container. `auto_exit` containers print their lines and exit with `exit_code` once
     started; the others run until they are stopped, killed or force-removed."""
+
+    attrs: Dict[str, Any]   # what `docker inspect` gives; FakeDockerClient._create sets it
 
     def __init__(self, client, name, *, volumes=None, exit_code=0, lines=(), auto_exit=True, running=False,
                  start_gate=None, wait_error=None, stream_error=None, outputs=None):
@@ -438,18 +443,20 @@ def local_model(tmp_path):
 
 def config_for(tmp_path, **overrides):
     build_id = overrides.get("build_id", "b1")
-    values = dict(build_id=build_id, timestamp="t", model_source=str(local_model(tmp_path)), target_arch="Rockchip",
-                  target_format=ModelFormat.GGUF, output_dir=str(tmp_path / "out" / build_id),
-                  quantization="Q4_K_M", target_board="rk3566", enable_hadolint=False)
+    values: Dict[str, Any] = dict(
+        build_id=build_id, timestamp="t", model_source=str(local_model(tmp_path)), target_arch="Rockchip",
+        target_format=ModelFormat.GGUF, output_dir=str(tmp_path / "out" / build_id),
+        quantization="Q4_K_M", target_board="rk3566", enable_hadolint=False)
     values.update(overrides)
     return BuildConfiguration(**values)
 
 
 def make_request(tmp_path, **overrides):
-    values = dict(request_id="r1", workflow_type=WorkflowType.SIMPLE_CONVERSION, priority=PriorityLevel.NORMAL,
-                  models=[str(local_model(tmp_path))], targets=["Rockchip"], target_formats=[ModelFormat.GGUF],
-                  optimization_level=OptimizationLevel.BALANCED, quantization_options=["Q4_K_M"],
-                  parallel_builds=False, output_base_dir=str(tmp_path / "out"), target_board="rk3566")
+    values: Dict[str, Any] = dict(
+        request_id="r1", workflow_type=WorkflowType.SIMPLE_CONVERSION, priority=PriorityLevel.NORMAL,
+        models=[str(local_model(tmp_path))], targets=["Rockchip"], target_formats=[ModelFormat.GGUF],
+        optimization_level=OptimizationLevel.BALANCED, quantization_options=["Q4_K_M"],
+        parallel_builds=False, output_base_dir=str(tmp_path / "out"), target_board="rk3566")
     values.update(overrides)
     return BuildRequest(**values)
 
@@ -489,6 +496,7 @@ def make_engine(tmp_path, monkeypatch, client):
         engine = BuildEngine(ConfigManager(tmp_path / "configs"), max_concurrent_builds=max_concurrent_builds,
                              base_dir=tmp_path)
         engine.docker_client = client
+        assert engine.config is not None
         engine.config.set("enable_security_scan", True)
         assert engine.targets_dir.is_relative_to(tmp_path)
         (engine.targets_dir / "Rockchip").mkdir(parents=True, exist_ok=True)
@@ -525,7 +533,7 @@ def fake_orchestrator(tmp_path):
     (tmp_path / "targets" / "Rockchip").mkdir(parents=True)
     cfg.set("targets_dir", str(tmp_path / "targets"))
     cfg.set("cache_dir", str(tmp_path / "cache"))
-    return LLMOrchestrator(cfg, build_engine=FakeBuildEngine())
+    return LLMOrchestrator(cfg, build_engine=cast(BuildEngine, FakeBuildEngine()))   # the stand-in engine
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -1028,14 +1036,18 @@ class TestContainerStartRace:
 # BuildEngine: waiting for a container, timeouts
 # ---------------------------------------------------------------------------------------------------
 
+# The connection pool urllib3 names in its errors (docker's unix socket in a real run); creating it connects nothing
+DOCKER_POOL = HTTPConnectionPool("localhost")
+
+
 def _connection_error_after_retries():
     """What requests raises for an expired read on docker's unix socket: ConnectionError <- MaxRetryError
     <- urllib3 ReadTimeoutError (chained, not in args)."""
     try:
         try:
-            raise ReadTimeoutError(None, "/containers/x/wait", "Read timed out. (read timeout=5)")
+            raise ReadTimeoutError(DOCKER_POOL, "/containers/x/wait", "Read timed out. (read timeout=5)")
         except ReadTimeoutError as reason:
-            raise MaxRetryError(None, "/containers/x/wait", reason=reason) from reason
+            raise MaxRetryError(DOCKER_POOL, "/containers/x/wait", reason=reason) from reason
     except MaxRetryError as e:
         try:
             raise requests.exceptions.ConnectionError(e)
@@ -1077,7 +1089,8 @@ class TestWaitErrors:
 
     @pytest.mark.parametrize("make_error", [
         lambda: requests.exceptions.ReadTimeout("UnixHTTPConnectionPool(host='localhost', port=None): Read timed out."),
-        lambda: requests.exceptions.ConnectionError(ReadTimeoutError(None, "/containers/x/wait", "Read timed out.")),
+        lambda: requests.exceptions.ConnectionError(
+            ReadTimeoutError(DOCKER_POOL, "/containers/x/wait", "Read timed out.")),
         _connection_error_after_retries,
     ], ids=["read-timeout", "connection-error-wrapping-read-timeout", "chained-through-max-retries"])
     def test_a_read_timeout_is_a_build_timeout(self, engine, client, tmp_path, make_error):
@@ -1141,7 +1154,7 @@ class TestWaitErrors:
         with pytest.raises(TimeoutError, match=r"printed nothing for 0.2 s and was stopped "
                                                r"\(setting build_idle_timeout\)") as e:
             engine._run_container(cfg, progress, container, "CONT: ")
-        assert e.value.kind == "idle"
+        assert isinstance(e.value, StepTimedOut) and e.value.kind == "idle"
         assert ("llm-build-b1", "kill") in client.events and container.removed
 
     def test_an_error_caused_by_a_cancel_is_the_cancel(self, engine, client, tmp_path):
@@ -1474,7 +1487,7 @@ class TestOrchestratorCancel:
         (tmp_path / "targets" / "Rockchip").mkdir(parents=True)
         cfg.set("targets_dir", str(tmp_path / "targets"))
         engine = RecordingEngine()
-        orch = LLMOrchestrator(cfg, build_engine=engine)
+        orch = LLMOrchestrator(cfg, build_engine=cast(BuildEngine, engine))   # a stand-in engine
         orch.self_healing = SimpleNamespace(analyze_error=lambda log, ctx: proposal(), apply_fix=lambda p: True)
 
         async def scenario():
@@ -1712,6 +1725,7 @@ class TestScanWithoutTheDockerSocket:
         """Docker names a bind mount's host path when it refuses it, and build warnings reach AI clients
         (get_build_status): the cache folder appears as 'cache:...', never with the user's folders."""
         def refuse(image, command=None, volumes=None, detach=False, **kwargs):
+            assert volumes is not None
             host = next(h for h, bind in volumes.items() if bind["bind"] == builder_module.SCAN_ARCHIVE)
             raise RuntimeError(f'invalid mount config for type "bind": bind source path does not exist: {host}')
 

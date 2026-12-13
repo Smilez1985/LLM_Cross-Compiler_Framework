@@ -4,6 +4,8 @@ ssh_trust, devices, the Boards window). These tests pin what every copy accepts 
 writes, so the copies can become calls of one implementation without a change anybody sees.
 """
 
+import inspect
+
 import pytest
 
 # --- what every host check accepts and refuses ----------------------------------------------------------------------
@@ -343,7 +345,7 @@ def test_the_deployment_window_refuses_it_too(qapp, make_framework, tmp_path, mo
     from orchestrator.gui.deployment_window import DeploymentWindow
     told = []
     monkeypatch.setattr(plain, "_exec", lambda box: told.append(box.text()) or plain.QMessageBox.StandardButton.No)
-    win = DeploymentWindow(make_window_framework.__wrapped__(make_framework, tmp_path))
+    win = DeploymentWindow(inspect.unwrap(make_window_framework)(make_framework, tmp_path))
     win.cb_device.setEditText("myboard.local")
     for user in ("ſudo", "piK"):
         win.txt_user.setText(user)

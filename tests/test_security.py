@@ -656,7 +656,7 @@ class TestCrawlerPoliteness:
         """pypdf 7 (round 65): the crawler's whole use of it, PdfReader over the bytes, page.extract_text() and the
         title from reader.metadata, on a PDF that pypdf itself writes."""
         from pypdf import PdfWriter
-        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+        from pypdf.generic import ContentStream, DictionaryObject, NameObject
 
         writer = PdfWriter()
         page = writer.add_blank_page(300, 200)
@@ -664,7 +664,7 @@ class TestCrawlerPoliteness:
                                  NameObject("/BaseFont"): NameObject("/Helvetica")})
         page[NameObject("/Resources")] = DictionaryObject(
             {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})})
-        content = DecodedStreamObject()
+        content = ContentStream(None, writer)
         content.set_data(b"BT /F1 12 Tf 20 100 Td (The board guide explains every step of the setup.) Tj ET")
         page.replace_contents(content)
         writer.add_metadata({"/Title": "  Board guide  "})

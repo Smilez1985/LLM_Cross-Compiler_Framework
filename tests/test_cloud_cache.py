@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, Tuple
 
 import pytest
 
@@ -50,7 +51,8 @@ def test_the_table_names_its_sources_and_every_current_claude_model():
     assert all(s.startswith("https://") for s in table["sources"])
     assert cc.min_tokens("claude-opus-5-5") == 512 and cc.min_tokens("claude-haiku-4-5-20251001") == 4096
     assert cc.min_tokens("claude-opus-5") == 512 and cc.min_tokens("claude-opus-4-7") == 2048
-    assert cc.claude_entry("claude-opus-5-5")["model"] == "claude-opus-5-5", "an exact id is never a prefix of another"
+    entry = cc.claude_entry("claude-opus-5-5")
+    assert entry is not None and entry["model"] == "claude-opus-5-5", "an exact id is never a prefix of another"
     assert cc.min_tokens("anthropic/claude-sonnet-4.6") == 1024, "OpenRouter's name is matched as Anthropic's id"
     assert cc.min_tokens("claude-zeta-9") == 512, "an unknown model gets the smallest minimum: no point withheld"
 
@@ -80,12 +82,14 @@ def test_the_settings_and_their_one_writer(tmp_path):
     assert cc.ttl_setting(config) == "5m" and cc.cost_limit(config) == 1.0, "the short lifetime is the default"
     config.values.update(ai_cache_ttl="2h", ai_cache_cost_limit="lots")
     assert cc.ttl_setting(config) == "5m" and cc.cost_limit(config) == 1.0, "a wrong value reads as the default"
-    config.set = lambda k, v: config.values.__setitem__(k, v)
+    # FakeConfig only reads: the writer's two methods come here
+    setattr(config, "set", lambda k, v: config.values.__setitem__(k, v))
     saved = []
-    config.save_user_config = lambda: saved.append(True) or True
+    setattr(config, "save_user_config", lambda: saved.append(True) or True)
     assert cc.set_cache_settings(config, "1h", 2.5) and saved
     assert cc.ttl_setting(config) == "1h" and cc.cost_limit(config) == 2.5
-    for bad in (dict(ttl="30m"), dict(limit=-1), dict(limit="x")):
+    bads: Tuple[Dict[str, Any], ...] = (dict(ttl="30m"), dict(limit=-1), dict(limit="x"))   # deliberately wrong
+    for bad in bads:
         with pytest.raises(ValueError):
             cc.set_cache_settings(config, **bad)
     assert cc.ttl_setting(config) == "1h", "a refused value changes nothing"
@@ -175,6 +179,7 @@ def test_the_soft_cap_tells_once_and_caching_goes_on(tmp_path):
     assert capped == [False, True, False], "told in the turn that crossed it, once per conversation and limit"
     assert history.cache["cost_usd"] == pytest.approx(4.8) and history.cache["cap_told"] == 3.0
     assert history.save()
+    assert history.path is not None
     assert ChatHistory.load(history.path).cache["written_1h"] == 600_000, "the sums are kept with the conversation"
 
 

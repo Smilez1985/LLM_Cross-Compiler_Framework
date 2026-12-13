@@ -4,6 +4,7 @@ Ditto itself (chat, tools, structured answers, history) is tested in tests/test_
 import asyncio
 from datetime import datetime
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -58,12 +59,12 @@ class FakeImages:
 
 
 @pytest.fixture
-def healer():
+def healer(monkeypatch):
     images = FakeImages()
     client = SimpleNamespace(images=images, api=SimpleNamespace(prune_builds=lambda: images.pruned.append("builds")))
     framework = SimpleNamespace(config=FakeConfig(), get_component=lambda name: {"docker_client": client}.get(name))
     manager = SelfHealingManager(framework)
-    manager.images = images
+    monkeypatch.setattr(manager, "images", images, raising=False)   # the fake images, for the tests to read
     return manager
 
 
@@ -170,7 +171,9 @@ class TestHealingApproval:
         from orchestrator.Core.orchestrator import LLMOrchestrator
         cfg = ConfigManager(tmp_path / "configs")
         cfg.set("healing_approval_timeout", 10)
-        orch = LLMOrchestrator(cfg, build_engine=SimpleNamespace())
+        from orchestrator.Core.builder import BuildEngine
+        # An empty stand-in deliberately replaces the engine: no build runs in these tests.
+        orch = LLMOrchestrator(cfg, build_engine=cast(BuildEngine, SimpleNamespace()))
         return orch
 
     def run_flow(self, orch, decide, attempts, applied=True):

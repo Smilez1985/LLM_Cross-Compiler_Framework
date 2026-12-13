@@ -171,6 +171,7 @@ class TestTokens:
             raise OSError("read-only folder")
         monkeypatch.setattr(registry.policy_store, "update", refuse)
         result = revoke_token(registry, "box", "cli")
+        assert result.grants_problem is not None
         assert registry.tokens.get("box") is None and "read-only folder" in result.grants_problem
 
     def test_an_audit_that_fails_is_reported_not_raised(self, registry, monkeypatch):
@@ -256,6 +257,7 @@ class TestMcpConnections:
         assert mcp_server.write_claude_desktop_config(REPO_ROOT, path, plan=plan) == path
         data = json.loads(path.read_text())
         assert data["theme"] == "dark" and set(data["mcpServers"]) == {"other", mcp_server.SERVER_NAME}
+        assert plan.backup is not None
         assert json.loads(plan.backup.read_text())["mcpServers"] == {"other": {"command": "x"}}
         again = mcp_server.plan_claude_desktop_config(REPO_ROOT, path)
         assert again.replaces and again.unchanged
@@ -273,9 +275,10 @@ class TestMcpConnections:
     def test_the_http_refusals_are_the_servers(self, tmp_path):
         from orchestrator import mcp_server
         tokens = TokenStore(tmp_path)
-        assert "loopback" in mcp_server.http_refusal(tokens, tmp_path, "0.0.0.0", False)
-        assert "inside a container" in mcp_server.http_refusal(tokens, tmp_path, "127.0.0.1", True, inside=False)
-        assert "named token" in mcp_server.http_refusal(tokens, tmp_path, "127.0.0.1", False)
+        assert "loopback" in (mcp_server.http_refusal(tokens, tmp_path, "0.0.0.0", False) or "")
+        refusal = mcp_server.http_refusal(tokens, tmp_path, "127.0.0.1", True, inside=False)
+        assert "inside a container" in (refusal or "")
+        assert "named token" in (mcp_server.http_refusal(tokens, tmp_path, "127.0.0.1", False) or "")
         tokens.add("laptop")
         assert mcp_server.http_refusal(tokens, tmp_path, "::1", False) is None
         assert mcp_server.http_refusal(tokens, tmp_path, "127.0.0.1", True, inside=True) is None

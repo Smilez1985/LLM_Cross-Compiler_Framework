@@ -18,6 +18,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "targets" / "Rockchip" / "scripts
 @pytest.fixture(scope="module")
 def conv():
     spec = importlib.util.spec_from_file_location("rknn_converter_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     before, sys.dont_write_bytecode = sys.dont_write_bytecode, True   # no __pycache__ in the target module
     try:

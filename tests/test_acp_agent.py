@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -76,10 +77,11 @@ def answer(text="", calls=None):
 @pytest.fixture
 def registry(tmp_path):
     reg = ToolRegistry(PolicyStore(tmp_path / "state"), AuditLog(tmp_path / "state" / "audit.db"))
-    reg.started = []
+    started = []
+    setattr(reg, "started", started)   # the tests read here what start_build received
 
     def start(inp):
-        reg.started.append(inp.model_dump())
+        started.append(inp.model_dump())
         return BuildOut(request_id="req_1a2b3c4d")
 
     reg.register(ToolSpec("list_targets", "List targets", "Lists targets", ToolTier.READ, NoInput, TextOut,
@@ -416,7 +418,8 @@ def test_the_experimental_notice_and_the_editors_mcp_servers(tmp_path, registry,
     stored = (state / "acp_editor_servers.json").read_text(encoding="utf-8")
     assert "sk-test-secret-value" not in stored, "environment values are never kept"
     # The person enables it in llmcf: still recorded, still not used, never offered to the model
-    assert EditorServers(state).set_enabled(record.id, True).enabled is True
+    enabled = EditorServers(state).set_enabled(record.id, True)
+    assert enabled is not None and enabled.enabled is True
     tools = {t.name for r in llm.requests for t in (r.tools or [])}
     assert tools <= {"list_targets", "start_build"}
 
@@ -547,8 +550,9 @@ def test_a_real_llm_cli_acp_process_speaks_only_acp_on_stdout(tmp_path):
     editor = Editor()
 
     async def go():
-        async with acp.spawn_agent_process(editor, sys.executable, "-m", "orchestrator.cli", "-q", "acp",
-                                           env=env, cwd=str(tmp_path)) as (conn, process):
+        # Editor is a stand-in for the editor side: it implements the parts of acp.Client this run uses
+        async with acp.spawn_agent_process(cast(acp.Client, editor), sys.executable, "-m", "orchestrator.cli", "-q",
+                                           "acp", env=env, cwd=str(tmp_path)) as (conn, process):
             init = await asyncio.wait_for(conn.initialize(protocol_version=1), 120)
             try:
                 session = await asyncio.wait_for(conn.new_session(cwd=str(tmp_path), mcp_servers=[]), 60)

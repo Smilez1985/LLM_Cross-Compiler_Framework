@@ -7,6 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -285,7 +286,7 @@ class TestFoldersTheAIMayUse:
     def test_a_damaged_list_means_no_added_folder(self, area):
         (area.state / FolderStore.FILE_NAME).write_text("{broken")
         store = FolderStore(area.state)
-        assert store.load() == [] and "cannot be used" in store.problem
+        assert store.load() == [] and store.problem is not None and "cannot be used" in store.problem
         assert [f.label for f in area.files.folders()] == ["models", "datasets"]
 
 
@@ -299,7 +300,7 @@ class TestMounts:
 
     @staticmethod
     def config(**overrides):
-        values = dict(build_id="b1", timestamp="t", model_source="x", target_arch="Rockchip",
+        values: Dict[str, Any] = dict(build_id="b1", timestamp="t", model_source="x", target_arch="Rockchip",
                       target_format=ModelFormat.GGUF, output_dir="out", quantization="Q4_K_M")
         values.update(overrides)
         return BuildConfiguration(**values)
@@ -539,6 +540,7 @@ def invoke(fw, *args, monkeypatch=None, terminal=False, answer="y\n"):
             self.framework_manager = fw
             return self
     if terminal:
+        assert monkeypatch is not None, "a call at a terminal needs the test's monkeypatch"
         monkeypatch.setattr(cli_module, "_require_terminal", lambda command: None)
     return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx(), input=answer)
 

@@ -96,6 +96,7 @@ def test_export_logs_of_the_logging_manager_exports_the_framework_log(log_folder
     from orchestrator.utils import crash_report
     from orchestrator.utils.logging import LogFormat, LoggingManager
     handler = crash_report.add_framework_log(log_folder)
+    assert handler is not None
     try:
         assert LoggingManager().export_logs(tmp_path / "all.txt", format=LogFormat.STANDARD)
         assert "it failed earlier" in (tmp_path / "all.txt").read_text(encoding="utf-8")

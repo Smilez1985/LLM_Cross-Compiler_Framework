@@ -40,10 +40,12 @@ def _plan(tmp: Path, values=None, blocks=("llm-llama-server", "gateway-llmcf"), 
 
 def test_the_gateway_block_is_ready_and_its_program_comes_from_the_framework():
     block = blk.load_catalog().get("gateway-llmcf")
+    assert block is not None
     assert block.ready and block.kind == "gateway" and block.unit
     assert [(f.role, f.source, f.name) for f in block.files] == [("program", "framework", "llmcf-gateway"),
                                                                  ("config", "routes", "routes.json")]
-    assert block.variable("bind").choices == ("loopback", "lan") and block.variable("bind").default == "loopback"
+    bind = block.variable("bind")
+    assert bind is not None and bind.choices == ("loopback", "lan") and bind.default == "loopback"
     assert "llmcf-gateway" in root_helper.FRAMEWORK_PROGRAMS
 
 
@@ -347,6 +349,7 @@ def test_the_gateway_may_start_and_stop_exactly_the_bundles_engine_units(tmp_pat
                              bundle_id="gw-test", runtime=_runtime_tarball(tmp_path), programs=_programs(tmp_path),
                              unmeasured_ok=True)
     assert unpriv.ok, unpriv.problems
+    assert unpriv.manifest is not None
     assert not [a for a in unpriv.manifest.root_actions if a.action == "allow_unit_control"]
 
 
@@ -533,16 +536,19 @@ def test_chats_with_images_reach_the_bundles_vision_server(tmp_path):
                            bundle_id="gw-test", runtime=_runtime_package(tmp_path, render_start_script().encode()),
                            programs=_programs(tmp_path), unmeasured_ok=True)
     assert plan.ok, plan.problems
+    assert plan.manifest is not None
     comps = {c.kind: c for c in plan.manifest.components}
     gw = comps["gateway"]
     assert gw.variables["vision_port"] == comps["vision"].variables["port"] == 8081
     assert gw.variables["vision_ctx_size"] == 8192
+    assert gw.start is not None
     args = list(gw.start.args)
     for flag, value in (("--max-images", "4"), ("--max-image-kb", "2048"), ("--max-images-kb", "4096"),
                         ("--image-tokens", "768")):
         assert args[args.index(flag) + 1] == value, flag
     assert "--stt-port" not in args and "--vision-port" not in args
     # the chats with images go to the vision engine, by the route table
+    assert plan.routes is not None
     table = plan.routes.as_json()
     assert {"id": "vision", "port": 8081, "key": True, "ctx_size": 8192} in table["engines"]
     images = [r for r in table["routes"] if r.get("match") == "images"]
@@ -554,6 +560,8 @@ def test_a_speech_block_the_gateway_does_not_speak_to_leaves_its_route_at_501():
     plan = gen.BundlePlan(bundle_id="x", device_id=DEVICE, selection=gen.Selection(blocks=[]))
     catalog = blk.load_catalog()
     given = {}
-    pairs = [("stt", catalog.get("stt-nemo-sherpa")), ("gateway", catalog.get("gateway-llmcf"))]
+    stt, gateway = catalog.get("stt-nemo-sherpa"), catalog.get("gateway-llmcf")
+    assert stt is not None and gateway is not None
+    pairs = [("stt", stt), ("gateway", gateway)]
     gen._gateway_from_engines(plan, "gateway", given, pairs, gen.Selection(blocks=[]))
     assert "stt_port" not in given and any("answers 501" in n and "stt-nemo-sherpa" in n for n in plan.notes)

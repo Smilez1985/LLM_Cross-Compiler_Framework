@@ -90,8 +90,10 @@ def test_the_ways_by_provider_and_host():
                                                                                          "openrouter_account"]
     assert [w.id for w in ab.ways_for("custom", "https://api.hyperbolic.xyz/v1")] == ["hyperbolic"]
     assert ab.ways_for("anthropic", "https://api.anthropic.com") == []
-    assert ab.no_endpoint_of("anthropic", "https://api.anthropic.com")[0] == "Anthropic"
-    assert ab.no_endpoint_of("custom", "https://api.mistral.ai/v1")[0] == "Mistral"
+    anthropic = ab.no_endpoint_of("anthropic", "https://api.anthropic.com")
+    assert anthropic is not None and anthropic[0] == "Anthropic"
+    mistral = ab.no_endpoint_of("custom", "https://api.mistral.ai/v1")
+    assert mistral is not None and mistral[0] == "Mistral"
     assert ab.no_endpoint_of("custom", "https://llm.example.com/v1") is None
     assert set(ab.SECRETS) == {"openrouter_management_key", "xai_management_key", "deepinfra_billing_token",
                                "cloudflare_api_token"}

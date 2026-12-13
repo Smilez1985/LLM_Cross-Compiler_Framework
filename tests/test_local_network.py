@@ -9,6 +9,7 @@ import ast
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 import yaml
@@ -17,6 +18,9 @@ from click.testing import CliRunner
 from orchestrator.Core import local_network as ln
 from orchestrator.utils import locality
 from orchestrator.utils.locality import OPT_OUT_SETTINGS, VpnCheck
+
+if TYPE_CHECKING:
+    from orchestrator.Core.framework import FrameworkManager
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -120,7 +124,7 @@ def invoke(config, *args, input=None):
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = framework
+            self.framework_manager = cast("FrameworkManager", framework)   # a stand-in framework
             return self
 
     return CliRunner().invoke(cli_module.cli, ["-q", "config", "local-network", *args], obj=Ctx(), input=input)
@@ -228,9 +232,11 @@ def test_no_ai_reachable_code_writes_or_names_the_opt_out_writers():
                     names += [a.name for a in node.names]
                     offenders += [f"{file.relative_to(REPO_ROOT)}:{node.lineno} {n}" for n in names
                                   if n.endswith("local_network")]
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "set" \
-                        and any(isinstance(a, ast.Constant) and a.value in OPT_OUT_SETTINGS for a in node.args):
-                    offenders.append(f"{file.relative_to(REPO_ROOT)}:{node.lineno} sets {node.args[0].value}")
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "set":
+                    for a in node.args:
+                        if isinstance(a, ast.Constant) and a.value in OPT_OUT_SETTINGS:
+                            offenders.append(f"{file.relative_to(REPO_ROOT)}:{node.lineno} sets {a.value}")
+                            break
     assert offenders == []
 
 
@@ -273,8 +279,9 @@ def test_the_window_counts_a_host_as_local_only_after_the_explanation(qapp, conf
     answer[0] = True
     dialog.btn_net_add.click()
     assert ln.opt_outs(config) == [ln.OptOut("host", "myhome.duckdns.org")]
-    assert dialog.table_net.rowCount() == 1 and dialog.table_net.item(0, 1).text() == "myhome.duckdns.org"
-    assert "whatever addresses" in dialog.table_net.item(0, 2).text()
+    host, what = dialog.table_net.item(0, 1), dialog.table_net.item(0, 2)
+    assert dialog.table_net.rowCount() == 1 and host is not None and host.text() == "myhome.duckdns.org"
+    assert what is not None and "whatever addresses" in what.text()
     dialog.table_net.selectRow(0)
     answer[0] = False
     dialog.btn_net_remove.click()

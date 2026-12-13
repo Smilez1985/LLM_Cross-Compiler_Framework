@@ -69,7 +69,7 @@ def test_a_shallower_re_crawl_keeps_the_deeper_pages(make_rag, tmp_path, monkeyp
         def __init__(self, framework, options=None, **kwargs):
             super().__init__(SimpleNamespace(config=ConfigManager(tmp_path / "configs")),
                              {"request_delay": 0, **(options or {})}, _skip_robots_txt_for_tests=True)
-            self.session.send = send
+            monkeypatch.setattr(self.session, "send", send)   # the pages come from memory
 
     monkeypatch.setattr(rm, "CrawlerManager", Crawler, raising=False)
     rag = make_rag()

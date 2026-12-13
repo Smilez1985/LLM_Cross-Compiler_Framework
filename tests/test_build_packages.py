@@ -388,7 +388,9 @@ def pack(tmp_path, distribution):
 
 def manifest_of(archive: Path) -> dict:
     with tarfile.open(archive) as tar:
-        return preload_lock.read_manifest(tar.extractfile("llmcf-preload/manifest.txt").read().decode())
+        manifest = tar.extractfile("llmcf-preload/manifest.txt")
+        assert manifest is not None
+        return preload_lock.read_manifest(manifest.read().decode())
 
 
 def test_the_packages_are_the_board_preloads_folder_resolved_per_stage_and_taken_in(tmp_path, pack):
@@ -543,6 +545,7 @@ def test_the_file_repository_is_signed_by_the_pinned_keys_and_never_trusted(tmp_
     made = pack(recipe_with(apt_section()))
     build_preload.take(made.state, "Vendor", made.archive, client=None)
     kept = build_preload._newest_apt(build_preload.target_store(made.state, "Vendor") / f"apt-{apt_section()['key']}")
+    assert kept is not None
     context = tmp_path / "context"
     build_preload.stage(context, SimpleNamespace(preload_stage=[("apt", kept)]))
     repo = context / "sources" / "apt"

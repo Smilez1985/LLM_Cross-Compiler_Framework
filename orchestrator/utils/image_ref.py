@@ -11,10 +11,10 @@ recipes and Ditto's module proposals share it from the bottom layer).
 container.)
 """
 
-from typing import Dict
+from typing import Dict, Optional
 
 
-def split_image(reference: str) -> Dict[str, str]:
+def split_image(reference: Optional[str]) -> Dict[str, str]:
     """registry, repository, tag and digest of an image reference, and whether it is a Docker Official Image (on
     Docker Hub without a namespace, e.g. debian:bookworm-slim). Nothing is looked up."""
     rest, _, digest = (reference or "").strip().partition("@")
@@ -33,7 +33,7 @@ def split_image(reference: str) -> Dict[str, str]:
             "official": "yes" if official else ""}
 
 
-def is_official_image(reference: str) -> bool:
+def is_official_image(reference: Optional[str]) -> bool:
     return bool(split_image(reference)["official"])
 
 

@@ -15,20 +15,36 @@ board's own run reports; without it a cross build is refused. No network: extern
 import json
 import os
 from pathlib import Path
+from typing import Optional, Tuple
 
 import pytest
 
 from orchestrator.runtime.build.recipe import (ARM_FEATURES, DOWNLOAD_OPTIONS_OFF, NEVER_SET, X86_FEATURES,
                                                BuildPlan, PlanError, ToolchainInfo, check_download_options,
                                                choose_build_base, plan_build, plan_variants)
-from orchestrator.runtime.catalog import load_catalog, version_tuple
+from orchestrator.runtime.catalog import LlamaCppSource, load_catalog, version_tuple
 from orchestrator.runtime.profile import (HardwareProfile, ProfileStore, new_device_id, parse_profile,
                                           parse_profile_json, read_profile)
 
 import test_hardware_probe as fixtures  # the fixture machines and the emitter runners
 
 CATALOG = load_catalog()
-PIN = CATALOG.llama_cpp.source
+
+
+def _pin() -> LlamaCppSource:
+    source = CATALOG.llama_cpp.source
+    assert source is not None, "the catalog pins the llama.cpp source"
+    return source
+
+
+def _version(text: Optional[str]) -> Tuple[int, ...]:
+    """A version the test knows is readable, as a tuple."""
+    found = version_tuple(text)
+    assert found is not None, text
+    return found
+
+
+PIN = _pin()
 GOLDEN = Path(__file__).resolve().parent / "fixtures" / "build_plans"
 PROBES = Path(__file__).resolve().parent / "fixtures" / "hardware_probe"
 LINUX_BUILD_HOST = ToolchainInfo(host_os="linux", host_arch="x86_64", cmake="3.25.1")
@@ -196,9 +212,9 @@ class TestThisMachine:
     def test_a_linux_machine_gets_a_cross_plan(self, profile):
         if profile.os != "linux" or profile.arch not in ("x86_64", "arm64") or profile.libc not in ("glibc", "musl"):
             pytest.skip("cross builds from the builder container are for Linux machines")
-        oldest = min(version_tuple(b.libc_version) for b in CATALOG.build_bases if b.libc == profile.libc)
+        oldest = min(_version(b.libc_version) for b in CATALOG.build_bases if b.libc == profile.libc)
         version = profile.libc_version
-        if version is None or version_tuple(version) < oldest:
+        if version is None or _version(version) < oldest:
             with pytest.raises(PlanError):
                 plan_build(profile, purpose="device-runtime", placement="cross", backend="cpu", catalog=CATALOG,
                            toolchain=LINUX_BUILD_HOST)
@@ -207,5 +223,5 @@ class TestThisMachine:
                           toolchain=LINUX_BUILD_HOST)
         check_plan(plan, profile)
         assert plan.builder["libc"] == profile.libc
-        assert version_tuple(plan.builder["libc_version"]) <= version_tuple(version), \
+        assert _version(plan.builder["libc_version"]) <= _version(version), \
             "the builder base must not have a newer C library than the machine"

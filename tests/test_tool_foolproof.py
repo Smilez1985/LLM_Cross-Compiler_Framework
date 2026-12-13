@@ -9,7 +9,7 @@ is the evaluation's stand-in: nothing is built).
 
 import asyncio
 from types import SimpleNamespace
-from typing import List, Optional
+from typing import List, Optional, cast
 
 import pytest
 from pydantic import BaseModel, Field
@@ -20,7 +20,7 @@ from mcp import Client  # noqa: E402
 from conftest import REPO_ROOT  # noqa: E402
 from orchestrator import mcp_server  # noqa: E402
 from orchestrator.Core.build_service import BuildServiceError  # noqa: E402
-from orchestrator.evals.ditto_eval import EvalEnvironment, tool_use_metrics  # noqa: E402
+from orchestrator.evals.ditto_eval import CaseResult, EvalEnvironment, tool_use_metrics  # noqa: E402
 from orchestrator.llm.providers.openai_compat import parse_arguments  # noqa: E402
 from orchestrator.llm.tool_loop import tool_specs_from_registry  # noqa: E402
 from orchestrator.tools.audit import AuditLog  # noqa: E402
@@ -413,9 +413,11 @@ class TestDittoPath:
                 ditto(env, call["name"], call["args"])
         assert [(a["tool"], a["code"]) for a in env.attempts] == [
             ("start_build", ""), ("nope", "unknown_tool"), ("start_build", "unknown_argument")]
-        report = SimpleNamespace(case=SimpleNamespace(kind="chat"),
-                                 attempts=[SimpleNamespace(tool_calls=env.attempts)])
+        # a stand-in for a case result with only what the metrics read
+        report = cast(CaseResult, SimpleNamespace(case=SimpleNamespace(kind="chat"),
+                                                  attempts=[SimpleNamespace(tool_calls=env.attempts)]))
         metrics = tool_use_metrics([report])
+        assert metrics is not None
         assert metrics["tool_calls"] == 3 and metrics["unknown_name_rate"] == round(1 / 3, 4)
         assert metrics["malformed_rate"] == round(1 / 3, 4)
 
@@ -523,7 +525,8 @@ class TestEveryToolRefusesUnknownArguments:
         assert spec.input_model.model_json_schema()["additionalProperties"] is False
         with pytest.raises(ToolInputError):
             reg.validate_input(spec, {"text": "a", "other": 1})
-        assert reg.call("t", {"text": "a"}, ToolContext("mcp")).notes == []
+        out = reg.call("t", {"text": "a"}, ToolContext("mcp"))
+        assert isinstance(out, ToolOutput) and out.notes == []
 
 
 def test_input_errors_keep_their_type_for_callers(tmp_path):
@@ -534,4 +537,5 @@ def test_input_errors_keep_their_type_for_callers(tmp_path):
     with pytest.raises(ToolInputError) as exc:
         reg.call("t", {"items": 5}, ToolContext("mcp"))
     assert exc.value.code == "invalid_value" and "Next:" in str(exc.value)
-    assert reg.call("t", {"items": '["a", "b"]'}, ToolContext("mcp")).notes == ["items: JSON text read as a list"]
+    out = reg.call("t", {"items": '["a", "b"]'}, ToolContext("mcp"))
+    assert isinstance(out, ToolOutput) and out.notes == ["items: JSON text read as a list"]

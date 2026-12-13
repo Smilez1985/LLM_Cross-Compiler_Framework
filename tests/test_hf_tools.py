@@ -71,7 +71,9 @@ class FakeApi:
         self.hub.calls.append(("auth_check", repo, kwargs))
         from huggingface_hub.errors import GatedRepoError
         if not self.hub.access:
-            raise GatedRepoError("no access", response=SimpleNamespace(headers={}, status_code=403, request=None))
+            import httpx
+            denied = httpx.Response(403, request=httpx.Request("GET", "https://hub.invalid"))
+            raise GatedRepoError("no access", response=denied)
 
 
 class Hub:
@@ -111,7 +113,8 @@ def urllib3_ssl_error(cause):
 def as_requests_raises(cause, url="https://huggingface.co/x"):
     """A TLS error of a request exactly as requests raises it: SSLError(MaxRetryError(reason=urllib3 SSLError(...)))."""
     import urllib3
-    return requests.exceptions.SSLError(urllib3.exceptions.MaxRetryError(None, url, urllib3_ssl_error(cause)),
+    pool = urllib3.HTTPSConnectionPool("huggingface.co")   # as in requests: the pool that gave up
+    return requests.exceptions.SSLError(urllib3.exceptions.MaxRetryError(pool, url, urllib3_ssl_error(cause)),
                                         request=requests.Request("GET", url).prepare())
 
 
@@ -708,7 +711,7 @@ class TestTheFileNameRepairIsNamed:
         server = mcp_server.build_mcp_server(SimpleNamespace(info=SimpleNamespace(version="t"),
                                                              tool_registry=env.registry), caller="mcp")
 
-        async def slow(ctx, params):
+        async def slow(context, params):
             await asyncio.sleep(2)
 
         async def go():
@@ -733,7 +736,7 @@ class TestTheFileNameRepairIsNamed:
                                                              tool_registry=env.registry), caller="mcp")
         opened = threading.Event()
 
-        async def hang(ctx, params):
+        async def hang(context, params):
             opened.set()
             await anyio.sleep(30)
 

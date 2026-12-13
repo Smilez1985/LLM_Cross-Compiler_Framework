@@ -5,6 +5,7 @@ can make a target for such a format before any target uses one, and the check be
 graphics memory (orchestrator/Core/disk_plan.py gpu_fit, Core/build_resources.py)."""
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -65,14 +66,14 @@ class TestTheFormatSaysWhereItQuantizes:
 class TestTheGraphicsMemory:
     def test_layer_by_layer_fits_a_24_gb_gpu_for_8b_and_70b_and_not_a_6_gb_one(self):
         big = disk_plan.gpu_fit("layer", SHAPE_8B.parameters, SHAPE_8B, 24 * GIB, True)
-        assert big.state == "fits" and 6 * GIB < big.needed < 9 * GIB
+        assert big.needed is not None and big.state == "fits" and 6 * GIB < big.needed < 9 * GIB
         assert disk_plan.gpu_fit("layer", SHAPE_70B.parameters, SHAPE_70B, 24 * GIB, True).state != "does_not_fit"
         small = disk_plan.gpu_fit("layer", SHAPE_8B.parameters, SHAPE_8B, 6 * GIB, True)
         assert small.state == "does_not_fit" and "128 samples x 2048 tokens" in small.source
 
     def test_the_whole_model_needs_its_16_bit_size(self):
         fit = disk_plan.gpu_fit("model", SHAPE_8B.parameters, None, 16 * GIB, True)
-        assert fit.state == "does_not_fit" and fit.needed > 16 * GIB
+        assert fit.needed is not None and fit.state == "does_not_fit" and fit.needed > 16 * GIB
         assert disk_plan.gpu_fit(None, SHAPE_8B.parameters, None, 48 * GIB, True).state == "fits"
 
     def test_no_gpu_no_probe_or_no_shape(self):
@@ -83,10 +84,10 @@ class TestTheGraphicsMemory:
 
     def test_a_layer_is_read_from_the_shape_or_from_the_parameters(self):
         detailed = disk_plan.layer_bytes(SHAPE_8B)
-        assert 400e6 < detailed < 480e6
+        assert detailed is not None and 400e6 < detailed < 480e6
         rough = disk_plan.layer_bytes(ModelShape(parameters=SHAPE_8B.parameters, hidden=4096, layers=32,
                                                  vocab=128256, tied=False))
-        assert 0.8 * detailed < rough < 1.2 * detailed
+        assert rough is not None and 0.8 * detailed < rough < 1.2 * detailed
         assert disk_plan.layer_bytes(ModelShape(parameters=1)) is None
 
 
@@ -124,8 +125,11 @@ class TestTheCheckBeforeABuild:
         monkeypatch.setattr(service, "disk_ledger", lambda: None, raising=False)
         seen = {}
         monkeypatch.setattr(build_resources, "check", lambda **kw: seen.update(kw) or "checked")
-        request = SimpleNamespace(model="org/model-8B", revision=None, format="awq", target="Gpu", quantization="w4",
-                                  use_imatrix=False, imatrix_file=None, use_gpu=False)
+        from orchestrator.schemas.build import BuildRequestIn
+        # A stand-in deliberately replaces the request: the check reads only these fields.
+        request = cast(BuildRequestIn, SimpleNamespace(model="org/model-8B", revision=None, format="awq", target="Gpu",
+                                                       quantization="w4", use_imatrix=False, imatrix_file=None,
+                                                       use_gpu=False))
         assert service.resource_check(request, look_up_hub=False) == "checked"
         assert (seen["quantize_on"], seen["gpu_memory"], seen["shape"]) == ("gpu", "layer", SHAPE_8B)
         cap.quantize_on, cap.gpu_memory = "cpu", None

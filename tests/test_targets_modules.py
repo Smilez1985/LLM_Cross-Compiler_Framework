@@ -116,7 +116,7 @@ def asking(answer=True):
         from orchestrator.tools.registry import current_question
         asked.append(current_question() or "")
         return answer
-    confirm.asked = asked
+    setattr(confirm, "asked", asked)   # the tests read the questions here
     return confirm
 
 
@@ -165,9 +165,14 @@ class TestProbeStore:
 
     def test_the_python_probe_has_a_time_limit(self, tmp_path):
         from orchestrator.runtime.probe_service import HardwareProbes, ProbeError
+        from orchestrator.runtime.profile import HardwareProfile, parse_profile
         probes = HardwareProbes(tmp_path / "state", scripts_dir=tmp_path / "none")
+
+        def slow_probe() -> HardwareProfile:   # answers, but only after the time limit
+            time.sleep(2)
+            return parse_profile(RK3566.read_text())
         with pytest.raises(ProbeError) as exc:
-            probes.run_local(timeout=0.2, probe=lambda: time.sleep(2))
+            probes.run_local(timeout=0.2, probe=slow_probe)
         assert "did not finish within 0 s" in str(exc.value) and "fallback probe script is missing" in str(exc.value)
 
     def test_match_follows_soc_vendor_and_architecture(self, fw):
@@ -175,6 +180,7 @@ class TestProbeStore:
         from orchestrator.runtime.profile import parse_profile
         profile = parse_profile(RK3566.read_text())
         found = match_target(profile, fw.target_manager)
+        assert found is not None
         assert (found.target, found.board) == ("Rockchip", "rk3566")
         x86 = parse_profile((FIXTURES / "schema2_linux_ivybridge.txt").read_text())
         assert match_target(x86, fw.target_manager) is None
@@ -308,7 +314,7 @@ class TestVendorFields:
     def test_builds_of_an_ai_target_warn_that_it_is_untested(self, tmp_path):
         from orchestrator.Core.community_manager import build_trust_check
         warning = build_trust_check(self.make(tmp_path), None)
-        assert "untested" in warning and "network" in warning
+        assert warning is not None and "untested" in warning and "network" in warning
         assert build_trust_check(REPO_ROOT / "targets" / "Rockchip", None) is None
 
     def test_soft_caps_warn_and_never_refuse(self, tmp_path):
@@ -682,7 +688,7 @@ class TestRegistryRedirects:
         assert "https://10.1.2.3/token" not in [c[0].split("?")[0] for c in session.calls]
         assert all(c[2] is False for c in session.calls)
 
-    def test_a_public_redirect_is_followed_without_the_token(self, public_only):
+    def test_a_public_redirect_is_followed_without_the_token(self, public_only, monkeypatch):
         from orchestrator.utils.image_registry import RegistryClient, inspect_image
         body = json.dumps({"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json",
                            "manifests": [{"platform": {"os": "linux", "architecture": "arm64"}}]}).encode()
@@ -694,10 +700,10 @@ class TestRegistryRedirects:
 
         def get(url, headers=None, **kw):
             if url == self.MANIFEST and (headers or {}).get("Authorization"):
-                session.calls.append((url, dict(headers), kw.get("allow_redirects")))
+                session.calls.append((url, dict(headers or {}), kw.get("allow_redirects")))
                 return FakeResponse(307, headers={"Location": "https://cdn.example/m"})
             return real(url, headers=headers, **kw)
-        session.get = get
+        monkeypatch.setattr(session, "get", get)
         facts = inspect_image("registry.example/vendor/img:1", client=RegistryClient(session))
         assert facts.digest == "sha256:" + hashlib.sha256(body).hexdigest() and facts.platforms == ("linux/arm64",)
         cdn = [c for c in session.calls if c[0] == "https://cdn.example/m"]

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def dead_code():
     spec = importlib.util.spec_from_file_location("dead_code", ROOT / "scripts" / "dead_code.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -27,6 +28,7 @@ def test_the_code_and_the_exception_list_agree():
 def test_every_exception_has_one_of_the_known_reasons():
     module = dead_code()
     spec = importlib.util.spec_from_file_location("allow", ROOT / "configs" / "vulture_allowlist.py")
+    assert spec is not None and spec.loader is not None
     allow = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(allow)
     reasons = {allow.PROTOCOL, allow.BY_NAME, allow.PREPARATION, allow.TEST_API, allow.KEPT, allow.OPEN}

@@ -38,6 +38,13 @@ needs_git = pytest.mark.skipif(not shutil.which("git"), reason="needs git")
 FRAMEWORK_IMAGE = r"(llm-framework|lcf-framework|smilez1985|orchestrator)"
 
 
+def must_search(pattern, text, flags=0) -> "re.Match[str]":
+    """re.search for a match that must be there."""
+    found = re.search(pattern, text, flags)
+    assert found is not None, pattern
+    return found
+
+
 def _logical_lines(text: str):
     """Dockerfile/Makefile lines with backslash continuations joined, comments dropped."""
     joined, current = [], ""
@@ -450,7 +457,7 @@ def test_the_makefile_uses_compose_v2_and_the_builder_and_deletes_no_data():
     assert "scripts/build_container_image.sh" in text and "setup_linux.sh" not in text
     for script in re.findall(r"(scripts/[\w./-]+)", text):
         assert (REPO_ROOT / script).is_file(), f"the Makefile calls the missing {script}"
-    body = re.search(r"^clean:\n((?:\t.*\n)+)", text, re.M).group(1)
+    body = must_search(r"^clean:\n((?:\t.*\n)+)", text, re.M).group(1)
     commands = re.sub(r'"[^"]*"', '""', body)  # what is only printed (echo "...") is not run
     # No rm -rf of folders, no volume removal; a container goes only through compose rm after the check of
     # scripts/container_kept_files.sh (TestMakeNeverRemovesYourFiles runs it).
@@ -463,7 +470,7 @@ def test_the_makefile_uses_compose_v2_and_the_builder_and_deletes_no_data():
 
 
 def _recipe(text: str, target: str) -> str:
-    return re.search(rf"^{re.escape(target)}:.*\n((?:\t.*\n)+)", text, re.M).group(1)
+    return must_search(rf"^{re.escape(target)}:.*\n((?:\t.*\n)+)", text, re.M).group(1)
 
 
 def test_make_down_stops_the_containers_and_removes_none():
@@ -733,7 +740,7 @@ class TestBuilder:
         assert "./configs/config.yml" not in files and "./.env" not in files, "untracked files never reach the build"
         build = next(line for line in calls.splitlines() if line.startswith("ARGV: build "))
         assert "--tag lcf-framework:local" in build and "WITH_GUI=0" in build
-        assert re.search(r"LCF_UID=(\d+)", build).group(1) != "0"
+        assert must_search(r"LCF_UID=(\d+)", build).group(1) != "0"
         assert not re.search(r"\b(push|pull|login)\b", calls), "nothing is pushed or pulled"
         assert "docker exec -i lcf-framework llm-cli mcp serve" in run.stdout
         assert "Nothing was pushed" in run.stdout
@@ -1081,7 +1088,7 @@ def test_the_guide_keeps_the_vault_secret_for_every_make_call():
     for doc in ("docs/Container_Setup.md", "docs/Container_Setup_DE.md"):
         text = (REPO_ROOT / doc).read_text(encoding="utf-8")
         assert 'export LCF_COMPOSE_OVERRIDE="$HOME/lcf-compose.override.yml"' in text, doc
-        block = re.search(r"```yaml\n(.*?)```", text, re.S).group(1)
+        block = must_search(r"```yaml\n(.*?)```", text, re.S).group(1)
         example = yaml.safe_load(textwrap.dedent(block))
         assert set(example["services"]) == {"framework", "gui"}, doc
         assert all(service["secrets"] == ["lcf_vault_key"] for service in example["services"].values()), doc

@@ -13,6 +13,7 @@ import json
 import threading
 import time
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -60,7 +61,7 @@ def asking(answer=True):
         from orchestrator.tools.registry import current_question
         asked.append(current_question() or "")
         return answer
-    confirm.asked = asked
+    setattr(confirm, "asked", asked)
     return confirm
 
 
@@ -219,20 +220,24 @@ class TestModelDownload:
 
     def test_a_stopped_download_ends_and_keeps_its_part(self, tmp_path):
         import hashlib
+        import requests
         from test_runtime import FakeSession
+
+        def session(files):
+            return cast(requests.Session, FakeSession(files))   # a stand-in session serving files by URL
         from orchestrator.utils.download import DownloadStopped, PinnedDownloader
         data = b"x" * (3 * 1024 * 1024)
         url = "https://example.invalid/model.gguf"
         stop = threading.Event()
         dest = tmp_path / "model.gguf"
         with pytest.raises(DownloadStopped):
-            PinnedDownloader(FakeSession({url: data})).fetch(
+            PinnedDownloader(session({url: data})).fetch(
                 url, dest, len(data), hashlib.sha256(data).hexdigest(),
                 progress=lambda name, done, total: stop.set(), stop=stop)
         part = dest.with_name(dest.name + ".part")
         assert not dest.exists() and part.is_file() and 0 < part.stat().st_size < len(data)
         # a later run resumes it
-        done = PinnedDownloader(FakeSession({url: data})).fetch(url, dest, len(data),
+        done = PinnedDownloader(session({url: data})).fetch(url, dest, len(data),
                                                                  hashlib.sha256(data).hexdigest())
         assert done.read_bytes() == data and not part.exists()
 

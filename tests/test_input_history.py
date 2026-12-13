@@ -103,7 +103,8 @@ class TestStore:
         assert input_history.for_config(None) is None
         assert input_history.for_config(SimpleNamespace()) is None
         cfg = ConfigManager(tmp_path / "configs")
-        assert input_history.for_config(cfg).path == cfg.user_state_dir / "input_history.json"
+        history = input_history.for_config(cfg)
+        assert history is not None and history.path == cfg.user_state_dir / "input_history.json"
 
     def test_the_old_shared_config_key_is_gone(self, tmp_path):
         # The history is personal: it lives in the per-user state directory, not in the installation's config.
@@ -239,7 +240,9 @@ class TestBuilderTab:
 
         tab = BuilderTab(framework)
         assert items(tab.model_input) == MODEL_SUGGESTIONS and tab.model_input.isEditable()
-        assert tab.model_input.currentText() == "" and tab.model_input.lineEdit().placeholderText()
+        line = tab.model_input.lineEdit()
+        assert line is not None
+        assert tab.model_input.currentText() == "" and line.placeholderText()
         assert tab.dataset_combo.isEditable() and items(tab.dataset_combo) == [] and tab.dataset_path is None
 
     @pytest.mark.parametrize("target, board", [("Rockchip", "rk3576"), ("Plain", None)])

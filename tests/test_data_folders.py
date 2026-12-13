@@ -145,7 +145,8 @@ class TestFirstRunLanguage:
             selected_lang = "de"
 
             def exec(self):
-                return gui_main.QDialog.DialogCode.Accepted
+                from PySide6.QtWidgets import QDialog   # the very class the GUI module answers with
+                return QDialog.DialogCode.Accepted
 
         class App:
             def __init__(self, argv):

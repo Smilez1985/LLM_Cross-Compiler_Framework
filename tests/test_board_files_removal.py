@@ -6,6 +6,7 @@ good (ProfileStore.remove_device). Never an AI's, never without the audit log, n
 """
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -116,5 +117,6 @@ def test_the_boards_window_offers_the_files_after_the_trust(qapp, state, monkeyp
     shown = []
     monkeypatch.setattr(deletion_dialog, "ask_deletion", lambda parent, plan, **kw: shown.append(plan) or None)
     window = SimpleNamespace(state_dir=state, _t=lambda key, **kw: key, lang="en")
-    boards_window.BoardsWindow._ask_board_files(window, DEVICE)
+    # a stand-in window carrying only what the method reads
+    boards_window.BoardsWindow._ask_board_files(cast(boards_window.BoardsWindow, window), DEVICE)
     assert len(shown) == 1 and len(shown[0].items) == 3

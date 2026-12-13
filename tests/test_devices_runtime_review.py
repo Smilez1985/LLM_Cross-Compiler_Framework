@@ -212,6 +212,7 @@ def test_llama_bench_output_is_never_in_the_benchmark_error(tmp_path, monkeypatc
             return 1
 
     def popen(argv, stdout=None, stderr=None, **kw):
+        assert stderr is not None, "the runner hands its error file"
         stderr.write(f"llama_model_loader: general.name str = {INJECTION}\n".encode())
         return Proc()
     model = tmp_path / "m.gguf"

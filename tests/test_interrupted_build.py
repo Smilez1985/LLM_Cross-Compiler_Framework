@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -84,7 +85,7 @@ def test_an_ai_never_decides_its_question_waits_for_the_person(tmp_path):
 def test_the_persons_continue_resubmits_the_same_build_on_its_work_folder(tmp_path):
     kept(tmp_path)
     state = tmp_path / "state"
-    ib.record_pending(state, ib.kept_build(tmp_path, "job_0123456789ab"), "ditto")
+    ib.record_pending(state, kept_item(tmp_path, "job_0123456789ab"), "ditto")
     started = []
     engine = SimpleNamespace(build_model=lambda c: started.append(c) or c.build_id)
     assert ib.decide(engine, tmp_path, "job_0123456789ab", "continue", "cli", state_dir=state) == "job_0123456789ab"
@@ -93,13 +94,20 @@ def test_the_persons_continue_resubmits_the_same_build_on_its_work_folder(tmp_pa
     assert ib.pending(state) == {}, "the person's answer settles the AI's question"
 
 
+def kept_item(cache: Path, build_id: str) -> ib.KeptBuild:
+    """The kept build the test made."""
+    item = ib.kept_build(cache, build_id)
+    assert item is not None, build_id
+    return item
+
+
 def _accepted(item, actor="cli"):
     return accept(ib.deletion_plan(item), actor, "permanent")
 
 
 def test_delete_goes_through_the_accepted_plan_audited_with_an_honest_result(tmp_path):
     folder = kept(tmp_path)
-    item = ib.kept_build(tmp_path, folder.name)
+    item = kept_item(tmp_path, folder.name)
     audit = Audit()
     result = ib.decide(None, tmp_path, folder.name, "delete", "gui", accepted=_accepted(item, "gui"), audit=audit)
     assert result.done == [item.label] and result.freed_bytes == item.size_bytes and not folder.exists()
@@ -109,7 +117,7 @@ def test_delete_goes_through_the_accepted_plan_audited_with_an_honest_result(tmp
 
 def test_delete_refuses_a_changed_list_or_no_yes(tmp_path):
     folder = kept(tmp_path)
-    accepted = _accepted(ib.kept_build(tmp_path, folder.name))
+    accepted = _accepted(kept_item(tmp_path, folder.name))
     (folder / "work" / "more.bin").write_bytes(b"y" * 10)   # the list changed after the person saw it
     with pytest.raises(PlanChanged):
         ib.decide(None, tmp_path, folder.name, "delete", "cli", accepted=accepted, audit=Audit())
@@ -117,13 +125,13 @@ def test_delete_refuses_a_changed_list_or_no_yes(tmp_path):
         ib.decide(None, tmp_path, folder.name, "delete", "cli", audit=Audit())
     assert folder.is_dir()
     with pytest.raises(PermissionError):
-        AcceptedDeletion(ib.deletion_plan(ib.kept_build(tmp_path, folder.name)), "permanent", "mcp")
+        AcceptedDeletion(ib.deletion_plan(kept_item(tmp_path, folder.name)), "permanent", "mcp")
 
 
 @POSIX
 def test_what_stays_is_reported_with_its_paths_for_the_person_only(tmp_path, monkeypatch):
     folder = kept(tmp_path)
-    item = ib.kept_build(tmp_path, folder.name)
+    item = kept_item(tmp_path, folder.name)
     stuck = folder / "work" / "tmp-model-F16.gguf"
     monkeypatch.setattr("orchestrator.utils.atomic.remove_tree", lambda path, label="": [stuck])
     result = ib.discard(item, _accepted(item), audit=Audit())
@@ -143,7 +151,7 @@ def test_the_cleanup_container_runs_first_when_the_folder_needs_it(tmp_path):
         calls.append(1)
         os.chmod(locked, 0o700)
     try:
-        item = ib.kept_build(tmp_path, folder.name)
+        item = kept_item(tmp_path, folder.name)
         assert ib.needs_cleanup(folder)
         result = ib.discard(item, _accepted(item), audit=Audit(), cleanup=cleanup)
     finally:
@@ -170,7 +178,8 @@ def test_the_cleanup_container_is_the_stage_account_without_any_capability(tmp_p
     assert sandbox_problem(good, options, options["volumes"], caps=()) is None
     bad = json.loads(json.dumps(good))
     bad["HostConfig"]["CapAdd"] = ["SETUID", "SETGID"]   # the runner's two rights: too many for the clean-up
-    assert "extra CAP_SETGID, CAP_SETUID" in sandbox_problem(bad, options, options["volumes"], caps=())
+    problem = sandbox_problem(bad, options, options["volumes"], caps=())
+    assert problem is not None and "extra CAP_SETGID, CAP_SETUID" in problem
 
 
 def test_run_cleanup_never_starts_a_container_that_differs(tmp_path):
@@ -207,8 +216,9 @@ def test_get_build_status_notes_a_kept_build_and_records_the_question(tmp_path):
     assert ib.ai_notes(framework, "req_other", "mcp") == []
 
 
-def test_the_engine_keeps_a_resumable_failed_build_and_discards_the_rest(tmp_path):
-    from orchestrator.Core.builder import BuildEngine, BuildProgress, BuildStatus
+def test_the_engine_keeps_a_resumable_failed_build_and_discards_the_rest(tmp_path, monkeypatch):
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress, BuildStatus
+    from orchestrator.utils.logging import FrameworkLogger
     engine = BuildEngine.__new__(BuildEngine)
     engine.cache_dir = tmp_path
     engine._builds, engine._active_containers, engine._build_images = {}, {}, {}
@@ -216,16 +226,16 @@ def test_the_engine_keeps_a_resumable_failed_build_and_discards_the_rest(tmp_pat
     import threading
     import logging
     engine._lock = threading.Lock()
-    engine.logger = logging.getLogger("test")
+    engine.logger = cast(FrameworkLogger, logging.getLogger("test"))   # a plain logger stands in for the framework's
     engine.config = SimpleNamespace(get=lambda k, d=None: d)
-    engine._get_conf = lambda k, d=None: d
+    monkeypatch.setattr(engine, "_get_conf", lambda key, default=None: default)
     engine._audit_build = lambda *a, **k: None
     resumable = kept(tmp_path, build_id="job_kept")
     lost = kept(tmp_path, build_id="job_lost", stages=())
     for folder in (resumable, lost):
         progress = BuildProgress(folder.name, BuildStatus.FAILED, "x")
         engine._builds[folder.name] = progress
-        engine._keep_or_discard(SimpleNamespace(build_id=folder.name), progress)
+        engine._keep_or_discard(cast(BuildConfiguration, SimpleNamespace(build_id=folder.name)), progress)
     assert resumable.is_dir() and engine._builds["job_kept"].resumable
     assert any("Continue the build" in w for w in engine._builds["job_kept"].warnings)
     assert not lost.exists() and not engine._builds["job_lost"].resumable
@@ -280,7 +290,7 @@ def test_continue_when_the_engine_cannot_take_the_build_says_so_plainly(tmp_path
     from orchestrator.Core.builder import BuildSlotsBusy
     kept(tmp_path)
     state = tmp_path / "state"
-    ib.record_pending(state, ib.kept_build(tmp_path, "job_0123456789ab"), "ditto")
+    ib.record_pending(state, kept_item(tmp_path, "job_0123456789ab"), "ditto")
 
     def busy(_config):
         raise BuildSlotsBusy("Max concurrent builds reached")

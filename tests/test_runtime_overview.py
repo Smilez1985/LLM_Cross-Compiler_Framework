@@ -45,12 +45,13 @@ class TestOverview:
         made = runtime(tmp_path / "pc")
         made.install(backend="cpu")
         facts = overview(made).build_facts()
+        assert facts is not None
         assert facts["placement"] == "native" and facts["duration_s"] == 42.0 and facts["built_on"] is None
         archive = made.export_build(tmp_path / "b.tar.gz")
         laptop = runtime(tmp_path / "laptop")
         laptop.import_build(archive, confirm=lambda info: True)
         imported = overview(laptop).build_facts()
-        assert imported["built_on"] == "linux/x86_64" and imported["built_at"]
+        assert imported is not None and imported["built_on"] == "linux/x86_64" and imported["built_at"]
 
     def test_nothing_installed_and_the_prebuilt_archive_have_no_built_row(self, tmp_path):
         rt = runtime(tmp_path, hw=machine([]))
@@ -89,6 +90,7 @@ class TestOverview:
         inst = rt.installed().model_copy(update={"role": "fallback"})
         assert ", CPU fallback" in installed_summary(inst) and PIN.commit[:8] in installed_summary(inst)
         data = installed_json(inst)
+        assert data is not None
         assert data["label"] == "self-built" and data["path"] == str(inst.path) and installed_json(None) is None
 
 

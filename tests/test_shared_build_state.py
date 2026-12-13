@@ -14,6 +14,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -23,7 +24,7 @@ from conftest import REPO_ROOT  # noqa: E402
 from orchestrator.Core import request_store  # noqa: E402
 from orchestrator.Core.orchestrator import (BuildRequest, LLMOrchestrator, OrchestrationStatus,  # noqa: E402
                                             PriorityLevel, WorkflowState, WorkflowType)
-from orchestrator.Core.builder import ModelFormat, OptimizationLevel  # noqa: E402
+from orchestrator.Core.builder import BuildEngine, ModelFormat, OptimizationLevel  # noqa: E402
 from orchestrator.tools.framework_tools import VISIBILITY_NOTE  # noqa: E402
 from orchestrator.tools.registry import ToolContext, ToolError  # noqa: E402
 from test_build_tools import env  # noqa: E402,F401 - the fixture
@@ -33,9 +34,10 @@ FAKE_HF = "hf_" + "Q" * 30
 
 
 def state(rid="req_shared01", status=OrchestrationStatus.QUEUED, **kw):
-    values = dict(owner="mcp#9f3c2a1b", label="org/model for Rockchip (gguf Q4_K_M)",
-                  summary={"model": "org/model", "target": "Rockchip", "format": "gguf", "board": "rk3588",
-                           "quantization": "Q4_K_M", "optimization": "balanced", "revision": None})
+    values: Dict[str, Any] = dict(owner="mcp#9f3c2a1b", label="org/model for Rockchip (gguf Q4_K_M)",
+                                  summary={"model": "org/model", "target": "Rockchip", "format": "gguf",
+                                           "board": "rk3588", "quantization": "Q4_K_M", "optimization": "balanced",
+                                           "revision": None})
     values.update(kw)
     return WorkflowState(rid, status, datetime(2026, 10, 12, 9, 0, 0), **values)
 
@@ -80,15 +82,17 @@ class TestSummaries:
         object.__setattr__(s, "_listener", store.save)
         for status in (OrchestrationStatus.PREPARING, OrchestrationStatus.BUILDING, OrchestrationStatus.COMPLETED):
             s.status = status
-            assert store.get("req_shared01")["status"] == status.value
+            entry = store.get("req_shared01")
+            assert entry is not None and entry["status"] == status.value
 
     def test_the_orchestrator_shares_a_queued_request(self, tmp_path, monkeypatch):
         from orchestrator.utils import program as program_kind
         monkeypatch.setitem(program_kind._PROGRAM, "kind", "gui")  # as the GUI's entry point sets it
         config = SimpleNamespace(user_state_dir=tmp_path / "state", targets_dir=REPO_ROOT / "targets",
                                  get=lambda key, default=None: default)
-        engine = SimpleNamespace(targets_dir=REPO_ROOT / "targets", base_dir=tmp_path,
-                                 resolve_target_dir=lambda name: None)
+        # a stand-in for the BuildEngine with only what the orchestrator reads
+        engine = cast(BuildEngine, SimpleNamespace(targets_dir=REPO_ROOT / "targets", base_dir=tmp_path,
+                                                   resolve_target_dir=lambda name: None))
         orch = LLMOrchestrator(config, build_engine=engine)
         request = BuildRequest(request_id="req_queued01", workflow_type=WorkflowType.SIMPLE_CONVERSION,
                                priority=PriorityLevel.NORMAL, models=[str(tmp_path / "home" / "me" / "model.gguf")],
@@ -98,11 +102,14 @@ class TestSummaries:
 
         async def submit():
             await orch.submit_build_request(request)
-            return dict(request_store.RequestStore(tmp_path / "state").get("req_queued01"))
+            entry = request_store.RequestStore(tmp_path / "state").get("req_queued01")
+            assert entry is not None
+            return dict(entry)
         first = asyncio.run(submit())
         assert first["status"] == "queued" and first["owner"] == "ditto" and first["program"] == "gui"
         assert first["summary"]["model"] == "model.gguf", "a local model by its name, never its host path"
         final = request_store.RequestStore(tmp_path / "state").get("req_queued01")
+        assert final is not None
         assert final["status"] == orch._workflows["req_queued01"].status.value, "the file follows the state"
 
 
@@ -171,6 +178,7 @@ class TestAcrossProcesses:
         proc = subprocess.Popen([sys.executable, "-I", str(script), env.framework.config.user_state_dir,
                                  str(REPO_ROOT)], stdout=subprocess.PIPE, text=True)
         try:
+            assert proc.stdout is not None
             assert proc.stdout.readline().strip() == "ready"
             out = env.registry.call("list_build_requests", {}, ToolContext("mcp"))
             (other,) = [b for b in out.builds if b.request_id == "req_cli00001"]

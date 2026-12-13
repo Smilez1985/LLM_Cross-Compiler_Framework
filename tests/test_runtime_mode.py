@@ -20,6 +20,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -32,6 +33,7 @@ from orchestrator.runtime.runtime_mode import LeftoversChanged, RuntimeModeError
 from test_runtime_selfbuilt import (APU, CATALOG, PIN, Z1, Engine, FakeExecutor, FakeVerifier,  # noqa: F401
                                     machine, no_source, toolchain)
 
+assert PIN is not None, "the catalogue pins the llama.cpp source"
 VERSION = f"version: 0.6.0 (build {PIN.build_number}, commit {PIN.commit[:8]})\nbuilt with GNU 13.3.0\n"
 BASES = {b.id: b for b in CATALOG.build_bases}
 
@@ -67,7 +69,7 @@ class FakeContainer:
         self.labels = dict(options.get("labels") or {})
         self.name = options.get("name") or f"check-{cid[:8]}"
         self.status = "created"
-        self.attrs = {"Image": image, "NetworkSettings": {"Ports": {}}, "SizeRw": 4096}
+        self.attrs: Dict[str, Any] = {"Image": image, "NetworkSettings": {"Ports": {}}, "SizeRw": 4096}
         self.exit, self.output = 0, ""
 
     def start(self):
@@ -366,12 +368,13 @@ class TestImages:
         assert base_build["buildargs"] == {"BASE": BASES["debian-13"].image, "LIBC": "glibc", "BACKEND": "cpu"}
         assert image_build["files"] == sorted(build.manifest["files"])
         assert image.name == f"llm-framework/ditto-runtime:{build.build_id[:16]}-debian-13"
+        assert PIN is not None
         assert image.labels[cs.LABEL_BUILD] == build.build_id and image.labels[cs.LABEL_COMMIT] == PIN.commit
         assert image.labels[cs.LABEL_MADE_BY] == "repackaged" and image.role == "image"
         cs.build_runtime_image(rt.docker(), build, BASES["debian-13"], "repackaged", tmp_path / "log")
         assert [b["target"] for b in client.builds[2:]] == ["ditto"], "the runtime base is reused"
 
-    def test_the_programs_in_the_image_are_runnable_by_the_containers_user(self, tmp_path):
+    def test_the_programs_in_the_image_are_runnable_by_the_containers_user(self, tmp_path, monkeypatch):
         client = FakeClient()
         rt = runtime(tmp_path, client)
         build = _stored_native(rt)
@@ -391,7 +394,7 @@ class TestImages:
                 modes.update({m.name[len("bin/"):]: m.mode & 0o777 for m in archive.getmembers()
                               if m.isfile() and m.name.startswith("bin/")})
             return build_stage(path, **kw)
-        client.api.build = recording
+        monkeypatch.setattr(client.api, "build", recording)
         cs.build_runtime_image(rt.docker(), build, BASES["debian-13"], "repackaged", tmp_path / "log")
         assert modes and set(modes.values()) == {0o755}, "COPY keeps the mode; the container runs as another owner"
         assert {p.name: p.stat().st_mode & 0o777 for p in build.bin_dir.iterdir()} == stored, \
@@ -628,7 +631,8 @@ class TestEnsure:
     def test_docker_mode_on_windows_says_it_follows(self, tmp_path):
         rt = runtime(tmp_path)
         rt._platform = ("windows", "x86_64")
-        assert "Linux" in runtime_mode.docker_problem(rt)
+        problem = runtime_mode.docker_problem(rt)
+        assert problem is not None and "Linux" in problem
 
     def test_a_pulled_image_with_dittos_labels_is_never_used(self, tmp_path, no_source, dri):
         client = FakeClient()
@@ -700,6 +704,7 @@ class TestSwitch:
         assert any("vulkan build is not used in the container" in line for line in result.lines)
         assert (models / "Qwen3.5-2B-Q4_K_M.gguf").read_bytes() == b"GGUF", "the models stay"
         plan = result.leftovers
+        assert plan is not None
         builds = [i for i in plan.items if i.kind == "runtime_build"]
         assert len(builds) == 2 and all(Path(i.full_path).is_dir() for i in builds), "listed, nothing removed"
         for item in builds:
@@ -734,6 +739,7 @@ class TestSwitch:
         result = ensure(runtime(tmp_path, client), mode="docker", force=True)
         assert any("did not pass its check" in line and "stays until you remove it" in line for line in result.lines)
         assert rt.mode_record()["docker"]["made_by"] == "rebuilt"
+        assert result.leftovers is not None
         failed = [i for i in result.leftovers.items if i.kind == "docker_image" and "repackaged" in i.what]
         assert failed and client.removed_images == [], "never deleted unless the person does it"
 
@@ -749,6 +755,7 @@ class TestSwitch:
         inst = back.installed()
         assert inst is not None and inst.build_id == rt.mode_record()["docker"]["build_id"]
         assert back.store.get(inst.build_id).verified, "verified on this computer before it runs here"
+        assert result.leftovers is not None
         images = [i for i in result.leftovers.items if i.kind == "docker_image"]
         assert {i.file_name for i in images} == {i.id for i in client.images.items.values()}
         assert all(i.full_path == "" and i.file_name.startswith("sha256:") and i.size_bytes > 0 for i in images)
@@ -849,7 +856,8 @@ class TestLeftovers:
         active = json.loads((rt.root / "active.json").read_text())
         assert not {"build_id", "fallback_build_id", "use", "variant"} & set(active), active
         assert rt.installed() is None and runtime_mode.detect(rt).bare_metal is None, "nothing of bare metal is left"
-        assert runtime_mode.detect(rt).docker.verified and rt.mode() == "docker", "Docker mode keeps working"
+        docker = runtime_mode.detect(rt).docker
+        assert docker is not None and docker.verified and rt.mode() == "docker", "Docker mode keeps working"
         assert (models / "m.gguf").read_bytes() == b"GGUF", "the models stay"
         assert audit.rows[0]["arguments"]["deletion_mode"] == "permanent"
         assert audit.rows[0]["arguments"]["removes"] == "bare-metal"
@@ -887,6 +895,7 @@ class TestLeftovers:
         data.update(asset_id="linux-cpu-x64", variant="cpu-x64")
         active.write_text(json.dumps(data))
         plan = leftovers(rt, "docker")
+        assert plan is not None
         (record,) = [i for i in plan.items if i.kind == "runtime_record"]
         assert "asset_id" in record.what, record.what
         removal = remove_leftovers(rt, plan, actor="cli", audit=Audit())
@@ -952,6 +961,7 @@ class TestSpace:
         assert shortage.removal_helps is False and "would not fit either" in text, \
             "3 GB free on 1000 GB: deleting bare metal first cannot make room"
         assert shortage.old_mode == "bare-metal"
+        assert shortage.old_plan is not None
         assert {i.kind for i in shortage.old_plan.items} == {"runtime_build", "runtime_record"}
         assert len([i for i in shortage.old_plan.items if i.kind == "runtime_build"]) == 2
 
@@ -982,6 +992,7 @@ class TestSpace:
         monkeypatch.setattr(runtime_mode, "_disk_usage", disks(1 * GB))
         back = runtime(tmp_path, client, native=False, executor=Refuses())
         result = ensure(back, mode="bare-metal", force=True)
+        assert result.space is not None
         assert result.space.total == 0 and result.space.fits and back.mode() == "bare-metal"
 
     def test_the_old_mode_removed_first_then_the_new_one_is_made(self, tmp_path, no_source, dri,
@@ -993,6 +1004,7 @@ class TestSpace:
         rt = runtime(tmp_path, client, profile=newer)
         rt.install()
         plan = runtime_mode.old_mode_plan(rt, "bare-metal")
+        assert plan is not None
         assert {i.kind for i in plan.items} == {"runtime_build", "runtime_record"}
         assert any("the active bare-metal build" in i.what for i in plan.items), "also the build in use"
         stops = []
@@ -1023,6 +1035,7 @@ class TestSpace:
         assert "repackaged" in shortage.estimate.how and client.builds == []
         after = shortage.after_removal
         assert after is not None and "builder container" in after.how and after.total > shortage.estimate.total
+        assert shortage.old_plan is not None
         assert after.freed == shortage.old_plan.total_bytes > 2 * GB - 1
         (before_check,), (after_check,) = shortage.estimate.checks, after.checks
         assert after_check.free == before_check.free + after.freed, "what the old mode frees there is counted"
@@ -1138,7 +1151,7 @@ class TestForAnAI:
         section = tools_status.local_runtime_section(SimpleNamespace(config=SimpleNamespace(
             user_state_dir=str(tmp_path / "state"))))
         assert section.mode == "docker" and section.installed and section.docker_made_by == "repackaged"
-        assert section.docker_image.startswith("llm-framework/ditto-runtime:")
+        assert section.docker_image is not None and section.docker_image.startswith("llm-framework/ditto-runtime:")
         assert str(tmp_path) not in section.model_dump_json()
 
 
@@ -1428,6 +1441,7 @@ class TestAISettings:
         question = asked[-1]
         assert "Docker mode does not fit next to bare metal" in question and "not enough" in question
         assert "Ditto is unavailable until Docker mode works; the models stay" in question
+        assert shortage.old_plan is not None
         for item in shortage.old_plan.items:
             assert item.file_name in question
         assert removed == [] and started == [] and "Nothing was deleted and nothing was built" in shown[-1]
@@ -1510,8 +1524,9 @@ class TestInstaller:
         if sudo:
             _recorder(stubs, "sudo", exit_code)
         for tool in ("bash", "date", "id"):
-            if shutil.which(tool):
-                (stubs / tool).symlink_to(shutil.which(tool))
+            found = shutil.which(tool)
+            if found:
+                (stubs / tool).symlink_to(found)
         base = {"PATH": str(stubs), "HOME": str(tmp_path), "SUDO_USER": "anna"}
         run = subprocess.run(["/bin/bash", "-c", f'source "$1"; INSTALL_DIR="$2"; {script}', "test", str(INSTALL_SH),
                               str(tmp_path)], env={**base, **(env or {})}, capture_output=True, text=True,
@@ -1625,8 +1640,9 @@ class TestInstaller:
         stubs = tmp / "bin"
         _recorder(stubs, "sudo")
         for tool in ("bash", "date", "id"):
-            if shutil.which(tool):
-                (stubs / tool).symlink_to(shutil.which(tool))
+            found = shutil.which(tool)
+            if found:
+                (stubs / tool).symlink_to(found)
         master, slave = pty.openpty()
         process = subprocess.Popen(["/bin/bash", "-c", 'source "$1"; INSTALL_DIR="$2"; setup_ditto; echo AFTER', "test",
                                     str(INSTALL_SH), str(tmp)], stdin=slave, stdout=subprocess.PIPE,

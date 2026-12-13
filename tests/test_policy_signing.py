@@ -11,6 +11,7 @@ import os
 import threading
 import time
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 import pytest
@@ -18,6 +19,7 @@ from click.testing import CliRunner
 
 # cli first: importing pydantic's BaseModel before the framework's CLI trips PySide's import hook in this environment
 from orchestrator import cli as cli_module
+from orchestrator.Core.framework import FrameworkManager
 from orchestrator.Core.vault_key import revision_anchor, revision_anchor_name
 from orchestrator.tools import signing
 from orchestrator.tools.audit import AuditLog
@@ -49,6 +51,20 @@ def hand_edit(path, change):
     data = json.loads(path.read_text(encoding="utf-8"))
     change(data)
     path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def name_of(tokens: TokenStore, token: str) -> str:
+    """The name of a token the store knows."""
+    record = tokens.find(token)
+    assert record is not None
+    return record.name
+
+
+def identity_of(path) -> tuple:
+    """RevisionAnchor's identity of a file that exists."""
+    identity = RevisionAnchor._identity(path)
+    assert identity is not None
+    return identity
 
 
 def denies_everything(policy: ToolPolicy) -> bool:
@@ -128,14 +144,17 @@ class TestSignature:
         fm = make_framework()
         monkeypatch.setattr(framework_tools, "_audit_key", lambda framework, state_dir=None: KEY)
         keyed = framework_tools.build_tool_registry(fm)
+        assert keyed.tokens is not None and keyed.audit is not None
         assert keyed.policy_store.key == KEY and keyed.tokens.key == KEY and keyed.audit.keyed
         assert keyed.policy_store.audit is keyed.audit, "every save is audited"
         keyed.audit.record("cli", "x", "read", "allow", "ok")  # the log is kept with a key from now on
         monkeypatch.setattr(framework_tools, "_audit_key", lambda framework, state_dir=None: None)
         keyless = framework_tools.build_tool_registry(fm)
+        assert keyless.tokens is not None
         PolicyStore(keyless.policy_store.path.parent, key=None).replace(ToolPolicy(configured=True))
         assert keyless.policy().configured is False
-        assert "audit log is kept with a key" in keyless.policy_store.problem
+        problem = keyless.policy_store.problem
+        assert problem is not None and "audit log is kept with a key" in problem
         keyless.tokens.path.unlink(missing_ok=True)
         TokenStore(keyless.tokens.path.parent, key=None).add("laptop")
         with pytest.raises(TokenStoreError, match="audit log is kept with a key"):
@@ -171,7 +190,7 @@ class TestTokenStore:
     def test_tokens_work_with_a_signed_store(self, tmp_path):
         tokens = TokenStore(tmp_path, key=KEY)
         token = tokens.add("laptop")
-        assert tokens.find(token).name == "laptop"
+        assert name_of(tokens, token) == "laptop"
         assert "signature" in json.loads(tokens.path.read_text())
 
     def test_a_token_added_by_hand_is_never_accepted(self, tmp_path):
@@ -345,7 +364,7 @@ class TestOlderCopiesAndRemovedFiles:
         server = TokenStore(tmp_path, key=KEY, anchor=anchor)
         token = server.add("laptop")
         older = server.path.read_bytes()
-        assert server.find(token).name == "laptop"  # cached by the bytes of revision 1
+        assert name_of(server, token) == "laptop"  # cached by the bytes of revision 1
         person = TokenStore(tmp_path, key=KEY, anchor=memory_anchor(slots)[1])  # the keyring entry both share
         person.revoke("laptop")  # revision 2, in the keyring too
         server.path.write_bytes(older)  # put back: genuinely signed, and the very bytes the server cached
@@ -372,7 +391,7 @@ class TestOlderCopiesAndRemovedFiles:
         slots, anchor = memory_anchor()
         server = TokenStore(tmp_path, key=KEY, anchor=anchor)
         token = server.add("laptop")
-        assert server.find(token).name == "laptop"  # revision 1 cached
+        assert name_of(server, token) == "laptop"  # revision 1 cached
         person = TokenStore(tmp_path, key=KEY, anchor=memory_anchor(slots)[1])
         anchor_current = anchor.current
 
@@ -380,7 +399,7 @@ class TestOlderCopiesAndRemovedFiles:
             person.add("phone")  # revision 2: the file first, then the keyring
             return anchor_current(path)
         with mock.patch.object(anchor, "current", side_effect=a_person_saves_meanwhile):
-            assert server.find(token).name == "laptop"
+            assert name_of(server, token) == "laptop"
         assert [t.name for t in server.list()] == ["laptop", "phone"] and slots["rev"] == "2"
 
     @pytest.mark.skipif(not hasattr(os, "link"), reason="no hard links on this system")
@@ -391,7 +410,7 @@ class TestOlderCopiesAndRemovedFiles:
         slots, anchor = memory_anchor()
         server = TokenStore(tmp_path, key=KEY, anchor=anchor)
         token = server.add("laptop")
-        assert server.find(token).name == "laptop"  # revision 1: its bytes cached and its file looked at
+        assert name_of(server, token) == "laptop"  # revision 1: its bytes cached and its file looked at
         time.sleep(0.05)  # past a coarse file time stamp tick
         kept = tmp_path / "kept.json"
         os.link(server.path, kept)
@@ -430,7 +449,7 @@ class TestOlderCopiesAndRemovedFiles:
         slots, anchor = memory_anchor()
         server = TokenStore(tmp_path, key=KEY, anchor=anchor)
         token = server.add("laptop")
-        assert server.find(token).name == "laptop"
+        assert name_of(server, token) == "laptop"
         time.sleep(0.05)
         kept = tmp_path / "kept.json"
         os.link(server.path, kept)
@@ -438,7 +457,7 @@ class TestOlderCopiesAndRemovedFiles:
         os.replace(kept, server.path)
         assert server.find(token) is None, "the revoked token stays revoked"
         monkeypatch.setattr(signing, "windows_change_time", lambda path: None)  # a file system that keeps none
-        assert RevisionAnchor._identity(server.path)[4] is None
+        assert identity_of(server.path)[4] is None
 
     @pytest.mark.skipif(not hasattr(os, "link"), reason="no hard links on this system")
     def test_on_windows_without_a_change_time_the_keyring_is_asked_on_every_read(self, tmp_path, monkeypatch):
@@ -451,12 +470,12 @@ class TestOlderCopiesAndRemovedFiles:
         anchor = RevisionAnchor(lambda: reads.append(1) or slots.get("rev"), lambda v: slots.__setitem__("rev", v))
         server = TokenStore(tmp_path, key=KEY, anchor=anchor)
         token = server.add("laptop")
-        assert server.find(token).name == "laptop"
+        assert name_of(server, token) == "laptop"
         kept = tmp_path / "kept.json"
         os.link(server.path, kept)
         TokenStore(tmp_path, key=KEY, anchor=memory_anchor(slots)[1]).revoke("laptop")
         os.replace(kept, server.path)
-        assert RevisionAnchor._identity(server.path)[4] is None
+        assert identity_of(server.path)[4] is None
         with pytest.raises(TokenStoreError, match="older copy"):
             server.list()
         before = len(reads)
@@ -471,7 +490,7 @@ class TestOlderCopiesAndRemovedFiles:
         path = tmp_path / "store.json"
         path.write_text("{}", encoding="utf-8")
         before = signing.windows_change_time(path)
-        identity = RevisionAnchor._identity(path)
+        identity = identity_of(path)
         assert isinstance(before, int) and before > 0 and identity[4] == before
         time.sleep(0.05)
         kept = tmp_path / "kept.json"
@@ -591,7 +610,7 @@ class TestOlderCopiesAndRemovedFiles:
             ta.add(name)
         tb = TokenStore(second, key=KEY, anchor=revision_anchor("mcp_tokens", second))
         token = tb.add("laptop")
-        assert TokenStore(second, key=KEY, anchor=revision_anchor("mcp_tokens", second)).find(token).name == "laptop"
+        assert name_of(TokenStore(second, key=KEY, anchor=revision_anchor("mcp_tokens", second)), token) == "laptop"
         names = {name for (_, name) in memory_keyring.store}
         assert {revision_anchor_name("tool_policy", first), revision_anchor_name("tool_policy", second),
                 revision_anchor_name("mcp_tokens", first), revision_anchor_name("mcp_tokens", second)} <= names
@@ -688,7 +707,8 @@ def make_registry(tmp_path):
 def invoke(registry, *args, input=None, terminal=True):
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            # A stand-in deliberately replaces the framework: the commands only reach its tool registry.
+            self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))
             return self
     with mock.patch.object(cli_module, "_interactive", lambda: terminal):
         return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx(), input=input)

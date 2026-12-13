@@ -14,6 +14,7 @@ import os
 import shutil
 from pathlib import Path, PureWindowsPath
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -181,6 +182,7 @@ def test_saving_on_the_same_disk_renames_and_copies_nothing(fw, tmp_path):
     result = ao.save_artifact(fw, folder, tmp_path / "out", create=True)
     target = tmp_path / "out" / "Rockchip" / "m" / "Q4_K_M"
     assert result.renamed and result.folder == target and result.zip == target.parent / "Q4_K_M.zip"
+    assert result.zip is not None
     assert (target / "m.gguf").read_bytes() == b"weights" and result.zip.read_bytes() == b"zip"
     assert not folder.exists() and not (folder.parent / "Q4_K_M.zip").exists(), "moved, not copied"
     assert [a.where for a in ao.list_artifacts(fw)] == ["output"]
@@ -191,6 +193,7 @@ def test_a_taken_name_is_never_overwritten(fw, tmp_path):
     folder = finished_build(tmp_path / "builds")
     result = ao.save_artifact(fw, folder, tmp_path / "out")
     assert result.folder.name == "Q4_K_M-2" and (earlier / "m.gguf").read_bytes() == b"earlier"
+    assert result.zip is not None
     assert (earlier.parent / "Q4_K_M.zip").read_bytes() == b"zip" and result.zip.name == "Q4_K_M-2.zip"
 
 
@@ -572,7 +575,7 @@ class TestSaveDialog:
         fw.config.save_user_config = lambda: saved.append(True) or True
         monkeypatch.setattr(artifact_save, "choose_folder", lambda parent, title, start: str(tmp_path / "d-drive"))
         window = SimpleNamespace(framework=fw, status=SimpleNamespace(showMessage=lambda t, *a: messages.append(t)))
-        MainOrchestrator._choose_output_folder(window)
+        MainOrchestrator._choose_output_folder(cast(MainOrchestrator, window))   # the namespace stands in
         assert fw.config.get("output_dir") == str(tmp_path / "d-drive") and saved == [True]
         assert "old folder stay where they are" in messages[0]
 
@@ -585,7 +588,7 @@ class TestSaveDialog:
         monkeypatch.setattr(artifact_save, "choose_folder", lambda parent, title, start: asked.append(title) or "")
         fw.orchestrator = SimpleNamespace(_workflows={"r1": SimpleNamespace(artifacts=[str(first), str(second)])})
         tab = SimpleNamespace(framework=fw, _save_workers=[], _on_saved=lambda ok, text: logged.append(text))
-        BuilderTab._offer_save(tab, "r1")
+        BuilderTab._offer_save(cast(BuilderTab, tab), "r1")   # the namespace stands in for the tab
         assert len(asked) == 2 and "Q4_K_M" in asked[0] and "Q8_0" in asked[1]
         assert all("stays in the framework's build folder" in t for t in logged) and first.is_dir() and second.is_dir()
 
@@ -593,7 +596,8 @@ class TestSaveDialog:
         from orchestrator.Core.orchestrator import OrchestrationStatus
         from orchestrator.gui.main_window import MainOrchestrator
         messages = []
-        window = SimpleNamespace(status=SimpleNamespace(showMessage=lambda t, *a: messages.append(t)))
+        window = cast(MainOrchestrator,   # the namespace stands in for the main window
+                      SimpleNamespace(status=SimpleNamespace(showMessage=lambda t, *a: messages.append(t))))
         folder = str(tmp_path / "out" / "Rockchip" / "m" / "Q4_K_M")
         flows = [SimpleNamespace(status=OrchestrationStatus.COMPLETED, owner="mcp#s1", artifacts=[folder],
                                  request_id="r1"),

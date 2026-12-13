@@ -13,6 +13,7 @@ pytest.importorskip("mcp")
 import anyio  # noqa: E402
 from mcp import Client  # noqa: E402
 from mcp.shared.exceptions import MCPError  # noqa: E402
+from mcp_types import TextResourceContents  # noqa: E402
 
 from orchestrator import mcp_server  # noqa: E402
 from orchestrator.schemas.build import BuildList, BuildStatusOut, LogTail  # noqa: E402
@@ -81,7 +82,15 @@ async def read(server, uri, mode="auto"):
         return await client.read_resource(uri)
 
 
+def text_of(result) -> str:
+    """The text of a resource read whose first content is text."""
+    content = result.contents[0]
+    assert isinstance(content, TextResourceContents), content
+    return content.text
+
+
 def code_of(error: BaseException) -> int:
+    assert isinstance(error, MCPError), repr(error)
     return error.error.code
 
 
@@ -189,8 +198,8 @@ class TestFrameworkResources:
             async with Client(server) as client:
                 listed = {str(r.uri) for r in (await client.list_resources()).resources}
                 templates = {t.uri_template for t in (await client.list_resource_templates()).resource_templates}
-                targets = (await client.read_resource("lcf://targets")).contents[0].text
-                caps = (await client.read_resource("lcf://targets/rockchip/capabilities")).contents[0].text
+                targets = text_of(await client.read_resource("lcf://targets"))
+                caps = text_of(await client.read_resource("lcf://targets/rockchip/capabilities"))
                 permissions = (await client.read_resource("lcf://permissions")).contents[0]
                 features = (await client.read_resource("lcf://docs/Features_DE")).contents[0]
                 return listed, templates, targets, caps, permissions, features

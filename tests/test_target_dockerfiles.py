@@ -24,13 +24,22 @@ from dockerfile_steps import defaults, find_run, instructions, run
 from orchestrator.runtime.build.executor import DOWNLOAD_MARKERS
 from orchestrator.runtime.build.host_tools import CMAKE_WORD, cmake_args, host_tools, plan_host_tools
 from orchestrator.runtime.build.recipe import DOWNLOAD_OPTIONS_OFF, NEVER_SET, TARGETS, PlanError
-from orchestrator.runtime.catalog import load_catalog
+from orchestrator.runtime.catalog import LlamaCppSource, RuntimeCatalog, load_catalog
 from orchestrator.runtime.profile import read_profile
 from orchestrator.utils.prebuilt_llama import scan_target_folder
 from tests.hosts import names_host
 
 CATALOG = load_catalog()
-PIN = CATALOG.llama_cpp.source
+
+
+def pinned_source(catalog: RuntimeCatalog) -> LlamaCppSource:
+    """The llama.cpp source the catalog pins (the shipped catalog always has one)."""
+    source = catalog.llama_cpp.source
+    assert source is not None, "configs/llama_runtime.yml pins no llama_cpp.source"
+    return source
+
+
+PIN = pinned_source(CATALOG)
 PROBES = REPO_ROOT / "tests" / "fixtures" / "hardware_probe"
 ROCKCHIP = REPO_ROOT / "targets" / "Rockchip" / "dockerfile"
 ARM64 = REPO_ROOT / "targets" / "ARM64" / "Dockerfile"
@@ -106,9 +115,13 @@ class TestTheRecipeInTheDockerfiles:
         step = find_run(text(dockerfile), BUILD_MARKER)
         branches = set(re.findall(r"-D([A-Z][A-Z0-9_]*)=\*", step.split("case")[1].split("esac")[0]))
         assert branches - {"GGML_NATIVE"} == set(NEVER_SET), "every option that downloads whenever it is set"
-        targets = re.search(r"--target ((?:llama-[a-z]+ ?)+)", step).group(1).split()
+        built = re.search(r"--target ((?:llama-[a-z]+ ?)+)", step)
+        assert built is not None, "the build step names its targets"
+        targets = built.group(1).split()
         assert sorted(targets) == sorted(TARGETS["host-tools"]) and "llama-bench" in targets
-        grep = re.search(r"grep -Ei '([^']+)'", step).group(1).lower()
+        checked = re.search(r"grep -Ei '([^']+)'", step)
+        assert checked is not None, "the build step greps its log for download markers"
+        grep = checked.group(1).lower()
         for marker in (m.replace("\\b", "") for m in DOWNLOAD_MARKERS.pattern.split("|")):
             assert marker.lower().replace("\\(", "(") in grep.replace("\\(", "("), marker
 
@@ -155,6 +168,7 @@ class TestTheRecipeInTheDockerfiles:
         only as a labelled opt-in pinned by digest. Every value comes from configs/llama_runtime.yml."""
         gpu = text(TEMPLATE_GPU)
         values = defaults(gpu)
+        assert CATALOG.cuda is not None
         toolkit = next(t for t in CATALOG.cuda.toolkits if t.version == values["CUDA_VERSION"])
         assert values["CUDA_REDIST_MANIFEST_SHA256"] == toolkit.manifest.sha256
         assert values["CUDA_REDIST_BASE_URL"] == CATALOG.cuda.redist_base_url
@@ -166,7 +180,9 @@ class TestTheRecipeInTheDockerfiles:
         base = next(b for b in CATALOG.build_bases if b.image == froms[0])
         assert base.id.startswith("ubuntu-")
         assert froms == [base.image, base.image], "both stages on the pinned Ubuntu base, no nvidia/cuda image"
-        opt_in = re.search(r"#\s+FROM (nvidia/cuda:\S+) AS builder", gpu).group(1)
+        example = re.search(r"#\s+FROM (nvidia/cuda:\S+) AS builder", gpu)
+        assert example is not None, "the template shows the prebuilt opt-in"
+        opt_in = example.group(1)
         assert opt_in in {i.image for i in CATALOG.cuda.prebuilt_images if i.cuda == toolkit.version}
         assert 'LABEL org.llm-framework.cuda-source="${CUDA_SOURCE}"' in gpu
 
@@ -573,6 +589,7 @@ class TestHostToolsArguments:
         assert "-DGGML_AVX=ON" in words and "-DGGML_AVX2=OFF" in words and "-DGGML_NATIVE=OFF" in words
         assert tools.tuning == "explicit" and "AVX" in tools.reason
         record = tools.record()
+        assert tools.plan is not None
         assert record["plan_id"] == tools.plan.build_id and record["cmake_args"] == words
 
     def test_a_probe_that_could_not_tell_gets_all_variants(self):

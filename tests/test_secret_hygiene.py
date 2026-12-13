@@ -44,6 +44,7 @@ def test_each_rule_is_redacted_at_runtime(kind):
     sample = {**SAMPLES, **REDACT_ONLY_SAMPLES}[kind]
     rule = next(p for p in secret_patterns.PATTERNS if p.name == kind)
     match = rule.regex.search(sample)
+    assert match is not None
     secret = match.group("secret") if "secret" in rule.regex.groupindex else match.group(0)
     redacted = redact_secrets(f"request failed:\n{sample}\nretrying")
     assert secret not in redacted and "REDACTED" in redacted and redacted.endswith("\nretrying")
@@ -295,7 +296,7 @@ def test_secret_str_never_shows_its_value():
     with pytest.raises(TypeError):
         json.dumps({"key": secret})
     with pytest.raises(AttributeError):
-        secret.value = key
+        setattr(secret, "value", key)   # a SecretStr takes no new attribute
 
 
 def test_no_hint_or_doc_puts_a_secret_on_the_command_line():
