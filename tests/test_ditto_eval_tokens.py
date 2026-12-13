@@ -10,6 +10,7 @@ import re
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -485,6 +486,7 @@ def test_the_result_file_holds_booleans_and_numbers_only(tmp_path):
     ev = _openai_eval(tmp_path, http)
     report = ev.run([c for c in PAID])
     path = eval_run.save_openai_check(tmp_path / "evals" / eval_run.OPENAI_CHECK_FILE, [report])
+    assert path is not None
     text = path.read_text(encoding="utf-8")
     data = json.loads(text)
     assert data["cache_ttl"]["ttl_12h_accepted"] is True and data["count"]["count_tokens"] == 2100
@@ -542,6 +544,7 @@ def test_without_a_probe_no_prompt_cache_options_are_sent(tmp_path):
 def _script():
     import importlib.util
     spec = importlib.util.spec_from_file_location("measure_cache_ram", REPO_ROOT / "scripts" / "measure_cache_ram.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -594,7 +597,7 @@ def test_every_expected_failure_names_its_reason():
     assert reasons == {"tokens-followup-after-compaction": "answer_lost_after_summary",
                        "tokens-20-turns-local-4096": "context_shift_disabled"}
     assert set(reasons.values()) <= set(ditto_eval.EXPECTED_FAIL_REASONS)
-    base = dict(id="x", kind="tokens", turns=["hi"])
+    base: Dict[str, Any] = dict(id="x", kind="tokens", turns=["hi"])
     with pytest.raises(ValidationError):
         ditto_eval.Case(**base, expected_fail=True)
     with pytest.raises(ValidationError):

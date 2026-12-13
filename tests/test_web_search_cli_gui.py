@@ -255,7 +255,8 @@ class TestWindow:
         removed = []
         win = DittoWebWindow(framework, None, setup_runner=setup_runner,
                              remove_runner=lambda folder, config: removed.append(folder) or ["removed"], lang="en")
-        win.ran, win.removed = ran, removed
+        setattr(win, "ran", ran)   # what the window ran and removed, for the tests
+        setattr(win, "removed", removed)
         yield win
         win.close()
         win.deleteLater()

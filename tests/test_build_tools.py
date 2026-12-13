@@ -16,6 +16,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -33,6 +34,7 @@ from orchestrator.tools.audit import AuditLog  # noqa: E402
 from orchestrator.tools.framework_tools import register_framework_tools  # noqa: E402
 from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy  # noqa: E402
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, current_question  # noqa: E402
+from orchestrator.utils.logging import FrameworkLogger  # noqa: E402
 from test_tool_two_phase import mcp_call, text_of  # noqa: E402
 
 GB = 10 ** 9
@@ -270,10 +272,12 @@ class FakeApi:
                                siblings=sib, safetensors=SimpleNamespace(total=7))
 
     def auth_check(self, repo, token=None):
+        import httpx
         from huggingface_hub.utils import GatedRepoError
         self.calls.append(("auth_check", token))
         if not self.access:
-            raise GatedRepoError("no access", response=SimpleNamespace(headers={}, status_code=403, request=None))
+            refused = httpx.Response(403, request=httpx.Request("GET", f"https://huggingface.co/api/models/{repo}"))
+            raise GatedRepoError("no access", response=refused)
 
 
 class TestHubLookUp:
@@ -316,13 +320,14 @@ def engine(tmp_path):
     e = BuildEngine.__new__(BuildEngine)
     e.cache_dir, e.base_dir = tmp_path / "cache", tmp_path
     e.secrets_manager, e.framework, e.config = None, None, {}
-    e.logger = SimpleNamespace(info=print, warning=print, debug=print, error=print)
+    # a stand-in logger that prints
+    e.logger = cast(FrameworkLogger, SimpleNamespace(info=print, warning=print, debug=print, error=print))
     e._get_conf = lambda key, default=None: default
     return e
 
 
 def config(**kw):
-    values = dict(build_id="b1", timestamp="t", model_source=MODEL, target_arch="Rockchip",
+    values: Dict[str, Any] = dict(build_id="b1", timestamp="t", model_source=MODEL, target_arch="Rockchip",
                   target_format=ModelFormat.GGUF, output_dir="out")
     values.update(kw)
     return BuildConfiguration(**values)
@@ -658,16 +663,18 @@ class TestReads:
 # --- the queue: checked again when a build leaves it --------------------------------------------------------------
 
 def test_a_build_fails_with_the_numbers_when_the_disk_shrank_while_it_waited(tmp_path, monkeypatch):
-    from orchestrator.Core.orchestrator import BuildRequest, LLMOrchestrator, PriorityLevel, WorkflowType
+    from orchestrator.Core.orchestrator import (BuildRequest, LLMOrchestrator, OptimizationLevel, PriorityLevel,
+                                                WorkflowType)
     ledger = disk_plan.ReservationLedger(tmp_path)
     needs = disk_plan.build_needs(100 * GB, "gguf", "Q4_K_M", tmp_path, tmp_path)
     rid, _ = ledger.reserve(needs, "mcp", "m", disk_usage=lambda p: usage(900 * GB))
     monkeypatch.setattr(disk_plan.shutil, "disk_usage", lambda p: usage(50 * GB))
     orch = LLMOrchestrator(SimpleNamespace(get=lambda k, d=None: d, targets_dir=str(tmp_path)),
-                           build_engine=SimpleNamespace(targets_dir=str(tmp_path)))
+                           build_engine=cast(BuildEngine, SimpleNamespace(targets_dir=str(tmp_path))))   # a stand-in
     orch.disk_ledger = ledger
     request = BuildRequest("r1", WorkflowType.SIMPLE_CONVERSION, PriorityLevel.NORMAL, [MODEL], ["Rockchip"],
-                           [ModelFormat.GGUF], None, ["Q4_K_M"], False, str(tmp_path), disk_reservation=rid)
+                           [ModelFormat.GGUF], OptimizationLevel.BALANCED, ["Q4_K_M"], False, str(tmp_path),
+                           disk_reservation=rid)
     state = WorkflowState("r1", OrchestrationStatus.QUEUED, datetime.now())
     orch._workflows["r1"] = state
     asyncio.run(orch._run_build_pipeline(request))

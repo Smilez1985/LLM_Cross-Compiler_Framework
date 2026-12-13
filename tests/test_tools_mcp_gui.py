@@ -144,10 +144,15 @@ def test_every_entry_is_reachable_from_the_menu_bar_and_named(qapp, tmp_path, mo
             assert isinstance(win.findChild(QAction, target), QAction), (path, target)
         # Each window holds the objects the map names for it.
         registry = win.framework.tool_registry
-        win.findChild(QAction, tools_mcp.ACT_AUDIT).trigger()
-        win.findChild(QAction, tools_mcp.ACT_CONNECTIONS).trigger()
-        opened += [win.audit_window, win.mcp_window]
-        windows = {tools_mcp.ACT_AUDIT: win.audit_window, tools_mcp.ACT_CONNECTIONS: win.mcp_window,
+        for action in (tools_mcp.ACT_AUDIT, tools_mcp.ACT_CONNECTIONS):
+            found = win.findChild(QAction, action)
+            assert found is not None, action
+            found.trigger()
+        # the two actions keep their windows there (menus/tools_mcp.py)
+        audit_window, mcp_window = getattr(win, "audit_window", None), getattr(win, "mcp_window", None)
+        assert audit_window is not None and mcp_window is not None
+        opened += [audit_window, mcp_window]
+        windows = {tools_mcp.ACT_AUDIT: audit_window, tools_mcp.ACT_CONNECTIONS: mcp_window,
                    tools_mcp.ACT_PERMISSIONS: ToolPermissionsDialog(registry),
                    tools_mcp.ACT_FOLDERS: AIFoldersDialog(win.framework, registry),
                    tools_mcp.ACT_APPROVALS: ApprovalsDialog(registry),
@@ -156,22 +161,23 @@ def test_every_entry_is_reachable_from_the_menu_bar_and_named(qapp, tmp_path, mo
         for name in in_window:
             window = windows[tools_mcp.WINDOW_OBJECTS[name]]
             assert window.findChild(QObject, name) is not None, name
-        assert win.audit_window.isVisible() and win.mcp_window.isVisible()
+        assert audit_window.isVisible() and mcp_window.isVisible()
         assert set(tools_mcp.MACHINE_ONLY) == {"mcp serve", "tools sets list --json", "tools sets show --json"}
 
         # Closing while the HTTP server still serves asks first; "No" (the default) keeps the window open.
         stopped = []
-        win.mcp_http_server = SimpleNamespace(running=True, url="http://127.0.0.1:8765/mcp",
-                                              stop_and_wait=lambda: stopped.append(1))
+        # the window keeps its running HTTP server there (mcp_window.py); a stand-in serves here
+        server = SimpleNamespace(running=True, url="http://127.0.0.1:8765/mcp", stop_and_wait=lambda: stopped.append(1))
+        monkeypatch.setattr(win, "mcp_http_server", server, raising=False)
         boxes = Boxes(monkeypatch, answer="no")
         assert win.close() is False and stopped == []
         assert boxes.questions()[0].default_is_no and "http://127.0.0.1:8765/mcp" in boxes.questions()[0].text
         boxes.answer = "yes"
-        win.mcp_http_server.running = True
+        server.running = True
         assert win.close() is True and stopped == [1]
     finally:
         close(qapp, *opened)
-        win.mcp_http_server = None
+        monkeypatch.setattr(win, "mcp_http_server", None, raising=False)
         win.close()
 
 
@@ -187,8 +193,9 @@ class TestToolPermissions:
 
         def make(**kwargs):
             dialog = dialogs.ToolPermissionsDialog(registry, **kwargs)
-            dialog.shown = []
-            monkeypatch.setattr(dialog, "_show_token", lambda name, token: dialog.shown.append((name, token)))
+            shown = []
+            monkeypatch.setattr(dialog, "shown", shown, raising=False)   # the tokens the dialog showed, in order
+            monkeypatch.setattr(dialog, "_show_token", lambda name, token: shown.append((name, token)))
             made.append(dialog)
             return dialog
         yield make

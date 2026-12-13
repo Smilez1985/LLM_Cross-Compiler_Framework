@@ -294,7 +294,8 @@ def test_a_declared_refusal_names_the_inputs_the_format_takes(tmp_path):
     onnx = tmp_path / "net.onnx"
     onnx.write_bytes(b"onnx")
     info = mc.detect(onnx)
-    assert "takes a Hugging Face model folder" in mc.refusal(info, onnx, "hef", "", ["hf"])
+    refused = mc.refusal(info, onnx, "hef", "", ["hf"])
+    assert refused is not None and "takes a Hugging Face model folder" in refused
     assert mc.refusal(info, onnx, "hef", "", ["hf", "onnx"]) is None
 
 
@@ -359,6 +360,14 @@ def test_the_tool_asks_with_the_formats_and_makes_them(fw, registry_fake):  # no
 
 # --- the edit step shows the variables first; a repair may change them -------------------------------------------
 
+def _variables(target) -> str:
+    """The variables a module with formats shows in its edit step."""
+    from orchestrator.Core.module_edit import ModuleEdit
+    text = ModuleEdit(target).variables()
+    assert text is not None, "a module with formats has variables"
+    return text
+
+
 def _changed_args(text: str) -> str:
     formats = yaml.safe_load(text)
     formats[0]["converter"]["args"].append("--fast")
@@ -370,6 +379,7 @@ def test_the_edit_step_changes_the_variables_and_makes_their_files_anew(tmp_path
     target = generate(tmp_path, formats=[npu_format(), "gguf"])
     edit = ModuleEdit(target)
     shown = edit.variables()
+    assert shown is not None
     assert [f["id"] for f in yaml.safe_load(shown)] == ["fakenpu", "gguf"]
     assert edit.set_variables(shown) == [] and not edit.changed(), "the same values change nothing"
     assert edit.set_variables(_changed_args(shown)) == ["modules/config_module.sh", "target.yml"]
@@ -405,12 +415,11 @@ def test_the_edit_step_refuses_variables_that_fail_or_need_a_new_file(tmp_path):
 def test_module_edit_takes_a_variables_file(tmp_path):
     from click.testing import CliRunner
     from orchestrator import cli as cli_module
-    from orchestrator.Core.module_edit import ModuleEdit
     from test_cli_builds import write_user_config
     target = generate(tmp_path, formats=[npu_format()])
     write_user_config(tmp_path, targets_dir=str(target.parent))
     variables = tmp_path / "variables.yml"
-    variables.write_text(_changed_args(ModuleEdit(target).variables()))
+    variables.write_text(_changed_args(_variables(target)))
     result = CliRunner().invoke(cli_module.cli, ["-q", "module", "edit", target.name, "--variables", str(variables)],
                                 input="y\n")
     assert result.exit_code == 0, result.output
@@ -429,10 +438,11 @@ def test_a_repair_may_propose_changed_variables(tmp_path):
     module_test.record_build(target, build_id="b1", passed=False, request_id="req_1", stage="convert",
                              error="fakec: unknown option", log=["fakec: unknown option --dtype"],
                              settings={"model": "m", "format": "fakenpu", "quantization": "int8", "board": None})
-    changed = _changed_args(ModuleEdit(target).variables())
+    changed = _changed_args(_variables(target))
     proposal = module_test.store_client_proposal(target, request_id="req_1", diff="", summary="add --fast",
                                                  variables=changed)
     waiting = module_test.waiting_proposal(target)
+    assert waiting is not None
     assert waiting["variables"] == changed and "'--fast'" in waiting["diff"] and proposal["problems"] == []
     assert "'--fast'" not in (target / "modules" / "config_module.sh").read_text(), "never saved by itself"
     edit = ModuleEdit(target)
@@ -451,6 +461,7 @@ def test_the_edit_panel_shows_the_variables_first_and_applies_them(qapp, tmp_pat
         panel.load(ModuleEdit(target))
         assert not panel.variables_box.isHidden()
         assert "fakenpu" in panel.variables_edit.toPlainText()
+        assert panel.form is not None
         assert "variables" in [f.id for f in panel.form.fields]   # an AI may fill it (marked, with its Undo); the person applies
         panel.variables_edit.setPlainText(_changed_args(panel.variables_edit.toPlainText()))
         assert panel.apply_variables() == ["modules/config_module.sh", "target.yml"]

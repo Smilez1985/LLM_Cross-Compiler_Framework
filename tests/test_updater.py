@@ -108,6 +108,7 @@ def test_check_survives_a_failing_git(monkeypatch, tmp_path):
 def test_the_terminal_runs_the_cli_update(monkeypatch, tmp_path):
     monkeypatch.setattr(updater_module.shutil, "which", lambda name: name == "konsole" and "/usr/bin/konsole")
     cmd = UpdateManager(tmp_path).terminal_command()
+    assert cmd is not None
     assert cmd[:2] == ["konsole", "-e"] and cmd[-4:] == ["-m", "orchestrator.cli", "update", "--yes"]
     monkeypatch.setattr(updater_module.shutil, "which", lambda name: None)
     assert UpdateManager(tmp_path).terminal_command() is None

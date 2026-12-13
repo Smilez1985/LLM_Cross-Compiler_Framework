@@ -19,6 +19,7 @@ import re
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Callable, Optional
 
 import pytest
 
@@ -42,12 +43,27 @@ class FakeImage:
         self.attrs = {"Size": size, "Created": created}
 
 
+def callback_of(command) -> Callable:
+    """The function behind a click command."""
+    assert command.callback is not None
+    return command.callback
+
+
+def cell_text(table, row: int, column: int) -> str:
+    """The text of a table cell that must be there."""
+    item = table.item(row, column)
+    assert item is not None, (row, column)
+    return item.text()
+
+
 class FakeImages:
     def __init__(self, events, images):
         self.events = events
         self.images = list(images)
         self.filters = []
         self.removed = []
+        self.refuse: Optional[str] = None   # an image Docker refuses to remove
+        self.after_remove: Optional[Callable[..., None]] = None   # called with each removed image
 
     def list(self, filters=None):
         self.filters.append(filters)
@@ -61,7 +77,7 @@ class FakeImages:
 
     def remove(self, image=None, force=False, noprune=False, **kwargs):
         self.events.append(("remove", image, force, noprune))
-        if image == getattr(self, "refuse", None):
+        if image == self.refuse:
             raise RuntimeError("conflict: image is being used by stopped container 1234")
         self.removed.append(image)
         named = next((i for i in self.images if image in i.tags), None)
@@ -71,7 +87,7 @@ class FakeImages:
                 return
             image = named.id
         self.images = [i for i in self.images if i.id != image]
-        hook = getattr(self, "after_remove", None)
+        hook = self.after_remove
         if hook is not None:
             hook(image)
 
@@ -131,7 +147,7 @@ def test_the_doctor_never_prunes_docker():
     mojo = Path(doctor_module.__file__).parent / "mojo"
     sources = [Path(doctor_module.__file__).read_text(encoding="utf-8"),
                *(p.read_text(encoding="utf-8") for p in sorted(mojo.rglob("*.py"))),
-               inspect.getsource(cli.doctor.callback), inspect.getsource(cli._doctor_free_space),
+               inspect.getsource(callback_of(cli.doctor)), inspect.getsource(cli._doctor_free_space),
                inspect.getsource(cli._doctor_image_listing)]
     for source in sources:
         assert "prune_builds" not in source and ".prune(" not in source
@@ -502,7 +518,8 @@ def test_there_is_no_snapshot_limit():
     assert not hasattr(knowledge_snapshots, "remind_over_cap")
     assert not any("snapshot" in key for texts in chat_feed.TEXTS.values() for key in texts)
     sources = [inspect.getsource(knowledge_snapshots), inspect.getsource(knowledge_snapshots_window),
-               inspect.getsource(doctor_module.check_knowledge), inspect.getsource(cli.knowledge_snapshots_list.callback),
+               inspect.getsource(doctor_module.check_knowledge),
+               inspect.getsource(callback_of(cli.knowledge_snapshots_list)),
                inspect.getsource(rag_manager.RAGManager.create_snapshot)]
     for source in sources:
         assert "usual" not in source and "over_cap" not in source and "MAX_SNAPSHOTS" not in source
@@ -584,7 +601,7 @@ def test_the_gui_lists_every_snapshot_as_plain_text_and_deletes_nothing(qapp, tm
     snapshot(folder, marked, size=10, when=1_000_100)
     dialog = KnowledgeSnapshotsDialog(tmp_path)
     try:
-        rows = [[dialog.table.item(r, c).text() for c in range(len(COLUMNS))] for r in range(dialog.table.rowCount())]
+        rows = [[cell_text(dialog.table, r, c) for c in range(len(COLUMNS))] for r in range(dialog.table.rowCount())]
         assert [r[0] for r in rows] == [f"pre_ingest_{i}" for i in range(12)] + [marked]
         assert rows[0][2] == "1.5 MB" and "before a Deep Ingest" in rows[0][3]
         assert rows[0][4] == str(folder / "pre_ingest_0.jsonl.gz")

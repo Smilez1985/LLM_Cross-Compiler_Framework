@@ -4,6 +4,7 @@ not answer for a moment is tried again after a pause (the CI job "Runtime layer 
 that timed out); an HTTP error answer is final at once; only https is fetched. The sha256 check stays runtime_layer's.
 """
 
+import email.message
 import importlib.util
 import io
 import urllib.error
@@ -13,6 +14,7 @@ import pytest
 from conftest import REPO_ROOT
 
 spec = importlib.util.spec_from_file_location("runtime_toolbox", REPO_ROOT / "scripts" / "runtime_toolbox.py")
+assert spec is not None and spec.loader is not None
 toolbox = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(toolbox)
 URL = "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
@@ -51,7 +53,7 @@ def test_it_gives_up_after_the_last_pause_and_an_http_error_is_final():
     with pytest.raises(TimeoutError):
         toolbox.fetch(URL, pauses=(1, 2), sleep=pauses.append, opener=opener)
     assert len(seen) == 3 and pauses == [1, 2]
-    opener, seen = opener_of(urllib.error.HTTPError(URL, 404, "Not Found", {}, None))
+    opener, seen = opener_of(urllib.error.HTTPError(URL, 404, "Not Found", email.message.Message(), None))
     with pytest.raises(urllib.error.HTTPError):
         toolbox.fetch(URL, pauses=(1,), sleep=pauses.append, opener=opener)
     assert len(seen) == 1

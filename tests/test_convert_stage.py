@@ -83,7 +83,8 @@ def test_model_check_needs_only_the_standard_library():
             for alias in node.names:
                 found.setdefault(alias.name.split(".")[0], []).append(id(node))
         elif isinstance(node, ast.ImportFrom):
-            found.setdefault(node.module.split(".")[0], []).append(id(node))
+            # a relative import has no module name: "." is no module of the standard library either
+            found.setdefault((node.module or ".").split(".")[0], []).append(id(node))
     modules = set(found)
     outside = modules - set(sys.stdlib_module_names)
     assert outside <= OPTIONAL_LIBRARIES, outside - OPTIONAL_LIBRARIES

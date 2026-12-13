@@ -77,6 +77,7 @@ def test_the_gui_tool_is_one_tool_and_the_compact_set_fits_cursor(booted_framewo
     names = [s.name for s in registry.list()]
     assert names.count("gui") == 1 and not GUI_BEFORE & set(names)
     compact = load_builtin()[COMPACT_SET]
+    assert compact.tools is not None
     assert compact.tools == frozenset(CORE) and len(compact.tools) <= MAX_LISTED_TOOLS
     listed = {c: {r["tool"] for r in registry.permissions(c) if r["listed"]} for c in ("mcp", "ditto")}
     assert listed["mcp"] == BUILT

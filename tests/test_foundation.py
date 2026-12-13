@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 import yaml
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from conftest import REPO_ROOT
 from orchestrator.schemas.build import BuildRequestIn
@@ -21,6 +21,13 @@ from orchestrator.tools.registry import ToolContext, ToolDenied, ToolError, Tool
 ROCKCHIP_YML = REPO_ROOT / "targets" / "Rockchip" / "target.yml"
 
 
+def found_group(pattern: str, text: str, flags: int = 0) -> str:
+    """The first group of `pattern` in `text`; a pattern that is not found fails the test."""
+    found = re.search(pattern, text, flags)
+    assert found is not None, f"{pattern!r} not found"
+    return found.group(1)
+
+
 @pytest.fixture(scope="module")
 def rockchip():
     return TargetCapabilities.model_validate(yaml.safe_load(ROCKCHIP_YML.read_text())["capabilities"])
@@ -30,9 +37,9 @@ class TestCapabilities:
 
     def test_gguf_types_match_the_build_script(self, rockchip):
         script = (REPO_ROOT / "targets/Rockchip/modules/config_module.sh").read_text()  # the config stage (U9)
-        quant = set(re.search(r'GGUF_QUANT_TYPES=" (.*?) "', script, re.S).group(1).replace("\\\n", " ").split())
-        convert = {t.upper() for t in re.search(r'GGUF_CONVERT_TYPES=" (.*?) "', script).group(1).split()} - {"AUTO"}
-        needs = set(re.search(r'GGUF_NEEDS_IMATRIX=" (.*?) "', script).group(1).split())
+        quant = set(found_group(r'GGUF_QUANT_TYPES=" (.*?) "', script, re.S).replace("\\\n", " ").split())
+        convert = {t.upper() for t in found_group(r'GGUF_CONVERT_TYPES=" (.*?) "', script).split()} - {"AUTO"}
+        needs = set(found_group(r'GGUF_NEEDS_IMATRIX=" (.*?) "', script).split())
         gguf = rockchip.formats["gguf"]
         assert set(gguf.quantizations) == quant | convert
         assert set(gguf.needs_imatrix) == needs
@@ -40,7 +47,7 @@ class TestCapabilities:
     def test_rkllm_types_and_boards_match_the_exporter(self, rockchip):
         exporter = (REPO_ROOT / "targets/Rockchip/scripts/export_rkllm.py").read_text()
         types = set(re.findall(r'"(w\d+a\d+(?:_g\d+)?)"', exporter.split("NPU_CORES")[0]))
-        boards = set(re.search(r"NPU_CORES = \{(.*?)\}", exporter).group(1).replace('"', "").replace(" ", "").split(","))
+        boards = set(found_group(r"NPU_CORES = \{(.*?)\}", exporter).replace('"', "").replace(" ", "").split(","))
         boards = {b.split(":")[0] for b in boards if b}
         rkllm = rockchip.formats["rkllm"]
         assert set(rkllm.quantizations) <= types
@@ -219,8 +226,6 @@ class Echo(SimpleNamespace):
 
 @pytest.fixture
 def registry(tmp_path):
-    from pydantic import BaseModel
-
     class In(BaseModel):
         text: str
 
@@ -232,7 +237,7 @@ def registry(tmp_path):
     reg.register(ToolSpec("echo", "Echo", "", ToolTier.READ, In, Out, lambda i: Out(text=i.text)))
     reg.register(ToolSpec("write", "Write", "", ToolTier.LOCAL_WRITE, In, Out,
                           lambda i: calls.append(i.text) or {"text": "done"}))
-    reg.calls = calls
+    setattr(reg, "calls", calls)   # what the write tool ran, read by the tests as registry.calls
     return reg
 
 
@@ -268,7 +273,7 @@ class TestRegistry:
 
     def test_forbidden_tools_cannot_be_registered(self, registry):
         with pytest.raises(ValueError):
-            registry.register(ToolSpec("shell", "Shell", "", ToolTier.FORBIDDEN, object, object, lambda i: i))
+            registry.register(ToolSpec("shell", "Shell", "", ToolTier.FORBIDDEN, BaseModel, BaseModel, lambda i: i))
 
     def test_annotations_follow_the_tier(self, registry):
         assert registry.get("echo").annotations()["readOnlyHint"] is True

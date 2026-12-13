@@ -11,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -24,11 +25,13 @@ def usage(free, total=1000 * GB):
 @pytest.fixture
 def engine(tmp_path):
     from orchestrator.Core.builder import BuildEngine
+    from orchestrator.utils.logging import FrameworkLogger
     e = BuildEngine.__new__(BuildEngine)
     e.cache_dir, e.base_dir = tmp_path / "cache", tmp_path
     e.cache_dir.mkdir()
     e.secrets_manager, e.framework, e.config = None, None, {}
-    e.logger = SimpleNamespace(info=print, warning=print, debug=print, error=print)
+    # a stand-in logger that prints every level
+    e.logger = cast(FrameworkLogger, SimpleNamespace(info=print, warning=print, debug=print, error=print))
     e._get_conf = lambda key, default=None: default
     return e
 
@@ -291,7 +294,8 @@ class TestDiskPlanWatchdog:
         assert text == ("insufficient_resources: the disk ran full during the build (cache disk 2.0 GB free, output "
                         f"disk 2.0 GB free). {ENOSPC_TEXT}")
         assert disk_plan.disk_full_text(ValueError("other"), folders) is None
-        assert disk_plan.DISK_FULL_PHRASE in disk_plan.disk_full_text(RuntimeError("Disk quota exceeded"), {})
+        quota = disk_plan.disk_full_text(RuntimeError("Disk quota exceeded"), {})
+        assert quota is not None and disk_plan.DISK_FULL_PHRASE in quota
 
     def test_the_watchdog_calls_on_low_once_and_ends(self, tmp_path):
         from orchestrator.Core import disk_plan

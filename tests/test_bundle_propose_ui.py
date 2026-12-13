@@ -24,7 +24,9 @@ class Api:
     def model_info(self, repo, **kwargs):
         if repo not in self.info:
             from huggingface_hub.errors import RepositoryNotFoundError
-            raise RepositoryNotFoundError("no", response=SimpleNamespace(headers={}, status_code=404, request=None))
+            import httpx
+            missing = httpx.Response(404, request=httpx.Request("GET", "https://hub.invalid"))
+            raise RepositoryNotFoundError("no", response=missing)
         return self.info[repo]
 
 
@@ -82,7 +84,8 @@ def test_write_needs_a_terminal_and_the_persons_yes(hub_cli, monkeypatch):
     folder = hub_cli.app / "community" / "blocks" / "tts-mine"
     from orchestrator.runtime.bundle.blocks import check_block_folder, load_catalog
     assert check_block_folder(folder) == []
-    assert load_catalog(hub_cli.app).get("tts-mine").trust == "own"
+    block = load_catalog(hub_cli.app).get("tts-mine")
+    assert block is not None and block.trust == "own"
     out = hub_cli.tmp / "elsewhere"
     res = invoke_plain("bundle", "block", "propose", "--from-folder", str(hub_cli.tmp), "--write", str(out),
                        input="y\n")

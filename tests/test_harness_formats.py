@@ -20,6 +20,7 @@ import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
@@ -36,7 +37,7 @@ ELF = b"\x7fELF\x02\x01\x01" + bytes(57)
 
 
 def spec(**kw):
-    base = dict(id="demo", title="Demo", kind="archive", location="", installer="installer/install.sh")
+    base: Dict[str, Any] = dict(id="demo", title="Demo", kind="archive", location="", installer="installer/install.sh")
     base.update(kw)
     return h.HarnessSpec(**base)
 
@@ -162,9 +163,9 @@ def test_the_recorded_listing_is_parsed_with_modes_and_links():
     assert found["installer/install.sh"].mode == 0o755 and found["installer/install.sh"].kind == "file"
     assert found["a.txt"].mode == 0o644 and found["installer"].kind == "dir"
     assert found["lnk"].kind == "link" and found["lnk"].link == "a.txt"
-    assert ar.check_caps(found.values(), max_files=10, max_bytes=100) == 26
+    assert ar.check_caps(list(found.values()), max_files=10, max_bytes=100) == 26
     with pytest.raises(UnsafeArchive, match="more than 2 files"):
-        ar.check_caps(found.values(), max_files=2, max_bytes=100)
+        ar.check_caps(list(found.values()), max_files=2, max_bytes=100)
 
 
 def with_entry(block: str) -> str:
@@ -200,6 +201,7 @@ def test_unix_modes_in_7zips_hex_attributes_and_windows_letters():
 # --- formats through 7-Zip (fixtures made with 7-Zip and the system's own tools at test time) -------------------------
 
 def seven(*args, cwd=None):
+    assert SEVEN is not None, "only the tests that need 7-Zip call it"
     subprocess.run([SEVEN, *args], cwd=cwd, check=True, capture_output=True)
 
 
@@ -257,7 +259,9 @@ def test_an_iso_image_through_7zip(tmp_path):
     if shutil.which("xorriso"):
         cmd = ["xorriso", "-as", "mkisofs", "-R", "-o", str(archive), str(src)]
     else:
-        cmd = [shutil.which("genisoimage") or shutil.which("mkisofs"), "-R", "-o", str(archive), str(src)]
+        maker = shutil.which("genisoimage") or shutil.which("mkisofs")
+        assert maker is not None, "xorriso, genisoimage or mkisofs makes the ISO"
+        cmd = [maker, "-R", "-o", str(archive), str(src)]
     subprocess.run(cmd, check=True, capture_output=True)
     taken = h.take_in(spec(location=str(archive)), tmp_path / "state")
     assert kinds(taken)["installer/install.sh"] == "x" and taken.format == "iso"

@@ -26,6 +26,13 @@ STAGES = "build-cache/work/stages/build"
 SHARED_STAGE_TARGETS = ("Rockchip", "ARM64", "_template")
 
 
+def found_group(pattern: str, text: str, flags: int = 0) -> str:
+    """The first group of `pattern` in `text`; a pattern that is not found fails the test."""
+    found = re.search(pattern, text, flags)
+    assert found is not None, f"{pattern!r} not found"
+    return found.group(1)
+
+
 @pytest.fixture
 def image(tmp_path):
     """The build image of tests/test_build_stages.py (its own fixture here: an imported fixture is shadowed, F811)."""
@@ -189,14 +196,14 @@ def test_the_explicit_x86_features_are_the_build_recipe_s():
     from orchestrator.runtime.catalog import load_catalog
     from orchestrator.runtime.profile import load_schema, parse_profile
     text = (REPO_ROOT / "targets" / "Rockchip" / "modules" / "config_module.sh").read_text(encoding="utf-8")
-    table = re.search(r"X86_FEATURE_TABLE=\((.*?)\n\)", text, re.S).group(1)
+    table = found_group(r"X86_FEATURE_TABLE=\((.*?)\n\)", text, re.S)
     rows = [row.split() for row in re.findall(r'"([^"]+)"', table)]
     schema = load_schema()
     assert [r[0] for r in rows] == list(recipe.X86_FEATURES)
     assert {r[0]: r[1] for r in rows} == dict(recipe.X86_FEATURES)
     assert {r[0]: r[2] for r in rows if r[2] != "-"} == dict(recipe._X86_NEEDS)
     assert {r[0]: (r[3],) for r in rows} == {key: schema.keys[key].cpuinfo for key in recipe.X86_FEATURES}
-    flag_rows = re.search(r"X86_FLAG_TABLE=\((.*?)\n\)", text, re.S).group(1)
+    flag_rows = found_group(r"X86_FLAG_TABLE=\((.*?)\n\)", text, re.S)
     flags = [row.split() for row in re.findall(r'"([^"]+)"', flag_rows)]
     assert [(r[0], tuple(r[1:])) for r in flags] == list(recipe._X86_FLAGS.items())
     plan = recipe.plan_build(parse_profile(AVX512_PC), purpose="device-runtime", placement="cross", backend="cpu",
@@ -327,7 +334,7 @@ def test_the_config_stage_names_the_same_missing_avx512_parts_as_the_recipe(flag
                             capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == missing == " ".join(avx512_missing(flags.split(",") if flags else []))
-    assert re.search(r'^X86_AVX512_SET="([^"]+)"', script.read_text(encoding="utf-8"), re.M).group(1) == \
+    assert found_group(r'^X86_AVX512_SET="([^"]+)"', script.read_text(encoding="utf-8"), re.M) == \
         " ".join(AVX512_SET)
 
 
@@ -360,7 +367,9 @@ def test_cmake_reads_the_toolchain_file_before_the_plan_is_written(image):
 @pytest.mark.skipif(shutil.which("cmake") is None, reason="needs CMake")
 def test_the_generated_toolchain_file_is_valid_for_cmake_itself(image):
     """Without the stub cmake: the real CMake reads the toolchain file the config stage wrote."""
-    path = os.pathsep.join([str(image.toolchain), os.path.dirname(shutil.which("cmake")), "/usr/bin", "/bin"])
+    cmake = shutil.which("cmake")
+    assert cmake is not None
+    path = os.pathsep.join([str(image.toolchain), os.path.dirname(cmake), "/usr/bin", "/bin"])
 
     result = config_with(image, RK3566, PATH=path)
 
@@ -467,7 +476,7 @@ def script_list(name: str) -> set:
     import re
     from conftest import REPO_ROOT
     text = (REPO_ROOT / "targets" / "Rockchip" / "modules" / "config_module.sh").read_text(encoding="utf-8")
-    return set(re.search(rf'{name}=" (.*?) "', text, re.S).group(1).replace("\\\n", " ").upper().split()) - {"AUTO"}
+    return set(found_group(rf'{name}=" (.*?) "', text, re.S).replace("\\\n", " ").upper().split()) - {"AUTO"}
 
 
 def test_every_quantization_method_of_the_pinned_llama_quantize_is_listed():
@@ -768,7 +777,7 @@ def sized_files(monkeypatch, board_package, folder, sizes):
 def disk_rule_refusal(needed, free, total=100 * 10 ** 9):
     """The refusal of the framework's disk rule (orchestrator/Core/disk_plan.py) for the package on the output disk."""
     from orchestrator.Core import disk_plan
-    usage = namedtuple("usage", "total used free")(total, total - free, free)
+    usage = shutil._ntuple_diskusage(total, total - free, free)
     check = disk_plan.room(Path("."), needed, label="output", disk_usage=lambda _path: usage)
     problem = disk_plan.refusal([check], "the package for the board")
     return None if problem is None else str(problem)
@@ -943,7 +952,7 @@ def test_the_package_refuses_the_options_the_build_recipe_never_sets():
 
     from orchestrator.runtime.build.recipe import NEVER_SET
     text = (REPO_ROOT / "targets" / "Rockchip" / "modules" / "target_module.sh").read_text(encoding="utf-8")
-    names = re.search(r"^NEVER_SET_OPTIONS=\(([^)]*)\)", text, re.M).group(1).split()
+    names = found_group(r"^NEVER_SET_OPTIONS=\(([^)]*)\)", text, re.M).split()
     assert names == list(NEVER_SET)
 
 
@@ -955,7 +964,7 @@ def test_a_module_s_own_cmake_call_refuses_what_every_build_keeps_off():
     from orchestrator.runtime.build.recipe import DEPRECATED_DOWNLOAD_OPTIONS, DOWNLOAD_OPTIONS_OFF
     for target in SHARED_STAGE_TARGETS:
         text = (REPO_ROOT / "targets" / target / "modules" / "target_module.sh").read_text(encoding="utf-8")
-        names = re.search(r"^DOWNLOAD_OFF_OPTIONS=\(([^)]*)\)", text, re.M).group(1).split()
+        names = found_group(r"^DOWNLOAD_OFF_OPTIONS=\(([^)]*)\)", text, re.M).split()
         assert names == [*DOWNLOAD_OPTIONS_OFF, *DEPRECATED_DOWNLOAD_OPTIONS], target
 
 
@@ -1025,7 +1034,7 @@ def test_the_shell_s_project_include_pattern_is_the_recipe_s():
     assert refused == names[:5]
     for target in SHARED_STAGE_TARGETS:
         text = (REPO_ROOT / "targets" / target / "modules" / "target_module.sh").read_text(encoding="utf-8")
-        pattern = re.search(r"^SCRIPT_VARIABLE_PATTERN='([^']*)'$", text, re.M).group(1)
+        pattern = found_group(r"^SCRIPT_VARIABLE_PATTERN='([^']*)'$", text, re.M)
         shell = re.compile(pattern.replace("[:space:]", r"\s"))  # the POSIX class in Python's spelling
         assert [n for n in names if shell.search(n)] == refused, target
 
@@ -1082,6 +1091,7 @@ def _board_package():
     from conftest import REPO_ROOT
     spec = importlib.util.spec_from_file_location(
         "board_package", REPO_ROOT / "targets" / "Rockchip" / "scripts" / "board_package.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     before, sys.dont_write_bytecode = sys.dont_write_bytecode, True
     try:
@@ -1362,6 +1372,7 @@ def test_the_clone_default_is_a_pin_place_of_every_shipped_target():
     from orchestrator.runtime.build import pins
     from orchestrator.runtime.catalog import load_catalog
     source = load_catalog().llama_cpp.source
+    assert source is not None
     places = [p for p in pins.pin_places(source) if "--clone-llama-cpp" in p.what]
     assert {(p.path, p.kind) for p in places} == {
         (f"targets/{t}/modules/source_module.sh", "derived") for t in SHARED_STAGE_TARGETS}
@@ -1379,7 +1390,9 @@ def test_a_clone_default_off_the_pin_is_a_mismatch(tmp_path):
     (root / "targets" / "Board" / "modules").mkdir(parents=True)
     (root / "targets" / "Board" / "modules" / "source_module.sh").write_text(
         '#!/bin/bash\nLLAMA_CPP_PIN_TAG="b4009"\nLLAMA_CPP_PIN_COMMIT="' + "1" * 40 + '"\n')
-    bad = {(p.what.split()[0], p.found) for p in pins.mismatches(pins.pin_places(load_catalog().llama_cpp.source, root))}
+    source = load_catalog().llama_cpp.source
+    assert source is not None
+    bad = {(p.what.split()[0], p.found) for p in pins.mismatches(pins.pin_places(source, root))}
     assert bad == {("LLAMA_CPP_PIN_TAG", "b4009"), ("LLAMA_CPP_PIN_COMMIT", "1" * 40)}
 
 
@@ -1616,18 +1629,18 @@ def test_the_template_plans_an_arm_cpu_with_the_same_functions_as_the_rockchip_t
     for name in ("arm_feature_value", "plan_c_compiler_version", "sme_problem", "plan_arm_cpu"):
         assert f"\n{name}() {{" in rockchip
     schema = load_schema()
-    table = re.search(r"ARM_TAG_TABLE=\((.*?)\n\)", rockchip, re.S).group(1)
+    table = found_group(r"ARM_TAG_TABLE=\((.*?)\n\)", rockchip, re.S)
     rows = [row.split() for row in re.findall(r'"([^"]+)"', table)]
     assert [(r[0], r[1]) for r in rows] == list(recipe.ARM_ARCH_TAGS)
     assert {r[0]: tuple(r[2].split(",")) for r in rows} == {r[0]: schema.keys[r[0]].cpuinfo for r in rows}
     assert {r[0]: r[3] for r in rows if r[3] != "-"} == dict(recipe.ARM_NEEDS)
-    unusable = re.search(r"ARM_UNUSABLE_TABLE=\((.*?)\n\)", rockchip, re.S).group(1)
+    unusable = found_group(r"ARM_UNUSABLE_TABLE=\((.*?)\n\)", rockchip, re.S)
     rows = [row.split(" ", 2) for row in re.findall(r'"([^"]+)"', unusable)]
     assert {r[0]: r[2] for r in rows} == dict(recipe.ARM_UNUSABLE)
     assert {r[0]: tuple(r[1].split(",")) for r in rows} == \
         {key: schema.keys[key].cpuinfo for key in recipe.ARM_UNUSABLE}
-    assert re.search(r"^SME_GCC_MIN=(\d+)$", rockchip, re.M).group(1) == str(recipe.SME_COMPILER_MIN["gcc"][0])
-    assert re.search(r"^SME_CLANG_MIN=(\d+)$", rockchip, re.M).group(1) == str(recipe.SME_COMPILER_MIN["clang"][0])
+    assert found_group(r"^SME_GCC_MIN=(\d+)$", rockchip, re.M) == str(recipe.SME_COMPILER_MIN["gcc"][0])
+    assert found_group(r"^SME_CLANG_MIN=(\d+)$", rockchip, re.M) == str(recipe.SME_COMPILER_MIN["clang"][0])
 
 
 def _arm_profile(text, **values):

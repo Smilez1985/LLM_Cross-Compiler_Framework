@@ -94,6 +94,7 @@ def test_a_build_gets_its_own_copy_readable_for_the_container_and_the_original_s
     build.mkdir()
     me.write(state, "t", {"LOCAL_X": value("c")})
     copy = me.stage(state, "t", build)
+    assert copy is not None
     assert copy == build / "local" / "local.env" and copy.read_text() == me.path_for(state, "t").read_text()
     assert stat.S_IMODE(copy.stat().st_mode) & 0o044 == 0o044, "the container's user reads it through the mount"
     assert stat.S_IMODE(me.path_for(state, "t").stat().st_mode) == 0o600

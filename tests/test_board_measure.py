@@ -131,7 +131,8 @@ def test_the_record_is_kept_per_board_with_its_version(tmp_path):
     measure.save(tmp_path, device, record())
     again = measure.load(tmp_path, device)
     assert again is not None and again.steps == record().steps and again.version == measure.MEASURE_VERSION
-    assert measure.board_limits(tmp_path, device).ctx == measure.derive(record()).ctx
+    limits = measure.board_limits(tmp_path, device)
+    assert limits is not None and limits.ctx == measure.derive(record()).ctx
     path = tmp_path / "hardware" / "devices" / f"{device}.limits.json"
     data = path.read_text().replace(f'"version": {measure.MEASURE_VERSION}', '"version": 99')
     path.write_text(data)
@@ -167,6 +168,7 @@ class TestTheStartScriptTakesTheMeasurement:
 
     def run(self, home, *args):
         script = home / launcher.INSTALL_REL / "current" / launcher.START_SCRIPT
+        assert tdr.SHELL is not None
         return subprocess.run([tdr.SHELL, str(script), *args], env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
                               capture_output=True, text=True, timeout=60, cwd=str(home))
 

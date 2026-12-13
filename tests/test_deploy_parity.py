@@ -11,6 +11,7 @@ Each handler calls the core step of the CLI (monkeypatched here), confirmations 
 the deploy and every probe run off the GUI thread, and every text exists in English and German.
 """
 
+import inspect
 import string
 import threading
 import time
@@ -41,7 +42,7 @@ def board():
 @pytest.fixture
 def window_framework(make_framework, tmp_path):
     from test_input_history import framework as make_window_framework
-    return make_window_framework.__wrapped__(make_framework, tmp_path)
+    return inspect.unwrap(make_window_framework)(make_framework, tmp_path)
 
 
 @pytest.fixture
@@ -50,7 +51,7 @@ def told(monkeypatch):
     from orchestrator.gui import plain
 
     class Shown(list):
-        pass
+        state: SimpleNamespace   # the answer the boxes give (told.state.answer)
 
     shown = Shown()
     state = SimpleNamespace(answer=plain.QMessageBox.StandardButton.No)
@@ -121,7 +122,8 @@ def test_cli_paths_name_objects_of_the_two_tabs(qapp, window_framework):
     from orchestrator.gui.builder_tab import BuilderTab
     from orchestrator.gui.deployment_window import DeploymentWindow
     from orchestrator.gui.menus import deploy
-    tabs = {deploy.DEPLOYMENT_TAB: DeploymentWindow(window_framework), deploy.BUILDER_TAB: BuilderTab(window_framework)}
+    builder = BuilderTab(window_framework)
+    tabs = {deploy.DEPLOYMENT_TAB: DeploymentWindow(window_framework), deploy.BUILDER_TAB: builder}
     try:
         assert set(deploy.CLI_PATHS.values()) <= set(deploy.TAB_OBJECTS)
         for name, tab in deploy.TAB_OBJECTS.items():
@@ -133,7 +135,7 @@ def test_cli_paths_name_objects_of_the_two_tabs(qapp, window_framework):
         assert all(reason for reason in deploy.MACHINE_ONLY.values())
         assert deploy.install(None, None) is None
     finally:
-        tabs[deploy.BUILDER_TAB]._build_timer.stop()
+        builder._build_timer.stop()
 
 
 def test_the_main_window_has_every_object(qapp, tmp_path, monkeypatch, memory_keyring):
@@ -241,7 +243,7 @@ class TestDeploymentTab:
         reads = []
         monkeypatch.setattr(win.host_keys, "start", lambda host, port, then, step="": reads.append(
             (host, port, step)) or then(trusted))
-        win.reads = reads
+        setattr(win, "reads", reads)   # the host-key reads the window started, for the tests
         return win
 
     def select_build(self, win, build):
@@ -320,7 +322,9 @@ class TestDeploymentTab:
         (ok, msg), = done
         assert ok and str(package) in msg, "the package with its full path"
         assert "dropped 2 time(s)" in msg and "41 s" in msg
+        assert worker.device_id is not None
         device = TrustedDevices(Path(window_framework.config.user_state_dir)).get(worker.device_id)
+        assert device is not None
         assert (device.label, device.port, device.trusted_via) == ("Shed board", 2222, "gui")
         assert f"Trusted board {device.device_id} (Shed board)" in msg
         assert worker.model_name == "smol-q4_0.gguf"

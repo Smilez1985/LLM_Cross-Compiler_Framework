@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -154,10 +155,11 @@ def test_connect_stored_refuses_a_weaker_board_in_enterprise_mode(tmp_path, sess
 
 def test_the_ai_device_service_refuses_a_weaker_board_in_enterprise_mode(tmp_path, sessions):
     from orchestrator.runtime.device import service
-    from orchestrator.runtime.device.trusted import record_key_tier
+    from orchestrator.runtime.device.trusted import TrustedDevice, record_key_tier
     record_key_tier(tmp_path, DEVICE, "dropbear")
-    device = SimpleNamespace(device_id=DEVICE, label="garage", host=HOST, port=22, fingerprint=FP, user="dietpi",
-                             address=f"{HOST}:22")
+    # a stand-in for the trusted board with only what connect reads
+    device = cast(TrustedDevice, SimpleNamespace(device_id=DEVICE, label="garage", host=HOST, port=22,
+                                                 fingerprint=FP, user="dietpi", address=f"{HOST}:22"))
     with pytest.raises(service.DeviceRuntimeError) as refused:
         service.connect(device, tmp_path, "dietpi", FP, step="probe", mode="enterprise")
     assert refused.value.code == "needs_person" and "no tool can" in refused.value.next
@@ -363,8 +365,9 @@ def test_the_switch_moves_a_stored_boards_data_and_record_to_its_new_device_id(t
     new_id = device_id_for_host_key(ssh_trust.fingerprint(new_key))
     assert switch.new_id == new_id and switch.old_id == old.device_id and switch.port == 2222
     devices = TrustedDevices(tmp_path)
-    assert devices.get(old.device_id) is None and devices.get(new_id).port == 2222
-    assert devices.get(new_id).label == "garage" and devices.key_tier(new_id) == "root"
+    new = devices.get(new_id)
+    assert devices.get(old.device_id) is None and new is not None and new.port == 2222
+    assert new.label == "garage" and devices.key_tier(new_id) == "root"
     assert ProfileStore(tmp_path).load_device(new_id) is not None
     assert ProfileStore(tmp_path).load_device(old.device_id) is None
     assert "probe" in switch.data.moved

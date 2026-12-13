@@ -6,6 +6,7 @@ deleted by a repair.
 """
 
 import ast
+import dataclasses
 import os
 import stat
 from pathlib import Path
@@ -183,6 +184,7 @@ def test_oracle_changes_nothing(open_state):
     assert finding.code == "state.permissions" and finding.repair_id == "state.tighten"
     assert finding.where == str(open_state) and "other users" in finding.why.lower()
     offer = offer_for(framework, finding)
+    assert offer.plan is not None
     assert offer.verdict == "miracle" and offer.plan.steps[0].before == "0755" and offer.plan.steps[0].after == "0700"
     assert stat.S_IMODE(open_state.stat().st_mode) == 0o755, "looking changes nothing"
     assert not (open_state / "mojo").exists() and framework.tool_registry.audit.entries == []
@@ -210,6 +212,7 @@ def test_chmod_is_compare_and_swap_on_the_folder(open_state):
     framework = framework_with(open_state)
     finding = check_user_state(framework)[0]
     plan = state_repair.plan(framework, finding)
+    assert plan is not None
     os.chmod(open_state, MODE_750)          # someone changed it after the plan was shown
     result = apply_repair(framework, "state.permissions", actor="cli", expect_sha256=plan.sha256())
     assert result.outcome == "plan_changed" and "nothing was changed" in result.reason
@@ -281,8 +284,8 @@ def test_a_second_miracle_is_refused(open_state):
 @POSIX
 def test_still_present_is_reported_honestly(open_state, monkeypatch):
     framework = framework_with(open_state)
-    monkeypatch.setitem(REPAIRS, "state.tighten", REPAIRS["state.tighten"].__class__(
-        **{**REPAIRS["state.tighten"].__dict__, "apply_step": lambda fw, step: None}))
+    monkeypatch.setitem(REPAIRS, "state.tighten", dataclasses.replace(
+        REPAIRS["state.tighten"], apply_step=lambda fw, step: None))
     result = apply_repair(framework, "state.permissions", actor="cli")
     assert result.outcome == "still_present" and "still finds the problem" in result.reason
     assert [e["outcome"] for e in framework.tool_registry.audit.entries] == ["started", "ok"]
@@ -305,10 +308,11 @@ def test_the_engine_applies_only_a_harmless_plan_whoever_asks(open_state, monkey
     for kind, verdict in (("delete", "deletion_list"), ("widen", "person"), ("system", "admin")):
         def plan(framework, finding, kind=kind):
             base = real.plan(framework, finding)
+            assert base is not None
             return base.model_copy(update={"steps": base.steps + (RepairStep(kind=kind, target_label="x",
                                                                              undoable=True),)})
-        monkeypatch.setitem(REPAIRS, "state.tighten", real.__class__(
-            **{**real.__dict__, "plan": plan, "apply_step": lambda fw, step: applied.append(step)}))
+        monkeypatch.setitem(REPAIRS, "state.tighten", dataclasses.replace(
+            real, plan=plan, apply_step=lambda fw, step: applied.append(step)))
         framework = framework_with(open_state)
         finding = check_user_state(framework)[0]
         assert offer_for(framework, finding).verdict == verdict
@@ -335,6 +339,7 @@ def test_switch_intact_moves_to_an_intact_build_only(tmp_path):
     found = [f for f in check_runtime(framework) if f.code == "runtime.build.missing"]
     assert found and found[0].repair_id == "runtime.switch_intact"
     offer = offer_for(framework, found[0])
+    assert offer.plan is not None
     assert offer.verdict == "miracle" and offer.plan.steps[0].after == build.build_id[:16]
     result = apply_repair(framework, "runtime.build.missing", actor="cli", expect_sha256=offer.plan.sha256())
     assert result.outcome == "repaired", result.reason

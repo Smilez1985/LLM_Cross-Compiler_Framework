@@ -28,14 +28,14 @@ import shlex
 import sys
 import threading
 import unicodedata
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any, Dict, Optional, Sequence
 
 MCP_SERVE = ("mcp", "serve")   # the arguments after the CLI's options that start the MCP server over stdio
 ACP_AGENT = ("acp",)           # ... and Ditto as an ACP agent
 
 
-def launch_command(app_root: Path, windows: Optional[bool] = None,
+def launch_command(app_root: PurePath, windows: Optional[bool] = None,
                    command: Sequence[str] = MCP_SERVE) -> Dict[str, Any]:
     """How another program starts the framework over stdio (the current interpreter, so the venv is used): the MCP
     server by default, `command` for another front end (ACP_AGENT). -P keeps the folder the program starts it in off
@@ -85,7 +85,7 @@ def shell_command(argv, windows: Optional[bool] = None) -> str:
 ACP_AGENT_NAME = "llmcf"   # the entry's name in an editor's agent list
 
 
-def acp_entries(app_root: Path, windows: Optional[bool] = None) -> Dict[str, str]:
+def acp_entries(app_root: PurePath, windows: Optional[bool] = None) -> Dict[str, str]:
     """How an editor adds Ditto as an ACP agent: "command" (the command line, for an editor that asks for one), "json"
     (the `agent_servers` entry of a JetBrains IDE's acp.json) and "zed" (the same entry with `"type": "custom"`, as
     Zed's settings.json takes a custom agent). The same launch as the MCP server's entries (this interpreter, -P,

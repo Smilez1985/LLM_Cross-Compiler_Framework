@@ -42,5 +42,6 @@ def test_the_command_line_has_one_check():
               if isinstance(n, ast.Attribute) and n.attr == "isatty" and isinstance(n.value, ast.Attribute)
               and n.value.attr == "stdin"]
     check = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_interactive")
+    assert check.end_lineno is not None
     assert all(check.lineno <= line <= check.end_lineno for line in direct), \
         f"standard input is asked directly at {direct}: use _interactive()"

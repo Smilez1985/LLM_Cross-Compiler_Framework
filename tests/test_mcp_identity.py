@@ -48,7 +48,7 @@ def run(coro):
     return asyncio.run(coro)
 
 
-async def accept(ctx, params):
+async def accept(context, params):
     return ElicitResult(action="accept", content={"approve": True})
 
 

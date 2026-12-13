@@ -351,6 +351,8 @@ def use_references(source: str):
     import ast
     found = []
     for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, (ast.expr, ast.stmt)):   # only these carry a line and a name
+            continue
         names = []
         if isinstance(node, ast.Attribute):
             names.append(node.attr)

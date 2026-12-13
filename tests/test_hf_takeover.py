@@ -8,6 +8,7 @@ import os
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
@@ -17,6 +18,9 @@ from orchestrator.Core.hf_hub import HubFile
 from orchestrator.Core.trash import Trash, tree_size
 from orchestrator.tools.local_files import LocalFiles
 from test_hf_gui_download import CONFIG, OLD_COMMIT, WEIGHTS, WEIGHTS_SHA, git_blob_id, old_cache
+
+if TYPE_CHECKING:
+    from orchestrator.Core.framework import FrameworkManager
 
 REPO = "acme/tiny-GGUF"
 
@@ -430,7 +434,7 @@ class TestTheBrowsersTakeOver:
         class Manager:
             def take_over(self, files, stop=None, progress=None):
                 started.set()
-                assert stop.wait(10)
+                assert stop is not None and stop.wait(10)
                 return hf_takeover.TakeOverResult(stopped=True)
 
             def old_copies_plan(self):
@@ -476,7 +480,7 @@ class TestTheCommandLinesTakeOver:
 
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
-                self.framework_manager = framework
+                self.framework_manager = cast("FrameworkManager", framework)   # a stand-in framework
                 return self
 
         def invoke(answer=None, terminal=True):

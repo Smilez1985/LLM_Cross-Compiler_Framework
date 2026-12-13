@@ -104,9 +104,11 @@ def test_no_runs_nothing_and_escape_is_a_no(qapp, main_window, monkeypatch):  # 
     win = ready_window(main_window, qapp)
     monkeypatch.setattr(ns, "child_argv", lambda *a, **k: pytest.fail("a No ran the command"))
     dialog = ask_to_run(win, "trash.show", lang="en")
+    assert dialog is not None
     dialog.btn_no.click()
     assert dialog.decided is False and dialog.worker_thread is None and not dialog.isVisible()
     again = ask_to_run(win, "trash.show", lang="en")
+    assert again is not None
     QTest.keyClick(again, Qt.Key.Key_Escape)
     QTest.keyClick(again, Qt.Key.Key_Return)   # Enter on the question is the default button: No
     assert again.decided is False and again.worker_thread is None
@@ -121,6 +123,7 @@ def test_a_secret_goes_through_stdin_and_appears_nowhere(qapp, main_window, monk
     fake_child(monkeypatch, "import sys\nvalue = sys.stdin.readline().strip()\nprint('got', len(value))\n"
                             "print('echo', value)")
     dialog = ask_to_run(win, NextStep("secrets.set", {"name": "hf_token"}), lang="en")
+    assert dialog is not None
     field = dialog.secret_fields["value"]
     assert not dialog.btn_yes.isEnabled(), "Yes waits for the hidden value"
     assert field.echoMode() == field.EchoMode.Password
@@ -143,6 +146,7 @@ def test_cancel_stops_the_command(qapp, main_window, monkeypatch):  # noqa: F811
     win = ready_window(main_window, qapp)
     fake_child(monkeypatch, "import time\nprint('start', flush=True)\ntime.sleep(60)")
     dialog = ask_to_run(win, "trash.show", lang="en")
+    assert dialog is not None
     dialog.btn_yes.click()
     assert wait_for(qapp, lambda: "start" in dialog.output.toPlainText(), 30)
     dialog.btn_cancel.click()

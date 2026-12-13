@@ -2,6 +2,7 @@
 launch line, following the open window, fail closed for an unknown set, the refusal's next step, and the watcher."""
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -82,7 +83,8 @@ def test_the_framework_sets_name_only_catalogue_tools_and_windows_and_compact_fi
             assert s.tools <= KNOWN_TOOLS, (s.name, sorted(s.tools - KNOWN_TOOLS))
             assert set(BASE) <= s.tools
         assert set(s.windows) <= set(WINDOW_IDS)
-    assert len(sets[COMPACT_SET].tools) <= MAX_LISTED_TOOLS
+    compact = sets[COMPACT_SET].tools
+    assert compact is not None and len(compact) <= MAX_LISTED_TOOLS
     assert sets["wizard"].windows == ("module_wizard",) and sets["upstream"].holds("search_upstream")
 
 
@@ -215,8 +217,8 @@ def test_the_mcp_server_watcher_includes_the_tool_sets(registry, tmp_path):
     pytest.importorskip("mcp")
     from types import SimpleNamespace
 
-    from orchestrator.mcp_server import ServerEvents
-    events = ServerEvents(registry, SimpleNamespace(), bus=None)
+    from orchestrator.mcp_server import CallerBus, ServerEvents
+    events = ServerEvents(registry, SimpleNamespace(), bus=CallerBus())
     before = events._files()
     registry.tool_sets.store.save("mine", ["start_build"])
     assert events._files() != before
@@ -239,6 +241,7 @@ def test_own_sets_file_is_private(registry):
     if os.name == "posix":
         assert not stat.S_IMODE(os.stat(store.path).st_mode) & 0o077
     again = ToolSetStore(store.state_dir, store.builtin_path).get("mine")
+    assert again is not None
     assert again.tools == frozenset({"start_build", "list_devices", *BASE}) and again.windows == ("boards",)
 
 
@@ -259,10 +262,11 @@ def cli_run(registry, monkeypatch):
     from click.testing import CliRunner
 
     from orchestrator import cli as cli_module
+    from orchestrator.Core.framework import FrameworkManager
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))   # a stand-in
             return self
 
     def invoke(*args, terminal=True, input=None):

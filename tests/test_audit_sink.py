@@ -14,9 +14,11 @@ path always has one, which is what device_audit takes first, and no module an AI
 """
 
 import ast
+import inspect
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from conftest import REPO_ROOT
@@ -56,7 +58,7 @@ def booted(state: Path):
 @pytest.fixture
 def window_framework(make_framework, tmp_path):
     from test_input_history import framework as make_window_framework
-    return make_window_framework.__wrapped__(make_framework, tmp_path)
+    return inspect.unwrap(make_window_framework)(make_framework, tmp_path)
 
 
 # --- the one function -------------------------------------------------------------------------------------------------
@@ -105,7 +107,8 @@ def test_a_cli_consent_needs_no_booted_framework_and_is_written_once(tmp_path, m
     def refuse_boot():
         raise AssertionError("a consent boots nothing")
 
-    ctx = SimpleNamespace(_initialized=False, framework_manager=None, require_framework=refuse_boot)
+    ctx = cast(cli_module.FrameworkContext,   # a stand-in context
+               SimpleNamespace(_initialized=False, framework_manager=None, require_framework=refuse_boot))
     monkeypatch.setattr(cli_module, "_state_dir", lambda c: state)
     cli_module._record_consent(ctx, "device_runtime_systemd", {"device": DEVICE}, "sudo -n allowed")
     rows = per_user_rows(state)
@@ -115,7 +118,8 @@ def test_a_cli_consent_needs_no_booted_framework_and_is_written_once(tmp_path, m
     other = tmp_path / "other"
     other.mkdir()
     framework = booted(other)
-    ctx = SimpleNamespace(_initialized=True, framework_manager=framework, require_framework=refuse_boot)
+    ctx = cast(cli_module.FrameworkContext,   # a stand-in context
+               SimpleNamespace(_initialized=True, framework_manager=framework, require_framework=refuse_boot))
     monkeypatch.setattr(cli_module, "_state_dir", lambda c: other)
     cli_module._record_consent(ctx, "device_runtime_untrusted_model", {"device": DEVICE, "model_sha256": "d" * 64},
                                "an untrusted model may run")

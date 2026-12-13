@@ -9,6 +9,7 @@ import hashlib
 import inspect
 import json
 import os
+from typing import cast
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ from orchestrator.runtime import server_policy
 from orchestrator.runtime.build.executor import BuildExecutor, BuildResult, ContainerEngine
 from orchestrator.runtime.build.recipe import ToolchainInfo, plan_build
 from orchestrator.runtime.build.store import BuildStore
-from orchestrator.runtime.build.verify import Check, VerifyReport
+from orchestrator.runtime.build.verify import Check, Verifier, VerifyReport
 from orchestrator.runtime.catalog import load_catalog
 from orchestrator.runtime.profile import read_profile
 from tests.hosts import image_registry
@@ -64,7 +65,8 @@ def stored(tmp_path, placement="native", builder_image=None, activate=True):
     toolchain = GCC if placement == "native" else ToolchainInfo(host_os="linux", host_arch="x86_64")
     plan = plan_build(Z1, purpose="host-runtime", placement=placement, backend="cpu", catalog=CATALOG,
                       toolchain=toolchain)
-    build = store.build(plan, source=tmp_path, executor=Exec(builder_image), verifier=Verified(),
+    executor = cast(BuildExecutor, Exec(builder_image))   # stand-ins for the executor and the verifier
+    build = store.build(plan, source=tmp_path, executor=executor, verifier=cast(Verifier, Verified()),
                         host=("linux", "x86_64"))
     if activate:
         store.activate(build.build_id)

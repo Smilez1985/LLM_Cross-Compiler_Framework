@@ -100,7 +100,9 @@ def test_template_uses_the_current_llama_cpp_layout_and_no_tmp():
     rockchip = stage_code(REPO_ROOT / "targets" / "Rockchip")
     for name in ("GGUF_CONVERT_TYPES", "GGUF_QUANT_TYPES", "GGUF_NEEDS_IMATRIX", "GGUF_WANTS_IMATRIX"):
         pattern = re.compile(rf'^{name}=".*?"$', re.M | re.S)
-        assert pattern.search(text).group(0) == pattern.search(rockchip).group(0), name
+        ours, theirs = pattern.search(text), pattern.search(rockchip)
+        assert ours is not None and theirs is not None, name
+        assert ours.group(0) == theirs.group(0), name
 
 
 def test_the_shipped_runners_are_the_same_deprecated_hand_over_to_the_framework():

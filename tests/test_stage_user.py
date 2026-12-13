@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, Optional, cast
 
 import pytest
 
@@ -390,12 +390,13 @@ def _decided():
 
 
 def _docker_inspect(**changes):
-    attrs = {"Config": {"User": "0:0"},
-             "HostConfig": {"CapAdd": ["CAP_SETUID", "CAP_SETGID"], "CapDrop": ["ALL"],
-                            "SecurityOpt": ["no-new-privileges:true"], "ReadonlyRootfs": True, "Privileged": False,
-                            "NetworkMode": "none"},
-             "Mounts": [{"Destination": "/build-cache/work", "RW": True},
-                        {"Destination": "/build-cache/input-model", "RW": False}]}
+    attrs: Dict[str, Any] = {
+        "Config": {"User": "0:0"},
+        "HostConfig": {"CapAdd": ["CAP_SETUID", "CAP_SETGID"], "CapDrop": ["ALL"],
+                       "SecurityOpt": ["no-new-privileges:true"], "ReadonlyRootfs": True, "Privileged": False,
+                       "NetworkMode": "none"},
+        "Mounts": [{"Destination": "/build-cache/work", "RW": True},
+                   {"Destination": "/build-cache/input-model", "RW": False}]}
     for key, value in changes.items():
         part, _, name = key.partition("__")
         if name:
@@ -446,7 +447,8 @@ def test_podmans_inspect_relative_to_its_defaults_and_its_effective_set():
                      EffectiveCaps=["CAP_SETGID", "CAP_SETUID"])
     assert sandbox_problem(effective, options, volumes, "podman") is None
     too_many = _docker_inspect(HostConfig__CapAdd=[], HostConfig__CapDrop=dropped[1:])
-    assert "extra CAP_" in sandbox_problem(too_many, options, volumes, "podman")
+    problem = sandbox_problem(too_many, options, volumes, "podman")
+    assert problem is not None and "extra CAP_" in problem
 
 
 def test_the_build_engine_never_starts_a_container_that_differs(engine, client, tmp_path):
@@ -828,7 +830,7 @@ def test_the_framework_helper_is_the_layers_and_both_shipped_targets_only_source
 def test_the_image_inputs_follow_the_frameworks_helper_not_the_targets(tmp_path):
     """The build container image's inputs label covers the staged context: a target's own helper never changes it."""
     from types import SimpleNamespace
-    from orchestrator.Core.builder import BuildEngine
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine
     from orchestrator.utils.build_context import stage_build_context
     app = _app_folder(tmp_path)
     config = SimpleNamespace(target_arch="Hollow", target_pack_sha256="")
@@ -836,7 +838,7 @@ def test_the_image_inputs_follow_the_frameworks_helper_not_the_targets(tmp_path)
     for n, helper in enumerate((HOLLOW_HELPER, None)):
         target = _target_with_hollow_helper(tmp_path / str(n), helper)
         dockerfile = stage_build_context(target, app, tmp_path / f"ctx{n}")
-        labels.append(BuildEngine._image_inputs(config, dockerfile, {}))
+        labels.append(BuildEngine._image_inputs(cast(BuildConfiguration, config), dockerfile, {}))   # a stand-in
     assert labels[0] == labels[1]
 
 
@@ -966,8 +968,10 @@ def test_a_runner_that_replaces_a_part_of_the_helper_is_refused(tmp_path, overri
     runner = MARKED_RUNNER
     assert _TEMPLATE_SOURCE_LINE in runner
     changed = runner.replace(_TEMPLATE_SOURCE_LINE, f"{_TEMPLATE_SOURCE_LINE}{override}\n", 1)
-    name = re.search(r"[A-Za-z_]{4,}", override.replace("function ", "").replace("export ", "")
-                     .replace("unset ", "")).group(0)
+    found = re.search(r"[A-Za-z_]{4,}", override.replace("function ", "").replace("export ", "")
+                      .replace("unset ", ""))
+    assert found is not None
+    name = found.group(0)
     assert runner_text_problem(_target_with_runner(tmp_path / "t", changed, helper=False) / "modules") == \
         STAGE_RUNNER_REPLACES_HELPER.format(name=name)
 

@@ -7,6 +7,7 @@ Every board here is a fake: a temporary home folder, stub programs for sudo, ins
 need a POSIX sh and skip on Windows with their reason; the openssl parts need openssl 1.1.1 or later.
 """
 
+import dataclasses
 import hashlib
 import os
 import shutil
@@ -100,7 +101,9 @@ def _gate_board(tmp_path, *, root_uid: int, signer: BoardSigner, home_signing: b
                "HOME": str(home), "SSH_ORIGINAL_COMMAND": line}
         done = subprocess.run(["sh", str(path)], input=stdin, env=env, capture_output=True, timeout=120)
         return Result(done.returncode, done.stdout.decode(), done.stderr.decode())
-    run.home, run.root = home, home / gate.INSTALL_ROOT_REL
+    # the board's folders, for the tests that look at what the gate wrote there
+    setattr(run, "home", home)
+    setattr(run, "root", home / gate.INSTALL_ROOT_REL)
     return run
 
 
@@ -224,7 +227,7 @@ def test_the_dropbear_tier_puts_gate_and_signing_key_in_root_owned_places_and_th
 @POSIX
 def test_the_dropbear_tier_installs_nothing_when_its_files_are_not_root_owned(tmp_path):
     run, paths, home, _log = _dropbear_board(tmp_path)
-    paths = gate.BoardPaths(**{**paths.__dict__, "root_uid": NOT_ME})
+    paths = dataclasses.replace(paths, root_uid=NOT_ME)
     before = (home / ".ssh" / "authorized_keys").read_text()
     signer = _signer()
     ok, reason = gate.install_dropbear_board(run, PUBLIC, board_ops.bundle(signer), "", paths=paths)
@@ -365,7 +368,6 @@ class _Board:
                 verb = name
                 break
         self.verbs.append(verb)
-        out = io.BytesIO(self.answers.get(verb, "").encode())
 
         class Channel:
             def recv_exit_status(self):
@@ -373,9 +375,14 @@ class _Board:
 
             def shutdown_write(self):
                 pass
-        out.channel = Channel()
-        stdin = io.BytesIO()
-        stdin.channel = out.channel
+
+        class ChannelFile(io.BytesIO):
+            """paramiko's ChannelFile: the bytes and the channel they came over."""
+            def __init__(self, data, channel):
+                super().__init__(data)
+                self.channel = channel
+        out = ChannelFile(self.answers.get(verb, "").encode(), Channel())
+        stdin = ChannelFile(b"", out.channel)
         return stdin, out, io.BytesIO()
 
 
@@ -427,6 +434,7 @@ def test_without_a_person_to_ask_no_weaker_tier_is_ever_set_up(framework_key):
     board = _Board(_answers())
     with pytest.raises(ssh_trust.GateUnavailable) as refused:
         pairing.pair(board, framework_key, board_ops.bundle(_signer()), password="pw")
+    assert refused.value.offer is not None
     assert refused.value.offer.choices == ("openssh", "dropbear", "password")
     assert "Dropbear tier" in str(refused.value) and "dropbear-board=installed" not in board.verbs
 
@@ -572,7 +580,7 @@ def test_the_switch_keeps_dropbear_until_the_separate_yes_and_logs_every_step(fr
             return KeyCheck.of(endpoint, key, "known")
     monkeypatch.setattr("orchestrator.remote.trust.TrustStore", Store)
     fresh = _Board({"root-board=unavailable": "root-board=installed home=removed\n"})
-    fresh.close = lambda: order.append("closed")
+    monkeypatch.setattr(fresh, "close", lambda: order.append("closed"), raising=False)
     monkeypatch.setattr(ssh_trust, "connect", lambda *a, **k: order.append("new-login") or fresh)
     for yes, off in ((("switch",), False), (("switch", "dropbear"), True)):
         order.clear()
@@ -671,7 +679,7 @@ def test_the_mode_is_private_by_default_and_only_the_person_changes_it():
     assert "framework_mode" in PERSON_ONLY_SETTINGS and "never change" in person_only_text("framework_mode")
 
 
-def test_the_tier_of_a_board_shows_in_its_listing_and_mojo_names_the_way_up(tmp_path):
+def test_the_tier_of_a_board_shows_in_its_listing_and_mojo_names_the_way_up(tmp_path, monkeypatch):
     from types import SimpleNamespace
 
     from orchestrator.Core.mojo.checks import devices
@@ -686,14 +694,13 @@ def test_the_tier_of_a_board_shows_in_its_listing_and_mojo_names_the_way_up(tmp_
             return b"board-key"
     from orchestrator.utils import ssh_trust
     store = TrustedDevices(tmp_path)
-    old = ssh_trust.fingerprint
     try:
-        ssh_trust.fingerprint = lambda key: "SHA256:" + "B" * 43
+        monkeypatch.setattr(ssh_trust, "fingerprint", lambda key: "SHA256:" + "B" * 43)
         device = store.record("board.example.com", 22, "dietpi", Key(), via="cli", paired=True, label="garage")
     except Exception as e:  # noqa: BLE001
         pytest.skip(f"the trusted store needs a real key here ({e.__class__.__name__})")
     finally:
-        ssh_trust.fingerprint = old
+        monkeypatch.undo()
     record_key_tier(tmp_path, device.device_id, "dropbear")
     assert TrustedDevices(tmp_path).key_tier(device.device_id) == "dropbear"
     assert person_steps.trusted_rows(tmp_path)[0]["key_tier"] == "dropbear"

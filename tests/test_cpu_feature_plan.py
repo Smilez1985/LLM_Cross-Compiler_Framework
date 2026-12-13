@@ -121,7 +121,8 @@ def test_sme_needs_a_compiler_that_knows_it():
     assert arm_arch(sme, ("gcc", "13.3")) == "armv8.2-a+dotprod+fp16+sve+sve2"
     assert arm_arch(sme, ("gcc", "14.2")) == "armv8.2-a+dotprod+fp16+sve+sve2+sme"
     assert arm_arch(sme, ("clang", "18.1.3")) == "armv8.2-a+dotprod+fp16+sve+sve2+sme"
-    assert "compiler too old" in sme_problem(("gcc", "12.2")) and sme_problem(("gcc", "14.2")) is None
+    too_old = sme_problem(("gcc", "12.2"))
+    assert too_old is not None and "compiler too old" in too_old and sme_problem(("gcc", "14.2")) is None
     _march, _used, unusable = arm_plan(sme, ("gcc", "12.2"))
     assert unusable == [{"feature": "SME", "reason": sme_problem(("gcc", "12.2"))}]
 

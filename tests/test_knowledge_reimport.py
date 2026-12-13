@@ -59,6 +59,7 @@ def test_oracle_finds_the_old_import_and_the_plan_shows_pages_and_size(make_rag,
     (finding,) = [f for f in check_community(framework) if f.code == CODE]
     assert "knowledge pack npu-guide" in finding.message and "search_knowledge(topic=...)" in finding.why
     offer = offer_for(framework, finding)
+    assert offer.plan is not None
     assert offer.verdict == "miracle_yes" and offer.plan.repair_class() == "person_yes"
     assert offer in miracle_acts([offer]), "Mojo Miracle is offered for it"
     (step,) = plan_steps(offer)

@@ -91,6 +91,12 @@ def vault(tmp_path, **kwargs) -> SecretsManager:
     return sm
 
 
+def failure(sm: SecretsManager) -> vault_key.StorageError:
+    """The storage error of a vault whose initialize() failed (it always names one then)."""
+    assert sm.storage_error is not None
+    return sm.storage_error
+
+
 def store_json(sm) -> dict:
     return json.loads(sm.secrets_file.read_text(encoding="utf-8"))
 
@@ -171,7 +177,7 @@ class TestKeyring:
         sm = SecretsManager(tmp_path / "state")
 
         assert sm.initialize() is False
-        error = sm.storage_error
+        error = failure(sm)
         assert error.code == "storage.keyring_unavailable"
         for choice in ("secret_storage", "helper", "passphrase", "insecure", "ephemeral"):
             assert choice in error.message
@@ -184,8 +190,8 @@ class TestKeyring:
         use_backend(backend_class(get=lambda self, s, u: None, set_=lambda self, s, u, p: None)())
         sm = SecretsManager(tmp_path / "state")
         assert sm.initialize() is False
-        assert sm.storage_error.code == "storage.keyring_unavailable"
-        assert "does not keep" in sm.storage_error.message
+        assert failure(sm).code == "storage.keyring_unavailable"
+        assert "does not keep" in failure(sm).message
         assert not (tmp_path / "state").exists()
 
     def test_hung_keyring_probe_times_out_within_three_seconds(self, use_backend, tmp_path):
@@ -201,8 +207,8 @@ class TestKeyring:
             assert sm.initialize() is False
             elapsed = time.monotonic() - start
             assert elapsed <= vault_key.PROBE_TIMEOUT + 1.0, elapsed
-            assert sm.storage_error.code == "storage.keyring_unavailable"
-            assert "did not answer" in sm.storage_error.message
+            assert failure(sm).code == "storage.keyring_unavailable"
+            assert "did not answer" in failure(sm).message
             assert not (tmp_path / "state").exists() and backend.store == {}
         finally:
             release.set()
@@ -250,7 +256,7 @@ class TestKeyring:
 
         fresh = vault(tmp_path)
 
-        assert fresh._load_failed and "missing" in fresh.load_error
+        assert fresh._load_failed and fresh.load_error is not None and "missing" in fresh.load_error
         assert fresh.get_secret("hf_token") is None
         assert fresh.set_secret("openai_api_key", KEY) is False
         assert fresh.secrets_file.read_bytes() == before
@@ -351,7 +357,7 @@ class TestLocationAndLock:
         sm = SecretsManager(repo / "config")
 
         assert sm.initialize() is False
-        assert sm.storage_error.code == "storage.in_git_tree" and str(repo) in sm.storage_error.message
+        assert failure(sm).code == "storage.in_git_tree" and str(repo) in failure(sm).message
         assert sm.set_secret("hf_token", HF) is False
         assert not (repo / "config").exists()
         assert git_work_tree(tmp_path / "elsewhere" / "secrets.store") is None
@@ -363,7 +369,7 @@ class TestLocationAndLock:
         (tmp_path / "state").mkdir()
         os.symlink(repo / "secrets.store", tmp_path / "state" / "secrets.store")
         sm = SecretsManager(tmp_path / "state")
-        assert sm.initialize() is False and sm.storage_error.code == "storage.in_git_tree"
+        assert sm.initialize() is False and failure(sm).code == "storage.in_git_tree"
         assert not (repo / "secrets.store").exists()
 
     def test_framework_boot_refuses_a_state_folder_inside_a_repository(self, make_framework, tmp_path,
@@ -494,7 +500,7 @@ class TestStorageChoices:
         vault_key.set_passphrase_prompt(lambda new: "wrong horse battery staple")
         wrong = SecretsManager(tmp_path / "state", storage="passphrase")
         assert wrong.initialize() is False
-        assert wrong.storage_error.code == "storage.wrong_passphrase"
+        assert failure(wrong).code == "storage.wrong_passphrase"
         assert wrong.set_secret("openai_api_key", KEY) is False and wrong.get_secret("hf_token") is None
         assert sm.secrets_file.read_bytes() == before
         assert sorted(p.name for p in sm.secrets_file.parent.glob(".*")) == []
@@ -514,7 +520,7 @@ class TestStorageChoices:
         monkeypatch.setenv("LLM_SECRET_PASSPHRASE", "never read from the environment")
         sm = SecretsManager(tmp_path / "state", storage="passphrase")
         assert sm.initialize() is False
-        assert sm.storage_error.code == "storage.passphrase_needed"
+        assert failure(sm).code == "storage.passphrase_needed"
         assert not (tmp_path / "state" / "secrets.store").exists()
 
     def test_scrypt_parameters_default_to_the_design_values(self, monkeypatch):
@@ -547,7 +553,7 @@ class TestStorageChoices:
         before = sm.secrets_file.read_bytes()
         vault_key.clear_derived_keys()
         mismatch = SecretsManager(tmp_path / "state", storage="helper", helper=helper_command(sys.executable, str(other)))
-        assert mismatch.initialize() is False and mismatch.storage_error.code == "storage.helper_mismatch"
+        assert mismatch.initialize() is False and failure(mismatch).code == "storage.helper_mismatch"
         assert sm.secrets_file.read_bytes() == before
 
     def test_failing_helper_explains_without_leaking(self, memory_keyring, tmp_path):
@@ -557,13 +563,13 @@ class TestStorageChoices:
                           "sys.exit(3)\n")
         sm = SecretsManager(tmp_path / "state", storage="helper", helper=helper_command(sys.executable, str(script)))
         assert sm.initialize() is False
-        message = sm.storage_error.message
-        assert sm.storage_error.code == "storage.helper_failed" and "exit code 3" in message
+        message = failure(sm).message
+        assert failure(sm).code == "storage.helper_failed" and "exit code 3" in message
         assert leaked not in message and "stdout-secret-value" not in message
         assert not (tmp_path / "state" / "secrets.store").exists()
 
         empty = SecretsManager(tmp_path / "state2", storage="helper", helper="")
-        assert empty.initialize() is False and "secret_helper" in empty.storage_error.message
+        assert empty.initialize() is False and "secret_helper" in failure(empty).message
 
     def test_insecure_key_file_only_when_chosen(self, use_backend, tmp_path):
         use_backend(backend_class(get=lambda *a: None, set_=lambda *a: None)())
@@ -607,7 +613,7 @@ class TestStorageChoices:
 
     def test_unknown_storage_choice_is_an_error(self, memory_keyring, tmp_path):
         sm = SecretsManager(tmp_path / "state", storage="cloud")
-        assert sm.initialize() is False and sm.storage_error.code == "storage.invalid_mode"
+        assert sm.initialize() is False and failure(sm).code == "storage.invalid_mode"
 
     def test_vault_of_another_protection_is_not_opened(self, memory_keyring, tmp_path):
         sm = vault(tmp_path)
@@ -615,7 +621,7 @@ class TestStorageChoices:
         before = sm.secrets_file.read_bytes()
         other = SecretsManager(tmp_path / "state", storage="insecure")
         assert other.initialize() is False
-        assert other.storage_error.code == "storage.mode_mismatch" and "'keyring'" in other.storage_error.message
+        assert failure(other).code == "storage.mode_mismatch" and "'keyring'" in failure(other).message
         assert sm.secrets_file.read_bytes() == before
         assert not (tmp_path / "state" / "secrets.store.insecure-key").exists()
 
@@ -907,7 +913,7 @@ class TestReviewFindings:
             sm = SecretsManager(tmp_path / "state")
             assert sm.initialize() is False
             assert time.monotonic() - start <= vault_key.PROBE_TIMEOUT + 1.0
-            assert sm.storage_error.code == "storage.keyring_unavailable"
+            assert failure(sm).code == "storage.keyring_unavailable"
             start = time.monotonic()
             assert vault_key.keyring_usable() is False and time.monotonic() - start < 1.0, "cached"
         finally:
@@ -919,9 +925,9 @@ class TestReviewFindings:
         backend = use_backend(backend_class(name="PlaintextKeyring", module="keyrings.alt.file")())
         sm = SecretsManager(tmp_path / "state")
         assert sm.initialize() is False
-        assert sm.storage_error.code == "storage.keyring_unavailable"
-        assert "keyrings.alt.file.PlaintextKeyring" in sm.storage_error.message
-        assert "without encryption" in sm.storage_error.message and "insecure" in sm.storage_error.message
+        assert failure(sm).code == "storage.keyring_unavailable"
+        assert "keyrings.alt.file.PlaintextKeyring" in failure(sm).message
+        assert "without encryption" in failure(sm).message and "insecure" in failure(sm).message
         assert backend.store == {} and not (tmp_path / "state" / "secrets.store").exists()
         assert vault(tmp_path, storage="insecure").set_secret("hf_token", HF), "an explicit choice still works"
 
@@ -974,7 +980,7 @@ class TestReviewFindings:
         sm = SecretsManager(SimpleNamespace(config=config))
         assert sm.initialize()
 
-        assert sm.failed_file == old and "cannot be decrypted" in sm.load_error
+        assert sm.failed_file == old and sm.load_error is not None and "cannot be decrypted" in sm.load_error
         assert sm.set_secret("github_token", "gh-placeholder-token") is False
         assert not memory_keyring.store and not sm.secrets_file.exists(), "no key left behind for an unwritten vault"
         finding = check_secrets(SimpleNamespace(secrets_manager=sm))[0]

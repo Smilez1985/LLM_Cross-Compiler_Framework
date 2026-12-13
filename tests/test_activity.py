@@ -131,6 +131,11 @@ def call_done(**data):
     return base
 
 
+def broken_listener(_) -> None:
+    """A listener that fails on every call."""
+    raise ZeroDivisionError("a broken listener")
+
+
 # --- the window vocabulary -----------------------------------------------------------------------------------------
 
 class TestWindowVocabulary:
@@ -247,7 +252,7 @@ class TestJobEnds:
     def test_every_way_a_job_ends_is_told_once_with_its_summary(self):
         jobs, ended = JobService(), []
         remove = jobs.add_finish_listener(ended.append)
-        jobs.add_finish_listener(lambda summary: 1 / 0)   # a broken listener changes nothing
+        jobs.add_finish_listener(broken_listener)   # a broken listener changes nothing
         done = jobs.start("hf_download", "mcp:laptop#c1", lambda h: {"path": "/srv/models/model.gguf"})
         failed = jobs.start("crawl", "mcp#c2", lambda h: (_ for _ in ()).throw(ValueError("no route")))
         waiting = jobs.create("approval", "ditto", state="waiting_for_approval")
@@ -285,7 +290,7 @@ class TestBuildEnds:
         (tmp_path / "targets" / "Rockchip").mkdir(parents=True)
         cfg.set("targets_dir", str(tmp_path / "targets"))
         orch = LLMOrchestrator(cfg)
-        orch.build_engine = FakeBuildEngine()
+        monkeypatch.setattr(orch, "build_engine", FakeBuildEngine())   # the stand-in engine of test_pipeline
         orch.request_store = None
         return orch
 
@@ -404,6 +409,7 @@ class TestRows:
         assert row_for_job({"job_id": JOB, "kind": "crawl", "owner": actor, "state": "done"}) is None
         # A build's end is the exception (DESIGN round 40): every build gets its row, the person's from the framework
         own = row_for_build({"request_id": REQ, "status": "completed", "owner": actor or ""})
+        assert own is not None
         assert (own.caller, own.text_key) == ("", "activity.build.ready")
 
     def test_job_ends_become_job_results_in_their_window(self, tmp_path):
@@ -443,18 +449,23 @@ class TestRows:
         other fact stay out of the row; the details come over MCP."""
         ready = row_for_build({"request_id": REQ, "status": "completed", "end_reason": "done", "owner": "mcp",
                                "saved": "output:Rockchip/m/Q4", "completed": 1, "failed": 0})
+        assert ready is not None
         assert (ready.kind, ready.caller, ready.text_key, ready.level) == ("job_result", "mcp",
                                                                            "activity.build.ready", "info")
         assert ready.params == {"reason": "done"} and ready.refs == {"request_id": REQ, "window": "builder"}
         partial = row_for_build({"request_id": REQ, "status": "completed", "end_reason": "failed", "owner": "ditto",
                                  "completed": 1, "failed": 2})
+        assert partial is not None
         assert (partial.text_key, partial.level) == ("activity.build.error.failed", "warning")
         cancelled = row_for_build({"request_id": REQ, "status": "cancelled", "owner": "", "cancelled_by": "mcp:ci"})
+        assert cancelled is not None
         assert (cancelled.caller, cancelled.text_key, cancelled.params) == (
             "mcp:ci", "activity.build.stopped", {"reason": "cancelled", "by": "mcp:ci"})
         idle = row_for_build({"request_id": REQ, "status": "error", "end_reason": "idle", "owner": ""})
+        assert idle is not None
         assert (idle.caller, idle.text_key, idle.params) == ("", "activity.build.error.idle", {"reason": "idle"})
         old = row_for_build({"request_id": REQ, "status": "error", "owner": ""})   # facts without an end reason
+        assert old is not None
         assert old.text_key == "activity.build.error.failed"
         assert row_for_build({"request_id": REQ, "status": "running", "owner": ""}) is None
 
@@ -586,7 +597,7 @@ class TestRows:
                       "build-dir:/srv/alice/m", "x y:~/m"):
             assert not PARAM_RULES["saved"](saved), saved
             row = row_for_build({"request_id": REQ, "status": "completed", "owner": "mcp", "saved": saved})
-            assert "saved" not in row.params, saved
+            assert row is not None and "saved" not in row.params, saved
         for saved in ("output:Rockchip/SmolLM2/Q4_K_M", "builds:Rockchip/m", "Q4_K_M", "my build 2026"):
             assert PARAM_RULES["saved"](saved), saved
 
@@ -675,7 +686,7 @@ class TestFailOpen:
         prod = ActivityProducer(None, program="gui")
         got = []
         remove = prod.add_listener(got.append)
-        prod.add_listener(lambda stored: 1 / 0)   # a broken listener stops nothing
+        prod.add_listener(broken_listener)   # a broken listener stops nothing
         prod.on_job_end({"job_id": JOB, "kind": "crawl", "owner": "ditto", "state": "done"})
         assert prod.flush(FLUSH_SECONDS)
         assert [(s.row_id, s.entry.kind) for s in got] == [(0, "job_result")]

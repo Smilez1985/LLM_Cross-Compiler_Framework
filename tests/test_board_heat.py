@@ -13,6 +13,7 @@ import json
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import test_device_runtime as tdr
@@ -22,6 +23,7 @@ from test_remote_callers_session import board_session, deploy_over  # noqa: F401
 from orchestrator.runtime.build.verify import Check, VerifyReport
 from orchestrator.runtime.device import thermal
 from orchestrator.runtime.device.remote import RemoteShell, verify_on_device
+from orchestrator.runtime.device.trusted import TrustedDevice
 
 POSIX = tdr.POSIX
 
@@ -35,19 +37,26 @@ RK_ZONES = ("zone thermal_zone0 86100 soc-thermal\n"
             "compatible radxa,zero3 rockchip,rk3566\n")
 
 
+def judged(zones, vc, throttled, family):
+    """thermal.judge of an answer that holds a reading."""
+    heat = thermal.judge(zones, vc, throttled, family)
+    assert heat is not None
+    return heat
+
+
 # --- reading and judging --------------------------------------------------------------------------------------------
 
 def test_a_raspberry_pi_zone_without_trip_points_is_judged_by_the_family_default():
     zones, vc, throttled, family = thermal.parse(PI_ZONES)
     assert family == "raspberry-pi" and vc is None and throttled is None
     assert zones == [thermal.Zone("thermal_zone0", "cpu-thermal", 52.35)]
-    heat = thermal.judge(zones, vc, throttled, family)
+    heat = judged(zones, vc, throttled, family)
     assert (heat.celsius, heat.limit, heat.limit_from, heat.zone, heat.hot) == (52.35, 80.0, "default",
                                                                                   "cpu-thermal", False)
 
 
 def test_the_zone_closest_to_its_own_passive_trip_point_is_the_reading():
-    heat = thermal.judge(*thermal.parse(RK_ZONES))
+    heat = judged(*thermal.parse(RK_ZONES))
     assert (heat.zone, heat.limit, heat.limit_from, heat.family) == ("soc-thermal", 85.0, "trip", "rockchip")
     assert heat.hot and not heat.throttled
 
@@ -55,16 +64,16 @@ def test_the_zone_closest_to_its_own_passive_trip_point_is_the_reading():
 def test_a_default_stays_below_the_zone_s_critical_trip_point():
     zones, *_ = thermal.parse("zone thermal_zone0 66000 cpu\ntrip thermal_zone0 75000 critical\n")
     assert thermal.zone_limit(zones[0], "generic") == (65.0, "default")
-    assert thermal.judge(zones, None, None, "generic").hot
+    assert judged(zones, None, None, "generic").hot
     assert thermal.zone_limit(thermal.Zone("z", "", 50.0), "rockchip") == (85.0, "default")
 
 
 def test_vcgencmd_alone_gives_the_reading_and_its_soft_limit_bit_means_hot():
     out = "vc temp=71.0'C throttled=0x80008\ncompatible raspberrypi,5-model-b brcm,bcm2712\n"
-    heat = thermal.judge(*thermal.parse(out))
+    heat = judged(*thermal.parse(out))
     assert heat.celsius == 71.0 and heat.limit == 80.0 and heat.throttled and heat.hot, \
         "the firmware's soft temperature limit is active: hot below the default"
-    assert not thermal.judge(*thermal.parse("vc temp=55.5'C throttled=0x50000\n")).hot, \
+    assert not judged(*thermal.parse("vc temp=55.5'C throttled=0x50000\n")).hot, \
         "only bit 0x8 (active now) counts, not the sticky bits of earlier events"
 
 
@@ -91,12 +100,12 @@ def test_hotter_keeps_the_reading_closer_to_its_limit():
 
 
 def test_a_reading_round_trips_and_anything_else_reads_back_as_none():
-    heat = thermal.judge(*thermal.parse(RK_ZONES))
+    heat = judged(*thermal.parse(RK_ZONES))
     data = heat.as_dict()
     assert data == {"celsius": 86.1, "limit_celsius": 85.0, "zone": "soc-thermal", "limit_from": "trip",
                     "family": "rockchip", "hot": True, "throttled": False}
     back = thermal.from_dict(json.loads(json.dumps(data)))
-    assert back.hot and back.zone == "soc-thermal" and back.limit_from == "trip"
+    assert back is not None and back.hot and back.zone == "soc-thermal" and back.limit_from == "trip"
     for bad in (None, "hot", {}, {**data, "zone": "/home/someone"}, {**data, "celsius": 900},
                 {**data, "limit_from": "guess"}, {**data, "family": "somewhere"}):
         assert thermal.from_dict(bad) is None
@@ -127,7 +136,8 @@ def test_a_failed_read_is_no_reading_but_a_cancel_stays_a_cancel():
     assert thermal.read_heat(Shell(RemoteError("no answer", kind="failed"))) is None
     assert thermal.read_heat(Shell(SimpleNamespace(status=1, out=RK_ZONES))) is None
     shell = Shell(SimpleNamespace(status=0, out=RK_ZONES))
-    assert thermal.read_heat(shell).hot and shell.calls == [{"again": True, "timeout": thermal.THERMAL_TIMEOUT}]
+    heat = thermal.read_heat(shell)
+    assert heat is not None and heat.hot and shell.calls == [{"again": True, "timeout": thermal.THERMAL_TIMEOUT}]
     with pytest.raises(RemoteError):
         thermal.read_heat(Shell(RemoteError("cancelled", kind="stopped")))
 
@@ -278,7 +288,8 @@ def test_a_deploy_record_keeps_the_reading(tmp_path):
     store = TrustedDevices(state)
     store.note_heat(device.device_id, thermal.judge(*thermal.parse(RK_ZONES)))
     store.note_deploy(device.device_id, True, "pkg")
-    assert "heat" in BOARD_FACTS and store.last_heat(device)["heat"].hot
+    last = store.last_heat(device)
+    assert "heat" in BOARD_FACTS and last is not None and last["heat"].hot
 
 
 def test_the_service_benchmark_gives_the_ai_the_reading_and_records_it(tmp_path, monkeypatch):
@@ -288,14 +299,14 @@ def test_the_service_benchmark_gives_the_ai_the_reading_and_records_it(tmp_path,
     from orchestrator.runtime.device.settings import DeploySettings
     from orchestrator.runtime.device.trusted import TrustedDevices
     DeviceRuntimeStore(tmp_path, "0123456789abcdef").save_record({"build_id": "b" * 64, "install": "user"})
-    device = SimpleNamespace(device_id="0123456789abcdef", label="ZERO 3W")
+    device = cast(TrustedDevice, SimpleNamespace(device_id="0123456789abcdef", label="ZERO 3W"))   # a stand-in
     settings = DeploySettings(ssh_user="dietpi", model="models/q.gguf")
     monkeypatch.setattr(service, "connect", lambda *a, **k: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(remote, "RemoteShell", lambda client: client)
     monkeypatch.setattr(remote, "read_facts", lambda shell: SimpleNamespace(uid=1000, home="/home/dietpi"))
     monkeypatch.setattr(remote, "model_sha256", lambda shell, path: "e" * 64)
     monkeypatch.setattr(steps, "catalog_model_digests", lambda: {"e" * 64})
-    heat = thermal.judge(*thermal.parse(RK_ZONES))
+    heat = judged(*thermal.parse(RK_ZONES))
     monkeypatch.setattr(remote, "verify_on_device", lambda shell, **kw: VerifyReport([Check("version", True, "")],
                                                                                      heat=heat))
     out = service.benchmark(tmp_path, device, tdr.RK3566, settings, "SHA256:x", allow_untrusted=False)
@@ -327,7 +338,7 @@ def test_the_boards_window_shows_the_cli_s_lines():
     from orchestrator.gui.boards_window import BoardsWindow
     report = VerifyReport([Check("smoke", True, "")], heat=thermal.judge(*thermal.parse(RK_ZONES)))
     stub = SimpleNamespace(lang="en", _t=lambda key, **kw: key)
-    lines = BoardsWindow._check_lines(stub, report)
+    lines = BoardsWindow._check_lines(cast(BoardsWindow, stub), report)   # the stub in the window's place
     assert lines[-3:] == thermal.person_lines(report.heat, "en")
 
 
@@ -342,7 +353,7 @@ def test_the_deployment_tab_s_benchmark_shows_the_reading(monkeypatch, tmp_path)
     device = TrustedDevices(state).record("198.51.100.7", 22, "radxa", paramiko.ECDSAKey.generate(), via="gui",
                                           paired=True, label="Radxa")
     framework = SimpleNamespace(config=SimpleNamespace(user_state_dir=str(state), output_dir=str(tmp_path / "out")))
-    heat = thermal.judge(*thermal.parse(RK_ZONES))
+    heat = judged(*thermal.parse(RK_ZONES))
     monkeypatch.setattr(dev, "device_profile", lambda s, d: tdr.RK3566)
     monkeypatch.setattr(dev, "read_key", lambda d, s, step="": "SHA256:trusted")
     monkeypatch.setattr(dev, "benchmark", lambda *a, **k: {"ok": True, "prompt_ts": 21.5, "gen_ts": 4.25,

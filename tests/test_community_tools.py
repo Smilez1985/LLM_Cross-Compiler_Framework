@@ -280,6 +280,7 @@ def test_a_knowledge_standing_approval_installs_the_next_such_pack_without_a_que
     job = wait_job(env, out.job_id)
     assert job.state == "done" and job.result["installed_via"] == f"grant:{made.id}"
     prov = read_provenance(env.cm.knowledge_dir / "rk3588" / "more-docs")   # in its topic's folder
+    assert prov is not None
     assert prov.installed_via == f"grant:{made.id}" and prov.topic == "rk3588"
     entries = [e for e in env.registry.audit.entries(200) if e.get("tool") == "add_pack_from_index"]
     assert any(e.get("confirm_channel") == f"grant:{made.id}" for e in entries)
@@ -297,7 +298,8 @@ def test_a_pack_made_before_topics_is_always_asked_and_named_after_its_id(env):
     out = call(env, "add_pack_from_index", {"kind": "knowledge", "pack_id": "old-docs"}, confirm=recording(asked))
     assert len(asked) == 1 and "taken from the pack id" in asked[0]
     assert wait_job(env, out.job_id).state == "done"
-    assert read_provenance(env.cm.knowledge_dir / "old-docs" / "old-docs").topic == "old-docs"
+    prov = read_provenance(env.cm.knowledge_dir / "old-docs" / "old-docs")
+    assert prov is not None and prov.topic == "old-docs"
 
 
 def test_it_does_not_cover_a_recipe_pack_or_a_community_target_pack(env):
@@ -436,7 +438,7 @@ def test_an_mcp_question_without_an_answer_removes_the_quarantined_copy(env, mon
     server = mcp_server.build_mcp_server(SimpleNamespace(info=SimpleNamespace(version="t"),
                                                          tool_registry=env.registry))
 
-    async def never(ctx, params):
+    async def never(context, params) -> ElicitResult:
         await asyncio.sleep(5)
         return ElicitResult(action="accept", content={"approve": True})
 

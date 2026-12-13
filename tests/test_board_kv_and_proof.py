@@ -8,11 +8,13 @@
   manifests) as "tested on" the board; only a run whose checks passed counts.
 """
 
+import inspect
 import json
 import os
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, Tuple, cast
 
 import pytest
 
@@ -66,7 +68,8 @@ class TestKvPolicy:
         assert DeploySettings.from_dict(chosen.as_dict()) == chosen
         assert "kv_cache" not in DeploySettings().as_dict()
         assert chosen.changed(kv_cache=None).kv_cache is None
-        for bad in ("q5_1", "auto", "", 8):
+        bad_values: Tuple[Any, ...] = ("q5_1", "auto", "", 8)   # 8: deliberately not a text
+        for bad in bad_values:
             with pytest.raises(SettingsError):
                 DeploySettings(kv_cache=bad)
         with pytest.raises(SettingsError):
@@ -97,7 +100,7 @@ class TestKvPolicy:
         assert "person's choice" in out.describe()
 
     def test_the_systemd_unit_starts_the_server_with_the_type(self):
-        values = dict(user="dietpi", home="/home/dietpi", model="/home/dietpi/models/q.gguf", port=8080)
+        values: Dict[str, Any] = dict(user="dietpi", home="/home/dietpi", model="/home/dietpi/models/q.gguf", port=8080)
         unit = launcher.render_systemd_unit(**values, kv_cache="q8_0")
         exec_line = next(line for line in unit.splitlines() if line.startswith("ExecStart="))
         assert exec_line.endswith("--port 8080 -ctk q8_0 -ctv q8_0")
@@ -261,8 +264,8 @@ BOARD = Profile(ram_mb=3912, BOARD_MODEL="Radxa ZERO 3", SOC_MODEL="rk3566")
 
 def entry_for(model_bytes: bytes, **kw):
     import hashlib
-    values = dict(device=DEVICE, profile=BOARD, report=report(), runtime_build_id="b" * 64, llama_cpp="b1 abcdef12",
-                  kv_cache="q8_0")
+    values: Dict[str, Any] = dict(device=DEVICE, profile=BOARD, report=report(), runtime_build_id="b" * 64,
+                                  llama_cpp="b1 abcdef12", kv_cache="q8_0")
     values.update(kw)
     return tested.make_entry(model_sha256=hashlib.sha256(model_bytes).hexdigest(), **values)
 
@@ -381,7 +384,8 @@ class TestTestedOnBoard:
         framework, builds = self.golden_folders(tmp_path)
         seen = []
         monkeypatch.setattr(dev, "record_board_test", lambda dirs, *a, **k: seen.append(list(dirs)) or [])
-        ctx = SimpleNamespace(framework_manager=framework, settings=None, config_path=None)
+        ctx = cast(cli.FrameworkContext,   # a stand-in context
+                   SimpleNamespace(framework_manager=framework, settings=None, config_path=None))
         store = SimpleNamespace(device_info=lambda device_id: {"label": "Radxa"})
         cli._record_board_test(ctx, store, DEVICE.device_id, BOARD, report(), "ab" * 32, "b" * 64, None, None)
         assert {tmp_path / "output", tmp_path / "builds", builds["saved"]} <= set(seen[0])
@@ -413,7 +417,7 @@ class TestTestedOnBoard:
 @pytest.fixture
 def window_framework(make_framework, tmp_path):
     from test_input_history import framework as make_window_framework
-    return make_window_framework.__wrapped__(make_framework, tmp_path)
+    return inspect.unwrap(make_window_framework)(make_framework, tmp_path)
 
 
 @pytest.fixture
@@ -491,7 +495,8 @@ class TestDeploymentWindow:
         win = deployment_window.DeploymentWindow(window_framework)
         assert win.cb_bench_board.currentData() == device.device_id and win.btn_bench.isEnabled()
         assert win.cb_bench_board.currentText() == "Radxa on the shelf", "the board by the person's name"
-        win.worker = SimpleNamespace(device_id=device.device_id, model_name="smol-q4_0.gguf")
+        win.worker = cast(deployment_window.DeploymentWorker,   # a stand-in for the finished worker
+                          SimpleNamespace(device_id=device.device_id, model_name="smol-q4_0.gguf"))
         win._on_finished(True, "Deployment successful.")
         assert win.txt_bench_model.text() == "models/smol-q4_0.gguf"
         assert "Benchmark on a board" in told[-1][0]

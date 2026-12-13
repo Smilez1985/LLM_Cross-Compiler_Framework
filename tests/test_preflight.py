@@ -16,6 +16,7 @@ import os
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -70,6 +71,7 @@ class TestTheTargetsGpuImage:
 
     def test_the_template_names_its_cuda_version(self):
         named = re.search(r"^ARG CUDA_VERSION=(\S+)$", (TEMPLATE / "Dockerfile.gpu").read_text(encoding="utf-8"), re.M)
+        assert named is not None
         assert preflight.gpu_image(TEMPLATE) == preflight.GpuImage(True, named.group(1), "Dockerfile.gpu")
 
     def test_the_targets_build_args_win(self):
@@ -197,7 +199,7 @@ def store(state: Path, name: str, profile) -> str:
 
 
 @pytest.fixture
-def service(tmp_path):
+def service(tmp_path, monkeypatch):
     from orchestrator.Core.target_manager import TargetManager
     from test_build_tools import Cfg, Orchestrator, Service
     framework = SimpleNamespace(config=Cfg(tmp_path), resolve_path=lambda p: Path(p), orchestrator=Orchestrator())
@@ -205,9 +207,10 @@ def service(tmp_path):
     framework.target_manager = TargetManager(framework)
     svc = Service(framework)
     state = Path(framework.config.user_state_dir)
-    svc.bad = store(state, "old-driver", board(driver="0.8.8", rknn="2.3.2"))
-    svc.old = store(state, "older-runtime", board(driver="0.9.8", rknn="1.6.0"))
-    svc.good = store(state, "good", board(driver="0.9.8", rknn="2.3.2"))
+    # the device ids of three stored boards, kept on the service for the tests
+    monkeypatch.setattr(svc, "bad", store(state, "old-driver", board(driver="0.8.8", rknn="2.3.2")), raising=False)
+    monkeypatch.setattr(svc, "old", store(state, "older-runtime", board(driver="0.9.8", rknn="1.6.0")), raising=False)
+    monkeypatch.setattr(svc, "good", store(state, "good", board(driver="0.9.8", rknn="2.3.2")), raising=False)
     return svc
 
 
@@ -274,7 +277,8 @@ class TestEveryBuildStartRunsIt:
 
     def test_the_continue_of_the_person_carries_the_result_for_the_question(self, service, monkeypatch):
         from orchestrator.Core import interrupted_build
-        item = SimpleNamespace(label="b1", build_id="b1")
+        # A stand-in deliberately replaces the kept build: only its label and id are read.
+        item = cast(interrupted_build.KeptBuild, SimpleNamespace(label="b1", build_id="b1"))
         monkeypatch.setattr(interrupted_build, "configuration", lambda i: SimpleNamespace(
             target_arch="Rockchip", target_format="rknn", target_board="rk3588", hardware_probe=service.bad,
             use_gpu=False, model_source="m/m", model_branch="main", output_dir="out", optimization_level=None,
@@ -299,7 +303,9 @@ class TestEveryBuildStartRunsIt:
     def test_the_orchestrator_shows_the_notes_as_the_requests_warnings(self, booted_framework):
         from orchestrator.Core.builder import ModelFormat, OptimizationLevel
         from orchestrator.Core.orchestrator import (BuildRequest, LLMOrchestrator, PriorityLevel, WorkflowType)
-        orch = LLMOrchestrator(booted_framework.config, build_engine=SimpleNamespace())
+        from orchestrator.Core.builder import BuildEngine
+        # An empty stand-in deliberately replaces the engine: the request is only queued, nothing is built.
+        orch = LLMOrchestrator(booted_framework.config, build_engine=cast(BuildEngine, SimpleNamespace()))
         orch._ensure_worker_running = lambda: None   # queued only: nothing runs
         request = BuildRequest("", WorkflowType.SIMPLE_CONVERSION, PriorityLevel.NORMAL, ["m/m"], ["Rockchip"],
                                [ModelFormat.RKNN], OptimizationLevel.BALANCED, [], False, "out",

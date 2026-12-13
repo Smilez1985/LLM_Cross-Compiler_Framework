@@ -139,12 +139,14 @@ def test_the_boards_menu_opens_the_window_from_the_menu_bar(qapp, tmp_path, monk
         # the design's order: File, Build, Boards (with the Build menu of wave 5b, Boards follows Build)
         assert titles.index("Build") == titles.index(win.i18n.t("menu.file", "File")) + 1, titles
         assert titles.index("Boards") == titles.index("Build") + 1, titles
-        action = win.findChild(type(win.act_boards_devices), menu_module.ACTION_NAME)
-        assert action is win.act_boards_devices and action.text() == "Boards and Devices..."
-        assert action in win.menu_boards.actions()
+        # menus.boards.install adds the menu and its action to the window, open_boards_window the window
+        act_boards_devices, menu_boards = getattr(win, "act_boards_devices"), getattr(win, "menu_boards")
+        action = win.findChild(type(act_boards_devices), menu_module.ACTION_NAME)
+        assert action is act_boards_devices and action.text() == "Boards and Devices..."
+        assert action in menu_boards.actions()
         stored(Path(win.framework.config.user_state_dir))
         action.trigger()
-        dialog = win.boards_window
+        dialog = getattr(win, "boards_window")
         assert isinstance(dialog, BoardsWindow) and dialog.isVisible() and dialog.table.rowCount() == 1
         # the Boards window's objects (the Board bundle window's own are checked in tests/test_bundle_window.py)
         for name in {n for n, opener in menu_module.WINDOW_OBJECTS.items() if opener == menu_module.ACTION_NAME}:
@@ -204,7 +206,8 @@ def test_the_window_speaks_german(qapp, tmp_path):
     try:
         assert dialog.windowTitle() == "Boards und Geräte"
         assert dialog.buttons["btn_boards_remove_trust"].text() == "Vertrauen entfernen..."
-        assert dialog.table.horizontalHeaderItem(1).text() == "Geräte-ID"
+        header = dialog.table.horizontalHeaderItem(1)
+        assert header is not None and header.text() == "Geräte-ID"
     finally:
         dialog.deleteLater()
 
@@ -1109,7 +1112,9 @@ def test_older_builds_on_a_fake_board_go_with_the_real_core_steps(qapp, window, 
 
     def ask(parent, plan, **kw):
         shown.append(sorted(i.file_name for i in plan.items))
-        return accept(choose(plan, [[i.file_name for i in plan.items].index(a)]), "gui", "permanent")
+        chosen = choose(plan, [[i.file_name for i in plan.items].index(a)])
+        assert chosen is not None
+        return accept(chosen, "gui", "permanent")
 
     monkeypatch.setattr(deletion_dialog, "ask_deletion", ask)
     window.reload()

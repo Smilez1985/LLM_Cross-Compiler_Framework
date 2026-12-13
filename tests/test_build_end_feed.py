@@ -37,7 +37,7 @@ def test_an_end_is_written_exactly_once(tmp_path):
 
 def test_an_ai_build_is_in_its_name():
     row = row_for_build({"request_id": REQ, "end_reason": "done", "owner": "ditto"})
-    assert row.caller == "ditto"
+    assert row is not None and row.caller == "ditto"
 
 
 @pytest.mark.parametrize("text", UNTRUSTED)

@@ -3,6 +3,7 @@
 import hashlib
 import os
 from datetime import datetime, timezone
+from typing import Any, Dict
 
 import pytest
 import yaml
@@ -120,6 +121,7 @@ class TestRecipeFromBuildInfo:
         info = build_info(dataset={"name": "jenny-calibration.txt", "sha256": SHA}, format="gguf",
                           quantization="Q4_K_M", imatrix=True)
         recipe = Recipe.from_build_info(info, author="alice")
+        assert recipe.options.dataset is not None
         assert recipe.options.dataset.name == "<user>-calibration.txt"
         assert recipe.options.use_imatrix
 
@@ -139,9 +141,9 @@ def engine(tmp_path, monkeypatch):
 
 
 def make_config(**overrides):
-    values = dict(build_id="b1", timestamp="t", model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
-                  target_arch="Rockchip", target_format=ModelFormat.GGUF, output_dir="out",
-                  quantization="Q4_K_M", target_board="rk3566")
+    values: Dict[str, Any] = dict(build_id="b1", timestamp="t", model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
+                                  target_arch="Rockchip", target_format=ModelFormat.GGUF, output_dir="out",
+                                  quantization="Q4_K_M", target_board="rk3566")
     values.update(overrides)
     return BuildConfiguration(**values)
 

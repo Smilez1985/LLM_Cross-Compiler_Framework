@@ -12,6 +12,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -114,10 +115,11 @@ class NoInput(BaseModel):
 @pytest.fixture
 def registry(tmp_path):
     reg = ToolRegistry(PolicyStore(tmp_path / "state"), AuditLog(tmp_path / "state" / "audit.db"))
-    reg.started = []
+    started = []
+    setattr(reg, "started", started)   # the test's record of started builds, read as registry.started
 
     def start(inp):
-        reg.started.append(inp.model_dump())
+        started.append(inp.model_dump())
         return BuildOut(request_id="req-1")
 
     def broken(_inp):
@@ -262,7 +264,7 @@ class TestChatTools:
 
 HEALING = {"summary": "Missing libfoo", "root_cause": "The linker cannot find libfoo.",
            "fix_command": "apt-get install libfoo-dev", "confidence": 0.7, "target": "HOST"}
-MODULE = {"module_name": "Orange Pi 5", "architecture": "aarch64", "sdk": "rknn-toolkit2",
+MODULE: Dict[str, Any] = {"module_name": "Orange Pi 5", "architecture": "aarch64", "sdk": "rknn-toolkit2",
           "base_os": "debian:bookworm-slim", "packages": ["build-essential", "cmake"], "cpu_flags": "-mcpu=cortex-a76",
           "cmake_flags": "-DGGML_NATIVE=OFF", "setup_commands": "", "quantization_logic": '    Q4_K_M) echo q ;;'}
 
@@ -303,6 +305,7 @@ class TestStructuredAnswers:
                                              "confidence": 0.95})))
         healer = SelfHealingManager(SimpleNamespace(get_component=lambda name: None, config=FakeConfig()))
         proposal = healer._analyze_via_ai(make_ditto(tmp_path), "weird error", "ctx")
+        assert proposal is not None
         assert proposal.strategy == HealingStrategy.MANUAL_INTERVENTION and proposal.is_ai_generated
         assert proposal.confidence == 0.95 and healer.apply_fix(proposal) is False
 
@@ -352,7 +355,7 @@ class TestStructuredAnswers:
         assert definition.base_os == "ubuntu:22.04"
         assert "explicit opt-in" in llm.requests[1].messages[-1].text()
         with pytest.raises(ValueError, match="explicit opt-in"):
-            ModuleDefinition(**{**MODULE, "base_os": "docker.io/" + self.CUDA_IMAGE})
+            ModuleDefinition.model_validate({**MODULE, "base_os": "docker.io/" + self.CUDA_IMAGE})
 
     def test_saving_a_proposal_with_the_prebuilt_cuda_image_is_refused(self, tmp_path):
         targets = tmp_path / "targets"
@@ -1009,8 +1012,8 @@ class TestConfirmations:
         return SimpleNamespace(run=run, probe=probe)
 
     def test_generate_ai_shows_hidden_characters_of_the_proposal_escaped(self, generate_ai):
-        definition = ModuleDefinition(**{**MODULE, "cpu_flags": "-mcpu=cortex-a76‮\x9b2J\x7f",
-                                         "assumptions": ["the NPU driver\x1b]0;x\x07 is 0.9.8"]})
+        definition = ModuleDefinition.model_validate({**MODULE, "cpu_flags": "-mcpu=cortex-a76‮\x9b2J\x7f",
+                                                      "assumptions": ["the NPU driver\x1b]0;x\x07 is 0.9.8"]})
         result = generate_ai.run(lambda path: definition)
         assert result.exit_code == 0, result.output
         assert not any(bad in result.output for bad in ("‮", "\x9b", "\x7f", "\x1b", "\x07"))
@@ -1025,8 +1028,8 @@ class TestConfirmations:
         monkeypatch.setattr("orchestrator.Core.ditto_manager.pin_base_image", lambda definition, offline=False, **_:
                             definition.model_copy(update={"base_os": ditto_manager.pin_reference(definition.base_os,
                                                                                                  offline=True)}))
-        definition = ModuleDefinition(**{**MODULE,
-                                         "base_os": "debian\x1b]0;owned\x07\x1b[2J\x9b2J‮:bookworm-slim"})
+        definition = ModuleDefinition.model_validate({**MODULE,
+                                                      "base_os": "debian\x1b]0;owned\x07\x1b[2J\x9b2J‮:bookworm-slim"})
         result = generate_ai.run(lambda path: definition)
         assert result.exit_code == 1 and "cannot be pinned" in result.output, result.output
         assert "offline mode" in result.output and "bookworm-slim" in result.output
@@ -1173,7 +1176,7 @@ class TestChatWindow:
         framework = SimpleNamespace(config=ConfigManager(tmp_path / "configs"), ditto_manager=object(),
                                     tool_registry=registry)
         win = chat_window.ChatWindow(framework)
-        win.started = started
+        setattr(win, "started", started)   # the test's record of started questions, read as window.started
         return win
 
     def test_replies_are_stored_and_errors_are_not(self, window):
@@ -1289,15 +1292,18 @@ class TestThisComputersLimits:
 
     def host(self, states, imatrix_free=None):
         """A host function as BuildService.host_for gives it: (format, quantization, imatrix=None) -> ResourceCheck."""
-        calls = []
+        test = self
 
-        def host(fmt, quant, imatrix=None):
-            calls.append((fmt, quant, imatrix))
-            if imatrix is False and imatrix_free is not None:
-                return self.check(imatrix_free, needed=8)
-            return self.check(states[fmt])
-        host.calls = calls
-        return host
+        class Host:
+            def __init__(self):
+                self.calls = []
+
+            def __call__(self, fmt, quant, imatrix=None):
+                self.calls.append((fmt, quant, imatrix))
+                if imatrix is False and imatrix_free is not None:
+                    return test.check(imatrix_free, needed=8)
+                return test.check(states[fmt])
+        return Host()
 
     def test_each_formats_check_is_a_fact_and_the_chosen_ones_comes_back(self, tmp_path, llm):
         llm.script.append(answer(json.dumps({"format": "gguf", "quantization": "Q4_K_M", "optimization": "SPEED",

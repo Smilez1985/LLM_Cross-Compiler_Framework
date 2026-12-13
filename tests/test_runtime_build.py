@@ -30,13 +30,21 @@ from orchestrator.runtime.build.store import BuildFailed, BuildStore, StoreError
 from orchestrator.runtime.build.verify import (Check, SmokeModelFile, Verifier, VerifyError, VerifyReport,
                                                binary_path, parse_bench_json, parse_devices, parse_version,
                                                read_elf)
-from orchestrator.runtime.catalog import load_catalog
+from orchestrator.runtime.catalog import LlamaCppSource, load_catalog
 from orchestrator.runtime.profile import parse_profile, read_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "tests" / "fixtures" / "hardware_probe"
 CATALOG = load_catalog()
-PIN = CATALOG.llama_cpp.source
+
+
+def _pin() -> LlamaCppSource:
+    source = CATALOG.llama_cpp.source
+    assert source is not None, "the catalog pins the llama.cpp source"
+    return source
+
+
+PIN = _pin()
 PC = read_profile(PROBES / "schema2_pc_two_nvidia.txt")          # Linux x86_64, gcc-13.3.0, glibc 2.39
 RK3566 = read_profile(PROBES / "schema2_rk3566_dietpi.txt")      # arm64 board, glibc 2.36
 GCC = ToolchainInfo(host_os="linux", host_arch="x86_64", compiler="gcc-13.3.0", cmake="3.28.3", openmp=True)
@@ -153,10 +161,12 @@ class TestToolchain:
 
     def test_native_expansion_of_gcc_clang_and_arm(self):
         gcc = tc.parse_native_expansion(GCC_V)
-        assert gcc.startswith("march=skylake mtune=skylake features=")
+        assert gcc is not None and gcc.startswith("march=skylake mtune=skylake features=")
         assert tc.parse_native_expansion(GCC_V.replace("-mavx2 ", "")) != gcc, "another feature set, another value"
-        assert tc.parse_native_expansion(CLANG_V).startswith("cpu=znver4 features=")
-        assert tc.parse_native_expansion(ARM_V).startswith("mcpu=cortex-a55+crypto features=")
+        clang = tc.parse_native_expansion(CLANG_V)
+        assert clang is not None and clang.startswith("cpu=znver4 features=")
+        arm = tc.parse_native_expansion(ARM_V)
+        assert arm is not None and arm.startswith("mcpu=cortex-a55+crypto features=")
         assert tc.parse_native_expansion("no compiler line") is None
         for text in (GCC_V, CLANG_V, ARM_V):
             ToolchainInfo(host_os="linux", host_arch="x86_64", native_expansion=tc.parse_native_expansion(text))
@@ -199,7 +209,7 @@ class TestToolchain:
         d = tc.detect_toolchain(run=run, which=tools.get, system="Linux", machine="x86_64", resources=(4, 8000))
         assert d.native_ready and d.problems == ()
         assert d.info.compiler == "gcc-12.2.0" and d.info.cmake == "3.25.1" and d.info.openmp is True
-        assert d.info.native_expansion.startswith("march=skylake")
+        assert d.info.native_expansion is not None and d.info.native_expansion.startswith("march=skylake")
         assert (d.cpus, d.ram_available_mib) == (4, 8000)
         assert not any(licence_flags(argv) for argv in seen)
 
@@ -579,6 +589,13 @@ BENCH_JSON = """[
 """
 
 
+def check_of(report: VerifyReport, name: str) -> Check:
+    """The report's check `name`; a check that is missing fails the test."""
+    check = report.check(name)
+    assert check is not None, f"no {name} check in {report.as_dict()}"
+    return check
+
+
 def system_elf(*needs: str) -> Optional[Path]:
     """A system program that needs the given libraries (None when this machine has none)."""
     for name in ("true", "ls", "cmake", "ninja", "c++filt", "gdb", "python3"):
@@ -656,9 +673,9 @@ class TestVerifier:
         plan = with_targets(native_plan(), ["llama-server", "llama-bench"])
         report = Verifier(runner).verify(plan, make_bin(tmp_path, elf=elf))
         assert report.ok and report.ran_binaries, report.as_dict()
-        assert report.check("format").ok and report.check("version").ok and report.check("devices").ok
-        assert report.check("server-tools").ok
-        assert report.check("smoke").ok is None and "D17" in report.check("smoke").detail
+        assert check_of(report, "format").ok and check_of(report, "version").ok and check_of(report, "devices").ok
+        assert check_of(report, "server-tools").ok
+        assert check_of(report, "smoke").ok is None and "D17" in check_of(report, "smoke").detail
         for call in runner.calls:
             assert set(call["env"]) <= {"HOME", "PATH", "LANG", "LC_ALL", "USERPROFILE", "SYSTEMROOT", "SystemRoot",
                                         "WINDIR", "TEMP", "TMP"}
@@ -675,23 +692,23 @@ class TestVerifier:
                                                                                          "llama-bench",
                                                                                          "llama-perplexity"]),
                                                       run_binaries=True)
-        assert not report.ok and "0badc0de" in report.check("version").detail
+        assert not report.ok and "0badc0de" in check_of(report, "version").detail
 
     def test_a_server_that_accepts_tools_fails(self, tmp_path):
         answers = dict(GOOD)
         answers[("llama-server", "--tools")] = (1, "", "error: failed to open model file")
         plan = with_targets(native_plan(), ["llama-server", "llama-bench"])
         report = Verifier(FakeRunner(answers)).verify(plan, make_bin(tmp_path))
-        assert report.check("server-tools").ok is False and not report.ok
+        assert check_of(report, "server-tools").ok is False and not report.ok
 
     def test_a_gpu_build_that_fell_back_to_the_cpu_fails(self, tmp_path):
         plan = with_targets(native_plan(), ["llama-server", "llama-bench"])
         plan = replace(plan, verify={**plan.verify, "devices": ["CUDA0"]})
         report = Verifier(FakeRunner(GOOD)).verify(plan, make_bin(tmp_path))
-        assert "fell back to the CPU" in report.check("devices").detail
+        assert "fell back to the CPU" in check_of(report, "devices").detail
         answers = dict(GOOD)
         answers[("llama-bench", "--list-devices")] = (0, DEVICES_CUDA, "")
-        assert Verifier(FakeRunner(answers)).verify(plan, make_bin(tmp_path)).check("devices").ok
+        assert check_of(Verifier(FakeRunner(answers)).verify(plan, make_bin(tmp_path)), "devices").ok
 
     def test_a_binary_on_path_is_never_used(self, tmp_path, monkeypatch):
         decoy_dir = tmp_path / "decoy"
@@ -706,7 +723,7 @@ class TestVerifier:
         empty.mkdir()
         plan = with_targets(native_plan(), ["llama-server", "llama-bench"])
         report = Verifier().verify(plan, empty)
-        assert not report.ok and "never used" in report.check("binaries").detail
+        assert not report.ok and "never used" in check_of(report, "binaries").detail
         assert not marker.exists()
         with pytest.raises(VerifyError, match="never used"):
             binary_path(empty, "llama-server")
@@ -737,10 +754,10 @@ class TestVerifier:
             pytest.skip("the fixture plan is for x86_64")
         too_old = replace(plan, verify={**plan.verify, "glibc_max": "2.17"})
         report = Verifier(FakeRunner(GOOD)).verify(too_old, make_bin(tmp_path / "a", elf=elf))
-        assert "glibc" in report.check("format").detail and not report.ok
+        assert "glibc" in check_of(report, "format").detail and not report.ok
         arm = replace(plan, target={**plan.target, "arch": "arm64"})
         report = Verifier(FakeRunner(GOOD)).verify(arm, make_bin(tmp_path / "b", elf=elf), run_binaries=False)
-        assert "not arm64" in report.check("format").detail
+        assert "not arm64" in check_of(report, "format").detail
 
     def test_device_builds_must_not_need_libstdcxx(self, tmp_path):
         cxx = system_elf("libstdc++.so.6")
@@ -751,7 +768,7 @@ class TestVerifier:
             pytest.skip("the fixture plan is for x86_64")
         static = replace(plan, verify={**plan.verify, "static_libstdcxx": True})
         report = Verifier(FakeRunner(GOOD)).verify(static, make_bin(tmp_path, elf=cxx))
-        assert "statically" in report.check("format").detail
+        assert "statically" in check_of(report, "format").detail
 
     def test_cross_builds_get_the_format_check_only(self, tmp_path):
         plan = plan_build(RK3566, purpose="device-runtime", placement="cross", catalog=CATALOG,
@@ -759,7 +776,8 @@ class TestVerifier:
         runner = FakeRunner(GOOD)
         report = Verifier(runner).verify(plan, make_bin(tmp_path, plan.verify["binaries"]))
         assert runner.calls == [] and not report.ran_binaries
-        assert report.check("version").ok is None and "machine the build is for" in report.check("version").detail
+        version = check_of(report, "version")
+        assert version.ok is None and "machine the build is for" in version.detail
 
     def test_smoke_model_is_checked_by_sha256_before_it_is_loaded(self, tmp_path):
         model = tmp_path / "smoke.gguf"
@@ -771,15 +789,15 @@ class TestVerifier:
         runner = FakeRunner(answers)
         bad = Verifier(runner, smoke_sha256="0" * 64).verify(plan, make_bin(tmp_path / "a"),
                                                              smoke_model=SmokeModelFile(model, "0" * 64))
-        assert "not loaded" in bad.check("smoke").detail
+        assert "not loaded" in check_of(bad, "smoke").detail
         assert not any(str(model) in c["argv"] for c in runner.calls)
         good = Verifier(FakeRunner(answers), smoke_sha256=digest).verify(plan, make_bin(tmp_path / "b"),
                                                                          smoke_model=SmokeModelFile(model, digest))
-        assert good.check("smoke").ok and "tg 31.4 t/s" in good.check("smoke").detail
+        assert check_of(good, "smoke").ok and "tg 31.4 t/s" in check_of(good, "smoke").detail
         answers[("llama-bench", "-m")] = (-4, "", "Illegal instruction")
         sigill = Verifier(FakeRunner(answers), smoke_sha256=digest).verify(plan, make_bin(tmp_path / "c"),
                                                                            smoke_model=SmokeModelFile(model, digest))
-        assert "SIGILL" in sigill.check("smoke").detail
+        assert "SIGILL" in check_of(sigill, "smoke").detail
 
     def test_only_the_catalog_smoke_model_ever_runs(self, tmp_path):
         """Decision D23: a model that is not the catalog's smoke-test model never runs natively here, even when its
@@ -792,12 +810,12 @@ class TestVerifier:
             runner = FakeRunner({**GOOD, ("llama-bench", "-m"): (0, BENCH_JSON, "")})
             report = Verifier(runner, smoke_sha256=verifier_sha).verify(
                 plan, make_bin(tmp_path / str(verifier_sha)[:4]), smoke_model=SmokeModelFile(model, digest))
-            assert report.check("smoke").ok is False and "D23" in report.check("smoke").detail
+            assert check_of(report, "smoke").ok is False and "D23" in check_of(report, "smoke").detail
             assert not any(str(model) in c["argv"] for c in runner.calls)
         assert CATALOG.smoke_model is None or CATALOG.smoke_model.sha256 != digest
         runner = FakeRunner({**GOOD, ("llama-bench", "-m"): (0, BENCH_JSON, "")})
         report = Verifier(runner).verify(plan, make_bin(tmp_path / "cat"), smoke_model=SmokeModelFile(model, digest))
-        assert report.check("smoke").ok is False, "the default reads the catalog's pin"
+        assert check_of(report, "smoke").ok is False, "the default reads the catalog's pin"
 
     def test_smoke_model_file_needs_a_pinned_downloaded_model(self, tmp_path):
         assert smoke_model_file(None, tmp_path) is None
@@ -868,7 +886,7 @@ class FakeExecutor:
                            duration_s=1.0, jobs=jobs, placement=plan.placement)
 
 
-class FakeVerifier:
+class FakeVerifier(Verifier):
     def __init__(self, ok=True, ran=True):
         self.ok, self.ran, self.calls = ok, ran, []
 
@@ -924,7 +942,9 @@ class TestStore:
             store.activate(build.build_id)
         ex = FakeExecutor()
         store_build(store, tmp_path, executor=ex)
-        assert ex.calls == 1 and store.check_files(store.get(build.build_id)) == []
+        stored = store.get(build.build_id)
+        assert stored is not None
+        assert ex.calls == 1 and store.check_files(stored) == []
 
     def test_only_verified_builds_are_activated(self, tmp_path):
         store = BuildStore(tmp_path / "state")
@@ -1021,7 +1041,7 @@ class TestStore:
         (lambda w: (w / "bin" / "llama-extra").write_text("x"), "not exactly those of the manifest"),
         (lambda w: (w / "notes.txt").write_text("x"), "more than a build"),
         (lambda w: (w / "build.json").write_text(
-            (w / "build.json").read_text().replace(load_catalog().llama_cpp.source.commit, "f" * 40)),
+            (w / "build.json").read_text().replace(PIN.commit, "f" * 40)),
          "pinned to"),
         (lambda w: (w / "manifest.json").unlink(), "no valid build.json"),
     ])
@@ -1236,13 +1256,13 @@ class TestVerifierChecksWhatIsThere:
         plan = with_targets(native_plan(), ["llama-bench"])
         answers = {**GOOD, ("llama-server", "--tools"): (1, "", "error: failed to open model file")}
         report = Verifier(FakeRunner(answers)).verify(plan, make_bin(tmp_path), run_binaries=True)
-        assert report.check("server-tools").ok is False and not report.ok
+        assert check_of(report, "server-tools").ok is False and not report.ok
 
     def test_a_gpu_plan_without_a_device_list_still_needs_its_device(self, tmp_path):
         plan = with_targets(native_plan(), ["llama-server", "llama-bench"])
         plan = replace(plan, backend="vulkan", verify={**plan.verify, "devices": []})
         report = Verifier(FakeRunner(GOOD)).verify(plan, make_bin(tmp_path), run_binaries=True)
-        assert report.check("devices").ok is False and "Vulkan0" in report.check("devices").detail
+        assert check_of(report, "devices").ok is False and "Vulkan0" in check_of(report, "devices").detail
 
 
 class TestLauncherEnvironment:

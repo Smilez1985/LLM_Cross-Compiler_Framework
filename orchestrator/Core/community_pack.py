@@ -1135,7 +1135,7 @@ PLACEHOLDER_WORDS = {"ip": "ip-removed", "mac": "mac-removed", "email": "email-r
                      "host": "host-removed", "user": "user-removed"}
 
 
-def scrub(text: str, words: bool = False) -> str:
+def scrub(text: Optional[str], words: bool = False) -> str:
     """Removes what identifies this machine or its user before text leaves it, irreversibly: home folders
     become '~', IP and MAC addresses '<ip>'/'<mac>', e-mail addresses '<email>', JWTs '<jwt>', the host name
     '<host>', the user name '<user>', and API keys are redacted. 127.0.0.1 and other loopback addresses stay.

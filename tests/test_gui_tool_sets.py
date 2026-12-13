@@ -104,7 +104,8 @@ def test_the_token_list_shows_the_tool_set(qapp, registry, monkeypatch):
     set_token_tool_set(registry, "laptop", "board", "cli", follow_window=True)
     dialog = ToolPermissionsDialog(registry, lang="en")
     column = list(dialog.TOKEN_COLUMNS).index("tool_set")
-    assert dialog.token_table.item(0, column).text() == "board, follows the open window"
+    item = dialog.token_table.item(0, column)
+    assert item is not None and item.text() == "board, follows the open window"
     dialog.deleteLater()
 
 
@@ -115,7 +116,7 @@ def test_the_tracker_writes_the_newest_open_window_and_clears_it(qapp, registry)
     written = []
     tabs = QTabWidget()
     plain, deploy = QWidget(), QWidget()
-    deploy._open_window_tab = "deployment_window"
+    setattr(deploy, "_open_window_tab", "deployment_window")   # the mark the tracker reads (gui/open_window.py)
     tabs.addTab(plain, "a")
     tabs.addTab(deploy, "b")
     tracker = OpenWindowTracker(written.append, tabs)

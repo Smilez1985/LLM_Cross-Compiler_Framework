@@ -210,6 +210,7 @@ def ask_pwsh(tmp_path: Path, with_docker: "str | None" = None, exit_code: int = 
     # "No docker program" needs a PATH without one; a computer that runs the tests may have a real docker, so the PATH is
     # emptied inside pwsh, where Get-Command reads it at the moment it is called.
     empty = "$env:PATH = '/nonexistent'; " if with_docker is None else ""
+    assert PWSH is not None, "needs pwsh: only where pwsh is installed"
     result = subprocess.run([PWSH, "-NoProfile", "-NonInteractive", "-Command",
                              engine_block() + '\n' + empty + '$E = Get-ContainerEngine; "$($E.State)|$($E.Name)"'],
                             capture_output=True, text=True, timeout=120, cwd=tmp_path,

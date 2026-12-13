@@ -11,6 +11,7 @@ import subprocess
 import sys
 import urllib.error
 import zipfile
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -129,7 +130,7 @@ class TestInstalling:
         assert "damaged" in str(e.value) and not sn.installed(tmp_path)
 
     @pytest.mark.parametrize("error, words", [
-        (urllib.error.HTTPError(sn.ARCHIVE, 403, "no", {}, None), "HTTP 403"),
+        (urllib.error.HTTPError(sn.ARCHIVE, 403, "no", Message(), None), "HTTP 403"),
         (urllib.error.URLError("no route"), "URLError")])
     def test_a_failed_download_names_the_cause_without_a_traceback(self, tmp_path, error, words):
         with pytest.raises(NativeError) as e:
@@ -329,6 +330,7 @@ class TestTheStandIn:
 
     def load(self):
         spec = importlib.util.spec_from_file_location("pwd_standin", sn.SHIM)
+        assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         return module

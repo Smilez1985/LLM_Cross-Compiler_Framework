@@ -160,8 +160,11 @@ def test_delete_goes_through_ask_deletion_and_core_deletion(qapp, bundle, monkey
     wait(qapp, dialog)
     assert shown and shown[0][1]["multiple"] and shown[0][0].items[0].full_path == str(built.path)
     assert built.path.is_dir(), "No: nothing goes"
-    monkeypatch.setattr(deletion_dialog, "ask_deletion",
-                        lambda parent, plan, **kw: accept(choose(plan, [0]), "gui", "permanent"))
+    def ask_deletion(parent, plan, **kw):   # the person ticks the first item and says yes
+        chosen = choose(plan, [0])
+        assert chosen is not None
+        return accept(chosen, "gui", "permanent")
+    monkeypatch.setattr(deletion_dialog, "ask_deletion", ask_deletion)
     monkeypatch.setattr(trash_module.Trash, "for_framework", classmethod(lambda cls, fw: None))
     Boxes(monkeypatch)
     dialog.buttons["btn_bundle_delete"].click()

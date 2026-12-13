@@ -451,6 +451,19 @@ Skript selbst. Neuen Code dort anschließen, wo das Design ihn vorsieht; eine ne
 python scripts/dead_code.py
 ```
 
+**Typen** (`ci.yml`, Job „Types (ty)“): Astrals Typprüfer ty, in der Dev-Gruppe exakt festgelegt, über
+`orchestrator`, `scripts`, `tests` und `targets` mit seinen Standardregeln und den Einstellungen in `pyproject.toml`
+(`[tool.ty]`: Python 3.11, die älteste unterstützte Version); jeder Befund, auch eine Warnung, lässt den Job scheitern.
+Er liest die installierten Pakete, also lass ihn in der Umgebung des Frameworks laufen. Behebe einen Befund dort, wo er
+liegt: Ein Wert, der `None` sein kann, wird dort geprüft, wo er gelesen wird, ein Stand-in in einem Test wird typisiert
+oder mit einem Kommentar, der sagt warum, gecastet. `# ty: ignore[<regel>]` nur, wo ty bei korrektem Code irrt (oder
+ein Test absichtlich einen falschen Wert übergibt, um seine Ablehnung zu sehen), mit dem Grund in derselben Zeile;
+keine Regel wird abgeschaltet und keine Datei ausgelassen (`tests/test_type_check_step.py`).
+
+```bash
+ty check --python "$(python -c 'import sys; print(sys.prefix)')" --error-on-warning
+```
+
 **ShellCheck** (`ci.yml`): Fehler in allen versionierten Shell-Skripten. `targets/_template` wird übersprungen, weil
 es Platzhalter enthält, die der Modulgenerator ausfüllt.
 

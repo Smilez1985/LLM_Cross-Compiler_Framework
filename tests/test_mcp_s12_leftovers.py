@@ -65,8 +65,11 @@ class TestTokensInTheToolPermissionsDialog:
         warnings = []
         monkeypatch.setattr(dialogs.QMessageBox, "warning", lambda *a, **k: warnings.append(a[2]))
         dialog = dialogs.ToolPermissionsDialog(registry)
-        dialog.shown, dialog.warnings = [], warnings
-        monkeypatch.setattr(dialog, "_show_token", lambda name, token: dialog.shown.append((name, token)))
+        shown = []
+        # the tests read here which tokens were shown and which warnings came
+        monkeypatch.setattr(dialog, "shown", shown, raising=False)
+        monkeypatch.setattr(dialog, "warnings", warnings, raising=False)
+        monkeypatch.setattr(dialog, "_show_token", lambda name, token: shown.append((name, token)))
         yield dialog
         dialog.close()
         dialog.deleteLater()

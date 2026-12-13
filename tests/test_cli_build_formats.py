@@ -58,7 +58,7 @@ def test_format_problem(mixed, fmt, target, refused, words):
     problem = format_problem(fmt, formats_of(mixed.target_manager), target)
     assert (problem is not None) == refused
     if refused:
-        assert words in problem
+        assert problem is not None and words in problem
         listing = problem.split("What each installed target builds: ", 1)[1]
         assert "Rockchip: gguf, rkllm, rknn" in listing and "MyJetson: any format" in listing
 
@@ -72,13 +72,15 @@ def test_a_target_without_capabilities_names_the_target_that_builds_it():
     problem = format_problem("hef", found, "MyJetson")
     assert problem is not None and "no format a target builds" not in problem
     assert "The target MyJetson does not build the format hef; Hailo8 builds it." in problem
-    assert format_problem("hf", found, "MyJetson").startswith("hf is no format a target builds."), "as before"
+    refused = format_problem("hf", found, "MyJetson")
+    assert refused is not None and refused.startswith("hf is no format a target builds."), "as before"
 
 
 def test_another_target_that_builds_it_is_named():
     from orchestrator.Core.build_formats import TargetFormats, format_problem
     found = [TargetFormats("Rockchip", ("gguf", "rkllm", "rknn"), True), TargetFormats("Hailo8", ("hef",), True)]
     problem = format_problem("hef", found, "Rockchip")
+    assert problem is not None
     assert "does not build the format hef; Hailo8 builds it" in problem
     assert "Hailo8: hef" in problem
 

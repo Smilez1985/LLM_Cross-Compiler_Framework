@@ -16,6 +16,7 @@ httpx2 = pytest.importorskip("httpx2")
 pytest.importorskip("anthropic")
 pytest.importorskip("openai")
 
+import click  # noqa: E402
 from click.testing import CliRunner  # noqa: E402
 
 from orchestrator import cli  # noqa: E402
@@ -103,7 +104,8 @@ class TestService:
         anthropic = method_infos(catalog.get("anthropic"))
         assert [(i.spec.id, i.recommended, i.built) for i in anthropic] == [("api_key", True, True),
                                                                            ("ant_profile", False, True)]
-        assert anthropic[1].spec.opt_in and "not confirmed" in anthropic[1].spec.note
+        note = anthropic[1].spec.note
+        assert anthropic[1].spec.opt_in and note is not None and "not confirmed" in note
         assert [(i.spec.id, i.recommended) for i in method_infos(catalog.get("custom"))] == [("api_key", True),
                                                                                             ("none", False)]
 
@@ -183,7 +185,8 @@ class TestService:
         with pytest.raises(AuthError) as info:
             service.save_key(anthropic, anthropic.method("api_key"), CLAUDE_KEY)
         assert info.value.exit_code == 5
-        with pytest.raises(Exception) as info:
+        from orchestrator.Core.vault_key import StorageError
+        with pytest.raises(StorageError) as info:
             service.choose_storage("ephemeral")
         assert info.value.code == "storage.invalid_mode"
         service.choose_storage("insecure")
@@ -263,7 +266,8 @@ class TestLogin:
     def test_no_option_takes_a_key_value(self):
         params = {p.name for p in cli.ditto_login.params}
         assert not params & {"key", "api_key", "token", "password", "secret"}
-        assert all(not p.is_flag for p in cli.ditto_login.params if p.name in ("workspace_id", "base_url"))
+        named = [p for p in cli.ditto_login.params if p.name in ("workspace_id", "base_url")]
+        assert all(isinstance(p, click.Option) and not p.is_flag for p in named)
 
     def test_from_env_imports_the_documented_variable_once(self, tmp_path, home, monkeypatch):
         result = run("ditto", "login", "openai", "--from-env", "--no-check")

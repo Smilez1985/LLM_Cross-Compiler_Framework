@@ -175,6 +175,7 @@ class TestTheQuestion:
             assert dialog.btn_expert.isEnabled() and dialog.btn_skip.isDefault()
             dialog.btn_expert.click()
             assert opened == [pending.entry.key] and dialog.decision == "expert"
+            assert dialog.accepted_entry is not None
             assert dialog.accepted_entry[1] == "int8" and dialog.verdict_lines == ["Verdict: doubtful"]
         finally:
             dialog.close()

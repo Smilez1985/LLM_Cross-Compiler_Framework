@@ -12,8 +12,10 @@ import os
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Tuple, cast
 
 import pytest
+import requests
 
 POSIX = pytest.mark.skipif(os.name == "nt", reason="O_NOFOLLOW and symbolic links without privileges are POSIX")
 # Windows refuses to remove or rename a file while a descriptor on it is open (os.open shares no delete access), so
@@ -166,19 +168,20 @@ class TestEveryNamedCopy:
 
 class TestCancelMidFile:
     def test_a_cancelled_build_stops_hashing_its_model(self, tmp_path):
-        from orchestrator.Core.builder import BuildCancelled, BuildEngine, BuildStatus
+        from orchestrator.Core.builder import BuildCancelled, BuildEngine, BuildProgress, BuildStatus
         path = tmp_path / "model.gguf"
         path.write_bytes(data_of(3 << 20))
-        progress = SimpleNamespace(status=BuildStatus.CANCELLED)
+        stand_in = SimpleNamespace(status=BuildStatus.CANCELLED)
+        progress = cast(BuildProgress, stand_in)   # the namespace stands in for the build's progress
         with pytest.raises(BuildCancelled):
             BuildEngine._sha256_file(path, progress)
-        progress.status = BuildStatus.EXTRACTING_ARTIFACTS if hasattr(BuildStatus, "EXTRACTING_ARTIFACTS") \
+        stand_in.status = BuildStatus.EXTRACTING_ARTIFACTS if hasattr(BuildStatus, "EXTRACTING_ARTIFACTS") \
             else next(s for s in BuildStatus if s != BuildStatus.CANCELLED)
         assert BuildEngine._sha256_file(path, progress) == sha(data_of(3 << 20))
 
     def test_the_cancel_is_checked_per_chunk(self, tmp_path):
         """A cancel that arrives while a large model is hashed stops it before the end."""
-        from orchestrator.Core.builder import BuildCancelled, BuildEngine, BuildStatus
+        from orchestrator.Core.builder import BuildCancelled, BuildEngine, BuildProgress, BuildStatus
         path = tmp_path / "model.gguf"
         path.write_bytes(data_of(4 << 20))
         running = next(s for s in BuildStatus if s != BuildStatus.CANCELLED)
@@ -191,7 +194,7 @@ class TestCancelMidFile:
                 Progress.reads += 1
                 return BuildStatus.CANCELLED if Progress.reads > 2 else running
         with pytest.raises(BuildCancelled):
-            BuildEngine._sha256_file(path, Progress())
+            BuildEngine._sha256_file(path, cast(BuildProgress, Progress()))   # a stand-in that counts the reads
         assert Progress.reads == 3
 
 
@@ -216,7 +219,8 @@ class TestHashedBytesAreTheUsedBytes:
         from orchestrator.runtime import bench
         model = tmp_path / "m.gguf"
         model.write_bytes(b"GGUF data")
-        for wrong in ("0" * 64, "", None):
+        wrongs: Tuple[Any, ...] = ("0" * 64, "", None)   # None: deliberately no text
+        for wrong in wrongs:
             with pytest.raises(bench.BenchError, match="changed after it was checked"):
                 bench.open_pinned(model, wrong, "m")
 
@@ -281,11 +285,13 @@ class TestHashedBytesAreTheUsedBytes:
             os.close(fd)
 
     def _stage(self, tmp_path, source, pinned):
-        from orchestrator.Core.builder import BuildEngine
+        from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress
         engine = SimpleNamespace(cache_dir=tmp_path / "cache")
         config = SimpleNamespace(dataset_sha256=pinned, dataset_path=str(source), build_id="b1", dataset_source=None)
         logs = []
-        BuildEngine._stage_dataset(engine, config, SimpleNamespace(add_log=logs.append))
+        # the namespaces stand in for the engine, the build's configuration and its progress
+        BuildEngine._stage_dataset(cast(BuildEngine, engine), cast(BuildConfiguration, config),
+                                   cast(BuildProgress, SimpleNamespace(add_log=logs.append)))
         return config, logs
 
     def test_the_recipe_dataset_copy_is_what_was_hashed(self, tmp_path):
@@ -370,7 +376,7 @@ class TestSha256Sums:
         (folder / "models" / "sub" / "m.gguf").write_bytes(data_of(9000))
         out = folder / "checksums.sha256"
         out.write_text("old", encoding="utf-8")
-        DeploymentManager._generate_checksums(None, folder, out)
+        DeploymentManager._generate_checksums(cast(DeploymentManager, None), folder, out)   # it uses no self
         raw = out.read_bytes()
         assert b"\r" not in raw
         lines = sorted(raw.decode("utf-8").splitlines())
@@ -409,7 +415,8 @@ class TestStreamedDownloadHash:
             def get(self, url, **kwargs):
                 return _Response(chunks)
         size = sum(len(c) for c in chunks) if size is None else size
-        return PinnedDownloader(Session(), sleep=lambda s: None).fetch("https://example.invalid/f", dest, size, pin)
+        session = cast(requests.Session, Session())   # a stand-in session
+        return PinnedDownloader(session, sleep=lambda s: None).fetch("https://example.invalid/f", dest, size, pin)
 
     def test_a_matching_hash_in_any_case_keeps_the_file(self, tmp_path):
         chunks = [b"abc", b"", b"def" * 5000]
@@ -442,8 +449,9 @@ class TestPinnedDownloadCompare:
         class NoNetwork:
             def get(self, *a, **k):
                 raise AssertionError("a finished, matching file is never downloaded again")
-        got = PinnedDownloader(session=NoNetwork()).fetch("https://example.invalid/m", dest, len(b"model bytes"),
-                                                         sha(b"model bytes").upper())
+        session = cast(requests.Session, NoNetwork())   # a stand-in session
+        got = PinnedDownloader(session=session).fetch("https://example.invalid/m", dest, len(b"model bytes"),
+                                                      sha(b"model bytes").upper())
         assert got == dest
 
 

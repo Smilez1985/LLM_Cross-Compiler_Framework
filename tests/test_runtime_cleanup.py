@@ -76,6 +76,7 @@ def test_old_runtime_builds_are_deleted_only_as_the_person_ticked(tmp_path, no_s
     assert all(i.full_path and i.size_bytes >= 0 and i.what for i in plan.items)
     assert str(tmp_path) not in str(plan.ai_view()), "an AI would see names and sizes only"
     chosen = choose(plan, [i for i, item in enumerate(plan.items) if item.full_path == str(old)])
+    assert chosen is not None
     with pytest.raises(PermissionError):   # never through a tool: only the person's own window or terminal
         rt.delete_old_builds(AcceptedDeletion(chosen, "permanent", "framework"), audit=Audit())
     with pytest.raises(RuntimeError, match="nothing was deleted"):
@@ -86,6 +87,7 @@ def test_old_runtime_builds_are_deleted_only_as_the_person_ticked(tmp_path, no_s
     assert old.is_dir() and first.path.is_dir()
     chosen = choose(rt.cleanup_plan(), [i for i, item in enumerate(rt.cleanup_plan().items)
                                         if item.full_path == str(old)])
+    assert chosen is not None
     audit = Audit()
     result = rt.delete_old_builds(accept(chosen, "cli", "permanent"), audit=audit)
     assert result.done == [chosen.items[0].speaking_name] and result.freed_bytes == 2 and result.failed == []
@@ -131,7 +133,9 @@ def test_device_packages_are_kept_and_deleted_only_as_the_person_ticked(tmp_path
         devices.delete_packages(AcceptedDeletion(plan, "permanent", "framework"), state, audit=Audit())
     with pytest.raises(RuntimeError):
         devices.delete_packages(accept(plan, "cli", "permanent"), state, audit=None)
-    result = devices.delete_packages(accept(choose(plan, [0]), "cli", "permanent"), state, audit=Audit())
+    first_package = choose(plan, [0])
+    assert first_package is not None
+    result = devices.delete_packages(accept(first_package, "cli", "permanent"), state, audit=Audit())
     assert result.done == [old.name] and not old.exists() and packaged.path.is_file()
     plan = devices.cleanup_plan()
     assert [i.file_name for i in plan.items] == [old.name + ".sha256"], "a checksum file left alone stays listed"

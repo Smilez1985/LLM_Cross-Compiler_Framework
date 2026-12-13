@@ -4,6 +4,7 @@ import gc
 import json
 import threading
 from types import SimpleNamespace
+from typing import List, Tuple
 
 import pytest
 
@@ -57,33 +58,38 @@ def collect_widgets_on_the_main_thread():
     gc.collect()
 
 
+class RecordingMessageBox:
+    """dialogs.QMessageBox while a test uses message_boxes: a question is answered with `answer` and kept in `asked`
+    (not counted as a message); every other box is kept in `shown`."""
+    StandardButton = dialogs.QMessageBox.StandardButton   # the real enum: the code reads its full names
+    answer = StandardButton.Yes
+    asked: List[str] = []
+    shown: List[Tuple[str, str]] = []
+
+    @classmethod
+    def question(cls, parent, title, text, *args):
+        cls.asked.append(text)
+        return cls.answer
+
+    @classmethod
+    def warning(cls, parent, title, text, *args):
+        cls.shown.append(("warning", title))
+
+    @classmethod
+    def critical(cls, parent, title, text, *args):
+        cls.shown.append(("critical", title))
+
+    @classmethod
+    def information(cls, parent, title, text, *args):
+        cls.shown.append(("information", title))
+
+
 @pytest.fixture
 def message_boxes(monkeypatch):
-    shown = []
-
-    class RecordingMessageBox:
-        StandardButton = dialogs.QMessageBox.StandardButton   # the real enum: the code reads its full names
-        answer, asked = StandardButton.Yes, []  # questions are answered, not counted as messages
-
-        @classmethod
-        def question(cls, parent, title, text, *args):
-            cls.asked.append(text)
-            return cls.answer
-
-        @staticmethod
-        def warning(parent, title, text, *args):
-            shown.append(("warning", title))
-
-        @staticmethod
-        def critical(parent, title, text, *args):
-            shown.append(("critical", title))
-
-        @staticmethod
-        def information(parent, title, text, *args):
-            shown.append(("information", title))
-
+    RecordingMessageBox.answer = RecordingMessageBox.StandardButton.Yes
+    RecordingMessageBox.asked, RecordingMessageBox.shown = [], []   # every test starts with none
     monkeypatch.setattr(dialogs, "QMessageBox", RecordingMessageBox)
-    return shown
+    return RecordingMessageBox.shown
 
 
 @pytest.fixture(autouse=True)
@@ -706,7 +712,7 @@ class TestAIConfigurationDialog:
         vault = SecretsManager(tmp_path / "state")
         assert vault.initialize(), vault.storage_error
         fw = FakeFramework(ConfigManager(tmp_path), vault)
-        dialogs.QMessageBox.answer = dialogs.QMessageBox.StandardButton.No
+        RecordingMessageBox.answer = RecordingMessageBox.StandardButton.No
 
         def save(url):
             dlg = AIConfigurationDialog(fw)
@@ -718,12 +724,13 @@ class TestAIConfigurationDialog:
             return dlg
 
         assert save("http://192.0.2.10:8000/v1").result() != dialogs.QDialog.DialogCode.Accepted
-        assert vault.list_secrets() == [] and "192.0.2.10:8000" in dialogs.QMessageBox.asked[0]
-        dialogs.QMessageBox.answer = dialogs.QMessageBox.StandardButton.Yes
+        assert vault.list_secrets() == [] and "192.0.2.10:8000" in RecordingMessageBox.asked[0]
+        RecordingMessageBox.answer = RecordingMessageBox.StandardButton.Yes
         assert save("http://192.0.2.10:8000/v1").result() == dialogs.QDialog.DialogCode.Accepted \
             and vault.list_secrets()
         assert save("http://127.0.0.1:8000/v1").result() == dialogs.QDialog.DialogCode.Accepted
-        assert len(dialogs.QMessageBox.asked) == 2 and message_boxes == [], "this computer: no question"
+        assert dialogs.QMessageBox is RecordingMessageBox
+        assert len(RecordingMessageBox.asked) == 2 and message_boxes == [], "this computer: no question"
 
     def test_a_key_typed_here_replaces_the_method_a_sign_in_remembered(self, qapp, tmp_path, framework,
                                                                       message_boxes):
@@ -1132,6 +1139,7 @@ class TestDeepIngestControls:
             def ingest_url(self, url, crawler_options=None, stop=None, progress=None, actor=""):
                 started.set()
                 release.wait(10)   # embedding and storing a long page
+                assert stop is not None
                 events.append(("stored", stop.is_set()))
                 return page_result("partial", 1, 9, stopped=True)
 

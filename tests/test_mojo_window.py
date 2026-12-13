@@ -7,12 +7,14 @@ a recorded fact points to gets a "Check <board> now" button, "Check a board..." 
 Deployment tab's "Check this board" does the same for the chosen board. A default run contacts no board (W1).
 """
 
+import inspect
 import os
 import re
 import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -78,6 +80,7 @@ def problems():
     """A repairable problem with its plan, one Mojo Miracle opens the image list for, one only the person can do,
     an information with a hint and a fine one."""
     from orchestrator.Core.mojo.offers import REASONS, Offer
+    from orchestrator.Core.mojo.repairs.model import RepairPlan
     step = SimpleNamespace(target_label="the state folder", full_path="/srv/llm/state", before="0755", after="0700",
                            undoable=True)
     repairable = Finding("security", "state.permissions", Severity.WARN, "The state folder is open to other users.",
@@ -88,7 +91,9 @@ def problems():
                     why="the record cannot be trusted", cannot="person")
     info = Finding("python", "python.extra", Severity.INFO, "An optional package is missing.", "Install it later.")
     fine = Finding("python", "python.version", Severity.OK, "Python 3.13")
-    plan = SimpleNamespace(summary="only you can open the state folder then", steps=[step], sha256=lambda: "0" * 64)
+    # a stand-in plan with what the window shows of one: its summary, its steps and its hash
+    plan = cast(RepairPlan, SimpleNamespace(summary="only you can open the state folder then", steps=[step],
+                                            sha256=lambda: "0" * 64))
     offered = [Offer(repairable, "miracle", plan, ""), Offer(disk, "deletion_list", None, REASONS["deletion_list"]),
                Offer(audit, "person", None, REASONS["person"])]
     return MojoReport([fine, info, repairable, disk, audit]), offered
@@ -136,7 +141,7 @@ def opened(qapp, framework, engine=None, lang="en"):
 def test_tools_mojo_health_check_opens_the_window_next_to_the_image_list(qapp, tmp_path, monkeypatch, memory_keyring,
                                                                          engine):
     from PySide6.QtGui import QAction
-    from PySide6.QtWidgets import QPushButton
+    from PySide6.QtWidgets import QMenu, QPushButton
 
     from orchestrator.Core.framework import FrameworkManager
     from orchestrator.gui import main_window
@@ -157,17 +162,20 @@ def test_tools_mojo_health_check_opens_the_window_next_to_the_image_list(qapp, t
     try:
         # wave 6 (Q2): Mojo sits in Tools > Maintenance, next to the image list
         tools = next(m.menu() for m in win.menuBar().actions() if m.menu().objectName() == "menu_tools")
+        assert isinstance(tools, QMenu)
         maintenance = next(a.menu() for a in tools.actions() if a.menu() is not None
                            and a.menu().objectName() == "menu_tools_maintenance")
+        assert isinstance(maintenance, QMenu)
         texts = [a.text() for a in maintenance.actions()]
         assert texts.index("Mojo Health Check...") == texts.index("Framework Build Images...") + 1
         action = win.findChild(QAction, "act_mojo_health")
-        assert action is win.act_mojo_health and action.text() == "Mojo Health Check..."
+        # the menu module (gui/menus/mojo.py) attaches act_mojo_health and mojo_window to the main window
+        assert action is getattr(win, "act_mojo_health") and action.text() == "Mojo Health Check..."
         assert win.findChild(QAction, "act_framework_images") is win.act_images, "the covered entry is named"
         assert win.findChild(QPushButton, "btn_check_board") is win.deployment_window.btn_check_board
         assert engine.runs == [], "nothing runs before the person opens the window"
         action.trigger()
-        window = win.mojo_window
+        window = getattr(win, "mojo_window")
         assert isinstance(window, MojoWindow) and window.isVisible() and window.parent() is win
         wait_for(qapp, lambda: window._token is None)
         assert ("run", False) in engine.runs, "Mojo Oracle ran off the GUI thread"
@@ -330,8 +338,12 @@ def test_mojo_miracle_deletes_exactly_what_the_person_ticked_and_shows_what_beca
     client = FakeClient(images())
     framework = gui_framework(tmp_path, client)
     engine.report, engine.offered = problems()
-    monkeypatch.setattr(mojo_window, "ask_deletion",
-                        lambda parent, plan, **kwargs: accept(choose(plan, [0]), "gui", "permanent"))
+
+    def first_item_accepted(parent, plan, **kwargs):
+        ticked = choose(plan, [0])
+        assert ticked is not None
+        return accept(ticked, "gui", "permanent")
+    monkeypatch.setattr(mojo_window, "ask_deletion", first_item_accepted)
     window = opened(qapp, framework)
     try:
         answers.answer = QMessageBox.StandardButton.Yes
@@ -566,7 +578,7 @@ def test_the_deployment_tabs_check_this_board(qapp, window_framework, answers, m
 @pytest.fixture
 def window_framework(make_framework, tmp_path):
     from test_input_history import framework as make_window_framework
-    return make_window_framework.__wrapped__(make_framework, tmp_path)
+    return inspect.unwrap(make_window_framework)(make_framework, tmp_path)
 
 
 # --- texts -----------------------------------------------------------------------------------------------------------

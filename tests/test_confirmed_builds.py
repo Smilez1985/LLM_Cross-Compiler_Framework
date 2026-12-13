@@ -15,6 +15,13 @@ from orchestrator.Core.confirmed_builds import FILE_NAME, KIND, ConfirmedBuilds
 from orchestrator.Core.vault_key import revision_anchor_name
 from orchestrator.tools.signing import RevisionAnchor
 
+
+def problem_of(store):
+    """The store's problem text; a store without one fails here."""
+    problem = store.problem
+    assert problem is not None
+    return problem
+
 KEY = b"audit-key"
 VIA = "grant:g_" + "1" * 16
 PACK = "a" * 64
@@ -37,7 +44,7 @@ def test_tampered_file_is_refused(tmp_path, key):
     (tmp_path / FILE_NAME).write_text(json.dumps(data))
     assert not confirmed_target(store) and not store.confirmed("target", "other", installed_via=VIA,
                                                                pack_sha256="b" * 64)
-    assert "holds no confirmation" in store.problem
+    assert "holds no confirmation" in problem_of(store)
 
     # An unsigned file (written by hand, or by a version before signing) counts as nothing either.
     del data["signature"]
@@ -121,7 +128,7 @@ def test_an_older_copy_put_back_brings_no_replaced_confirmation_back(tmp_path):
     (tmp_path / FILE_NAME).write_bytes(older)  # genuinely signed, revision 1
     assert not store.confirmed("module", "my-board", definition_sha256=first), "the replaced confirmation stays gone"
     assert not store.confirmed("module", "my-board", definition_sha256=second)
-    assert "older copy" in store.problem and "asked again" in store.problem
+    assert "older copy" in problem_of(store) and "asked again" in problem_of(store)
     fresh = ConfirmedBuilds(tmp_path, key=KEY, anchor=memory_anchor(slots)[1])
     assert not fresh.confirmed("module", "my-board", definition_sha256=first)
     assert fresh.record("module", "my-board", definition_sha256=first, channel="framework-cli")

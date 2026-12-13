@@ -176,7 +176,8 @@ class TestSearch:
     def test_entry_ignores_case_and_the_separator(self, files):
         catalogue, reference, deps = files
         projects = pm.all_projects(catalogue, deps, reference)
-        assert pm.entry("LLAMA-CPP", projects).name == "llama_cpp" and pm.entry("nope", projects) is None
+        llama = pm.entry("LLAMA-CPP", projects)
+        assert llama is not None and llama.name == "llama_cpp" and pm.entry("nope", projects) is None
 
     def test_the_lines_name_every_fact(self, files):
         catalogue, _reference, _deps = files
@@ -263,6 +264,7 @@ class TestInventory:
 def script():
     import importlib.util
     spec = importlib.util.spec_from_file_location("dependency_manifest", REPO_ROOT / "scripts" / "dependency_manifest.py")
+    assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

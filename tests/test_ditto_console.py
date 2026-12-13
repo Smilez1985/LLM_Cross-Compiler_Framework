@@ -121,10 +121,12 @@ def test_refusals_questions_and_answers_read_as_words(tmp_path):
              "args_preview": "{}", "outcome": "not_confirmed", "answer": "declined", "reason_code": "permission_denied",
              "client": "Some App"}
     shown = line_of_audit(entry)
+    assert shown is not None
     assert shown.text == "start_build no arguments -> not confirmed, answer: no, reason: permission_denied"
     assert shown.level == "warning" and shown.source == "app" and "laptop" in shown.who
     assert line_of_audit(dict(entry, actor="gui")) is None and line_of_audit(dict(entry, actor="api")) is None
     german = line_of_audit(dict(entry, outcome="confirmation_requested", answer="", reason_code=""), lang="de")
+    assert german is not None
     assert german.text.endswith("bittet um dein Ja") and german.shown("de").split("  ")[2].startswith("ruft auf")
 
 

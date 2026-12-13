@@ -141,7 +141,7 @@ def guarded_init(original: Callable, roots: Iterable[str], which: Callable[[str]
         except Exception:  # noqa: BLE001 - the guard never breaks a test
             pass
         return original(self, args, *a, **k)
-    init.__wrapped__ = original   # type: ignore[attr-defined]
+    setattr(init, "__wrapped__", original)   # a plain function has no declared __wrapped__
     return init
 
 
@@ -149,10 +149,10 @@ def install(extra_roots: Iterable[Any] = ()) -> Callable[[], None]:
     """Puts the check in front of `subprocess.Popen`; returns the function that takes it out again."""
     import subprocess
     original = subprocess.Popen.__init__
-    subprocess.Popen.__init__ = guarded_init(original, stub_roots(extra_roots))   # type: ignore[method-assign]
+    setattr(subprocess.Popen, "__init__", guarded_init(original, stub_roots(extra_roots)))   # replaces the method
 
     def remove() -> None:
-        subprocess.Popen.__init__ = original   # type: ignore[method-assign]
+        setattr(subprocess.Popen, "__init__", original)
     return remove
 
 

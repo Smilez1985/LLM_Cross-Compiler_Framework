@@ -4,9 +4,17 @@ copies of a deploy event's text (the GUI's Deployment tab, `llmcf deploy run` an
 orchestrator/remote/text.py. These tests pin each copy's exact words, in English and German.
 """
 
+from typing import TYPE_CHECKING, cast
+
 import pytest
 
+if TYPE_CHECKING:
+    from orchestrator.cli import FrameworkContext
+
 from orchestrator.Core.deployment_manager import DeployEvent
+
+# the event text never reads the context: the language comes from the patched _config_language
+NO_CONTEXT = cast("FrameworkContext", None)
 
 HOST = "myboard.local"
 LABEL = "Living room board"
@@ -67,7 +75,7 @@ def test_the_cli_line(kind, lang, monkeypatch):
     from rich.markup import escape
     monkeypatch.setattr(cli, "_config_language", lambda ctx: lang)
     want = person_texts(lang)[kind] + (" (Ctrl+C)" if kind.startswith("waiting") else "")
-    assert cli._deploy_event_text(None, EVENTS[kind], HOST) == escape(want)
+    assert cli._deploy_event_text(NO_CONTEXT, EVENTS[kind], HOST) == escape(want)
 
 
 @pytest.mark.parametrize("kind", sorted(EVENTS))
@@ -136,8 +144,8 @@ def test_the_copies_are_calls(monkeypatch):
     assert remote._tail is text.one_line
     monkeypatch.setattr(text, "event_text", lambda event, place, lang=None, audience="person": f"{audience}:{place}")
     monkeypatch.setattr(cli, "_config_language", lambda ctx: "en")
-    assert cli._deploy_event_text(None, EVENTS["uploading"], HOST) == f"person:{HOST}"
-    assert cli._deploy_event_text(None, EVENTS["waiting"], HOST) == f"person:{HOST} (Ctrl+C)"
+    assert cli._deploy_event_text(NO_CONTEXT, EVENTS["uploading"], HOST) == f"person:{HOST}"
+    assert cli._deploy_event_text(NO_CONTEXT, EVENTS["waiting"], HOST) == f"person:{HOST} (Ctrl+C)"
     assert tools_deploy.event_text(EVENTS["uploading"], LABEL) == f"ai:{LABEL}"
     pytest.importorskip("PySide6")
     from orchestrator.gui import deployment_window

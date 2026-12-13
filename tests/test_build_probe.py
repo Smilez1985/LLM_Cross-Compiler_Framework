@@ -13,6 +13,7 @@ import asyncio
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -117,8 +118,9 @@ def test_the_board_s_probe_is_the_newest_stored_probe_of_its_soc(tmp_path):
     from orchestrator.runtime.probe_service import HardwareProbes
     ids = store_probes(tmp_path / "state")
     probes = HardwareProbes(tmp_path / "state")
-    assert probes.for_board("rk3588").probe_id == ids["rk3588-no-npu"]
-    assert probes.for_board("RK3566").probe_id == ids["rk3566"]
+    rk3588, rk3566 = probes.for_board("rk3588"), probes.for_board("RK3566")
+    assert rk3588 is not None and rk3588.probe_id == ids["rk3588-no-npu"]
+    assert rk3566 is not None and rk3566.probe_id == ids["rk3566"]
     assert probes.for_board("rk3576") is None and probes.for_board(None) is None
 
 
@@ -130,7 +132,7 @@ def service(tmp_path):
     framework.run_coroutine = lambda coro, timeout=None: asyncio.run(coro)
     framework.target_manager = TargetManager(framework)
     svc = Service(framework)
-    svc.ids = store_probes(Path(framework.config.user_state_dir))
+    setattr(svc, "ids", store_probes(Path(framework.config.user_state_dir)))   # read by the tests as service.ids
     return svc
 
 
@@ -316,13 +318,15 @@ def test_a_probe_that_is_gone_stops_the_build_with_the_reason(engine, client, tm
 def test_the_orchestrator_hands_the_probe_to_the_build_configuration(tmp_path):
     from test_review_build_engine import make_request
 
+    from orchestrator.Core.builder import BuildEngine
     from orchestrator.Core.config_manager import ConfigManager
     from orchestrator.Core.orchestrator import BuildJob, LLMOrchestrator
-    orch = LLMOrchestrator(ConfigManager(tmp_path / "configs"), build_engine=SimpleNamespace())
+    orch = LLMOrchestrator(ConfigManager(tmp_path / "configs"), build_engine=cast(BuildEngine, SimpleNamespace()))
     req = make_request(tmp_path, hardware_probe="a" * 16, target_board="rk3588")
-    job = SimpleNamespace(job_id="j1", source_model=req.models[0], target_architecture="Rockchip",
-                          target_format=req.target_formats[0], output_path=str(tmp_path / "out"),
-                          optimization=req.optimization_level, quantization="Q4_K_M")
+    # a stand-in for the BuildJob with only what the mapping reads
+    job = cast(BuildJob, SimpleNamespace(job_id="j1", source_model=req.models[0], target_architecture="Rockchip",
+                                         target_format=req.target_formats[0], output_path=str(tmp_path / "out"),
+                                         optimization=req.optimization_level, quantization="Q4_K_M"))
     assert BuildJob  # the job type the orchestrator maps
     cfg = orch._map_job_to_config(job, req)
     assert cfg.hardware_probe == "a" * 16 and cfg.target_board == "rk3588"

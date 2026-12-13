@@ -17,6 +17,7 @@ import textwrap
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -33,6 +34,7 @@ from orchestrator.tools.audit import GENESIS, AuditLog
 from orchestrator.tools.framework_tools import AUDIT_KEY_ID
 from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolDenied, ToolError, ToolRegistry, ToolSpec
+from orchestrator.utils.logging import FrameworkLogger
 from tests.file_modes import MODE_644
 
 # A made-up key in Google's format, split so that secret scanners do not flag the test itself.
@@ -826,11 +828,14 @@ class TestAuditLog:
                                   stdin=subprocess.PIPE, stderr=subprocess.PIPE, env=env, text=True)
                  for n in range(3)]
         for p in procs:
+            assert p.stdin is not None   # a pipe
             p.stdin.write("g")
             p.stdin.flush()
         for p in procs:
+            assert p.stdin is not None
             p.stdin.close()
         for p in procs:
+            assert p.stderr is not None   # a pipe
             assert p.wait(timeout=120) == 0, p.stderr.read()
             p.stderr.close()
 
@@ -854,7 +859,7 @@ class TestAuditLog:
         anchor = json.loads(log.anchor_path.read_text())
         assert anchor["id"] == 300 and anchor["hash"] == rows[-1][3]
 
-    def test_a_writer_right_after_the_first_entry_sees_its_anchor(self, tmp_path):
+    def test_a_writer_right_after_the_first_entry_sees_its_anchor(self, tmp_path, monkeypatch):
         """The race behind the flaky test above: another process appends as soon as the first entry of a new
         log is committed. The anchor must already exist then, or that writer records 'anchor_missing'."""
         db = tmp_path / "state" / "audit.db"
@@ -877,7 +882,7 @@ class TestAuditLog:
                 return getattr(self._conn, name)
 
         real_connect = first._connect
-        first._connect = lambda: CommitHook(real_connect())
+        monkeypatch.setattr(first, "_connect", lambda: CommitHook(real_connect()))
         first.record("w0", "start_build", "local_write", "ask", "ok")
 
         assert interleaved, "the second writer did not run"
@@ -902,7 +907,7 @@ class TestAuditLog:
             def __getattr__(self, name):
                 return getattr(self._conn, name)
 
-        log._connect = lambda: FailingCommit(real_connect())
+        monkeypatch.setattr(log, "_connect", lambda: FailingCommit(real_connect()))
         with pytest.raises(sqlite3.OperationalError):
             log.record("cli", "t", "read", "allow", "ok")
         assert not log.anchor_path.exists(), "an anchor naming an entry that was never committed"
@@ -1158,7 +1163,8 @@ class TestPolicyStore:
         policy = store.load()
 
         assert_denies_everything(policy)
-        assert store.damaged and str(store.path) in store.problem and "denied" in store.problem
+        assert store.damaged and store.problem is not None
+        assert str(store.path) in store.problem and "denied" in store.problem
         assert "tool_policy.json.bad" in store.problem
         assert (tmp_path / "tool_policy.json.bad").read_bytes() == content
         assert store.path.read_bytes() == content, "the damaged file itself is not replaced"
@@ -1198,7 +1204,7 @@ class TestPolicyStore:
         policy = store.load()
 
         assert_denies_everything(policy)
-        assert store.damaged and "cannot be read" in store.problem
+        assert store.damaged and store.problem is not None and "cannot be read" in store.problem
         assert not (tmp_path / "tool_policy.json.bad").exists()
 
     def test_transient_oserror_denies_and_recovers(self, tmp_path, monkeypatch):
@@ -1215,7 +1221,7 @@ class TestPolicyStore:
         with monkeypatch.context() as m:
             m.setattr(Path, "read_text", emfile)
             assert_denies_everything(store.load())
-            assert "Too many open files" in store.problem
+            assert store.problem is not None and "Too many open files" in store.problem
 
         policy = store.load()
         assert store.problem is None
@@ -1243,6 +1249,7 @@ class TestPolicyStore:
             registry.call("echo", {"text": "hi"}, ToolContext("mcp", confirm=lambda s, i: True))
 
         assert calls == []
+        assert registry.audit is not None
         entry = registry.audit.entries(1)[0]
         assert (entry["decision"], entry["outcome"], entry["approved"]) == ("deny", "denied", None)
 
@@ -1299,7 +1306,7 @@ class RecordingLogger:
 
 def make_registry(tmp_path, handler, tier=ToolTier.READ):
     registry = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db", key=b"k"))
-    registry.logger = RecordingLogger()
+    registry.logger = cast(FrameworkLogger, RecordingLogger())   # a stand-in that records
     registry.register(ToolSpec("probe", "Probe", "", tier, In, Out, handler))
     return registry
 
@@ -1573,6 +1580,7 @@ class TestAdversarialAuditLog:
     ], ids=["newest-row-deleted", "middle-row-changed"])
     def test_changing_the_key_id_does_not_hide_tampering(self, tmp_path, damage, expected):
         registry = ToolRegistry(PolicyStore(tmp_path), filled_log(tmp_path / "audit.db", key=b"key"))
+        assert registry.audit is not None
         run_sql(registry.audit.path, damage)
         run_sql(registry.audit.path, "UPDATE meta SET v = 'deadbeefdeadbeef' WHERE k = 'key_id'")
 
@@ -1718,7 +1726,8 @@ class TestAdversarialRegistry:
     ], ids=["rejected-like-real-tools", "accepted-plain-str"])
     def test_arguments_with_a_lone_surrogate_are_still_audited(self, tmp_path, input_model, outcome):
         registry = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db", key=b"k"))
-        registry.logger = RecordingLogger()
+        logger = RecordingLogger()
+        registry.logger = cast(FrameworkLogger, logger)   # a stand-in that records
         field = next(iter(input_model.model_fields))
         registry.register(ToolSpec("probe", "Probe", "", ToolTier.READ, input_model, Out,
                                    lambda i: Out(text="done")))
@@ -1726,7 +1735,7 @@ class TestAdversarialRegistry:
         with contextlib.suppress(ToolError):
             registry.call("probe", {field: "Rock\ud800chip"}, ToolContext("ditto"))
 
-        assert not any("Audit write failed" in r[1] for r in registry.logger.records)
+        assert not any("Audit write failed" in r[1] for r in logger.records)
         assert last_entry(registry)["outcome"] == outcome
 
     def test_input_errors_do_not_echo_argument_values(self, tmp_path):

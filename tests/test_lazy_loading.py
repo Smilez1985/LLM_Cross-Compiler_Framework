@@ -116,6 +116,7 @@ def served_modules(tmp_path, **extra_env):
     server = subprocess.Popen([sys.executable, "-c", REPORT + "from orchestrator.cli import cli\ncli()", str(out),
                                "-q", "mcp", "serve"], cwd=tmp_path, env=environment(tmp_path, **extra_env),
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert server.stdin is not None and server.stdout is not None
     try:
         server.stdin.write(json.dumps(init) + "\n")
         server.stdin.flush()
@@ -278,7 +279,10 @@ def test_build_format_choices_still_come_from_the_engine():
     from orchestrator.cli import _TargetFormat, cli
     from orchestrator.Core.build_formats import unchecked_formats
     from orchestrator.Core.builder import ModelFormat
-    option = next(p for p in cli.commands["build"].commands["start"].params if p.name == "format")
+    import click
+    build = cli.commands["build"]
+    assert isinstance(build, click.Group)
+    option = next(p for p in build.commands["start"].params if p.name == "format")
     assert isinstance(option.type, _TargetFormat)
     assert sorted(v for _, v in unchecked_formats()) == sorted(f.value for f in ModelFormat
                                                                if f is not ModelFormat.HUGGINGFACE)

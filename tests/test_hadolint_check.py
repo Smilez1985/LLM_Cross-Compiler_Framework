@@ -12,6 +12,7 @@ Characterization (unchanged): `enable_hadolint=False` runs nothing, and no outco
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
@@ -26,8 +27,9 @@ def bare_engine(tmp_path):
 
 
 def a_config(tmp_path, **overrides):
-    values = dict(build_id="b1", timestamp="t", model_source=str(tmp_path / "model"), target_arch="Rockchip",
-                  target_format=ModelFormat.GGUF, output_dir=str(tmp_path / "out"))
+    values: Dict[str, Any] = dict(build_id="b1", timestamp="t", model_source=str(tmp_path / "model"),
+                                  target_arch="Rockchip", target_format=ModelFormat.GGUF,
+                                  output_dir=str(tmp_path / "out"))
     values.update(overrides)
     return BuildConfiguration(**values)
 

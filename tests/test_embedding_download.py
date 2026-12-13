@@ -80,17 +80,20 @@ class TestTheKnowledgeBaseSaysWhatItWouldDownload:
 class TestTheFactAndTheWarning:
     def test_a_needed_download_is_a_fact_and_the_declared_warning(self):
         fact, warnings = embedding_download(SimpleNamespace(embedding_download=lambda: (True, 0.48)))
+        assert fact is not None
         assert "downloaded once first" in fact.value and "0.5 GB" in fact.value and fact.volatile
         assert [w.code for w in warnings] == ["embedding_model_download"]
         assert warnings[0].kind == "situation" and warnings[0].numbers == {"size_gb": 0.5}
 
     def test_a_download_that_cannot_be_ruled_out_is_warned_about_too(self):
         fact, warnings = embedding_download(SimpleNamespace(embedding_download=lambda: (None, 2.25)))
+        assert fact is not None
         assert "if it is not on this computer yet" in fact.value
         assert [w.code for w in warnings] == ["embedding_model_download"]
 
     def test_models_on_this_computer_are_a_fact_without_a_warning(self):
         fact, warnings = embedding_download(SimpleNamespace(embedding_download=lambda: (False, 0.0)))
+        assert fact is not None
         assert "nothing is downloaded" in fact.value and warnings == ()
 
     def test_no_knowledge_base_no_fact(self):

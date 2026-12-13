@@ -72,13 +72,15 @@ def text_problems(texts: Dict[str, Dict[str, str]]) -> List[str]:
         for key, text in table.items():
             if not isinstance(text, str):
                 continue
-            if COMMAND.search(text) and key not in ALLOWED_TEXTS:
-                problems.append(f"{lang} {key}: names a command ({COMMAND.search(text).group(0)!r})")
-            if MENU_PATH.search(text):
-                problems.append(f"{lang} {key}: a hand-written menu path ({MENU_PATH.search(text).group(0)!r}); "
+            command = COMMAND.search(text)
+            if command and key not in ALLOWED_TEXTS:
+                problems.append(f"{lang} {key}: names a command ({command.group(0)!r})")
+            menu_path, worded_place = MENU_PATH.search(text), WORDED_PLACE.search(text)
+            if menu_path:
+                problems.append(f"{lang} {key}: a hand-written menu path ({menu_path.group(0)!r}); "
                                 "write {path:<objectName>}")
-            elif WORDED_PLACE.search(text):
-                problems.append(f"{lang} {key}: a place written out ({WORDED_PLACE.search(text).group(0)!r}); "
+            elif worded_place:
+                problems.append(f"{lang} {key}: a place written out ({worded_place.group(0)!r}); "
                                 "write {path:<objectName>}")
             for name in PATH_RE.findall(text):
                 if name not in known:

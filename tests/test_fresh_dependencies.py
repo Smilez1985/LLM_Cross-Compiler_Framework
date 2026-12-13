@@ -14,6 +14,7 @@ import yaml
 from conftest import REPO_ROOT
 
 spec = importlib.util.spec_from_file_location("fresh_deps", REPO_ROOT / "scripts" / "fresh_deps.py")
+assert spec is not None and spec.loader is not None
 fresh_deps = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fresh_deps)
 

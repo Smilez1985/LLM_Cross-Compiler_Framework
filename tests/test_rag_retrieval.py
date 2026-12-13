@@ -225,6 +225,7 @@ def test_reranker_setting_off_and_model_ids():
         select_reranker("nobody/nothing")
     pytest.importorskip("fastembed")
     native, _ = select_reranker("Xenova/ms-marco-MiniLM-L-6-v2")  # shipped by FastEmbed: generic entry
+    assert native is not None
     assert native.model_id == "Xenova/ms-marco-MiniLM-L-6-v2" and native.min_score == DEFAULT_MIN_SCORE
 
 
@@ -718,6 +719,7 @@ def test_models_in_use_are_not_released_and_the_countdown_starts_after_the_last_
 
     class Slow(Releasable):
         def embed_query(self, text):
+            assert rag is not None, "the knowledge base searches only once it is made"
             seen.append(rag._model_timer)  # no countdown while the search runs
             late = threading.Thread(target=rag._release_if_idle)  # a countdown that fired just before the use
             late.start()

@@ -20,6 +20,7 @@ import asyncio
 import json
 import os
 import sys
+from typing import cast
 
 
 def _paths(argv):
@@ -74,9 +75,16 @@ class FakeAgent:
     def on_connect(self, conn):
         self.conn = conn
 
+    @property
+    def client(self):
+        """The client's side of the connection; the SDK connects it before the first request."""
+        assert self.conn is not None, "no client connected"
+        return self.conn
+
     async def initialize(self, protocol_version, client_capabilities=None, client_info=None, **kwargs):
         report("env", dict(os.environ))
         report("cwd", os.getcwd())
+        assert client_capabilities is not None, "the framework's client sends its capabilities"
         report("initialize", {"protocol_version": protocol_version,
                               "capabilities": client_capabilities.model_dump(mode="json", by_alias=True,
                                                                              exclude_none=True),
@@ -103,27 +111,35 @@ class FakeAgent:
     async def prompt(self, session_id, prompt, **kwargs):
         text = " ".join(getattr(block, "text", "") for block in prompt)
         report("prompt", text)
+        client = self.client
         if text == "hello":
-            await self.conn.session_update(session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text="Hel")))
-            await self.conn.session_update(session_id, schema.AgentThoughtChunk(content=schema.TextContentBlock(text="thinking about it")))
-            await self.conn.session_update(session_id, schema.ToolCallStart(tool_call_id="t1", title="List the builds", status="pending"))
-            await self.conn.session_update(session_id, schema.ToolCallProgress(tool_call_id="t1", status="completed"))
-            await self.conn.session_update(session_id, schema.AgentPlanUpdate(entries=[schema.PlanEntry(content="Look", priority="medium", status="completed"),
-                                                                         schema.PlanEntry(content="Answer", priority="medium", status="pending")]))
-            await self.conn.session_update(session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text="lo")))
+            await client.session_update(
+                session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text="Hel")))
+            await client.session_update(
+                session_id, schema.AgentThoughtChunk(content=schema.TextContentBlock(text="thinking about it")))
+            await client.session_update(
+                session_id, schema.ToolCallStart(tool_call_id="t1", title="List the builds", status="pending"))
+            await client.session_update(session_id, schema.ToolCallProgress(tool_call_id="t1", status="completed"))
+            await client.session_update(
+                session_id, schema.AgentPlanUpdate(entries=[
+                    schema.PlanEntry(content="Look", priority="medium", status="completed"),
+                    schema.PlanEntry(content="Answer", priority="medium", status="pending")]))
+            await client.session_update(
+                session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text="lo")))
             return schema.PromptResponse(stop_reason="end_turn")
         if text == "ask":
-            answer = await self.conn.request_permission(
+            answer = await client.request_permission(
                 session_id, schema.ToolCallUpdate(tool_call_id="t2", title="Delete a build"),
                 [schema.PermissionOption(option_id="yes", name="Allow once", kind="allow_once"),
                  schema.PermissionOption(option_id="always", name="Always", kind="allow_always"),
                  schema.PermissionOption(option_id="no", name="Reject", kind="reject_once")])
             chosen = getattr(answer.outcome, "option_id", "cancelled")
             report("permission", chosen)
-            await self.conn.session_update(session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text=f"answer={chosen}")))
+            await client.session_update(
+                session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text=f"answer={chosen}")))
             return schema.PromptResponse(stop_reason="end_turn")
         if text == "ask always":   # no "allow once": only "always" or reject
-            answer = await self.conn.request_permission(
+            answer = await client.request_permission(
                 session_id, schema.ToolCallUpdate(tool_call_id="t3", title="Delete every build"),
                 [schema.PermissionOption(option_id="always", name="Always", kind="allow_always"),
                  schema.PermissionOption(option_id="no", name="Reject", kind="reject_once")])
@@ -137,7 +153,7 @@ class FakeAgent:
             return schema.PromptResponse(stop_reason="cancelled")
         if text == "fs":
             try:
-                await self.conn.read_text_file(path=os.path.join(os.getcwd(), "x.txt"), session_id=session_id)
+                await client.read_text_file(path=os.path.join(os.getcwd(), "x.txt"), session_id=session_id)
                 report("fs", "allowed")
             except Exception as e:  # noqa: BLE001
                 report("fs", f"refused {getattr(e, 'code', '')}")
@@ -146,16 +162,17 @@ class FakeAgent:
             props = {"board": schema.ElicitationStringPropertySchema(type="string", title="Board name")}
             if text == "secret form":
                 props["password"] = schema.ElicitationStringPropertySchema(type="string", title="Password")
-            answer = await self.conn.create_elicitation(
+            answer = await client.create_elicitation(
                 message="Which board?",
                 mode=schema.ElicitationFormSessionMode(session_id=session_id,
                                                        requested_schema=schema.ElicitationSchema(
                                                            type="object", properties=props)))
             report("form", answer.model_dump(mode="json"))
             return schema.PromptResponse(stop_reason="end_turn")
-        await self.conn.session_update(session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text="ok")))
+        await client.session_update(session_id, schema.AgentMessageChunk(content=schema.TextContentBlock(text="ok")))
         return schema.PromptResponse(stop_reason="end_turn")
 
 
 if __name__ == "__main__":
-    asyncio.run(acp.run_agent(FakeAgent()))
+    # FakeAgent implements only the agent methods the tests use, not the whole acp.Agent protocol
+    asyncio.run(acp.run_agent(cast(acp.Agent, FakeAgent())))

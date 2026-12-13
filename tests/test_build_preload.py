@@ -20,6 +20,7 @@ import tarfile
 import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 import yaml
@@ -185,11 +186,14 @@ class FakeRegistry:
             return self._answer(data, media)
         return self._answer(self.blobs[reference])
 
+    class Answer(io.BytesIO):   # io.BytesIO is a context manager already
+        def __init__(self, data, media):
+            super().__init__(data)
+            self.headers = {"Content-Type": media}
+
     @staticmethod
     def _answer(data, media=""):
-        answer = io.BytesIO(data)
-        answer.headers = {"Content-Type": media}   # io.BytesIO is a context manager already
-        return answer
+        return FakeRegistry.Answer(data, media)
 
 
 class TestTheRegistry:
@@ -275,8 +279,8 @@ RUN set -eu; \\
 RUN apt-get update && apt-get install -y python3-pip && pip install vendor-sdk==1.0
 """
 
-SOURCE_IMAGE = {"image": PIN, "files": [{"path": "/opt/rknn/lib/librknnrt.so", "sha256": sha(LIB),
-                                         "dest": "/opt/vendor/lib/librknnrt.so"}]}
+SOURCE_IMAGE: Dict[str, Any] = {"image": PIN, "files": [{"path": "/opt/rknn/lib/librknnrt.so", "sha256": sha(LIB),
+                                                         "dest": "/opt/vendor/lib/librknnrt.so"}]}
 
 
 class TestTheRecipe:
@@ -336,7 +340,7 @@ class TestTheRecipe:
         pip = {"python": "3.11", "glibc": "2.36", "tools": ["pip", "setuptools<81"],
                "groups": [{"requirements": ["a==1"], "index_url": "https://download.pytorch.org/whl/cpu"},
                           {"requirements": ["x86==1"], "platforms": ["linux/amd64"]}]}
-        preload_lock._gather_pip(pip, "linux/arm64", None, wheels, tmp_path)
+        preload_lock._gather_pip(pip, "linux/arm64", {}, wheels, tmp_path)   # {}: no llama.cpp pin, as the caller
         group = calls[0]
         assert "--platform=manylinux_2_36_aarch64" in group and "--platform=linux_aarch64" in group
         assert "--python-version=3.11" in group and "--only-binary=:all:" in group
@@ -593,12 +597,14 @@ class TestThePlan:
     def test_the_shipped_declarations_are_valid_and_match_the_rockchip_pins(self):
         from orchestrator.Core.build_preload import declared_pip
         rockchip = declared_pip(REPO_ROOT / "targets" / "Rockchip")
+        assert rockchip is not None
         text = (REPO_ROOT / "targets/Rockchip/dockerfile").read_text()
         lines = [r for g in rockchip["groups"] for r in g["requirements"]]
         assert "torch==2.6.0" in lines and "torch==2.4.0" in lines and "rknn-toolkit2==2.3.2" in lines
         wheel_sha = text.split("ARG RKLLM_WHEEL_SHA256=", 1)[1].split()[0]
         assert any(wheel_sha in line for line in lines), "the RKLLM wheel by the Dockerfile's pin"
-        assert declared_pip(REPO_ROOT / "targets" / "ARM64")["groups"][0]["llama_cpp_requirements"]
+        arm64 = declared_pip(REPO_ROOT / "targets" / "ARM64")
+        assert arm64 is not None and arm64["groups"][0]["llama_cpp_requirements"]
 
     def test_the_build_context_has_the_folder_of_the_image_files(self, tmp_path):
         from orchestrator.utils.build_context import stage_build_context
@@ -669,7 +675,8 @@ class TestTheTemplateVariable:
         assert made["python"] == "3.11" and made["pip"][-1] == {"requirements": ["vendor==1.0"],
                                                                 "index_url": "https://pypi.example/s"}
         from orchestrator.schemas.target_template import BuildPreload
-        assert BuildPreload.model_validate(made).section()["groups"][0]["llama_cpp_requirements"]
+        section = BuildPreload.model_validate(made).section()
+        assert section is not None and section["groups"][0]["llama_cpp_requirements"]
         gpu = generated_build_preload({}, True)
         assert gpu["python"] == "3.10" and "onnxruntime-gpu" in gpu["pip"][0]["requirements"]
 
@@ -687,7 +694,7 @@ class TestTheWaysIn:
         monkeypatch.setattr(build_preload, "needed", lambda fm, target, gpu=False: object())
         monkeypatch.setattr(build_preload, "write", lambda fm, target, gpu=False, plan=None: written)
         monkeypatch.setattr(sys, "stdin", io.StringIO(""))
-        ctx = SimpleNamespace(framework_manager=object())
+        ctx = cast(cli.FrameworkContext, SimpleNamespace(framework_manager=object()))   # a stand-in context
         with pytest.raises(SystemExit) as stopped:
             cli._offline_preload(ctx, "Vendor", False, None)
         assert stopped.value.code == 2
@@ -762,5 +769,7 @@ def test_the_powershell_script_writes_every_part_back_byte_for_byte(tmp_path):
     sh, ps = preload_lock.write_build_scripts(spec, tmp_path / "out", "a test")
     text = Path(ps).read_text(encoding="utf-8")
     assert '+ "`n", $Utf8' in text
-    part = re.search(r'Write-Part \(Join-Path \$Spec "sources.json"\) @\'\r?\n(.*?)\r?\n\'@', text, re.S).group(1)
+    found = re.search(r'Write-Part \(Join-Path \$Spec "sources.json"\) @\'\r?\n(.*?)\r?\n\'@', text, re.S)
+    assert found is not None
+    part = found.group(1)
     assert (part.replace("\r\n", "\n") + "\n").encode("utf-8") == body

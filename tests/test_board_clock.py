@@ -9,6 +9,7 @@ import subprocess
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -58,8 +59,10 @@ def settings(state, **values):
 
 def test_a_reading_is_parsed_with_its_rtc_and_offset():
     r = board_clock.parse_reading("now=1794313805\nrtc=946684800\nkeeper=fake-hwclock\nsync=no\n", 1794310205.0)
+    assert r is not None
     assert r.offset == 3600 and r.off and r.rtc == "reset" and not r.working_rtc and r.keeper == "fake-hwclock"
     r = board_clock.parse_reading("now=1794313805\nrtc=1794313800\nkeeper=bogus\n", 1794313790.0)
+    assert r is not None
     assert r.offset == 15 and not r.off and r.working_rtc and r.keeper == "none" and r.sync == ""
     assert board_clock.parse_reading("rtc=none\n", 1.0) is None
     assert board_clock.parse_reading("now=$(id)\n", 1.0) is None
@@ -110,13 +113,15 @@ def test_the_sudo_rule_names_the_clock_action_and_an_older_rule_is_old():
 def test_off_without_the_yes_is_a_warning_naming_the_offset_and_nothing_is_set(tmp_path):
     board = Board(offset=-7200)
     state = board_clock.on_contact(board, tmp_path, DEVICE, via="cli", audit=Audit(), label="pi")
+    assert state is not None
     assert [verb for verb, _ in board.sent] == ["clock-read"]
-    assert state.reading.off and not state.set_ok and "2 h 0 min behind" in state.warning
+    assert state.reading is not None and state.reading.off and not state.set_ok and "2 h 0 min behind" in state.warning
     assert "board's settings" in state.warning
     record = board_clock.load_record(tmp_path, DEVICE)
     assert record["rtc"] == "none" and record["warning"] == state.warning and "set_at" not in record
     settings(tmp_path, clock_from_pc="no", clock_answered_at="2026-11-10T12:00:00Z")
     state = board_clock.on_contact(Board(offset=600), tmp_path, DEVICE, via="cli", audit=Audit())
+    assert state is not None
     assert "your answer for this board is not to set it" in state.warning
 
 
@@ -124,6 +129,7 @@ def test_off_with_the_standing_yes_is_set_through_the_typed_action_and_audited(t
     settings(tmp_path, clock_from_pc="yes", clock_answered_at="2026-11-10T12:00:00Z")
     board, audit = Board(offset=86400 * 3), Audit()
     state = board_clock.on_contact(board, tmp_path, DEVICE, via="tool", audit=audit)
+    assert state is not None
     assert state.set_ok and not state.warning
     verb, args = board.sent[1]
     assert verb == "clock-root" and re.fullmatch(r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ", args[0])
@@ -140,6 +146,7 @@ def test_within_a_minute_nothing_is_set_and_the_last_warning_ends(tmp_path):
     board_clock.save_record(tmp_path, DEVICE, {"warning": "an old one"})
     board = Board(offset=30)
     state = board_clock.on_contact(board, tmp_path, DEVICE, via="cli")
+    assert state is not None
     assert [verb for verb, _ in board.sent] == ["clock-read"] and not state.warning
     assert board_clock.load_record(tmp_path, DEVICE)["warning"] == ""
 
@@ -149,6 +156,7 @@ def test_a_board_without_the_root_readiness_gets_a_warning_and_the_failed_set_is
     board = Board(offset=-3600, root_answer="llmcf-bundle: result=not-ready changed=0 the board's sudo rule ...")
     audit = Audit()
     state = board_clock.on_contact(board, tmp_path, DEVICE, via="cli", audit=audit)
+    assert state is not None
     assert not state.set_ok and "root readiness" in state.warning and "1 h 0 min behind" in state.warning
     assert audit.rows[0]["outcome"] == "error"
     assert board_clock.load_record(tmp_path, DEVICE)["last_set_result"] == "not-ready"
@@ -176,15 +184,19 @@ def test_keeping_the_time_runs_only_on_a_board_without_a_working_rtc(tmp_path):
     board_clock.save_record(tmp_path, DEVICE, {"rtc": "reset"})
     audit = Audit()
     done = board_clock.keep_after_apply(board.run, tmp_path, DEVICE, via="gui", audit=audit)
+    assert done is not None
     assert done.ok and board.sent == [("clock-root", ("keep",))]
     assert "fake-hwclock" in board_clock.keep_line(done) and audit.rows[0]["tool"] == board_clock.KEEP_AUDIT_TOOL
     gone = board_clock.parse_run("llmcf-bundle: result=unavailable changed=0 keep=none neither fake-hwclock nor ...")
+    assert gone is not None
     assert not gone.ok and "neither fake-hwclock nor systemd-timesyncd" in board_clock.keep_line(gone)
 
 
 def test_the_root_question_of_an_apply_names_keeping_the_time(tmp_path):
-    from orchestrator.runtime.bundle import service
-    built = SimpleNamespace(bundle_id="b1", manifest=SimpleNamespace(board=SimpleNamespace(device_id=DEVICE)))
+    from orchestrator.runtime.bundle import generator, service
+    # A stand-in for the built bundle: root_question reads only its bundle_id and the board's device_id.
+    built = cast(generator.BuiltBundle,
+                 SimpleNamespace(bundle_id="b1", manifest=SimpleNamespace(board=SimpleNamespace(device_id=DEVICE))))
     assert board_clock.KEEP_NOTE not in service.root_question("apply", built, "pi", 2, tmp_path)
     board_clock.save_record(tmp_path, DEVICE, {"rtc": "none"})
     assert service.root_question("apply", built, "pi", 2, tmp_path).endswith(board_clock.KEEP_NOTE)

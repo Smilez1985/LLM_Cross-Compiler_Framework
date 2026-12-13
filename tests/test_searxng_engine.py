@@ -121,6 +121,7 @@ class TestSettingUpTheContainer:
         client = FakeClient()
         config = Config()
         eng.setup("container", tmp_path, config, client_factory=lambda: client)
+        assert client.container is not None
         assert client.created and client.container.status == "exited"           # made, started once, stopped
         assert config["web_search_engine"] == "container" and config["web_search_ways"] == ["searxng"]
 
@@ -210,9 +211,12 @@ class TestUpdating:
 
     def test_the_container_way_pulls_the_image_anew(self, tmp_path):
         calls = []
-        result = eng.update(tmp_path, Config(web_search_engine="container"), client_factory="factory",
+
+        def factory():   # handed on as it is, never called here
+            pytest.fail("the update itself makes no client")
+        result = eng.update(tmp_path, Config(web_search_engine="container"), client_factory=factory,
                             container_update=lambda factory: calls.append(factory) or "updated", offline=lambda c: False)
-        assert calls == ["factory"] and any("pulled again" in n for n in result.notes)
+        assert calls == [factory] and any("pulled again" in n for n in result.notes)
 
     def test_a_failed_update_is_told_as_it_is(self, tmp_path):
         def failing(folder, settings, secret, progress=None):
@@ -225,27 +229,29 @@ class TestUpdating:
 
 class TestTheContainerUpdate:
 
-    def test_it_pulls_the_image_and_removes_the_container_so_the_next_search_makes_it_new(self):
+    def test_it_pulls_the_image_and_removes_the_container_so_the_next_search_makes_it_new(self, monkeypatch):
         client = FakeClient(existing=FakeContainer("exited"))
         pulled = []
-        client.images.pull = lambda image: pulled.append(image)
+        monkeypatch.setattr(client.images, "pull", lambda image: pulled.append(image))
         assert searxng_setup.update(lambda: client) == "updated"
+        assert client.container is not None
         assert pulled == [searxng_setup.IMAGE] and client.container.removed
 
-    def test_a_pull_that_fails_leaves_the_container_as_it_was(self):
+    def test_a_pull_that_fails_leaves_the_container_as_it_was(self, monkeypatch):
         client = FakeClient(existing=FakeContainer("exited"))
 
         def pull(image):
             raise RuntimeError("no route to the registry")
-        client.images.pull = pull
+        monkeypatch.setattr(client.images, "pull", pull)
         with pytest.raises(searxng_setup.SetupError) as e:
             searxng_setup.update(lambda: client)
+        assert client.container is not None
         assert "refused" in str(e.value) and not client.container.removed
 
-    def test_without_a_container_only_the_image_is_pulled(self):
+    def test_without_a_container_only_the_image_is_pulled(self, monkeypatch):
         client = FakeClient()
         pulled = []
-        client.images.pull = lambda image: pulled.append(image)
+        monkeypatch.setattr(client.images, "pull", lambda image: pulled.append(image))
         assert searxng_setup.update(lambda: client) == "updated" and pulled == [searxng_setup.IMAGE]
 
 
@@ -256,6 +262,7 @@ class TestRemoving:
         config = Config(web_search_engine="own", web_search_ways=["searxng"])
         eng.setup("own", tmp_path, config, install_fn=installed, running_cls=FakeRunning)
         notes = eng.remove(tmp_path, config, client_factory=lambda: client)
+        assert client.container is not None
         assert not (tmp_path / "searxng" / "native" / "src").exists() and client.container.removed
         assert (tmp_path / "searxng" / "secret").is_file() and (tmp_path / "searxng" / "config" / "settings.yml").is_file()
         assert config["web_search_engine"] == "" and any("Python folder" in n for n in notes)

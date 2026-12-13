@@ -18,6 +18,7 @@
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -82,7 +83,9 @@ def test_the_gguf_types_are_the_config_stage_s():
     Rockchip's: the same llama.cpp pin."""
     import re
     text = (ARM64 / "modules" / "config_module.sh").read_text(encoding="utf-8")
-    quant = re.search(r'GGUF_QUANT_TYPES=" ([^"]*)"', text, re.DOTALL).group(1).replace("\\\n", " ").split()
+    found = re.search(r'GGUF_QUANT_TYPES=" ([^"]*)"', text, re.DOTALL)
+    assert found is not None, "config_module.sh sets GGUF_QUANT_TYPES"
+    quant = found.group(1).replace("\\\n", " ").split()
     listed = set(caps().formats["gguf"].quantizations)
     assert set(quant) | {"F16", "BF16", "F32"} == listed
     rockchip = yaml.safe_load((REPO_ROOT / "targets" / "Rockchip" / "target.yml").read_text(encoding="utf-8"))
@@ -94,7 +97,9 @@ def test_the_config_stage_s_board_defaults_are_the_board_profiles():
     features as the board's optimization profile, so a new board is a row and a profile."""
     import re
     text = (ARM64 / "modules" / "config_module.sh").read_text(encoding="utf-8")
-    rows = re.search(r"^BOARD_DEFAULTS=\(\n(.*?)\n\)", text, re.S | re.M).group(1)
+    found = re.search(r"^BOARD_DEFAULTS=\(\n(.*?)\n\)", text, re.S | re.M)
+    assert found is not None, "config_module.sh sets BOARD_DEFAULTS"
+    rows = found.group(1)
     table = {}
     for line in rows.splitlines():
         board, cpu, cores, features = line.strip().strip('"').split()
@@ -104,7 +109,8 @@ def test_the_config_stage_s_board_defaults_are_the_board_profiles():
     for board, (cpu, cores, features) in table.items():
         prof = profiles[board]
         assert (cpu, ["neon", *features]) == (prof.cpu, prof.cpu_features), board
-        assert f"{cores}x" in caps().boards[board].cpu, board
+        cpu_text = caps().boards[board].cpu
+        assert cpu_text is not None and f"{cores}x" in cpu_text, board
 
 
 def test_every_board_profile_passes_the_profile_rules_and_is_the_recipe_s_plan():
@@ -147,7 +153,7 @@ def test_the_target_side_is_ordered_for_each_board(board, memory, level, order):
     assert caps().formats["gguf"].default_for(board) == order[0], "the board's default is its first recommendation"
     offered = bp.ordered_quantizations(caps().formats["gguf"].quantizations_for(board), prof)
     assert offered[:len(order)] == order and set(offered) == set(caps().formats["gguf"].quantizations)
-    assert "Threads: the four cores" in prof.note
+    assert prof.note is not None and "Threads: the four cores" in prof.note
 
 
 def test_the_pi5_s_recommendations_are_the_types_llama_cpp_repacks_with_the_dot_product():
@@ -164,6 +170,7 @@ def test_the_low_memory_rule_of_the_module_generator_is_the_small_boards_level()
     less than 4 GB (board_profiles.generated_profile); the Zero 2 W's probe gets the same memory profile."""
     from orchestrator.runtime.profile import read_profile
     made = bp.generated_profile("aarch64", read_profile(ZERO2W_PROBE), ["IQ4_XS"])
+    assert made is not None
     prof = bp.board_data(meta()).optimization_profiles["bcm2837"]
     assert (made["memory_profile"], made["optimization"]) == (prof.memory_profile, prof.optimization)
     assert made["cpu_flags"] == prof.cpu_flags and made["cmake_options"] == prof.cmake_options
@@ -297,6 +304,7 @@ def test_a_probe_of_a_raspberry_pi_maps_to_its_board(tmp_path, kind, board):
     tm = targets_manager()
     tm.initialize()
     found = match_target(profile, tm)
+    assert found is not None
     assert (found.target, found.board) == ("ARM64", board), found
 
 
@@ -313,6 +321,7 @@ def test_the_stored_probes_map_to_their_board_and_plan_as_its_profile(path, boar
     tm = targets_manager()
     tm.initialize()
     found = match_target(profile, tm)
+    assert found is not None
     assert (found.target, found.board) == ("ARM64", board)
     assert caps().canonical_board(profile.get("SOC_MODEL")) == board
     assert soc_fits(profile.get("SOC_MODEL"), board)
@@ -330,6 +339,7 @@ def test_a_rockchip_probe_does_not_map_to_the_generic_target():
     tm = targets_manager()
     tm.initialize()
     found = match_target(read_profile(PROBES / "schema2_rk3588_devuan_sysvinit.txt"), tm)
+    assert found is not None
     assert (found.target, found.board) == ("Rockchip", "rk3588")
 
 
@@ -380,6 +390,7 @@ def test_a_probe_of_an_orange_pi_or_banana_pi_board_maps_to_the_board_of_its_soc
     tm = targets_manager()
     tm.initialize()
     found = match_target(profile, tm)
+    assert found is not None
     assert (found.target, found.board) == (target, board), found
     rec = recommend_board(profile, tm, target)
     assert rec.sure and rec.board == board and rec.source == "probe"
@@ -392,6 +403,7 @@ def test_a_kernel_that_names_no_known_soc_finds_the_board_by_its_name_only_when_
     tm = targets_manager()
     tm.initialize()
     by_name = match_target(probe_of("g12a", "Banana Pi BPI-M5", "amlogic"), tm)
+    assert by_name is not None
     assert (by_name.target, by_name.board) == ("ARM64", "sm1") and "known board" in by_name.reason
     assert match_target(probe_of("sun55iw3p1", "sun55iw3", "arm"), tm) is None, "the Orange Pi 4A is left out"
 
@@ -406,6 +418,7 @@ def test_an_rk3582_board_is_the_board_rk3588_also_when_its_kernel_names_the_rk35
     tm.initialize()
     profile = probe_of("rk3582", "Radxa E54C", "rockchip")
     found = match_target(profile, tm)
+    assert found is not None
     assert (found.target, found.board) == ("Rockchip", "rk3588")
     rec = recommend_board(profile, tm, "Rockchip")
     assert rec.sure and rec.board == "rk3588" and rec.source == "probe" and "no board of its own" in rec.reason
@@ -419,7 +432,8 @@ def test_a_stored_probe_of_an_rk3588s_board_is_taken_for_an_rk3588_build(tmp_pat
     ProfileStore(tmp_path).save_device("00000000000000d5", probe_of("rk3588s", "Xunlong Orange Pi 5", "rockchip"),
                                        label="opi5")
     probes = HardwareProbes(tmp_path)
-    assert probes.for_board("rk3588").probe_id == "00000000000000d5"
+    stored = probes.for_board("rk3588")
+    assert stored is not None and stored.probe_id == "00000000000000d5"
     assert probes.for_board("rk3566") is None
 
 
@@ -496,9 +510,10 @@ def service(tmp_path):
     framework.target_manager = TargetManager(framework)
     svc = Service(framework)
     state = Path(framework.config.user_state_dir)
-    svc.pi4 = store(state, "pi4", PI4_PROBE)
-    svc.pi5 = store(state, "pi5", PI5_PROBE)
-    svc.zero2w = store(state, "zero2w", ZERO2W_PROBE)
+    # the stored probes of the three boards, read by the tests as service.pi4, service.pi5 and service.zero2w
+    setattr(svc, "pi4", store(state, "pi4", PI4_PROBE))
+    setattr(svc, "pi5", store(state, "pi5", PI5_PROBE))
+    setattr(svc, "zero2w", store(state, "zero2w", ZERO2W_PROBE))
     return svc
 
 
@@ -599,11 +614,12 @@ def test_a_model_too_large_for_the_board_is_a_warning_never_a_refusal(model_mb, 
     if words is None:
         assert text is None
     else:
+        assert text is not None
         assert words in text and "416 MB" in text and "the board's probe" in text
 
 
 def test_the_build_warns_with_the_board_s_probe_or_its_largest_memory(tmp_path):
-    from orchestrator.Core.builder import BuildEngine, BuildProgress, BuildStatus
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress, BuildStatus
     from orchestrator.runtime.profile import ProfileStore, read_profile
     state = tmp_path / "state"
     ProfileStore(state).save_device("00000000000000e2", read_profile(ZERO2W_PROBE), label="zero")
@@ -615,7 +631,9 @@ def test_the_build_warns_with_the_board_s_probe_or_its_largest_memory(tmp_path):
     for probe, ram in (("00000000000000e2", "416 MB (the board's probe)"),
                        (None, "1024 MB (the most memory a bcm2837 comes with)")):
         progress = BuildProgress("b", BuildStatus.COMPLETED, "done")
-        config = SimpleNamespace(hardware_probe=probe, target_board="bcm2837", target_arch="ARM64")
+        # a stand-in for the BuildConfiguration with only the fields the warning reads
+        config = cast(BuildConfiguration, SimpleNamespace(hardware_probe=probe, target_board="bcm2837",
+                                                          target_arch="ARM64"))
         engine._board_memory_warning(config, manifest, progress)
         (warning,) = progress.warnings
         assert ram in warning and "swap" in warning and "Your choice" in warning

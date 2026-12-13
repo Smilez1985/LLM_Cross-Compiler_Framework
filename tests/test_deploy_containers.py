@@ -4,6 +4,7 @@ packs (the image of the setting image_inference_runtime, the hardware access of 
 ticks reach the one package step (make_package, person_steps.deploy_build) through package_docker_config. Every
 container ticked is exactly what the CLI's --docker packs; none ticked packs nothing and says why."""
 
+import inspect
 import zipfile
 from pathlib import Path
 
@@ -108,7 +109,7 @@ def test_make_package_and_the_deploy_step_pass_the_choice(tmp_path):
 @pytest.fixture
 def window_framework(make_framework, tmp_path):
     from test_input_history import framework as make_window_framework
-    return make_window_framework.__wrapped__(make_framework, tmp_path)
+    return inspect.unwrap(make_window_framework)(make_framework, tmp_path)   # the fixture's own function
 
 
 @pytest.fixture

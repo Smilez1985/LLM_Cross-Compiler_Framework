@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -69,7 +70,8 @@ def test_the_notice_hashes_are_made_from_the_text_table_as_before(no_window, mod
     import importlib
     notice = importlib.import_module(f"orchestrator.utils.{module}")
     table = localization.text_tables("du")
-    texts = {lang: [entries.get(key, "") for key in notice.TEXT_KEYS] for lang, entries in sorted(table.items())}
+    texts: Dict[str, Any] = {lang: [entries.get(key, "") for key in notice.TEXT_KEYS]
+                             for lang, entries in sorted(table.items())}
     formal = {lang: [entries.get(key, "") for key in notice.TEXT_KEYS]
               for lang, entries in sorted(localization.FORMAL_TEXTS.items())
               if any(key in entries for key in notice.TEXT_KEYS)}
@@ -151,7 +153,8 @@ def test_the_language_chosen_at_the_first_start_applies_at_once(qapp, monkeypatc
         selected_lang = "de"
 
         def exec(self):
-            return gui_main.QDialog.DialogCode.Accepted
+            from PySide6.QtWidgets import QDialog   # the one gui_main (orchestrator.gui.app) compares with
+            return QDialog.DialogCode.Accepted
     monkeypatch.setattr(gui_main, "LanguageSelectionDialog", Dialog)
     import orchestrator.gui.form_of_address as form_of_address
     monkeypatch.setattr(form_of_address, "apply_saved_form", lambda cfg: None)
@@ -243,6 +246,7 @@ def test_the_mcp_server_answers_without_qt(tmp_path):
                               stderr=subprocess.PIPE, text=True, encoding="utf-8")
     try:
         answers = []
+        assert server.stdin is not None and server.stdout is not None   # both are pipes
         for call in calls:
             server.stdin.write(json.dumps(call) + "\n")
             server.stdin.flush()
@@ -293,8 +297,10 @@ def test_only_the_gui_imports_qt():
         if rel.startswith("orchestrator/gui/"):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=rel)):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
             names = ([alias.name for alias in node.names] if isinstance(node, ast.Import)
-                     else [node.module or ""] if isinstance(node, ast.ImportFrom) and not node.level else [])
+                     else [node.module or ""] if not node.level else [])
             offenders += [f"{rel}:{node.lineno} {name}" for name in names
                           if name.split(".")[0] in ("PySide6", "shiboken6")]
     assert offenders == []

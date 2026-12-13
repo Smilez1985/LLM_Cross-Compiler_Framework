@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -86,7 +87,7 @@ class TestOpenQuestions:
                                                              tool_registry=registry))
 
         async def go():
-            async def never(ctx, params):  # never called: the answer would come in a second round
+            async def never(context, params):  # never called: the answer would come in a second round
                 return ElicitResult(action="accept", content={"approve": True})
             async with Client(server, elicitation_callback=never, mode="auto") as client:
                 first = await client.session.call_tool("change", {"item": "x"}, allow_input_required=True)
@@ -126,10 +127,12 @@ def test_the_long_poll_decides_in_a_worker_thread(registry, monkeypatch):
 def invoke_audit(registry, *args):
     from click.testing import CliRunner
     from orchestrator import cli as cli_module
+    from orchestrator.Core.framework import FrameworkManager
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            # a stand-in framework with only the registry
+            self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))
             return self
     return CliRunner().invoke(cli_module.cli, ["-q", "tools", "audit", *args], obj=Ctx(), terminal_width=400,
                               env={"COLUMNS": "400"})

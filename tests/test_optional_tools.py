@@ -11,6 +11,7 @@ import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -18,6 +19,7 @@ pytest.importorskip("mcp")
 
 from orchestrator.Core import build_records  # noqa: E402
 from orchestrator.Core.rag_manager import RAGManager  # noqa: E402
+from orchestrator.utils.logging import FrameworkLogger  # noqa: E402
 from orchestrator.tools.grants import NEVER_GRANT  # noqa: E402
 from orchestrator.tools.policy import Decision, ToolPolicy, ToolTier  # noqa: E402
 from orchestrator.tools.registry import ToolContext, ToolError, current_question  # noqa: E402
@@ -388,9 +390,14 @@ class Store:
 def rag_with(tmp_path, store):
     rag = object.__new__(RAGManager)
     rag._state_dir = lambda: tmp_path
-    rag._with_store = lambda op: op(store)
+
+    def with_store(operation, alias="framework_knowledge"):
+        return operation(store)
+    rag._with_store = with_store
     rag._sources = None
-    rag.logger = SimpleNamespace(error=lambda *a: None, warning=lambda *a: None, info=lambda *a: None)
+    # a stand-in logger that drops every line
+    rag.logger = cast(FrameworkLogger, SimpleNamespace(error=lambda *a: None, warning=lambda *a: None,
+                                                       info=lambda *a: None))
     rag.last_error = ""
     (tmp_path / "knowledge_snapshots").mkdir(parents=True, exist_ok=True)
     return rag

@@ -18,6 +18,7 @@ import os
 import stat
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -164,25 +165,30 @@ class TestBestEffortCallers:
     """Clean-ups that used rmtree(ignore_errors=True): on Windows they left read-only files behind."""
 
     def test_a_discarded_community_quarantine_goes(self, tmp_path, windows_read_only):
-        from orchestrator.Core.community_manager import CommunityManager
+        from orchestrator.Core.community_manager import CommunityManager, PreparedInstall
         quarantine = _read_only_tree(tmp_path / "quarantine")
-        CommunityManager.discard(SimpleNamespace(quarantine=quarantine))
+        # A stand-in deliberately replaces the prepared install: discard() only reads its quarantine.
+        CommunityManager.discard(cast(PreparedInstall, SimpleNamespace(quarantine=quarantine)))
         assert not quarantine.exists()
 
     def test_a_maintainer_review_folder_goes_and_a_named_one_stays(self, tmp_path, windows_read_only):
         from orchestrator.Core.community_maintainer import Review
+        no_item: Any = None   # discard() never reads the contribution
         own = _read_only_tree(tmp_path / "review")
-        Review(item=None, head="", packs=[], folder=own, temporary=True).discard()
+        Review(item=no_item, head="", packs=[], folder=own, temporary=True).discard()
         assert not own.exists()
         named = _read_only_tree(tmp_path / "named")
-        Review(item=None, head="", packs=[], folder=named, temporary=False).discard()
+        Review(item=no_item, head="", packs=[], folder=named, temporary=False).discard()
         assert (named / "HEAD").exists()
 
     def test_a_failed_build_drops_its_staging(self, tmp_path, windows_read_only):
-        from orchestrator.Core.builder import BuildEngine
+        from orchestrator.Core.builder import BuildEngine, BuildProgress
         staging = _read_only_tree(tmp_path / ".out.b1.staging")
-        progress = SimpleNamespace(artifacts=["x"])
-        BuildEngine._discard_staged(SimpleNamespace(_staging_root=lambda config: staging), None, progress)
+        progress = cast(BuildProgress, SimpleNamespace(artifacts=["x"]))   # a stand-in: only its artifacts are read
+        # A stand-in deliberately replaces the engine: the method only asks it for the staging folder.
+        engine = cast(BuildEngine, SimpleNamespace(_staging_root=lambda config: staging))
+        no_config: Any = None   # only handed on to the stand-in's _staging_root
+        BuildEngine._discard_staged(engine, no_config, progress)
         assert not staging.exists() and progress.artifacts == []
 
     def test_the_tool_quarantine_fallback_never_touches_the_working_folder(self, tmp_path, monkeypatch):
@@ -194,7 +200,8 @@ class TestBestEffortCallers:
 
         def broken():
             raise RuntimeError("no community manager")
-        Quarantine._discard(SimpleNamespace(_community=broken), SimpleNamespace())
+        # A stand-in deliberately replaces the quarantine: the method only reaches its community manager.
+        Quarantine._discard(cast(Quarantine, SimpleNamespace(_community=broken)), SimpleNamespace())
         assert (tmp_path / "keep.txt").exists()
 
 

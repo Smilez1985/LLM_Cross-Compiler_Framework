@@ -14,6 +14,7 @@ import textwrap
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -62,12 +63,13 @@ def audit_finding(log: AuditLog, tmp_path: Path):
 def invoke_cli(log: AuditLog, tmp_path: Path, *args):
     from click.testing import CliRunner
     from orchestrator import cli as cli_module
+    from orchestrator.Core.framework import FrameworkManager
 
     registry = ToolRegistry(PolicyStore(tmp_path), log)
 
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))   # a stand-in
             return self
 
     return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx())
@@ -99,6 +101,7 @@ class TestArchive:
         first = log.archive()
         log.record("cli", "list_targets", "read", "allow", "ok")
         second = log.archive()
+        assert first is not None and second is not None
         assert first != second and first.exists() and second.exists()
         assert log.archive() is None
 
@@ -106,7 +109,7 @@ class TestArchive:
         db = tmp_path / "audit.db"
         db.write_bytes(b"garbage, not SQLite" * 64)
         target = AuditLog(db, key=KEY).archive()
-        assert target.read_bytes() == b"garbage, not SQLite" * 64 and not db.exists()
+        assert target is not None and target.read_bytes() == b"garbage, not SQLite" * 64 and not db.exists()
 
     def test_cli_archive(self, tmp_path):
         log = filled_log(tmp_path / "audit.db")
@@ -132,10 +135,10 @@ class TestArchive:
             go.wait(20)
             return db
 
-        def wait_then_move(*args):
+        def wait_then_move(db, entry_id: int, entry_hash: str) -> None:
             reached.set()
             go.wait(20)
-            return real_move(*args)
+            real_move(db, entry_id, entry_hash)
 
         if pause == "connected":
             writer._connect = connect_then_wait
@@ -146,6 +149,7 @@ class TestArchive:
         assert reached.wait(20)
 
         target = log.archive()
+        assert target is not None
         log.record("cli", "list_targets", "read", "allow", "ok")  # the new log's first entry
         go.set()
         thread.join(20)
@@ -530,6 +534,7 @@ class TestAuditKeyLock:
         state = tmp_path / "state"
         proc = subprocess.Popen([sys.executable, str(script), str(state)], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, text=True, env=dict(os.environ, PYTHONPATH=str(REPO_ROOT)))
+        assert proc.stdin is not None and proc.stdout is not None
         assert proc.stdout.readline().strip() == "locked"
         yield state, proc
         if proc.poll() is None:

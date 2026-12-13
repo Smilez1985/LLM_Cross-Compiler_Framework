@@ -13,11 +13,12 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 from orchestrator.Core import interrupted_build as ib
-from orchestrator.Core.builder import BuildStatus
+from orchestrator.Core.builder import BuildEngine, BuildStatus
 from test_interrupted_build import kept
 
 BUILD_ID = "job_0123456789ab"
@@ -71,7 +72,7 @@ def resumed(booted_framework, tmp_path):
     cache = tmp_path / "cache"
     kept(cache, build_id=BUILD_ID, output_dir=str(tmp_path / "out" / "Rockchip" / "model"))
     engine = ResumeEngine(cache)
-    orch = LLMOrchestrator(booted_framework.config, build_engine=engine)
+    orch = LLMOrchestrator(booted_framework.config, build_engine=cast(BuildEngine, engine))   # the stand-in engine
     booted_framework.orchestrator = orch
     service = BuildService(booted_framework, orchestrator=orch)
     return SimpleNamespace(framework=booted_framework, engine=engine, orch=orch, service=service, cache=cache,
@@ -92,7 +93,9 @@ def test_a_continued_build_is_a_build_request_on_its_own_build_id(resumed):
     """Regression (failed before: continue ran the engine directly, outside any build request, so nothing could
     follow, cancel or report it the way a started build is): the kept configuration runs as the one job of a new
     request, with its own build id (its kept work folder) and output folder."""
-    ib.record_pending(resumed.state, ib.kept_build(resumed.cache, BUILD_ID), "ditto")
+    build = ib.kept_build(resumed.cache, BUILD_ID)
+    assert build is not None
+    ib.record_pending(resumed.state, build, "ditto")
     rid = ib.decide(resumed.engine, resumed.cache, BUILD_ID, "continue", "cli", state_dir=resumed.state,
                     service=resumed.service)
     assert rid.startswith("req_") and rid != BUILD_ID
@@ -210,8 +213,10 @@ def test_build_start_and_continue_share_the_one_follow_loop():
     import inspect
 
     from orchestrator import cli as cli_module
-    start = inspect.getsource(cli_module.start_build.callback)
-    cont = inspect.getsource(cli_module.build_interrupted_continue.callback)
+    start_callback, continue_callback = cli_module.start_build.callback, cli_module.build_interrupted_continue.callback
+    assert start_callback is not None and continue_callback is not None
+    start = inspect.getsource(start_callback)
+    cont = inspect.getsource(continue_callback)
     assert "_follow_build(" in start and "_follow_build(" in cont
     whole = inspect.getsource(cli_module)
     assert whole.count("Following build progress (Ctrl+C cancels the build)") == 1
@@ -293,5 +298,6 @@ def test_build_history_hands_the_continued_build_to_the_builder_tab(qapp, monkey
     made["on_continued"]("req_cont0001")
     assert tracked == ["req_cont0001"] and shown == [builder]
     calls = []
-    BuilderTab.track_build(SimpleNamespace(_track_build=calls.append), "req_cont0001")
+    tab = cast(BuilderTab, SimpleNamespace(_track_build=calls.append))   # a stand-in with only what the method uses
+    BuilderTab.track_build(tab, "req_cont0001")
     assert calls == ["req_cont0001"]

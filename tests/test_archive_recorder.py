@@ -171,7 +171,8 @@ class TestPageExtractor:
         ("https://www.kneron.com/support/developers/", "Kneron"),
         ("https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest", "AMD")])
     def test_the_pages_the_maintainer_named_belong_to_their_vendor(self, address, vendor):
-        assert archive_sources.vendor_of(address, archive_sources.load_table())["vendor"] == vendor
+        found = archive_sources.vendor_of(address, archive_sources.load_table())
+        assert found is not None and found["vendor"] == vendor
 
     def test_the_shipped_table_knows_radxa(self):
         table = archive_sources.load_table()

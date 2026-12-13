@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -80,7 +81,9 @@ class Box:
                     shutil.copy2(REAL_TOOLBOX / f"{tool}-{layer.machine()}", self.layer / "bin" / tool)
             else:
                 (self.layer / "bin" / "busybox").write_text(STAND_IN_BUSYBOX, encoding="utf-8")
-                shutil.copy2(shutil.which("setpriv"), self.layer / "bin" / "setpriv")
+                setpriv = shutil.which("setpriv")
+                assert setpriv is not None, "the stand-in layer needs this computer's setpriv"
+                shutil.copy2(setpriv, self.layer / "bin" / "setpriv")
             if LAYER_SETPRIV:
                 shutil.copy2(LAYER_SETPRIV, self.layer / "bin" / "setpriv")
         for path in [self.layer, *self.layer.rglob("*")]:
@@ -376,7 +379,7 @@ def test_the_end_folder_counts_only_when_it_is_the_runners_alone(tmp_path):
     os.chmod(end, MODE_755)
     # Docker Desktop on Windows or macOS: the build runs, marked unprotected
     record, protected, problem = build_end.read_runner_record(end, me, platform_name="win32")
-    assert record.sealed and not protected and problem is None
+    assert record is not None and record.sealed and not protected and problem is None
 
 
 def test_the_inspect_check_wants_the_frameworks_entrypoint():
@@ -521,7 +524,8 @@ def test_a_done_record_must_name_the_last_slot_module():
     record = build_end.EndRecord("done", 0, "after", sealed=True)
     assert build_end.end_problem(record, 0, "build", last="after") is None
     early = build_end.EndRecord("done", 0, "target", sealed=True)
-    assert "before the last stage after" in build_end.end_problem(early, 0, "build", last="after")
+    problem = build_end.end_problem(early, 0, "build", last="after")
+    assert problem is not None and "before the last stage after" in problem
     assert build_end.end_problem(early, 0, "build") is None   # without slots: target, as before
 
 
@@ -645,12 +649,14 @@ def test_the_real_tools_are_static_and_run():
     """The tools the way "build" made: static programs (nothing loads from an image), and they run. Neither names
     nsswitch.conf: a static glibc setpriv loaded the NSS modules of the host's own glibc for its id lookups (Ubuntu's
     libnss_systemd) and died with SIGFPE, so both are linked against musl."""
+    toolbox = REAL_TOOLBOX
+    assert toolbox is not None
     for tool in layer.TOOLS:
-        path = REAL_TOOLBOX / f"{tool}-{layer.machine()}"
+        path = toolbox / f"{tool}-{layer.machine()}"
         assert layer.is_static_elf(path.read_bytes()), tool
         assert b"nsswitch.conf" not in path.read_bytes(), f"{tool} would load NSS modules"
-    assert subprocess.run([str(REAL_TOOLBOX / f"busybox-{layer.machine()}"), "true"], timeout=30).returncode == 0
-    version = subprocess.run([str(REAL_TOOLBOX / f"setpriv-{layer.machine()}"), "--version"], capture_output=True,
+    assert subprocess.run([str(toolbox / f"busybox-{layer.machine()}"), "true"], timeout=30).returncode == 0
+    version = subprocess.run([str(toolbox / f"setpriv-{layer.machine()}"), "--version"], capture_output=True,
                              text=True, timeout=30)
     assert version.returncode == 0 and "util-linux" in version.stdout
 
@@ -698,8 +704,9 @@ def test_the_ways_and_which_setpriv_each_makes():
     assert layer.TOOLBOX_WAYS == ("build", "build-rust", "fetch") and layer.DEFAULT_TOOLBOX_WAY == "build"
     assert layer.WAY_SETPRIV == {"build": "util-linux", "build-rust": "llmcf-setpriv", "fetch": "llmcf-setpriv"}
     from orchestrator import cli as cli_module
+    import click
     option = next(p for p in cli_module.build_image_layer.params if p.name == "toolbox")
-    assert tuple(option.type.choices) == layer.TOOLBOX_WAYS
+    assert isinstance(option.type, click.Choice) and tuple(option.type.choices) == layer.TOOLBOX_WAYS
 
 
 def test_the_toolbox_record_says_which_setpriv_it_holds(tmp_path):
@@ -836,9 +843,7 @@ class _FakeImages:
 
     def build(self, path, tag, **_kw):
         self.built.append((tag, sorted(p.name for p in Path(path).iterdir())))
-        image = type("Image", (), {})()
-        image.id = tag
-        return image, []
+        return SimpleNamespace(id=tag), []   # the image object: only its id is read
 
 
 class _FakeContainer:
@@ -892,7 +897,9 @@ def test_the_rust_builder_image_is_pinned_like_the_toolchain():
     --locked; RUST_BUILDER_BASE names the same image."""
     text = (layer.SHIPPED_DIR / "toolbox" / "Dockerfile.rust").read_text(encoding="utf-8")
     toolchain = (layer.RUST_WORKSPACE / "rust-toolchain.toml").read_text(encoding="utf-8")
-    channel = re.search(r'^channel = "([0-9.]+)"', toolchain, re.M).group(1)
+    pinned = re.search(r'^channel = "([0-9.]+)"', toolchain, re.M)
+    assert pinned is not None, "rust-toolchain.toml pins a release"
+    channel = pinned.group(1)
     assert f"FROM {layer.RUST_BUILDER_BASE}\n" in text and re.search(r"@sha256:[0-9a-f]{64}$", layer.RUST_BUILDER_BASE)
     assert layer.RUST_BUILDER_BASE.startswith(f"rust:{channel}-") and f"RUSTUP_TOOLCHAIN={channel}" in text
     assert "--locked" in text and "-p llmcf-setpriv" in text
@@ -1047,18 +1054,21 @@ def test_an_intact_layer_from_before_records_gets_its_record(tmp_path):
 
 def test_the_builder_shows_and_audits_a_layer_assembled_again(tmp_path, monkeypatch):
     """The re-assembly is a notice, not a question: a build warning and an audit row 'reassembled'."""
-    from types import SimpleNamespace
+    from typing import cast
 
-    from orchestrator.Core.builder import BuildEngine, BuildProgress
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress, BuildStatus
     check = layer.LayerCheck("intact", ["runner.sh"], "build", version="3.3.9", reassembled=True)
     monkeypatch.setattr(layer, "ensure_toolbox", lambda *a, **k: {})
     monkeypatch.setattr(layer, "ready_layer", lambda _cache: check)
     rows = []
     engine = BuildEngine.__new__(BuildEngine)
     engine.config, engine.cache_dir, engine.docker_client = None, tmp_path, None
-    engine._audit_build = lambda _config, what, outcome, detail, **extra: rows.append((what, outcome, extra))
-    progress = BuildProgress(build_id="b", status=None, current_stage="", progress_percent=0)
-    facts = engine._ready_runtime_layer(SimpleNamespace(build_id="b", target_arch="x"), progress)
+    monkeypatch.setattr(engine, "_audit_build",
+                        lambda _config, what, outcome, detail, **extra: rows.append((what, outcome, extra)))
+    progress = BuildProgress(build_id="b", status=BuildStatus.PREPARING, current_stage="", progress_percent=0)
+    # A stand-in deliberately replaces the build's configuration: the method reads only these fields.
+    config = cast(BuildConfiguration, SimpleNamespace(build_id="b", target_arch="x"))
+    facts = engine._ready_runtime_layer(config, progress)
     assert facts["reassembled_from"] == "3.3.9"
     assert any("assembled again" in w for w in progress.warnings)
     assert ("runtime_layer", "reassembled", {"verdict": "earlier"}) in rows

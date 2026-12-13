@@ -159,12 +159,20 @@ def test_read_lists_the_open_forms_and_the_build_form(fm, builder):
 def test_reading_is_decided_like_a_read_tool_and_filling_asks(fm, builder):
     """One tool, two kinds of calls: reading follows the caller's read tier (allowed without a question by default),
     a fill follows the tool's own tier (asked by default, like every new tool that changes something)."""
+    from orchestrator.tools.tools_gui import GuiIn
     asked = []
-    ctx = ToolContext("mcp", confirm=lambda spec, inp: asked.append(inp.action) or True,
+
+    def confirm(spec, inp):
+        assert isinstance(inp, GuiIn)   # the gui tool's input
+        asked.append(inp.action)
+        return True
+    ctx = ToolContext("mcp", confirm=confirm,
                       metadata={"client": SimpleNamespace(name="Claude Code")})
     call(fm, "read_form", ctx, form="builder")
     call(fm, "wizard_state", ctx)
-    gui_surface.current().register_window("builder", "Builder tab", "Reiter Builder", lambda: None)
+    surface = gui_surface.current()
+    assert surface is not None
+    surface.register_window("builder", "Builder tab", "Reiter Builder", lambda: None)
     call(fm, "show_window", ctx, window="builder")
     assert asked == [], "reading the window asks nobody"
     call(fm, "fill_form", ctx, form="builder", values={"use_gpu": False})
@@ -376,7 +384,8 @@ def test_the_ai_settings_never_widen_what_an_ai_may_do(fm, surface):
         assert dialog.isVisible() and dialog.result() == 0
     finally:
         dialog.reject()
-    assert gui_surface.current().form("ai_settings") is None, "a closed dialog leaves the surface"
+    surface = gui_surface.current()
+    assert surface is not None and surface.form("ai_settings") is None, "a closed dialog leaves the surface"
 
 
 def test_nothing_is_submitted(fm, builder, monkeypatch):
@@ -420,6 +429,13 @@ def test_the_undo_keeps_what_the_person_changed_since():
     assert not form.marked()
 
 
+def field_of(form, field_id):
+    """A field the form has."""
+    field = form.field(field_id)
+    assert field is not None, field_id
+    return field
+
+
 def _two_fields(state):
     return [GuiField(k, k, k, "text", (lambda k=k: state[k]), (lambda v, k=k: state.__setitem__(k, v)))
             for k in ("model", "quant")]
@@ -434,12 +450,13 @@ def test_the_persons_click_on_a_proposal_fills_their_field_and_undo_gives_it_bac
     refused = form.fill({"model": "org/Big-4B"})
     assert state["model"] == "org/Big-9B" and refused.refused, "without the person's consent their choice stays"
     out = form.fill({"model": "org/Big-4B", "quant": "Q4_K_M"}, consent=("model", "quant"))
+    assert out.record is not None
     assert out.filled == ["model", "quant"] and out.record.released == ("model",)
     assert state == {"model": "org/Big-4B", "quant": "Q4_K_M"}
-    assert {f.id for f in form.marked()} == {"model", "quant"} and not form.field("model").person_set
+    assert {f.id for f in form.marked()} == {"model", "quant"} and not field_of(form, "model").person_set
     assert sorted(form.undo_all()) == ["model", "quant"] and state == {"model": "org/Big-9B", "quant": "Q4_0"}
-    assert form.field("model").person_set, "the person's own model is their choice again"
-    assert not form.field("quant").person_set and not form.marked()
+    assert field_of(form, "model").person_set, "the person's own model is their choice again"
+    assert not field_of(form, "quant").person_set and not form.marked()
 
 
 def test_a_consented_field_the_fill_does_not_change_stays_the_persons():
@@ -447,10 +464,11 @@ def test_a_consented_field_the_fill_does_not_change_stays_the_persons():
     form = GuiForm("f", "F", "F", _two_fields(state))
     form.person_edited("model")
     out = form.fill({"model": "org/Big-4B", "quant": "Q4_K_M"}, consent=("model",))
+    assert out.record is not None
     assert out.unchanged == ["model"] and out.record.released == ()
-    assert form.field("model").person_set
+    assert field_of(form, "model").person_set
     form.undo_all()
-    assert form.field("model").person_set and state == {"model": "org/Big-4B", "quant": "Q4_0"}
+    assert field_of(form, "model").person_set and state == {"model": "org/Big-4B", "quant": "Q4_0"}
 
 
 def test_an_edit_after_the_proposal_was_taken_is_kept_by_the_undo():
@@ -461,7 +479,7 @@ def test_an_edit_after_the_proposal_was_taken_is_kept_by_the_undo():
     state["model"] = "org/Other-2B"
     form.person_edited("model")
     form.undo_all()
-    assert state["model"] == "org/Other-2B" and form.field("model").person_set
+    assert state["model"] == "org/Other-2B" and field_of(form, "model").person_set
 
 
 # --- who filled: Ditto or an AI app ------------------------------------------------------------------------------

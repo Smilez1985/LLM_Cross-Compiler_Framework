@@ -9,6 +9,12 @@ import pytest
 
 from conftest import REPO_ROOT
 
+
+def cell_text(table, row):
+    item = table.item(row, 0)
+    assert item is not None
+    return item.text()
+
 pytest.importorskip("PySide6")
 
 
@@ -44,7 +50,7 @@ class TestHuggingFaceBrowser:
         worker.run()
         assert win.table.rowCount() == 2
         win.filter_combo.setCurrentIndex(2)  # gated only
-        assert [win.table.item(r, 0).text() for r in range(win.table.rowCount())] == ["meta-llama/Llama-3.2-1B"]
+        assert [cell_text(win.table, r) for r in range(win.table.rowCount())] == ["meta-llama/Llama-3.2-1B"]
 
         files = hf.FileSelectionDialog("Qwen/Qwen3.5-0.8B", models.list_repo_files("x"), win)
         assert files.list_widget.item(0).text() == "model-Q4_K_M.gguf", "model files first"
@@ -74,7 +80,9 @@ class TestHuggingFaceBrowser:
         qapp.processEvents()  # the first-run permissions call is queued; it must not fire in a later test
         try:
             # wave 6: the entry is found by its object name (the titles are translated, with mnemonics)
-            tools = next(m.menu() for m in win.menuBar().actions() if m.menu().objectName() == "menu_tools")
+            from PySide6.QtWidgets import QMenu
+            tools = next(menu for menu in (m.menu() for m in win.menuBar().actions())
+                         if isinstance(menu, QMenu) and menu.objectName() == "menu_tools")
             action = next(a for a in tools.actions() if a.text() == "Hugging Face Model Browser...")
             assert action.objectName() == "act_tools_hf_browser"
             action.trigger()

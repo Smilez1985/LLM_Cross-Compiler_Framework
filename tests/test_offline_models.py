@@ -13,6 +13,7 @@ Every test is local: Hugging Face is never asked, and the offline tests refuse e
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -79,13 +80,19 @@ class TestALocalCopy:
         cache, models = tmp_path / "cache", tmp_path / "models"
         assert local_copy(cache, models, REPO) is None
         browser = model_folder(models / "hf" / REPO.replace("/", "--") / COMMIT[:12])
-        assert local_copy(cache, models, REPO).path == browser
+
+        def found_path(*args):
+            found = local_copy(*args)
+            assert found is not None, args
+            return found.path
+        assert found_path(cache, models, REPO) == browser
         old = model_folder(tmp_path / "other-models" / f"models--{REPO.replace('/', '--')}" / "snapshots" / COMMIT)
-        assert local_copy(cache, tmp_path / "other-models", REPO).path == old
+        assert found_path(cache, tmp_path / "other-models", REPO) == old
         mine = staged(cache)
         found = local_copy(cache, models, REPO)
+        assert found is not None
         assert (found.path, found.commit, found.where) == (mine, COMMIT, "build_cache"), "the Builder's own first"
-        assert local_copy(cache, models, REPO, COMMIT).path == mine, "the commit asked for"
+        assert found_path(cache, models, REPO, COMMIT) == mine, "the commit asked for"
         assert local_copy(cache, models, REPO, "f" * 40) is None, "another commit: not one of these copies"
         assert local_copy(cache, models, "../etc") is None
 
@@ -94,11 +101,13 @@ class TestALocalCopy:
 
 def engine(tmp_path, offline=True):
     from orchestrator.Core.builder import BuildEngine
+    from orchestrator.utils.logging import FrameworkLogger
     e = BuildEngine.__new__(BuildEngine)
     e.cache_dir, e.models_dir, e.base_dir = tmp_path / "cache", tmp_path / "models", tmp_path
     e.secrets_manager = SimpleNamespace(get_secret=lambda key: None)
     e.framework, e.config = None, {"offline_mode": offline}
-    e.logger = SimpleNamespace(info=print, warning=print, debug=print, error=print)
+    # a stand-in logger that prints every line
+    e.logger = cast(FrameworkLogger, SimpleNamespace(info=print, warning=print, debug=print, error=print))
     e._get_conf = lambda key, default=None: default
     return e
 
@@ -322,7 +331,8 @@ class TestTheBuilderChoice:
                               commit=COMMIT)]
         error = ModelNotHere(REPO, choices, for_ai=False)
         dialog = offline_model.OfflineModelDialog(error)
-        assert dialog.table.rowCount() == 2 and dialog.table.item(0, 0).text() == GGUF
+        first = dialog.table.item(0, 0)
+        assert dialog.table.rowCount() == 2 and first is not None and first.text() == GGUF
         dialog.table.selectRow(1)
         dialog.use_selected()
         assert dialog.chosen == "acme/other-model", "the Builder's copy: used by its id"
@@ -430,6 +440,7 @@ class TestDittoModelsDownload:
         rt = LocalLLMRuntime(data_dir=tmp_path / "state", models_dir=tmp_path / "models",
                              settings={"offline_mode": True})
         model = rt.catalog.models[0]
-        assert ui_text("net.refusal.opt_out", "en").strip() in offline_refusal(rt, model)
-        assert ui_text("net.refusal.opt_out", "de").strip() in offline_refusal(rt, model, "de")
+        english, german = offline_refusal(rt, model), offline_refusal(rt, model, "de")
+        assert english is not None and ui_text("net.refusal.opt_out", "en").strip() in english
+        assert german is not None and ui_text("net.refusal.opt_out", "de").strip() in german
         locality.clear_cache()

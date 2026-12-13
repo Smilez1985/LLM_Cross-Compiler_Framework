@@ -24,6 +24,8 @@ import subprocess
 import sys
 import time
 import zipfile
+from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -693,7 +695,7 @@ def deploy_wire(manager, board, package):
     from orchestrator.Core.community_pack import BoardSigner
     from orchestrator.runtime.device import board_ops
     signer, real_signer = BoardSigner(Ed25519PrivateKey.generate()), board_ops.framework_signer
-    board_ops.framework_signer = lambda *_a, **_k: signer
+    setattr(board_ops, "framework_signer", lambda *_a, **_k: signer)   # put back in the finally below
     try:
         assert manager.deploy_package(package, HOST, "radxa", password="one-time", pair=True).success
     finally:
@@ -837,10 +839,10 @@ def test_a_one_time_password_is_never_shown_and_never_empty():
     assert secret not in repr(credentials) and secret not in str(credentials)
     for bad in ("", None, 1234):
         with pytest.raises(ValueError):
-            OneTimePassword(bad)
+            OneTimePassword(cast(str, bad))   # deliberately no usable password
     from orchestrator.remote.address import Endpoint
     with pytest.raises(TypeError):
-        RemoteSession(Endpoint(HOST), "radxa", ".", credentials=secret)   # a bare password is no credential
+        RemoteSession(Endpoint(HOST), "radxa", Path("."), credentials=secret)   # a bare password is no credential
 
 
 def test_the_cancel_token_closes_what_it_holds():
@@ -868,6 +870,7 @@ def test_the_cancel_token_closes_what_it_holds():
 
 
 def test_a_private_folder_is_made_by_mktemp_and_checked_strictly(manager, board):
+    from orchestrator.remote.session import SessionFailure
     session = make_session(manager, board)
     session.open()
     assert session.private_dir() == TARGET
@@ -875,7 +878,7 @@ def test_a_private_folder_is_made_by_mktemp_and_checked_strictly(manager, board)
     real_run = board.run
     for answer in ("/tmp/llm_deploy.Ab12Cd34/../etc\n", "/tmp/other.Ab12Cd34\n", "", "/tmp/llm_deploy.Ab12\n"):
         board.run = lambda command, answer=answer: (0, answer) if command.startswith("mktemp") else real_run(command)
-        with pytest.raises(Exception) as caught:
+        with pytest.raises(SessionFailure) as caught:
             session.private_dir()
         assert caught.value.kind == "private_dir" and caught.value.state == "ok"
     session.close()

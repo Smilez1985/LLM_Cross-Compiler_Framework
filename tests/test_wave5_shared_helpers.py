@@ -41,7 +41,17 @@ def _translated_bar():
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QMainWindow
     from orchestrator.gui.menus import place
-    win = QMainWindow()
+
+    class MainWindow(QMainWindow):
+        """The attributes of MainOrchestrator that the menu helpers read."""
+        framework: SimpleNamespace
+        i18n: SimpleNamespace
+        act_output_folder: QAction
+        act_snapshots: QAction
+        act_images: QAction
+        act_framework_docs: QAction
+
+    win = MainWindow()
     win.framework = SimpleNamespace()
     german = {"menu.file": "Datei", "menu.exit": "Beenden", "menu.open_hub": "Community Hub öffnen"}
     win.i18n = SimpleNamespace(t=lambda key, default=None: german.get(key, default))
@@ -117,7 +127,8 @@ def test_place_finds_by_name_before_title_and_names_a_menu_found_by_title(qapp):
         place.insert_after(decoy, first, middle)
         place.insert_before(decoy, None, place.new_action(win, "act_end", "End", lambda: None))
         assert [a.objectName() for a in decoy.actions()] == ["act_one", "act_mid", "act_two", "act_end"]
-        assert place.name_entry(first, "act_other").objectName() == "act_one", "a name it has already stays"
+        named = place.name_entry(first, "act_other")
+        assert named is not None and named.objectName() == "act_one", "a name it has already stays"
     finally:
         win.deleteLater()
 

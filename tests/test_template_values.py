@@ -77,7 +77,8 @@ def test_the_fields_are_generated_from_the_schema():
     assert [c.path for c in vendor.columns][:3] == ["name", "url", "licence_url"]
     assert {"sha256", "dest", "direct", "licence_file"} <= {c.path for c in vendor.columns}
     assert all(f.help for f in format_fields()), "every field explains itself"
-    assert field_by_path("runtime_libraries.2.version")[2].path == "version"
+    found = field_by_path("runtime_libraries.2.version")
+    assert found is not None and found[2] is not None and found[2].path == "version"
     assert field_by_path("converter.nonsense") is None
     assert "- vendor_files.N.licence_url:" in catalogue_text()
 
@@ -202,7 +203,8 @@ def test_a_repair_proposes_changed_values_from_the_log(tmp_path, llm):  # noqa: 
     assert yaml.safe_load(proposal["variables"])[0]["converter"]["args"] == args
     assert proposal["value_notes"] and DOC in proposal["value_notes"][0]
     assert (target / "modules" / "config_module.sh").read_text() == before, "a proposal never saves"
-    assert module_test.waiting_proposal(target)["diff"] == proposal["diff"]
+    waiting = module_test.waiting_proposal(target)
+    assert waiting is not None and waiting["diff"] == proposal["diff"]
 
 
 def test_module_fields_and_set_at_the_command_line(tmp_path, monkeypatch):

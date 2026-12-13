@@ -5,6 +5,7 @@ GUI call the same code: TargetManager.validate (targets validate), build_history
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
@@ -212,7 +213,8 @@ class TestDittoForOneRun:
         from orchestrator.llm import load_catalog
         catalog = load_catalog()
         assert provider_problem(catalog, None) is None and provider_problem(catalog, "ollama") is None
-        assert "Unknown AI provider 'nope'" in provider_problem(catalog, "nope")
+        unknown = provider_problem(catalog, "nope")
+        assert unknown is not None and "Unknown AI provider 'nope'" in unknown
         removed = provider_problem(catalog, "claude_code")
         assert removed and "Unknown AI provider" not in removed
 
@@ -359,7 +361,7 @@ class TestCliSubmission:
     def test_the_follow_loop_asks_about_a_healing_proposal_then_ends(self, booted_framework, tmp_path,
                                                                      monkeypatch):
         from orchestrator import cli as cli_module
-        from orchestrator.Core.orchestrator import OrchestrationStatus
+        from orchestrator.Core.orchestrator import LLMOrchestrator, OrchestrationStatus
         from test_cli_builds import invoke_plain, quiet_console
         from test_review_capabilities_paths import CliOrchestrator, make_cli
         make_cli(booted_framework, tmp_path, monkeypatch)
@@ -371,6 +373,7 @@ class TestCliSubmission:
 
             async def get_workflow_status(self, request_id):
                 state = self._workflows.get(request_id)
+                assert state is not None
                 Healing.polls += 1
                 if Healing.polls == 1:
                     state.status, state.healing_proposal = OrchestrationStatus.AWAITING_APPROVAL, proposal
@@ -387,7 +390,7 @@ class TestCliSubmission:
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
                 self.framework_manager = booted_framework
-                self.orchestrator = orch
+                self.orchestrator = cast(LLMOrchestrator, orch)   # the CLI's stand-in orchestrator
                 return self
 
         printed = quiet_console(monkeypatch)
@@ -402,7 +405,7 @@ class TestCliSubmission:
         """Decided and confirmed: `build start --follow` ends with exit code 2 for a build that the person (GUI),
         another CLI or an AI client cancelled while it followed, as `build status --wait` does."""
         from orchestrator import cli as cli_module
-        from orchestrator.Core.orchestrator import OrchestrationStatus
+        from orchestrator.Core.orchestrator import LLMOrchestrator, OrchestrationStatus
         from test_cli_builds import invoke_plain, quiet_console
         from test_review_capabilities_paths import CliOrchestrator, make_cli
         make_cli(booted_framework, tmp_path, monkeypatch)
@@ -410,6 +413,7 @@ class TestCliSubmission:
         class CancelledElsewhere(CliOrchestrator):
             async def get_workflow_status(self, request_id):
                 state = self._workflows.get(request_id)
+                assert state is not None
                 state.status, state.end_reason = OrchestrationStatus.CANCELLED, "cancelled"
                 return state
 
@@ -419,7 +423,7 @@ class TestCliSubmission:
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
                 self.framework_manager = booted_framework
-                self.orchestrator = orch
+                self.orchestrator = cast(LLMOrchestrator, orch)   # the CLI's stand-in orchestrator
                 return self
 
         printed = quiet_console(monkeypatch)

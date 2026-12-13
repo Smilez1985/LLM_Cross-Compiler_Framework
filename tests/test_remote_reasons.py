@@ -11,12 +11,14 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
 paramiko = pytest.importorskip("paramiko")
 
 from orchestrator.remote import reasons  # noqa: E402
+from orchestrator.runtime.device.trusted import TrustedDevice  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
 
 from test_board_deploy import TARGET, board, manager, package, run  # noqa: E402,F401 - the fake board of the N5 tests
@@ -25,6 +27,11 @@ from test_deployment import config  # noqa: E402,F401 - the manager fixture's co
 HOST, PORT = "192.0.2.10", 2222
 # The real key read and login, kept before the fake board's fixture replaces them.
 REAL_FETCH_HOST_KEY, REAL_CONNECT = ssh_trust.fetch_host_key, ssh_trust.connect
+
+
+def stand_in_device(**fields) -> TrustedDevice:
+    """A stand-in for a trusted device with only the fields the step under test reads."""
+    return cast(TrustedDevice, SimpleNamespace(**fields))
 
 
 def _errors():
@@ -93,7 +100,7 @@ def test_every_copy_gives_the_same_code(error, code, tmp_path, monkeypatch):
     if not want:
         assert tool_error.code == "failed"
 
-    device = SimpleNamespace(host=HOST, port=PORT, label="Shelf", device_id="0123456789abcdef")
+    device = stand_in_device(host=HOST, port=PORT, label="Shelf", device_id="0123456789abcdef")
 
     def fetch(host, port=22, timeout=10.0):
         raise error
@@ -185,7 +192,7 @@ def test_the_deploy_records_by_address(rows, tmp_path):
 
 def test_the_ai_steps_record_by_device_id(rows, tmp_path):
     from orchestrator.runtime.device import service
-    device = SimpleNamespace(device_id="0123456789abcdef")
+    device = stand_in_device(device_id="0123456789abcdef")
     service.note_reach(tmp_path, device, "probe", reasons.HOST_DOWN)
     service.note_reach(tmp_path, device, "benchmark", "")
     service.note_reach(tmp_path, device, "", reasons.HOST_DOWN)
@@ -263,7 +270,8 @@ def test_a_real_store_keeps_the_last_problem(tmp_path):
     from orchestrator.runtime.device.trusted import TrustedDevices
     device = board(Path(tmp_path), HOST, PORT)
     service.note_reach(tmp_path, device, "benchmark", reasons.PORT_CLOSED)
-    assert TrustedDevices(tmp_path).reach_problem(device)["code"] == reasons.PORT_CLOSED
+    problem = TrustedDevices(tmp_path).reach_problem(device)
+    assert problem is not None and problem["code"] == reasons.PORT_CLOSED
     service.note_reach(tmp_path, device, "benchmark", "")
     assert TrustedDevices(tmp_path).reach_problem(device) is None
 
@@ -459,7 +467,7 @@ def test_every_contact_records_through_record_reach(monkeypatch, tmp_path):
                         seen.append((step, code, device_id, endpoint)))
     DeploymentManager(FakeFramework(ConfigManager(tmp_path / "configs")))._note_reach(
         HOST, PORT, DeployResult(False, code=reasons.HOST_DOWN))
-    service.note_reach(tmp_path, SimpleNamespace(device_id="0123456789abcdef"), "probe", "")
+    service.note_reach(tmp_path, stand_in_device(device_id="0123456789abcdef"), "probe", "")
     person_steps._note(tmp_path, "0123456789abcdef", "verify", reasons.AUTH_FAILED)
     scan_steps._note_reach(tmp_path, HOST, PORT, "")
     cli._note_reach(None, HOST, PORT, "verify", reasons.PORT_CLOSED, "", tmp_path)
@@ -486,7 +494,7 @@ def test_record_reach_never_fails_and_needs_a_step(rows, monkeypatch, tmp_path):
         raise RuntimeError("the store is broken")
     monkeypatch.setattr(TrustedDevices, "note_reach", broken)
     record_reach(tmp_path, "probe", reasons.HOST_DOWN, device_id="0123456789abcdef")
-    service.note_reach(tmp_path, SimpleNamespace(device_id="0123456789abcdef"), "probe", reasons.HOST_DOWN)
+    service.note_reach(tmp_path, stand_in_device(device_id="0123456789abcdef"), "probe", reasons.HOST_DOWN)
 
 
 def test_every_board_step_failure_is_a_remote_failure():
@@ -495,20 +503,21 @@ def test_every_board_step_failure_is_a_remote_failure():
     from orchestrator.runtime.device.service import DeviceRuntimeError
     from orchestrator.runtime.scan_steps import DeviceScanError
     cause = socket.timeout("timed out")
-    failures = [BoardStepError("Could not reach it", "unreachable", reason=reasons.HOST_DOWN, error=cause, a=1),
-                DeviceScanError("Could not log in", "login", reason=reasons.HOST_DOWN, error=cause),
-                DeviceRuntimeError("cannot be used now", code="hardware_unavailable", next="Ask the person.",
-                                   reason=reasons.HOST_DOWN)]
+    step = BoardStepError("Could not reach it", "unreachable", reason=reasons.HOST_DOWN, error=cause, a=1)
+    scan = DeviceScanError("Could not log in", "login", reason=reasons.HOST_DOWN, error=cause)
+    runtime = DeviceRuntimeError("cannot be used now", code="hardware_unavailable", next="Ask the person.",
+                                 reason=reasons.HOST_DOWN)
+    failures = [step, scan, runtime]
     for failure in failures:
         assert isinstance(failure, RemoteFailure) and isinstance(failure, RuntimeError)
         assert failure.reason == reasons.HOST_DOWN
         with pytest.raises(RemoteFailure):
             raise failure
-    assert (failures[0].kind, failures[0].error, failures[0].facts) == ("unreachable", cause, {"a": 1})
-    assert (failures[1].kind, failures[1].error) == ("login", cause)
-    assert (failures[2].kind, failures[2].error, failures[2].code, failures[2].next) == \
+    assert (step.kind, step.error, step.facts) == ("unreachable", cause, {"a": 1})
+    assert (scan.kind, scan.error) == ("login", cause)
+    assert (runtime.kind, runtime.error, runtime.code, runtime.next) == \
         ("", None, "hardware_unavailable", "Ask the person.")
-    assert str(failures[2]) == "cannot be used now" and failures[2].external_text == []
+    assert str(runtime) == "cannot be used now" and runtime.external_text == []
 
 
 # --- regression (Fixed): a problem on this computer is not "the board does not answer" ------------------------------

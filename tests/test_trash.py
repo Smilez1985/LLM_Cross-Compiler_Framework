@@ -9,9 +9,9 @@ import errno
 import io
 import json
 import os
+import shutil
 from datetime import datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -174,7 +174,7 @@ def test_trash_not_counted_free(tmp_path):
     # check_disk fills it from the trash of the ledger's per-user folder.
     state = tmp_path / "state"
     trashed(state, "s1", "s2")
-    usage = SimpleNamespace(free=10 ** 12, total=2 * 10 ** 12)
+    usage = shutil._ntuple_diskusage(2 * 10 ** 12, 10 ** 12, 10 ** 12)   # total, used, free
     checks = check_disk([DiskNeed("state", state, 1, "x")], ledger=ReservationLedger(state),
                         disk_usage=lambda path: usage)
     assert checks[0].trash_bytes == 8 and checks[0].free == 10 ** 12
@@ -273,8 +273,9 @@ def test_trash_is_unreachable_by_label_paths(tmp_path):
         kind="model_file", speaking_name="model.gguf", full_path=str(path), file_name="model.gguf", size_bytes=4,
         what="model file")
     from orchestrator.Core.deletion import plan_of
-    entry = trash.move("model_file", path, models, "models", "model.gguf",
-                       accept(plan_of([plan_item], ("trash",)), "gui"))
+    plan = plan_of([plan_item], ("trash",))
+    assert plan is not None
+    entry = trash.move("model_file", path, models, "models", "model.gguf", accept(plan, "gui"))
     assert entry.stored().parent.parent == models / TRASH_FOLDER
     assert models / TRASH_FOLDER in trash_folders(state) and state / TRASH_FOLDER in trash_folders(state)
     denied = {d.path for d in denied_folders(state)}

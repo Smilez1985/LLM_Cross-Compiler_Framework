@@ -39,6 +39,13 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def read_member(tar, member) -> bytes:
+    """The bytes of the regular file `member` of `tar` (extractfile gives None for any other member)."""
+    handle = tar.extractfile(member)
+    assert handle is not None, member
+    return handle.read()
+
+
 def layer(entries, gz: bool = False) -> bytes:
     """A layer tar from (name, kind, payload): kind file, dir, symlink, hardlink, chr; gzip-compressed with `gz`."""
     out = io.BytesIO()
@@ -197,7 +204,7 @@ class TestReadingAnImageFile:
             members = []
             with tarfile.open(path) as tar:
                 for member in tar.getmembers():
-                    body = tar.extractfile(member).read()
+                    body = read_member(tar, member)
                     members.append((member.name, tampered if body == TOP else body))
             write_tar(path, members)
         with pytest.raises(image_files.ImageFilesError, match="layer 2 .*(digest|diff_id)"):
@@ -208,7 +215,7 @@ class TestReadingAnImageFile:
         other = layer([("opt/vendor/lib/librknnrt.so", "file", b"another library\n")])
         path = docker_save(tmp_path / "vendor.tar", [([BASE, TOP], AMD64)])
         with tarfile.open(path) as tar:
-            members = [(m.name, tar.extractfile(m).read()) for m in tar.getmembers()]
+            members = [(m.name, read_member(tar, m)) for m in tar.getmembers()]
         members = [(n, other if body == TOP else body) for n, body in members]
         write_tar(path, members)
         with pytest.raises(image_files.ImageFilesError, match="not the layer its config names"):
@@ -274,7 +281,7 @@ class TestReadingAnImageFile:
         # an old docker save links a layer that occurs twice to its first copy
         path = docker_save(tmp_path / "vendor.tar", [([BASE, TOP], AMD64)])
         with tarfile.open(path) as tar:
-            members = [(m.name, tar.extractfile(m).read()) for m in tar.getmembers()]
+            members = [(m.name, read_member(tar, m)) for m in tar.getmembers()]
         top_name = next(n for n, body in members if body == TOP)
         linked = [(n, body) for n, body in members if n != top_name] + [("copy/layer.tar", TOP),
                                                                      (top_name, ("symlink", "../copy/layer.tar"))]
@@ -298,7 +305,7 @@ class TestReadingAnImageFile:
         zstd = b"\x28\xb5\x2f\xfd" + b"\0" * 32
         path = oci_layout(tmp_path / "zstd.tar", [([BASE], AMD64)])
         with tarfile.open(path) as tar:
-            members = [(m.name, tar.extractfile(m).read()) for m in tar.getmembers()]
+            members = [(m.name, read_member(tar, m)) for m in tar.getmembers()]
         index = json.loads(dict(members)["index.json"])
         assert index["manifests"]
         # a manifest naming a zstd layer, checked by its digest
@@ -332,7 +339,7 @@ class TestReadingAnImageFile:
         broken = layer([("opt/vendor/bin/convert", "file", TOOL)])
         path = docker_save(tmp_path / "vendor.tar", [([broken, TOP], AMD64)])
         with tarfile.open(path) as tar:
-            members = [(m.name, tar.extractfile(m).read()) for m in tar.getmembers()]
+            members = [(m.name, read_member(tar, m)) for m in tar.getmembers()]
         write_tar(path, [(n, b"x" * len(body) if body == broken else body) for n, body in members])
         take(path, {"/opt/vendor/lib/librknnrt.so": sha(LIB)})
         assert (tmp_path / "out" / sha(LIB)).is_file()
@@ -363,8 +370,8 @@ def vendor_target(tmp_path, images) -> Path:
 
 @pytest.fixture
 def vendor(tmp_path):
-    path = oci_layout(tmp_path / "files" / "rknn-sdk-docker.tar", [([BASE, TOP], AMD64)]) \
-        if (tmp_path / "files").mkdir() is None else None
+    (tmp_path / "files").mkdir()
+    path = oci_layout(tmp_path / "files" / "rknn-sdk-docker.tar", [([BASE, TOP], AMD64)])
     folder = vendor_target(tmp_path, [archive_image(path)])
     return SimpleNamespace(file=path, folder=folder, state=tmp_path / "state", key=f"file:sha256:{sha(path.read_bytes())}")
 

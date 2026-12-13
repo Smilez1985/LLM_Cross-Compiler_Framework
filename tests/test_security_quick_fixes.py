@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import click
 import pytest
@@ -21,6 +22,10 @@ import pytest
 from conftest import REPO_ROOT
 from orchestrator import cli as cli_module
 from tests.hosts import names_host
+
+if TYPE_CHECKING:
+    from orchestrator.Core.deployment_manager import DeploymentManager
+    from orchestrator.Core.framework import FrameworkManager
 
 INSTALL_SH = REPO_ROOT / "install.sh"
 PASSWORD = "board-pw-Zq7"  # made up for the tests
@@ -30,6 +35,7 @@ DEVICE_COMMANDS = (("deploy", "run"), ("scan",), ("device", "runtime", "deploy")
 def command(*path):
     found = cli_module.cli
     for name in path:
+        assert isinstance(found, click.Group), name
         found = found.commands[name]
     return found
 
@@ -131,7 +137,9 @@ def test_deploy_run_takes_the_password_from_the_prompt_stdin_or_a_warned_value(k
 
     def deploy(*options, input=None):
         ctx = cli_module.FrameworkContext()
-        ctx._initialized, ctx.framework_manager, ctx.deployment_manager = True, SimpleNamespace(), Deployments()
+        framework = cast("FrameworkManager", SimpleNamespace())   # a stand-in framework
+        ctx._initialized, ctx.framework_manager = True, framework
+        ctx.deployment_manager = cast("DeploymentManager", Deployments())   # a stand-in deployment manager
         return invoke_plain("deploy", "run", str(package), "--ip", "192.0.2.10", "--user", "dietpi", *options,
                             input=input, ctx=ctx)
 

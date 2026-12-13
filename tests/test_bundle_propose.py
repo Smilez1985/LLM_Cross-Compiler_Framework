@@ -51,7 +51,8 @@ def test_every_draft_passes_the_block_schema_and_reach_and_has_a_reason_per_rout
     for name in ("kind", "id", "files.model", "files.program", "variables.port", "variables.memory_limit_mb",
                  "status", "memory"):
         assert name in fields, (task, name)
-    assert block.variable("port").type == "port" and block.reach.port == "port"
+    port = block.variable("port")
+    assert port is not None and port.type == "port" and block.reach.port == "port"
     # the written block is one check_block_folder takes (block.yml and the guide with its '## Models' section)
     folder = new_block(tmp_path, draft.block_id, kind=draft.kind, title=draft.spec["title"], spec=draft.spec,
                        guide=draft.guide_text())
@@ -68,7 +69,8 @@ def test_vision_takes_the_chats_with_images_and_an_mmproj_when_the_model_has_one
     roles = {f["role"]: f for f in draft.spec["files"]}
     assert roles["mmproj"]["formats"] == ["mmproj-gguf"] and roles["model"]["formats"] == ["gguf"]
     # memory from the largest model file, not counting the projector: 900 MB * 1.2 + 128
-    assert draft.check().variable("memory_limit_mb").default == 1208
+    memory = draft.check().variable("memory_limit_mb")
+    assert memory is not None and memory.default == 1208
 
 
 def test_a_detection_task_takes_an_image_form_and_offers_the_camera_stream():

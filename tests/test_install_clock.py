@@ -31,8 +31,9 @@ def fake_bin(tmp_path: Path, curl_rc: int = 60, date_header=OLD_DATE, curl_ok_af
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for tool in REAL:
-        if shutil.which(tool):
-            (bin_dir / tool).symlink_to(shutil.which(tool))
+        real = shutil.which(tool)
+        if real:
+            (bin_dir / tool).symlink_to(real)
     log = tmp_path / "calls.log"
     header = f'printf "HTTP/1.1 200 OK\\r\\nDate: {date_header}\\r\\n\\r\\n"' if date_header else 'printf "HTTP/1.1 200 OK\\r\\n\\r\\n"'
     ok = f'[ -f "{tmp_path}/synced" ] && exit 0' if curl_ok_after_sync else ":"

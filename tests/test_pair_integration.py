@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -40,6 +41,13 @@ POSIX = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None,
 KEYGEN = pytest.mark.skipif(shutil.which("ssh-keygen") is None,
                             reason="ssh-keygen reads the host key and checks the self-test signature")
 NONCE = "0123456789abcdef0123456789abcdef"
+
+
+def _sh() -> str:
+    """The POSIX sh the marked tests run (POSIX skips them without one)."""
+    sh = shutil.which("sh")
+    assert sh is not None
+    return sh
 
 
 class Log:
@@ -203,7 +211,7 @@ def test_the_shell_watchdog_stops_a_root_step_that_hangs(tmp_path):
     script.write_bytes(("TIMEOUT=''\nrun_limited() {" + body + "\n}\n"
                         f'run_limited 1 /dev/null sh -c "sleep 30"; echo "rc=$?"\n'
                         f'run_limited 5 /dev/null sh -c "cat; echo done"; echo "rc=$?"\n').encode())
-    done = subprocess.run([shutil.which("sh"), str(script)], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([_sh(), str(script)], capture_output=True, text=True, timeout=60)
     assert "rc=124" in done.stdout and "done\nrc=0" in done.stdout, done.stdout + done.stderr
 
 
@@ -224,7 +232,7 @@ def test_the_shell_watchdog_bounds_the_wait_when_a_child_of_the_step_hangs(tmp_p
                         'answer=$(run_limited 5 /dev/null sh -c "echo root-board=installed; true")\n'
                         'echo "rc=$? answer=$answer"\n').encode())
     started = time.monotonic()
-    done = subprocess.run([shutil.which("sh"), str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    done = subprocess.run([_sh(), str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           stdin=subprocess.DEVNULL, text=True, timeout=60,
                           env=dict(os.environ, TMPDIR=str(tmp_path)))
     took = time.monotonic() - started
@@ -247,7 +255,7 @@ def _run_py_probe(root, bindir, home, **env):
 
 def _run_sh_probe(root, bindir, home, **env):
     full = {"PATH": str(bindir), "HW_PROBE_SYSROOT": str(root), "HOME": str(home), "LC_ALL": "C", **env}
-    done = subprocess.run([shutil.which("sh"), str(PROBE_SH), "--no-toolchain", "--output", "-"], env=full,
+    done = subprocess.run([_sh(), str(PROBE_SH), "--no-toolchain", "--output", "-"], env=full,
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
     from orchestrator.runtime.profile import parse_profile
     return parse_profile(done.stdout)
@@ -306,8 +314,11 @@ def test_the_module_wizards_probe_import_completes_a_kit_pairing(tmp_path, monke
     monkeypatch.setattr(HardwareProbes, "for_framework", classmethod(lambda cls, fw: cls(state)))
     log = Log()
     monkeypatch.setattr("orchestrator.runtime.device.person_steps.device_audit", lambda fw, home: log)
-    holder = type("W", (), {"framework_manager": None})()
-    probe_id = wizards.ModuleCreationWizard._store_probe(holder, str(path))
+    class W:   # a stand-in wizard: only what _store_probe reads and sets
+        framework_manager = None
+        pairing_note = ""
+    holder = W()
+    probe_id = wizards.ModuleCreationWizard._store_probe(cast(wizards.ModuleCreationWizard, holder), str(path))
     assert probe_id and TrustStore(state).pinned(fingerprint_of(line), "ssh-ed25519")
     assert pairing.offer_problem(state, kit.offer.nonce) == "used"
     assert "Paired" in holder.pairing_note

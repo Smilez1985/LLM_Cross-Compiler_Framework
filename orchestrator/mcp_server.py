@@ -64,7 +64,7 @@ import time
 import uuid
 import weakref
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Annotated, Any, Callable, Dict, List, Optional, Sequence, Tuple, Type
 
 from pydantic import BaseModel, Field, ValidationError
@@ -1967,7 +1967,7 @@ def claude_desktop_config_path() -> Path:
 CURSOR_TOOL_SET = "compact"  # Cursor takes at most 40 tools over all its servers (DESIGN round 137)
 
 
-def client_snippets(app_root: Path, windows: Optional[bool] = None, tool_set: Optional[str] = None,
+def client_snippets(app_root: PurePath, windows: Optional[bool] = None, tool_set: Optional[str] = None,
                     follow_window: bool = False) -> Dict[str, str]:
     """The clients' entries; `tool_set`/`follow_window` go into every launch line (`mcp config --tool-set SET`).
     Cursor's entry uses the tool set compact unless another set is named."""

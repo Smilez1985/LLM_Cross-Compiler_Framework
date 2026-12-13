@@ -72,13 +72,19 @@ def _installed(board, bid: str) -> Path:
 
 
 def test_the_bundle_commands_exist_with_their_subcommands():
+    import click
     from orchestrator import cli as cli_module
-    group = cli_module.cli.commands["bundle"]
+
+    def subgroup(parent: click.Group, name: str) -> click.Group:
+        found = parent.commands[name]
+        assert isinstance(found, click.Group), name
+        return found
+    group = subgroup(cli_module.cli, "bundle")
     assert set(group.commands) == {"plan", "build", "list", "deploy", "prepare-root", "status", "uninstall", "rollback", "delete",
                                    "block", "harness"}
-    assert set(group.commands["harness"].commands) == {"take-in", "dry-run", "run", "attach", "answer", "stop",
+    assert set(subgroup(group, "harness").commands) == {"take-in", "dry-run", "run", "attach", "answer", "stop",
                                                        "report"}
-    assert set(group.commands["block"].commands) == {"list", "new", "propose"}
+    assert set(subgroup(group, "block").commands) == {"list", "new", "propose"}
 
 
 def test_plan_shows_components_files_with_source_and_size_root_actions_and_the_probe_checks(cli_board):
@@ -259,13 +265,15 @@ def test_delete_for_good_and_into_the_trash_only_for_the_person_with_the_audit_f
     from orchestrator.Core.trash import Trash
     state, store, (one, two) = _two_built(tmp_path)
     plan = store.deletion_plan()
+    first = choose(plan, [0])
+    assert first is not None
     with pytest.raises(PermissionError):
-        store.delete(accept(choose(plan, [0]), "mcp:laptop", "permanent"), state, audit=Audit())
+        store.delete(accept(first, "mcp:laptop", "permanent"), state, audit=Audit())
     with pytest.raises(RuntimeError):   # no audit log: nothing goes
-        store.delete(accept(choose(plan, [0]), "cli", "permanent"), state, audit=None)
+        store.delete(accept(first, "cli", "permanent"), state, audit=None)
     assert one.path.is_dir()
     audit = Audit()
-    result = store.delete(accept(choose(plan, [0]), "cli", "permanent"), state, audit=audit)
+    result = store.delete(accept(first, "cli", "permanent"), state, audit=audit)
     assert result.done == ["one-test"] and not one.path.exists() and result.freed_bytes > 0
     assert audit.rows and audit.rows[0][0][1] == "bundle_delete"
     with pytest.raises(PlanChanged):    # the list changed since it was shown

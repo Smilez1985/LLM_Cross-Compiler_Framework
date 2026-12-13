@@ -16,10 +16,19 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtWidgets import QTableWidget, QTableWidgetItem  # noqa: E402
+
 from orchestrator.Core.deletion import choose  # noqa: E402
 from orchestrator.tools.spec import DeletionItem, DeletionPlan  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
+
+
+def cell(table: QTableWidget, row: int, column: int) -> QTableWidgetItem:
+    """The item of a table cell the window filled."""
+    item = table.item(row, column)
+    assert item is not None, f"no item in row {row}, column {column}"
+    return item
 
 
 def plan(modes=("trash", "permanent")):
@@ -51,6 +60,7 @@ def test_deletion_dialog_shows_full_path_name_size_kind(qapp):
             assert words in text, words
         assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels(dialog)), "a name is never markup"
         assert dialog.btn_no.isDefault() and not dialog.btn_yes.isDefault(), "No is the default button"
+        assert dialog.radio_trash is not None and dialog.radio_permanent is not None, "a choice of trash or for good"
         assert dialog.radio_trash.isChecked() and not dialog.radio_permanent.isChecked(), "the trash first"
         assert dialog.btn_no.text() == "No, keep everything"
         assert not dialog.btn_yes.isEnabled(), "the yes button reacts only after a moment"
@@ -62,6 +72,7 @@ def test_deletion_dialog_shows_full_path_name_size_kind(qapp):
         assert dialog.accepted_deletion() is None, "nothing is accepted before the person's click"
         dialog.btn_yes.click()
         accepted = dialog.accepted_deletion()
+        assert accepted is not None
         assert accepted.actor == "gui" and accepted.mode == "permanent" and accepted.plan == plan()
     finally:
         dialog.close()
@@ -80,8 +91,9 @@ def test_multiple_choice_ticks_nothing_and_rebuilds_the_plan_from_the_ticked_ite
         assert dialog.btn_yes.isEnabled() and dialog.btn_yes.text() == "Delete 1 items (2.0 GB) for good"
         dialog.btn_yes.click()
         accepted = dialog.accepted_deletion()
-        assert accepted.plan == choose(plan(("permanent",)), [1]) and accepted.sha256 == \
-            choose(plan(("permanent",)), [1]).sha256(), "its hash covers exactly the ticked item"
+        chosen = choose(plan(("permanent",)), [1])
+        assert accepted is not None and chosen is not None
+        assert accepted.plan == chosen and accepted.sha256 == chosen.sha256(), "its hash covers exactly the ticked item"
     finally:
         dialog.close()
     dialog = DeletionConfirmDialog(plan(), multiple=True, lang="de")
@@ -183,16 +195,16 @@ def test_the_trash_window_restores_and_empties_only_the_ticked_entries(qapp, tmp
     dialog = TrashDialog(trash, lang="en")
     try:
         assert dialog.table.rowCount() == 3
-        assert [dialog.table.item(r, 0).checkState() for r in range(3)] == [Qt.CheckState.Unchecked] * 3
-        assert dialog.table.item(0, 6).text() == str(folder / "s1.jsonl.gz"), "where it came from, full path"
+        assert [cell(dialog.table, r, 0).checkState() for r in range(3)] == [Qt.CheckState.Unchecked] * 3
+        assert cell(dialog.table, 0, 6).text() == str(folder / "s1.jsonl.gz"), "where it came from, full path"
         assert "Nothing leaves the trash by itself" in dialog.intro.text()
         dialog._restore()
         assert told[-1] == "Tick at least one entry first." and len(trash.entries()) == 3
-        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        cell(dialog.table, 0, 0).setCheckState(Qt.CheckState.Checked)
         dialog._restore()
         assert (folder / "s1.jsonl.gz").is_file() and "Restored s1" in told[-1]
         shown = answer_dialog(monkeypatch, yes=False)
-        dialog.table.item(1, 0).setCheckState(Qt.CheckState.Checked)
+        cell(dialog.table, 1, 0).setCheckState(Qt.CheckState.Checked)
         dialog._delete()
         assert len(trash.entries()) == 2 and "s3" in shown[0] and ".trash" in shown[0]
         answer_dialog(monkeypatch)
@@ -216,10 +228,10 @@ def test_the_snapshots_window_deletes_and_exports_only_the_ticked_snapshots(qapp
     told = boxes(monkeypatch)
     dialog = window.KnowledgeSnapshotsDialog(state, framework=framework, lang="en")
     try:
-        assert [dialog.table.item(r, 0).checkState() for r in range(3)] == [Qt.CheckState.Unchecked] * 3
+        assert [cell(dialog.table, r, 0).checkState() for r in range(3)] == [Qt.CheckState.Unchecked] * 3
         assert "nothing is ticked" in dialog.intro.text()
-        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
-        dialog.table.item(2, 0).setCheckState(Qt.CheckState.Checked)
+        cell(dialog.table, 0, 0).setCheckState(Qt.CheckState.Checked)
+        cell(dialog.table, 2, 0).setCheckState(Qt.CheckState.Checked)
         shown = answer_dialog(monkeypatch)
         dialog._delete()
         assert str(folder / "pre_ingest_1.jsonl.gz") in shown[0] and "pre_ingest_2" not in shown[0]
@@ -230,7 +242,7 @@ def test_the_snapshots_window_deletes_and_exports_only_the_ticked_snapshots(qapp
         target = tmp_path / "usb"
         target.mkdir()
         monkeypatch.setattr(window.QFileDialog, "getExistingDirectory", lambda *a, **k: str(target))
-        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        cell(dialog.table, 0, 0).setCheckState(Qt.CheckState.Checked)
         dialog._export()
         assert (target / "pre_ingest_2.jsonl.gz").read_bytes() == (folder / "pre_ingest_2.jsonl.gz").read_bytes()
         assert "Copied and checked (sha256): pre_ingest_2" in told[-1] and "were not changed" in told[-1]
@@ -246,10 +258,11 @@ def test_the_snapshots_window_deletes_and_exports_only_the_ticked_snapshots(qapp
 def test_framework_build_images_window_deletes_only_ticked_images(qapp, monkeypatch):
     from test_doctor_fixes import FakeClient, FakeImage, deletions, fake_framework
 
+    from orchestrator.Core.mojo.docker_objects import ImageDeletion
     from orchestrator.gui.deletion_dialog import free_framework_images
     client = FakeClient([FakeImage("a", 2_000_000_000), FakeImage("b", 3, tags=["llm-framework/aarch64:last-build"]),
                          FakeImage("c", 5)])
-    client.info = lambda: {"DockerRootDir": "/var/lib/docker"}
+    monkeypatch.setattr(client, "info", lambda: {"DockerRootDir": "/var/lib/docker"}, raising=False)
     framework = fake_framework(client)
     told = boxes(monkeypatch)
     shown = answer_dialog(monkeypatch, yes=False)
@@ -260,6 +273,7 @@ def test_framework_build_images_window_deletes_only_ticked_images(qapp, monkeypa
     answer_dialog(monkeypatch, tick=[1, 2])
     result = free_framework_images(None, framework, lang="en")
     assert client.images.removed == ["sha256:" + "c" * 64, "llm-framework/aarch64:last-build"]
+    assert isinstance(result, ImageDeletion)
     assert len(result.deleted) == 2 and "2 images deleted" in told[-1]
     assert [i.id for i in client.images.images] == ["sha256:" + "a" * 64], "the unticked image stays"
 
@@ -271,6 +285,7 @@ def test_the_healing_dialog_offers_the_images_list_for_a_full_docker_disk(qapp):
     proposal = HealingProposal("Disk full", "cause", "step", 1.0, HealingStrategy.DOCKER_PRUNE, "HOST")
     dialog = HealingConfirmDialog(proposal, free_docker_space=lambda: opened.append(1))
     try:
+        assert dialog.btn_free_docker is not None
         assert dialog.automatic is False and dialog.btn_free_docker.text() == "Free Docker space…"
         dialog.btn_free_docker.click()
         assert opened == [1]

@@ -14,6 +14,7 @@ import time
 import pytest
 from pydantic import BaseModel
 
+from orchestrator.remote.transport import Transport
 from orchestrator.utils.logging import (FrameworkLogger, LogLevel, PART_LEVELS, PerfSpan, apply_part_levels,
                                         framework_logger, get_logger, part_levels_of)
 
@@ -167,7 +168,7 @@ class TestTheTraceLevel:
 
 # --- the trace entries: closed words only -----------------------------------------------------------------------------
 
-class Board:
+class Board(Transport):
     """A board's connection: every command answers, nothing else happens."""
 
     def __init__(self):

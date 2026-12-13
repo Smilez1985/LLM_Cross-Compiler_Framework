@@ -16,6 +16,7 @@ import time
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -108,10 +109,13 @@ class TestDeployRun:
         audit = Audit()
         ctx = cli_module.FrameworkContext()
         ctx._initialized = True
-        ctx.framework_manager = SimpleNamespace(
+        from orchestrator.Core.deployment_manager import DeploymentManager
+        from orchestrator.Core.framework import FrameworkManager
+        # Stand-ins deliberately replace the framework and the deployment manager: the command reads only these.
+        ctx.framework_manager = cast(FrameworkManager, SimpleNamespace(
             config=SimpleNamespace(get=lambda key, default=None: default, user_state_dir=str(tmp_path / "state")),
-            resolve_path=lambda p: tmp_path / p, tool_registry=SimpleNamespace(audit=audit))
-        ctx.deployment_manager = Manager()
+            resolve_path=lambda p: tmp_path / p, tool_registry=SimpleNamespace(audit=audit)))
+        ctx.deployment_manager = cast(DeploymentManager, Manager())
         out = CliRunner().invoke(cli_module.cli, ["-q", "deploy", "run", str(package), "--host", HOST, "--user",
                                                   "radxa", *args], obj=ctx)
         return SimpleNamespace(code=out.exit_code, out=printed.getvalue() + out.output, calls=calls, audit=audit,
@@ -132,6 +136,7 @@ class TestDeployRun:
         assert callable(kw["cancelled"]) and not kw["cancelled"]() and callable(kw["on_event"])
         assert "expect_fingerprint" not in kw, "deploy run binds the deploy to known_hosts, not to the shown key"
         device = TrustedDevices(done.state).get(device_id_of(FakeHostKey()))
+        assert device is not None
         assert (device.label, device.port, device.user, device.trusted_via, device.paired) == (
             "Shed board", 2222, "radxa", "cli", True)
         (row,) = done.audit.rows
@@ -155,7 +160,7 @@ class TestDeploymentTabDeploy:
     def worker(self, framework, source, **kw):
         pytest.importorskip("PySide6")
         from orchestrator.gui.deployment_window import DeploymentWorker
-        options = dict(port=2222, label="Shed board", wait_seconds=60, key=FakeHostKey())
+        options: Dict[str, Any] = dict(port=2222, label="Shed board", wait_seconds=60, key=FakeHostKey())
         options.update(kw)
         password = options.pop("password", "pw-made-up")
         worker = DeploymentWorker(framework, source, "Rockchip", {"use_docker": False}, "myboard.local", "radxa",
@@ -190,6 +195,7 @@ class TestDeploymentTabDeploy:
         assert callable(kw["cancelled"]) and callable(kw["on_client"]) and callable(kw["on_event"])
         assert worker.password is None, "the one-time password is used once"
         device = TrustedDevices(tmp_path / "state").get(worker.device_id)
+        assert device is not None and framework.tool_registry is not None
         assert (device.label, device.port, device.trusted_via) == ("Shed board", 2222, "gui")
         (row,) = framework.tool_registry.audit.rows
         assert (row["actor"], row["tool"]) == ("gui", "device_trusted")
@@ -285,6 +291,7 @@ class TestDeploymentTabDeploy:
         worker.run()
         ((ok, msg),) = done
         assert not ok and "Not reachable." in msg
+        assert framework.tool_registry is not None
         assert TrustedDevices(tmp_path / "state").list() == [] and framework.tool_registry.audit.rows == []
 
 
@@ -389,7 +396,7 @@ class TestCliRuntimeDeploy:
                          ("install", auto_kv(), "arm64", True), "closed", ("tested", device_id, "d" * 64, auto_kv())]
         assert consents == [{"device": device_id, "model_sha256": "d" * 64}]
         device = TrustedDevices(state).get(device_id)
-        assert device.trusted_via == "cli" and device.user == "dietpi" and device.paired
+        assert device is not None and device.trusted_via == "cli" and device.user == "dietpi" and device.paired
         out = " ".join(res.out.split())
         assert out.index("Deployed") < out.index("version: passed") < out.index("tested on")
         assert "KV cache:" in out and "127.0.0.1:8080" in out

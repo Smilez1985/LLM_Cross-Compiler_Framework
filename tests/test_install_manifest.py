@@ -77,15 +77,20 @@ class FakeRun:
         return SimpleNamespace(returncode=self.code, stdout="", stderr="")
 
 
-def answers(*given):
-    queue = list(given)
-    asked = []
+class Answers:
+    """The person's answers in turn; `asked` keeps every question."""
 
-    def ask(question):
-        asked.append(question)
-        return queue.pop(0) if queue else ""
-    ask.asked = asked
-    return ask
+    def __init__(self, given):
+        self.queue = list(given)
+        self.asked = []
+
+    def __call__(self, question):
+        self.asked.append(question)
+        return self.queue.pop(0) if self.queue else ""
+
+
+def answers(*given):
+    return Answers(given)
 
 
 WINGET = lambda name: "winget.exe" if name == "winget" else None  # noqa: E731

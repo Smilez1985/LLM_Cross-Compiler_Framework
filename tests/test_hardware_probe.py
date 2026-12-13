@@ -273,9 +273,10 @@ def run_emitter(cmd, root: Path, bindir: Path, home: Path) -> str:
 
 def available_shells():
     """POSIX shells to run the .sh with, as absolute command prefixes (the test PATH holds only tool links)."""
-    shells = [shutil.which(s) for s in ("dash", "bash") if shutil.which(s)]
-    if shutil.which("busybox"):
-        shells.append(shutil.which("busybox") + " sh")
+    shells = [path for path in (shutil.which(s) for s in ("dash", "bash")) if path]
+    busybox = shutil.which("busybox")
+    if busybox:
+        shells.append(busybox + " sh")
     return shells
 
 
@@ -451,8 +452,8 @@ class TestFixtureMachines:
         expect = {"ARCH": "arm64", "SOC_VENDOR": "brcm", "SOC_MODEL": soc, "CPU_MODEL": cpu, "CPU_CORES_LOGICAL": "4",
                   "SUPPORTS_NEON": "ON", "SUPPORTS_I8MM": "OFF", "SUPPORTS_SVE": "OFF", "NPU_VENDOR": None, **features}
         assert {k: profile.get(k) for k in expect} == expect
-        assert profile.get("CPU_CLUSTERS").startswith(f"0-3:0x41:{part}:")
-        assert profile.soc_model_known and profile.get("BOARD_MODEL").startswith("Raspberry Pi")
+        assert profile.values["CPU_CLUSTERS"].startswith(f"0-3:0x41:{part}:")
+        assert profile.soc_model_known and profile.values["BOARD_MODEL"].startswith("Raspberry Pi")
 
     def test_json_view_has_the_same_values(self, tmp_path):
         values = py_probe(make_sysroot(tmp_path, "rk3588"))
@@ -552,8 +553,8 @@ class TestShellEquivalence:
         py_text = run_emitter([sys.executable, "-I", str(PROBE_PY)], root, bindir, tmp_path)
         assert comparable(sh_text) == comparable(py_text)
         sh = parse_profile(sh_text)
-        assert len(sh.get("CPU_MODEL")) <= 128 and len(sh.get("CPU_CLUSTERS").split(",")) == 64
-        assert "12345:" not in sh.get("CPU_CLUSTERS")
+        assert len(sh.values["CPU_MODEL"]) <= 128 and len(sh.values["CPU_CLUSTERS"].split(",")) == 64
+        assert "12345:" not in sh.values["CPU_CLUSTERS"]
 
     def test_sh_writes_tool_python_only_with_the_toolchain(self, tmp_path):
         root = make_sysroot(tmp_path, "rk3566")

@@ -26,6 +26,8 @@ RESULTS = {"results": [
 
 
 class Config(dict):
+    user_state_dir: str   # declared only: set by the tests that need it
+
     def get(self, key, default=None):
         return dict.get(self, key, default)
 

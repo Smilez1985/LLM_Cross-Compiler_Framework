@@ -17,6 +17,7 @@ import re
 import threading
 import time
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 import pytest
@@ -26,6 +27,7 @@ from click.testing import CliRunner  # noqa: E402
 
 # cli first: importing pydantic's BaseModel before the framework's CLI trips PySide's import hook in this environment
 from orchestrator import cli as cli_module  # noqa: E402
+from orchestrator.Core.framework import FrameworkManager  # noqa: E402
 from mcp import Client  # noqa: E402
 from mcp_types import ElicitResult  # noqa: E402
 from orchestrator import mcp_server  # noqa: E402
@@ -99,7 +101,8 @@ def text_of(result):
 def cli(registry, *args, input=None):
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            # A stand-in deliberately replaces the framework: the commands only reach its tool registry.
+            self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))
             return self
     with mock.patch.object(cli_module, "_interactive", lambda: True):
         return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx(), input=input)
@@ -111,7 +114,9 @@ def ask_pending(env, item="a1", caller="mcp"):
         env.registry.call("change_item", {"item_id": item},
                           ToolContext(caller, connection="c", session="s", pending_approvals=True))
     assert exc.value.code == "waiting_for_approval", str(exc.value)
-    job_id = JOB_RE.search(str(exc.value)).group(0)
+    found = JOB_RE.search(str(exc.value))
+    assert found is not None, str(exc.value)
+    job_id = found.group(0)
     record = next(r for r in env.store.list() if r.job_id == job_id)
     return job_id, record
 
@@ -381,7 +386,7 @@ class TestAPendingApprovalIsAQuestion:
         env.registry.limits = dataclasses.replace(env.registry.limits, questions_per_hour=2)
         asked = []
 
-        async def answer(ctx, params):
+        async def answer(context, params):   # the parameter names of mcp's ElicitationFnT
             asked.append(params)
             return ElicitResult(action="accept", content={"approve": True, "stop_asking": True})
 
@@ -407,7 +412,7 @@ class TestStandingApprovalsUseTheLookedUpFacts:
         grant = env.registry.create_grant(offer, "this", "24h", "gui", "gui")
         asked = []
 
-        async def answer(ctx, params):
+        async def answer(context, params):   # the parameter names of mcp's ElicitationFnT
             asked.append(params)
             return ElicitResult(action="accept", content={"approve": True})
 

@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Optional
+from typing import Optional, cast
 
 import pytest
 import yaml
@@ -544,6 +544,8 @@ def make_cli(framework, tmp_path, monkeypatch):
     from rich.console import Console
 
     from orchestrator import cli as cli_module
+    from orchestrator.Core.deployment_manager import DeploymentManager
+    from orchestrator.Core.orchestrator import LLMOrchestrator
 
     orchestrator, deployment = CliOrchestrator(), FakeDeploymentManager()
     printed = io.StringIO()
@@ -556,8 +558,8 @@ def make_cli(framework, tmp_path, monkeypatch):
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
             self.framework_manager = framework
-            self.orchestrator = orchestrator
-            self.deployment_manager = deployment
+            self.orchestrator = cast(LLMOrchestrator, orchestrator)   # stand-ins for the orchestrator
+            self.deployment_manager = cast(DeploymentManager, deployment)   # and the deployment manager
             return self
 
     def invoke(*args, quiet=True):
@@ -838,13 +840,14 @@ class TestHomeInOutputDir:
 
     @pytest.fixture
     def orchestrator(self, tmp_path):
+        from orchestrator.Core.builder import BuildEngine
         from orchestrator.Core.config_manager import ConfigManager
         from orchestrator.Core.orchestrator import LLMOrchestrator
         cfg = ConfigManager(tmp_path / "configs")
         targets = tmp_path / "install" / "targets"
         (targets / "Rockchip").mkdir(parents=True)
         orch = LLMOrchestrator(cfg)
-        orch.build_engine = FakeBuildEngine()
+        orch.build_engine = cast(BuildEngine, FakeBuildEngine())   # the stand-in engine of test_pipeline
         orch.build_engine.base_dir = tmp_path / "install"
         orch.build_engine.targets_dir = targets
         return orch

@@ -7,6 +7,7 @@ images already on this computer, or a pull from a registry the one locality rule
 take while online: no pull and no build-time download in offline mode."""
 
 from types import SimpleNamespace
+from typing import Any, Dict, List
 
 import pytest
 
@@ -130,9 +131,10 @@ def engine(tmp_path, monkeypatch):
 
 
 def config(**overrides):
-    values = dict(build_id="b1", timestamp="t", model_source="acme/tiny-model", target_arch="Rockchip",
-                  target_format=ModelFormat.GGUF, output_dir="out", quantization="Q4_K_M", target_board="rk3566",
-                  target_pack_sha256="f" * 64)
+    values: Dict[str, Any] = dict(
+        build_id="b1", timestamp="t", model_source="acme/tiny-model", target_arch="Rockchip",
+        target_format=ModelFormat.GGUF, output_dir="out", quantization="Q4_K_M", target_board="rk3566",
+        target_pack_sha256="f" * 64)
     values.update(overrides)
     return BuildConfiguration(**values)
 
@@ -141,7 +143,8 @@ class Docker:
     """docker-py's client: images built earlier carry their labels; building is never expected offline."""
 
     def __init__(self, built=()):
-        self.built, self.tags = list(built), []
+        self.built: List[SimpleNamespace] = list(built)
+        self.tags: List[str] = []
         docker = self
 
         class ImagesApi:

@@ -13,6 +13,7 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 from unittest import mock
 
 import pytest
@@ -35,6 +36,9 @@ from orchestrator.tools.registry import ToolContext, ToolError, ToolSpec  # noqa
 from orchestrator.tools.spec import GrantRule  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
+if TYPE_CHECKING:
+    from orchestrator.Core.framework import FrameworkManager
+
 KEY1, KEY2 = "a1" * 16, "b2" * 16  # index key fingerprints (test values)
 INDEX = {
     "know-v": {"kind": "knowledge", "trust": "verified", "signing_key": KEY1, "source": "index"},
@@ -47,6 +51,13 @@ INDEX = {
     "revoked": {"kind": "knowledge", "trust": "revoked", "signing_key": KEY1, "source": "index"},
 }
 APPROVAL_RE = re.compile(r"ap_[0-9a-f]{16}")
+
+
+def cell_text(table, row, column):
+    """The text of a table cell that must be there."""
+    item = table.item(row, column)
+    assert item is not None, (row, column)
+    return item.text()
 
 
 class PackIn(BaseModel):
@@ -110,7 +121,7 @@ def mcp_calls(env, calls, callback=None):
 def cli(registry, *args, input=None, terminal=True):
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(tool_registry=registry)
+            self.framework_manager = cast("FrameworkManager", SimpleNamespace(tool_registry=registry))   # a stand-in
             return self
     with mock.patch.object(cli_module, "_interactive", lambda: terminal):
         return CliRunner().invoke(cli_module.cli, ["-q", *args], obj=Ctx(), input=input)
@@ -220,7 +231,9 @@ class TestOnlyThePersonCreatesThem:
         async def go():
             async with Client(env.server) as client:  # cannot ask
                 first = await client.call_tool("add_pack_from_index", {"pack_id": "know-v"})
-                approval = APPROVAL_RE.search(json.dumps([r.id for r in env.store.pending()])).group(0)
+                found = APPROVAL_RE.search(json.dumps([r.id for r in env.store.pending()]))
+                assert found is not None
+                approval = found.group(0)
                 decided = await asyncio.to_thread(cli, env.registry, "tools", "approvals", "approve", approval,
                                                   "--always", "--duration", "24h", input="y\n")
                 assert decided.exit_code == 0, decided.output
@@ -243,6 +256,7 @@ class TestOnlyThePersonCreatesThem:
             env.registry.call("add_pack_from_index", {"pack_id": "know-v"}, call_as_pending)
         approval = env.store.pending()[0]
         lock = hold_gui_lock(env.state)
+        assert lock is not None
         try:
             result = cli(env.registry, "tools", "approvals", "approve", approval.id, "--always", input="y\n")
         finally:
@@ -267,6 +281,7 @@ class TestOnlyThePersonCreatesThem:
         monkeypatch.setattr(cli_module.click, "confirm", lambda *a, **k: True)
         monkeypatch.setattr(cli_module.sys, "stdin", SimpleNamespace(isatty=lambda: True))
         lock = hold_gui_lock(env.state)
+        assert lock is not None
         try:
             env.registry.call("add_pack_from_index", {"pack_id": "know-v"},
                               ToolContext("ditto", confirm=cli_module._ditto_confirm))
@@ -328,7 +343,8 @@ class TestScope:
         assert BUILD_RULE.covers(scope, dict(base, size_bytes=4 * 10 ** 9))
         assert not BUILD_RULE.covers(scope, dict(base, size_bytes=12 * 10 ** 9)), "a larger size class asks"
         assert not BUILD_RULE.covers(scope, dict(base, model="org/other")), "another model asks under 'this model'"
-        assert BUILD_RULE.covers(BUILD_RULE.scope(base, "any"), dict(base, model="org/other"))
+        any_model = BUILD_RULE.scope(base, "any")
+        assert any_model is not None and BUILD_RULE.covers(any_model, dict(base, model="org/other"))
         for change in ({"weights_format": "pytorch"}, {"gated": True}, {"base_gated": True},
                        {"license": "llama3.1"}, {"license": "other"}, {"target_trust": "community"},
                        {"image_base_official": False}, {"installed_via": "grant:g_0123456789abcdef"}):
@@ -342,7 +358,8 @@ class TestScope:
         assert dscope == {"repo": "org/m", "max_gb": 5}
         assert DOWNLOAD_RULE.scope(dict(dl, filename="pytorch_model.bin"), "this") is None, "never pickle weights"
         assert not DOWNLOAD_RULE.covers(dscope, dict(dl, repo="org/second")), "a second repository asks"
-        assert DOWNLOAD_RULE.covers(DOWNLOAD_RULE.scope(dl, "any"), dict(dl, repo="org/second"))
+        any_repo = DOWNLOAD_RULE.scope(dl, "any")
+        assert any_repo is not None and DOWNLOAD_RULE.covers(any_repo, dict(dl, repo="org/second"))
         assert DOWNLOAD_RULE.scope(dict(dl, license="llama3.1"), "this") is None
 
     def test_the_never_list_is_exact_and_enforced(self, env):
@@ -510,17 +527,18 @@ class TestLifecycle:
                                  status=SimpleNamespace(showMessage=lambda text, *a: messages.append(text)),
                                  btn_revoke_grant=SimpleNamespace(show=lambda: None, hide=lambda: None),
                                  _used_grant="")
-        MainOrchestrator._grant_used(window, "add_pack_from_index", grant.id, "mcp:laptop", "")
+        main = cast(MainOrchestrator, window)   # the namespace stands in for the main window
+        MainOrchestrator._grant_used(main, "add_pack_from_index", grant.id, "mcp:laptop", "")
         assert "The client with the MCP token 'laptop'" in messages[0] and "Install a pack" in messages[0]
         assert "mcp:laptop" not in messages[0] and "knowledge packs from the signed index" in messages[0]
         assert window._used_grant == grant.id
         dialog = ToolPermissionsDialog(env.registry)
-        assert dialog.grant_table.item(0, 1).text() == "the MCP token 'laptop'"
-        assert dialog.grant_table.item(0, 2).text().startswith("Install a pack: ")
+        assert cell_text(dialog.grant_table, 0, 1) == "the MCP token 'laptop'"
+        assert cell_text(dialog.grant_table, 0, 2).startswith("Install a pack: ")
         shown = []
         from orchestrator.gui import plain   # the notice is a plain-text box (design 5.2 R1, SEC-M2)
         monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or QMessageBox.StandardButton.Ok)
-        MainOrchestrator._announce_cli_grants(window)
+        MainOrchestrator._announce_cli_grants(main)
         assert "Install a pack for the MCP token 'laptop'" in shown[0] and "mcp:laptop" not in shown[0]
         listed = flat(cli(env.registry, "tools", "permissions", "--grants", terminal=False).output)
         assert "Install a pack for the MCP token 'laptop'" in listed and "add_pack_from_index" not in listed
@@ -616,7 +634,7 @@ class TestLifecycle:
         call_as(env, "mcp:laptop", "know-v")
         assert watcher.check() == 1 and seen == [("add_pack_from_index", grant.id, "mcp:laptop")]
         dialog = ToolPermissionsDialog(env.registry)
-        assert dialog.grant_table.rowCount() == 1 and dialog.grant_table.item(0, 0).text() == grant.id
+        assert dialog.grant_table.rowCount() == 1 and cell_text(dialog.grant_table, 0, 0) == grant.id
         assert dialog.revoke_grant(grant.id) and dialog.grant_table.rowCount() == 0
         dialog.save()  # the rest of the window is saved on top of the revocation, not over it
         assert grants(env.registry) == []
@@ -630,8 +648,9 @@ class TestLifecycle:
         shown = []
         from orchestrator.gui import plain   # the notice is a plain-text box (design 5.2 R1, SEC-M2)
         monkeypatch.setattr(plain, "_exec", lambda box: shown.append(box.text()) or QMessageBox.StandardButton.Ok)
-        window = SimpleNamespace(framework=SimpleNamespace(tool_registry=env.registry),
-                                 status=SimpleNamespace(showMessage=lambda *a, **k: None))
+        window = cast(MainOrchestrator,   # the namespace stands in for the main window
+                      SimpleNamespace(framework=SimpleNamespace(tool_registry=env.registry),
+                                      status=SimpleNamespace(showMessage=lambda *a, **k: None)))
         MainOrchestrator._announce_cli_grants(window)
         assert len(shown) == 1 and grant.id in shown[0] and "via cli" in shown[0]
         assert grants(env.registry)[0].announced is True

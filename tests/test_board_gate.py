@@ -12,11 +12,12 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from orchestrator.remote import gate
-from orchestrator.remote.transport import Result
+from orchestrator.remote.transport import Result, Transport
 from orchestrator.runtime.device import board_ops  # noqa: F401 - defines every board operation
 from orchestrator.runtime.device.launcher import render_systemd_unit
 
@@ -62,7 +63,7 @@ def board(tmp_path):
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "SSH_ORIGINAL_COMMAND": line}
         done = subprocess.run(["sh", str(path)], input=stdin, env=env, capture_output=True, timeout=60)
         return Result(done.returncode, done.stdout.decode(), done.stderr.decode())
-    run.home = home
+    setattr(run, "home", home)   # the board's home, for the tests that look at what the gate wrote there
     return run
 
 
@@ -77,7 +78,7 @@ def test_a_setup_step_never_becomes_a_gate_call():
     with pytest.raises(gate.GateRefused):
         gate.gate_call(gate.script("unit-write-legacy"))
     with pytest.raises(gate.GateRefused):
-        gate.gate_call("sh -c 'id'")   # a free shell string is no operation
+        gate.gate_call(cast(gate.GateScript, "sh -c 'id'"))   # a free shell string is no operation
 
 
 @pytest.mark.parametrize("verb, args", [
@@ -185,6 +186,14 @@ def test_a_board_that_cannot_take_the_gate_says_so_and_changes_nothing(tmp_path)
     assert keys.read_text(encoding="utf-8") == OTHER + "\n"
 
 
+class _ChannelFile(io.BytesIO):
+    """paramiko's ChannelFile: the bytes and the channel they came over."""
+
+    def __init__(self, data, channel):
+        super().__init__(data)
+        self.channel = channel
+
+
 class _Client:
     """A paramiko stand-in whose board answers the pairing's setup step as `answer`."""
 
@@ -193,7 +202,6 @@ class _Client:
 
     def exec_command(self, command, timeout=None):
         self.commands.append(command)
-        out = io.BytesIO(self.answer.encode())
 
         class Channel:
             def recv_exit_status(self):
@@ -201,9 +209,8 @@ class _Client:
 
             def shutdown_write(self):
                 pass
-        out.channel = Channel()
-        stdin = io.BytesIO()
-        stdin.channel = out.channel
+        out = _ChannelFile(self.answer.encode(), Channel())
+        stdin = _ChannelFile(b"", out.channel)
         return stdin, out, io.BytesIO()
 
 
@@ -266,7 +273,7 @@ def test_a_session_learns_from_the_refusal_that_the_board_is_gated(board):
     same operation goes again as a gate call (nothing ran in between)."""
     from orchestrator.remote.session import RemoteSession
 
-    class Transport:
+    class GateTransport(Transport):
         sent = []
 
         def run(self, script, *, stdin=None, timeout=0, limit=0):
@@ -277,18 +284,20 @@ def test_a_session_learns_from_the_refusal_that_the_board_is_gated(board):
 
         def alive(self):
             return True
-    session = RemoteSession.attached(object(), transport_factory=lambda _c: Transport())
+    transport = GateTransport()
+    session = RemoteSession.attached(object(), transport_factory=lambda _c: transport)
     root = f"{board.home}/{gate.PLACE_HOME_REL}/llama.cpp"
     folder = session.private_dir(root, ".bench")
     assert session.gated and folder.startswith(root + "/.bench.")
-    sent = session.transport.sent
+    assert session.transport is transport
+    sent = transport.sent
     assert sent[0].startswith("sh -c ") and sent[1].startswith("llmcf-gate mkprivate ")
     with pytest.raises(Exception) as not_an_op:
         session.run("rm -rf ~")
     assert getattr(not_an_op.value, "kind", "") == "not_an_operation"
 
 
-class _LoginPerCommand:
+class _LoginPerCommand(Transport):
     """A board reached as over the system OpenSSH transport: every command is a login of its own, so once the
     framework key's line in authorized_keys is the restricted one, the very next command already runs in the gate."""
 
@@ -368,7 +377,6 @@ class _GatedClient(_Client):
 
     def exec_command(self, command, timeout=None):
         self.commands.append(command)
-        out = io.BytesIO(b"")
 
         class Channel:
             def recv_exit_status(self):
@@ -376,9 +384,8 @@ class _GatedClient(_Client):
 
             def shutdown_write(self):
                 pass
-        out.channel = Channel()
-        stdin = io.BytesIO()
-        stdin.channel = out.channel
+        out = _ChannelFile(b"", Channel())
+        stdin = _ChannelFile(b"", out.channel)
         err = io.BytesIO((gate.REFUSAL_PREFIX + "the line holds characters none of llmcf's operations takes\n").encode())
         return stdin, out, err
 

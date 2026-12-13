@@ -10,6 +10,7 @@ token it carries, and answered with the Hub's JSON. No test reaches the network 
 import re
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -103,11 +104,12 @@ def framework(tmp_path, token=None, **settings):
 
 def engine(tmp_path, token=None):
     from orchestrator.Core.builder import BuildEngine
+    from orchestrator.utils.logging import FrameworkLogger
     e = BuildEngine.__new__(BuildEngine)
     e.cache_dir, e.base_dir = tmp_path / "cache", tmp_path
     e.secrets_manager = SimpleNamespace(get_secret=lambda key: token if key == "hf_token" else None)
     e.framework, e.config = None, {}
-    e.logger = SimpleNamespace(info=print, warning=print, debug=print, error=print)
+    e.logger = cast(FrameworkLogger, SimpleNamespace(info=print, warning=print, debug=print, error=print))   # prints
     e._get_conf = lambda key, default=None: default
     return e
 

@@ -31,7 +31,9 @@ def test_uninstall_from_the_hub(qapp, two_packs, monkeypatch):  # noqa: F811
         wait(hub, qapp)
         row = next(r for r, item in enumerate(hub.shown_items) if item.id == "pack-b")
         hub.table.selectRow(row)
-        hub.findChild(community_hub.QPushButton, "btn_zoo_uninstall").click()
+        button = hub.findChild(community_hub.QPushButton, "btn_zoo_uninstall")
+        assert button is not None
+        button.click()
         wait(hub, qapp)
         assert shown and shown[0].items[0].file_name == "pack-b"
         assert not any(prov.id == "pack-b" for _, prov in world.cm.installed())

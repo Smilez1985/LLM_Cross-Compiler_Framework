@@ -45,17 +45,21 @@ class Out(BaseModel):
 @pytest.fixture
 def registry(tmp_path):
     reg = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db", key=KEY))
-    reg.writes, reg.release, reg.entered = [], threading.Event(), threading.Event()
+    writes, release, entered = [], threading.Event(), threading.Event()
+    # read by the tests as registry.writes, registry.release and registry.entered
+    setattr(reg, "writes", writes)
+    setattr(reg, "release", release)
+    setattr(reg, "entered", entered)
 
     def slow(inp):
-        reg.entered.set()
-        reg.release.wait(10)
-        reg.writes.append(inp.text)
+        entered.set()
+        release.wait(10)
+        writes.append(inp.text)
         return Out(echoed="slow done")
 
     reg.register(ToolSpec("echo", "Echo", "Echo", ToolTier.READ, In, Out, lambda i: Out(echoed=i.text)))
     reg.register(ToolSpec("write", "Write", "Writes", ToolTier.LOCAL_WRITE, In, Out,
-                          lambda i: reg.writes.append(i.text) or Out(echoed="written")))
+                          lambda i: writes.append(i.text) or Out(echoed="written")))
     reg.register(ToolSpec("slow", "Slow write", "Writes slowly", ToolTier.LOCAL_WRITE, In, Out, slow))
     return reg
 
@@ -239,7 +243,7 @@ class TestQuestions:
         """Classic era: the client cancels the call while its question is open."""
         opened = threading.Event()
 
-        async def hang(ctx, params):
+        async def hang(context, params):
             opened.set()
             await anyio.sleep(30)
 

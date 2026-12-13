@@ -425,6 +425,18 @@ decision.
 python scripts/dead_code.py
 ```
 
+**Types** (`ci.yml`, job "Types (ty)"): Astral's type checker ty, pinned exactly in the dev group, over
+`orchestrator`, `scripts`, `tests` and `targets` with its default rules and the settings in `pyproject.toml`
+(`[tool.ty]`: Python 3.11, the oldest supported); any finding, a warning included, fails the job. It reads the
+installed packages, so run it in the framework's environment. Fix a finding where it is: a value that can be `None` is
+checked where it is read, a stand-in in a test is typed or cast with a comment that says why. `# ty: ignore[<rule>]`
+only where ty is wrong about correct code (or a test passes a wrong value on purpose to see it refused), with the
+reason on the same line; no rule is switched off and no file left out (`tests/test_type_check_step.py`).
+
+```bash
+ty check --python "$(python -c 'import sys; print(sys.prefix)')" --error-on-warning
+```
+
 **ShellCheck** (`ci.yml`): errors in all tracked shell scripts. `targets/_template` is skipped because it contains
 placeholders that the module generator fills in.
 

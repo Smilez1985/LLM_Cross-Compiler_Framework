@@ -10,6 +10,7 @@ builds again; nothing is skipped by itself.
 import json
 import os
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
@@ -22,7 +23,7 @@ COMMIT_B = "b" * 40
 
 
 def options(**changes):
-    base = dict(model="Qwen/Qwen2.5-7B-Instruct", revision=COMMIT_A, weights=None, target="Rockchip",
+    base: Dict[str, Any] = dict(model="Qwen/Qwen2.5-7B-Instruct", revision=COMMIT_A, weights=None, target="Rockchip",
                 target_sha256="t" * 64, board="rk3588", fmt="gguf", quantization="Q4_K_M", imatrix=False,
                 dataset_sha256=None, optimization="balanced", max_context_length=None, use_gpu=False)
     base.update(changes)

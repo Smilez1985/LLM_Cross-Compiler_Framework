@@ -9,6 +9,7 @@ token counts, and "no price known" instead of a guess.
 import json
 from datetime import date
 from types import SimpleNamespace
+from typing import Optional
 
 import pytest
 import yaml
@@ -17,6 +18,12 @@ from orchestrator.llm import model_prices as mp
 from orchestrator.llm.catalog import load_catalog
 
 CATALOG = load_catalog()
+
+
+def known(price: Optional[mp.Price]) -> mp.Price:
+    """A price the test knows is there."""
+    assert price is not None
+    return price
 
 
 def test_the_table_prices_every_cloud_model_of_the_catalogue_with_its_source():
@@ -30,15 +37,15 @@ def test_the_table_prices_every_cloud_model_of_the_catalogue_with_its_source():
 
 
 def test_table_prices_with_a_date_and_a_long_prompt():
-    opus = mp.table_price("anthropic", "claude-opus-5-5")
+    opus = known(mp.table_price("anthropic", "claude-opus-5-5"))
     assert (opus.input, opus.output) == (4.0, 20.0) and "pricing" in opus.source
-    flash_now = mp.table_price("google", "gemini-3.8-flash", date(2026, 12, 31))
+    flash_now = known(mp.table_price("google", "gemini-3.8-flash", date(2026, 12, 31)))
     assert (flash_now.input, flash_now.output) == (0.75, 3.75) and "until 2026-12-31" in flash_now.notes[0]
-    flash_later = mp.table_price("google", "gemini-3.8-flash", date(2027, 1, 1))
+    flash_later = known(mp.table_price("google", "gemini-3.8-flash", date(2027, 1, 1)))
     assert (flash_later.input, flash_later.output) == (1.5, 7.5) and not flash_later.notes
-    haiku = mp.table_price("anthropic", "claude-haiku-5-5")
+    haiku = known(mp.table_price("anthropic", "claude-haiku-5-5"))
     assert haiku.for_prompt(100_000).input == 0.10 and haiku.for_prompt(100_001).input == 0.50
-    assert "does not say from how many tokens" in mp.table_price("openai", "gpt-6-astra").notes[0]
+    assert "does not say from how many tokens" in known(mp.table_price("openai", "gpt-6-astra")).notes[0]
     assert mp.table_price("anthropic", "claude-unknown-9") is None
     assert mp.table_price("ollama", "qwen3.5:4b") is None
 
@@ -50,8 +57,8 @@ def openrouter_list(**pricing):
 
 def test_openrouter_is_priced_from_its_own_api_and_never_in_offline_mode(monkeypatch):
     asked = []
-    price = mp.price_of("openrouter", "anthropic/claude-opus-5.5",
-                        fetch=lambda url: asked.append(url) or openrouter_list())
+    price = known(mp.price_of("openrouter", "anthropic/claude-opus-5.5",
+                              fetch=lambda url: asked.append(url) or openrouter_list()))
     assert asked == [mp.OPENROUTER_MODELS] and price.input == pytest.approx(4.0) and price.output == pytest.approx(20.0)
     assert price.search == pytest.approx(0.01) and "OpenRouter's API" in price.source
     assert mp.price_of("openrouter", "unknown/model", fetch=lambda url: openrouter_list()) is None
@@ -64,9 +71,9 @@ def test_openrouter_is_priced_from_its_own_api_and_never_in_offline_mode(monkeyp
 
 
 def test_the_web_search_price_comes_from_the_catalogue_where_the_table_has_none():
-    price = mp.price_of("anthropic", "claude-opus-5-5", web_search=CATALOG.providers["anthropic"].web_search)
+    price = known(mp.price_of("anthropic", "claude-opus-5-5", web_search=CATALOG.providers["anthropic"].web_search))
     assert price.search == pytest.approx(0.01)
-    assert mp.price_of("openai", "gpt-6.1-sol", web_search=CATALOG.providers["openai"].web_search).search == \
+    assert known(mp.price_of("openai", "gpt-6.1-sol", web_search=CATALOG.providers["openai"].web_search)).search == \
         pytest.approx(0.01)
 
 
@@ -80,6 +87,7 @@ def test_the_estimate_and_the_actual_cost():
     assert after.dollars == pytest.approx((1_500 * 4 + 800 * 20) / 1_000_000 + 0.03)
     assert "3 web searches" in after.lines[0]
     capped = mp.estimate(price, 2_000, 4_000, searches_max=5)
+    assert before.dollars is not None
     assert capped.dollars == pytest.approx(before.dollars + 0.05)
     assert "up to 5 web searches at $0.01 each" in capped.lines[0]
     unknown = mp.Price(2.0, 10.0, "a pricing page")

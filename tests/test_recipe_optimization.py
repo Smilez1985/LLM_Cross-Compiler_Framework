@@ -8,6 +8,7 @@ variable (no comparison with the recipe's reference)."""
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -178,11 +179,13 @@ def test_a_recipe_without_a_level_takes_the_board_profiles(service):
 
 def test_a_changed_level_skips_the_reference_comparison(service):
     from orchestrator.Core.build_service import BuildService
-    from orchestrator.Core.builder import BuildEngine
+    from orchestrator.Core.builder import BuildConfiguration, BuildEngine, BuildProgress
     record = {**BuildService.recipe_record(service.installed, ["optimization"]), "target": "same"}
     config = SimpleNamespace(recipe=record, target_arch="Rockchip", toolchain_image=None)
     progress = SimpleNamespace(warnings=[], add_warning=lambda w: progress.warnings.append(w))
-    out = BuildEngine._recipe_outcome(config, {"file": "m.gguf", "sha256": "f" * 64}, progress)
+    # the stand-ins have only the fields _recipe_outcome reads and the warnings it adds
+    out = BuildEngine._recipe_outcome(cast(BuildConfiguration, config), {"file": "m.gguf", "sha256": "f" * 64},
+                                      cast(BuildProgress, progress))
     assert out["reproduced"] is None and out["changed"] == ["optimization"] and progress.warnings == []
 
 

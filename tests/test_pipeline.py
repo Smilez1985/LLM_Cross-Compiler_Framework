@@ -4,6 +4,7 @@ import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
@@ -20,10 +21,18 @@ def engine(tmp_path, monkeypatch):
     return BuildEngine(ConfigManager(tmp_path / "configs"))
 
 
+def pinned_commit():
+    """The commit of the llama.cpp pin; the catalog of the repository always has one."""
+    source = pinned_source()
+    assert source is not None
+    return source["commit"]
+
+
 def make_config(**overrides):
-    values = dict(build_id="b1", timestamp="t", model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
-                  target_arch="Rockchip", target_format=ModelFormat.GGUF, output_dir="out",
-                  quantization="Q4_K_M", target_board="rk3566")
+    values: Dict[str, Any] = dict(build_id="b1", timestamp="t",
+                                  model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
+                                  target_arch="Rockchip", target_format=ModelFormat.GGUF, output_dir="out",
+                                  quantization="Q4_K_M", target_board="rk3566")
     values.update(overrides)
     return BuildConfiguration(**values)
 
@@ -287,16 +296,18 @@ class TestOrchestration:
         (tmp_path / "targets" / "Rockchip").mkdir(parents=True)
         cfg.set("targets_dir", str(tmp_path / "targets"))
         orch = LLMOrchestrator(cfg)
-        orch.build_engine = FakeBuildEngine()
+        # The fake deliberately replaces the real engine: it records each config instead of building.
+        orch.build_engine = cast(BuildEngine, FakeBuildEngine())
         return orch
 
     def make_request(self, tmp_path, **overrides):
         from orchestrator.Core.orchestrator import BuildRequest, PriorityLevel, WorkflowType
-        values = dict(request_id="r1", workflow_type=WorkflowType.SIMPLE_CONVERSION, priority=PriorityLevel.NORMAL,
-                      models=["HuggingFaceTB/SmolLM2-135M-Instruct"], targets=["Rockchip"],
-                      target_formats=[ModelFormat.RKLLM], optimization_level=OptimizationLevel.BALANCED,
-                      quantization_options=["w4a16"], parallel_builds=False, output_base_dir=str(tmp_path / "out"),
-                      target_board="rk3588")
+        values: Dict[str, Any] = dict(
+            request_id="r1", workflow_type=WorkflowType.SIMPLE_CONVERSION, priority=PriorityLevel.NORMAL,
+            models=["HuggingFaceTB/SmolLM2-135M-Instruct"], targets=["Rockchip"],
+            target_formats=[ModelFormat.RKLLM], optimization_level=OptimizationLevel.BALANCED,
+            quantization_options=["w4a16"], parallel_builds=False, output_base_dir=str(tmp_path / "out"),
+            target_board="rk3588")
         values.update(overrides)
         return BuildRequest(**values)
 
@@ -377,7 +388,7 @@ class TestImageBuild:
         cmd = seen["cmd"]
         assert cmd[:4] == ["docker", "buildx", "build", "--load"]
         assert f"LLAMA_CPP_TAG={pinned_tag()}" in cmd and pinned_tag() == "b11429" and "EXTRA=1" in cmd
-        assert f"LLAMA_CPP_COMMIT={pinned_source()['commit']}" in cmd
+        assert f"LLAMA_CPP_COMMIT={pinned_commit()}" in cmd
         # This Dockerfile builds no llama.cpp of the recipe: no plan, no probe.
         assert not any(a.startswith("LLAMA_CMAKE_ARGS=") for a in cmd)
         assert cmd[-1] == str(dockerfile.parent)
@@ -423,12 +434,12 @@ class TestConversionToolsFromTheRecipe:
         profile = self.probe(monkeypatch, "schema2_linux_ivybridge.txt")
         args, progress, config = capture()
         plan = plan_host_tools(profile, catalog=load_catalog(), base_image="debian:bookworm-slim")
-        assert args["LLAMA_CPP_TAG"] == pinned_tag() and args["LLAMA_CPP_COMMIT"] == pinned_source()["commit"]
+        assert args["LLAMA_CPP_TAG"] == pinned_tag() and args["LLAMA_CPP_COMMIT"] == pinned_commit()
         assert args["LLAMA_CMAKE_ARGS"] == cmake_args(plan)
         words = args["LLAMA_CMAKE_ARGS"].split()
         assert "-DGGML_AVX=ON" in words and "-DGGML_AVX2=OFF" in words, "pre-Haswell: no AVX2, no SIGILL"
         assert "-DLLAMA_SUBPROCESS=OFF" in words and "-DFETCHCONTENT_FULLY_DISCONNECTED=ON" in words
-        assert config.llama_cpp_tools == {"tag": pinned_tag(), "commit": pinned_source()["commit"],
+        assert config.llama_cpp_tools == {"tag": pinned_tag(), "commit": pinned_commit(),
                                           "tuning": "explicit", "plan_id": plan.build_id, "cmake_args": words}
         assert any("tuned to this machine" in line for line in progress.logs)
 
@@ -437,7 +448,7 @@ class TestConversionToolsFromTheRecipe:
         args, progress, _ = capture(build_args={"LLAMA_CPP_COMMIT": "0" * 40, "LLAMA_CPP_TAG": "master",
                                                 "LLAMA_CMAKE_ARGS": "-DGGML_NATIVE=ON -DLLAMA_SUBPROCESS=ON",
                                                 "EXTRA": "1"})
-        assert args["LLAMA_CPP_COMMIT"] == pinned_source()["commit"] and args["LLAMA_CPP_TAG"] == pinned_tag()
+        assert args["LLAMA_CPP_COMMIT"] == pinned_commit() and args["LLAMA_CPP_TAG"] == pinned_tag()
         assert "-DLLAMA_SUBPROCESS=OFF" in args["LLAMA_CMAKE_ARGS"].split() and args["EXTRA"] == "1"
         assert any("LLAMA_CMAKE_ARGS, LLAMA_CPP_COMMIT, LLAMA_CPP_TAG come only from the llama.cpp pin" in w
                    for w in progress.warnings)
@@ -447,7 +458,7 @@ class TestConversionToolsFromTheRecipe:
         monkeypatch.setattr("orchestrator.runtime.hardware.local_profile",
                             lambda **kw: pytest.fail("this machine's probe does not describe the daemon's CPU"))
         args, progress, config = capture()
-        assert "LLAMA_CMAKE_ARGS" not in args and args["LLAMA_CPP_COMMIT"] == pinned_source()["commit"]
+        assert "LLAMA_CMAKE_ARGS" not in args and args["LLAMA_CPP_COMMIT"] == pinned_commit()
         assert config.llama_cpp_tools["tuning"] == "baseline"
         assert any("Docker daemon runs on another machine" in line for line in progress.logs)
 
@@ -482,7 +493,7 @@ class TestConversionToolsFromTheRecipe:
         monkeypatch.setattr(engine, "docker_client", SimpleNamespace(api=SimpleNamespace(build=api_build),
                                                                      images=SimpleNamespace(get=lambda t: t)))
         engine._build_docker_image(make_config(), BuildProgress("b1", BuildStatus.QUEUED, ""), dockerfile)
-        assert seen["LLAMA_CPP_COMMIT"] == pinned_source()["commit"] and "-DGGML_AVX2=ON" in seen["LLAMA_CMAKE_ARGS"]
+        assert seen["LLAMA_CPP_COMMIT"] == pinned_commit() and "-DGGML_AVX2=ON" in seen["LLAMA_CMAKE_ARGS"]
 
     def test_the_build_manifest_records_the_tools(self, engine, tmp_path):
         config = make_config()
@@ -525,14 +536,16 @@ class TestCalibrationData:
         cfg.set("targets_dir", str(tmp_path / "targets"))
         cfg.set("cache_dir", str(tmp_path / "cache"))
         orch = LLMOrchestrator(cfg)
-        orch.build_engine = FakeBuildEngine()
+        fake = FakeBuildEngine()
+        # The fake deliberately replaces the real engine: it records each config instead of building.
+        orch.build_engine = cast(BuildEngine, fake)
         req = BuildRequest(request_id="r1", workflow_type=WorkflowType.SIMPLE_CONVERSION, priority=PriorityLevel.NORMAL,
                            models=["a/b"], targets=["Rockchip"], target_formats=[ModelFormat.GGUF],
                            optimization_level=OptimizationLevel.BALANCED, quantization_options=["IQ2_XS"],
                            parallel_builds=False, output_base_dir=str(tmp_path / "out"), use_imatrix=True)
         orch._workflows["r1"] = WorkflowState("r1", OrchestrationStatus.PREPARING, datetime.now())
         asyncio.run(orch._run_build_pipeline(req))
-        config = orch.build_engine.configs[0]
+        config = fake.configs[0]
         assert config.use_imatrix and Path(config.dataset_path).name == "calibration_mixed.txt"
         assert Path(config.dataset_path).stat().st_size > 1_000_000
 

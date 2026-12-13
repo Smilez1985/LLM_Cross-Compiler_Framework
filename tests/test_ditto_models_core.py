@@ -6,6 +6,7 @@ import json
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 from orchestrator.runtime.tier_advice import TierAdvice
 
@@ -15,7 +16,7 @@ from orchestrator.Core import ai_override
 from orchestrator.Core.ai_override import (EFFORT_KEYS, SettingsOverlay, ditto_with, override_values,
                                            provider_problem)
 from orchestrator.evals import ditto_eval, eval_run
-from orchestrator.evals.ditto_eval import Attempt, CaseResult, EvalCancelled, EvalReport, load_cases
+from orchestrator.evals.ditto_eval import Attempt, Case, CaseResult, EvalCancelled, EvalReport, load_cases
 from orchestrator.evals.eval_run import EvalEvents, EvalRunError
 from orchestrator.runtime.catalog import ModelEntry
 from orchestrator.runtime.ditto_models import gib, model_to_download, models_overview
@@ -99,6 +100,7 @@ def test_provider_problem_names_the_known_providers_and_removed_ones():
     assert provider_problem(catalog, None) is None
     assert provider_problem(catalog, catalog.ids()[0]) is None
     unknown = provider_problem(catalog, "no-such-provider")
+    assert unknown is not None
     assert unknown.startswith("Unknown AI provider 'no-such-provider'. Choose one of: ")
     assert catalog.ids()[0] in unknown
     removed = provider_problem(catalog, "claude_code")
@@ -179,6 +181,7 @@ def test_overlay_reads_through_and_never_writes_the_real_settings(tmp_path):
     assert config.get("ai_provider") == "openai"
     # LLMClient tells set values from schema defaults by config_values: the overlay's count as set
     values = overlay.config_values
+    assert values is not None
     assert values["ai_provider"].value == "ollama" and values["ai_provider"].source.source_type == "override"
     assert config.config_values["ai_provider"].value == "openai"
     assert overlay.user_state_dir == config.user_state_dir          # everything else is the real settings'
@@ -421,7 +424,7 @@ def test_cancel_between_runs_returns_the_finished_ones(monkeypatch, framework):
         if tier == "small":
             return rt.endpoint()
         raise AssertionError("not started after Cancel")
-    rt.start = start
+    monkeypatch.setattr(rt, "start", start)
 
     class StopAtEnd(Recorder):
         def result(self, result):
@@ -456,7 +459,7 @@ def test_a_replaced_server_is_reported_when_the_run_ends_early(monkeypatch, fram
         if tier == "big":
             raise LocalRuntimeError("llama-server did not start")
         return Runtime.start(rt, tier, remember)
-    rt.start = start
+    monkeypatch.setattr(rt, "start", start)
     with pytest.raises(LocalRuntimeError):
         eval_run.run_evaluation(framework, cases[:1], make_ditto=fake_ditto, make_runtime=lambda: rt,
                                 tiers=("small", "big"), events=events)
@@ -533,7 +536,7 @@ def test_run_cases_stops_between_attempts():
 
 
 def report(label, kind_rates, seconds=1.0, retrieval=None):
-    cases = [SimpleNamespace(id=f"{label}-{k}", kind=k) for k in kind_rates]
+    cases = [cast(Case, SimpleNamespace(id=f"{label}-{k}", kind=k)) for k in kind_rates]   # stand-in cases
     results = [CaseResult(c, [Attempt(rate == 1, seconds)]) for c, rate in zip(cases, kind_rates.values())]
     rep = EvalReport(results, setup={"label": label, "model": "m"})
     if retrieval is not None:

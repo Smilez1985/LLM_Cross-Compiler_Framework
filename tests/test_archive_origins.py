@@ -77,8 +77,9 @@ class TestOrigins:
         assert github_repository("https://github.com/x") == ""
 
     def test_a_vendor_s_github_owner_is_the_vendor(self):
-        assert archive_sources.vendor_of("https://github.com/chipmaker-ai/x", TABLE)["vendor"] == "Chip Maker"
-        assert archive_sources.vendor_of("https://github.com/CHIPMAKER-AI/x/issues/1", TABLE)["vendor"] == "Chip Maker"
+        for address in ("https://github.com/chipmaker-ai/x", "https://github.com/CHIPMAKER-AI/x/issues/1"):
+            found = archive_sources.vendor_of(address, TABLE)
+            assert found is not None and found["vendor"] == "Chip Maker", address
         assert archive_sources.vendor_of("https://github.com/other/x", TABLE) is None
         assert archive_sources.vendor_of("https://gitlab.com/chipmaker-ai/x", TABLE) is None
 
@@ -90,7 +91,8 @@ class TestOrigins:
                                 ("https://github.com/ROCm/ROCm", "AMD"),
                                 ("https://github.com/NVIDIA/TensorRT-LLM", "NVIDIA"),
                                 ("https://github.com/axelera-ai/axelera-models", "Axelera AI")):
-            assert archive_sources.vendor_of(address, table)["vendor"] == vendor, address
+            found = archive_sources.vendor_of(address, table)
+            assert found is not None and found["vendor"] == vendor, address
         owners = [o.lower() for row in table["vendors"] for o in row.get("repositories") or []]
         assert len(owners) == len(set(owners))
         found = Origins(table, lambda: [])

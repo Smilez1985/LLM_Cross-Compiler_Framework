@@ -101,12 +101,20 @@ def board(tmp_path):
     path = tmp_path / "llmcf-gate"
     path.write_text(text, encoding="utf-8")
 
-    def run(line, stdin=b""):
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "SSH_ORIGINAL_COMMAND": line}
-        done = subprocess.run(["sh", str(path)], input=stdin, env=env, capture_output=True, timeout=120)
+    return GateBoard(path, home, root, signer, signers)
+
+
+class GateBoard:
+    """Runs a command line through the board's gate as sshd does (SSH_ORIGINAL_COMMAND), and names the board's
+    folders and signer."""
+
+    def __init__(self, path, home, root, signer, signers):
+        self.path, self.home, self.root, self.signer, self.signers = path, home, root, signer, signers
+
+    def __call__(self, line, stdin=b""):
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(self.home), "SSH_ORIGINAL_COMMAND": line}
+        done = subprocess.run(["sh", str(self.path)], input=stdin, env=env, capture_output=True, timeout=120)
         return Result(done.returncode, done.stdout.decode(), done.stderr.decode())
-    run.home, run.root, run.signer, run.signers = home, root, signer, signers
-    return run
 
 
 def _tarball(program: bytes = b"#!/bin/sh\necho framework\n") -> bytes:
@@ -396,6 +404,7 @@ def test_sshd_accepts_llmcfs_match_block(tmp_path):
     config = tmp_path / "sshd_config"
     config.write_text(f"HostKey {host_key}\nPasswordAuthentication no\n" + gate.match_block("radxa"), encoding="utf-8")
     sshd = shutil.which("sshd")
+    assert sshd is not None
     assert subprocess.run([sshd, "-t", "-f", str(config)], capture_output=True, timeout=30).returncode == 0
     shown = subprocess.run([sshd, "-T", "-f", str(config), "-C", "user=radxa,host=localhost,addr=127.0.0.1"],
                            capture_output=True, text=True, timeout=30).stdout

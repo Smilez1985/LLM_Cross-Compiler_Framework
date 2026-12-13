@@ -48,6 +48,7 @@ class TestTheRules:
         rag, _ = world
         ingest(rag, page(1))
         candidate, reason = check_claim(rag, TABLE, offer(page(1)))
+        assert candidate is not None
         assert reason == "" and candidate.origin == "web" and candidate.ground == "sources"
         assert candidate.evidence == [page(1)] and len(candidate.passages[page(1)]) == 64
 
@@ -80,7 +81,7 @@ class TestTheRules:
         rag, _ = world
         ingest(rag, "https://www.vendorexample.com/rk3588")
         candidate, _ = check_claim(rag, TABLE, offer("https://www.vendorexample.com/rk3588"))
-        assert candidate.ground == "vendor"
+        assert candidate is not None and candidate.ground == "vendor"
 
     def test_the_quote_is_compared_as_the_archive_compares(self, world):
         rag, _ = world
@@ -97,7 +98,9 @@ class TestTheRules:
         ("text", "Cortex-A76", "four Cortex-A76 cores", True),
     ])
     def test_the_value_must_be_written_in_the_quote(self, value_type, value, quote, found):
-        assert value_in_quote(value_type, normalize_value(value_type, value), quote) is found
+        normalized = normalize_value(value_type, value)
+        assert normalized is not None
+        assert value_in_quote(value_type, normalized, quote) is found
 
 
 class TestMirrors:

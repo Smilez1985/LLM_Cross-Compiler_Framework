@@ -153,7 +153,10 @@ def test_the_ai_import_worker_proposes_the_formats_when_the_probe_names_an_accel
     relay = Relay()
     import orchestrator.Core.ditto_manager as dm
     real = dm.pin_base_image
-    dm.pin_base_image = lambda definition, **kw: definition
+
+    def unpinned(definition: ModuleDefinition, offline=False, client=None, config=None) -> ModuleDefinition:
+        return definition   # no registry: the definition as it is
+    setattr(dm, "pin_base_image", unpinned)   # restored below
     try:
         ModuleCreationWizard._ai_worker(ditto, probe, "t", relay, True)
         ModuleCreationWizard._ai_worker(ditto, plain, "t", relay, True)
@@ -201,7 +204,9 @@ def test_the_edit_step_shows_the_variables_as_a_form(qapp, tmp_path):
         assert tab.rows["output_extension"].value() == "fnpu"
         tab.rows["converter.args"].input.setText("--model {input} --output {output} --dtype {quant} --fast")
         assert "--fast" in panel.variables_edit.toPlainText()
-        assert panel.form.field("variables").person_set
+        assert panel.form is not None
+        field = panel.form.field("variables")
+        assert field is not None and field.person_set
         assert panel.apply_variables() == ["modules/config_module.sh", "target.yml"]
         assert "'--fast'" in panel.editors["modules/config_module.sh"].toPlainText()
         tab.rows["quantizations"].input.setText("")
@@ -259,7 +264,8 @@ def test_the_licence_needs_the_persons_tick_and_the_file_its_sha256(qapp, tmp_pa
         good = tmp_path / "good.whl"
         good.write_bytes(SDK)
         assert dialog.add_file(str(good)) is True and SDK_SHA in dialog.lbl_result.text()
-        assert dialog.table.item(0, 5).text() == "yes"
+        cell = dialog.table.item(0, 5)
+        assert cell is not None and cell.text() == "yes"
     finally:
         dialog.deleteLater()
 

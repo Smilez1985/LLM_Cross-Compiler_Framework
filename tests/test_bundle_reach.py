@@ -52,9 +52,17 @@ def test_a_route_table_is_capped_and_strict_json():
         rc.check_table([])
 
 
+def block_of(catalog, block_id):
+    """A block the catalog holds."""
+    block = catalog.get(block_id)
+    assert block is not None, block_id
+    return block
+
+
 def _routes(block_id):
-    block = blk.load_catalog().get(block_id)
-    return [(r.method, r.path, r.protocol, r.upstream_path, r.match, r.key) for r in block.reach.routes]
+    reach = block_of(blk.load_catalog(), block_id).reach
+    assert reach is not None, block_id
+    return [(r.method, r.path, r.protocol, r.upstream_path, r.match, r.key) for r in reach.routes]
 
 
 def test_the_frameworks_blocks_reach_todays_routes_exactly():
@@ -69,8 +77,8 @@ def test_the_frameworks_blocks_reach_todays_routes_exactly():
                                          "images", "chat-images")]
     catalog = blk.load_catalog()
     for block_id in ("gateway-llmcf", "harness-agent", "stt-nemo-sherpa", "tts-sherpa-onnx"):
-        assert catalog.get(block_id).reach is None, block_id
-    assert catalog.get("llm-llama-server").label()["reach"][1] == {
+        assert block_of(catalog, block_id).reach is None, block_id
+    assert block_of(catalog, "llm-llama-server").label()["reach"][1] == {
         "method": "POST", "path": "/v1/chat/completions", "protocol": "openai-chat"}
 
 
@@ -108,6 +116,7 @@ reach:
 
 def test_a_block_of_any_kind_says_how_it_is_reached(tmp_path):
     block = blk.parse_block(DETECT, tmp_path)
+    assert block.reach is not None
     assert block.kind == "detect" and block.reach.port == "port"
     first, events = block.reach.routes
     assert (first.method, first.protocol, first.max_body_kb, first.timeout_s, first.stream) == \
@@ -272,8 +281,8 @@ def test_two_blocks_that_want_the_same_route_refuse_the_plan(tmp_path):
                      encoding="utf-8")
     catalog = blk.load_catalog(app)
     plan = gen.BundlePlan(bundle_id="x", device_id="0" * 16, selection=gen.Selection(blocks=[]))
-    pairs = [("llm", catalog.get("llm-llama-server")), ("detect", catalog.get("detect-demo")),
-             ("gateway", catalog.get("gateway-llmcf"))]
+    pairs = [("llm", block_of(catalog, "llm-llama-server")), ("detect", block_of(catalog, "detect-demo")),
+             ("gateway", block_of(catalog, "gateway-llmcf"))]
     assert gen._route_table(plan, "gateway", {"max_body_kb": 256, "max_audio_mb": 25, "ctx_size": 4096}, pairs,
                             gen.Selection(blocks=[])) is None
     assert any("POST /v1/completions is declared by llm and detect" in p for p in plan.problems)
@@ -287,7 +296,9 @@ def test_a_block_without_reach_keeps_the_routes_of_its_kind(tmp_path):
     plain = text[:text.index("reach:")] + text[text.index("start:"):]
     old = blk.parse_block(plain.replace("id: llm-llama-server", "id: llm-old"), tmp_path)
     assert old.reach is None
-    assert [r.path for r in gen.block_reach(old).routes] == ["/v1/models", "/v1/chat/completions", "/v1/completions"]
+    reach = gen.block_reach(old)
+    assert reach is not None
+    assert [r.path for r in reach.routes] == ["/v1/models", "/v1/chat/completions", "/v1/completions"]
     other = blk.parse_block(DETECT[:DETECT.index("reach:")], tmp_path)
     assert gen.block_reach(other) is None
     plan = gen.BundlePlan(bundle_id="x", device_id="0" * 16, selection=gen.Selection(blocks=[]))

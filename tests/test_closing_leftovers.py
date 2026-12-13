@@ -20,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, Tuple, cast
 
 import pytest
 
@@ -187,7 +188,7 @@ class TestJobAudit:
 
         def refused(h):
             err = ValueError("text with /home/u/secret path")
-            err.code = "needs_person"
+            setattr(err, "code", "needs_person")  # the reason code a refusing tool attaches to its error
             raise err
         with pytest.raises(ValueError):
             audited_job(reg, "t", {}, None, refused, "device Board")(self.Handle())
@@ -213,7 +214,10 @@ class TestJobAudit:
         from orchestrator.tools.job_audit import audited_job
         reg = self.Registry()
         audited_job(reg, "t", {}, None, lambda h: {}, "x")(self.Handle(cancelled=True))
-        audited_job(reg, "t", {}, None, lambda h: {}, "x", done=lambda out: 1 / 0)(self.Handle())
+
+        def broken_summary(out: Dict[str, Any]) -> Tuple[str, str, str]:
+            raise ZeroDivisionError("the summary itself fails")
+        audited_job(reg, "t", {}, None, lambda h: {}, "x", done=broken_summary)(self.Handle())
         assert [e[1] for e in reg.ends] == ["cancelled", "ok"]
         assert "result is not used" in reg.ends[0][2] and "summary not available" in reg.ends[1][2]
 
@@ -699,9 +703,10 @@ def engine(tmp_path, monkeypatch):
 
 def dataset_config(engine, path, digest, **overrides):
     from orchestrator.Core.builder import BuildConfiguration, ModelFormat
-    values = dict(build_id="b1", timestamp="t", model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
-                  target_arch="Rockchip", target_format=ModelFormat.RKLLM, output_dir="out", quantization="w8a8",
-                  target_board="rk3588", dataset_path=str(path), dataset_sha256=digest)
+    values: Dict[str, Any] = dict(
+        build_id="b1", timestamp="t", model_source="HuggingFaceTB/SmolLM2-135M-Instruct",
+        target_arch="Rockchip", target_format=ModelFormat.RKLLM, output_dir="out", quantization="w8a8",
+        target_board="rk3588", dataset_path=str(path), dataset_sha256=digest)
     values.update(overrides)
     (engine.cache_dir / "builds" / values["build_id"]).mkdir(parents=True, exist_ok=True)
     return BuildConfiguration(**values)
@@ -787,10 +792,12 @@ class TestRecipeDataset:
                            dataset_path="/data/calib.txt", dataset_sha256="d" * 64)
         job = BuildJob("j1", "m", "Rockchip", ModelFormat.RKLLM, OptimizationLevel.BALANCED, "w8a8", "out",
                        BuildStatus.QUEUED)
-        config = LLMOrchestrator._map_job_to_config(SimpleNamespace(config=SimpleNamespace()), job, req)
+        # A stand-in orchestrator: _map_job_to_config reads only self.config.
+        orchestrator = cast(LLMOrchestrator, SimpleNamespace(config=SimpleNamespace()))
+        config = LLMOrchestrator._map_job_to_config(orchestrator, job, req)
         assert config.dataset_sha256 == "d" * 64 and config.dataset_path == "/data/calib.txt"
         req.dataset_generated = True
-        assert LLMOrchestrator._map_job_to_config(SimpleNamespace(config=SimpleNamespace()), job, req) \
+        assert LLMOrchestrator._map_job_to_config(orchestrator, job, req) \
             .dataset_sha256 is None, "the shipped calibration text carries no recipe pin"
 
     def test_start_recipe_hands_the_pinned_sha256_to_the_build(self, monkeypatch, tmp_path):

@@ -646,9 +646,9 @@ def _problems_of(step):
     """catalogue_problems for one extra step (the real area modules plus a module holding `step`)."""
     import types
     module = types.ModuleType("orchestrator.utils.next_steps.x_review")
-    module.STEPS = (step,)
-    module.TEXTS = {"en": {f"step.{step.id}": "x", f"step.{step.id}.what": "x"},
-                    "de": {f"step.{step.id}": "x", f"step.{step.id}.what": "x"}}
+    setattr(module, "STEPS", (step,))   # what an area module holds
+    setattr(module, "TEXTS", {"en": {f"step.{step.id}": "x", f"step.{step.id}.what": "x"},
+                              "de": {f"step.{step.id}": "x", f"step.{step.id}.what": "x"}})
     saved = ns._CATALOGUE
     ns._CATALOGUE = ns.Catalogue([*ns.area_modules(), module])
     try:
@@ -819,10 +819,11 @@ def test_without_paths_leaves_the_sentences_own_words(lang):
 def test_a_wrong_formal_text_is_a_catalogue_problem():
     import types
     module = types.ModuleType("orchestrator.utils.next_steps.fake_area")
-    module.TEXTS = {"en": {"step.fake.one": "One {x}"},
-                    "de": {"step.fake.one": "Eins {x} für dich", "step.fake.two": "Zwei"}}
-    module.FORMAL = {"en": {"step.fake.one": "One"},
-                     "de": {"step.fake.one": "Eins für Sie", "step.fake.ghost": "Geist", "step.trash.empty": "x"}}
+    setattr(module, "TEXTS", {"en": {"step.fake.one": "One {x}"},   # what an area module holds
+                              "de": {"step.fake.one": "Eins {x} für dich", "step.fake.two": "Zwei"}})
+    setattr(module, "FORMAL", {"en": {"step.fake.one": "One"},
+                               "de": {"step.fake.one": "Eins für Sie", "step.fake.ghost": "Geist",
+                                      "step.trash.empty": "x"}})
     problems = ns.Catalogue([module]).problems
     assert any("'en' has one form of address" in p for p in problems), problems
     assert any("step.fake.one (de) of fake_area has other placeholders" in p for p in problems), problems

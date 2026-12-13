@@ -118,8 +118,10 @@ def test_the_table_names_its_source_and_date_for_every_entry():
     for entry in table["windows"]:
         assert entry["source"].startswith("https://") and entry["checked"] == "2026-11-12", entry
         assert entry["tokens"] >= entry["max_output"] > 0
-    assert pinned_window("anthropic", "claude-sonnet-4-5-20250929")["tokens"] == 200000, "a prefix entry"
-    assert pinned_window("anthropic", "claude-opus-5-5")["tokens"] == 1000000
+    sonnet = pinned_window("anthropic", "claude-sonnet-4-5-20250929")
+    opus = pinned_window("anthropic", "claude-opus-5-5")
+    assert sonnet is not None and sonnet["tokens"] == 200000, "a prefix entry"
+    assert opus is not None and opus["tokens"] == 1000000
     assert pinned_window("openai", "claude-opus-5-5") is None, "an entry belongs to its provider"
 
 
@@ -215,5 +217,6 @@ def test_get_status_names_the_window_without_a_request(tmp_path):
     section = tools_status.ai_access_section(SimpleNamespace(ditto_manager=ditto, secrets_manager=None), no_sign_in)
     assert http.requests == []
     window = section.context_window
+    assert window is not None
     assert (window.tokens, window.source, window.model) == (1000000, "table", "claude-opus-5-5")
     assert "context_window" in tools_status.AiAccessSection.model_json_schema()["properties"]

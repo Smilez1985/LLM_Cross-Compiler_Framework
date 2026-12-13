@@ -201,6 +201,7 @@ def test_digest_of_a_download_is_stable_under_free_space(tmp_path, monkeypatch):
     first = registry.look_up(spec, inp, ToolContext("mcp"))
     free["bytes"] = 850 * GB
     second = registry.look_up(spec, inp, ToolContext("mcp"))
+    assert first is not None and second is not None
     assert [f.value for f in first.facts if f.label == "Disk"] != [f.value for f in second.facts if f.label == "Disk"]
     assert first.decision_digest() == second.decision_digest()
 

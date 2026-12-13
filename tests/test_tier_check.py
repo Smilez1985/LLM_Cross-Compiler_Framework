@@ -70,7 +70,7 @@ def test_the_catalogue_marks_the_two_bit_tiers_and_pins_their_references():
         assert set(m.reference) == {"F16", "Q8_0"}, m.tier
         ref = m.reference_entry("Q8_0")
         assert ref.repo == m.repo and ref.revision == m.revision and ref.pinned and "Q8_0" in ref.file
-        assert m.reference["F16"].size > m.reference["Q8_0"].size > m.size
+        assert m.size is not None and m.reference["F16"].size > m.reference["Q8_0"].size > m.size
     # the 4B and 9B at 2-bit stay outside the tier rules: never recommended, only downloaded by name
     ruled = {r.tier for r in catalog.tier_rules}
     assert "default-q2" not in ruled and "large-iq2" not in ruled and "small-q2" in ruled
@@ -165,6 +165,7 @@ def test_the_models_list_marks_each_two_bit_tier(tmp_path):
     record_for(rt, "default-q2", tokens_s=9.0, kld=0.04)
     record_for(rt, "large-iq2", tokens_s=3.0, kld=0.09)
     view = models_overview(rt)
+    assert view.action is not None
     assert view.state == "candidate" and not view.offered and view.action.endswith("--tier small-q2")
     assert view.heading().startswith("No local model is recommended yet: small-q2 is only a candidate")
     notes = {row.tier: row.notes() for row in view.rows}
@@ -210,6 +211,7 @@ class FakePerplexity:
     def __call__(self, argv, cwd=None, env=None, stdin=None, stdout=None, stderr=None, **kw):
         self.calls.append(list(argv))
         self.cwd, self.env = cwd, env
+        assert stdout is not None, "the measurement reads the output of llama-perplexity"
         if "--kl-divergence" in argv:
             stdout.write(STATS.format(kld=self.kld).encode())
         else:
@@ -280,6 +282,7 @@ def test_the_stage_measures_speed_and_kld_and_keeps_the_record(stage_rt, tmp_pat
     base, compare = fake.calls
     assert base[1:] == tuning.perplexity_args(model=base[2], text=base[4], ctx=512, chunks=8, logits=base[-1])
     assert compare[1:] == tuning.perplexity_args(model=compare[2], ctx=512, chunks=8, logits=base[-1])
+    assert fake.env is not None
     assert set(fake.env) <= {"HOME", "PATH", "LANG", "LC_ALL", "USERPROFILE", "SYSTEMROOT", "SystemRoot", "TEMP",
                               "TMP", "WINDIR", "COMSPEC", "PATHEXT"}, "a cleared environment"
     assert bench.calls[0][:3] == ("tiny-q2.gguf", "tier_speed", True)
@@ -340,7 +343,7 @@ def test_the_plan_refuses_before_anything_runs(stage_rt, tmp_path, monkeypatch):
     assert err.value.code == "insufficient_resources"
 
 
-def test_a_missing_reference_is_downloaded_only_after_a_yes(stage_rt, tmp_path):
+def test_a_missing_reference_is_downloaded_only_after_a_yes(stage_rt, tmp_path, monkeypatch):
     rt = stage_rt
     (rt.models_dir / "tiny-f16.gguf").unlink()
     with pytest.raises(eval_run.EvalRunError) as err:
@@ -354,15 +357,14 @@ def test_a_missing_reference_is_downloaded_only_after_a_yes(stage_rt, tmp_path):
         fetched.append(entry.file), (rt.models_dir / entry.file).write_bytes(b"tiny-f16.gguf" * 10))
     import orchestrator.evals.tier_check as module
     original = module.measure
-    try:
-        module.measure = lambda rt_, stage, **kw: original(rt_, stage, popen=FakePerplexity(), bench=FakeBench(), **kw)
-        records = eval_run.run_measurement(rt, ["tiny-q2"], chunks=8, ctx=512, cache_dir=tmp_path / "cache",
-                                           confirm_download=lambda m, n: asked.append((m[0].file, n)) or True)
-    finally:
-        module.measure = original
+    monkeypatch.setattr(module, "measure", lambda rt_, stage, **kw: original(rt_, stage, popen=FakePerplexity(),
+                                                                             bench=FakeBench(), **kw))
+    records = eval_run.run_measurement(rt, ["tiny-q2"], chunks=8, ctx=512, cache_dir=tmp_path / "cache",
+                                       confirm_download=lambda m, n: asked.append((m[0].file, n)) or True)
     assert asked == [("tiny-f16.gguf", len(b"tiny-f16.gguf") * 10)] and fetched == ["tiny-f16.gguf"]
     assert records[0]["verdict"] == "passed"
     table = eval_run.measurement_table(records)
+    assert table is not None
     assert table[0] == ["Tier", "Verdict", "Tokens/s", "KLD", "Top-1", "Reference"]
     assert table[1][0][:3] == ["tiny-q2", "passed", "12.5"]
 
@@ -402,6 +404,7 @@ def test_get_status_names_the_state_and_the_numbers(tmp_path, monkeypatch):
     record_for(rt, "small-q2", tokens_s=5.0, kld=0.3)
     monkeypatch.setattr(LocalLLMRuntime, "from_framework", classmethod(lambda cls, fw, **kw: rt))
     section = tools_status.host_section(SimpleNamespace(), lambda: rt.hardware())
+    assert section is not None and section.tier_check is not None
     assert section.recommended_tier == "small-q2" and section.recommended_tier_state == "failed"
     assert section.tier_check["verdict"] == "failed" and section.tier_check["kld"] == 0.3
     assert "failed the measurement" in section.reason and str(tmp_path) not in section.model_dump_json()

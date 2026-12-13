@@ -800,11 +800,9 @@ def windows_newlines():
             newline = "\r\n"
         return real(file, mode, buffering, encoding, errors, newline, closefd, opener)
 
-    io.open = builtins.open = windows_open
-    try:
+    from unittest import mock
+    with mock.patch.object(io, "open", windows_open), mock.patch.object(builtins, "open", windows_open):
         yield
-    finally:
-        io.open = builtins.open = real
 
 
 def frameworks_left_running(framework_cls):

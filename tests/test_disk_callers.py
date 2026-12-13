@@ -16,6 +16,7 @@ before) and Mojo's disk check (5 and 20 binary GB before) keep the reserve free 
 downloads reserved. tests/test_disk_rule.py pins the rest of the decision.
 """
 
+import inspect
 import os
 import shutil
 import threading
@@ -144,7 +145,8 @@ class TestDownloadSpace:
         assert str(e.value) == ("Not enough disk space for unpacking: download disk: 2.1 GB needed, 1.1 GB free, "
                                 "20.0 GB must stay free. Free disk space (old builds, the model cache, the trash), or "
                                 "choose a smaller model.")
-        assert e.value.code == "insufficient_resources" and str(tmp_path) not in str(e.value)
+        # the reason code comes with the refusal (utils/download.with_reason sets it on the error)
+        assert getattr(e.value, "code", None) == "insufficient_resources" and str(tmp_path) not in str(e.value)
 
     def test_fetch_checks_what_is_still_to_download_next_to_the_part(self, tmp_path, monkeypatch):
         from orchestrator.utils import download
@@ -194,7 +196,7 @@ class TestBenchCopyRoom:
 @pytest.fixture
 def sandbox_bench(tmp_path, monkeypatch):
     from test_closing_leftovers import sandbox_bench as fixture
-    return fixture.__wrapped__(tmp_path, monkeypatch)
+    return inspect.unwrap(fixture)(tmp_path, monkeypatch)
 
 
 # --- the knowledge-base conversion (rag/migration.py) ---------------------------------------------------------------
@@ -387,7 +389,7 @@ def test_the_saved_model_is_renamed_on_its_disk_and_measured_on_the_nearest_exis
 @pytest.fixture
 def hf_env(tmp_path, monkeypatch):
     """The download tool's world of tests/test_hf_tools.py (a stand-in Hub, a registry that allows the download)."""
-    yield from hf_tools_env.__wrapped__(tmp_path, monkeypatch)
+    yield from inspect.unwrap(hf_tools_env)(tmp_path, monkeypatch)
 
 
 def test_the_ai_download_refusal_names_no_path(hf_env, monkeypatch, tmp_path):

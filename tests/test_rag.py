@@ -403,7 +403,9 @@ class TestCollections:
         plan = rag.snapshot_plan()
         assert [i.speaking_name for i in plan.items] == [f"snap_{i}" for i in range(7)]
         audit, trash = Audit(), Trash(rag.snapshot_dir.parent)
-        done = rag.delete_snapshots(accept(choose(plan, [1, 4]), "gui"), trash=trash, audit=audit)
+        ticked = choose(plan, [1, 4])
+        assert ticked is not None
+        done = rag.delete_snapshots(accept(ticked, "gui"), trash=trash, audit=audit)
         assert done.done == ["snap_1", "snap_4"] and len(trash.entries()) == 2
         assert rag.list_snapshots() == [f"snap_{i}" for i in (0, 2, 3, 5, 6)]
         done = rag.delete_snapshots(accept(rag.snapshot_plan(["snap_6"]), "cli", "permanent"), audit=audit)
@@ -482,6 +484,7 @@ class TestCollections:
             [sys.executable, "-c", "import sys, filelock; lock = filelock.FileLock(sys.argv[1]); lock.acquire(); "
              "print('held', flush=True); sys.stdin.read()", str(path)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        assert holder.stdin is not None and holder.stdout is not None
         try:
             assert holder.stdout.readline().strip() == "held"
             clock = iter(range(0, 100))  # the 5 s retry window, without waiting for it
@@ -764,7 +767,7 @@ class TestCrawlerLanguages:
         crawler = CrawlerManager(SimpleNamespace(config=ConfigManager(tmp_path / "configs")))
         html = f"<html><head><title>T</title></head><body><nav>Menu</nav><h2>Setup</h2><p>{EN}</p><pre>make all</pre></body></html>"
         doc, _ = crawler._process_html(html, "http://93.184.215.14/x", {"93.184.215.14"})
-        assert doc.metadata["title"] == "T"
+        assert doc is not None and doc.metadata["title"] == "T"
         assert "## Setup" in doc.page_content and "```\nmake all\n```" in doc.page_content
         assert "Menu" not in doc.page_content
 
@@ -1021,7 +1024,9 @@ class TestCommunityRoundtrip:
                                     get_component=lambda name: rag if name == "rag_manager" else None)
         community = CommunityManager(framework)
 
-        export = Path(community.export_knowledge_base("pack"))
+        exported = community.export_knowledge_base("pack")
+        assert exported is not None
+        export = Path(exported)
         assert community.knowledge_dir not in export.parents, "a private scratch folder, never a loose knowledge file"
         data = json.loads(open(export, encoding="utf-8").read())
         assert {e["source"] for e in data} == set(DOCS)

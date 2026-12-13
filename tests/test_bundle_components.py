@@ -80,6 +80,7 @@ class TestOneSelfBuildPath:
 
     def test_whisper_cpp_is_planned_from_the_same_probe_with_its_own_pin(self):
         plan, llama = whisper_plan(), llama_plan()
+        assert CATALOG.whisper_cpp is not None
         pin = CATALOG.whisper_cpp.source
         assert isinstance(pin, WhisperCppSource) and pin.project == WHISPER
         assert plan.source == {"repo": pin.repo, "commit": pin.commit, "tag": pin.tag, "project": WHISPER}
@@ -113,6 +114,7 @@ class TestOneSelfBuildPath:
 
     def test_each_project_keeps_its_source_store_and_packages_in_its_own_folder(self, tmp_path, source):
         from orchestrator.runtime.build.source import source_dir
+        assert CATALOG.whisper_cpp is not None
         commit = CATALOG.whisper_cpp.source.commit
         assert source_dir(tmp_path, commit, WHISPER).parent == tmp_path / "runtime" / "whisper.cpp" / "src"
         assert source_dir(tmp_path, commit).parent == tmp_path / "runtime" / "llama.cpp" / "src"
@@ -130,7 +132,9 @@ class TestOneSelfBuildPath:
         top = build.build_id[:16]
         assert f"{top}/bin/whisper-server" in packaged.members and f"{top}/LICENSE-whisper.cpp" in packaged.members
         assert f"{top}/llama-server.sh" not in packaged.members and f"{top}/SHA256SUMS" in packaged.members
-        assert devices.tarball(build).sha256 == packaged.sha256 and devices.tarballs() == [packaged.path]
+        tarball = devices.tarball(build)
+        assert tarball is not None
+        assert tarball.sha256 == packaged.sha256 and devices.tarballs() == [packaged.path]
         assert start_script_current(packaged.path) is None, "no start script: never repackaged for one"
 
     @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
@@ -208,7 +212,9 @@ class TestWhisperInTheBundle:
         assert any("building whisper.cpp" in s for s in said)
         plan = service.plan_for_device(tmp_path, DEVICE, _stt_selection(tmp_path))
         assert plan.ok, plan.problems
+        assert plan.manifest is not None
         [comp] = plan.manifest.components
+        assert comp.start is not None
         assert comp.start.program == f"runtime/{pkg.build_id[:16]}/bin/whisper-server"
         assert comp.start.args[:2] == ("--host", "127.0.0.1")
         assert {f.role for f in comp.files} == {"runtime", "model"}
@@ -511,6 +517,7 @@ class TestLicenceTerms:
         labels = plan.labels()
         assert labels["terms_needed"] == ["tts-optin"] and "non-commercial" not in json.dumps(labels)
         block = blk.load_catalog(tmp_path / "app").get("tts-optin")
+        assert block is not None
         assert block.opt_in and "non-commercial purposes only" in block.terms_text()
         assert block.label()["terms"] == [{"part": "The voice model family", "licence": "other", "free": False}]
 
@@ -531,9 +538,12 @@ class TestLicenceTerms:
         assert {"stt-nemo-sherpa", "stt-kws-gigaspeech"} <= opt_in
         assert not opt_in & {b for blocks in gen.PRESETS.values() for b in blocks}
         tts = catalog.get("tts-sherpa-onnx")
+        assert tts is not None
         assert {t.licence for t in tts.terms} == {"MIT", "GPL-3.0-or-later"} and not tts.opt_in
         for block_id in ("stt-nemo-sherpa", "stt-kws-gigaspeech", "tts-sherpa-onnx"):
-            assert not catalog.get(block_id).ready and blk.check_block_folder(catalog.get(block_id).folder) == []
+            block = catalog.get(block_id)
+            assert block is not None, block_id
+            assert not block.ready and blk.check_block_folder(block.folder) == []
 
     @pytest.mark.parametrize("bad", [
         "terms: [{part: x, licence: 'a b', free: true, text: t}]",

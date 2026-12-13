@@ -10,11 +10,12 @@ import socket
 import threading
 import time
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
 from orchestrator.Core import doorbell
-from orchestrator.Core.doorbell import (Doorbell, DoorbellRefused, broker_of, check_broker, payload,
+from orchestrator.Core.doorbell import (Broker, Doorbell, DoorbellRefused, broker_of, check_broker, payload,
                                         send_test_doorbell, status_topic, topics)
 
 REQ = "req_1a2b3c4d"
@@ -50,6 +51,27 @@ class FakeClient:
         FakeClient.calls.append(("publish", topic, payload, qos, retain))
 
 
+def sent(facts) -> Dict[str, Any]:
+    """The payload of a build end that has one."""
+    body = payload(facts)
+    assert body is not None, facts
+    return body
+
+
+def configured_broker(config) -> Broker:
+    """The broker of a configuration that names one."""
+    broker = broker_of(config)
+    assert broker is not None
+    return broker
+
+
+def status_of(state_dir) -> Dict[str, Any]:
+    """The doorbell status that was written."""
+    status = doorbell.read_status(state_dir)
+    assert status is not None
+    return status
+
+
 @pytest.fixture(autouse=True)
 def clear_calls():
     FakeClient.calls = []
@@ -68,12 +90,12 @@ def published(topic_part=""):
 def test_topics_and_payload_are_the_fixed_contract():
     assert topics("llmcf", REQ) == (f"llmcf/v1/build/{REQ}/end", "llmcf/v1/events")
     assert status_topic("home") == "home/v1/status"
-    body = payload({"request_id": REQ, "end_reason": "idle"})
+    body = sent({"request_id": REQ, "end_reason": "idle"})
     assert set(body) == {"v", "event", "reason", "name", "request_id", "ts"}
     assert (body["v"], body["event"], body["reason"], body["name"]) == (1, "build_error", "idle",
                                                                          "Error while building")
-    assert payload({"request_id": REQ, "status": "completed"})["event"] == "build_ready"
-    assert payload({"request_id": REQ, "end_reason": "cancelled"})["name"] == "Build stopped"
+    assert sent({"request_id": REQ, "status": "completed"})["event"] == "build_ready"
+    assert sent({"request_id": REQ, "end_reason": "cancelled"})["name"] == "Build stopped"
 
 
 @pytest.mark.parametrize("text", ["req_1a2b3c4d/#", "req_1a2b3c4d\nx", "../../x", "req_ZZZZZZZZ", "+", "",
@@ -82,7 +104,7 @@ def test_untrusted_request_facts_never_reach_a_topic_or_payload(text):
     assert payload({"request_id": text, "end_reason": "done"}) is None
     with pytest.raises(ValueError):
         topics("llmcf", text)
-    body = payload({"request_id": REQ, "end_reason": text, "status": "error", "model": text, "error": text})
+    body = sent({"request_id": REQ, "end_reason": text, "status": "error", "model": text, "error": text})
     assert body["reason"] == "failed" and text not in json.dumps(body).replace(REQ, "") or not text
 
 
@@ -100,7 +122,7 @@ def test_a_prefix_outside_its_pattern_is_refused(prefix):
                                      ("mqtts://192.0.2.10", True)])
 def test_plain_mqtt_only_on_this_computer(url, ok):
     config = Config(mqtt_broker_url=url)
-    broker = broker_of(config)
+    broker = configured_broker(config)
     if ok:
         check_broker(broker, config, password=True)
     else:
@@ -119,11 +141,11 @@ def test_a_broker_address_that_does_not_fit_is_refused(url):
 def test_offline_mode_reaches_only_a_local_broker():
     config = Config(mqtt_broker_url="mqtts://broker.example.org:8883", offline_mode=True)
     with pytest.raises(DoorbellRefused) as refused:
-        check_broker(broker_of(config), config, resolver=lambda host: ["203.0.113.7"])
+        check_broker(configured_broker(config), config, resolver=lambda host: ["203.0.113.7"])
     assert refused.value.code == "offline"
     check_broker(broker_of(config), config, resolver=lambda host: ["192.0.2.20"]) if False else None
     local = Config(mqtt_broker_url="mqtts://192.168.1.20:8883", offline_mode=True)
-    check_broker(broker_of(local), local)
+    check_broker(configured_broker(local), local)
 
 
 def test_no_broker_no_doorbell():
@@ -146,7 +168,7 @@ def test_one_publish_per_end_on_both_topics(tmp_path):
     status_on, build, feed, status_off = published()
     assert status_on[2:] == ("online", 1, True) and status_off[2:] == ("offline", 1, True)
     assert build[3:] == (1, False) and json.loads(build[2])["request_id"] == REQ and "/home/alice" not in build[2]
-    assert doorbell.read_status(tmp_path)["ok"] is True
+    assert status_of(tmp_path)["ok"] is True
 
 
 def test_a_broker_that_is_down_never_blocks_the_build(tmp_path, caplog):
@@ -158,7 +180,7 @@ def test_a_broker_that_is_down_never_blocks_the_build(tmp_path, caplog):
             b.on_build_end({"request_id": f"req_0000000{i}", "end_reason": "failed"})
     assert time.monotonic() - started < 0.5, "the end listener returns at once"
     assert b.flush(10)
-    status = doorbell.read_status(tmp_path)
+    status = status_of(tmp_path)
     assert status["ok"] is False and status["code"] == "unreachable"
     assert SECRET not in caplog.text and SECRET not in json.dumps(status)
 
@@ -282,7 +304,7 @@ def test_one_real_doorbell_over_loopback(tmp_path):
     config = Config(mqtt_broker_url=f"mqtt://127.0.0.1:{server.port}", mqtt_username="builder",
                     mqtt_topic_prefix="home", user_state_dir=tmp_path)
     b = Doorbell(config, lambda: SECRET, state_dir=tmp_path)
-    assert b.ring(payload({"request_id": REQ, "end_reason": "done"})), b.last_problem
+    assert b.ring(sent({"request_id": REQ, "end_reason": "done"})), b.last_problem
     server.join(10)
     topics_sent = [p[0] for p in server.publishes]
     assert topics_sent == ["home/v1/status", f"home/v1/build/{REQ}/end", "home/v1/events", "home/v1/status"]
@@ -321,7 +343,7 @@ def test_offline_mode_connects_only_to_the_checked_local_addresses(monkeypatch, 
         "broker.lan": ["192.168.1.20", "203.0.113.9"]}[host])
     config = Config(mqtt_broker_url="mqtts://broker.lan:8883", offline_mode=True)
     b = Doorbell(config, lambda: SECRET)
-    assert not b.ring(payload({"request_id": REQ, "end_reason": "done"}))
+    assert not b.ring(sent({"request_id": REQ, "end_reason": "done"}))
     assert dialled and set(dialled) == {("192.168.1.20", 8883)}, dialled
     assert b.last_problem and SECRET not in b.last_problem
 
@@ -332,7 +354,7 @@ def test_a_localhost_name_goes_to_the_loopback_addresses(dialled):
     pytest.importorskip("aiomqtt")
     config = Config(mqtt_broker_url="mqtt://localhost:1883")
     b = Doorbell(config, lambda: SECRET)
-    assert not b.ring(payload({"request_id": REQ, "end_reason": "done"}))
+    assert not b.ring(sent({"request_id": REQ, "end_reason": "done"}))
     assert dialled and set(dialled) <= {("127.0.0.1", 1883), ("::1", 1883)}, dialled
 
 
@@ -342,7 +364,7 @@ def test_a_real_doorbell_to_the_name_localhost_arrives_over_the_pinned_connectio
     server.start()
     config = Config(mqtt_broker_url=f"mqtt://localhost:{server.port}", mqtt_topic_prefix="home")
     b = Doorbell(config, lambda: None, state_dir=tmp_path)
-    assert b.ring(payload({"request_id": REQ, "end_reason": "failed"})), b.last_problem
+    assert b.ring(sent({"request_id": REQ, "end_reason": "failed"})), b.last_problem
     server.join(10)
     assert [p[0] for p in server.publishes][1:3] == [f"home/v1/build/{REQ}/end", "home/v1/events"]
 
@@ -352,5 +374,5 @@ def test_online_a_tls_broker_name_is_left_to_the_system(dialled):
     pytest.importorskip("aiomqtt")
     config = Config(mqtt_broker_url="mqtts://broker.example.org:8883")
     b = Doorbell(config, lambda: None)
-    assert not b.ring(payload({"request_id": REQ, "end_reason": "done"}))
+    assert not b.ring(sent({"request_id": REQ, "end_reason": "done"}))
     assert dialled == [("broker.example.org", 8883)]

@@ -158,6 +158,7 @@ def test_the_link_opens_only_on_a_click_and_only_glossary_links(opened):
     from PySide6.QtWidgets import QPushButton
     card = explain.HoverCard(["qdrant"], lang="en")
     link = card.findChild(QPushButton, "glossary_link_qdrant")
+    assert link is not None
     assert "qdrant.tech" in link.text() and link.accessibleDescription() == TERMS["qdrant"].link
     assert link.focusPolicy() != 0 and link.accessibleName() == "Learn more: qdrant.tech"
     assert opened == []
@@ -176,6 +177,7 @@ def test_the_card_speaks_the_persons_language_and_shows_text_literally(opened):
     assert texts[0] == MARKUP and texts[1] == "NPU" and texts[2].startswith("Neural Processing Unit: ein Teil")
     assert all(label.textFormat() == Qt.TextFormat.PlainText for label in card.findChildren(QLabel))
     link = card.findChild(QPushButton, "glossary_link_npu")
+    assert link is not None
     assert link.property(explain.URL_PROPERTY) == "https://de.wikipedia.org/wiki/KI-Beschleuniger"
     assert link.text().startswith("Mehr dazu: de.wikipedia.org")
     assert card.accessibleName() == "Erklärung: NPU"
@@ -208,6 +210,7 @@ def test_the_card_shows_a_plain_tooltip_exactly_as_the_tooltip_did(opened):
     combo.show()
     QApplication.sendEvent(combo, QHelpEvent(QEvent.Type.ToolTip, QPoint(2, 2), combo.mapToGlobal(QPoint(2, 2))))
     card = explain.hover_controller().card
+    assert card is not None
     assert card.findChildren(QLabel)[0].text() == "Size < 4 GB and <model> name"
     combo.setToolTip("<b>bold</b> words")   # rich text, as Qt itself reads it
     assert explain._tooltip_text(combo) == "bold words"
@@ -367,7 +370,8 @@ def test_the_keyboard_reaches_a_marked_group_box_and_the_lint_finds_unreachable_
     assert card is not None and card.pinned and card.terms == ["ssh_host_key"]
     explain.hover_controller().close_card()
     QApplication.sendEvent(own, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F1, Qt.KeyboardModifier.NoModifier))
-    assert explain.hover_controller().card.terms == ["port"], "a field marked itself: its own card"
+    card = explain.hover_controller().card
+    assert card is not None and card.terms == ["port"], "a field marked itself: its own card"
     explain.hover_controller().close_card()
     assert field.accessibleDescription() == "", "the group's explanation is not read again for every field"
     problems = accessible.accessibility_problems(window)
@@ -534,7 +538,7 @@ def test_the_error_box_for_an_exception(boxes):
     try:
         raise ValueError("bad value for the port")
     except ValueError as e:
-        e.steps = ["Open the board's settings and choose another port."]
+        setattr(e, "steps", ["Open the board's settings and choose another port."])   # read with getattr
         error_dialog.show_exception(None, e, lang="en")
     box = boxes[-1]
     assert box.summary.text() == "Something did not work" and not box.details.isHidden(), \
@@ -588,7 +592,7 @@ def test_the_error_box_never_shows_a_step_object_as_its_repr(boxes, monkeypatch)
                 for s in steps if isinstance(s, Step)]
 
     fake = _types.ModuleType("orchestrator.utils.next_steps")
-    fake.rendered = rendered
+    setattr(fake, "rendered", rendered)
     monkeypatch.setitem(__import__("sys").modules, "orchestrator.utils.next_steps", fake)
     error_dialog.show_error(None, "Building failed.", steps=[Step("runtime.install"), "Free some disk space."],
                             lang="de")
@@ -745,7 +749,9 @@ def test_file_settings_general_changes_the_form_of_address(tmp_path, language_st
     from orchestrator.gui.settings_window import SettingsDialog
     config = ConfigManager(tmp_path / "cfg")
     dialog = SettingsDialog(SimpleNamespace(config=config), lang="de")
-    assert dialog.tabs.tabText(0) == "Allgemein" and dialog.tabs.widget(0).objectName() == "tab_settings_general"
+    general = dialog.tabs.widget(0)
+    assert general is not None
+    assert dialog.tabs.tabText(0) == "Allgemein" and general.objectName() == "tab_settings_general"
     assert dialog.chooser_form.form() == "du"
     language = localization.current_language()
     dialog.chooser_form.radio_sie.click()
@@ -754,7 +760,9 @@ def test_file_settings_general_changes_the_form_of_address(tmp_path, language_st
     assert saved["form_of_address"] == "sie"
     assert "language" not in saved and localization.current_language() == language, "the language stays"
     assert "die Sie ab jetzt öffnen" in dialog.lbl_general_result.text()
-    rows = [dialog.table_effective.item(r, 0).text() for r in range(dialog.table_effective.rowCount())]
+    items = [dialog.table_effective.item(r, 0) for r in range(dialog.table_effective.rowCount())]
+    assert None not in items
+    rows = [item.text() for item in items if item is not None]
     assert "form_of_address" in rows
     dialog.close()
 

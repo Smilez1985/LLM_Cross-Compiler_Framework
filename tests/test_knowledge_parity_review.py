@@ -128,7 +128,9 @@ def test_open_pull_request_asks_first_with_no_as_the_default(qapp, world, tmp_pa
     try:
         dialog.author_edit.setText("pat")
         dialog.create_btn.click()
-        dialog._export_task.wait(60000)
+        export_task = dialog._export_task
+        assert export_task is not None
+        export_task.wait(60000)
         qapp.processEvents()
         assert dialog.export_result is not None and dialog.pr_btn.isEnabled()
         dialog.pr_btn.click()
@@ -138,7 +140,9 @@ def test_open_pull_request_asks_first_with_no_as_the_default(qapp, world, tmp_pa
         assert ui_text("zoo.export.submit.no", "en", path=str(dialog.export_result.path)) in dialog.output.toPlainText()
         assert dialog.pr_btn.isEnabled()
         dialog.pr_btn.click()
-        dialog._task.wait(60000)
+        submit_task = dialog._task
+        assert submit_task is not None
+        submit_task.wait(60000)
         qapp.processEvents()
         assert len(asked) == 2 and submitted and submitted[0][0][0] == dialog.export_result.path
         assert submitted[0][1] != threading.current_thread().name
@@ -199,7 +203,7 @@ def test_the_snapshots_window_names_the_server_and_offers_no_conversion(tmp_path
     framework.config = server_config(state)
     dialog = window.KnowledgeSnapshotsDialog(state, framework=framework, lang=lang)
     try:
-        assert dialog.storage_status.used == "server"
+        assert dialog.storage_status is not None and dialog.storage_status.used == "server"
         assert dialog.storage.text().splitlines()[0] == ui_text("storage.used.server", lang)
         assert dialog.btn_convert.isHidden(), "converting would open the server and convert nothing"
         assert ui_text("storage.convert.offer", lang) not in dialog.storage.text()

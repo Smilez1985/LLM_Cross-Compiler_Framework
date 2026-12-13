@@ -4,9 +4,11 @@ Golden plans live in tests/fixtures/build_plans/. After an intended change of th
 LLM_FRAMEWORK_UPDATE_GOLDEN=1 and review the diff before committing.
 """
 
+import dataclasses
 import json
 import os
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 import yaml
@@ -16,7 +18,7 @@ from orchestrator.runtime.build.recipe import (DOWNLOAD_OPTIONS_OFF, NEVER_SET, 
                                                ToolchainInfo, arm_arch, check_download_options, choose_backend,
                                                choose_build_base, choose_cuda_toolkit, driver_update_note, plan_build,
                                                plan_variants)
-from orchestrator.runtime.catalog import RuntimeCatalog, load_catalog
+from orchestrator.runtime.catalog import LlamaCppSource, RuntimeCatalog, load_catalog
 from orchestrator.runtime.profile import HardwareProfile, load_schema, parse_profile, read_profile
 from orchestrator.utils import llama_pin
 
@@ -25,7 +27,16 @@ PROBES = ROOT / "tests" / "fixtures" / "hardware_probe"
 GOLDEN = ROOT / "tests" / "fixtures" / "build_plans"
 UPDATE = os.environ.get("LLM_FRAMEWORK_UPDATE_GOLDEN") == "1"
 CATALOG = load_catalog()
-PIN = CATALOG.llama_cpp.source
+
+
+def pinned_source(catalog: RuntimeCatalog) -> LlamaCppSource:
+    """The llama.cpp source the catalog pins (the shipped catalog always has one)."""
+    source = catalog.llama_cpp.source
+    assert source is not None, "configs/llama_runtime.yml pins no llama_cpp.source"
+    return source
+
+
+PIN = pinned_source(CATALOG)
 
 
 def probe(name: str) -> HardwareProfile:
@@ -57,7 +68,7 @@ LINUX_BUILD_HOST = ToolchainInfo(host_os="linux", host_arch="x86_64", cmake="3.2
 WINDOWS_BUILD_HOST = ToolchainInfo(host_os="windows", host_arch="x86_64", compiler="clang-19.1.5", cmake="3.31.6")
 
 # The maintainer's hardware (decision D14: the probe ran on the target, the plan follows its result).
-SCENARIOS = {
+SCENARIOS: Dict[str, Dict[str, Any]] = {
     "rk3566_dietpi_cross": dict(profile=RK3566, purpose="device-runtime", placement="cross",
                                 toolchain=LINUX_BUILD_HOST),
     "rtx2080ti_rtx3090_cuda": dict(profile=TWO_NVIDIA, purpose="host-runtime", placement="native",
@@ -249,8 +260,8 @@ class TestDerivedOptions:
                           toolchain=LINUX_BUILD_HOST)
 
     def test_an_avx2_only_pc_gets_the_avx2_plan(self):
-        avx2 = changed(Z1_LINUX, CPU_FLAGS_ALL=self._flags_without(Z1_LINUX, *[f for f in Z1_LINUX.get(
-            "CPU_FLAGS_ALL").split(",") if f.startswith("avx512")]), SUPPORTS_AVX512="OFF",
+        avx2 = changed(Z1_LINUX, CPU_FLAGS_ALL=self._flags_without(Z1_LINUX, *[f for f in Z1_LINUX.values[
+            "CPU_FLAGS_ALL"].split(",") if f.startswith("avx512")]), SUPPORTS_AVX512="OFF",
             SUPPORTS_AVX512_VBMI="OFF", SUPPORTS_AVX512_VNNI="OFF", SUPPORTS_AVX512_BF16="OFF")
         p = self._x86_cross(avx2)
         o = p.options()
@@ -378,9 +389,9 @@ class TestDerivedOptions:
                              toolchain=clang)
         unchecked_is_off = without.options()["GGML_OPENMP"]
         detected = plan_build(TWO_NVIDIA, purpose="host-runtime", placement="native", backend="cpu", catalog=CATALOG,
-                              toolchain=ToolchainInfo(**{**clang.__dict__, "openmp": True}))
+                              toolchain=dataclasses.replace(clang, openmp=True))
         missing = plan_build(TWO_NVIDIA, purpose="host-runtime", placement="native", backend="cpu", catalog=CATALOG,
-                             toolchain=ToolchainInfo(**{**clang.__dict__, "openmp": False}))
+                             toolchain=dataclasses.replace(clang, openmp=False))
         assert unchecked_is_off == "OFF" and missing.options()["GGML_OPENMP"] == "OFF"
         assert any("libomp" in n for n in without.notes)
         assert detected.options()["GGML_OPENMP"] == "ON"
@@ -391,7 +402,7 @@ class TestDerivedOptions:
         gcc = ToolchainInfo.from_profile(TWO_NVIDIA)
         assert plan_build(TWO_NVIDIA, purpose="host-runtime", placement="native", backend="cpu", catalog=CATALOG,
                           toolchain=gcc).options()["GGML_OPENMP"] == "ON"
-        broken = ToolchainInfo(**{**gcc.__dict__, "openmp": False})
+        broken = dataclasses.replace(gcc, openmp=False)
         p = plan_build(TWO_NVIDIA, purpose="host-runtime", placement="native", backend="cpu", catalog=CATALOG,
                        toolchain=broken)
         assert p.options()["GGML_OPENMP"] == "OFF" and any("OpenMP" in n for n in p.notes)
@@ -408,7 +419,8 @@ class TestDerivedOptions:
         p = plan_build(alpine, purpose="device-runtime", placement="cross", catalog=CATALOG,
                        toolchain=LINUX_BUILD_HOST)
         assert p.builder["base"] == "alpine-3.22" and p.target["triple"] == "aarch64-alpine-linux-musl"
-        assert "set(CMAKE_SYSROOT /opt/sysroot)" in p.steps[0].toolchain_file
+        toolchain_file = p.steps[0].toolchain_file
+        assert toolchain_file is not None and "set(CMAKE_SYSROOT /opt/sysroot)" in toolchain_file
         assert p.options()["GGML_OPENMP"] == "OFF" and "glibc_max" not in p.verify
         with pytest.raises(PlanError, match="older than every builder base"):
             plan_build(changed(alpine, LIBC_VERSION="1.1.24"), purpose="device-runtime", placement="cross",
@@ -483,6 +495,7 @@ class TestDerivedOptions:
             "never chosen automatically"
         with pytest.raises(PlanError, match="container builds"):
             plan("rtx2080ti_rtx3090_cuda", toolchain=tc)
+        assert CATALOG.cuda is not None
         assert all(img.opt_in is True for img in CATALOG.cuda.prebuilt_images)
 
 
@@ -699,7 +712,8 @@ class TestRefusals:
         for bad in (dict(compiler="gcc 13; rm"), dict(cmake="3.28 x"), dict(host_os="freebsd"),
                     dict(base_image="debian:12 --privileged"), dict(native_expansion="-march=native\n-x")):
             with pytest.raises(PlanError):
-                ToolchainInfo(**{"host_os": "linux", "host_arch": "x86_64", **bad})
+                fields: Dict[str, Any] = {"host_os": "linux", "host_arch": "x86_64", **bad}
+                ToolchainInfo(**fields)
 
     def test_catalog_without_a_source_has_nothing_to_build(self):
         data = CATALOG.model_dump(mode="json")
@@ -791,6 +805,7 @@ class TestPin:
     def test_the_pin_bump_helper_checks_the_places_offline(self, capsys):
         import importlib.util
         spec = importlib.util.spec_from_file_location("llama_cpp_pin_script", ROOT / "scripts" / "llama_cpp_pin.py")
+        assert spec is not None and spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         assert module.main(["check", "--local"]) == 0
@@ -877,6 +892,7 @@ class TestPin:
             RuntimeCatalog.model_validate(data)
 
     def test_cuda_toolkits_are_pinned_through_their_manifest(self):
+        assert CATALOG.cuda is not None
         assert CATALOG.cuda.redist_base_url == "https://developer.download.nvidia.com/compute/cuda/redist/"
         for toolkit in CATALOG.cuda.toolkits:
             assert toolkit.manifest.name == f"redistrib_{toolkit.version}.json"
@@ -930,9 +946,11 @@ class TestTheGpuTemplateFollowsTheCatalogue:
 
     def test_the_newest_base_and_toolkit_are_chosen_from_the_catalogue(self):
         base = pins.newest_ubuntu_base(CATALOG)
+        assert base is not None
         assert base.id == max((b.id for b in CATALOG.build_bases if b.id.startswith("ubuntu-")),
                               key=lambda i: tuple(int(x) for x in i.split("-")[1].split(".")))
         toolkit = pins.newest_fitting_toolkit(CATALOG, base)
+        assert toolkit is not None and toolkit.host_compilers.gcc is not None
         gcc = int(base.gcc.split(".")[0])
         assert int(toolkit.host_compilers.gcc[0]) <= gcc <= int(toolkit.host_compilers.gcc[1])
         assert "linux-x86_64" in toolkit.platforms

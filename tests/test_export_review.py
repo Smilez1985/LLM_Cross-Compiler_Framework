@@ -127,7 +127,8 @@ def test_the_module_needs_only_the_standard_library():
     from pathlib import Path
     tree = ast.parse(Path(er.__file__).read_text(encoding="utf-8"))
     imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
-    imported |= {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    # a relative import has no module: "" is no standard library name, so it fails the check below
+    imported |= {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert {name.split(".")[0] for name in imported} <= sys.stdlib_module_names
 
 

@@ -71,6 +71,7 @@ class TestJobService:
         for job in (refused, crashed):
             while not job.finished:
                 jobs.wait(job.job_id, 1)
+        assert refused.error is not None and crashed.error is not None
         assert refused.state == "failed" and "12 GB needed" in refused.error["message"]
         assert crashed.state == "failed" and "secret" not in crashed.error["message"]
 
@@ -401,8 +402,8 @@ class TestLongPolls:
         server = mcp_server.build_mcp_server(framework)
         seen = []
 
-        async def progress(value, total, message):
-            seen.append((value, total, message))
+        async def progress(progress, total, message):   # the names of mcp's ProgressFnT
+            seen.append((progress, total, message))
 
         async def go():
             async with Client(server) as client:

@@ -13,6 +13,7 @@ import re
 import threading
 import time
 from types import SimpleNamespace
+from typing import Optional, cast
 
 import pytest
 
@@ -95,6 +96,7 @@ class FakeRuntime:
         assert progress is not None
         progress(model.file, model.size // 2, model.size)
         if self.block:
+            assert stop is not None
             stop.wait(10)
             if stop.is_set():
                 self.stopped = True
@@ -140,6 +142,7 @@ class TestMenu:
     def test_the_ditto_menu_opens_both_windows_with_every_object_of_cli_paths(self, qapp, tmp_path, monkeypatch,
                                                                              memory_keyring):
         from PySide6.QtCore import QObject
+        from PySide6.QtWidgets import QMenu
         from orchestrator.Core.framework import FrameworkManager
         from orchestrator.gui import ditto_eval_window, ditto_models_window, main_window
         from orchestrator.gui.menus import ditto_models as menu
@@ -162,22 +165,26 @@ class TestMenu:
             titles = [a.text().replace("&", "") for a in win.menuBar().actions()]   # wave 6: titles with mnemonics
             assert "Ditto" in titles and titles.index("Ditto") < titles.index("Security")
             ditto = next(a.menu() for a in win.menuBar().actions() if a.text().replace("&", "") == "Ditto")
+            assert isinstance(ditto, QMenu)
             assert ditto.objectName() == menu.DITTO_MENU
             # wave 6 (Q2): the local models and the evaluation sit under Ditto > Advanced
             advanced = next(a.menu() for a in ditto.actions() if a.menu() is not None)
+            assert isinstance(advanced, QMenu)
             assert advanced.objectName() == "menu_ditto_advanced"
             names = {a.objectName(): a for a in advanced.actions()}
-            assert names[menu.MODELS_ACTION].text() == "Local Models..." and win.act_ditto_models is \
+            # The menu module (gui/menus/ditto_models.py) attaches the actions and the windows to the main window.
+            assert names[menu.MODELS_ACTION].text() == "Local Models..." and getattr(win, "act_ditto_models") is \
                 names[menu.MODELS_ACTION]
-            assert names[menu.EVAL_ACTION].text() == "Evaluation..." and win.act_ditto_eval is names[menu.EVAL_ACTION]
+            assert names[menu.EVAL_ACTION].text() == "Evaluation..." and \
+                getattr(win, "act_ditto_eval") is names[menu.EVAL_ACTION]
             assert menu.ditto_menu(win, win.menuBar()) is ditto, "the shared menu is found, not made twice"
 
             names[menu.MODELS_ACTION].trigger()
-            models = win.ditto_models_window
+            models = getattr(win, "ditto_models_window")
             assert isinstance(models, ditto_models_window.LocalModelsWindow) and models.isVisible()
             wait_until(qapp, lambda: models.view is not None)
             names[menu.EVAL_ACTION].trigger()
-            evaluation = win.ditto_eval_window
+            evaluation = getattr(win, "ditto_eval_window")
             assert isinstance(evaluation, ditto_eval_window.EvaluationWindow) and evaluation.isVisible()
             # the context window's objects live in the settings window, which Ditto > Context Window... opens
             in_settings = {n for n, opener in menu.WINDOW_OBJECTS.items() if opener == menu.CONTEXT_ACTION}
@@ -202,7 +209,8 @@ class TestMenu:
 
             names[menu.MODELS_ACTION].trigger()
             names[menu.EVAL_ACTION].trigger()
-            assert win.ditto_models_window is models and win.ditto_eval_window is evaluation, "the same windows"
+            assert getattr(win, "ditto_models_window") is models and getattr(win, "ditto_eval_window") is evaluation, \
+                "the same windows"
             assert len(win.findChildren(ditto_models_window.LocalModelsWindow)) == 1
             wait_until(qapp, lambda: models.view is not None and models._load_token is None)
         finally:
@@ -219,7 +227,7 @@ class TestMenu:
         shared.setObjectName("menu_ditto")
         shared.addAction("Local Runtime...")
         bar.insertMenu(security.menuAction(), shared)
-        window.framework = SimpleNamespace()
+        setattr(window, "framework", SimpleNamespace())   # menu.install reads the main window's framework
         menu.install(window, bar)
         assert [a.text() for a in bar.actions()] == ["File", "Ditto", "Security"]
         # Ditto > Context Window... joined the two (Settings > Language model > Context window, `ditto context`)
@@ -228,7 +236,7 @@ class TestMenu:
         fresh = QMainWindow()
         fresh.menuBar().addMenu("File")
         fresh.menuBar().addMenu("Security")
-        fresh.framework = SimpleNamespace()
+        setattr(fresh, "framework", SimpleNamespace())
         menu.install(fresh, fresh.menuBar())
         assert [a.text() for a in fresh.menuBar().actions()] == ["File", "Ditto", "Security"]
         window.deleteLater()
@@ -581,8 +589,8 @@ class TestChatOptions:
 # --- Ditto > Evaluation... (`ditto eval`) -----------------------------------------------------------------------------
 
 def fake_report(label, kind="healing", rate=1.0, retrieval=None):
-    from orchestrator.evals.ditto_eval import Attempt, CaseResult, EvalReport
-    case = SimpleNamespace(id=f"{label}-case", kind=kind)
+    from orchestrator.evals.ditto_eval import Attempt, Case, CaseResult, EvalReport
+    case = cast(Case, SimpleNamespace(id=f"{label}-case", kind=kind))   # a stand-in case: the window reads id and kind
     report = EvalReport([CaseResult(case, [Attempt(rate == 1, 1.5)])], setup={"label": label, "model": "m"})
     report.to_dict = lambda: {"setup": report.setup, "pass_rate": report.pass_rate}
     if retrieval is not None:
@@ -867,12 +875,13 @@ class TestEvaluation:
             def run(self, cases, repeat=1, on_result=None, stop=None):
                 def run_case(case):
                     waiting.set()
+                    assert stop is not None
                     stop.wait(10)   # a model answer that takes a while
                     return Attempt(True, 0.1)
                 return ditto_eval.run_cases(run_case, cases, repeat, on_result, stop=stop)
 
         class ServerRuntime(FakeRuntime):
-            pid = 42   # the person's own server (serving "mine")
+            pid: Optional[int] = 42   # the person's own server (serving "mine")
 
             def endpoint(self):
                 return SimpleNamespace(pid=self.pid, port=8080, model="mine") if self.pid else None

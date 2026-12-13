@@ -157,7 +157,7 @@ class TestTheWays:
         for name, provider in PROVIDERS.items():
             request = provider.build("rk3588", 5, "KEY-" + name, {"web_search_brightdata_zone": "zone1"})
             assert request.url.startswith("https://") and "rk3588" in json.dumps([request.params, request.body]) \
-                or "rk3588" in request.body["url"]
+                or "rk3588" in (request.body or {})["url"]
             assert "KEY-" + name in " ".join(request.headers.values()) and provider.secret in keys
 
     @pytest.mark.parametrize("name, data", [

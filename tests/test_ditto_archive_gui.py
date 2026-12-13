@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -31,9 +32,10 @@ def on_gui_thread() -> bool:
 
 def make_entry(n, **changes):
     from orchestrator.schemas.archive import ArchiveEntry
-    values = {"id": f"00000000-0000-4000-8000-{n:012d}", "key": f"target:rk3588/p{n}", "text": f"Sentence number {n}.",
-              "ground": "tested", "evidence": [f"build:a_{n:016x}"], "status": "unconfirmed", "kind": "entry",
-              "created": "2026-11-13T10:00:00+00:00", "updated": f"2026-11-13T10:00:{n:02d}+00:00"}
+    values: Dict[str, Any] = {
+        "id": f"00000000-0000-4000-8000-{n:012d}", "key": f"target:rk3588/p{n}", "text": f"Sentence number {n}.",
+        "ground": "tested", "evidence": [f"build:a_{n:016x}"], "status": "unconfirmed", "kind": "entry",
+        "created": "2026-11-13T10:00:00+00:00", "updated": f"2026-11-13T10:00:{n:02d}+00:00"}
     values.update(changes)
     return ArchiveEntry(**values)
 

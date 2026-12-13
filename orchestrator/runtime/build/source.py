@@ -43,7 +43,10 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, TypedDict, Union
 
 from orchestrator import __version__
-from orchestrator.runtime.catalog import LlamaCppSource
+from orchestrator.runtime.catalog import LlamaCppSource, WhisperCppSource
+
+# A pinned source tree this module fetches and caches: llama.cpp's or whisper.cpp's (project by _project_name).
+PinnedSource = Union[LlamaCppSource, WhisperCppSource]
 from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.helpers import windowless_flags
 
@@ -313,7 +316,7 @@ def verify_source(path: Path, commit: str, *, git: Optional[Git] = None) -> None
         raise SourceError(f"{path} has changed or added files; it is removed and fetched again")
 
 
-def cached_source(source: LlamaCppSource, state_dir: Union[str, Path], *, git: Optional[Git] = None) -> Optional[Path]:
+def cached_source(source: PinnedSource, state_dir: Union[str, Path], *, git: Optional[Git] = None) -> Optional[Path]:
     """The verified cached tree of the pin, or None (absent or damaged). Needs no network."""
     path = source_dir(state_dir, source.commit, _project_name(source))
     if not path.is_dir():
@@ -339,7 +342,7 @@ def _init(staging: Path, git: Git) -> None:
     git(["config", "core.trustctime", "false"], cwd=staging)
 
 
-def _install(staging: Path, source: LlamaCppSource, state_dir: Union[str, Path], git: Git) -> Path:
+def _install(staging: Path, source: PinnedSource, state_dir: Union[str, Path], git: Git) -> Path:
     """Verifies the staging checkout, makes it read-only and moves it into place."""
     git(["update-index", "-q", "--refresh"], cwd=staging, check=False)
     verify_source(staging, source.commit, git=git)
@@ -365,7 +368,7 @@ def _checkout(staging: Path, git: Git, commit: str) -> None:
 
 # --- fetch -------------------------------------------------------------------------------------------------------
 
-def fetch_source(source: LlamaCppSource, state_dir: Union[str, Path], *, url: Optional[str] = None,
+def fetch_source(source: PinnedSource, state_dir: Union[str, Path], *, url: Optional[str] = None,
                  git: Optional[Git] = None, log: Optional[Callable[[str], None]] = None,
                  settings: Any = None) -> Path:
     """The verified, read-only tree of the pinned commit: from the cache (no network) or fetched once by commit.

@@ -21,7 +21,7 @@ A new CLI command therefore needs its mouse path and a CLI_PATHS entry, or a MAC
 import importlib
 import pkgutil
 import time
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Dict, Iterable, List, Optional
 
 import click
@@ -82,7 +82,7 @@ def entry_keys(path: str, node: dict) -> List[str]:
 
 # --- the menu modules ------------------------------------------------------------------------------------------------
 
-def area_modules() -> List[object]:
+def area_modules() -> List[ModuleType]:
     """Every module of orchestrator/gui/menus/ that names mouse paths (the helpers have no CLI_PATHS)."""
     import orchestrator.gui.menus as package
     modules = []
@@ -93,7 +93,7 @@ def area_modules() -> List[object]:
     return modules
 
 
-def collect(modules: Iterable[object]) -> SimpleNamespace:
+def collect(modules: Iterable[ModuleType]) -> SimpleNamespace:
     """The tables of all area modules merged; `owners` names the modules a key comes from."""
     merged = {table: {} for table in TABLES}
     owners: Dict[str, Dict[str, List[str]]] = {table: {} for table in TABLES}
@@ -529,7 +529,7 @@ def mouse_label_problems(qapp, win, lang: str) -> List[str]:
             return menu
         if name in place.TAB_TITLES:
             return getattr(win, name, None)
-        if parent in tables.window_objects.values() or (parent and parent.startswith("act_")):
+        if parent is not None and (parent in tables.window_objects.values() or parent.startswith("act_")):
             found = [w.findChild(QObject, name) for w in window_widgets(parent)]
             found = [f for f in found if f is not None]
             if found:
@@ -601,7 +601,8 @@ def test_the_menus_follow_the_language_by_object_name(qapp, window):
     try:
         titles = {m.objectName(): m.title() for m in place.menus(window.menuBar())}
         assert titles[place.MENU_TOOLS] == "E&xtras" and titles[place.MENU_SECURITY] == "&Sicherheit"
-        assert place.find_entry(window.menuBar(), "act_tools_permissions").text() == "Tool-Berechtigungen..."
+        entry = place.find_entry(window.menuBar(), "act_tools_permissions")
+        assert entry is not None and entry.text() == "Tool-Berechtigungen..."
         assert window.tabs.tabText(window.tabs.indexOf(window.models_tab)) == "🧠 Modelle"
         assert window.tabs.tabBar().accessibleTabName(window.tabs.indexOf(window.models_tab)) == "Modelle"
     finally:

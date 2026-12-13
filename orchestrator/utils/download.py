@@ -35,9 +35,12 @@ ProgressFn = Callable[[str, int, Optional[int]], None]
 
 class DownloadError(Exception):
     """A download problem; the message is safe to show to the user. `status` and `retry_after`: the HTTP status and
-    the server's Retry-After of a refused request (get_bytes), else None."""
+    the server's Retry-After of a refused request (get_bytes), else None. `code` and `next`: the reason code and the
+    next step a caller's check gave it (with_reason carries them to a wrapping error), else None."""
     status = None
     retry_after = None
+    code: Optional[str] = None
+    next: Optional[str] = None
 
 
 class IntegrityError(DownloadError):

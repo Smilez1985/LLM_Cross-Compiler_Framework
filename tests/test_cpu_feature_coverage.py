@@ -15,10 +15,19 @@ import yaml
 
 from orchestrator.runtime.build import ggml_cpu_options as inv
 from orchestrator.runtime.build import recipe
-from orchestrator.runtime.catalog import load_catalog
+from orchestrator.runtime.catalog import LlamaCppSource, load_catalog
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = load_catalog().llama_cpp.source
+
+
+def pinned_source() -> LlamaCppSource:
+    """The llama.cpp source the shipped catalog pins."""
+    source = load_catalog().llama_cpp.source
+    assert source is not None, "configs/llama_runtime.yml pins no llama_cpp.source"
+    return source
+
+
+PIN = pinned_source()
 EXCERPTS = ROOT / "tests" / "fixtures" / "llama_cpp" / PIN.tag
 SCHEMA_KEYS = yaml.safe_load((ROOT / "configs" / "hardware_probe_schema.yml").read_text(encoding="utf-8"))["keys"]
 

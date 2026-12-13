@@ -16,7 +16,7 @@ import subprocess
 import tarfile
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 import pytest
 
@@ -631,9 +631,10 @@ def test_a_blocks_system_packages_become_the_bundles_first_root_action(tmp_path)
             blocks.parse_block(yaml.safe_dump(dict(spec, system_packages=bad)), tmp_path)
     action = RootAction(action="install_package", component="stt", packages=("libgomp1",))
     assert action.packages == ("libgomp1",)
-    for bad in ({"packages": ("-y",)}, {"packages": ()}, {}):
+    wrong: List[Dict[str, Any]] = [{"packages": ("-y",)}, {"packages": ()}, {}]
+    for bad_fields in wrong:
         with pytest.raises(ValueError):
-            RootAction(action="install_package", component="stt", **bad)
+            RootAction(action="install_package", component="stt", **bad_fields)
     with pytest.raises(ValueError, match="only install_package"):
         RootAction(action="create_user", component="stt", user="llmcf", packages=("libgomp1",))
 
@@ -682,7 +683,7 @@ def test_the_cli_install_shows_the_plan_and_needs_the_yes(tmp_path, monkeypatch)
     from orchestrator import cli
     state = _stored(tmp_path)
     board, audit = Board(), Audit()
-    board.close = lambda: None
+    monkeypatch.setattr(board, "close", lambda: None, raising=False)   # the session is closed after the install
     monkeypatch.setattr(cli, "_state_dir", lambda ctx: state)
     monkeypatch.setattr(cli, "_package_session", lambda *a, **k: board)
     monkeypatch.setattr(cli, "_device_audit", lambda ctx, state_dir: audit)

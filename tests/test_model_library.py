@@ -17,6 +17,8 @@ COMMIT = "c" * 40
 
 
 class Config(dict):
+    user_state_dir: str   # declared only: set by the tests that need it
+
     def get(self, key, default=None):
         return dict.get(self, key, default)
 
@@ -75,8 +77,9 @@ def fill(fw):
     build = make_build(fw.tmp / "output")
     made = fw.tmp / "f.gguf"
     made.write_bytes(b"GGUF" + b"\0" * 12)
-    f16_cache.F16Cache(fw.tmp / "cache").keep(f16_cache.key("owner/smol", COMMIT, "b1"), made, repo="owner/smol",
-                                              commit=COMMIT, pin="b1")
+    key = f16_cache.key("owner/smol", COMMIT, "b1")
+    assert key is not None
+    f16_cache.F16Cache(fw.tmp / "cache").keep(key, made, repo="owner/smol", commit=COMMIT, pin="b1")
     return download, build
 
 
@@ -184,7 +187,8 @@ def test_the_kept_runs_carry_the_model_and_find_their_row(fw):
         {"test": "pp512", "speed": "2175.50 ± 352.40", "threads": "4", "backend": "CPU"},
         {"test": "tg128", "speed": "225.40 ± 1.90", "threads": "4", "backend": "CPU"}]
     run_id = lib.bench_runs(fw)[0]["run_id"]
-    assert runner.run_record(run_id)["records"] == records and runner.run_record("../x") is None
+    record = runner.run_record(run_id)
+    assert record is not None and record["records"] == records and runner.run_record("../x") is None
 
 
 def test_threads_reach_llama_bench_and_are_checked(tmp_path):
@@ -195,7 +199,7 @@ def test_threads_reach_llama_bench_and_are_checked(tmp_path):
     for wrong in (-1, 513, True, "4"):
         with pytest.raises(BenchError):
             runner.run(tmp_path / "m.gguf", kind="artifact_speed", label="m", trusted=False, sha256="0" * 64,
-                       sandbox=True, threads=wrong)
+                       sandbox=True, threads=wrong)   # ty: ignore[invalid-argument-type] - the refused cases
     runner._threads = 3
     argv = runner._argv("llama-bench", "m.gguf", build)
     assert argv[argv.index("-t") + 1] == "3"

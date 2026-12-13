@@ -19,6 +19,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 import yaml
@@ -660,7 +661,7 @@ def test_every_code_the_core_uses_has_its_text():
             elif name in ("report", "step"):
                 used.add(f"zoo.maint.step.{value}")
             elif name == "happened" and value:
-                used.add(value)
+                used.add(str(value))
     assert len(used) > 40
     assert not used - set(TEXTS["en"]), sorted(used - set(TEXTS["en"]))
 
@@ -680,6 +681,8 @@ def test_no_ai_reachable_code_reaches_the_maintainer_actions():
     offenders = []
     for path in files:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.expr, ast.stmt)):   # every node below is one, with its line number
+                continue
             names = []
             if isinstance(node, ast.Attribute):
                 names.append(node.attr)
@@ -781,9 +784,13 @@ def test_cli_key_review_publish_and_revoke(world, monkeypatch, tmp_path):
 
 def test_cli_without_a_terminal_publishes_nothing(monkeypatch):
     """Without a person at a terminal the question cannot be asked: refused, nothing done (no --yes exists)."""
+    import click
     from orchestrator import cli as cli_module
-    assert "yes" not in {p.name for c in cli_module.cli.commands["zoo"].commands["maintainer"].commands.values()
-                         for p in c.params}
+    zoo = cli_module.cli.commands["zoo"]
+    assert isinstance(zoo, click.Group)
+    maintainer = zoo.commands["maintainer"]
+    assert isinstance(maintainer, click.Group)
+    assert "yes" not in {p.name for c in maintainer.commands.values() for p in c.params}
     monkeypatch.setattr(cmaint, "for_framework", lambda fw, actor, **kw: SimpleNamespace(
         remembered_key=lambda: KEY, revoke=lambda *a, **k: pytest.fail("revoked")))
     result = cli_invoke(SimpleNamespace(), "revoke", "target", "x", "--reason", "r")
@@ -895,7 +902,9 @@ def test_the_pull_requests_commits_are_never_checked_out():
     assert data["env"]["HEAD_SHA"] == HEAD_SHA_EXPRESSION
     script = _commands(data["run"])
     assert 'git init -q --bare "$PR_DATA"' in script
-    fetch = re.search(r'git --git-dir="\$PR_DATA" fetch ([^;]*?); then', script, re.DOTALL).group(1)
+    fetched = re.search(r'git --git-dir="\$PR_DATA" fetch ([^;]*?); then', script, re.DOTALL)
+    assert fetched is not None, "the job fetches the pull request's head into $PR_DATA"
+    fetch = fetched.group(1)
     for option in ("-q", "--no-tags", "--no-recurse-submodules", '"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"',
                    '"+$HEAD_SHA:refs/lcf/head"'):
         assert option in fetch.split(), option
@@ -1035,6 +1044,7 @@ def wait_tasks(owner, qapp):
 
 @needs_git
 def test_hub_maintainer_tab(qapp, world, monkeypatch, tmp_path):
+    from PySide6.QtCore import QObject
     from PySide6.QtWidgets import QMessageBox
     from orchestrator.gui import community_hub, community_maintainer as panel_module, plain
 
@@ -1056,14 +1066,15 @@ def test_hub_maintainer_tab(qapp, world, monkeypatch, tmp_path):
         assert hub.tabs.tabText(hub.tabs.indexOf(panel)) == "Maintainer"
         for name in ("btn_zoo_maint_key", "btn_zoo_maint_load", "btn_zoo_maint_review", "btn_zoo_maint_publish",
                      "btn_zoo_maint_revoke", "btn_zoo_maint_cancel", "lst_zoo_maint_files", "txt_zoo_maint_file"):
-            assert panel.findChild(object, name) is not None, name
+            assert panel.findChild(QObject, name) is not None, name
         assert panel.file_view.isReadOnly() and not panel.publish_btn.isEnabled()
 
         world.github.contribution(demo_pack(world.tmp))
         panel.key_edit.setText(KEY)
         panel.load_contributions()
         wait_tasks(panel, qapp)
-        assert panel.table.rowCount() == 1 and panel.table.item(0, 0).text() == "#7"
+        first = panel.table.item(0, 0)
+        assert panel.table.rowCount() == 1 and first is not None and first.text() == "#7"
         panel.table.selectRow(0)
         panel.review_selected()
         wait_tasks(panel, qapp)
@@ -1341,7 +1352,7 @@ def test_a_framework_step_reads_as_its_command_at_a_terminal_and_as_its_place_in
     for lang in ("en", "de"):
         place = next_steps.mouse_path("act_file_settings", lang)
         assert place in no_repo.text(lang) and place in no_repo.text(lang, "cli")
-    done = {"version": 7, "url": "https://example.invalid/pull/1"}
+    done: Dict[str, Any] = {"version": 7, "url": "https://example.invalid/pull/1"}
     assert "llmcf zoo list --refresh" in cmaint.say("zoo.maint.step.published", **done)
     window = l10n_maintainer.text("zoo.maint.step.published", "de", "gui", **done)
     assert next_steps.mouse_path("btn_zoo_refresh", "de") in window and "llmcf" not in window

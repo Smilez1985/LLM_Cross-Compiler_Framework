@@ -14,6 +14,7 @@
 import sys
 import types
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -37,8 +38,9 @@ class Out(ToolOutput):
     echoed: str = ""
 
 
-ITEM = dict(kind="artifact", speaking_name="Qwen 0.5B for RK3588", full_path="/srv/out/Rockchip/qwen/Q4_K_M",
-            file_name="Q4_K_M", size_bytes=10, what="built model folder")
+ITEM: Dict[str, Any] = dict(kind="artifact", speaking_name="Qwen 0.5B for RK3588",
+                            full_path="/srv/out/Rockchip/qwen/Q4_K_M", file_name="Q4_K_M", size_bytes=10,
+                            what="built model folder")
 
 
 def plan(**item):
@@ -82,22 +84,23 @@ def test_numbers_and_scope_are_closed_types(value):
     with pytest.raises(ValueError, match="scope"):
         CallFacts("c", scope={"anything": 1})
     with pytest.raises(ValueError, match="CallWarning"):
-        CallFacts("c", warnings=("disk_tight",))
+        CallFacts("c", warnings=("disk_tight",))  # ty: ignore[invalid-argument-type] - the refused case
     with pytest.raises(ValueError, match="digest_keys"):
         CallFacts("c", bound={"model": "m"}, digest_keys=("modle",))
     with pytest.raises(ValueError, match="DeletionPlan"):
-        CallFacts("c", deletion={"items": []})
+        CallFacts("c", deletion={"items": []})  # ty: ignore[invalid-argument-type] - the refused case
 
 
 # --- the decision digest ------------------------------------------------------------------------------------------
 
 def facts(**changes):
-    base = dict(consequence="Builds m for t (needs 12 GB, 40 GB free).", tool="start_build",
-                consequence_template="Builds m for t.",
-                facts=(Fact("Model", "m"), Fact("Disk", "40 GB free", volatile=True)),
-                bound={"model": "m", "revision": "abc", "download": 1000}, digest_keys=("model", "revision"),
-                numbers={"size_class": "20GB", "free_after_bytes": 40}, scope={"size_bytes": 1000},
-                warnings=(CallWarning("disk_tight"),))
+    base: Dict[str, Any] = dict(consequence="Builds m for t (needs 12 GB, 40 GB free).", tool="start_build",
+                                consequence_template="Builds m for t.",
+                                facts=(Fact("Model", "m"), Fact("Disk", "40 GB free", volatile=True)),
+                                bound={"model": "m", "revision": "abc", "download": 1000},
+                                digest_keys=("model", "revision"),
+                                numbers={"size_class": "20GB", "free_after_bytes": 40}, scope={"size_bytes": 1000},
+                                warnings=(CallWarning("disk_tight"),))
     base.update(changes)
     return CallFacts(**base)
 
@@ -160,7 +163,7 @@ def test_a_deletion_plan_lists_full_paths_for_the_person_and_labels_for_an_ai():
                 dict(file_name=""), dict(size_bytes=-1), dict(kind="something")):
         with pytest.raises(ValidationError):
             plan(**bad)
-    DeletionItem(**{**ITEM, "kind": "docker_image", "full_path": "", "file_name": "debian:bookworm"})
+    DeletionItem.model_validate({**ITEM, "kind": "docker_image", "full_path": "", "file_name": "debian:bookworm"})
     with pytest.raises(ValidationError):
         DeletionPlan(items=[DeletionItem(**ITEM)], total_bytes=11, mode_offered=("permanent",))
     with pytest.raises(ValidationError):
@@ -192,7 +195,8 @@ def test_the_ai_view_of_a_deletion_can_never_carry_a_path():
             plan(**bad)
     assert plan(speaking_name="output:Rockchip/qwen/Q4_K_M").ai_view()[0]["label"] == "output:Rockchip/qwen/Q4_K_M"
     # Docker's own objects have no host path; their "file name" is the image reference.
-    DeletionItem(**{**ITEM, "kind": "docker_image", "full_path": "", "file_name": "ghcr.io/owner/image:1.0"})
+    DeletionItem.model_validate({**ITEM, "kind": "docker_image", "full_path": "",
+                                 "file_name": "ghcr.io/owner/image:1.0"})
 
 
 # --- blockers -------------------------------------------------------------------------------------------------------
@@ -288,18 +292,18 @@ def test_the_new_reason_codes_and_waiting_is_never_a_failure(tmp_path):
 def test_text_modules_are_merged_and_never_replace_a_key(monkeypatch):
     table = {"en": {"app.title": "LLM"}, "de": {"app.title": "LLM"}}
     good = types.ModuleType("lcf_texts_good")
-    good.TEXTS = {"en": {"warning.disk_tight": "Disk: tight"}, "de": {"warning.disk_tight": "Platte: knapp"}}
+    setattr(good, "TEXTS", {"en": {"warning.disk_tight": "Disk: tight"}, "de": {"warning.disk_tight": "Platte: knapp"}})
     monkeypatch.setitem(sys.modules, "lcf_texts_good", good)
     merged = localization.merge_text_modules(table, ("lcf_texts_good", "lcf_texts_not_there_yet"))
     assert merged["de"]["warning.disk_tight"] == "Platte: knapp" and merged["en"]["app.title"] == "LLM"
     clash = types.ModuleType("lcf_texts_clash")
-    clash.TEXTS = {"en": {"warning.new": "New"}, "de": {"app.title": "Anders"}}
+    setattr(clash, "TEXTS", {"en": {"warning.new": "New"}, "de": {"app.title": "Anders"}})
     monkeypatch.setitem(sys.modules, "lcf_texts_clash", clash)
     with pytest.raises(ValueError, match="exists already"):
         localization.merge_text_modules(table, ("lcf_texts_clash",))
     assert "warning.new" not in table["en"], "nothing of a refused module is merged"
     odd = types.ModuleType("lcf_texts_odd")
-    odd.TEXTS = {"fr": {"x": "y"}}
+    setattr(odd, "TEXTS", {"fr": {"x": "y"}})
     monkeypatch.setitem(sys.modules, "lcf_texts_odd", odd)
     with pytest.raises(ValueError, match="unknown language"):
         localization.merge_text_modules(table, ("lcf_texts_odd",))

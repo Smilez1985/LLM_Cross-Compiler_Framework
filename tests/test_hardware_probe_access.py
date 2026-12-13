@@ -140,6 +140,13 @@ EXPECTED = {
 }
 
 
+def access_of(profile) -> AccessFacts:
+    """The access record of a profile the probe wrote with one."""
+    access = profile.access()
+    assert access is not None
+    return access
+
+
 def access_values(profile):
     return {k: profile.get(k) for k in ACCESS_KEYS + ["INIT_SYSTEM"] if profile.get(k) is not None}
 
@@ -179,7 +186,7 @@ class TestBoards:
         root = board(tmp_path, "dietpi-dropbear")
         bindir = tool_dir(tmp_path)
         fake_id(bindir, 1000)
-        access = parse_profile(py_run(root, bindir, tmp_path)).access()
+        access = access_of(parse_profile(py_run(root, bindir, tmp_path)))
         assert access == AccessFacts(ssh_server="dropbear", ssh_server_version="2022.83", ssh_server_source="process",
                                      ssh_servers_installed=("dropbear",), sudo="nopasswd", ssh_keygen="none",
                                      init_system="systemd", package_manager="apt",
@@ -191,7 +198,7 @@ class TestBoards:
         root = board(tmp_path, "debian-openssh")
         bindir = tool_dir(tmp_path)
         fake_id(bindir, 1000)
-        access = parse_profile(py_run(root, bindir, tmp_path)).access()
+        access = access_of(parse_profile(py_run(root, bindir, tmp_path)))
         assert (access.ssh_server, access.sudo_present, access.sudo_without_password) == ("openssh", False, False)
         assert access.keygen_signatures is True and access.dropbear_packages == ()
 
@@ -200,7 +207,7 @@ class TestBoards:
         root = board(tmp_path, kind)
         bindir = tool_dir(tmp_path)
         fake_id(bindir, 0)
-        access = parse_profile(py_run(root, bindir, tmp_path)).access()
+        access = access_of(parse_profile(py_run(root, bindir, tmp_path)))
         assert access.sudo == "root" and access.sudo_without_password is True and access.sudo_present is None
 
     def test_without_the_socket_the_running_servers_decide_dropbear_first(self, tmp_path):
@@ -221,14 +228,14 @@ class TestBoards:
         profile = parse_profile(py_run(root, bindir, tmp_path))
         assert access_values(profile) == {"SSH_SERVER": "none", "SUDO": "absent", "SSH_KEYGEN": "none",
                                           "INIT_SYSTEM": "systemd"}
-        assert profile.access().package_manager is None
+        assert access_of(profile).package_manager is None
 
     def test_old_ssh_keygen_cannot_check_signatures(self, tmp_path):
         root = board(tmp_path, "debian-openssh")
         program(root, "/usr/bin/ssh", 'echo "OpenSSH_7.9p1 Raspbian-10+deb10u2, OpenSSL 1.1.1d" >&2')
         bindir = tool_dir(tmp_path)
         fake_id(bindir, 1000)
-        access = parse_profile(py_run(root, bindir, tmp_path)).access()
+        access = access_of(parse_profile(py_run(root, bindir, tmp_path)))
         assert access.ssh_keygen_version == "7.9" and access.keygen_signatures is False
 
     def test_ssh_keygen_without_a_version(self, tmp_path):
@@ -239,7 +246,7 @@ class TestBoards:
         profile = parse_profile(py_run(root, bindir, tmp_path))
         assert profile.get("SSH_KEYGEN") == "openssh" and "SSH_KEYGEN_VERSION" not in profile
         assert "not_determined:SSH_KEYGEN_VERSION" in profile.warnings
-        assert profile.access().keygen_signatures is None
+        assert access_of(profile).keygen_signatures is None
 
     def test_sudo_is_asked_only_with_n_and_never_reads_stdin(self, tmp_path):
         root = board(tmp_path, "dietpi-dropbear")
@@ -329,7 +336,7 @@ class TestWindows:
                                           "SSH_SERVERS_INSTALLED": "openssh", "SUDO": "other",
                                           "SSH_KEYGEN": "openssh", "SSH_KEYGEN_VERSION": "9.5",
                                           "PACKAGE_MANAGER": "other", "INIT_SYSTEM": "scm"}
-        access = profile.access()
+        access = access_of(profile)
         assert access.sudo_present is None and access.keygen_signatures is True
 
     def test_mostly_other_without_the_openssh_features(self, tmp_path):
@@ -413,7 +420,8 @@ class TestSchema:
         assert not [k for k in profile.values if k in ACCESS_KEYS]
         store = ProfileStore(tmp_path / "state")
         store.save_device("0123456789abcdef", profile)
-        assert store.load_device("0123456789abcdef").access() is None
+        loaded = store.load_device("0123456789abcdef")
+        assert loaded is not None and loaded.access() is None
 
     def test_a_3_2_0_profile_has_no_access_record(self, dietpi_text):
         text = "".join(line for line in dietpi_text.splitlines(keepends=True)
@@ -434,7 +442,7 @@ class TestSchema:
         assert "DIETPI_SOFTWARE=present" in old and "DROPBEAR_PACKAGES" not in old
         profile = parse_profile(old)
         assert "DIETPI_SOFTWARE" not in profile.values and "unknown_key:DIETPI_SOFTWARE" in profile.notes
-        access = profile.access()
+        access = access_of(profile)
         assert access.ssh_server == "dropbear" and access.dropbear_packages == ()
         assert "dietpi" not in json.dumps(access.as_dict())
         assert "DIETPI_SOFTWARE" not in RAW_SCHEMA["keys"] and "dietpi_software_path" not in RAW_SCHEMA["tables"]
@@ -500,7 +508,7 @@ class TestLabels:
     def test_the_german_line(self, dietpi_text):
         from orchestrator.runtime.probe_service import access_line
         line = access_line(parse_profile(dietpi_text), "de")
-        assert line.startswith("Zugang: SSH-Server Dropbear 2022.83, läuft, sudo ohne Passwort")
+        assert line is not None and line.startswith("Zugang: SSH-Server Dropbear 2022.83, läuft, sudo ohne Passwort")
 
     def test_the_builder_tab_logs_the_line(self):
         source = (Path(__file__).resolve().parents[1] / "orchestrator" / "gui" / "builder_tab.py").read_text(

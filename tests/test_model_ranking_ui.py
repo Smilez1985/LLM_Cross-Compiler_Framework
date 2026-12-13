@@ -43,7 +43,8 @@ def test_the_key_comes_from_the_secrets_and_the_ranking_is_kept(tmp_path, monkey
     fake_fetch(monkeypatch, calls)
     ranking = mr.fetch_for_person(fw, "artificial_analysis", "gui")
     assert asked == [mr.SECRET] and calls[0][2] == "aa-key" and ranking.rows[0].name == "a-model"
-    assert mr.load(tmp_path).source == "artificial_analysis"
+    kept = mr.load(tmp_path)
+    assert kept is not None and kept.source == "artificial_analysis"
     mr.fetch_for_person(fw, "epoch", "cli")
     assert asked == [mr.SECRET], "an open source asks for no key"
     with pytest.raises(PermissionError):

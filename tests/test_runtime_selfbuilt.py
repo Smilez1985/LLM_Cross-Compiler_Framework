@@ -15,6 +15,7 @@ import stat
 import sys
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -26,8 +27,8 @@ from orchestrator.runtime.build.executor import BuildError, BuildExecutor, Build
 from orchestrator.runtime.build.recipe import ToolchainInfo, plan_build
 from orchestrator.runtime.build.store import BuildStore
 from orchestrator.runtime.build.toolchain import DetectedToolchain
-from orchestrator.runtime.build.verify import Check, VerifyReport
-from orchestrator.runtime.catalog import load_catalog
+from orchestrator.runtime.build.verify import Check, Verifier, VerifyReport
+from orchestrator.runtime.catalog import LlamaCppSource, RuntimeCatalog, load_catalog
 from orchestrator.runtime.hardware import GIB, GpuInfo, HardwareInfo, backend_choice, select_backend
 from orchestrator.runtime.llama_server import PREBUILT_LABEL, LocalLLMRuntime, LocalRuntimeError
 from orchestrator.runtime.profile import read_profile
@@ -35,7 +36,16 @@ from orchestrator.runtime.profile import read_profile
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "tests" / "fixtures" / "hardware_probe"
 CATALOG = load_catalog()
-PIN = CATALOG.llama_cpp.source
+
+
+def pinned_source(catalog: RuntimeCatalog) -> LlamaCppSource:
+    """The llama.cpp source the catalog pins (the shipped catalog always has one)."""
+    source = catalog.llama_cpp.source
+    assert source is not None, "configs/llama_runtime.yml pins no llama_cpp.source"
+    return source
+
+
+PIN = pinned_source(CATALOG)
 PC = read_profile(PROBES / "schema2_pc_two_nvidia.txt")            # two NVIDIA GPUs, glibc 2.39
 Z1 = read_profile(PROBES / "schema2_linux_z1_extreme.txt")         # AMD Radeon 780M APU, Vulkan, glibc 2.41
 IVY = read_profile(PROBES / "schema2_linux_ivybridge.txt")         # Intel iGPU, no Vulkan, glibc 2.31
@@ -456,8 +466,9 @@ class TestImport:
         plan = plan_build(Z1, purpose="host-tools", placement="container", backend="cpu", catalog=CATALOG,
                           toolchain=ToolchainInfo(host_os="linux", host_arch="x86_64",
                                                   base_image="llm-framework/rockchip:1"))
-        built = store.build(plan, source=tmp_path, executor=FakeExecutor(), verifier=FakeVerifier(),
-                            host=("linux", "x86_64"))
+        # The fakes stand in for the real executor and verifier: no compiler runs in this test.
+        built = store.build(plan, source=tmp_path, executor=cast(BuildExecutor, FakeExecutor()),
+                            verifier=cast(Verifier, FakeVerifier()), host=("linux", "x86_64"))
         archive = store.export_build(built.build_id, tmp_path / "tools.tar.gz")
         with pytest.raises(LocalRuntimeError, match="no llama-server"):
             runtime(tmp_path / "laptop").import_build(archive, confirm=lambda info: True)
@@ -490,11 +501,13 @@ class TestPrebuiltOptIn:
         jammy = HardwareInfo(os="linux", arch="x86_64", ram_total=32 * GIB, ram_available=24 * GIB,
                              gpus=[self.nvidia()], libc="glibc", libc_version="2.35")
         choice = select_backend(jammy, CATALOG)
+        assert choice.asset is not None
         assert choice.asset.id == "linux-x64-cpu" and "glibc 2.39" in choice.reason, \
             "the CUDA archives need Ubuntu 24.04's glibc"
         assert "glibc 2.39" in select_backend(jammy, CATALOG, "cuda").reason
         noble = jammy.model_copy(update={"libc_version": "2.39"})
-        assert select_backend(noble, CATALOG).asset.backend == "cuda"
+        asset = select_backend(noble, CATALOG).asset
+        assert asset is not None and asset.backend == "cuda"
 
     def test_every_linux_archive_names_its_glibc_and_rocm_is_opt_in(self):
         for asset in CATALOG.llama_cpp.assets:
@@ -588,7 +601,8 @@ class TestStatusAndCli:
         rt = runtime(tmp_path, profile=PC, hw=machine([nv], ram_gib=32))
         model, why = rt.choose_tier()
         assert model.tier == "default", "until CUDA is built here, the server runs on the CPU"
-        assert backend_choice(machine([nv]), "cuda").gpu.vendor == "nvidia"
+        gpu = backend_choice(machine([nv]), "cuda").gpu
+        assert gpu is not None and gpu.vendor == "nvidia"
         assert rt.choose_tier(prefer="cuda")[0].tier == "large"
 
 

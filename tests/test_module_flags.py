@@ -20,6 +20,13 @@ CONTEXTS = {"module": "--module", "package": "--package", "call": "--alone"}
 SEP = "\x1f"
 
 
+def found(pattern, text, flags=0):
+    """The match of `pattern` in `text`; a text without it fails here."""
+    match = re.search(pattern, text, flags)
+    assert match is not None, pattern
+    return match
+
+
 def _cases():
     for i, vector in enumerate(VECTORS["vectors"]):
         for context in CONTEXTS:
@@ -37,6 +44,7 @@ def shell_verdicts(words, context, prefetched=(), target="Rockchip", tmp=None, e
     modules = REPO_ROOT / "targets" / target / "modules"
     deps = []
     for name in prefetched:
+        assert tmp is not None, "prefetched copies need a folder"
         folder = Path(tmp) / name.lower()
         folder.mkdir(exist_ok=True)
         deps.append(f"{name}={folder}")
@@ -67,7 +75,7 @@ def test_the_shell_lists_are_the_recipe_s():
         text = (REPO_ROOT / "targets" / target / "modules" / "target_module.sh").read_text(encoding="utf-8")
 
         def names(variable, text=text):
-            return re.search(rf"^{variable}=\(([^)]*)\)", text, re.M).group(1).split()
+            return found(rf"^{variable}=\(([^)]*)\)", text, re.M).group(1).split()
         assert names("DECISION_SWITCH_NAMES") == list(recipe.DECISION_SWITCHES), target
         assert names("REFUSED_SWITCH_NAMES") == list(recipe.REFUSED_SWITCHES), target
         assert names("DEPENDENCY_OPTIONS") == [f"{k}:{v}" for k, v in recipe.DEPENDENCY_OF_OPTION.items()], target
@@ -165,7 +173,7 @@ def _shim(tmp_path, *words, env=None, target="Rockchip"):
     """The stage modules' cmake (the check of every cmake call of a module's own scripts: the runtime layer's
     stage_env.sh, the same for every target since the runner is the framework's), with a fake cmake on PATH."""
     text = (REPO_ROOT / "orchestrator" / "runtime_layer" / "stage_env.sh").read_text(encoding="utf-8")
-    function = re.search(r"^cmake\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
+    function = found(r"^cmake\(\) \{\n.*?^\}\n", text, re.M | re.S).group(0)
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)
     (bindir / "cmake").write_text(FAKE_CMAKE, encoding="utf-8")
@@ -212,5 +220,5 @@ def test_the_shell_s_program_variables_are_the_recipe_s():
     assert refused == names[:12]
     for target in ("Rockchip", "ARM64", "_template"):
         text = (REPO_ROOT / "targets" / target / "modules" / "target_module.sh").read_text(encoding="utf-8")
-        shell = re.compile(re.search(r"^PROGRAM_VARIABLE_PATTERN='([^']*)'$", text, re.M).group(1))
+        shell = re.compile(found(r"^PROGRAM_VARIABLE_PATTERN='([^']*)'$", text, re.M).group(1))
         assert [n for n in names if shell.search(n)] == refused, target

@@ -7,6 +7,7 @@ and the download options per project from recipe.download_options_off.
 import ast
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -31,13 +32,15 @@ def test_the_retry_follows_the_errors_own_flag(monkeypatch):
     client = client_module.LLMClient.__new__(client_module.LLMClient)
     client.adapter = lambda target: Adapter()
     client._setting = lambda key, default=None: default
-    client._calibrate = lambda *a: None
-    client._restore = lambda result, mapping, report: result
+    monkeypatch.setattr(client, "_calibrate", lambda *a: None)
+    monkeypatch.setattr(client, "_restore", lambda result, mapping, report: result)
     client._backoff = lambda attempt: 0.5
     client.sleep = sleeps.append
-    client.logger = SimpleNamespace(info=lambda *a: None)
-    target = SimpleNamespace(local=True, model="m", provider="p")
-    assert client._call(target, object()).text == "ok" and calls == ["m", "m"] and sleeps == [0.5]
+    monkeypatch.setattr(client, "logger", SimpleNamespace(info=lambda *a: None), raising=False)
+    # A stand-in deliberately replaces the target: the retry reads only these fields.
+    target = cast(client_module.Target, SimpleNamespace(local=True, model="m", provider="p"))
+    request: Any = object()   # only handed on to the stand-in adapter
+    assert client._call(target, request).text == "ok" and calls == ["m", "m"] and sleeps == [0.5]
     source = (REPO / "orchestrator/llm/client.py").read_text(encoding="utf-8")
     assert "except (RateLimited, ProviderUnavailable)" not in source
 

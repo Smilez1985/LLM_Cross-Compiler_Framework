@@ -186,12 +186,14 @@ def imports_of(path: Path, modules: Set[str]) -> Iterator[Import]:
         # A module name given as text to a call that imports by name, directly or through the variables and tables
         # the call reads (lazy_attributes' tables, `name = "..."; import_module(name)`, f"{__name__}.{x}" with x a
         # submodule's name).
-        for name in (node.value, f"{source}.{node.value}"):
+        text = node.value
+        assert isinstance(text, str), "_texts_given_to gives text constants only"
+        for name in (text, f"{source}.{text}"):
             if name in modules and name != source:
                 yield Import(source, name, node.lineno, "by_name")
         # A library named as text ("PySide6.QtCore" given to import_module) is imported as well.
-        library = node.value.split(".")[0]
-        if library in THIRD_PARTY_HOMES and all(part.isidentifier() for part in node.value.split(".")):
+        library = text.split(".")[0]
+        if library in THIRD_PARTY_HOMES and all(part.isidentifier() for part in text.split(".")):
             yield Import(source, library, node.lineno, "by_name")
 
 
@@ -510,7 +512,7 @@ def test_the_schemas_define_no_tool_output():
                 names = [alias.name for alias in node.names]
             elif isinstance(node, ast.ClassDef):
                 names = [getattr(base, "id", getattr(base, "attr", "")) for base in node.bases]
-            if "ToolOutput" in names:
+            if "ToolOutput" in names and isinstance(node, (ast.ImportFrom, ast.ClassDef)):   # the two kinds above
                 offenders.append(f"{path.relative_to(REPO_ROOT).as_posix()}:{node.lineno}")
     assert offenders == [], offenders
 

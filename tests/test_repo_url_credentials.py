@@ -6,10 +6,15 @@ redacted (settings_view.shown_repo_url)."""
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 import yaml
+
 from tests.hosts import names_host
+
+if TYPE_CHECKING:
+    from orchestrator.Core.framework import FrameworkManager
 
 AT = "@"
 PASSWORD = "FAKEpassword123"
@@ -100,7 +105,7 @@ def test_the_cli_refuses_with_the_secrets_store_and_lists_redacted(tmp_path, mon
     monkeypatch.setattr(cli_module, "console", Console(file=printed, width=500, color_system=None))
     class Ctx(cli_module.FrameworkContext):
         def require_framework(self):
-            self.framework_manager = SimpleNamespace(config=cfg)
+            self.framework_manager = cast("FrameworkManager", SimpleNamespace(config=cfg))   # a stand-in
             return self
 
     result = CliRunner().invoke(cli_module.cli, ["-q", "config", "repos", "--add", "llama.cpp", WITH_PASSWORD],
@@ -133,7 +138,8 @@ def test_the_gui_refuses_with_security_secrets_in_both_languages(qapp, tmp_path,
         dialog = SettingsDialog(framework, lang=lang)
         try:
             table = dialog.table_repos
-            shown = [[table.item(r, c).text() for c in range(3)] for r in range(table.rowCount())]
+            cells = [[table.item(r, c) for c in range(3)] for r in range(table.rowCount())]
+            shown = [[cell.text() if cell is not None else None for cell in row] for row in cells]
             assert shown == [["old", "https://REDACTED" + AT + "git.example.com/o/r.git", "OLD_REPO_OVERRIDE"]]
             dialog.edit_repo_name.setText("llama.cpp")
             dialog.edit_repo_url.setText(TOKEN_AS_USER)

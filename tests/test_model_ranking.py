@@ -107,6 +107,7 @@ def test_it_is_kept_on_this_computer_only(tmp_path):
     if os.name == "posix":
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     again = mr.load(tmp_path)
+    assert again is not None
     assert again.source == "epoch" and again.rows[0].name == "Strong" and again.fetched == ranking.fetched
     data = json.loads(path.read_text())
     assert data["licence"] == "CC BY 4.0" and "Epoch AI" in data["attribution"]

@@ -893,7 +893,9 @@ class TestSignInMethod:
                                           "opt_in_auth": ["ant_profile"]})
 
     def test_ant_profile_is_opt_in_even_when_a_catalog_forgets_to_say_so(self):
-        preset = ProviderPreset(id="x", label="X", adapter="anthropic", auth=["ant_profile", "api_key"])
+        # the v1 form of `auth`, a list of names, as a catalog file gives it
+        preset = ProviderPreset.model_validate({"id": "x", "label": "X", "adapter": "anthropic",
+                                                "auth": ["ant_profile", "api_key"]})
         assert preset.opt_in_auth == ["ant_profile"]
 
     def test_ant_profile_keeps_its_own_workspace(self, make_client, ant_profile):
@@ -924,7 +926,7 @@ class TestRemovedProviders:
         with pytest.raises(ValueError):
             adapter_class("claude_code")
         with pytest.raises(ValueError):
-            ProviderPreset(id="x", label="X", adapter="claude_code")
+            ProviderPreset.model_validate({"id": "x", "label": "X", "adapter": "claude_code"})
         root = Path(__file__).resolve().parents[1]
         assert not (root / "orchestrator" / "llm" / "providers" / "claude_code.py").exists()
         assert "claude_code" not in (root / "configs" / "llm_providers.yml").read_text(encoding="utf-8").lower()

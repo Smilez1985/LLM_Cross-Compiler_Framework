@@ -17,11 +17,12 @@ import shutil
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
 from orchestrator.Core import community_pack as cp
-from orchestrator.Core.community_manager import (ORIGIN_FIELDS, TARGET_MARKERS, TARGET_ORIGIN, TrustLevel,
+from orchestrator.Core.community_manager import (ORIGIN_FIELDS, TARGET_MARKERS, TARGET_ORIGIN, Provenance, TrustLevel,
                                                  derived_topic, read_provenance)
 from orchestrator.Core.community_pack import PackError, PackManifest, build_manifest
 from test_rag import make_rag  # noqa: F401 - the fixture
@@ -29,6 +30,13 @@ from test_zoo import World, make_target, pack_bytes
 
 PAGES = [{"source": "https://docs.example/npu", "content": "Run the model on the NPU with rknn.", "metadata": {}},
          {"source": "https://docs.example/e2041", "content": "E2041 means the NPU memory ran out.", "metadata": {}}]
+
+
+def provenance(folder: Path) -> Provenance:
+    """The provenance of an installed folder that has one."""
+    prov = read_provenance(folder)
+    assert prov is not None, folder
+    return prov
 
 
 class RecordingRag:
@@ -113,7 +121,8 @@ class TestManifest:
         ({"kind": "knowledge", "topic": "a/b"}, "not a topic"),
     ])
     def test_topic_rules(self, fields, problem):
-        base = {"id": "p", "version": "1.0.0", "author": "a", "license": "MIT", "created": "2026-10-23T00:00:00Z"}
+        base: Dict[str, Any] = {"id": "p", "version": "1.0.0", "author": "a", "license": "MIT",
+                                "created": "2026-10-23T00:00:00Z"}
         with pytest.raises(ValueError, match=problem):
             PackManifest(**base, **fields)
 
@@ -152,7 +161,7 @@ class TestLooseFiles:
         dest = world.cm.finish_install(prepared)
         assert dest == world.cm.knowledge_dir / "rk-npu" / "board-notes"
         assert not path.exists() and world.cm.loose_knowledge() == []
-        prov = read_provenance(dest)
+        prov = provenance(dest)
         assert (prov.trust, prov.topic, prov.target, prov.source) == ("local", "rk-npu", None,
                                                                       "loose file board notes.json")
         assert len(world.rag.snapshots) == 1 and [s for s, _, _ in world.rag.ingested] == [p["source"] for p in PAGES]
@@ -174,7 +183,7 @@ class TestLooseFiles:
         with pytest.raises(PackError, match="topic or a target"):
             world.cm.prepare_sort("rk.json", topic="a", target="Rockchip")
         dest = world.cm.finish_install(world.cm.prepare_sort("rk.json", target="rockchip"))
-        assert dest == world.cm.knowledge_dir / "Rockchip" / "rk" and read_provenance(dest).target == "Rockchip"
+        assert dest == world.cm.knowledge_dir / "Rockchip" / "rk" and provenance(dest).target == "Rockchip"
         assert all(meta["target"] == "Rockchip" and "topic" not in meta for _, _, meta in world.rag.ingested)
 
     @pytest.mark.parametrize("content, problem", [
@@ -271,7 +280,7 @@ class TestInstalledPacks:
         prepared = world.cm.prepare_install("knowledge", "rk-docs")
         assert prepared.topic == "llama.cpp" and not prepared.topic_from_id and "Topic: llama.cpp" in prepared.summary()
         dest = world.cm.finish_install(prepared)
-        assert dest == world.cm.knowledge_dir / "llama.cpp" / "rk-docs" and read_provenance(dest).topic == "llama.cpp"
+        assert dest == world.cm.knowledge_dir / "llama.cpp" / "rk-docs" and provenance(dest).topic == "llama.cpp"
         assert all(meta["topic"] == "llama.cpp" for _, _, meta in world.rag.ingested)
 
     def test_an_older_pack_takes_its_topic_from_its_id_with_the_persons_yes(self, world):
@@ -281,7 +290,7 @@ class TestInstalledPacks:
         assert prepared.topic == "rk-docs" and prepared.topic_from_id
         assert "taken from the pack id" in prepared.summary()
         dest = world.cm.finish_install(prepared)
-        assert dest == world.cm.knowledge_dir / "rk-docs" / "rk-docs" and read_provenance(dest).topic == "rk-docs"
+        assert dest == world.cm.knowledge_dir / "rk-docs" / "rk-docs" and provenance(dest).topic == "rk-docs"
 
     def test_a_pack_installed_before_topic_folders_is_still_read(self, world):
         world.add(knowledge_pack(world, topic="t"), kind="knowledge", pack_id="rk-docs", version="1.0.0")
@@ -366,7 +375,7 @@ class TestTargetKnowledge:
         assert any("knowledge snapshot (2 page(s)) is imported" in n for n in prepared.notes)
         dest = world.cm.finish_install(prepared)
         assert len(world.rag.snapshots) == 1 and len(world.rag.ingested) == 2
-        digest = read_provenance(dest).content_sha256
+        digest = provenance(dest).content_sha256
         for _, _, meta in world.rag.ingested:
             assert (meta["origin_pack"], meta["target"], meta["origin_sha256"]) == (
                 f"{TARGET_ORIGIN}demo-board", "demo-board", digest)
@@ -394,7 +403,7 @@ class TestTargetKnowledge:
         monkeypatch.setattr(cp, "_scan", windows_view)
         dest = world.cm.finish_install(world.cm.prepare_install("target", "demo-board"))
         assert world.cm.last_sync_problem == "" and len(world.rag.ingested) == 2
-        assert all(meta["origin_sha256"] == read_provenance(dest).content_sha256 for _, _, meta in world.rag.ingested)
+        assert all(meta["origin_sha256"] == provenance(dest).content_sha256 for _, _, meta in world.rag.ingested)
         assert [problems for folder, _, _, problems in world.cm.verify_installed() if folder == dest] == [[]]
         (world.cm.knowledge_dir / TARGET_MARKERS / "demo-board.imported").unlink()
         (dest / "knowledge" / "initial_knowledge.json").write_text(json.dumps(PAGES[:1]), encoding="utf-8")

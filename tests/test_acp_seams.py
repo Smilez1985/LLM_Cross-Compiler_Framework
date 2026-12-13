@@ -122,7 +122,8 @@ def test_an_enabled_editor_server_is_asked_again_when_its_command_or_variable_na
     servers = EditorServers(tmp_path / "state")
     base = {"name": "gh", "command": "npx", "args": ["-y", "gh-mcp@1.0.0"], "env": [{"name": "GH_TOKEN", "value": "x"}]}
     (first,) = servers.record([base], editor="Zed")
-    assert servers.set_enabled(first.id, True).enabled
+    enabled = servers.set_enabled(first.id, True)
+    assert enabled is not None and enabled.enabled
     (same,) = servers.record([dict(base, env=[{"name": "GH_TOKEN", "value": "another value"}])], editor="Zed")
     assert same.id == first.id and same.enabled          # only a value changed: the person's choice holds
     (more_env,) = servers.record([dict(base, env=[{"name": "GH_TOKEN", "value": "x"},
@@ -131,7 +132,8 @@ def test_an_enabled_editor_server_is_asked_again_when_its_command_or_variable_na
     assert more_env.env_names == ["GH_TOKEN", "LD_PRELOAD"]
     (other_command,) = servers.record([dict(base, command="/usr/local/bin/other")], editor="Zed")
     assert other_command.id != first.id and not other_command.enabled
-    assert servers.find(first.id).enabled and servers.find(first.id).env_names == ["GH_TOKEN"]
+    found = servers.find(first.id)
+    assert found is not None and found.enabled and found.env_names == ["GH_TOKEN"]
 
 
 def test_an_entry_without_variables_keeps_its_id():
@@ -176,6 +178,7 @@ def test_the_first_start_of_a_fresh_npx_agent_may_take_five_minutes_later_starts
 
 def test_a_started_agent_is_marked_so_its_next_start_is_quick(tmp_path):
     from orchestrator.Core import acp_client
+    from orchestrator.Core.acp_hosts import AgentEntry, LaunchSpec
     calls = []
 
     class Store:
@@ -185,21 +188,12 @@ def test_a_started_agent_is_marked_so_its_next_start_is_quick(tmp_path):
         def mark_started(self, entry):
             calls.append(entry.id)
 
-    class Spec:
-        class entry:
-            id, name, kind = "gem", "Gem", "npx"
-        argv = (sys.executable, str(REPO_ROOT / "tests" / "fixtures" / "acp" / "fake_agent.py"),
-                str(tmp_path / "report.json"))
-        env = dict(os.environ)
-        cwd = REPO_ROOT
-        first_start = True
-        mcp_server = {}
-        channel = ""
-
     acp = pytest.importorskip("acp")
-    Spec.argv = Spec.argv + ("--path", str(Path(acp.__file__).resolve().parent.parent))
-    Spec.cwd = tmp_path
-    session = acp_client.AgentSession(Spec, store=Store(), actor="cli", log_dir=tmp_path / "logs")
+    spec = LaunchSpec(entry=AgentEntry(id="gem", name="Gem", kind="npx"),
+                      argv=(sys.executable, str(REPO_ROOT / "tests" / "fixtures" / "acp" / "fake_agent.py"),
+                            str(tmp_path / "report.json"), "--path", str(Path(acp.__file__).resolve().parent.parent)),
+                      env=dict(os.environ), cwd=tmp_path, mcp_server={}, channel="", first_start=True)
+    session = acp_client.AgentSession(spec, store=Store(), actor="cli", log_dir=tmp_path / "logs")
     try:
         session.start()
     finally:
@@ -215,28 +209,25 @@ def test_a_kill_after_a_stuck_stop_reaps_the_process(tmp_path, monkeypatch):
     stays until the framework exits."""
     from orchestrator.Core import acp_client
     pytest.importorskip("acp")
-    from orchestrator.Core.acp_hosts import AgentEntry
+    from orchestrator.Core.acp_hosts import AgentEntry, LaunchSpec
 
-    class Spec:
-        entry = AgentEntry(id="stuck", name="Stuck", kind="command")
-        argv = (sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
-                "time.sleep(120)")
-        env = {"PATH": os.environ.get("PATH", "")}
-        cwd = tmp_path
-        first_start = False
-        mcp_server = {}
-        channel = ""
+    spec = LaunchSpec(entry=AgentEntry(id="stuck", name="Stuck", kind="command"),
+                      argv=(sys.executable, "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+                            "time.sleep(120)"),
+                      env={"PATH": os.environ.get("PATH", "")}, cwd=tmp_path, mcp_server={}, channel="",
+                      first_start=False)
 
     monkeypatch.setattr(acp_client, "STOP_GRACE", 0.2)
-    session = acp_client.AgentSession(Spec, log_dir=tmp_path / "logs")
+    session = acp_client.AgentSession(spec, log_dir=tmp_path / "logs")
 
     async def spawn():
         import asyncio
-        session.process = await asyncio.create_subprocess_exec(*Spec.argv, stdin=asyncio.subprocess.PIPE,
-                                                               env=Spec.env, cwd=str(tmp_path))
+        session.process = await asyncio.create_subprocess_exec(*spec.argv, stdin=asyncio.subprocess.PIPE,
+                                                               env=spec.env, cwd=str(tmp_path))
 
     session._run(spawn(), 10)
     pid = session.pid
+    assert pid is not None
 
     async def stuck_stop():
         import asyncio

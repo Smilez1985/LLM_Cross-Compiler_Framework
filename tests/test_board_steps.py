@@ -12,12 +12,14 @@ import ast
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
 from orchestrator.runtime.build.verify import Check, VerifyReport
 from orchestrator.runtime.device import measure, person_steps, steps
 from orchestrator.runtime.device.settings import DeploySettings, SettingsError
+from orchestrator.runtime.device.trusted import TrustedDevice
 from orchestrator.runtime.profile import ProfileStore
 from test_device_runtime import (DEVUAN, HOST, LICENCE, PIN, POSIX, RK3566, BoardAudit, FakeDevice,
                                  FakeDeviceExecutor, FakeHostKey, FormatOnlyVerifier, board_builds, plan_for)
@@ -325,8 +327,8 @@ class TestSettings:
         path.write_text("{damaged", encoding="utf-8")
         asked = []
         with pytest.raises(person_steps.BoardStepError) as e:
-            person_steps.settings_to_change(store, "0123456789abcdef",
-                                            may_replace=lambda reason, p, size: asked.append((reason, p, size)))
+            person_steps.settings_to_change(
+                store, "0123456789abcdef", may_replace=lambda reason, p, size: asked.append((reason, p, size)) or False)
         assert e.value.kind == "damaged" and "cannot be used" in str(e.value)
         ((reason, shown, size),) = asked
         from orchestrator.Core.deletion import size_text
@@ -365,7 +367,9 @@ class TestSettings:
     def test_the_cli_asks_the_same_sudo_question(self):
         import inspect
         from orchestrator import cli as cli_module
-        assert "person_steps.SUDO_QUESTION" in inspect.getsource(cli_module.device_settings.callback)
+        callback = cli_module.device_settings.callback
+        assert callback is not None
+        assert "person_steps.SUDO_QUESTION" in inspect.getsource(callback)
 
     def test_the_cli_asks_the_shared_untrusted_model_question(self, monkeypatch):
         """The CLI and the Boards window ask the same words before an untrusted model runs on the board
@@ -378,7 +382,9 @@ class TestSettings:
         monkeypatch.setattr(cli_module, "_interactive", lambda: True)
         monkeypatch.setattr(cli_module.click, "confirm", lambda text, default=None: asked.append((text, default))
                             or False)
-        assert cli_module._bench_choice(None, None, "/home/u", "models/own.gguf", False, "0" * 16, "dietpi") == (
+        # No framework context: a declined question writes no consent, so nothing reads it.
+        no_context = cast(cli_module.FrameworkContext, None)
+        assert cli_module._bench_choice(no_context, None, "/home/u", "models/own.gguf", False, "0" * 16, "dietpi") == (
             "/home/u/models/own.gguf", False, "d" * 64)
         assert asked == [(person_steps.UNTRUSTED_QUESTION.format(path="/home/u/models/own.gguf", user="dietpi"),
                           False)]
@@ -507,6 +513,7 @@ class TestOlderBuildsOnTheBoard:
         items = {i.file_name: i for i in prune.plan.items}
         assert sorted(items) == [self.A, self.B] and "kept to go back by hand" in items[self.B].what
         ticked = choose(prune.plan, [[i.file_name for i in prune.plan.items].index(self.A)])
+        assert ticked is not None
         audit = BoardAudit()
         result = person_steps.remove_board_builds(RemoteShell(dev), accept(ticked, "gui", "permanent"), prune,
                                                   "0123456789abcdef", audit)
@@ -601,7 +608,8 @@ class TestRuntimeSteps:
             raise SourceError("mirror unreachable")
 
         monkeypatch.setattr(steps, "build_runtime", build_runtime)
-        device = SimpleNamespace(device_id="0123456789abcdef", label="Board")
+        # A stand-in for the trusted device: ensure_build reads only its id and label.
+        device = cast(TrustedDevice, SimpleNamespace(device_id="0123456789abcdef", label="Board"))
         with pytest.raises(service.DeviceRuntimeError) as e:
             service.ensure_build(tmp_path, device, RK3566, plan_for(RK3566).build_id, jobs=2, mirror="file:///m")
         assert "The pinned llama.cpp source: mirror unreachable" in str(e.value)
@@ -639,7 +647,8 @@ class TestRuntimeSteps:
         from orchestrator.runtime.device import service
         from orchestrator.runtime.device.package import DeviceRuntimeStore
         DeviceRuntimeStore(tmp_path, "0123456789abcdef").save_record({"build_id": "b" * 64, "install": "user"})
-        device = SimpleNamespace(device_id="0123456789abcdef", label="ZERO 3W")
+        # A stand-in for the trusted device: benchmark reads only its id and label.
+        device = cast(TrustedDevice, SimpleNamespace(device_id="0123456789abcdef", label="ZERO 3W"))
         settings = DeploySettings(ssh_user="dietpi", model="models/q.gguf")
 
         class Client:
@@ -676,7 +685,7 @@ class TestRuntimeSteps:
         monkeypatch.setattr(remote, "deploy_runtime", deploy_runtime)
         build = SimpleNamespace(build_id="b" * 64, plan={"verify": {}})
         packaged = SimpleNamespace(path=Path("/x.tar.gz"), sha256="a" * 64)
-        kwargs = dict(state_dir=tmp_path, device_id="0123456789abcdef", profile=RK3566,
+        kwargs: Dict[str, Any] = dict(state_dir=tmp_path, device_id="0123456789abcdef", profile=RK3566,
                       settings=DeploySettings(ssh_user="dietpi"), build=build, packaged=packaged, source=PIN,
                       arch="arm64", kv_cache="q8_0", bench=steps.BenchChoice("/home/u/m.gguf", True, "c" * 64))
         outcome = steps.install_runtime(object(), **kwargs)

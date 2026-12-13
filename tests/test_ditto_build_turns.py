@@ -75,15 +75,22 @@ def test_a_build_ditto_waited_for_gives_a_turn():
     assert bt.offer(_entry(THIRD, "cancelled", caller="")) == note_text(THIRD, "cancelled")
 
 
+def taken(bt):
+    """The request id of the next turn; there must be one."""
+    turn = bt.take()
+    assert turn is not None
+    return turn[0]
+
+
 def test_no_loop_beyond_the_turns_in_a_row():
     bt = BuildTurns(max_auto_turns=2)
     for rid in (RID, OTHER, THIRD):
         bt.offer(_entry(rid, "done"))
-    assert bt.take()[0] == RID and bt.take()[0] == OTHER
+    assert taken(bt) == RID and taken(bt) == OTHER
     assert bt.take() is None and bt.skipped == 1 and bt.pending() == 0
     bt.person_spoke()
     bt.offer(_entry(FOURTH, "done"))
-    assert bt.take()[0] == FOURTH
+    assert taken(bt) == FOURTH
 
 
 def test_the_note_never_carries_outside_text():

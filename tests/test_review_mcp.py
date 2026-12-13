@@ -20,6 +20,7 @@ import tempfile
 import unicodedata
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 from pydantic import BaseModel
@@ -67,14 +68,17 @@ def no_xdg_config_home(monkeypatch):
 @pytest.fixture
 def registry(tmp_path):
     reg = ToolRegistry(PolicyStore(tmp_path), AuditLog(tmp_path / "audit.db"))
-    reg.writes, reg.builds = [], []
+    writes, builds = [], []
+    # what the fake handlers ran, read by the tests as registry.writes and registry.builds
+    setattr(reg, "writes", writes)
+    setattr(reg, "builds", builds)
     reg.register(ToolSpec("echo", "Echo", "Echo text", ToolTier.READ, In, Out,
                           lambda i: Out(echoed=i.text * i.count), idempotent=True))
     reg.register(ToolSpec("write", "Write", "Writes", ToolTier.LOCAL_WRITE, In, Out,
-                          lambda i: reg.writes.append(i.text) or Out(echoed="written")))
+                          lambda i: writes.append(i.text) or Out(echoed="written")))
     # The real start_build schema with a fake handler, so the test sees exactly what would run.
     reg.register(ToolSpec("start_build", "Start a build", "Starts a build", ToolTier.LOCAL_WRITE, BuildRequestIn,
-                          BuildHandle, lambda i: reg.builds.append(i) or BuildHandle(request_id="r1", status="queued")))
+                          BuildHandle, lambda i: builds.append(i) or BuildHandle(request_id="r1", status="queued")))
     reg.register(ToolSpec("ping", "Ping", "No arguments", ToolTier.LOCAL_WRITE, NoInput, Out,
                           lambda i: Out(echoed="pong")))
     return reg
@@ -628,8 +632,8 @@ def umask():
         os.umask(previous[0])
 
 
-ORIGINAL = {"mcpServers": {"github": {"command": "npx", "env": {"GITHUB_TOKEN": "ghp_secret_token"}}},
-            "globalShortcut": "Ctrl+Space"}
+ORIGINAL: Dict[str, Any] = {"mcpServers": {"github": {"command": "npx", "env": {"GITHUB_TOKEN": "ghp_secret_token"}}},
+                            "globalShortcut": "Ctrl+Space"}
 
 
 def write_original(path, mode=0o600):
@@ -759,10 +763,11 @@ class FakeRegistryContext:
     @staticmethod
     def make(registry):
         from orchestrator import cli as cli_module
+        from orchestrator.Core.framework import FrameworkManager
 
         class Ctx(cli_module.FrameworkContext):
             def require_framework(self):
-                self.framework_manager = SimpleNamespace(tool_registry=registry)
+                self.framework_manager = cast(FrameworkManager, SimpleNamespace(tool_registry=registry))
                 return self
         return Ctx()
 
@@ -930,8 +935,8 @@ class TestAnswersAreBoundToTheCall:
                 first = await client.session.call_tool("write", {"text": "harmless"}, allow_input_required=True)
                 assert isinstance(first, mcp_types.InputRequiredResult), first
                 assert first.input_requests is not None
-                answers = {key: ElicitResult(action="accept", content={"approve": True})
-                           for key in first.input_requests}
+                answers: mcp_types.InputResponses = {
+                    key: ElicitResult(action="accept", content={"approve": True}) for key in first.input_requests}
                 again = await client.session.call_tool("write", {"text": "rm -rf"}, input_responses=answers,
                                                        allow_input_required=True)
                 with pytest.raises(MCPError, match="requestState"):

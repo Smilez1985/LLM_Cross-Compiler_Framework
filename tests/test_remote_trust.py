@@ -17,11 +17,13 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict, cast
 
 import pytest
 
 paramiko = pytest.importorskip("paramiko")
 
+from orchestrator.Core.framework import FrameworkManager  # noqa: E402
 from orchestrator.remote import reasons  # noqa: E402
 from orchestrator.utils import ssh_trust  # noqa: E402
 
@@ -85,7 +87,7 @@ class TestCliDeployRunFirstUse:
         from test_cli_builds import quiet_console
         printed = quiet_console(monkeypatch)
         key = paramiko.ECDSAKey.generate()
-        seen = {"trusted": [], "deploys": [], "key": key}
+        seen: Dict[str, Any] = {"trusted": [], "deploys": [], "key": key}
         dm = DeploymentManager(FakeFramework(config))
         monkeypatch.setattr(ssh_trust, "fetch_host_key", lambda host, port=22, timeout=10.0: key)
         monkeypatch.setattr(ssh_trust, "check_host_key", lambda state, host, port, k: status)
@@ -97,7 +99,9 @@ class TestCliDeployRunFirstUse:
         package.write_bytes(b"zip")
         ctx = cli_module.FrameworkContext()
         ctx._initialized = True
-        ctx.framework_manager = SimpleNamespace(config=config, resolve_path=lambda p: tmp_path / p)
+        # the stand-in has only what the deploy command reads of the framework
+        ctx.framework_manager = cast(FrameworkManager, SimpleNamespace(config=config,
+                                                                       resolve_path=lambda p: tmp_path / p))
         ctx.deployment_manager = dm
         result = CliRunner().invoke(cli_module.cli, ["-q", "deploy", "run", str(package), "--host", HOST, "--user",
                                                      "radxa", *args], obj=ctx, input=answer)

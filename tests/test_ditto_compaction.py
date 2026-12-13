@@ -80,7 +80,8 @@ def test_undo_brings_the_original_back_in_front_of_what_came_after(tmp_path, llm
     assert history.save()
     loaded = ChatHistory.load(path)
     assert json.loads(path.read_text())["version"] == 4 and loaded.compactions == history.compactions
-    assert loaded.undo_compaction()["id"] == "c1"
+    undone = loaded.undo_compaction()
+    assert undone is not None and undone["id"] == "c1"
     assert loaded.messages == [*earlier, *reply.new_messages]
     assert loaded.compactions == [] and loaded.transcript[-1].text == COMPACTION_UNDONE_NOTICE
     assert loaded.undo_compaction() is None, "nothing left to undo"
@@ -153,10 +154,10 @@ def test_the_did_line_reads_in_the_console(tmp_path):
                          params={"window": "8192", "summarized": "6", "kept": "2", "before": "7000",
                                  "after": "2500"})
     line = line_of_feed(StoredEntry(1, entry))
-    assert line.kind == "did" and line.source == "ditto"
+    assert line is not None and line.kind == "did" and line.source == "ditto"
     assert "Compacted the conversation to fit the context window of 8192 tokens: 6 earlier message(s)" in line.text
     german = line_of_feed(StoredEntry(1, entry), lang="de")
-    assert "Kontextfenster von 8192 Token" in german.text
+    assert german is not None and "Kontextfenster von 8192 Token" in german.text
 
 
 # --- the command line ---------------------------------------------------------------------------------------------
@@ -233,8 +234,10 @@ def test_the_context_box_shows_the_overview_and_undoes_with_a_yes(qapp, cli_hist
         assert text.startswith(f"Context window: {WINDOW} tokens, from your setting ai_context_window")
         assert "Compactions kept: 1; the newest, c1" in text and box.btn_undo.isEnabled()
         dialog = box.show_original()
-        assert "A note of decisions." in dialog.findChild(type(dialog.children()[1]), "txt_context_original") \
-            .toPlainText()
+        assert dialog is not None
+        from PySide6.QtWidgets import QPlainTextEdit
+        original = dialog.findChild(QPlainTextEdit, "txt_context_original")
+        assert original is not None and "A note of decisions." in original.toPlainText()
         dialog.close()
         assert box.undo() and "c1" in asked[0]
         assert ChatHistory.load(cli_history.path).compactions == []
@@ -361,4 +364,4 @@ def test_the_tool_lines_read_in_the_console(tmp_path):
             ("activity.context.still_over", {"tokens": "9000", "window": "8192"}, "still needs about 9000")):
         entry = writer.entry("ai_action", FeedSender(role="ditto", caller="ditto"), text_key=key, params=params)
         line = line_of_feed(StoredEntry(1, entry))
-        assert line.kind == "did" and words in line.text
+        assert line is not None and line.kind == "did" and words in line.text

@@ -24,6 +24,7 @@ from orchestrator.tools.audit import AuditLog
 
 SCRIPTS = REPO_ROOT / "scripts"
 _spec = importlib.util.spec_from_file_location("mcp_smoke_check", SCRIPTS / "mcp_smoke_check.py")
+assert _spec is not None and _spec.loader is not None
 smoke = importlib.util.module_from_spec(_spec)
 sys.modules[_spec.name] = smoke  # its dataclasses look their module up
 _spec.loader.exec_module(smoke)
@@ -221,6 +222,7 @@ class TestChecker:
             env.registry.call("check_build_request", call, ToolContext("mcp", session="a"))
             with pytest.raises(ToolError):
                 env.registry.call("check_build_request", {**call, "board": "rk3567"}, ToolContext("mcp", session="a"))
+            assert env.registry.audit is not None
             entries = smoke.read_audit(Path(env.registry.audit.path))
         finally:
             env.close()
@@ -347,6 +349,7 @@ def run_script(tmp_path, claude, extra_env=None, timeout=600):
     env = {**os.environ, "LCF_SMOKE_CLAUDE": str(claude), "LCF_SMOKE_PYTHON": sys.executable,
            "TMPDIR": str(work_tmp), "FAKE_LOG": str(tmp_path / "log"),
            "CLAUDE_CODE_OAUTH_TOKEN": "a-token-the-server-must-never-see", **(extra_env or {})}
+    assert SH is not None
     return subprocess.run([SH, str(SCRIPT)], capture_output=True, text=True, env=env, timeout=timeout,
                           stdin=subprocess.DEVNULL)
 
@@ -355,6 +358,7 @@ def run_script(tmp_path, claude, extra_env=None, timeout=600):
 class TestScript:
 
     def test_posix_sh_syntax(self):
+        assert SH is not None
         assert subprocess.run([SH, "-n", str(SCRIPT)]).returncode == 0
         dash = shutil.which("dash")
         if dash:
