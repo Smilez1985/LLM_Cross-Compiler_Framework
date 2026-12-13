@@ -164,7 +164,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `ditto ask` | Ask Ditto one question |
 | `ditto console` | What Ditto and AI apps type and do, as the Ditto console beside the chat shows it; `--follow` keeps printing |
 | `ditto context` | The context window of Ditto's chat model with its source, the token counting, the compactions (`original`, `undo`) and the cloud cache (`cache`) |
-| `ditto archive` | Ditto's archive of what it learned from tool results: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo` and the `level` that decides when Ditto confirms by itself |
+| `ditto archive` | Ditto's archive of what it learned from tool results: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`, `export` as Markdown and the `level` that decides when Ditto confirms by itself |
 | `ditto eval` | Grade Ditto on fixed test cases, or the knowledge-base search |
 | `ditto runtime install/start/status/stop/import/export/prune` | The managed local model server (llama.cpp, built on this machine) for offline mode |
 | `ditto runtime ensure` | Install Ditto's local model server when it is not there, bare metal or in Docker; `--force` switches the mode |
@@ -1801,6 +1801,7 @@ llm-cli ditto archive confirm ID
 llm-cli ditto archive unconfirm ID
 llm-cli ditto archive delete ID [--yes]
 llm-cli ditto archive undo KEY_OR_ID [--yes]
+llm-cli ditto archive export --to FOLDER [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 llm-cli ditto archive expert [PROVIDER:MODEL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
@@ -1831,6 +1832,7 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 | `confirm ID` / `unconfirm ID` | You confirm an entry, whatever its ground, or take that back (the entry stays). |
 | `delete ID` | Deletes an entry or a copy after a question (No by default; `--yes` skips it). Nothing else deletes an entry but a newer one replacing it. |
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
+| `export --to FOLDER` | Writes the archive as Markdown, one file per topic, readable in any editor or in Obsidian (open the folder as a vault): a new folder `ditto-archive-<UTC time>` inside `FOLDER`, an existing folder on this computer, a USB stick or a network share. A topic is the key before its last part (`target:rk3588`), its file `target/rk3588.md` holds each entry with its sentence, status, ground, value, evidence with origins and other values; `index.md` links every topic. The archive itself is only read, an earlier export is never written over, and the copies kept for `undo` are not exported. `--json` prints the folder and the numbers. Exit code 2 when `FOLDER` is not a folder. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |
 | `ranking` | The public ranking of models kept on this computer, which decides whether an expert is stronger than Ditto's model: its source, the date it gives, when it was fetched, its licence and attribution, and its first places. `--fetch SOURCE` fetches one now, on your request only (never in offline mode, never by an AI app): `lmarena` (LMArena's text leaderboard, CC BY 4.0), `epoch` (Epoch AI's Capabilities Index, CC BY 4.0) or `artificial_analysis` (Artificial Analysis' Intelligence Index with your own free key, the secret `artificial_analysis_api_key`; its terms allow no copy beyond your computer). It is kept on this computer only. |
 | `expert [PROVIDER:MODEL]` | The stronger model asked as an expert about an unconfirmed claim (`ask-expert`): shown with its check, or set with `PROVIDER:MODEL` and `--effort` (default medium); `--clear` sets none. Only you set it. Refused: Ditto's own model, a provider the catalogue does not know, and a model the kept ranking places below or equal to Ditto's (another model of the same provider is fine); a model the ranking does not list gets a warning and you decide. It names the provider's own web search where the framework can switch it on (Anthropic, OpenAI; OpenRouter's is in beta for another endpoint), else the framework's, and the model's price per million tokens with its source and date (OpenRouter's is read from its API before the call; a model without a known price says so). |
@@ -1850,7 +1852,7 @@ llm-cli ditto archive level high
 
 In the GUI: **Ditto > Ditto's Archive...** shows the list with the search box, **Confirmed only**, the status filter and
 **Show the copies of replaced entries**; the selected entry appears in full below it; **Confirm**, **Take
-Confirmation Back**, **Delete...** and **Undo Replacement...** (both ask first, No by default) and the **Level** box
+Confirmation Back**, **Delete...** and **Undo Replacement...** (both ask first, No by default), **Export as Markdown...** and the **Level** box
 with **Set Level** do the rest; the **Model ranking** box with **Fetch** fetches a ranking and the line below shows the
 one kept.
 

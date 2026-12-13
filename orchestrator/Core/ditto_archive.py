@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
+from orchestrator.Core.archive_markdown import MarkdownExport, write_markdown
 from orchestrator.Core.archive_origins import Origins
 from orchestrator.rag.embeddings import check_vectors
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
@@ -575,6 +576,11 @@ class DittoArchive:
             if len(out) >= limit:
                 break
         return out
+
+    def export_markdown(self, destination: Any) -> MarkdownExport:
+        """The archive's export in its Markdown form (Core/archive_markdown.py): one file per topic in a new folder
+        inside the existing folder `destination`; the archive is only read. Returns the MarkdownExport."""
+        return write_markdown(self.entries(kind=""), destination, overview=self.overview())
 
     def overview(self) -> Dict[str, Any]:
         """The numbers the CLI and the window show: entries, confirmed, copies, the level and what it needs."""

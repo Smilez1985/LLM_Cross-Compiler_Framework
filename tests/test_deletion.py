@@ -173,6 +173,7 @@ DELETION_SITES = {
     ("orchestrator/utils/ssh_trust.py", "save_host_keys"): TEMP,   # known_hosts' temporary file when writing fails
     ("orchestrator/Core/deployment_manager.py", "DeploymentManager.create_package"): TEMP,
     ("orchestrator/Core/knowledge_snapshots.py", "_copy_checked"): TEMP,   # an export's unfinished copy
+    ("orchestrator/Core/archive_markdown.py", "write_markdown"): TEMP,     # the archive export's unfinished folder
     ("orchestrator/Core/artifact_output.py", "_copy_verified"): TEMP,      # a save's unfinished copy
     ("orchestrator/Core/hf_hub.py", "HubFetcher.fetch_file"): TEMP,
     ("orchestrator/Core/hf_takeover.py", "_copy_one"): TEMP,   # a take-over's unfinished or unchecked copy

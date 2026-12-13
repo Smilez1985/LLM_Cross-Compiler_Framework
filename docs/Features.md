@@ -1438,6 +1438,15 @@ values kept apart. The origins are worked out again whenever an entry is read, s
 every stored entry. Each other value's reason, what it applies to and whether it still works, issues and pull requests
 stored like Deep Ingest, and forks with their differences and a way to rebuild them follow (see the roadmap).
 
+**Export as Markdown...** in the archive window (or `llm-cli ditto archive export --to FOLDER`) writes the archive as
+Markdown, one file per topic, readable in any editor or in Obsidian ([decision](DESIGN.md#decision-round-145)): choose a
+folder, and a new folder `ditto-archive-<UTC time>` appears in it with `index.md`, which links every topic, and a file
+per topic such as `target/rk3588.md`, with each entry's sentence, status, ground, value, evidence with origins and the
+other values kept apart. Open the folder as a vault in Obsidian, or open `index.md` in any editor. It is a copy for
+reading: the archive stays the one store and is not changed, an earlier export is never written over, and the copies
+kept for **Undo Replacement...** are not exported. Importing an export, and snapshots of the archive, follow (see the
+roadmap).
+
 ### The chat panel
 
 The chat sits in a panel on the right of the main window; the former **AI Chat** tab moved there and nothing it did
