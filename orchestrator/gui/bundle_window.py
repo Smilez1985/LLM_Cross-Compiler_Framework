@@ -297,6 +297,7 @@ class BundleWindow(BoardSteps, QDialog):
         self.tbl_store.setRowCount(len(self.rows))
         for r, row in enumerate(self.rows):
             last = "; ".join(f"{d}: {b['last']}" + (f" ({b['gateway']})" if b.get("gateway") else "")
+                             + (f" [{b['report']}]" if b.get("report") else "")
                              for d, b in row["boards"].items()) or self._t("boards.dash")
             cells = (row["bundle_id"], row["device_id"],
                      ", ".join(f"{c['id']} ({c['block']})" for c in row["components"]), row["mode"],

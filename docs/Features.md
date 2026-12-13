@@ -872,7 +872,7 @@ licence terms shows them in full and is used only after you accept them; one wit
 board installs only the unprivileged steps, each only once (a second run changes nothing, a run cut off continues),
 writes only what changed and keeps what you changed on the board: a file you edited there (the start script, a
 model) stays, and the new version goes beside it as `<name>.llmcf-new` with a line that says so; undoing keeps your
-file too and removes only that `.llmcf-new`. It shows a dry run, a status, a rollback and an uninstall of its own steps. The root actions (the account of a
+file too and removes only that `.llmcf-new`. The stored bundles (`bundle list`, the list in the window) show per board its last run with what of its report you need to know, in brackets: the files kept, the steps that failed and those that need root; the rest of the report stays in the installer's log on the board. It shows a dry run, a status, a rollback and an uninstall of its own steps. The root actions (the account of a
 component, its autostart unit, its memory and CPU limits) run only through llmcf-install, the framework's root
 helper in Rust, which the bundle carries signed; it runs only from a fixed root-owned place that the board's root readiness sets up like a dependency (sudo if missing, the program, a sudo rule for it only; its plan first, your yes, Prepare root... in the Board bundle window or `llmcf bundle prepare-root`): it shows its own plan, and after a second yes for them it runs as
 root through `sudo -n` (in private mode you may instead type the board account's password once for this run; it is
@@ -1959,7 +1959,7 @@ The managed runtime gives Ditto a local model without any cloud account. It is c
 commands:
 
 - **Status:** what `ditto runtime status` shows (hardware, mode, the build in use and its checks, problems and the
-  rebuild advice, the self-built plan, the prebuilt option, the server with address, model and context, the
+  rebuild advice, what the last install named as problems with its time (until the next install), the self-built plan, the prebuilt option, the server with address, model and context, the
   recommended and the chosen model, the log file), in your language; **Check again** reads it again. In **Tools >
   Configure AI Agent (Ditto)...**, **Status and more...** opens the same window.
 - **Install, check or switch:** the box "Ditto's local server" (also in **Tools > Configure AI Agent (Ditto)...**)

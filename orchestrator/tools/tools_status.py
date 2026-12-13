@@ -153,6 +153,10 @@ class LocalRuntimeSection(BaseModel):
     tier: Optional[str] = None
     rebuild: Optional[str] = None
     problems: List[str] = Field(default_factory=list)
+    last_install_problems: List[str] = Field(default_factory=list, description="What the last self-built install "
+                                             "named as problems (a GPU build not built or failed, the CPU build "
+                                             "active instead), kept until the next install")
+    last_install_at: Optional[str] = None
     benchmarks: List["BenchmarkSummary"] = Field(default_factory=list,
                                                  description="The newest llama-bench runs on this computer")
 
@@ -545,6 +549,9 @@ def local_runtime_section(framework) -> LocalRuntimeSection:
                                   healthy=status.healthy, model=status.model, tier=status.tier, mode=mode,
                                   rebuild=_scrub_paths(status.rebuild) if status.rebuild else None,
                                   problems=[_scrub_paths(p) for p in status.problems][:20])
+    last = getattr(status, "last_install", None) or {}
+    section.last_install_problems = [_scrub_paths(str(p)) for p in last.get("problems") or []][:10]
+    section.last_install_at = str(last.get("at"))[:40] if last.get("problems") else None
     if image:  # the image's name and how it was made: no path and no user name
         section.docker_image = sanitize_untrusted(str(image.get("tag") or ""), 120) or None
         section.docker_made_by = image.get("made_by") if image.get("made_by") in ("repackaged", "rebuilt") else None

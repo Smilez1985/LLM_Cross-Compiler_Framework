@@ -778,6 +778,13 @@ def test_a_file_the_person_changed_is_kept_and_the_new_version_put_beside_it(tmp
     kept = _kept(again)
     assert {(k["step"], k["what"].split(" ")[0]) for k in kept} == {("start", "llm"), ("file", "llm")}
     assert all("the new version was put beside it as" in k["what"] for k in kept), kept
+    # what the person needs to know of the run stays with the board's record of the bundle, not only in the job record
+    from orchestrator.runtime.bundle.service import bundle_rows
+    record = store.boards(built.bundle_id)[DEVICE]["report"]
+    assert record["result"] == "ok" and record["changed"] == 2
+    assert sorted(line["state"] for line in record["lines"]) == ["kept", "kept"]
+    shown, = [row["boards"][DEVICE]["report"] for row in bundle_rows(store) if row["bundle_id"] == built.bundle_id]
+    assert shown == "your changed files kept, the new version beside each as .llmcf-new: llm model.gguf, llm start"
     assert start.read_text() == mine and (llm / "start.sh.llmcf-new").read_text() == shipped
     assert (llm / "model.gguf").read_bytes() == b"GGUF my own fine-tune"
     assert (llm / "model.gguf.llmcf-new").read_bytes() == GGUF
@@ -844,3 +851,21 @@ def test_a_block_the_signed_index_revoked_is_not_used(tmp_path):
     catalog = blk.load_catalog(app, index=Index())
     assert catalog.get("stt-indexed") is None and any("revoked" in n for n in catalog.notes), catalog.notes
     assert _block(blk.load_catalog(app), "stt-indexed").trust == "indexed"
+
+
+def test_the_board_record_keeps_only_the_useful_lines_of_an_installer_report():
+    """DESIGN round 145, item 3: the kept files, failures and what needs root stay with the board's record; the lines
+    of what was done or already there stay in the installer's log on the board."""
+    from orchestrator.runtime.bundle.board import report_record
+    from orchestrator.runtime.bundle.service import report_text
+    found = inst.report("\n".join([
+        "llmcf-bundle: done file llm model.gguf",
+        "llmcf-bundle: already file stt model.bin",
+        "llmcf-bundle: failed service llm (systemctl refused)",
+        "llmcf-bundle: needs-root root llm clock (llmcf-install)",
+        "llmcf-bundle: result=partial changed=1 one step failed"]))
+    record = report_record(found)
+    assert record["result"] == "partial" and record["changed"] == 1
+    assert [line["state"] for line in record["lines"]] == ["failed", "needs-root"]
+    assert report_text(record) == "failed: llm service; needs root: llm clock"
+    assert report_text(None) == "" and report_text({"lines": []}) == ""

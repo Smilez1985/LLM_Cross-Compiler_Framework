@@ -207,6 +207,21 @@ class TestInstall:
         assert any("vulkan build failed" in p and "CPU build stays active" in p for p in result.problems)
         assert rt.installed().backend == "cpu"
 
+    def test_the_problems_of_an_install_stay_with_the_runtime_until_the_next_install(self, tmp_path, no_source):
+        """What only the job record held (DESIGN round 145, item 3): the status shows why the GPU build is not active,
+        after the job and its record are gone; an install without problems clears it."""
+        from orchestrator.runtime.runtime_overview import RuntimeOverview
+        rt = runtime(tmp_path, executor=FakeExecutor(fail={"vulkan"}))
+        rt.install()
+        last = rt.status().last_install
+        assert last["at"] and any("vulkan build failed" in p for p in last["problems"]), last
+        view = RuntimeOverview(status=rt.status(), hardware=None, backend="vulkan", backend_reason="", prebuilt=None,
+                               model=None, tier_reason="", preferred=None)
+        assert view.install_problems() == last["problems"]
+        fixed = runtime(tmp_path, executor=FakeExecutor())
+        fixed.install()
+        assert fixed.status().last_install["problems"] == [] and fixed.installed().backend == "vulkan"
+
     def test_a_failed_cpu_build_activates_nothing(self, tmp_path, no_source):
         rt = runtime(tmp_path, executor=FakeExecutor(fail={"cpu"}))
         with pytest.raises(LocalRuntimeError, match="cpu build failed"):

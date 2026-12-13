@@ -949,7 +949,7 @@ dieses Frameworks aufbewahrt; sein Installer auf dem Board installiert nur die S
 einmal (ein zweiter Lauf ändert nichts, ein abgebrochener macht weiter), schreibt nur, was sich geändert hat, und
 behält, was du auf dem Board geändert hast: Eine Datei, die du dort bearbeitet hast (das Startskript, ein Modell),
 bleibt, und die neue Version kommt als `<name>.llmcf-new` daneben, mit einer Zeile, die das sagt; das
-Rückgängigmachen behält deine Datei ebenfalls und entfernt nur dieses `.llmcf-new`. Er zeigt einen Probelauf, einen Status, ein
+Rückgängigmachen behält deine Datei ebenfalls und entfernt nur dieses `.llmcf-new`. Die gespeicherten Bündel (`bundle list`, die Liste im Fenster) zeigen je Board seinen letzten Lauf mit dem, was du aus seinem Bericht wissen musst, in Klammern: die behaltenen Dateien, die gescheiterten Schritte und die, die Root brauchen; der Rest des Berichts bleibt im Protokoll des Installers auf dem Board. Er zeigt einen Probelauf, einen Status, ein
 Zurückrollen und ein Deinstallieren seiner eigenen Schritte. Die Root-Aktionen (das Konto eines Bestandteils,
 seine Autostart-Unit, seine Speicher- und CPU-Grenzen) laufen nur über llmcf-install, den Root-Helfer des Frameworks
 in Rust, den das Bündel signiert mitbringt: Er zeigt seinen eigenen Plan und läuft nach einem zweiten Ja dafür über
@@ -2156,7 +2156,7 @@ Aufruf gelesen).
 wie die Befehle:
 
 - **Status:** was `ditto runtime status` zeigt (Hardware, Betriebsart, der Build in Gebrauch und seine Prüfungen,
-  Probleme und der Rat zum Neubau, der Plan für den eigenen Build, das fertige Archiv, der Server mit Adresse, Modell
+  Probleme und der Rat zum Neubau, was die letzte Installation als Probleme nannte, mit ihrer Zeit (bis zur nächsten Installation), der Plan für den eigenen Build, das fertige Archiv, der Server mit Adresse, Modell
   und Kontext, das empfohlene und das gewählte Modell, die Protokolldatei), in deiner Sprache; **Noch einmal prüfen**
   liest ihn neu. In **Tools > Configure AI Agent (Ditto)...** öffnet **Status und mehr...** dasselbe Fenster.
 - **Installieren, prüfen oder wechseln:** der Bereich „Dittos lokaler Server“ (auch in **Tools > Configure AI Agent

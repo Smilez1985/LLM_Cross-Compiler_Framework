@@ -512,9 +512,36 @@ def bundle_rows(store: gen.BundleStore) -> List[Dict[str, Any]]:
                      "components": [{"id": c.id, "block": c.block, "kind": c.kind} for c in m.components],
                      "root_actions": [a.action for a in m.root_actions],
                      "boards": {d: {"last": str((e or {}).get("last", "")), "at": str((e or {}).get("at", "")),
-                                    "gateway": gateway_text((e or {}).get("gateway"))}
+                                    "gateway": gateway_text((e or {}).get("gateway")),
+                                    "report": report_text((e or {}).get("report"))}
                                 for d, e in sorted(store.boards(m.bundle_id).items())}})
     return rows
+
+
+REPORT_WORDS = (("kept", "your changed files kept, the new version beside each as .llmcf-new"),
+                ("would-keep", "your changed files would be kept"), ("failed", "failed"), ("needs-root", "needs root"))
+
+
+def _named(line: dict) -> str:
+    """What a report line names, without its explanation: "llm model.gguf", or the component and step ("llm start")."""
+    head = str(line.get("what") or "").split(" (", 1)[0].strip()
+    if " " not in head:
+        head = f"{head} {line.get('step') or ''}".strip()
+    return head[:80]
+
+
+def report_text(found: Any) -> str:
+    """The installer report kept in a board's record (board.report_record) as a short label ("" when there is none or
+    it names nothing worth showing): per kept state its words and what it names (fixed words and the report's own)."""
+    if not isinstance(found, dict):
+        return ""
+    lines = [line for line in found.get("lines") or [] if isinstance(line, dict)]
+    out = []
+    for state, words in REPORT_WORDS:
+        named = [_named(line) for line in lines if line.get("state") == state]
+        if named:
+            out.append(f"{words}: {', '.join(named[:5])}" + (f" (+{len(named) - 5})" if len(named) > 5 else ""))
+    return "; ".join(out)
 
 
 def gateway_text(found: Any) -> str:
@@ -576,7 +603,7 @@ __all__ = ["CHANGING_ACTIONS", "COMPONENT_QUESTION", "DEPLOY_QUESTION", "ENTERPR
            "PASSWORD_PROMPT", "ROLLBACK_QUESTION", "ROOT_CHANGING_ACTIONS", "ROOT_QUESTION",
            "ROOT_ROLLBACK_QUESTION", "ROOT_UNINSTALL_QUESTION", "UNINSTALL_QUESTION", "accept_terms", "assignments",
            "board_contact", "build_components", "build_for", "bundle_rows", "catalog_sources", "component_pin",
-           "component_question", "device_profile", "engine_client", "framework_programs", "gateway_text",
+           "component_question", "device_profile", "engine_client", "framework_programs", "gateway_text", "report_text",
            "helper_for", "needed_projects", "needs_current_script", "password_allowed", "plan_for_device", "question", "readiness_on_board",
            "ready_remove_on_board", "ready_setup_on_board", "revoked_blocks", "root_count", "root_question",
            "run_on_board", "run_root_on_board", "runtime_for", "selection_from"]

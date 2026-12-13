@@ -165,6 +165,8 @@ class RuntimeStatus(BaseModel):
     container: Optional[str] = None                      # the running server container's name (Docker mode)
     installed: Optional[InstalledRuntime] = None
     problems: List[str] = Field(default_factory=list)   # why a stored build cannot be used
+    # the problems the last self-built install named (store.note_install: a GPU build not built or failed) and when
+    last_install: Dict[str, Any] = Field(default_factory=dict)
     rebuild: Optional[str] = None                        # "required: ..." / "recommended: ..." (decision D16)
     running: bool = False
     healthy: bool = False
@@ -1465,7 +1467,7 @@ class LocalLLMRuntime:
         installed, problems = self.resolve_installed()
         record = self.mode_record()
         status = RuntimeStatus(build=self.build, installed=installed, problems=problems, log_file=self.log_file,
-                               mode=self.mode(),
+                               mode=self.mode(), last_install=self.store.last_install(),
                                docker=record.get("docker") if record.get("mode") == "docker" else None)
         if check_rebuild and installed is not None and installed.build_id:
             status.rebuild = self.rebuild_advice()
