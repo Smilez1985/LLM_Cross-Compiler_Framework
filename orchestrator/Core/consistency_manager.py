@@ -9,7 +9,7 @@ do), what was compared and what could not be compared. It is pure: the build ser
 `BuildService.preflight_for`) gathers the inputs and runs it at every build start, in the build plan of an AI caller's
 question (Core/build_plan.py) and for `llm-cli build preflight` and the Builder's Pre-flight check button.
 
-Two probes, each for what it can tell:
+Two probes, each for what it can tell, and the lessons of earlier failed builds:
 - this computer (only a GPU build): the CUDA version of the target's GPU image (`gpu_image`) against the CUDA version
   the NVIDIA driver reports (NVIDIA_DRIVER_CUDA_MAX: the driver's place in NVIDIA's compatibility matrix). A newer
   CUDA major version than the driver supports stops (the CUDA runtime refuses a driver of an older major version);
@@ -18,6 +18,10 @@ Two probes, each for what it can tell:
 - the board's probe (the board the build is for): the format's `sdk:` declaration of the target's capabilities
   (schemas/targets.py SdkNeeds). The NPU driver below its minimum stops, below the recommended version it is a
   warning; the board's runtime older than the toolkit (or of another major version) is a warning.
+
+- Ditto's archive (Core/build_lessons.py): each lesson of an earlier build with the same target, format, quantization
+  and target pins that failed with a cause of the self-healing pattern library is a warning that names the cause and
+  the library's step (DESIGN round 145).
 
 Only what makes the build or its result fail for certain stops; a value a probe does not have is listed as not checked,
 never guessed. Probe values are untrusted: only versions that parse as numbers are compared and shown.
@@ -36,11 +40,12 @@ from orchestrator.runtime.catalog import version_tuple
 
 # The closed codes of a finding: the facts catalogue's warning preflight_error names one of them as its `check`
 STOP_CODES = ("cuda_driver", "npu_driver")
-WARNING_CODES = ("cuda_minor", "no_nvidia_gpu", "no_gpu_image", "npu_driver_old", "npu_runtime")
+WARNING_CODES = ("cuda_minor", "no_nvidia_gpu", "no_gpu_image", "npu_driver_old", "npu_runtime", "known_failure")
 CODES = STOP_CODES + WARNING_CODES
 
 THIS_COMPUTER = "this computer"
 THE_BOARD = "the board"
+EARLIER_BUILDS = "earlier builds"
 
 _CUDA_ARG = re.compile(r"^\s*ARG\s+CUDA_VERSION\s*=\s*\"?(\d{1,2}\.\d{1,3}(?:\.\d{1,3})?)\"?\s*$", re.MULTILINE)
 _CUDA_IMAGE = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*\S*nvidia/cuda:(\d{1,2}\.\d{1,3}(?:\.\d{1,3})?)", re.MULTILINE |
@@ -299,11 +304,14 @@ def _board_findings(result: Preflight, fmt: str, sdk: Any, board: Any, board_nam
 
 
 def check(*, fmt: str, board_name: Optional[str] = None, use_gpu: bool = False, sdk: Any = None,
-          board_profile: Any = None, host_profile: Any = None, image: Optional[GpuImage] = None) -> Preflight:
+          board_profile: Any = None, host_profile: Any = None, image: Optional[GpuImage] = None,
+          lessons: Optional[List[Any]] = None, lessons_unchecked: str = "") -> Preflight:
     """The pre-flight check of one build. `fmt`: the format; `board_name`: the board's id or label for the texts;
     `use_gpu`: a GPU build (this computer's GPU is passed into the build); `sdk`: the format's SdkNeeds (None: nothing
     of the board is compared); `board_profile`: the board's probe (a HardwareProfile, None: none stored);
-    `host_profile`: this computer's probe (None: not probed); `image`: the target's GPU image (gpu_image)."""
+    `host_profile`: this computer's probe (None: not probed); `image`: the target's GPU image (gpu_image);
+    `lessons`: the lessons of earlier failed builds with the same fingerprint (Core/build_lessons.py Lesson; None: not
+    looked at, with `lessons_unchecked` saying why)."""
     result = Preflight()
     fid = str(fmt or "").strip().lower()
     shown = str(board_name or "the board")
@@ -311,8 +319,23 @@ def check(*, fmt: str, board_name: Optional[str] = None, use_gpu: bool = False, 
         _host_findings(result, host_profile, image or GpuImage(False))
     if sdk is not None:
         _board_findings(result, fid, sdk, board_profile, shown)
+    _lesson_findings(result, lessons, lessons_unchecked)
     return result
 
 
-__all__ = ["CODES", "Finding", "GpuImage", "Preflight", "STOP_CODES", "THE_BOARD", "THIS_COMPUTER",
+def _lesson_findings(result: Preflight, lessons: Optional[List[Any]], unchecked: str) -> None:
+    """Each lesson of an earlier failed build with the same fingerprint is a warning that names it and the pattern
+    library's step (DESIGN round 145: a failure must not happen a second time; the person decides, the build is not
+    stopped, since the cause may be gone)."""
+    if lessons is None:
+        if unchecked:
+            result.unchecked.append(unchecked)
+        return
+    result.checked.append("earlier failed builds of this target, format, quantization and target pins")
+    for lesson in lessons:
+        result.findings.append(Finding("known_failure", False, EARLIER_BUILDS, lesson.text(),
+                                       "Do the step before you start, or the build may fail the same way again."))
+
+
+__all__ = ["CODES", "EARLIER_BUILDS", "Finding", "GpuImage", "Preflight", "STOP_CODES", "THE_BOARD", "THIS_COMPUTER",
            "WARNING_CODES", "check", "gpu_image"]

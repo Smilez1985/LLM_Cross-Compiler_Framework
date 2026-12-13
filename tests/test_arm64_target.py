@@ -524,7 +524,10 @@ def test_a_build_request_passes_the_pre_flight_check_without_sdk_findings(servic
     from orchestrator.Core.build_service import BuildService
     probe = {"bcm2711": service.pi4, "bcm2712": service.pi5, "bcm2837": service.zero2w}[board]
     result = service.preflight_for("ARM64", "gguf", board, probe)
-    assert result.findings == [] and not result.stopped and result.unchecked == []
+    # the only thing not checked is the lessons of earlier failed builds: this framework has no archive (no knowledge
+    # base), and the check says so (tests/test_build_lessons.py)
+    assert result.findings == [] and not result.stopped
+    assert [u for u in result.unchecked if not u.startswith("earlier failed builds")] == []
     request = BuildService.request_in(model="Qwen/Qwen2.5-0.5B-Instruct", target="ARM64", format="gguf",
                                       board=board, probe=probe)
     service.start_build(request, local_paths=True)

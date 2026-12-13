@@ -242,9 +242,12 @@ class TestRecorder:
     def test_a_build_that_ended_done_in_this_process_is_offered_as_get_build_status_shows_it(self):
         archive = FakeArchive()
         recorder = ArchiveRecorder(cast(DittoArchive, archive), lambda target: object())   # the fake archive
-        recorder.status_of = lambda rid: status(healed(), request_id=rid)
-        recorder.on_build_end({"request_id": "req_0123abcd", "end_reason": "done"})
-        recorder.on_build_end({"request_id": "req_0123abce", "end_reason": "failed"})
+        # a failed one is offered too (its lesson, tests/test_build_lessons.py), but heals nothing; a cancelled one is
+        # not looked at
+        ends = {"req_0123abcd": "done", "req_0123abce": "failed", "req_0123abcf": "cancelled"}
+        recorder.status_of = lambda rid: status(healed(), request_id=rid, end_reason=ends[rid])
+        for rid, end in ends.items():
+            recorder.on_build_end({"request_id": rid, "end_reason": end})
         assert recorder.flush(10)
         assert [c.evidence for c in archive.recorded] == [["build:req_0123abcd"]]
 

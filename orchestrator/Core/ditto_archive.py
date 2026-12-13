@@ -524,6 +524,16 @@ class DittoArchive:
             return self._entry(found[0]) if found and (found[0].payload or {}).get("key") else None
         return self._run(read)
 
+    def read_keys(self, keys: List[str]) -> List[ArchiveEntry]:
+        """The stored entries of these keys (one read by their ids, no search and no embedding: the pre-flight check's
+        lessons, Core/build_lessons.py); a key without an entry is left out."""
+        wanted = [k for k in dict.fromkeys(keys) if valid_key(k)]
+
+        def read(store: Any) -> List[ArchiveEntry]:
+            found = store.retrieve([entry_id(k) for k in wanted], with_vectors=False) if wanted else []
+            return [self._entry(r) for r in found if (r.payload or {}).get("key") in wanted]
+        return self._run(read)
+
     def resolve_id(self, text: str) -> str:
         """The id an `ids` text names: a whole id, or the beginning of one (six characters or more) that only one entry
         or copy has. ArchiveError for none or for several."""

@@ -28,7 +28,7 @@ from orchestrator.Core.orchestrator import (BuildQueueFull, BuildRequest, Orches
                                             WorkflowState, WorkflowType)
 from orchestrator.schemas.build import (ArtifactDetails, ArtifactFile, ArtifactList, ArtifactOut, BuildHandle,
                                         BuildList, BuildRequestIn, BuildStatusOut, ClientProposalOut,
-                                        FormatSummary, HealedStep, LogTail, PendingHealing, RequestSummary,
+                                        FailedWith, FormatSummary, HealedStep, LogTail, PendingHealing, RequestSummary,
                                         StartedIn, TargetList, TargetOut)
 from orchestrator.schemas.targets import TargetCapabilities
 from orchestrator.tools.local_files import (LocalFileError, LocalFiles, LocalInputs, is_path, labels_hint,
@@ -382,7 +382,8 @@ class BuildService:
                 created=p.created) for p in getattr(state, "client_proposals", [])],
             owner=owner_actor(getattr(state, "owner", "")) or None,
             request=RequestSummary(**getattr(state, "summary", {})) if getattr(state, "summary", None) else None,
-            end_reason=self._end_reason(state), healed=self._healed(getattr(state, "healed", None)))
+            end_reason=self._end_reason(state), healed=self._healed(getattr(state, "healed", None)),
+            failed_with=self._failed_with(getattr(state, "failed_with", None)))
 
     @staticmethod
     def _healed(value: Any) -> Optional[HealedStep]:
@@ -390,6 +391,13 @@ class BuildService:
         from orchestrator.Core.self_healing_manager import healed_of
         found = healed_of(value)
         return HealedStep(**found) if found else None
+
+    @staticmethod
+    def _failed_with(value: Any) -> Optional[FailedWith]:
+        """A failed build's fingerprint and cause, in closed words only (build_lessons.failed_with_of)."""
+        from orchestrator.Core.build_lessons import failed_with_of
+        found = failed_with_of(value)
+        return FailedWith(**found) if found else None
 
     def _end_reason(self, state: WorkflowState) -> Optional[EndReason]:
         """The request's end reason (the orchestrator's one rule, Core/build_end.py), None while it runs."""
@@ -558,7 +566,8 @@ class BuildService:
                                    format=summary.get("format"), board=summary.get("board"),
                                    quantization=summary.get("quantization"),
                                    optimization=summary.get("optimization"), revision=summary.get("revision")),
-            process="other", started_in=self._program(record), healed=self._healed(record.get("healed")))
+            process="other", started_in=self._program(record), healed=self._healed(record.get("healed")),
+            failed_with=self._failed_with(record.get("failed_with")))
 
     @staticmethod
     def _program(record: Dict[str, Any]) -> StartedIn:
@@ -933,10 +942,12 @@ class BuildService:
     # --- the pre-flight check before a build (Core/consistency_manager.py) ---------------------------------------
 
     def preflight_for(self, target: str, fmt: str, board: Optional[str] = None, probe: Optional[str] = None,
-                      use_gpu: bool = False, *, local_paths: bool = True):
+                      use_gpu: bool = False, *, local_paths: bool = True, quantization: Optional[str] = None):
         """The pre-flight check of a build of `target` in `fmt` for `board` (its probe: `probe`, else the board's newest
         stored probe) with or without the GPU: consistency_manager.Preflight. The format and board are normalized as
         start_build does; a target without capabilities has no SDK declaration, so only a GPU build is compared.
+        The lessons of earlier failed builds with the same fingerprint (`quantization` None: the target's default type;
+        Core/build_lessons.py) come from Ditto's archive (lessons_of).
         BuildServiceError for a target, format or probe start_build would refuse too."""
         from orchestrator.Core import consistency_manager as preflight
         target_id = self.resolve_target(target)
@@ -963,17 +974,42 @@ class BuildService:
             args = docker.get("build_args") if isinstance(docker, dict) else None
             image = preflight.gpu_image(Path(folder) if folder is not None else None,
                                         args if isinstance(args, dict) else None)
+        lessons, unchecked = self.lessons_of(target_id, fid, quantization)
         return preflight.check(fmt=fid, board_name=board, use_gpu=bool(use_gpu), sdk=sdk, board_profile=profile,
-                               host_profile=self.host_profile() if use_gpu else None, image=image)
+                               host_profile=self.host_profile() if use_gpu else None, image=image, lessons=lessons,
+                               lessons_unchecked=unchecked)
+
+    def lessons_of(self, target_id: str, fmt: str, quantization: Optional[str]):
+        """(the lessons of earlier failed builds with this fingerprint, None and why when they could not be read): the
+        target's pins from its folder, the lessons from Ditto's archive (Core/build_lessons.py)."""
+        from orchestrator.Core.build_lessons import fingerprint, lessons_for, target_pins
+        tm = self._targets()
+        try:
+            folder = tm.folder_of(target_id) if hasattr(tm, "folder_of") else None
+        except Exception:  # noqa: BLE001 - a stand-in registry or a folder that vanished: no pins
+            folder = None
+        found = fingerprint(target_id, fmt, quantization, target_pins(Path(folder) if folder is not None else None))
+        if found is None:
+            return None, "earlier failed builds: the target's folder gives no fingerprint, so none were looked at."
+        archive = getattr(self.framework, "ditto_archive", None)
+        if archive is None:
+            return None, ("earlier failed builds: Ditto's archive is not set up (it needs the knowledge base), so none "
+                          "were looked at.")
+        try:
+            return lessons_for(archive, found), ""
+        except Exception as e:  # noqa: BLE001 - an archive that cannot be opened is said, never guessed
+            self.logger.info(f"The archive's lessons could not be read: {redact_secrets(str(e))}")
+            return None, "earlier failed builds: Ditto's archive could not be opened, so none were looked at."
 
     def _preflight_gate(self, target: str, fmt: str, board: Optional[str], probe: Optional[str], use_gpu: bool, *,
                         local_paths: bool, ignore: bool = False,
-                        accepted: Optional[List[str]] = None) -> List[str]:
+                        accepted: Optional[List[str]] = None, quantization: Optional[str] = None) -> List[str]:
         """The pre-flight check at a build's start: the notes the started build keeps in its warnings, or
         PreflightStopped. A stop goes on only when the person overrides it from their own window (`ignore`, never for
         an AI caller) or, for an AI caller, when the person accepted exactly these stops in the start question
         (`accepted`: the stop codes the question showed)."""
-        result = self.preflight_for(target, fmt, board, probe, use_gpu, local_paths=local_paths)
+        result = self.preflight_for(target, fmt, board, probe, use_gpu, local_paths=local_paths,
+                                    quantization=quantization)
         if not result.stopped:
             return result.notes()
         if local_paths and ignore:
@@ -2175,7 +2211,8 @@ class BuildService:
                                     field="output_dir" if output_dir is not None else "priority")
         req, inputs = self._validated(request, local_paths)
         notes = self._preflight_gate(req.target, req.format, req.board, req.probe, req.use_gpu,
-                                     local_paths=local_paths, ignore=ignore_preflight, accepted=preflight_accepted)
+                                     local_paths=local_paths, ignore=ignore_preflight, accepted=preflight_accepted,
+                                     quantization=req.quantization)
         if level is None:
             level = OptimizationLevel(self.optimization_for(req))
         flags = self._flag_decision(request, local_paths, flag_decision, remember_flags, flag_channel)
@@ -2427,7 +2464,7 @@ class BuildService:
                                      getattr(configuration, "target_board", None),
                                      getattr(configuration, "hardware_probe", None),
                                      bool(getattr(configuration, "use_gpu", False)), local_paths=True,
-                                     ignore=ignore_preflight)
+                                     ignore=ignore_preflight, quantization=getattr(configuration, "quantization", None))
         quantization = getattr(configuration, "quantization", None)
         branch = getattr(configuration, "model_branch", None)
         build_request = BuildRequest(
