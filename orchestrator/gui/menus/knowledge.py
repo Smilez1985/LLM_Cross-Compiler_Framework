@@ -55,6 +55,10 @@ CLI_PATHS: Dict[str, str] = {
     "knowledge add-private": "btn_knowledge_private_add",       # the button, or the file dragged into the window
     "knowledge add-private --source": "edt_knowledge_private_source",
     "knowledge remove-private": "btn_knowledge_private_remove",
+    # the corrections the person accepted (Ditto proposes, the person decides; DESIGN, Correcting with Ditto)
+    "knowledge corrections": "tbl_knowledge_corrections",   # the section Corrections of Knowledge Sources...
+    "knowledge corrections list": "tbl_knowledge_corrections",
+    "knowledge corrections undo": "btn_knowledge_correction_undo",
     # loose knowledge files: listed and sorted into a topic or target folder in the Community Hub (round 23 item 1)
     "knowledge loose": "btn_zoo_sort",               # the list of the window it opens
     "knowledge sort": "btn_zoo_sort",                # the chosen file, then the summary ("No" default)
@@ -125,6 +129,9 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "btn_knowledge_private_add": ACT_SOURCES,
     "edt_knowledge_private_source": ACT_SOURCES,
     "btn_knowledge_private_remove": ACT_SOURCES,
+    "tbl_knowledge_corrections": ACT_SOURCES,
+    "btn_knowledge_corrections_refresh": ACT_SOURCES,
+    "btn_knowledge_correction_undo": ACT_SOURCES,
     "btn_zoo_sort": ACT_HUB,
     "btn_knowledge_sources_refresh": ACT_SOURCES,
     "tbl_knowledge_sources": ACT_SOURCES,
@@ -153,6 +160,8 @@ WINDOW_OBJECTS: Dict[str, str] = {
 }
 MACHINE_ONLY: Dict[str, str] = {
     "knowledge remove-private --yes": "skips the question; the window always asks (No by default)",
+    "knowledge corrections undo --yes": "skips the question; the window always asks (No by default)",
+    "knowledge corrections list --json": "machine-readable output; Corrections... shows the same rows",
     "zoo list --json": "machine-readable output; the Community Hub shows the same rows",
     "zoo install --yes": "script switch: the Community Hub shows the summary and asks every time (\"No\" default)",
     "zoo export --yes": "script switch: in the export window the person clicks Open pull request after the summary",

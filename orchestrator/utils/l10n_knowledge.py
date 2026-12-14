@@ -133,6 +133,35 @@ TEXTS = {
         "sources.private.remove.ask": "Remove this private page from the knowledge base?\n\n{source}\n\nThe file that "
                                       "was saved is not touched.",
         "sources.private.removed": "Removed: {source}",
+        "corrections.title": "Corrections",
+        "corrections.intro": "To change what is stored, tell Ditto what is wrong: it proposes the correction and you "
+                             "decide. The corrections you accepted, newest first. An excerpt keeps its source's own "
+                             "words beside the correction and is shown as your correction wherever it is read. "
+                             "Outdated: the excerpt no longer carries it (its source's text changed, or it was "
+                             "removed).",
+        "corrections.col.id": "ID",
+        "corrections.col.state": "State",
+        "corrections.col.where": "Where",
+        "corrections.col.wrong": "Was",
+        "corrections.col.corrected": "Corrected to",
+        "corrections.col.ground": "Ground",
+        "corrections.col.decided": "Decided (UTC)",
+        "corrections.state.applied": "applied",
+        "corrections.state.undone": "undone",
+        "corrections.state.outdated": "outdated",
+        "corrections.where.archive": "Archive: {key}",
+        "corrections.where.excerpt": "{source}, excerpt {index}",
+        "corrections.deleted": "(entry deleted)",
+        "corrections.refresh": "Refresh",
+        "corrections.undo": "Undo Correction...",
+        "corrections.undo.ask": "Undo this correction?\n\n{where}\n{corrected}\n\nThe text before it comes "
+                                "back:\n{wrong}",
+        "corrections.undone": "Undone: {id}",
+        "corrections.failed": "The correction was not undone: {reason}",
+        "corrections.select": "Select an applied correction first.",
+        "corrections.loading": "Reading the corrections...",
+        "corrections.unreadable": "The corrections cannot be read: {reason}",
+        "corrections.empty": "No correction yet. Tell Ditto what is wrong; it proposes the change and you decide.",
         "sources.refresh": "Refresh",
         "sources.col.source": "Source",
         "sources.col.kind": "Kind",
@@ -475,6 +504,36 @@ TEXTS = {
         "sources.private.remove.ask": "Diese private Seite aus der Wissensbasis entfernen?\n\n{source}\n\nDie "
                                       "gespeicherte Datei bleibt unberührt.",
         "sources.private.removed": "Entfernt: {source}",
+        "corrections.title": "Korrekturen",
+        "corrections.intro": "Um zu ändern, was gespeichert ist, sag Ditto, was falsch ist: Es schlägt die Korrektur "
+                             "vor, und du entscheidest. Die Korrekturen, die du angenommen hast, die neueste zuerst. "
+                             "Ein Auszug behält die Worte seiner Quelle neben der Korrektur und wird überall, wo er "
+                             "gelesen wird, als deine Korrektur gezeigt. Veraltet: Der Auszug trägt sie nicht mehr "
+                             "(der Text seiner Quelle hat sich geändert, oder er wurde entfernt).",
+        "corrections.col.id": "ID",
+        "corrections.col.state": "Stand",
+        "corrections.col.where": "Wo",
+        "corrections.col.wrong": "War",
+        "corrections.col.corrected": "Korrigiert zu",
+        "corrections.col.ground": "Begründung",
+        "corrections.col.decided": "Entschieden (UTC)",
+        "corrections.state.applied": "angewendet",
+        "corrections.state.undone": "rückgängig gemacht",
+        "corrections.state.outdated": "veraltet",
+        "corrections.where.archive": "Archiv: {key}",
+        "corrections.where.excerpt": "{source}, Auszug {index}",
+        "corrections.deleted": "(Eintrag gelöscht)",
+        "corrections.refresh": "Aktualisieren",
+        "corrections.undo": "Korrektur rückgängig machen ...",
+        "corrections.undo.ask": "Diese Korrektur rückgängig machen?\n\n{where}\n{corrected}\n\nDer Text davor "
+                                "kommt zurück:\n{wrong}",
+        "corrections.undone": "Rückgängig gemacht: {id}",
+        "corrections.failed": "Die Korrektur wurde nicht rückgängig gemacht: {reason}",
+        "corrections.select": "Wähle zuerst eine angewendete Korrektur.",
+        "corrections.loading": "Die Korrekturen werden gelesen ...",
+        "corrections.unreadable": "Die Korrekturen können nicht gelesen werden: {reason}",
+        "corrections.empty": "Noch keine Korrektur. Sag Ditto, was falsch ist; es schlägt die Änderung vor, und du "
+                             "entscheidest.",
         "sources.refresh": "Aktualisieren",
         "sources.col.source": "Quelle",
         "sources.col.kind": "Art",

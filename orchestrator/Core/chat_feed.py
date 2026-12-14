@@ -185,6 +185,8 @@ TEXTS: Dict[str, Dict[str, str]] = {
                                                     "saved first.",
         "activity.tool.delete_artifact": "Moved a finished model to the trash.",
         "activity.tool.remove_pack": "Moved an installed community pack to the trash.",
+        "activity.tool.propose_knowledge_correction": "Corrected the knowledge base or Ditto's archive as you "
+                                                      "accepted.",
         "activity.tool.restore_from_trash": "Put something back from the trash.",
         "activity.tool.build_local_runtime": "Started building Ditto's local model program.",
         "activity.tool.start_local_runtime": "Started Ditto's local model program.",
@@ -337,6 +339,8 @@ TEXTS: Dict[str, Dict[str, str]] = {
                                                     "aktuelle Stand wird vorher gesichert.",
         "activity.tool.delete_artifact": "Hat ein fertiges Modell in den Papierkorb verschoben.",
         "activity.tool.remove_pack": "Hat ein installiertes Community-Paket in den Papierkorb verschoben.",
+        "activity.tool.propose_knowledge_correction": "Hat die Wissensbasis oder Dittos Archiv so korrigiert, wie du "
+                                                      "es angenommen hast.",
         "activity.tool.restore_from_trash": "Hat etwas aus dem Papierkorb zurückgeholt.",
         "activity.tool.build_local_runtime": "Hat begonnen, Dittos lokales Modellprogramm zu bauen.",
         "activity.tool.start_local_runtime": "Hat Dittos lokales Modellprogramm gestartet.",

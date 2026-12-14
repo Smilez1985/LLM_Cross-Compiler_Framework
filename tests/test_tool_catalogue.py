@@ -41,6 +41,7 @@ OPTIONAL = {"delete_artifact", "restore_knowledge_snapshot", "build_local_runtim
             "search_upstream",   # the projects' issues and pull requests on GitHub: enabled by the person, asked
             "upstream_pull_request",   # a pull request upstream: enabled by the person, asked on every call
             "propose_archive_claim",   # a claim about a stored page, checked by fixed rules (decision round 117)
+            "propose_knowledge_correction",   # a correction the person decides in the framework (round 147)
             "read_framework_log"}   # the framework's log, read only by labels (the clients' list holds the 40 core)
 LATER = {"probe_remote_device", "run_device_benchmark"}
 # The AI's hands in the open window (DESIGN round 8, W4): one tool, the same for Ditto and every MCP caller.
@@ -52,7 +53,7 @@ BUILT = set(CORE)
 
 
 def test_the_catalogue_has_the_designed_size():
-    assert (len(CORE), len(OPTIONAL), len(LATER), len(HIDDEN)) == (40, 21, 2, 1)
+    assert (len(CORE), len(OPTIONAL), len(LATER), len(HIDDEN)) == (40, 22, 2, 1)
     assert GUI <= CORE
 
 

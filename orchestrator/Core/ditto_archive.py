@@ -682,6 +682,31 @@ class DittoArchive:
             return entry
         return self._run(write)
 
+    def restore(self, entry: Dict[str, Any], copies: Optional[List[str]] = None) -> ArchiveEntry:
+        """Puts an entry back as it was (`entry`: ArchiveEntry.model_dump of it, kept when the person accepted a
+        correction of it; Core/knowledge_corrections.py): under its own id, with its own sentence, value, evidence and
+        status, whatever stands there now. The copies of its key that the correction made (`copies`, their ids) are
+        removed, since the entry they kept is the one that comes back. ArchiveError for something that is no entry."""
+        try:
+            old = ArchiveEntry.model_validate(entry)
+        except (TypeError, ValueError):
+            raise ArchiveError("The entry to restore is not a valid archive entry; nothing changed.") from None
+        if old.kind != "entry" or old.id != entry_id(old.key):
+            raise ArchiveError("Only an entry under its own id can be restored; nothing changed.")
+        rag = self._rag()
+
+        def write(store: Any) -> ArchiveEntry:
+            wanted = {str(i) for i in copies or []}
+            made = [r.id for r in store.retrieve(sorted(wanted), with_vectors=False)
+                    if (r.payload or {}).get("key") == old.key and (r.payload or {}).get("kind") == "copy"] \
+                if wanted else []
+            restored = old.model_copy(update={"updated": self._clock()})
+            self._put(rag, store, restored)
+            if made:
+                store.delete_ids([str(i) for i in made])
+            return self._with_origins(restored)
+        return self._run(write)
+
     def undo(self, key: str) -> ArchiveEntry:
         """Undoes the newest replacement of `key`: the person's confirmed text becomes the entry again, as it was, and
         the newer text becomes the copy (with its own status). Without an entry (it was deleted since), the copy simply

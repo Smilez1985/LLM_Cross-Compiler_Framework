@@ -156,6 +156,7 @@ DELETION_SITES = {
     ("orchestrator/Core/build_records.py", "write_record"): TEMP,
     ("orchestrator/Core/client_proposals.py", "ClientProposalStore._write"): TEMP,
     ("orchestrator/Core/confirmed_builds.py", "ConfirmedBuilds._save"): TEMP,
+    ("orchestrator/Core/knowledge_corrections.py", "KnowledgeCorrections._save"): TEMP,   # its own .tmp file
     ("orchestrator/Core/disk_plan.py", "ReservationLedger._save"): TEMP,
     ("orchestrator/Core/ditto_manager.py", "ChatHistory.save"): TEMP,
     ("orchestrator/Core/job_service.py", "JobService._persist"): TEMP,

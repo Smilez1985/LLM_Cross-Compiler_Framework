@@ -8496,6 +8496,74 @@ def knowledge_sources(ctx: FrameworkContext, kind: str, topic: Optional[str]):
     console.print(escape(ks.totals_sentence(entries)))
 
 
+@knowledge.group('corrections', invoke_without_command=True)
+@click.pass_context
+def knowledge_corrections(click_ctx):
+    """The corrections you accepted when Ditto or an AI client proposed them (an excerpt of the knowledge base or an
+    entry of Ditto's archive), each with its state, and undo one; the same as Corrections... in Tools > Knowledge
+    Sources..."""
+    if click_ctx.invoked_subcommand is None:
+        click_ctx.invoke(knowledge_corrections_list)
+
+
+def _corrections(ctx: FrameworkContext):
+    from orchestrator.Core.knowledge_corrections import KnowledgeCorrections
+    ctx.require_framework()
+    return KnowledgeCorrections.for_framework(ctx.framework_manager)
+
+
+@knowledge_corrections.command('list')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def knowledge_corrections_list(ctx: FrameworkContext, as_json: bool):
+    """Every correction, newest first: applied, undone, or outdated (the excerpt no longer carries it: its source's
+    text changed with a new crawl or pack version, or the source was removed)"""
+    from orchestrator.Core.knowledge_corrections import CorrectionError, summary_line
+    try:
+        found = _corrections(ctx).records()
+    except CorrectionError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+    if as_json:
+        click.echo(json.dumps([{k: v for k, v in r.items() if k != "before"} for r in found], indent=2,
+                              ensure_ascii=False, sort_keys=True))
+        return
+    if not found:
+        console.print("No correction yet. Tell Ditto what is wrong; it proposes the change and you decide.")
+        return
+    for record in found:   # the words come from pages and from an AI's proposal: escaped, never markup
+        console.print(escape(_printable(summary_line(record))))
+        console.print(f"    ground: {escape(_printable(str(record.get('ground') or '')))}")
+
+
+@knowledge_corrections.command('undo')
+@click.argument('correction_id')
+@click.option('--yes', is_flag=True, help='Undo without asking')
+@pass_context
+def knowledge_corrections_undo(ctx: FrameworkContext, correction_id: str, yes: bool):
+    """Undo a correction: the excerpt gets its source's own words back, or the archive entry comes back as it was"""
+    from orchestrator.Core.knowledge_corrections import CorrectionError, summary_line
+    corrections = _corrections(ctx)
+    try:
+        record = corrections.get(correction_id)
+    except CorrectionError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+    if record is None:
+        console.print("[red]There is no such correction (the IDs: 'llm-cli knowledge corrections').[/red]")
+        sys.exit(1)
+    console.print(escape(_printable(summary_line(record))))
+    if not yes and not click.confirm("Undo this correction?", default=False):
+        console.print("Nothing was changed.")
+        return
+    try:
+        corrections.undo(record["id"], "cli", _cli_audit(ctx))
+    except (CorrectionError, PermissionError, RuntimeError) as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+    console.print("[green]Undone.[/green]")
+
+
 @knowledge.command('loose')
 @pass_context
 def knowledge_loose(ctx: FrameworkContext):

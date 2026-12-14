@@ -16,6 +16,10 @@ add-private`, with the page's address in its field as `--source`). It becomes a 
 private wherever it is listed, kept on this computer and never shared (rag/private.py). "Remove Private Page..." takes
 the selected one out again after a question (No by default); the file the person saved is never touched. Adding and
 removing run in a worker thread and report through the same WorkerRelay.
+
+The section Corrections lists the corrections the person accepted when Ditto or an AI client proposed them (an excerpt
+of the knowledge base or an entry of Ditto's archive), each with its state, and undoes one
+(gui/knowledge_corrections_panel.py; `llm-cli knowledge corrections`).
 """
 
 import threading
@@ -44,7 +48,7 @@ class KnowledgeSourcesDialog(QDialog):
         self.lang = lang or current_language()
         self.setObjectName("dlg_knowledge_sources")
         self.setWindowTitle(self._t("sources.title"))
-        self.resize(1100, 480)
+        self.resize(1100, 640)
         layout = QVBoxLayout(self)
         layout.addWidget(plain_label(self._t("sources.intro")))
         row = QHBoxLayout()
@@ -106,6 +110,10 @@ class KnowledgeSourcesDialog(QDialog):
         self.btn_remove.clicked.connect(self.remove_selected)
         private.addWidget(self.btn_remove)
         layout.addLayout(private)
+        # the corrections the person accepted (Ditto proposes, the person decides; `llm-cli knowledge corrections`)
+        from orchestrator.gui.knowledge_corrections_panel import KnowledgeCorrectionsPanel
+        self.corrections = KnowledgeCorrectionsPanel(framework, self, self.lang)
+        layout.addWidget(self.corrections)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)

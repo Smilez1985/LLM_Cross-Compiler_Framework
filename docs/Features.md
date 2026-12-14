@@ -1423,6 +1423,21 @@ replacing the entry, and Ditto confirms neither, also above the level's number. 
 into the module wizard's form, it asks you, with the expert on request (above); the hardware probe gives the questions
 Ditto searches for (`research_questions` of `get_hardware_probe`).
 
+You change what is stored only by talking with Ditto ([decision](DESIGN.md#decision-round-147)): you read it (the
+vault, or the archive's Markdown export with Qdrant Edge), and when a statement is wrong, for example that the RK3566
+runs RKLLM, you tell Ditto. It finds the statement in the knowledge base and the archive and proposes the correction
+with the optional tool `propose_knowledge_correction` (hidden until you enable it): one excerpt of a page, where only
+the wrong words are replaced by the corrected ones, or one archive entry, deleted or replaced by the corrected value with
+a public source. You see exactly what changes in the framework's own window (the source, the wrong and the corrected
+words, the ground, the excerpt afterwards) and decide each one; an AI app's own form never counts, and it is never
+covered by a standing approval or a delegation. A corrected excerpt keeps its source's own words beside the correction:
+a search, `read_knowledge_source` and Ditto's context name it as your correction, never as the page's words; a
+knowledge pack you export carries the page's own words with a note of your correction; a new crawl or pack version
+with the same text gets the correction again, and one whose text changed shows it as outdated. The page's other
+excerpts and who holds them stay as they are. Every correction is listed with its state (applied, undone, outdated)
+and can be undone: the section **Corrections** of **Tools > Knowledge Sources...** (**Undo Correction...**, "No" by
+default) or `llm-cli knowledge corrections`; an undo is recorded in the audit log.
+
 Every source of an entry has its origin, worked out by the framework from its address, never by Ditto: the
 manufacturer, a repository, an issue, a pull request, a forum, another page, a build or a test. The manufacturer is the
 standard ([decision](DESIGN.md#decision-round-138)): for a key about a project (`project:llama.cpp/...`) it is that
@@ -1670,6 +1685,7 @@ In the chat (GUI) and with `llm-cli ditto ask`, Ditto can use the same tools as 
 | `search_upstream` | external, optional | The issues and pull requests of the manifest's GitHub repositories: `search` (open, closed or both; one repository or the three the manifest ranks first), `issue` (its text and first comments), `pull` (changed files and diff, capped) and `rules` (CONTRIBUTING, AGENTS, the pull-request template); every text a stranger's; the question through the privacy filter; hidden until you enable it, then asked before each call or allowed for good by you; at most 200 a day |
 | `upstream_pull_request` | external, optional | A fix Ditto made here, proposed upstream one step per call: `fork` (the person's fork), `push` (a unified diff against a stated upstream commit, as one commit on a new branch of the fork) and `open` (the pull request); a project that refuses AI pull requests is refused before anything is sent; `Assisted-by:` and the AI disclosure added; one open pull request per repository; hidden until you enable it, then asked on every call in the framework's own window, never allowed for good, never delegated; at most 10 steps a day |
 | `propose_archive_claim` | local write, optional | Proposes one claim for Ditto's archive about a web page already in the knowledge base: key, typed value, sentence, the page's address and a quote; fixed rules check it against the stored page, the framework sets the ground, a claim that fails a rule is not stored and says why; hidden until you enable it, then no question per claim |
+| `propose_knowledge_correction` | local write, optional | Proposes to correct one wrong statement you named: one excerpt of a knowledge source (the wrong words copied exactly, the corrected words, the ground) or one entry of Ditto's archive (deleted, or corrected with its value, a sentence and public https sources); you see exactly what changes in the framework's own window and decide every call (never a standing approval, a delegation or an app's own form); the excerpt keeps its source's own words and is shown as your correction, and you can undo it; hidden until you enable it |
 | `read_framework_log` | read, optional | The newest entries of the framework's log (`llmcf logs show`): level, the last minutes, the part of the framework and how many; each with its time, level, part, program, message and an error's type and last trace lines; paths only as folder labels or file names, secrets redacted; hidden until you enable it (the known errors in it reach `run_mojo_oracle` without it) |
 | `remove_pack` | external, optional | Ask to uninstall one installed community pack: you see its folder, its import notes and the excerpts only it holds in the framework's own window and decide; it goes to the trash; hidden until you enable it, always asked |
 | `list_trash` / `restore_from_trash` | read / local write, optional | See the trash by name, kind and size; restore what this AI asked to delete itself (always asked); hidden until you enable them. No tool empties the trash |

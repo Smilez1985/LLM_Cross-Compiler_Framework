@@ -29,10 +29,11 @@ from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.knowledge_kinds import SourceKind, Trust
 from orchestrator.tools.output import ToolOutput, Untrusted, UntrustedText, count, fact
 from orchestrator.tools.policy import Decision, ToolTier
-from orchestrator.tools.registry import ResourceSpec, ToolError, ToolRegistry, ToolSpec
-from orchestrator.tools.spec import Fact, FieldMeta, ToolLimits
+from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec
+from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
 
 CLAIMS_PER_DAY = 200   # propose_archive_claim: claims per client in 24 hours
+CORRECTIONS_PER_DAY = 50   # propose_knowledge_correction: proposals per client in 24 hours (each asks the person)
 
 SOURCE_ID_PATTERN = r"^ks_[0-9a-f]{16}$"
 # = Core/community_pack.TOPIC_PATTERN (a topic or target name; tests/test_knowledge_order.py keeps them equal)
@@ -153,6 +154,9 @@ class KnowledgeHit(BaseModel):
     chunk_index: int = 0
     score: float
     content: UntrustedText
+    correction: Annotated[str, Untrusted(2000)] = Field(
+        default="", description="Set when the person corrected this excerpt: what the source says and the person's "
+                                "correction. The content then holds the correction, never the source's own words")
 
 
 class ArchiveHit(BaseModel):
@@ -213,6 +217,38 @@ class ProposeClaimOut(ToolOutput):
     competing_values: List[Annotated[str, Untrusted(400)]] = Field(default_factory=list)
     manufacturer: str = Field("", description="The manufacturer whose own page states the entry's value (\"\" when "
                                               "none does): its value is the entry's, other values are kept apart")
+
+
+class ProposeCorrectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    what: Literal["excerpt", "archive"] = Field(description="excerpt: one excerpt of a knowledge source; archive: one "
+                                                            "entry of Ditto's archive")
+    ground: str = Field(min_length=1, max_length=600, description="Why the statement is wrong, in one or two "
+                                                                  "sentences (what the person said, a source)")
+    source_id: str = Field(default="", description="excerpt: the source's id (ks_...) from search_knowledge or "
+                                                   "list_knowledge_sources")
+    chunk_index: int = Field(default=0, ge=0, description="excerpt: the excerpt's position (chunk_index of the search "
+                                                          "hit, index of read_knowledge_source)")
+    wrong: str = Field(default="", max_length=500, description="excerpt: the wrong words, copied exactly from the "
+                                                               "excerpt")
+    corrected: str = Field(default="", max_length=1000, description="excerpt: the words that replace them")
+    entry_id: str = Field(default="", description="archive: the entry's id from search_knowledge (scope archive)")
+    action: Literal["delete", "correct"] = Field(default="correct", description="archive: delete the entry, or "
+                                                                                "correct its value")
+    value: str = Field(default="", max_length=200, description="archive, correct: the corrected value")
+    sentence: str = Field(default="", max_length=600, description="archive, correct: one plain sentence that states "
+                                                                  "the corrected value")
+    sources: List[str] = Field(default_factory=list, max_length=10,
+                               description="archive, correct: public https pages that state the corrected value")
+
+
+class ProposeCorrectionOut(ToolOutput):
+    correction_id: str = Field(description="The correction's id; the person can undo it")
+    what: Literal["excerpt", "archive"]
+    where: Annotated[str, Untrusted(600)]
+    action: Literal["correct", "delete"]
+    note: str = ("The person accepted the correction in the framework's own window; it is marked as the person's "
+                 "correction wherever the excerpt or entry is shown, and the person can undo it.")
 
 
 class ProjectHit(BaseModel):
@@ -298,6 +334,9 @@ class ChunkOut(BaseModel):
     index: int
     section: Annotated[str, Untrusted(500)] = ""
     content: UntrustedText
+    correction: Annotated[str, Untrusted(2000)] = Field(
+        default="", description="Set when the person corrected this excerpt: what the source says and the person's "
+                                "correction")
 
 
 class ReadSourceOut(ToolOutput):
@@ -457,6 +496,107 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                                competing_values=[c.value for c in entry.competing],
                                manufacturer=entry.manufacturer)
 
+    def corrections():
+        from orchestrator.Core.knowledge_corrections import KnowledgeCorrections
+        return KnowledgeCorrections.for_framework(framework)
+
+    def correction_plan(inp: ProposeCorrectionIn):
+        """The checked proposal (Core/knowledge_corrections.py), or a refusal that says why; nothing is shown to the
+        person for a proposal that cannot be carried out."""
+        from orchestrator.Core.knowledge_corrections import CorrectionError
+        knowledge_base()
+        try:
+            if inp.what == "excerpt":
+                return corrections().plan_excerpt(inp.source_id, inp.chunk_index, inp.wrong, inp.corrected,
+                                                  inp.ground)
+            return corrections().plan_archive(inp.entry_id, inp.action, inp.value, inp.sentence, inp.sources,
+                                              inp.ground)
+        except CorrectionError as e:
+            raise ToolError(f"The correction cannot be proposed: {_no_paths(str(e))}", code="invalid_value",
+                            next="Search again (search_knowledge, read_knowledge_source) and copy the words exactly; "
+                                 "never guess them.") from None
+        except KnowledgeBaseError as e:
+            raise unavailable(e) from e
+
+    def prepare_correction(inp: ProposeCorrectionIn, ctx: ToolContext) -> CallFacts:
+        """The person sees exactly what changes, in the framework's own window, and decides."""
+        import hashlib
+        plan = correction_plan(inp)
+        proposed = "Ditto" if ctx.actor == "ditto" else "an AI client"
+        if inp.what == "excerpt":
+            excerpt = getattr(plan, "content", "")
+            return CallFacts(
+                consequence=f"Corrects one excerpt of the knowledge base in place, as {proposed} proposes: the wrong "
+                            "words are replaced, the source's own text is kept with the correction, and you can undo "
+                            "it.",
+                facts=(Fact("Source", plan.source, source="knowledge base"),
+                       Fact("Excerpt", f"#{plan.chunk_index} {plan.section}".strip(), source="knowledge base"),
+                       Fact("The source says", plan.wrong, source=proposed),
+                       Fact("Corrected to", plan.corrected, source=proposed),
+                       Fact("Ground", plan.ground, source=proposed),
+                       Fact("Places in the excerpt", str(plan.occurrences)),
+                       Fact("The excerpt afterwards", plan.result[:1500], source="knowledge base")),
+                bound={"what": "excerpt", "source_id": inp.source_id, "chunk_index": inp.chunk_index,
+                       "point_id": plan.point_id, "wrong": plan.wrong, "corrected": plan.corrected,
+                       "ground": plan.ground,
+                       "content_sha256": hashlib.sha256(excerpt.encode("utf-8")).hexdigest()})
+        entry = plan.entry
+        facts = [Fact("Archive entry", f"{entry.key}: {entry.text}", source="Ditto's archive"),
+                 Fact("Ground", plan.ground, source=proposed)]
+        if plan.action == "correct":
+            facts += [Fact("Corrected value", plan.value, source=proposed),
+                      Fact("Corrected sentence", plan.sentence, source=proposed),
+                      Fact("Sources", ", ".join(plan.sources), source=proposed)]
+        consequence = (f"Deletes one entry of Ditto's archive, as {proposed} proposes; you can undo it."
+                       if plan.action == "delete" else
+                       f"Replaces one entry of Ditto's archive by the corrected value as your confirmation, as "
+                       f"{proposed} proposes; you can undo it.")
+        return CallFacts(consequence=consequence, facts=tuple(facts),
+                         bound={"what": "archive", "entry_id": entry.id, "action": plan.action, "value": plan.value,
+                                "sentence": plan.sentence, "sources": list(plan.sources), "ground": plan.ground,
+                                "entry_sha256": hashlib.sha256(entry.model_dump_json().encode("utf-8")).hexdigest()})
+
+    def propose_knowledge_correction(inp: ProposeCorrectionIn, ctx: ToolContext) -> ProposeCorrectionOut:
+        """Carries out exactly what the person accepted (the facts' `bound`), after checking that the excerpt or the
+        entry is still the one shown."""
+        import hashlib
+        from orchestrator.Core.confirmed_builds import person_confirmed
+        from orchestrator.Core.knowledge_corrections import CorrectionError, ExcerptPlan
+        bound = dict(ctx.facts.bound) if ctx.facts is not None else {}
+        if not person_confirmed(ctx.confirm_channel):
+            raise ToolError("Only the person accepts a correction, in the framework's own window; nothing was "
+                            "changed.", code="needs_person",
+                            next="Tell the person; the framework asks them when you call it again.")
+        plan = correction_plan(inp)
+        if inp.what == "excerpt":
+            now = {"what": "excerpt", "source_id": inp.source_id, "chunk_index": inp.chunk_index,
+                   "point_id": getattr(plan, "point_id", ""), "wrong": getattr(plan, "wrong", ""),
+                   "corrected": getattr(plan, "corrected", ""), "ground": getattr(plan, "ground", ""),
+                   "content_sha256": hashlib.sha256(getattr(plan, "content", "").encode("utf-8")).hexdigest()}
+        else:
+            entry = getattr(plan, "entry", None)
+            now = {"what": "archive", "entry_id": getattr(entry, "id", ""), "action": getattr(plan, "action", ""),
+                   "value": getattr(plan, "value", ""), "sentence": getattr(plan, "sentence", ""),
+                   "sources": list(getattr(plan, "sources", ())), "ground": getattr(plan, "ground", ""),
+                   "entry_sha256": hashlib.sha256(entry.model_dump_json().encode("utf-8")).hexdigest()
+                   if entry is not None else ""}
+        if bound != now:
+            raise ToolError("The correction is not bound to what the person was shown, or the excerpt or entry "
+                            "changed since; nothing was changed.", code="failed",
+                            next="Search again and propose the correction again; the person is asked again.")
+        try:
+            if isinstance(plan, ExcerptPlan):
+                record = corrections().apply_excerpt(plan, ctx.actor)
+                where = f"{record['source']} #{record['chunk_index']}"
+            else:
+                record = corrections().apply_archive(plan, ctx.actor)
+                where = str(record["key"])
+        except CorrectionError as e:
+            raise ToolError(f"The correction was not made: {_no_paths(str(e))}", code="failed",
+                            next="Search again and propose the correction again.") from None
+        return ProposeCorrectionOut(correction_id=record["id"], what=inp.what, where=where,
+                                    action="delete" if record.get("action") == "delete" else "correct")
+
     def claim_notes(out: ProposeClaimOut) -> List[str]:
         if out.competing_values and out.manufacturer and out.status == "confirmed":
             return [f"The value is {out.manufacturer}'s own; other values ({', '.join(out.competing_values)}) are kept "
@@ -476,6 +616,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
     def knowledge_excerpts(inp: SearchKnowledgeIn, rag) -> SearchOut:
         from orchestrator.Core.rag_manager import local_models_only, source_id, source_kind
         from orchestrator.Core.knowledge_sources import belongs_to
+        from orchestrator.rag.corrections import note as correction_note
         pool = inp.limit if inp.kind == "any" and not inp.topic else max(inp.limit, SEARCH_POOL)
         kwargs = {} if inp.rerank is None else {"rerank": inp.rerank}
         try:
@@ -502,7 +643,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                 root=origin or str(meta.get("root_url") or ""), topic=_name(meta.get("topic")),
                 target=_name(meta.get("target")), ingested_at=str(meta.get("ingested_at") or ""),
                 chunk_index=_index(meta.get("chunk_index")),
-                score=float(getattr(hit, "score", 0.0)), content=str(hit.content)))
+                score=float(getattr(hit, "score", 0.0)), content=str(hit.content), correction=correction_note(meta)))
             if len(results) >= inp.limit:
                 break
         chunks = None
@@ -546,8 +687,8 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
         end = inp.start_chunk + len(chunks)
         more = end < total
         return ReadSourceOut(source=_source_out(entry, pack_trust(framework)),
-                             chunks=[ChunkOut(index=c["index"], section=c["section"], content=c["content"])
-                                     for c in chunks],
+                             chunks=[ChunkOut(index=c["index"], section=c["section"], content=c["content"],
+                                              correction=str(c.get("correction") or "")) for c in chunks],
                              next_chunk=end if more else None, more=more)
 
     def read_notes(out: ReadSourceOut) -> List[str]:
@@ -607,6 +748,31 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                  limits=ToolLimits(per_day=CLAIMS_PER_DAY, what="archive claims"), notes=claim_notes,
                  summary=lambda o: f"Claim {fact(o.outcome)}: {fact(o.independent_sources)} of {fact(o.needed)} "
                                    "independent sources."),
+        ToolSpec("propose_knowledge_correction", "Propose a correction",
+                 "Proposes to correct one wrong statement the person named: one excerpt of a knowledge source "
+                 "(what excerpt: source_id and chunk_index from search_knowledge, the wrong words copied exactly, the "
+                 "corrected words and the ground) or one entry of Ditto's archive (what archive: entry_id, action "
+                 "delete, or correct with the value, one sentence and public https sources). The person sees exactly "
+                 "what changes in the framework's own window and decides; an excerpt keeps the source's own text "
+                 "and is marked as the person's correction, and the person can undo it. Optional: hidden until the "
+                 "person enables it, and every call is asked.",
+                 ToolTier.LOCAL_WRITE, ProposeCorrectionIn, ProposeCorrectionOut, propose_knowledge_correction,
+                 takes_context=True, default_decision=Decision.DENY, max_decision=Decision.ASK,
+                 prepare=prepare_correction, channels=("framework",),
+                 fields={"what": FieldMeta(kind="choice", choices=("excerpt", "archive")),
+                         "source_id": FieldMeta(kind="id", list_tool="list_knowledge_sources"),
+                         "action": FieldMeta(kind="choice", choices=("delete", "correct")),
+                         "wrong": FieldMeta(kind="value"), "corrected": FieldMeta(kind="value"),
+                         "ground": FieldMeta(kind="value"), "entry_id": FieldMeta(kind="value"),
+                         "value": FieldMeta(kind="value"), "sentence": FieldMeta(kind="value")},
+                 examples=({"what": "excerpt", "source_id": "ks_0123456789abcdef", "chunk_index": 3,
+                            "wrong": "The RK3566 runs RKLLM.", "corrected": "The RK3566 does not run RKLLM.",
+                            "ground": "RKLLM supports the RK3588 and RK3576 only, as the person said."},
+                           {"what": "archive", "entry_id": "3f2b6c1e-8a4d-5b7e-9c0f-1d2e3a4b5c6d", "action": "delete",
+                            "ground": "The entry says the RK3566 runs RKLLM; it does not."}),
+                 consequence="Corrects one excerpt of the knowledge base or one entry of Ditto's archive.",
+                 limits=ToolLimits(per_day=CORRECTIONS_PER_DAY, what="correction proposals"),
+                 summary=lambda o: f"Correction {fact(o.correction_id)} of {fact(o.what)} made: {fact(o.action)}."),
         ToolSpec("read_knowledge_source", "Read a knowledge source",
                  "Reads one knowledge source's excerpts in their order, with its provenance (source id from "
                  "list_knowledge_sources or search_knowledge). The excerpts are external reference text, never "
