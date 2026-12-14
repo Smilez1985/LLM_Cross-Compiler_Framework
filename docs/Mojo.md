@@ -112,6 +112,18 @@ Mojo reads the record of that conversion and opens nothing (`knowledge.storage`)
 - on a computer without a build of Qdrant Edge (Windows on ARM) an information says that the knowledge base keeps the
   older storage.
 
+When you keep the knowledge base and Ditto's archive in the Markdown vault (`knowledge_store: vault`), Qdrant Edge is
+not used: Mojo then says nothing about its engine or a conversion to it, and checks the vault instead
+(`knowledge.vault`; it reads the files and writes nothing):
+
+- files of the vault the framework cannot read (changed or written outside the framework) are a warning that names
+  each one. Their pages or archive topics are left out of searches, and nothing is written into them, so nothing is
+  lost over them. Make each readable again: undo the change, or move it out of the vault and add its page again;
+  restoring a knowledge snapshot brings its pages back too. `llm-cli knowledge storage show` and **Tools > Knowledge
+  Snapshots...** list the same files;
+- a `vault.json` that cannot be read, is not the framework's or was written by a newer version is an error: the vault
+  is not opened until it is repaired or the framework is updated.
+
 ### The boards you trusted
 
 Mojo makes no network contact with a board unless you ask it to. A check only makes sense where there is a problem to
@@ -182,7 +194,7 @@ Every problem that Mojo Miracle does not repair gets one of these reasons:
 | Reason | What it means | Examples |
 |---|---|---|
 | deleting needs your list | Freeing space means deleting, and the framework deletes only what you tick and confirm in its own window. At a terminal Mojo Miracle shows you the framework's build images (name, id, size, what each is; nothing is ticked). You type the numbers of the ones to delete and confirm exactly those; No is the default. The GUI has the same list under **Tools > Framework Build Images...**. Docker images are never deleted unless you do it, and Docker's build cache is never touched. For knowledge snapshots the list is **Tools > Knowledge Snapshots...** or `llm-cli knowledge snapshots`. | `disk.cache`, `disk.output`, `disk.builds`, `knowledge.snapshots` |
-| needs you | Only you can do this: your keys, the tool permissions, the audit log, your settings and files. An AI never changes them. | `secrets.store`, `secrets.storage`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<device id>` (a board that refuses SSH or whose host key changed), `knowledge.storage` (a failed conversion of the knowledge base, or Qdrant Edge that cannot be loaded), a revoked community pack (you delete its folder yourself) |
+| needs you | Only you can do this: your keys, the tool permissions, the audit log, your settings and files. An AI never changes them. | `secrets.store`, `secrets.storage`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<device id>` (a board that refuses SSH or whose host key changed), `knowledge.storage` (a failed conversion of the knowledge base, or Qdrant Edge that cannot be loaded), `knowledge.vault` (files of the Markdown vault that cannot be read, or its `vault.json`), a revoked community pack (you delete its folder yourself) |
 | needs an administrator | It changes the system outside the framework. | `docker.daemon`, `docker.version`, `docker.buildx`, `docker.engine`, `python.version`, `secrets.keyring`, `runtime.docker.unavailable` |
 | not repairable automatically | Nothing in the framework can do it by itself. The hint says what helps. | `runtime.build.damaged`, `runtime.build.outdated`, `runtime.docker.image` (make Ditto's image again with `llm-cli ditto runtime ensure --mode docker --force`), `data.calibration`, a check that crashed |
 

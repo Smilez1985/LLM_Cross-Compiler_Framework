@@ -2612,8 +2612,10 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   Datei je Thema unter `archive/`. Das Vault sucht nur nach Wörtern (BM25), ohne Modell, ohne Reranker und ohne
   Download: Eine Frage mit anderen Worten als denen der Seite findet weniger als mit Qdrant Edge. Deep Ingest, Packs,
   Halter, Schnappschüsse und das Archiv behalten ihre Regeln. Eine Datei, die das Framework nicht geschrieben hat oder
-  nicht lesen kann, wird im Status genannt und nie überschrieben; Obsidians eigener Ordner `.obsidian/` wird nie
-  gelesen. Mit dem Vault wird der Markdown-Export des Archivs nicht angeboten: Das Vault ist schon Markdown. Nur du
+  nicht lesen kann, fehlt in Suchen und wird nie überschrieben: Mojo Oracle warnt mit ihrem Namen, und `llm-cli
+  knowledge storage show` und **Tools > Knowledge Snapshots...** listen sie; Obsidians eigener Ordner `.obsidian/`
+  wird nie gelesen. KI-Apps erreichen die Wissensbasis über MCP in beiden Speichern mit denselben Tools; `get_status`
+  nennt das Vault und zeigt dafür kein Embedding-Modell. Mit dem Vault wird der Markdown-Export des Archivs nicht angeboten: Das Vault ist schon Markdown. Nur du
   wechselst den Speicher: **Tools > Knowledge Snapshots... > Speicher wechseln...** oder `llm-cli knowledge storage
   switch vault|qdrant-edge` zeigen zuerst den Plan (was übernommen wird, ob das Embedding-Modell geholt wird, wie das
   Vault sucht) und übernehmen auf dein Ja jeden Auszug und jeden Archiv-Eintrag und prüfen ihn (Anzahl, IDs und

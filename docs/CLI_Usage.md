@@ -683,7 +683,7 @@ model and whether it is fetched, to the vault the search by words and the privat
 after your yes at a terminal ("No" is the default); without a terminal nothing is changed. Every point is taken over
 and checked (counts, ids and fields, a sample found again by its own text); only then the setting `knowledge_store`
 changes and is saved, and a failure leaves the store in use as it was (exit code 1). It refuses the store in use and a
-Qdrant server (`qdrant_url`). `show` then names the vault and the last change of store. `delete-unused` lists the store
+Qdrant server (`qdrant_url`). `show` then names the vault and the last change of store, and lists the vault's files the framework cannot read (left out of searches, never written over; Mojo Oracle warns about them too). `delete-unused` lists the store
 left behind by a change and deletes it only after your answer at a terminal (trash or for good; "No" is the default).
 With the vault `convert` refuses: the old storage is converted to Qdrant Edge only.
 

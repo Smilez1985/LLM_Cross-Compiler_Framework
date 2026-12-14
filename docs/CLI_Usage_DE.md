@@ -702,7 +702,7 @@ ob es geholt wird, ins Vault die Suche nach Wörtern und die privaten Seiten) un
 Terminal ("Nein" ist die Vorgabe); ohne Terminal wird nichts geändert. Jeder Punkt wird übernommen und geprüft (Anzahl,
 IDs und Felder, eine Stichprobe über ihren eigenen Text wiedergefunden); erst dann ändert sich die Einstellung
 `knowledge_store` und wird gespeichert, und ein Fehler lässt den genutzten Speicher, wie er war (Exit-Code 1). Es lehnt
-den genutzten Speicher und einen Qdrant-Server (`qdrant_url`) ab. `show` nennt dann das Vault und den letzten Wechsel.
+den genutzten Speicher und einen Qdrant-Server (`qdrant_url`) ab. `show` nennt dann das Vault und den letzten Wechsel und listet die Dateien des Vaults, die das Framework nicht lesen kann (sie fehlen in Suchen und werden nie überschrieben; Mojo Oracle warnt auch vor ihnen).
 `delete-unused` zeigt den Speicher, den ein Wechsel zurückgelassen hat, und löscht ihn erst nach deiner Antwort in einem
 Terminal (Papierkorb oder endgültig; "Nein" ist die Vorgabe). Mit dem Vault lehnt `convert` ab: Der alte Speicher wird
 nur nach Qdrant Edge umgewandelt.

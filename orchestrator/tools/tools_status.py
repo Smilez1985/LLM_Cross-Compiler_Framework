@@ -178,11 +178,17 @@ class KnowledgeSection(BaseModel):
     enabled: bool
     connected: bool = False
     vector_count: int = 0
-    mode: Optional[str] = None
+    mode: Optional[str] = Field(default=None, description="embedded (Qdrant Edge in the per-user folder), vault (the "
+                                "Markdown vault, the person's choice of store) or server (a Qdrant server)")
     storage: str = Field(default="", description="embedded in the per-user folder, or scheme://host:port")
-    store_format: Optional[str] = Field(default=None, description="qdrant-edge (the local knowledge base), old-local "
-                                        "(the storage of earlier versions, while its conversion failed) or server")
-    embedding_model: Optional[str] = None
+    store_format: Optional[str] = Field(default=None, description="qdrant-edge (the local knowledge base), vault (the "
+                                        "Markdown vault), old-local (the storage of earlier versions, while its "
+                                        "conversion failed) or server")
+    embedding_model: Optional[str] = Field(default=None, description="null in the vault: it searches by words and "
+                                                                     "uses no embedding model and no reranker")
+    unreadable_files: int = Field(default=0, description="Files of the vault it cannot read: their pages or archive "
+                                                         "topics are left out of searches and nothing is written into "
+                                                         "them; run_mojo_oracle names them for the person")
     reranker: Optional[str] = None
     snapshots: List[str] = Field(default_factory=list)
     problem: Optional[str] = None
@@ -585,11 +591,20 @@ def knowledge_section(framework) -> KnowledgeSection:
     section.vector_count = int(status.get("vector_count") or 0)
     section.mode = status.get("mode")
     section.storage = (scheme_and_host(storage) or "") if "://" in storage else "embedded in the per-user folder"
-    section.embedding_model = status.get("embedding_model")
     section.store_format = status.get("store_format")
+    vault = section.mode == "vault"
+    section.embedding_model = None if vault else status.get("embedding_model")
+    if vault:
+        section.reranker = None   # the vault searches by words: rag_reranker is not used
+    # Only the number: the file names (a private page's among them) and why are for the person, in Mojo Oracle.
+    section.unreadable_files = len(status.get("vault_problems") or {})
     if status.get("error"):  # its text can quote a server's reply: only that there is a problem is shown
         section.problem = ("The knowledge base could not be opened; run_mojo_oracle (or 'llmcf mojo' in a terminal) "
                            "shows why.")
+    elif section.unreadable_files:
+        section.problem = (f"{section.unreadable_files} files of the vault cannot be read; their pages are left out "
+                           "of searches and nothing is written into them. run_mojo_oracle names them for the "
+                           "person.")
     try:
         section.snapshots = [Path(str(s)).name for s in rag.list_snapshots()][:50]
     except Exception:  # noqa: BLE001
