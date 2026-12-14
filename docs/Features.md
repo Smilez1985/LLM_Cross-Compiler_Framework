@@ -2348,6 +2348,23 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   seconds. Once converted, the old folder never stands in for Qdrant Edge again: if Qdrant Edge cannot be loaded later
   (a missing or broken package), the knowledge base is not opened and says why, and Mojo Oracle reports it as an error,
   instead of quietly using the old folder, which lacks what was added since.
+- **The Markdown vault instead of Qdrant Edge** ([decision](DESIGN.md#decision-round-147)): if you want neither Qdrant
+  nor the embedding models, the knowledge base and Ditto's archive can live in a Markdown vault,
+  `~/.llm-framework/vault`, which Obsidian or any editor opens. Each page is one file,
+  `knowledge/<topic or target>/<site>/<page>-<hash>.md`, with one section per excerpt (its fields in a block
+  `llmcf-point`, its text in a block `text`, so a page cannot add links or tags); private pages lie under
+  `knowledge/private/` (a vault you sync takes them along); the archive is one file per topic under `archive/`. The
+  vault searches by words only (BM25), without a model, without the reranker and without a download: a question in
+  other words than the page's finds less than with Qdrant Edge. Deep Ingest, packs, holders, snapshots and the
+  archive keep their rules. A file the framework did not write or cannot read is named in the status and never
+  written over; Obsidian's own folder `.obsidian/` is never read. With the vault the archive's Markdown export is not
+  offered: the vault is Markdown already. Only you change the store: **Tools > Knowledge Snapshots... > Change
+  store...** or `llm-cli knowledge storage switch vault|qdrant-edge` show the plan first (what is taken over, whether
+  the embedding model is fetched, how the vault searches) and, on your yes, take every excerpt and archive entry over
+  and check it (counts, ids and fields, and a sample found again by its own text); only then the store changes, and a
+  failure leaves it as it was. The store left behind stays until you delete it: **Delete the store not in use...** or
+  `llm-cli knowledge storage delete-unused` (the deletion list, trash or for good). An AI may read the setting
+  `knowledge_store`, never change it.
 - **Embeddings:** computed locally with FastEmbed on ONNX Runtime; the model is downloaded once into
   `models/embeddings/`. With `rag_embedding_model: auto` (default) an existing knowledge base keeps the model it was
   built with; a new one gets `intfloat/multilingual-e5-small` (384 dimensions, about 100 languages, fast on a CPU),

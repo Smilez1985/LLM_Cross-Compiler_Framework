@@ -8125,7 +8125,8 @@ def knowledge_snapshots_export(ctx: FrameworkContext, names: Tuple[str, ...], de
 @knowledge.group('storage', invoke_without_command=True)
 @click.pass_context
 def knowledge_storage(click_ctx):
-    """Where the local knowledge base is stored (Qdrant Edge), and the old storage of earlier versions"""
+    """Where the local knowledge base is stored (Qdrant Edge or the Markdown vault), and the old storage of earlier
+    versions"""
     if click_ctx.invoked_subcommand is None:
         click_ctx.invoke(knowledge_storage_show)
 
@@ -8148,8 +8149,96 @@ def knowledge_storage_show(ctx: FrameworkContext):
     from orchestrator.rag import migration
     ctx.require_framework()
     state_dir = Path(ctx.manager.config.user_state_dir)
-    _print_storage_summary(migration.summary(state_dir), state_dir,
-                           server=migration.server_configured(ctx.manager.config))
+    from orchestrator.Core.store_switch import STORE_VAULT, current_store
+    if current_store(ctx.manager.config) != STORE_VAULT:   # the storage line names Qdrant Edge's states
+        _print_storage_summary(migration.summary(state_dir), state_dir,
+                               server=migration.server_configured(ctx.manager.config))
+    _print_store_lines(state_dir, ctx.manager.config)
+
+
+def _print_store_lines(state_dir: Path, config: Any) -> None:
+    """The store in use (Qdrant Edge or the Markdown vault) and the last change of store (store_switch.summary_of;
+    Tools > Knowledge Snapshots... shows the same)."""
+    from orchestrator.Core import store_switch
+    for line in store_switch.summary_lines(store_switch.summary_of(state_dir, config)):
+        console.print(escape(line))
+
+
+@knowledge_storage.command('switch')
+@click.argument('store', type=click.Choice(['qdrant-edge', 'vault']))
+@pass_context
+def knowledge_storage_switch(ctx: FrameworkContext, store: str):
+    """Change the store of the knowledge base and Ditto's archive (Qdrant Edge or the Markdown vault) once you confirm
+    it in a terminal; everything is taken over and checked, and the store left behind is kept until you delete it"""
+    from orchestrator.Core import store_switch
+    ctx.require_framework()
+    ensure = getattr(ctx.framework_manager, "ensure_rag_manager", None)
+    rag = ensure() if callable(ensure) else None
+    if rag is None:
+        console.print("[red]The knowledge base is off (setting enable_rag_knowledge). Switch it on in the GUI's AI "
+                      "settings first.[/red]")
+        sys.exit(1)
+    with console.status("Looking at both stores..."):
+        plan = store_switch.plan(rag, store)
+    if plan.refusal:
+        console.print(f"[red]{escape(plan.refusal)} Nothing was changed.[/red]")
+        sys.exit(1)
+    for line in plan.lines():
+        console.print(escape(line))
+    if not _interactive():
+        console.print("[yellow]Nothing was changed: the change of store needs your answer at a terminal ('llm-cli "
+                      "knowledge storage switch STORE').[/yellow]")
+        return
+    if not click.confirm(f"Change the store to {store_switch.store_name(store)}?", default=False):
+        console.print("Nothing was changed.")
+        return
+    try:
+        with console.status(f"Taking everything over into {store_switch.store_name(store)} and checking it..."):
+            record = store_switch.switch(rag, store)
+    except store_switch.SwitchFailed as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+    console.print(f"[green]The knowledge base and Ditto's archive are kept in {escape(store_switch.store_name(store))} "
+                  f"now: {sum(record['points'].values())} point(s) taken over and checked.[/green]")
+    _print_store_lines(Path(ctx.manager.config.user_state_dir), ctx.manager.config)
+
+
+@knowledge_storage.command('delete-unused')
+@pass_context
+def knowledge_storage_delete_unused(ctx: FrameworkContext):
+    """Delete the store left behind by a change of store, once you confirm it in a terminal (trash first)"""
+    from orchestrator.Core.deletion import PlanChanged
+    from orchestrator.Core import store_switch
+    ctx.require_framework()
+    ensure = getattr(ctx.framework_manager, "ensure_rag_manager", None)
+    rag = ensure() if callable(ensure) else None
+    plan = store_switch.unused_store_plan(rag) if rag is not None else None
+    if rag is None or plan is None:
+        console.print("There is no store not in use to delete (no change of store left one behind, or it is deleted "
+                      "already).")
+        return
+    accepted = confirm_deletion(plan, title="The knowledge base store not in use",
+                                again="llm-cli knowledge storage delete-unused")
+    if accepted is None:
+        return
+    rag.close()  # this process's own hold on the knowledge base is released first
+    try:
+        result = store_switch.delete_unused_store(rag, accepted, trash=_cli_trash(ctx), audit=_cli_audit(ctx))
+    except (PlanChanged, PermissionError, RuntimeError) as e:
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        return
+    if not result.done:
+        console.print(f"[yellow]Kept: the knowledge base store not in use ({escape(result.problem)})[/yellow]")
+        from orchestrator.utils.localization import ui_text
+        for path in result.remaining:   # what stayed, to delete by hand
+            line = ui_text("deletion.remaining", name="the knowledge base store not in use", path=path)
+            console.print(f"[yellow]{escape(line)}[/yellow]")
+        return
+    if accepted.mode == "trash":
+        console.print("[green]Moved to the trash: the knowledge base store not in use[/green] (restore it with "
+                      "'llm-cli trash restore ID'; its space stays used until you empty the trash).")
+    else:
+        console.print("[green]Deleted: the knowledge base store not in use[/green]")
 
 
 @knowledge_storage.command('convert')
@@ -8162,6 +8251,11 @@ def knowledge_storage_convert(ctx: FrameworkContext):
     state_dir = Path(ctx.manager.config.user_state_dir)
     server = migration.server_configured(ctx.manager.config)
     refusal = migration.convert_refusal(state_dir, server)   # the GUI's [Convert now] is offered on the same condition
+    from orchestrator.Core.store_switch import STORE_VAULT, current_store
+    if refusal != "nothing" and current_store(ctx.manager.config) == STORE_VAULT:
+        console.print("[red]The knowledge base is kept in the Markdown vault; the old storage is converted to Qdrant "
+                      "Edge only. Change the store first ('llm-cli knowledge storage switch qdrant-edge').[/red]")
+        sys.exit(1)
     if refusal == "nothing":
         console.print("There is no old storage to convert.")
         _print_storage_summary(migration.summary(state_dir), state_dir, server=server)

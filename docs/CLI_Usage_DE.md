@@ -137,7 +137,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `launcher status` / `install` / `remove` | Der Starteintrag, der die GUI ohne Terminal öffnet (der Eintrag im Linux-Anwendungsmenü, die Windows-Verknüpfung im Startmenü): zeigen, anlegen oder reparieren, den eigenen entfernen |
 | `knowledge snapshots` | Die Snapshots der Wissensbasis mit vollem Pfad, Namen, Größe und was jeder ist auflisten; die ausgewählten löschen oder exportieren |
 | `knowledge index-docs` | Die eigene Dokumentation des Frameworks (und mit `--with-code` seinen Code) in die Wissensbasis aufnehmen |
-| `knowledge storage` | Wo die Wissensbasis liegt (Qdrant Edge), die Umwandlung einer älteren und ihr alter Ordner: `convert`, `delete-old` |
+| `knowledge storage` | Wo die Wissensbasis liegt (Qdrant Edge oder das Markdown-Vault), der Wechsel des Speichers, die Umwandlung einer älteren und die zurückgelassenen Ordner: `switch`, `delete-unused`, `convert`, `delete-old` |
 | `knowledge loose` / `knowledge sort` | Die losen Wissensdateien auflisten / eine nach den Paketprüfungen und deiner Bestätigung in einen Themen- oder Target-Ordner einsortieren und importieren |
 | `trash list` / `restore` / `empty` | Was Löschungen in den Papierkorb verschoben haben; Einträge zurücklegen; die ausgewählten endgültig löschen |
 | `models suggestions` | Die Modellvorschläge des Quellenkatalogs: genaue Hugging-Face-IDs, die kein Token brauchen, kleine Modelle zuerst |
@@ -648,6 +648,8 @@ llm-cli knowledge sort board/knowledge.json --target Rockchip
 
 ```
 llm-cli knowledge storage [show]
+llm-cli knowledge storage switch qdrant-edge|vault
+llm-cli knowledge storage delete-unused
 llm-cli knowledge storage convert
 llm-cli knowledge storage delete-old
 ```
@@ -666,13 +668,27 @@ Qdrant-Server eingestellt ist, lehnt es ab (die Wissensbasis würde den Server �
 Terminal wird nichts gelöscht. Vor der Umwandlung oder solange sie fehlschlug, ist der alte Ordner die Wissensbasis
 selbst und wird nicht angeboten.
 
+`switch STORE` wechselt, wo die Wissensbasis und Dittos Archiv liegen: `qdrant-edge` (der Standard) oder `vault`, ein
+Markdown-Vault (`~/.llm-framework/vault`), das nur nach Wörtern sucht, ohne Modell. Es zeigt zuerst den Plan (die
+übernommenen Auszüge und Archiv-Einträge, ob das Ziel noch ältere Punkte hält, nach Qdrant Edge das Embedding-Modell und
+ob es geholt wird, ins Vault die Suche nach Wörtern und die privaten Seiten) und wechselt erst nach deinem Ja in einem
+Terminal ("Nein" ist die Vorgabe); ohne Terminal wird nichts geändert. Jeder Punkt wird übernommen und geprüft (Anzahl,
+IDs und Felder, eine Stichprobe über ihren eigenen Text wiedergefunden); erst dann ändert sich die Einstellung
+`knowledge_store` und wird gespeichert, und ein Fehler lässt den genutzten Speicher, wie er war (Exit-Code 1). Es lehnt
+den genutzten Speicher und einen Qdrant-Server (`qdrant_url`) ab. `show` nennt dann das Vault und den letzten Wechsel.
+`delete-unused` zeigt den Speicher, den ein Wechsel zurückgelassen hat, und löscht ihn erst nach deiner Antwort in einem
+Terminal (Papierkorb oder endgültig; "Nein" ist die Vorgabe). Mit dem Vault lehnt `convert` ab: Der alte Speicher wird
+nur nach Qdrant Edge umgewandelt.
+
 In der GUI: **Tools > Knowledge Snapshots...**: die Zeile zum Speicher in jedem Zustand (`show`: Qdrant Edge, der alte
 Speicher mit seinem Grund, ein Qdrant-Server, oder Qdrant Edge, das sich nicht laden lässt); **Jetzt umwandeln** (noch
 nicht versucht) oder **Umwandlung erneut versuchen** (nach einem Fehler) für `convert`, unter derselben Bedingung
-angeboten (nicht, solange ein Qdrant-Server eingestellt ist); **Alten Speicher löschen...** für `delete-old`.
+angeboten (nicht, solange ein Qdrant-Server eingestellt ist); **Alten Speicher löschen...** für `delete-old`; **Speicher wechseln...** für `switch` (der Plan, dann dein Ja, im
+Hintergrund); **Ungenutzten Speicher löschen...** für `delete-unused`, erst nach einem Wechsel des Speichers gezeigt.
 
 ```bash
 llm-cli knowledge storage
+llm-cli knowledge storage switch vault
 llm-cli knowledge storage delete-old
 ```
 

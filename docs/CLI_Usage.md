@@ -136,7 +136,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `launcher status` / `install` / `remove` | The start entry that opens the GUI without a terminal (the Linux application-menu entry, the Windows Start-menu shortcut): show it, create or repair it, remove your own |
 | `knowledge snapshots` | List the knowledge base's snapshots with full path, name, size and what each is; delete the ones you pick, or export them |
 | `knowledge index-docs` | Add the framework's own documentation (and with `--with-code` its code) to the knowledge base |
-| `knowledge storage` | Where the knowledge base is stored (Qdrant Edge), the conversion of an older one, and its old folder: `convert`, `delete-old` |
+| `knowledge storage` | Where the knowledge base is stored (Qdrant Edge or the Markdown vault), the change of store, the conversion of an older one, and the folders left behind: `switch`, `delete-unused`, `convert`, `delete-old` |
 | `knowledge loose` / `knowledge sort` | List the loose knowledge files / sort one into a topic or target folder after the pack checks and your confirmation, then import it |
 | `trash list` / `restore` / `empty` | What deletions moved to the trash; put entries back; delete the ones you pick for good |
 | `models suggestions` | The model suggestions of the source catalogue: exact Hugging Face ids that need no token, small models first |
@@ -631,6 +631,8 @@ llm-cli knowledge sort board/knowledge.json --target Rockchip
 
 ```
 llm-cli knowledge storage [show]
+llm-cli knowledge storage switch qdrant-edge|vault
+llm-cli knowledge storage delete-unused
 llm-cli knowledge storage convert
 llm-cli knowledge storage delete-old
 ```
@@ -648,13 +650,26 @@ default).
 Without a terminal nothing is deleted. Before the conversion, or while it failed, the old folder is the knowledge base
 itself and is not offered.
 
+`switch STORE` changes where the knowledge base and Ditto's archive are kept: `qdrant-edge` (the standard) or `vault`,
+a Markdown vault (`~/.llm-framework/vault`) searched by words only, without a model. It shows the plan first (the
+excerpts and archive entries taken over, whether the target still holds older points, to Qdrant Edge the embedding
+model and whether it is fetched, to the vault the search by words and the private pages) and changes the store only
+after your yes at a terminal ("No" is the default); without a terminal nothing is changed. Every point is taken over
+and checked (counts, ids and fields, a sample found again by its own text); only then the setting `knowledge_store`
+changes and is saved, and a failure leaves the store in use as it was (exit code 1). It refuses the store in use and a
+Qdrant server (`qdrant_url`). `show` then names the vault and the last change of store. `delete-unused` lists the store
+left behind by a change and deletes it only after your answer at a terminal (trash or for good; "No" is the default).
+With the vault `convert` refuses: the old storage is converted to Qdrant Edge only.
+
 In the GUI: **Tools > Knowledge Snapshots...**: the storage line in every state (`show`: Qdrant Edge, the old storage
 with its reason, a Qdrant server, or Qdrant Edge that cannot be loaded); **Convert now** (not tried yet) or **Try the
 conversion again** (after a failure) for `convert`, offered on the same condition (not while a Qdrant server is set);
-**Delete the old storage...** for `delete-old`.
+**Delete the old storage...** for `delete-old`; **Change store...** for `switch` (the plan, then your yes, in the
+background); **Delete the store not in use...** for `delete-unused`, shown only after a change of store.
 
 ```bash
 llm-cli knowledge storage
+llm-cli knowledge storage switch vault
 llm-cli knowledge storage delete-old
 ```
 
