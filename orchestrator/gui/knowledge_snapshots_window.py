@@ -26,6 +26,13 @@ loaded. [Convert now] (not tried yet) or [Try the conversion again] (after a fai
 of `llm-cli knowledge storage convert` (RAGManager.convert_storage; DESIGN W1': the CLI is never the person's only
 way), in a worker thread that reports through the one WorkerRelay, since a large knowledge base takes minutes.
 
+And it names the store the person chose (DESIGN, The knowledge base's storage: the store, the person's choice):
+Qdrant Edge or the Markdown vault, with the last change of store (store_switch.summary_of). [Change store...] looks at
+both stores in a worker thread, shows the plan (what is taken over, whether the embedding model is fetched, how the
+vault searches) and, on the person's yes, takes everything over and checks it (store_switch.switch, the same as `llm-cli
+knowledge storage switch STORE`). [Delete the store not in use...] opens the deletion dialog with the store left
+behind ("No" is the default), as `llm-cli knowledge storage delete-unused`.
+
 Every text is plain text.
 """
 
@@ -92,12 +99,17 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.btn_old = QPushButton(self._t("storage.old.delete").replace("&", "&&"), self)
         self.btn_convert = QPushButton(self._t("storage.convert").replace("&", "&&"), self)
         self.btn_clear = QPushButton(self._t("knowledge.clear").replace("&", "&&"), self)
+        self.btn_switch = QPushButton(self._t("store.switch").replace("&", "&&"), self)
+        self.btn_unused = QPushButton(self._t("store.unused.delete").replace("&", "&&"), self)
         for button, slot, name in ((self.btn_delete, self._delete, "btn_knowledge_snapshots_delete"),
                                    (self.btn_export, self._export, "btn_knowledge_snapshots_export"),
                                    (self.open_folder, self._open_folder, "btn_knowledge_snapshots_open"),
                                    (self.btn_old, self._delete_old_store, "btn_knowledge_storage_delete_old"),
                                    (self.btn_convert, self._convert, "btn_knowledge_storage_convert"),
-                                   (self.btn_clear, self._clear, "btn_knowledge_clear")):
+                                   (self.btn_clear, self._clear, "btn_knowledge_clear"),
+                                   (self.btn_switch, self._switch, "btn_knowledge_storage_switch"),
+                                   (self.btn_unused, self._delete_unused_store,
+                                    "btn_knowledge_storage_delete_unused")):
             button.setObjectName(name)   # menus/knowledge.py names them in CLI_PATHS
             button.setAutoDefault(False)
             button.clicked.connect(slot)
@@ -108,8 +120,10 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.snapshot_disk = None   # the last disk line's facts (knowledge_snapshots.SnapshotDisk)
         self.storage_status = None  # the last storage line's facts (migration.StorageStatus)
         self._convert_token: Optional[object] = None  # the running conversion's (one at a time)
+        self._store_token: Optional[object] = None    # the running look at the stores or change of store
         from orchestrator.gui.worker_relay import worker_relay
         worker_relay().done.connect(self._converted, Qt.ConnectionType.QueuedConnection)
+        worker_relay().done.connect(self._store_done, Qt.ConnectionType.QueuedConnection)
         self.reload()
 
     def _t(self, key: str, **values) -> str:
@@ -153,10 +167,18 @@ class KnowledgeSnapshotsDialog(QDialog):
         status = migration.storage_status(self.state_dir, used=used, server=server,
                                           reason=str(getattr(rag, "storage_reason", "") or "") if used else "")
         self.storage_status = status
-        can_convert = (status.can_convert and self.framework is not None
-                       and callable(getattr(self.framework, "ensure_rag_manager", None)))
-        text = self._t("storage.converting") if self._convert_token is not None else \
-            self._storage_text(status, can_convert)
+        from orchestrator.Core import store_switch
+        config = getattr(self.framework, "config", None)
+        vault = config is not None and store_switch.current_store(config) == store_switch.STORE_VAULT
+        can_act = self.framework is not None and callable(getattr(self.framework, "ensure_rag_manager", None))
+        can_convert = status.can_convert and can_act and not vault   # the old storage goes to Qdrant Edge only
+        if self._convert_token is not None:
+            text = self._t("storage.converting")
+        elif self._store_token is not None:
+            text = self._t("store.switching")
+        else:
+            text = "\n".join(part for part in ("" if vault else self._storage_text(status, can_convert),
+                                                self._store_text(config)) if part)
         self.storage.setText(text)
         self.storage.setVisible(bool(text))
         offered = self.framework is not None and migration.old_store_plan(self.state_dir) is not None
@@ -167,6 +189,156 @@ class KnowledgeSnapshotsDialog(QDialog):
             self.btn_convert.setText(self._t(label).replace("&", "&&"))
         self.btn_convert.setVisible(can_convert or self._convert_token is not None)
         self.btn_convert.setEnabled(can_convert and self._convert_token is None)
+        busy = self._store_token is not None or self._convert_token is not None
+        self.btn_switch.setVisible(can_act)
+        self.btn_switch.setEnabled(can_act and not busy)
+        unused = bool(config is not None and store_switch.summary_of(self.state_dir, config)["unused_kept"])
+        self.btn_unused.setVisible(can_act and unused)
+        self.btn_unused.setEnabled(can_act and unused and not busy)
+
+    def _store_text(self, config: Any) -> str:
+        """The store in use and the last change of store, in the window's language (store_switch.summary_lines says the
+        same at the terminal)."""
+        from orchestrator.Core import store_switch
+        if config is None:
+            return ""
+        info = store_switch.summary_of(self.state_dir, config)
+        lines = []   # Qdrant Edge is named by the storage line already (_storage_text)
+        if info["store"] == store_switch.STORE_VAULT:
+            lines.append(self._t("store.used", store=self._store_name(info["store"]), folder=info["folder"]))
+        record = info.get("last_switch") or {}
+        if record.get("to"):
+            checked = record.get("checked") or {}
+            lines.append(self._t("store.last", when=str(record.get("switched_at") or "")[:16].replace("T", " "),
+                                 source=self._store_name(str(record.get("from"))),
+                                 target=self._store_name(str(record.get("to"))),
+                                 points=sum(int(v) for v in (record.get("points") or {}).values()),
+                                 checked=int(checked.get("points") or 0), found=int(checked.get("searched") or 0)))
+        if info.get("unused_kept"):
+            lines.append(self._t("store.unused.kept", folder=info["unused_folder"]))
+        return "\n".join(lines)
+
+    def _store_name(self, store: str) -> str:
+        return self._t(f"store.name.{store}") if store in ("qdrant-edge", "vault") else store
+
+    def _plan_text(self, plan: Any) -> str:
+        """The plan of a change of store in the window's language (SwitchPlan.lines says the same at the terminal)."""
+        from orchestrator.Core.rag_manager import COLLECTION_NAME
+        from orchestrator.schemas.archive import ARCHIVE_ALIAS
+        source, target = self._store_name(plan.source), self._store_name(plan.target)
+        lines = [self._t("store.plan.from_to", source=source, target=target),
+                 self._t("store.plan.taken", excerpts=plan.points.get(COLLECTION_NAME, 0),
+                         entries=plan.points.get(ARCHIVE_ALIAS, 0))]
+        held = sum(plan.target_points.values())
+        if held:
+            lines.append(self._t("store.plan.replaced", target=target, points=held))
+        if plan.target == "qdrant-edge":
+            model = plan.model or "?"
+            lines.append(self._t("store.plan.fetch", model=model, size=f"{plan.model_download_gb:.2f} GB")
+                         if plan.model_download_gb else self._t("store.plan.local", model=model))
+            lines.append(self._t("store.plan.edge"))
+        else:
+            lines += [self._t("store.plan.vault"), self._t("store.plan.private")]
+        lines.append(self._t("store.plan.kept", source=source))
+        return "\n".join(lines)
+
+    def _switch(self) -> None:
+        """[Change store...]: the plan in a worker thread (both stores are opened), then the person's yes, then
+        store_switch.switch in a worker thread; the results arrive through the WorkerRelay (_store_done)."""
+        if self._store_token is not None or self._convert_token is not None:
+            return
+        from orchestrator.Core import store_switch
+        config = getattr(self.framework, "config", None)
+        if config is None:
+            return
+        target = store_switch.STORE_EDGE if store_switch.current_store(config) == store_switch.STORE_VAULT else \
+            store_switch.STORE_VAULT
+        self._run_store("plan", lambda rag: store_switch.plan(rag, target))
+
+    def _run_store(self, phase: str, operation: Any) -> None:
+        from orchestrator.gui.worker_relay import worker_relay
+        token, relay, framework = object(), worker_relay(), self.framework
+        self._store_token = token
+
+        def work() -> None:
+            try:
+                rag = framework.ensure_rag_manager()
+                result = {"phase": phase, "off": True} if rag is None else {"phase": phase, "value": operation(rag)}
+            except Exception as e:  # noqa: BLE001 - shown to the person; the store in use stays as it was
+                result = {"phase": phase, "error": str(e) or type(e).__name__}
+            relay.done.emit(token, result)
+
+        threading.Thread(target=work, name=f"knowledge-store-{phase}", daemon=True).start()
+        self._storage_line()
+
+    def _store_done(self, token: object, result: Any) -> None:
+        if token is not self._store_token:
+            return
+        from orchestrator.gui.plain import ask, one_line
+        from orchestrator.Core import store_switch
+        self._store_token = None
+        result = result if isinstance(result, dict) else {}
+        if result.get("off"):
+            self._box("warning", self._t("storage.convert.off"))
+        elif result.get("error"):
+            self._box("warning", self._t("store.switch.failed", reason=one_line(str(result["error"]))))
+        elif result.get("phase") == "plan":
+            plan = result.get("value")
+            if not isinstance(plan, store_switch.SwitchPlan):
+                self._box("warning", self._t("store.switch.failed", reason=type(plan).__name__))
+            elif plan.refusal:
+                self._box("warning", self._t("store.switch.failed", reason=one_line(plan.refusal)))
+            elif ask(self, self._t("store.switch.title"),
+                     self._plan_text(plan) + "\n\n" + self._t("store.switch.question",
+                                                                 target=self._store_name(plan.target))):
+                target = plan.target
+                self._run_store("switch", lambda rag: store_switch.switch(rag, target))
+                return
+        elif result.get("phase") == "switch":
+            record = result.get("value") or {}
+            self._box("information", self._t("store.switch.done", target=self._store_name(str(record.get("to"))),
+                                              points=sum(int(v) for v in (record.get("points") or {}).values())))
+        self.reload()
+
+    def _delete_unused_store(self) -> None:
+        """The store left behind by a change of store: the deletion dialog with its full path and size, then
+        store_switch.delete_unused_store (trash or for good, audited) only on the person's yes."""
+        from orchestrator.Core.deletion import PlanChanged
+        from orchestrator.Core.trash import Trash
+        from orchestrator.gui.deletion_dialog import ask_deletion
+        from orchestrator.gui.plain import one_line
+        from orchestrator.Core import store_switch
+        ensure = getattr(self.framework, "ensure_rag_manager", None)
+        rag = ensure() if callable(ensure) else None
+        plan = store_switch.unused_store_plan(rag) if rag is not None else None
+        if rag is None or plan is None:
+            self._box("information", self._t("store.unused.none"))
+            self.reload()
+            return
+        accepted = ask_deletion(self, plan, title=self._t("store.unused.title"), lang=self.lang)
+        if accepted is None:
+            return
+        audit = getattr(getattr(self.framework, "tool_registry", None), "audit", None)
+        rag.close()  # the GUI's own hold on the knowledge base (its lock) is released first
+        try:
+            result = store_switch.delete_unused_store(rag, accepted, trash=Trash.for_framework(self.framework),
+                                                      audit=audit)
+        except PlanChanged:
+            self._box("warning", self._t("deletion.changed"))
+            self.reload()
+            return
+        except (PermissionError, RuntimeError) as e:
+            self._box("warning", self._t("deletion.failed", reason=one_line(str(e))))
+            return
+        if result.done:
+            key = "store.unused.done.trash" if accepted.mode == "trash" else "store.unused.done.permanent"
+            self._box("information", self._t(key))
+        else:
+            lines = [self._t("store.unused.kept.reason", reason=one_line(result.problem))]
+            lines += [self._t("deletion.remaining", name=self._t("store.unused.title"), path=path)
+                      for path in result.remaining]
+            self._box("warning", "\n".join(lines))
+        self.reload()
 
     def _storage_text(self, status: Any, can_convert: bool) -> str:
         """The storage status in the window's language, line by line (the records' own reasons are English)."""

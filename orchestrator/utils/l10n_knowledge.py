@@ -68,6 +68,42 @@ TEXTS = {
         "storage.convert.failed": "The knowledge base was not converted. It keeps working in the storage of earlier "
                                   "versions. Reason: {reason}",
         "storage.convert.off": "The knowledge base is off. Switch it on in {path:act_ditto_settings} first.",
+        "store.name.qdrant-edge": "Qdrant Edge",
+        "store.name.vault": "the Markdown vault",
+        "store.used": "The knowledge base and Ditto's archive are kept in {store} ({folder}).",
+        "store.last": "Last change of store: {when}, from {source} to {target}; {points} point(s) taken over, "
+                      "{checked} checked, {found} found again by their own text.",
+        "store.unused.kept": "The store not in use is kept until you delete it: {folder}.",
+        "store.switch": "Change store...",
+        "store.switch.title": "Change the store of the knowledge base",
+        "store.switch.question": "Change the store to {target}?",
+        "store.switching": "Looking at both stores, or taking everything over and checking it. With a large "
+                           "knowledge base this takes minutes. The store in use stays as it is until the check "
+                           "passed.",
+        "store.switch.done": "The knowledge base and Ditto's archive are kept in {target} now ({points} point(s) "
+                             "taken over and checked).",
+        "store.switch.failed": "The store was not changed: {reason}",
+        "store.plan.from_to": "From {source} to {target}.",
+        "store.plan.taken": "Taken over: {excerpts} excerpt(s) of the knowledge base and {entries} archive "
+                            "entr(y/ies).",
+        "store.plan.replaced": "There are still {points} point(s) from an earlier time in {target}; they are "
+                               "replaced by the ones taken over.",
+        "store.plan.fetch": "Every point is embedded with {model}; it is fetched first (about {size}).",
+        "store.plan.local": "Every point is embedded with {model}; it is on this computer.",
+        "store.plan.edge": "Qdrant Edge searches by meaning and by words.",
+        "store.plan.vault": "The vault searches by words only: a question in other words than the page's finds less "
+                            "than with Qdrant Edge. No model is used, and Obsidian or any editor can read it.",
+        "store.plan.private": "Private pages lie under knowledge/private/; a vault you sync (Obsidian Sync, a cloud "
+                              "folder) takes them along.",
+        "store.plan.kept": "What lies in {source} stays as it is until you delete it (Delete the store not in "
+                           "use...).",
+        "store.unused.delete": "Delete the store not in use...",
+        "store.unused.title": "Knowledge base store not in use",
+        "store.unused.none": "There is no store not in use to delete.",
+        "store.unused.done.trash": "Moved to the trash: the knowledge base store not in use. You can restore it from "
+                                   "the trash; its space stays used until you empty the trash.",
+        "store.unused.done.permanent": "Deleted: the knowledge base store not in use.",
+        "store.unused.kept.reason": "Kept: the knowledge base store not in use ({reason}).",
         # Tools > Knowledge Sources...
         "knowledge.menu.sources": "Knowledge Sources...",
         "sources.title": "Knowledge Sources",
@@ -371,6 +407,44 @@ TEXTS = {
         "storage.convert.failed": "Die Wissensdatenbank wurde nicht umgewandelt. Sie funktioniert weiter im Speicher "
                                   "früherer Versionen. Grund: {reason}",
         "storage.convert.off": "Die Wissensdatenbank ist aus. Schalte sie zuerst unter {path:act_ditto_settings} ein.",
+        "store.name.qdrant-edge": "Qdrant Edge",
+        "store.name.vault": "dem Markdown-Vault",
+        "store.used": "Die Wissensdatenbank und Dittos Archiv liegen in {store} ({folder}).",
+        "store.last": "Letzter Speicherwechsel: {when}, von {source} zu {target}; {points} Punkt(e) übernommen, "
+                      "{checked} geprüft, {found} über ihren eigenen Text wiedergefunden.",
+        "store.unused.kept": "Der ungenutzte Speicher bleibt, bis du ihn löschst: {folder}.",
+        "store.switch": "Speicher wechseln...",
+        "store.switch.title": "Speicher der Wissensdatenbank wechseln",
+        "store.switch.question": "Zu {target} wechseln?",
+        "store.switching": "Beide Speicher werden angesehen, oder alles wird übernommen und geprüft. Bei einer "
+                           "großen Wissensdatenbank dauert das Minuten. Der genutzte Speicher bleibt, wie er ist, "
+                           "bis die Prüfung bestanden ist.",
+        "store.switch.done": "Die Wissensdatenbank und Dittos Archiv liegen jetzt in {target} ({points} Punkt(e) "
+                             "übernommen und geprüft).",
+        "store.switch.failed": "Der Speicher wurde nicht gewechselt: {reason}",
+        "store.plan.from_to": "Von {source} zu {target}.",
+        "store.plan.taken": "Übernommen werden: {excerpts} Auszug/Auszüge der Wissensdatenbank und {entries} "
+                            "Archiveintrag/-einträge.",
+        "store.plan.replaced": "In {target} liegen noch {points} Punkt(e) von früher; sie werden durch die "
+                               "übernommenen ersetzt.",
+        "store.plan.fetch": "Jeder Punkt wird mit {model} eingebettet; das Modell wird zuerst geladen (etwa {size}).",
+        "store.plan.local": "Jeder Punkt wird mit {model} eingebettet; es liegt auf diesem Computer.",
+        "store.plan.edge": "Qdrant Edge sucht nach Bedeutung und nach Wörtern.",
+        "store.plan.vault": "Der Vault sucht nur nach Wörtern: eine Frage mit anderen Wörtern als die Seite findet "
+                            "weniger als mit Qdrant Edge. Es wird kein Modell genutzt, und Obsidian oder jeder Editor "
+                            "kann ihn lesen.",
+        "store.plan.private": "Private Seiten liegen unter knowledge/private/; ein Vault, den du synchronisierst "
+                              "(Obsidian Sync, ein Cloud-Ordner), nimmt sie mit.",
+        "store.plan.kept": "Was in {source} liegt, bleibt, wie es ist, bis du es löschst (Ungenutzten Speicher "
+                           "löschen...).",
+        "store.unused.delete": "Ungenutzten Speicher löschen...",
+        "store.unused.title": "Ungenutzter Speicher der Wissensdatenbank",
+        "store.unused.none": "Es gibt keinen ungenutzten Speicher zum Löschen.",
+        "store.unused.done.trash": "In den Papierkorb verschoben: der ungenutzte Speicher der Wissensdatenbank. Du "
+                                   "kannst ihn aus dem Papierkorb wiederherstellen; sein Platz bleibt belegt, bis du "
+                                   "den Papierkorb leerst.",
+        "store.unused.done.permanent": "Gelöscht: der ungenutzte Speicher der Wissensdatenbank.",
+        "store.unused.kept.reason": "Behalten: der ungenutzte Speicher der Wissensdatenbank ({reason}).",
         # Tools > Knowledge Sources...
         "knowledge.menu.sources": "Wissensquellen...",
         "sources.title": "Wissensquellen",

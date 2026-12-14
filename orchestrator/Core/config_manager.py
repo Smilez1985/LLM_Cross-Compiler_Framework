@@ -516,6 +516,11 @@ class ConfigManager:
                          "was built with, else picks by hardware (intfloat/multilingual-e5-small on CPU, "
                          "BAAI/bge-m3 with CUDA); or a model id. Each model has its own collection.",
                          ["non_empty"]),
+            ConfigSchema("knowledge_store", str, False, "qdrant-edge",
+                         "Where the knowledge base and Ditto's archive are kept: 'qdrant-edge' (the standard: search "
+                         "by meaning and by words, with the embedding models) or 'vault' (a Markdown vault Obsidian "
+                         "opens, searched by words only, without Qdrant and without any model).",
+                         ["regex:^(qdrant-edge|vault)$"]),
             ConfigSchema("qdrant_url", str, False, "",
                          "Qdrant server for the knowledge base; empty = embedded storage in the user state "
                          "directory. Remote servers need https and the secret 'qdrant_api_key' (never "
@@ -910,7 +915,7 @@ class ConfigManager:
             persist_keys = [
                 "language", "form_of_address", "ai_security_level", "secret_storage", "secret_helper", "gui_theme",
                 "docker_registry",
-                "enable_rag_knowledge", "rag_embedding_model", "qdrant_url",
+                "enable_rag_knowledge", "knowledge_store", "rag_embedding_model", "qdrant_url",
                 "rag_reranker", "rag_rerank_default", "rag_rerank_min_score", "rag_model_idle_minutes",
                 "crawler_max_depth", "crawler_max_pages",
                 "crawler_rate_limit", "crawler_download_pdfs", "crawler_languages", "audio_announcements",

@@ -43,6 +43,8 @@ CLI_PATHS: Dict[str, str] = {
     "knowledge storage show": ACT_SNAPSHOTS,
     "knowledge storage convert": "btn_knowledge_storage_convert",
     "knowledge storage delete-old": "btn_knowledge_storage_delete_old",
+    "knowledge storage switch": "btn_knowledge_storage_switch",
+    "knowledge storage delete-unused": "btn_knowledge_storage_delete_unused",
     "knowledge clear": "btn_knowledge_clear",        # Tools > Knowledge Snapshots... > Empty Knowledge Base...
     "knowledge index-docs": ACT_INDEX_DOCS,
     "knowledge index-docs --with-code": ACT_INDEX_DOCS,   # the question's check box
@@ -113,6 +115,8 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "btn_knowledge_snapshots_open": ACT_SNAPSHOTS,
     "btn_knowledge_storage_convert": ACT_SNAPSHOTS,
     "btn_knowledge_storage_delete_old": ACT_SNAPSHOTS,
+    "btn_knowledge_storage_switch": ACT_SNAPSHOTS,
+    "btn_knowledge_storage_delete_unused": ACT_SNAPSHOTS,
     "btn_knowledge_clear": ACT_SNAPSHOTS,
     "lbl_knowledge_snapshots_disk": ACT_SNAPSHOTS,
     "lbl_knowledge_storage": ACT_SNAPSHOTS,

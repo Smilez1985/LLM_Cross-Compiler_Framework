@@ -2585,6 +2585,24 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   für Qdrant Edge ein: Lässt sich Qdrant Edge später nicht laden (ein fehlendes oder kaputtes Paket), wird die
   Wissensbasis nicht geöffnet und sagt, warum, und Mojo Oracle meldet es als Fehler, statt still den alten Ordner zu
   nutzen, dem fehlt, was seitdem dazukam.
+- **Das Markdown-Vault statt Qdrant Edge** ([Entscheidung](DESIGN_DE.md#decision-round-147)): Wenn du weder Qdrant
+  noch die Embedding-Modelle willst, können die Wissensbasis und Dittos Archiv in einem Markdown-Vault liegen,
+  `~/.llm-framework/vault`, das Obsidian oder jeder Editor öffnet. Jede Seite ist eine Datei,
+  `knowledge/<thema oder target>/<site>/<seite>-<hash>.md`, mit einem Abschnitt je Auszug (seine Felder in einem
+  Block `llmcf-point`, sein Text in einem Block `text`, so kann eine Seite keine Links oder Tags hinzufügen); private
+  Seiten liegen unter `knowledge/private/` (ein Vault, das du synchronisierst, nimmt sie mit); das Archiv ist eine
+  Datei je Thema unter `archive/`. Das Vault sucht nur nach Wörtern (BM25), ohne Modell, ohne Reranker und ohne
+  Download: Eine Frage mit anderen Worten als denen der Seite findet weniger als mit Qdrant Edge. Deep Ingest, Packs,
+  Halter, Schnappschüsse und das Archiv behalten ihre Regeln. Eine Datei, die das Framework nicht geschrieben hat oder
+  nicht lesen kann, wird im Status genannt und nie überschrieben; Obsidians eigener Ordner `.obsidian/` wird nie
+  gelesen. Mit dem Vault wird der Markdown-Export des Archivs nicht angeboten: Das Vault ist schon Markdown. Nur du
+  wechselst den Speicher: **Tools > Knowledge Snapshots... > Speicher wechseln...** oder `llm-cli knowledge storage
+  switch vault|qdrant-edge` zeigen zuerst den Plan (was übernommen wird, ob das Embedding-Modell geholt wird, wie das
+  Vault sucht) und übernehmen auf dein Ja jeden Auszug und jeden Archiv-Eintrag und prüfen ihn (Anzahl, IDs und
+  Felder, und eine Stichprobe über ihren eigenen Text wiedergefunden); erst dann wechselt der Speicher, und ein Fehler
+  lässt ihn, wie er war. Der verlassene Speicher bleibt, bis du ihn löschst: **Ungenutzten Speicher löschen...** oder
+  `llm-cli knowledge storage delete-unused` (die Löschliste, Papierkorb oder endgültig). Eine KI darf die
+  Einstellung `knowledge_store` lesen, nie ändern.
 - **Embeddings:** lokal mit FastEmbed auf ONNX Runtime berechnet; das Modell wird einmal nach `models/embeddings/`
   geladen. Mit `rag_embedding_model: auto` (Standard) behält eine vorhandene Wissensbasis das Modell, mit dem sie
   gebaut wurde; eine neue bekommt `intfloat/multilingual-e5-small` (384 Dimensionen, etwa 100 Sprachen, schnell auf

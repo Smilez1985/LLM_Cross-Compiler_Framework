@@ -579,7 +579,14 @@ class DittoArchive:
 
     def export_markdown(self, destination: Any) -> MarkdownExport:
         """The archive's export in its Markdown form (Core/archive_markdown.py): one file per topic in a new folder
-        inside the existing folder `destination`; the archive is only read. Returns the MarkdownExport."""
+        inside the existing folder `destination`; the archive is only read. Returns the MarkdownExport. Not offered
+        with the Markdown vault (ArchiveError): the archive is Markdown there already, and a copy of it is a copy of
+        its folder."""
+        rag = self._rag()
+        if getattr(rag, "vault_mode", lambda: False)():
+            raise ArchiveError(f"The archive is kept in the Markdown vault, which is Markdown already: read it in "
+                               f"{rag.vault_dir / 'archive'} (Obsidian or any editor). A copy of it is a copy of that "
+                               "folder.")
         return write_markdown(self.entries(kind=""), destination, overview=self.overview())
 
     def overview(self) -> Dict[str, Any]:

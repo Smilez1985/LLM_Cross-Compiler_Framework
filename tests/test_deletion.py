@@ -66,6 +66,8 @@ RELEASED_NOTE = ("bookkeeping: the framework's own note that an uninstalled pack
 KNOWLEDGE_REPLACED = ("the knowledge base's own storage: a collection replaced by a restore, which saves the current "
                       "content as a snapshot first (round 5 b), and clear_knowledge_base, the person's `knowledge "
                       "clear` (the exact list, the active collection saved as a snapshot first, audited)")
+VAULT_FILES = ("the Markdown vault's own files: a page or topic file whose last point was released or replaced (as "
+               "Qdrant Edge deletes those points), and the empty folders it leaves")
 
 DELETION_SITES = {
     # the person's objects
@@ -114,6 +116,7 @@ DELETION_SITES = {
     ("orchestrator/utils/input_history.py", "InputHistory.clear"): PERSON_LIST,
     # the old knowledge base storage after its conversion to Qdrant Edge (DESIGN RG5): the person's list only
     ("orchestrator/rag/migration.py", "delete_old_store"): PERSON,
+    ("orchestrator/Core/store_switch.py", "delete_unused_store"): PERSON,   # tests/test_vault_store.py: person only
     # the old Hugging Face download cache after its Take over (A6): the person's list only (tests/test_hf_takeover.py)
     ("orchestrator/Core/hf_takeover.py", "delete_old_copies"): PERSON,
     # what lay under the name an identical earlier build is copied to ("Use", round 23 item 9): only the person's
@@ -128,6 +131,9 @@ DELETION_SITES = {
     # the clean-up container the framework started for one build folder, by its id
     ("orchestrator/Core/interrupted_build.py", "run_cleanup"): CONTAINERS,
     ("orchestrator/rag/edge_store.py", "EdgeStorage.delete"): KNOWLEDGE_REPLACED,
+    ("orchestrator/rag/vault_store.py", "VaultKnowledgeStore.drop_all"): KNOWLEDGE_REPLACED,
+    ("orchestrator/rag/vault_store.py", "VaultKnowledgeStore._write"): VAULT_FILES,
+    ("orchestrator/rag/vault_store.py", "VaultKnowledgeStore._prune"): VAULT_FILES,
     # (the chat: FeedStore.clear_conversation and ChatHistory.clear delete rows and messages, not files; see below)
     ("orchestrator/Core/builder.py", "BuildEngine._keep_as_last_build"): NAME_ONLY,
     ("orchestrator/Core/artifact_output.py", "_remove_moved_source"): MOVED,

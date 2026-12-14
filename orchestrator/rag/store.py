@@ -253,11 +253,25 @@ class KnowledgeStore:
             if version not in SNAPSHOT_VERSIONS:
                 raise KnowledgeBaseError(f"{path.name} was written by a newer framework version (snapshot format "
                                          f"{version}); update the framework to restore it.")
-            if header.get("embedding_model") != self.model_id or header.get("dim") != self.dim:
+            words_only = not self.dim   # the Markdown vault (rag/vault_store.py): it keeps no vectors
+            if words_only:
+                pass   # any snapshot restores into the vault: the fields and texts are taken, the vectors left out
+            elif header.get("store") == "vault" or not header.get("dim"):
+                raise KnowledgeBaseError(f"{path.name} is a snapshot of the Markdown vault and holds no vectors; it "
+                                         "restores into the vault only. Change the store to take its points over "
+                                         "into Qdrant Edge.")
+            elif header.get("embedding_model") != self.model_id or header.get("dim") != self.dim:
                 raise KnowledgeBaseError(f"{path.name} was made with {header.get('embedding_model')}, "
                                          f"the active model is {self.model_id}.")
             for line in f:
                 item = json.loads(line)
+                if words_only:
+                    if not isinstance(item, dict) or not isinstance(item.get("payload", {}), dict):
+                        raise KnowledgeBaseError(f"{path.name} contains a broken point.")
+                    payload = dict(item.get("payload") or {})
+                    payload["embedding_model"] = self.model_id
+                    points.append(self.point(str(item["id"]), [], None, payload))
+                    continue
                 if "dense" not in item:
                     raise KnowledgeBaseError(f"{path.name} contains a point without its vector.")
                 dense = np.frombuffer(base64.b64decode(item["dense"]), dtype="<f4")

@@ -78,6 +78,8 @@ class KnowledgeCleared:
         return self.done
 
 
+STORE_EDGE = "qdrant-edge"   # the setting knowledge_store: Qdrant Edge, the standard
+STORE_VAULT = "vault"         # or the Markdown vault (rag/vault_store.py)
 COLLECTION_NAME = "framework_knowledge"  # alias of the active collection (one collection per embedding model)
 MIN_SPARSE_QUERY_TOKENS = 3  # shorter queries use the dense ranking only, unless they hold an identifier
 _IDENTIFIER = re.compile(r"\d|_|[A-Z]{2,}|\w[.-]\w")  # E2041, GGML_CUDA, RKNN, librkllmrt.so
@@ -464,6 +466,7 @@ class RAGManager:
         self._alias_stores: Dict[str, "KnowledgeStore"] = {}   # other collections of the same storage (Ditto's archive)
         self._embedder = embedder
         self._sparse = sparse_embedder
+        self._given = (embedder, sparse_embedder)   # the models the caller gave (tests): taken again after the vault
         self.model_reason = "provided by the caller" if embedder is not None else ""
         self.last_error = ""
         self.last_released: List[str] = []   # the sources the last release_holder removed
@@ -521,6 +524,17 @@ class RAGManager:
         from orchestrator.rag.migration import EDGE_FOLDER
         return self._state_dir() / EDGE_FOLDER
 
+    def vault_mode(self) -> bool:
+        """The knowledge base and Ditto's archive are kept in the Markdown vault instead of Qdrant Edge (setting
+        knowledge_store: vault; DESIGN, The knowledge base's storage: the store, the person's choice)."""
+        return str(self._cfg("knowledge_store", STORE_EDGE) or STORE_EDGE).strip().lower() == STORE_VAULT
+
+    @property
+    def vault_dir(self) -> Path:
+        """The Markdown vault folder (rag/vault_store.py)."""
+        from orchestrator.rag.vault_store import vault_dir
+        return vault_dir(self._state_dir())
+
     @property
     def old_storage_dir(self) -> Path:
         """The storage folder of earlier versions (qdrant-client's local mode), converted on first use."""
@@ -542,7 +556,8 @@ class RAGManager:
         return base / "embeddings"
 
     def _server_url(self) -> str:
-        return str(self._cfg("qdrant_url", "") or "").strip()
+        """The Qdrant server of the setting qdrant_url; "" when there is none or the person chose the vault."""
+        return "" if self.vault_mode() else str(self._cfg("qdrant_url", "") or "").strip()
 
     def _server_api_key(self, url: str) -> Optional[str]:
         """The API key for a Qdrant server; remote servers need one and https, only loopback may go without."""
@@ -607,7 +622,10 @@ class RAGManager:
     # --- storage lifecycle ---
 
     def _open_client(self) -> Tuple[Any, bool, type]:
-        """(client, server mode, store class): a Qdrant server when qdrant_url is set, else the local storage."""
+        """(client, server mode, store class): the Markdown vault when the person chose it (knowledge_store: vault), a
+        Qdrant server when qdrant_url is set, else the local storage."""
+        if self.vault_mode():
+            return self._open_vault()
         url = self._server_url()
         if url:
             from qdrant_client import QdrantClient
@@ -620,22 +638,37 @@ class RAGManager:
         return self._open_local()
 
     def _busy_error(self) -> KnowledgeBaseError:
+        folder = self.vault_dir if self.vault_mode() else self.storage_dir
         return KnowledgeBaseError(
-            f"The knowledge base storage {self.storage_dir} is in use by another framework process (GUI, CLI or MCP "
+            f"The knowledge base storage {folder} is in use by another framework process (GUI, CLI or MCP "
             f"server). It is released after {int(self.IDLE_CLOSE_SECONDS)} s without use: try again shortly, or set "
             "qdrant_url to share a Qdrant server.")
+
+    def _wait_for(self, folder: Path):
+        """The cross-process lock of the local storage folder `folder`, taken: another framework process releases it
+        after its idle time; after LOCK_WAIT_SECONDS the busy error."""
+        from orchestrator.rag.storage_lock import storage_lock, try_lock
+        lock = storage_lock(folder)
+        deadline = time.monotonic() + LOCK_WAIT_SECONDS
+        while not try_lock(lock):
+            if time.monotonic() > deadline:
+                raise self._busy_error()
+            time.sleep(0.25)
+        return lock
+
+    def _open_vault(self) -> Tuple[Any, bool, type]:
+        """The Markdown vault under its storage lock (the same rule as the local storage)."""
+        from orchestrator.rag.vault_store import VaultKnowledgeStore, VaultStorage
+        lock = self._wait_for(self.vault_dir)
+        self.storage_reason = ""
+        self._file_lock = lock
+        return VaultStorage(self.vault_dir), False, VaultKnowledgeStore
 
     def _open_local(self) -> Tuple[Any, bool, type]:
         """The local knowledge base under the storage lock: the Qdrant Edge storage, after converting the old storage
         the first time (migration.run); the old storage itself while its conversion failed."""
         from orchestrator.rag import migration
-        from orchestrator.rag.storage_lock import storage_lock, try_lock
-        lock = storage_lock(self.storage_dir)
-        deadline = time.monotonic() + LOCK_WAIT_SECONDS
-        while not try_lock(lock):  # another process holds the storage: it releases it after its idle time
-            if time.monotonic() > deadline:
-                raise self._busy_error()
-            time.sleep(0.25)
+        lock = self._wait_for(self.storage_dir)
         try:
             force, self._convert_now = self._convert_now, False
             if self._conversion_checked and not force:  # tried once in this process; the next start tries again
@@ -675,6 +708,11 @@ class RAGManager:
         migration.summary plus "used" (qdrant-edge or old-local) and "error" when the knowledge base cannot be
         opened."""
         from orchestrator.rag import migration
+        if self.vault_mode():   # the old storage is converted to Qdrant Edge only; the vault is not touched
+            result = migration.summary(self._state_dir())
+            result.update(used=STORE_VAULT, error="The knowledge base is kept in the Markdown vault; the old storage "
+                          "is converted to Qdrant Edge only. Change the store to Qdrant Edge first.")
+            return result
         with self._lock:
             self._close_client()
             self._convert_now = True
@@ -726,6 +764,7 @@ class RAGManager:
             except Exception as e:
                 raise KnowledgeBaseError(f"Could not open the knowledge base: {redact_secrets(str(e))}") from e
             try:
+                self._models_for(store_cls)
                 if self._embedder is None:
                     model_id, reason = self._choose_model(client)
                     self._embedder = create_dense_embedder(resolve_spec(model_id), self.models_cache_dir,
@@ -750,11 +789,25 @@ class RAGManager:
             self._server_offline = self._offline_now() if server else None   # how the Qdrant server was opened
             self.storage_format = store.store_format
             self.last_error = ""
-            kind = "Qdrant Edge" if store.store_format == "qdrant-edge" else "old format: " + self.storage_reason
+            kind = {"qdrant-edge": "Qdrant Edge", "vault": "Markdown vault"}.get(store.store_format) \
+                or "old format: " + self.storage_reason
             where = "Qdrant server" if server else f"embedded storage {self._local_folder()} ({kind})"
             self.logger.info(f"Knowledge base ready: {store.collection} in {where}; "
                              f"model {store.model_id} ({self.model_reason})")
             return store
+
+    def _models_for(self, store_cls: type) -> None:
+        """The vault searches by words: its "models" are NoDenseEmbedder and WordEmbedder (rag/words.py), nothing is
+        downloaded or loaded. Leaving the vault drops them, so the next opening chooses the embedding model again."""
+        from orchestrator.rag.vault_store import VaultKnowledgeStore
+        from orchestrator.rag.words import DENSE_MODEL, NoDenseEmbedder, WordEmbedder
+        vault = store_cls is VaultKnowledgeStore
+        if vault and getattr(self._embedder, "model_id", None) != DENSE_MODEL:
+            self._embedder, self._sparse = NoDenseEmbedder(), WordEmbedder()
+            self.model_reason = "the vault searches by words; it uses no model"
+        elif not vault and getattr(self._embedder, "model_id", None) == DENSE_MODEL:
+            self._embedder, self._sparse = self._given
+            self.model_reason = "provided by the caller" if self._given[0] is not None else ""
 
     def _alias_store(self, main: "KnowledgeStore", alias: str) -> "KnowledgeStore":
         """The collection `alias` of the same storage, for the same embedding model as the knowledge base itself (Ditto's
@@ -837,7 +890,9 @@ class RAGManager:
                 pass
 
     def _local_folder(self) -> Path:
-        """The local storage folder in use: Qdrant Edge's, or the old one while its conversion failed."""
+        """The local storage folder in use: Qdrant Edge's, the old one while its conversion failed, or the vault."""
+        if self.storage_format == "vault" or (not self.storage_format and self.vault_mode()):
+            return self.vault_dir
         return self.old_storage_dir if self.storage_format == "old-local" else self.storage_dir
 
     def close(self) -> None:
@@ -905,6 +960,8 @@ class RAGManager:
         told (then the GB are those of all of them). Reads only: never downloads, never loads a model, and never opens
         the knowledge base for this; a model not created yet is the one first use would choose (the setting
         rag_embedding_model, the open knowledge base's model, else the one recommended for this computer)."""
+        if self.vault_mode():
+            return False, 0.0   # the vault searches by words: nothing to download
         with self._lock:
             dense, sparse, store = self._embedder, self._sparse, self._store
         try:
@@ -1458,7 +1515,8 @@ class RAGManager:
             embedder, sparse = self._models()
             dense = check_vectors([embedder.embed_query(query)], 1, embedder.dim, embedder.model_id)[0]
             keyword = None
-            if len(re.findall(r"\w+", query)) >= MIN_SPARSE_QUERY_TOKENS or _IDENTIFIER.search(query):
+            if self.vault_mode() or len(re.findall(r"\w+", query)) >= MIN_SPARSE_QUERY_TOKENS \
+                    or _IDENTIFIER.search(query):
                 keyword = sparse.embed_query(query)
             hits = self._with_store(lambda store: store.query(dense, keyword, pool, score_threshold))
         except KnowledgeBaseError as e:
@@ -1497,6 +1555,9 @@ class RAGManager:
                 if self._reranker_setting not in (current, "provided"):
                     self._reranker_setting, self._reranker_pending = current, True
         if not rerank:
+            return None
+        if self.vault_mode():
+            self.reranker_reason = "the vault searches by words and loads no model"
             return None
         if setting.lower() == "off":
             self.reranker_reason = "turned off (rag_reranker: off)"
@@ -1732,7 +1793,9 @@ class RAGManager:
         }
 
         def info(store: "KnowledgeStore") -> Dict[str, Any]:
-            return {"connected": True, "vector_count": store.count(), "status": store.status(),
+            problems = getattr(store, "problems", None)   # the vault's files it could not read
+            found = {"problems": problems} if problems else {}
+            return {**found, "connected": True, "vector_count": store.count(), "status": store.status(),
                     "store_format": store.store_format,
                     "collection": store.collection, "embedding_model": store.model_id, "dimensions": store.dim,
                     "other_collections": [c for c in store.knowledge_collections() if c != store.collection]}
@@ -1742,7 +1805,12 @@ class RAGManager:
         except KnowledgeBaseError as e:
             status["error"] = redact_secrets(str(e))
         status["storage"] = self._storage_label()
-        if status["mode"] == "embedded":
+        if status["mode"] == "embedded" and self.vault_mode():
+            status["mode"] = "vault"
+            problems = status.pop("problems", None)
+            if problems:
+                status["vault_problems"] = problems
+        elif status["mode"] == "embedded":
             from orchestrator.rag.migration import summary
             status["conversion"] = summary(self._state_dir())
             if self.storage_reason:

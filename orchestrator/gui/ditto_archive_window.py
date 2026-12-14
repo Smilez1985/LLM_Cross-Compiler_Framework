@@ -240,6 +240,8 @@ class DittoArchiveWindow(QDialog):
         status = self.cb_status.currentData() or ""
         copies = self.chk_copies.isChecked()
         confirmed_only = self.chk_confirmed_only.isChecked()
+        # with the Markdown vault the archive is Markdown already: no export (DESIGN, decision of round 146)
+        self.btn_export.setVisible(str(self._config_get("knowledge_store") or "") != "vault")
         self.lbl_state.setText(self._t("archive.loading"))
         factory = self._factory
 
