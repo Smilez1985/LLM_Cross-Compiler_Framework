@@ -5332,12 +5332,14 @@ layer](#ditto-the-local-runtime-and-the-llm-layer), [Secrets, sign-in and accoun
 Built 2026-12-14 (the maintainer: "jetzt runde 146 und 147 bauen"), first part: the vault as the third backend of the
 store layer for the knowledge base and the archive, the search by words, the setting `knowledge_store` as the person's,
 vault snapshots and the change of store with everything taken over and checked, in the GUI and at a terminal. Three
-points were built differently from the text above, because the code found makes them simpler and keeps one way: the
-search index is kept in memory per process and read again from a changed file (size or modification time) instead of
-a cache on disk keyed by sha256, so nothing lies beside the vault; a vault snapshot is the same portable gzip file of
-JSON lines as a snapshot of Qdrant Edge, without vectors, instead of a tar archive with its own manifest, so one reader
-restores both; and the store left behind is deleted through its own deletion list ([Delete the store not in use...],
-`knowledge storage delete-unused`) beside the old storage's, since it is a different folder with a different record.
+points were built simpler than first written, because the code found keeps one way, and the maintainer made them the
+design ("Dann passe das design.md auch dementsprechend an", 2026-12-14): the search index is kept in memory per process
+and read again from a changed file (size or modification time), so nothing lies beside the vault (first written: a
+cache on disk keyed by sha256); a vault snapshot is the same portable gzip file of JSON lines as a snapshot of Qdrant
+Edge, without vectors, so one reader restores both (first written: a tar archive with its own manifest); and the store
+left behind is deleted through its own deletion list ([Delete the store not in use...], `knowledge storage
+delete-unused`) beside the old storage's, since it is a different folder with a different record. The design sections
+above describe these three as decided.
 Still planned: correcting with Ditto, MCP and the status in both stores checked by tests, and the account `llmcf` with
 `llmcf-store` and the choice in the installer.
 

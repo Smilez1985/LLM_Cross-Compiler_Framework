@@ -5637,13 +5637,15 @@ LLM-Schicht](#ditto-die-lokale-laufzeit-und-die-llm-schicht), [Secrets, Anmeldun
 Gebaut am 2026-12-14 (der Maintainer: „jetzt runde 146 und 147 bauen“), erster Teil: das Vault als drittes Backend der
 Speicherschicht für die Wissensbasis und das Archiv, die Suche nach Wörtern, die Einstellung `knowledge_store` als die
 der Person, Vault-Schnappschüsse und der Wechsel des Speichers mit allem übernommen und geprüft, in der GUI und im
-Terminal. Drei Punkte sind anders gebaut als im Text oben, weil der vorgefundene Code sie einfacher macht und einen Weg
-behält: Der Suchindex liegt je Prozess im Speicher und wird aus einer geänderten Datei (Größe oder Änderungszeit) neu
-gelesen, statt eines Caches auf der Platte nach sha256, so liegt nichts neben dem Vault; ein Vault-Schnappschuss ist
-dieselbe portable gzip-Datei mit JSON je Zeile wie ein Schnappschuss von Qdrant Edge, ohne Vektoren, statt eines
-tar-Archivs mit eigenem Manifest, so spielt ein Leser beide zurück; und der verlassene Speicher wird über seine eigene
+Terminal. Drei Punkte sind einfacher gebaut als zuerst geschrieben, weil der vorgefundene Code einen Weg behält, und der
+Maintainer hat sie zum Design gemacht („Dann passe das design.md auch dementsprechend an“, 2026-12-14): Der Suchindex
+liegt je Prozess im Speicher und wird aus einer geänderten Datei (Größe oder Änderungszeit) neu gelesen, so liegt
+nichts neben dem Vault (zuerst geschrieben: ein Cache auf der Platte nach sha256); ein Vault-Schnappschuss ist dieselbe
+portable gzip-Datei mit JSON je Zeile wie ein Schnappschuss von Qdrant Edge, ohne Vektoren, so spielt ein Leser beide
+zurück (zuerst geschrieben: ein tar-Archiv mit eigenem Manifest); und der verlassene Speicher wird über seine eigene
 Löschliste gelöscht ([Ungenutzten Speicher löschen...], `knowledge storage delete-unused`) neben der des alten
-Speichers, weil er ein anderer Ordner mit einem anderen Datensatz ist. Noch geplant: das Korrigieren mit Ditto, MCP und
+Speichers, weil er ein anderer Ordner mit einem anderen Datensatz ist. Die Abschnitte oben beschreiben diese drei als
+entschieden. Noch geplant: das Korrigieren mit Ditto, MCP und
 der Status in beiden Speichern durch Tests geprüft, und das Konto `llmcf` mit `llmcf-store` und der Wahl im Installer.
 
 ## Versionierung und Dokumentationsregeln
