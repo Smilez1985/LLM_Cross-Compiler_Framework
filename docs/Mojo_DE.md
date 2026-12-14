@@ -117,6 +117,18 @@ Mojo liest den Eintrag dieser Umwandlung und öffnet nichts (`knowledge.storage`
 - auf einem Rechner ohne Build von Qdrant Edge (Windows auf ARM) sagt eine Information, dass die Wissensbasis den
   älteren Speicher behält.
 
+Hältst du die Wissensbasis und Dittos Archiv im Markdown-Vault (`knowledge_store: vault`), wird Qdrant Edge nicht
+genutzt: Mojo sagt dann nichts über dessen Engine oder eine Umwandlung dorthin und prüft stattdessen das Vault
+(`knowledge.vault`; es liest die Dateien und schreibt nichts):
+
+- Dateien des Vaults, die das Framework nicht lesen kann (außerhalb des Frameworks geändert oder geschrieben), sind
+  eine Warnung, die jede mit Namen nennt. Ihre Seiten oder Archiv-Themen fehlen in Suchen, und nichts wird in sie
+  geschrieben, so geht darüber nichts verloren. Mach jede wieder lesbar: Nimm die Änderung zurück, oder verschiebe sie
+  aus dem Vault und füge ihre Seite neu hinzu; ein Wissens-Schnappschuss bringt ihre Seiten beim Zurückspielen auch
+  zurück. `llm-cli knowledge storage show` und **Tools > Knowledge Snapshots...** listen dieselben Dateien;
+- eine `vault.json`, die sich nicht lesen lässt, nicht die des Frameworks ist oder von einer neueren Version stammt,
+  ist ein Fehler: Das Vault wird nicht geöffnet, bis sie repariert oder das Framework aktualisiert ist.
+
 ### Die Boards, denen du vertraust
 
 Mojo nimmt keinen Netzwerkkontakt zu einem Board auf, wenn du es nicht darum bittest. Eine Prüfung hat nur Sinn, wo es
@@ -191,7 +203,7 @@ Jedes Problem, das Mojo Miracle nicht repariert, bekommt einen dieser Gründe:
 | Grund | Was er bedeutet | Beispiele |
 |---|---|---|
 | Löschen braucht deine Liste | Platz freigeben heißt löschen, und das Framework löscht nur, was du in seinem eigenen Fenster ankreuzt und bestätigst. Im Terminal zeigt Mojo Miracle dir die Build-Images des Frameworks (Name, ID, Größe, was jedes ist; nichts ist angekreuzt). Du tippst die Nummern der zu löschenden ein und bestätigst genau diese; Nein ist die Vorgabe. Die GUI hat dieselbe Liste unter **Tools > Framework Build Images...**. Docker-Images werden nie gelöscht, außer du tust es, und Dockers Build-Cache wird nie angefasst. Für Wissens-Snapshots ist die Liste **Tools > Knowledge Snapshots...** oder `llm-cli knowledge snapshots`. | `disk.cache`, `disk.output`, `disk.builds`, `knowledge.snapshots` |
-| braucht dich | Nur du kannst das: deine Schlüssel, die Tool-Berechtigungen, das Audit-Log, deine Einstellungen und Dateien. Eine KI ändert sie nie. | `secrets.store`, `secrets.storage`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<Geräte-ID>` (ein Board, das SSH ablehnt oder dessen Host-Schlüssel sich geändert hat), `knowledge.storage` (eine fehlgeschlagene Umwandlung der Wissensbasis oder Qdrant Edge, das sich nicht laden lässt), ein zurückgezogenes Community-Paket (seinen Ordner löschst du selbst) |
+| braucht dich | Nur du kannst das: deine Schlüssel, die Tool-Berechtigungen, das Audit-Log, deine Einstellungen und Dateien. Eine KI ändert sie nie. | `secrets.store`, `secrets.storage`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<Geräte-ID>` (ein Board, das SSH ablehnt oder dessen Host-Schlüssel sich geändert hat), `knowledge.storage` (eine fehlgeschlagene Umwandlung der Wissensbasis oder Qdrant Edge, das sich nicht laden lässt), `knowledge.vault` (Dateien des Markdown-Vaults, die sich nicht lesen lassen, oder seine `vault.json`), ein zurückgezogenes Community-Paket (seinen Ordner löschst du selbst) |
 | braucht einen Administrator | Es ändert das System außerhalb des Frameworks. | `docker.daemon`, `docker.version`, `docker.buildx`, `docker.engine`, `python.version`, `secrets.keyring`, `runtime.docker.unavailable` |
 | nicht automatisch reparierbar | Nichts im Framework kann das von selbst. Der Hinweis sagt, was hilft. | `runtime.build.damaged`, `runtime.build.outdated`, `runtime.docker.image` (Dittos Image neu machen mit `llm-cli ditto runtime ensure --mode docker --force`), `data.calibration`, eine abgestürzte Prüfung |
 

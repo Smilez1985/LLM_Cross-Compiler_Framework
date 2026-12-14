@@ -447,16 +447,27 @@ def delete_unused_store(rag: Any, accepted: Any, trash: Any = None, audit: Any =
         lock.release()
 
 
-def summary_of(state_dir: Path, config: Any) -> Dict[str, Any]:
-    """What the status shows, from the setting and the record only (nothing is opened): the store in use, the last
-    change (when, from, to, points) and whether the store left behind is still kept."""
+UNREADABLE_SHOWN = 10   # file names a status line names; the rest are counted
+
+
+def summary_of(state_dir: Path, config: Any, files: bool = True) -> Dict[str, Any]:
+    """What the status shows, from the setting and the record (nothing is opened or locked): the store in use, the
+    last change (when, from, to, points), whether the store left behind is still kept and, with the vault and
+    `files`, its files that cannot be read (rag/vault_store.unreadable_files: read afresh, nothing written)."""
     record = read_record(Path(state_dir))
     store = current_store(config)
     folder = unused_folder_of(Path(state_dir), config)
+    unreadable: Dict[str, str] = {}
+    if files and store == STORE_VAULT:
+        from orchestrator.rag.vault_store import unreadable_files
+        try:
+            unreadable = unreadable_files(store_folder(Path(state_dir), store))
+        except OSError:   # a folder that cannot be listed: the knowledge base itself reports it when opened
+            unreadable = {}
     return {"store": store, "store_name": store_name(store), "folder": str(store_folder(Path(state_dir), store)),
             "last_switch": record,
             "unused_kept": bool(folder is not None and record.get("unused_kept") and record.get("to") == store),
-            "unused_folder": str(folder) if folder is not None else ""}
+            "unused_folder": str(folder) if folder is not None else "", "unreadable": unreadable}
 
 
 def summary(rag: Any) -> Dict[str, Any]:
@@ -481,10 +492,18 @@ def summary_lines(info: Dict[str, Any]) -> List[str]:
     if info.get("unused_kept"):
         lines.append(f"The store not in use is kept: {info.get('unused_folder')} (delete it when you no longer need "
                      "it).")
+    unreadable = info.get("unreadable") or {}
+    if unreadable:
+        lines.append(f"{len(unreadable)} file(s) of the vault cannot be read; their pages are left out of searches and "
+                     "nothing is written into them:")
+        lines += [f"  {name}: {why}" for name, why in sorted(unreadable.items())[:UNREADABLE_SHOWN]]
+        if len(unreadable) > UNREADABLE_SHOWN:
+            lines.append(f"  and {len(unreadable) - UNREADABLE_SHOWN} more.")
     return lines
 
 
 __all__ = ["RECORD_NAME", "SETTING", "STORES", "STORE_EDGE", "STORE_VAULT", "SwitchFailed", "SwitchPlan",
-           "UNUSED_STORE_NAME", "current_store", "delete_unused_store", "passage_of", "plan", "read_record",
+           "UNREADABLE_SHOWN", "UNUSED_STORE_NAME", "current_store", "delete_unused_store", "passage_of", "plan",
+           "read_record",
            "store_folder", "store_name", "summary", "summary_lines", "summary_of", "switch", "unused_folder_of",
            "unused_store_plan"]

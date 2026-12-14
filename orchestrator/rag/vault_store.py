@@ -201,6 +201,54 @@ def _passage(payload: Dict[str, Any]) -> str:
                         str(payload.get("section") or ""), text)
 
 
+def _remember(data: _Folder, rel: str, point_id: str, payload: Dict[str, Any]) -> None:
+    data.points[point_id] = payload
+    data.file_of[point_id] = rel
+    ids = data.files.setdefault(rel, [])
+    if point_id not in ids:
+        ids.append(point_id)
+    data.index.put(point_id, term_counts(_passage(payload)))
+
+
+def _forget(data: _Folder, rel: str) -> None:
+    for point_id in data.files.pop(rel, []):
+        data.points.pop(point_id, None)
+        data.file_of.pop(point_id, None)
+        data.index.remove(point_id)
+    data.seen.pop(rel, None)
+    data.problems.pop(rel, None)
+
+
+def _refresh(folder: Path, data: _Folder) -> None:
+    """Brings `data` up to date with the files of one collection's folder: a file whose size or time changed is read
+    again, a file that went is forgotten, and a file that cannot be read is named in data.problems and left out."""
+    found: Dict[str, Tuple[int, int]] = {}
+    if folder.is_dir():
+        for path in sorted(folder.rglob("*.md")):
+            rel = path.relative_to(folder).as_posix()
+            if rel.split("/", 1)[0] == OWN_SETTINGS or not path.is_file() or path.is_symlink():
+                continue
+            stat = path.stat()
+            found[rel] = (stat.st_size, stat.st_mtime_ns)
+    for rel in [r for r in data.seen if r not in found]:
+        _forget(data, rel)
+    for rel, mark in found.items():
+        if data.seen.get(rel) == mark:
+            continue
+        _forget(data, rel)
+        data.seen[rel] = mark
+        try:
+            points = parse_file((folder / rel).read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as e:
+            data.problems[rel] = str(e)
+            continue
+        for point_id, payload in points:
+            if point_id in data.points:   # the same id in two files: the first one read stays
+                data.problems[rel] = f"it holds the point {point_id}, which another file holds too"
+                continue
+            _remember(data, rel, point_id, payload)
+
+
 class VaultStorage:
     """The vault folder: its manifest and one folder per collection. The caller holds the storage lock while it is
     open."""
@@ -208,19 +256,34 @@ class VaultStorage:
     def __init__(self, root: Path):
         self.root = Path(root)
 
+    def manifest_problem(self) -> str:
+        """Why the vault's manifest refuses the folder ("" when it is the framework's vault of a version this one
+        reads, or when there is none yet); reads only, writes nothing."""
+        manifest = self.root / MANIFEST
+        if not manifest.is_file():
+            return ""
+        try:
+            data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            return f"The vault's {MANIFEST} cannot be read ({e})."
+        if not isinstance(data, dict) or data.get("format") != VAULT_FORMAT:
+            return f"{self.root} is not a vault of the framework ({MANIFEST})."
+        try:
+            version = int(data.get("version") or 0)
+        except (TypeError, ValueError):
+            return f"The vault's {MANIFEST} names no version this framework reads."
+        if version > VAULT_VERSION:
+            return (f"The vault {self.root} was written by a newer framework version (vault format {version}); "
+                    "update the framework to open it.")
+        return ""
+
     def ensure(self) -> None:
         self.root.mkdir(parents=True, exist_ok=True)
         manifest = self.root / MANIFEST
         if manifest.is_file():
-            try:
-                data = json.loads(manifest.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as e:
-                raise KnowledgeBaseError(f"The vault's {MANIFEST} cannot be read ({e}).") from None
-            if not isinstance(data, dict) or data.get("format") != VAULT_FORMAT:
-                raise KnowledgeBaseError(f"{self.root} is not a vault of the framework ({MANIFEST}).")
-            if int(data.get("version") or 0) > VAULT_VERSION:
-                raise KnowledgeBaseError(f"The vault {self.root} was written by a newer framework version (vault "
-                                         f"format {data.get('version')}); update the framework to open it.")
+            problem = self.manifest_problem()
+            if problem:
+                raise KnowledgeBaseError(problem)
             return
         from orchestrator.utils.atomic import write_file
         write_file(manifest, json.dumps({"format": VAULT_FORMAT, "version": VAULT_VERSION}, indent=1) + "\n")
@@ -263,51 +326,9 @@ class VaultKnowledgeStore(KnowledgeStore):
         key = (str(self.client.root.resolve()), self.alias)
         with _CACHE_LOCK:
             data = _CACHE.setdefault(key, _Folder())
-        found: Dict[str, Tuple[int, int]] = {}
-        if self.folder.is_dir():
-            for path in sorted(self.folder.rglob("*.md")):
-                rel = path.relative_to(self.folder).as_posix()
-                if rel.split("/", 1)[0] == OWN_SETTINGS or not path.is_file() or path.is_symlink():
-                    continue
-                stat = path.stat()
-                found[rel] = (stat.st_size, stat.st_mtime_ns)
-        for rel in [r for r in data.seen if r not in found]:
-            self._forget(data, rel)
-        for rel, mark in found.items():
-            if data.seen.get(rel) == mark:
-                continue
-            self._forget(data, rel)
-            data.seen[rel] = mark
-            try:
-                points = parse_file((self.folder / rel).read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, ValueError) as e:
-                data.problems[rel] = str(e)
-                continue
-            for point_id, payload in points:
-                if point_id in data.points:   # the same id in two files: the first one read stays
-                    data.problems[rel] = f"it holds the point {point_id}, which another file holds too"
-                    continue
-                self._remember(data, rel, point_id, payload)
+        _refresh(self.folder, data)
         self._data = data
         return data
-
-    @staticmethod
-    def _remember(data: _Folder, rel: str, point_id: str, payload: Dict[str, Any]) -> None:
-        data.points[point_id] = payload
-        data.file_of[point_id] = rel
-        ids = data.files.setdefault(rel, [])
-        if point_id not in ids:
-            ids.append(point_id)
-        data.index.put(point_id, term_counts(_passage(payload)))
-
-    @staticmethod
-    def _forget(data: _Folder, rel: str) -> None:
-        for point_id in data.files.pop(rel, []):
-            data.points.pop(point_id, None)
-            data.file_of.pop(point_id, None)
-            data.index.remove(point_id)
-        data.seen.pop(rel, None)
-        data.problems.pop(rel, None)
 
     @property
     def problems(self) -> Dict[str, str]:
@@ -376,7 +397,7 @@ class VaultKnowledgeStore(KnowledgeStore):
         left = remove_tree(self.folder, label=f"the vault's {FOLDERS[self.alias]} folder") if self.folder.exists() \
             else []
         for rel in list(data.seen):
-            self._forget(data, rel)
+            _forget(data, rel)
         if left:
             raise KnowledgeBaseError(f"The vault's folder {self.folder} could not be removed completely "
                                      f"({len(left)} file(s) left); close the program that holds them and try again.")
@@ -399,7 +420,7 @@ class VaultKnowledgeStore(KnowledgeStore):
             if old and old != new and point_id in data.files.get(old, []):
                 data.files[old].remove(point_id)
                 touched.add(old)
-            self._remember(data, new, point_id, dict(point.payload or {}))
+            _remember(data, new, point_id, dict(point.payload or {}))
             touched.add(new)
         for rel in sorted(touched):
             self._write(data, rel)
@@ -473,6 +494,18 @@ def vault_dir(state_dir: Path) -> Path:
     return Path(state_dir) / "vault"
 
 
+def unreadable_files(root: Path) -> Dict[str, str]:
+    """{file in the vault (knowledge/... or archive/...): why it cannot be read} of both collections, read afresh from
+    the files: nothing is cached, locked or written, so a reader beside the process that has the vault open (Mojo
+    Oracle) never touches that process's memory of it."""
+    found: Dict[str, str] = {}
+    for name in FOLDERS.values():
+        data = _Folder()
+        _refresh(Path(root) / name, data)
+        found.update({f"{name}/{rel}": why for rel, why in data.problems.items()})
+    return found
+
+
 def forget_cached(root: Path) -> None:
     """Drops what this process keeps in memory of the vault at `root` (after a restore or a test)."""
     prefix = str(Path(root).resolve())
@@ -483,4 +516,4 @@ def forget_cached(root: Path) -> None:
 
 __all__ = ["ARCHIVE_DIR", "FORMAT_VAULT", "KNOWLEDGE_DIR", "MANIFEST", "OWN_SETTINGS", "PRIVATE_DIR",
            "VaultKnowledgeStore", "VaultStorage", "forget_cached", "page_path", "parse_file", "render_file",
-           "topic_file", "vault_dir"]
+           "topic_file", "unreadable_files", "vault_dir"]

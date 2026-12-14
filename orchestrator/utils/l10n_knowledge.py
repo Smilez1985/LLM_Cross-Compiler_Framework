@@ -74,6 +74,9 @@ TEXTS = {
         "store.last": "Last change of store: {when}, from {source} to {target}; {points} point(s) taken over, "
                       "{checked} checked, {found} found again by their own text.",
         "store.unused.kept": "The store not in use is kept until you delete it: {folder}.",
+        "store.unreadable": "{count} file(s) of the vault cannot be read; their pages are left out of searches and "
+                            "nothing is written into them:",
+        "store.unreadable.more": "and {count} more.",
         "store.switch": "Change store...",
         "store.switch.title": "Change the store of the knowledge base",
         "store.switch.question": "Change the store to {target}?",
@@ -442,6 +445,9 @@ TEXTS = {
         "store.last": "Letzter Speicherwechsel: {when}, von {source} zu {target}; {points} Punkt(e) übernommen, "
                       "{checked} geprüft, {found} über ihren eigenen Text wiedergefunden.",
         "store.unused.kept": "Der ungenutzte Speicher bleibt, bis du ihn löschst: {folder}.",
+        "store.unreadable": "{count} Datei(en) des Vaults können nicht gelesen werden; ihre Seiten fehlen in Suchen, "
+                            "und nichts wird in sie geschrieben:",
+        "store.unreadable.more": "und {count} weitere.",
         "store.switch": "Speicher wechseln...",
         "store.switch.title": "Speicher der Wissensdatenbank wechseln",
         "store.switch.question": "Zu {target} wechseln?",

@@ -222,10 +222,10 @@ def test_a_knowledge_pack_ships_each_licence_text_and_a_notice_of_every_page(wor
     assert contents.signer, "the author signature covers the licence files"
 
 
-def test_a_knowledge_pack_from_the_qdrant_edge_knowledge_base_ships_the_licence_texts(world, make_rag):  # noqa: F811
-    """The export reads the pages from the knowledge base itself, which keeps them in Qdrant Edge (DESIGN RG5):
-    the licence, copyright line, licence-file flag and repository of each page come back from the Edge store, and the
-    pack ships the same licence texts and NOTICE as from any other store."""
+def test_a_knowledge_pack_from_either_store_ships_the_licence_texts(world, make_rag):  # noqa: F811
+    """The export reads the pages from the knowledge base itself, in Qdrant Edge (DESIGN RG5) or in the Markdown
+    vault (the fixture runs both): the licence, copyright line, licence-file flag and repository of each page come
+    back from the store, and the pack ships the same licence texts and NOTICE from either."""
     pytest.importorskip("qdrant_edge")
     rag = make_rag()
     pages = {}
@@ -235,7 +235,7 @@ def test_a_knowledge_pack_from_the_qdrant_edge_knowledge_base_ships_the_licence_
         pages[entry["source"]] = (f"{text}\n{entry['content']}".strip(), meta)
     for source, (text, meta) in pages.items():   # the NOTICE file as one page, as a crawl stores it
         assert rag.ingest_document(source, text, meta, replace=True), rag.last_error
-    assert rag.get_status()["store_format"] == "qdrant-edge"
+    assert rag.get_status()["store_format"] == ("vault" if rag.vault_mode() else "qdrant-edge")
     world.rag = rag
     result = world.cm.export_pack("knowledge", topic="docs", author="a", pack_id="docs")
     files = pack_files(result.path)

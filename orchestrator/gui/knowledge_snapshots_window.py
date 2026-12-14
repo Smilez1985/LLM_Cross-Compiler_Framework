@@ -192,7 +192,8 @@ class KnowledgeSnapshotsDialog(QDialog):
         busy = self._store_token is not None or self._convert_token is not None
         self.btn_switch.setVisible(can_act)
         self.btn_switch.setEnabled(can_act and not busy)
-        unused = bool(config is not None and store_switch.summary_of(self.state_dir, config)["unused_kept"])
+        unused = bool(config is not None
+                      and store_switch.summary_of(self.state_dir, config, files=False)["unused_kept"])
         self.btn_unused.setVisible(can_act and unused)
         self.btn_unused.setEnabled(can_act and unused and not busy)
 
@@ -216,6 +217,12 @@ class KnowledgeSnapshotsDialog(QDialog):
                                  checked=int(checked.get("points") or 0), found=int(checked.get("searched") or 0)))
         if info.get("unused_kept"):
             lines.append(self._t("store.unused.kept", folder=info["unused_folder"]))
+        unreadable, shown = sorted(info.get("unreadable") or {}), store_switch.UNREADABLE_SHOWN
+        if unreadable:
+            lines.append(self._t("store.unreadable", count=len(unreadable)))
+            lines += [f"  {name}" for name in unreadable[:shown]]
+            if len(unreadable) > shown:
+                lines.append("  " + self._t("store.unreadable.more", count=len(unreadable) - shown))
         return "\n".join(lines)
 
     def _store_name(self, store: str) -> str:

@@ -2372,8 +2372,10 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   `knowledge/private/` (a vault you sync takes them along); the archive is one file per topic under `archive/`. The
   vault searches by words only (BM25), without a model, without the reranker and without a download: a question in
   other words than the page's finds less than with Qdrant Edge. Deep Ingest, packs, holders, snapshots and the
-  archive keep their rules. A file the framework did not write or cannot read is named in the status and never
-  written over; Obsidian's own folder `.obsidian/` is never read. With the vault the archive's Markdown export is not
+  archive keep their rules. A file the framework did not write or cannot read is left out of searches and never
+  written over: Mojo Oracle warns with its name, and `llm-cli knowledge storage show` and **Tools > Knowledge
+  Snapshots...** list it; Obsidian's own folder `.obsidian/` is never read. AI apps reach the knowledge base over MCP
+  with the same tools in both stores; `get_status` names the vault and shows no embedding model for it. With the vault the archive's Markdown export is not
   offered: the vault is Markdown already. Only you change the store: **Tools > Knowledge Snapshots... > Change
   store...** or `llm-cli knowledge storage switch vault|qdrant-edge` show the plan first (what is taken over, whether
   the embedding model is fetched, how the vault searches) and, on your yes, take every excerpt and archive entry over

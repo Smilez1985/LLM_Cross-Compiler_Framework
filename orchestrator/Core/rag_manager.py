@@ -1917,12 +1917,22 @@ class RAGManager:
         }
 
         def info(store: "KnowledgeStore") -> Dict[str, Any]:
-            problems = getattr(store, "problems", None)   # the vault's files it could not read
-            found = {"problems": problems} if problems else {}
-            return {**found, "connected": True, "vector_count": store.count(), "status": store.status(),
+            found: Dict[str, Any] = {}
+            if store.store_format == "vault":   # the files of both collections it cannot read, named by their folder
+                from orchestrator.rag.vault_store import FOLDERS
+                problems: Dict[str, str] = {}
+                for alias, name in FOLDERS.items():
+                    if alias != store.alias and not store.client.folder(alias).is_dir():
+                        continue   # a status read creates no folder
+                    one = store if alias == store.alias else self._alias_store(store, alias)
+                    problems.update({f"{name}/{rel}": why for rel, why in getattr(one, "problems", {}).items()})
+                if problems:
+                    found = {"problems": problems, "status": "YELLOW"}
+            return {"connected": True, "vector_count": store.count(), "status": store.status(),
                     "store_format": store.store_format,
                     "collection": store.collection, "embedding_model": store.model_id, "dimensions": store.dim,
-                    "other_collections": [c for c in store.knowledge_collections() if c != store.collection]}
+                    "other_collections": [c for c in store.knowledge_collections() if c != store.collection],
+                    **found}
 
         try:
             status.update(self._with_store(info))
