@@ -1559,6 +1559,23 @@ Ditto bestätigt keine der beiden, auch über der Zahl der Stufe. Bevor Ditto ei
 Modul-Assistenten einträgt, fragt es dich, auf Wunsch mit dem Experten (oben); die Hardware-Probe gibt die Fragen, nach
 denen Ditto sucht (`research_questions` von `get_hardware_probe`).
 
+Was gespeichert ist, änderst du nur im Gespräch mit Ditto ([Entscheidung](DESIGN_DE.md#decision-round-147)): Du liest
+es (das Vault, oder bei Qdrant Edge den Markdown-Export des Archivs), und wenn eine Aussage falsch ist, etwa dass der
+RK3566 RKLLM könne, sagst du es Ditto. Es findet die Aussage in der Wissensbasis und im Archiv und schlägt die Korrektur
+mit dem optionalen Werkzeug `propose_knowledge_correction` vor (verborgen, bis du es freischaltest): einen Auszug einer
+Seite, in dem nur die falschen Worte durch die korrigierten ersetzt werden, oder einen Archiv-Eintrag, gelöscht oder
+durch den korrigierten Wert mit einer öffentlichen Quelle ersetzt. Du siehst im eigenen Fenster des Frameworks genau,
+was sich ändert (die Quelle, die falschen und die korrigierten Worte, die Begründung, den Auszug danach), und
+entscheidest jede einzeln; das eigene Formular einer KI-App zählt nie, und keine Dauerfreigabe und keine Delegation
+deckt sie. Ein korrigierter Auszug behält die eigenen Worte seiner Quelle neben der Korrektur: Eine Suche,
+`read_knowledge_source` und Dittos Kontext nennen ihn als deine Korrektur, nie als Worte der Seite; ein Wissens-Pack,
+das du exportierst, trägt die eigenen Worte der Seite mit einem Hinweis auf deine Korrektur; ein neuer Crawl oder eine
+neue Pack-Version mit demselben Text bekommt die Korrektur wieder, und einer, dessen Text sich geändert hat, zeigt sie
+als veraltet. Die anderen Auszüge der Seite und wer sie hält, bleiben, wie sie sind. Jede Korrektur steht mit ihrem
+Stand in einer Liste (angewendet, rückgängig gemacht, veraltet) und lässt sich rückgängig machen: der Bereich
+**Korrekturen** in **Tools > Wissensquellen...** (**Korrektur rückgängig machen ...**, „Nein“ als Vorgabe) oder
+`llm-cli knowledge corrections`; ein Rückgängig wird im Audit-Log festgehalten.
+
 Jede Quelle eines Eintrags hat ihre Herkunft, die das Framework aus ihrer Adresse bestimmt, nie Ditto: der Hersteller,
 ein Repository, ein Issue, ein Pull Request, ein Forum, eine andere Seite, ein Build oder ein Test. Der Hersteller ist
 der Standard ([Entscheidung](DESIGN_DE.md#decision-round-138)): Für einen Schlüssel über ein Projekt
@@ -1831,6 +1848,7 @@ Im Chat (GUI) und mit `llm-cli ditto ask` kann Ditto dieselben Tools wie MCP-Cli
 | `search_upstream` | extern, optional | Die Issues und Pull Requests der GitHub-Repositories des Manifests: `search` (offen, geschlossen oder beides; ein Repository oder die drei, die das Manifest zuerst nennt), `issue` (sein Text und die ersten Kommentare), `pull` (geänderte Dateien und Diff, begrenzt) und `rules` (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage); jeder Text von Fremden; die Frage durch den Datenschutzfilter; verborgen, bis du es aktivierst, dann vor jedem Aufruf gefragt oder von dir dauerhaft erlaubt; höchstens 200 am Tag |
 | `upstream_pull_request` | extern, optional | Ein Fix, den Ditto hier gemacht hat, upstream vorgeschlagen, ein Schritt pro Aufruf: `fork` (der Fork der Person), `push` (ein Unified Diff gegen einen genannten Upstream-Commit, als ein Commit auf einem neuen Branch des Forks) und `open` (der Pull Request); ein Projekt, das KI-Pull-Requests ablehnt, wird abgelehnt, bevor etwas hinausgeht; `Assisted-by:` und die KI-Offenlegung werden ergänzt; ein offener Pull Request pro Repository; verborgen, bis du es aktivierst, dann bei jedem Aufruf im eigenen Fenster des Frameworks gefragt, nie dauerhaft erlaubt, nie delegiert; höchstens 10 Schritte am Tag |
 | `propose_archive_claim` | lokal schreibend, optional | Schlägt eine Aussage für Dittos Archiv über eine Webseite vor, die schon in der Wissensbasis liegt: Schlüssel, typisierter Wert, Satz, die Adresse der Seite und ein Zitat; feste Regeln prüfen sie gegen die gespeicherte Seite, das Framework setzt die Grundlage, eine Aussage, die eine Regel nicht besteht, wird nicht gespeichert und sagt warum; verborgen, bis du es freischaltest, dann keine Frage je Aussage |
+| `propose_knowledge_correction` | lokal schreibend, optional | Schlägt vor, eine falsche Aussage zu korrigieren, die du genannt hast: einen Auszug einer Wissensquelle (die falschen Worte genau kopiert, die korrigierten Worte, die Begründung) oder einen Eintrag in Dittos Archiv (gelöscht, oder korrigiert mit seinem Wert, einem Satz und öffentlichen https-Quellen); du siehst im eigenen Fenster des Frameworks genau, was sich ändert, und entscheidest jeden Aufruf (nie eine Dauerfreigabe, eine Delegation oder das eigene Formular einer App); der Auszug behält die eigenen Worte seiner Quelle und wird als deine Korrektur gezeigt, und du kannst sie rückgängig machen; verborgen, bis du es freischaltest |
 | `read_framework_log` | lesen, optional | Die neuesten Einträge des Logs des Frameworks (`llmcf logs show`): Stufe, die letzten Minuten, der Teil des Frameworks und wie viele; jeder mit Zeit, Stufe, Teil, Programm, Meldung und Typ und letzten Verlaufszeilen eines Fehlers; Pfade nur als Ordner-Bezeichnungen oder Dateinamen, Geheimnisse geschwärzt; verborgen, bis du es freischaltest (die bekannten Fehler darin erreichen `run_mojo_oracle` auch ohne es) |
 | `remove_pack` | extern, optional | Bitten, ein installiertes Community-Paket zu deinstallieren: Du siehst seinen Ordner, seine Import-Notizen und die Auszüge, die nur es hält, im eigenen Fenster des Frameworks und entscheidest; es geht in den Papierkorb; verborgen, bis du es freigibst, immer mit Frage |
 | `list_trash` / `restore_from_trash` | lesen / lokal schreiben, optional | Den Papierkorb mit Name, Art und Größe sehen; wiederherstellen, was diese KI selbst löschen wollte (immer mit Frage); verborgen, bis du sie freigibst. Kein Tool leert den Papierkorb |

@@ -316,6 +316,9 @@ TOOL_FACTS: Dict[str, ToolFacts] = {
     "upstream_pull_request": ToolFacts(delegable="never",
                                        undo="the person deletes the branch or closes the pull request on GitHub"),
     "propose_archive_claim": ToolFacts(delegable="not_needed", undo="the person deletes the entry in the archive window"),
+    # a correction of the knowledge base or the archive: the person decides each one in the framework's own window
+    "propose_knowledge_correction": ToolFacts(delegable="never",
+                                              undo="the person undoes it in the list of corrections"),
     "crawl_docs_site": ToolFacts(
         _FS({"ingest_notice_unread", "offline_mode", "knowledge_off", "url_not_public", "crawl_caps", "crawl_quota",
              "crawl_running", "snapshot_no_room"}),

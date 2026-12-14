@@ -183,7 +183,10 @@ KNOWLEDGE_TOKENS = 2000  # knowledge excerpts in an MCP prompt (Ditto: llm/conte
 def knowledge_excerpts(rag: Any, query: str, limit: int = 5, rerank: Optional[bool] = None,
                        max_tokens: int = KNOWLEDGE_TOKENS, logger: Any = None) -> str:
     """Matching knowledge-base excerpts with their sources as one untrusted block, within `max_tokens`; "" when
-    the knowledge base is off (rag None), the query is empty or nothing matches. rerank: see RAGManager.search."""
+    the knowledge base is off (rag None), the query is empty or nothing matches. An excerpt the person corrected
+    carries the line that says so (rag/corrections.note), so the model never takes the correction for the source's
+    words. rerank: see RAGManager.search."""
+    from orchestrator.rag.corrections import note as correction_note
     from orchestrator.rag.retrieval import pack_excerpts
     query = (query or "").strip()[:500]
     if not query or rag is None:
@@ -194,7 +197,8 @@ def knowledge_excerpts(rag: Any, query: str, limit: int = 5, rerank: Optional[bo
         if logger is not None:
             logger.warning(f"Knowledge base search failed: {e}")
         return ""
-    excerpts = pack_excerpts([f"[Source: {h.source}]\n{h.content}" for h in hits], max_tokens)
+    excerpts = pack_excerpts([f"[Source: {h.source}]\n" + (f"[{note}]\n" if (note := correction_note(
+        getattr(h, "metadata", None))) else "") + str(h.content) for h in hits], max_tokens)
     text = "\n\n".join(excerpts)
     return wrap_untrusted(text, "knowledge base") if text else ""
 

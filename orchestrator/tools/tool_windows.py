@@ -56,6 +56,7 @@ TOOL_WINDOWS: Dict[str, str] = {
     "search_upstream": "github_upstream",   # Ditto > Upstream Issues...: the same search, issue, pull and rules
     "upstream_pull_request": "github_upstream",  # its tab Propose a pull request: the same fork, push and open
     "propose_archive_claim": "ditto_archive",  # Ditto > Ditto's Archive...: the entry, its sources and its competing values
+    "propose_knowledge_correction": "knowledge_sources",  # Knowledge Sources...: Corrections... lists it, with Undo
     "index_framework_docs": "knowledge_sources",
     "add_pack_from_index": "community_hub",
     "export_pack": "community_hub",

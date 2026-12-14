@@ -31,6 +31,8 @@ from urllib.parse import urlparse
 from orchestrator.Core.knowledge_snapshots import (SUFFIX, SnapshotNoRoom, delete_snapshots,
                                                    require_room, snapshot_files, snapshot_plan, snapshot_room)
 from orchestrator.rag import licences, requirements
+from orchestrator.rag.corrections import (CORRECTION_FIELD, CORRECTION_NOTE_FIELD, corrected_text, correction_of,
+                                          note as correction_note)
 from orchestrator.rag.chunking import PREAMBLE_RESERVE_TOKENS, Kind, chunk_document, passage_text, point_id
 from orchestrator.rag.embeddings import (DenseEmbedder, EmbeddingModelSpec, FastEmbedDenseEmbedder,
                                          FastEmbedSparseEmbedder, SparseEmbedder, check_vectors, recommend_model,
@@ -135,7 +137,8 @@ OWNER_FIELDS = ("origin_pack", "origin_sha256", "topic", "target", "root_url")
 # from the excerpt's own text, so no pack's metadata can set them and an export never carries them.
 REQUIREMENTS_FIELD = "requirements"
 _RESERVED_PAYLOAD = {"content", "source", "section", "chunk_index", "chunk_hash", "embedding_model", "ingested_at",
-                     "fused_score", "reranker", REMOVED_FIELD, HOLDERS, HOLDER_INFO, PRIVATE_FIELD, REQUIREMENTS_FIELD}
+                     "fused_score", "reranker", REMOVED_FIELD, HOLDERS, HOLDER_INFO, PRIVATE_FIELD, REQUIREMENTS_FIELD,
+                     CORRECTION_FIELD, CORRECTION_NOTE_FIELD}
 
 
 def site_topic(url: str) -> str:
@@ -1200,6 +1203,14 @@ class RAGManager:
                 info = holder_info(before[pid]) if pid in before else {}
                 info[me] = {k: payload[k] for k in OWNER_FIELDS if payload.get(k) not in (None, "")}
                 payload.update(_with_holders(payload, info, me))
+            # The same id is the same text of the same source: the person's correction of it is applied again.
+            again = [i for i, pid in enumerate(ids) if self._correct_again(before.get(pid), payloads[i])]
+            if again:
+                fixed = [passage_text(source, title, payloads[i]["section"], payloads[i]["content"]) for i in again]
+                fixed_dense = check_vectors(embedder.embed_passages(fixed), len(fixed), embedder.dim,
+                                            embedder.model_id)
+                for i, vector, keyword in zip(again, fixed_dense, list(sparse.embed_passages(fixed))):
+                    dense[i], sparse_vectors[i] = vector, keyword
             store.upsert([store.point(*row) for row in zip(ids, dense, sparse_vectors, payloads)])
             if replace:   # what this source's new version no longer has: only this holder lets go of it
                 keep = set(ids)
@@ -1208,6 +1219,108 @@ class RAGManager:
 
         self._with_store(write)
         return len(ids)
+
+    @staticmethod
+    def _correct_again(before: Optional[Dict[str, Any]], payload: Dict[str, Any]) -> bool:
+        """Applies the correction the stored point carried (`before`) to its new payload, whose text is the source's
+        text again; True when it did. A text that no longer holds the wrong words keeps no correction."""
+        found = correction_of(before)
+        if not found or found["wrong"] not in str(payload.get("content") or ""):
+            return False
+        original = str(payload["content"])
+        payload["content"] = corrected_text(original, found["wrong"], found["corrected"])
+        payload[CORRECTION_FIELD] = {**found, "original": original}
+        stated = requirements.find(payload["content"])
+        payload.pop(REQUIREMENTS_FIELD, None)
+        payload.update({REQUIREMENTS_FIELD: stated} if stated else {})
+        return True
+
+    # --- the person's correction of one excerpt (rag/corrections.py; DESIGN, Correcting with Ditto) ---
+
+    def excerpt(self, source: str, chunk_index: int) -> Optional[Dict[str, Any]]:
+        """The stored excerpt of `source` at position `chunk_index` (read_source's index): {point_id, source, index,
+        section, title, content, original (the source's own words), correction (its correction or None)}; None when
+        the source has no such excerpt. Raises KnowledgeBaseError."""
+        records = self._with_store(lambda store: list(store.source_records(source)))
+        for record in records:
+            payload = record.payload or {}
+            if int(payload.get("chunk_index") or 0) == int(chunk_index):
+                found = correction_of(payload)
+                content = str(payload.get("content") or "")
+                return {"point_id": str(record.id), "source": source, "index": int(chunk_index),
+                        "section": str(payload.get("section") or ""), "title": str(payload.get("title") or ""),
+                        "content": content, "original": str(found["original"]) if found else content,
+                        "correction": dict(found) if found else None}
+        return None
+
+    @_uses_models
+    def _rewrite_excerpt(self, pid: str, change: Callable[[Dict[str, Any]], Dict[str, Any]]) -> Dict[str, Any]:
+        """Writes the excerpt `pid` again with the payload `change` returns (its text embedded again, every other
+        excerpt untouched; the same id, so its page, chunk and holders stay). Returns the new payload. Raises
+        KnowledgeBaseError, also for an excerpt that is not stored (any more)."""
+        embedder, sparse = self._models()
+
+        def write(store: "KnowledgeStore") -> Dict[str, Any]:
+            found = store.retrieve([pid], with_vectors=False)
+            if not found or not (found[0].payload or {}).get("source"):
+                raise KnowledgeBaseError("The excerpt is not in the knowledge base any more.")
+            payload = change(dict(found[0].payload or {}))
+            stated = requirements.find(str(payload.get("content") or ""))
+            payload.pop(REQUIREMENTS_FIELD, None)
+            payload.update({REQUIREMENTS_FIELD: stated} if stated else {})
+            text = [passage_text(str(payload.get("source") or "unknown"), str(payload.get("title") or ""),
+                                 str(payload.get("section") or ""), str(payload.get("content") or ""))]
+            dense = check_vectors(embedder.embed_passages(text), 1, embedder.dim, embedder.model_id)[0]
+            keyword = list(sparse.embed_passages(text))[0]
+            store.upsert([store.point(pid, dense, keyword, payload)])
+            self._sources = None
+            return payload
+        return self._with_store(write)
+
+    def correct_excerpt(self, pid: str, expected: str, correction: Dict[str, Any]) -> Dict[str, Any]:
+        """Corrects one stored excerpt in place (an upsert of that one excerpt): every occurrence of
+        correction["wrong"] in its text is replaced by correction["corrected"], and the excerpt keeps the source's own
+        text in its field `correction` with the correction's fields (wrong, corrected, ground, entry, id, decided_by,
+        decided_at). `expected` is the text the person saw: an excerpt whose text changed since, one that does not
+        hold the wrong words and one that carries a correction already are refused (KnowledgeBaseError), and nothing
+        changes. Returns the new payload."""
+        wrong, right = str(correction.get("wrong") or ""), str(correction.get("corrected") or "")
+        if not wrong or not right or wrong == right:
+            raise KnowledgeBaseError("A correction needs the wrong words and other, corrected words.")
+
+        def change(payload: Dict[str, Any]) -> Dict[str, Any]:
+            earlier = correction_of(payload)
+            if earlier:
+                raise KnowledgeBaseError(f"The excerpt carries a correction already ({earlier.get('id', '')}); undo "
+                                         "it first.")
+            content = str(payload.get("content") or "")
+            if content != expected:
+                raise KnowledgeBaseError("The excerpt's text changed since it was shown; nothing was corrected.")
+            if wrong not in content:
+                raise KnowledgeBaseError("The excerpt does not hold the wrong words; nothing was corrected.")
+            payload["content"] = corrected_text(content, wrong, right)
+            payload[CORRECTION_FIELD] = {**{k: v for k, v in correction.items() if isinstance(v, str)},
+                                         "original": content}
+            return payload
+        return self._rewrite_excerpt(pid, change)
+
+    def undo_excerpt_correction(self, pid: str, correction_id: str) -> Dict[str, Any]:
+        """Gives the excerpt `pid` its source's own text back and drops its correction `correction_id`
+        (KnowledgeBaseError when it does not carry that correction: nothing changes). Returns the new payload."""
+        def change(payload: Dict[str, Any]) -> Dict[str, Any]:
+            found = correction_of(payload)
+            if not found or found.get("id") != correction_id:
+                raise KnowledgeBaseError("The excerpt does not carry this correction; nothing was undone.")
+            payload["content"] = str(found["original"])
+            payload.pop(CORRECTION_FIELD, None)
+            return payload
+        return self._rewrite_excerpt(pid, change)
+
+    def correction_ids(self, pids: List[str]) -> Dict[str, str]:
+        """{point id: the id of the correction it carries} for the given excerpts that are stored and corrected."""
+        records = self._with_store(lambda store: store.retrieve(list(pids), with_vectors=False))
+        found = {str(r.id): correction_of(r.payload) for r in records}
+        return {pid: str(c.get("id") or "") for pid, c in found.items() if c}
 
     # --- DEEP INGEST (WEB/PDF) ---
     def ingest_url(self, url: str, crawler_options: Optional[Dict[str, Any]] = None,
@@ -1689,21 +1802,32 @@ class RAGManager:
 
     def read_source(self, source: str, start: int = 0, count: int = 5) -> Tuple[List[Dict[str, Any]], int]:
         """The chunks of one source in their order, from chunk position `start` (at most `count`), each as
-        {index, section, content}; and how many chunks the source has. Raises KnowledgeBaseError."""
+        {index, section, content, original, correction}: original is the source's own words, correction the line that
+        marks the person's correction ("" for an excerpt without one; rag/corrections.note). And how many chunks the
+        source has. Raises KnowledgeBaseError."""
         records = self._with_store(lambda store: list(store.source_records(source)))
         chunks = sorted(({"index": int(p.get("chunk_index") or 0), "section": str(p.get("section") or ""),
-                          "content": str(p.get("content") or "")} for p in (r.payload or {} for r in records)),
+                          "content": str(p.get("content") or ""),
+                          "original": str((correction_of(p) or {}).get("original") or p.get("content") or ""),
+                          "correction": correction_note(p)} for p in (r.payload or {} for r in records)),
                         key=lambda c: c["index"])
         start, count = max(0, int(start)), max(0, int(count))
         return chunks[start:start + count], len(chunks)
 
     def export_records(self) -> Iterator[Dict[str, Any]]:
-        """All stored chunks as plain records (source, content, metadata), e.g. for a community export."""
+        """All stored chunks as plain records (source, content, metadata), e.g. for a community export. A corrected
+        excerpt is exported with the source's own words and the line that names the person's correction
+        (CORRECTION_NOTE_FIELD), never with the correction as the source's text."""
         records = self._with_store(lambda store: list(store.records()))
         for record in records:
             payload = dict(record.payload or {})
             for key in (HOLDERS, HOLDER_INFO):   # this installation's bookkeeping, never part of a page
                 payload.pop(key, None)
+            found, line = correction_of(payload), correction_note(payload)
+            payload.pop(CORRECTION_FIELD, None)
+            if found:
+                payload["content"] = str(found["original"])
+                payload[CORRECTION_NOTE_FIELD] = line
             yield {"source": payload.pop("source", ""), "content": payload.pop("content", ""), "metadata": payload}
 
     def clear_plan(self):

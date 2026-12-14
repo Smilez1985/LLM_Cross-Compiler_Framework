@@ -598,6 +598,32 @@ llm-cli knowledge sources --kind private
 llm-cli knowledge remove-private https://docs.example.com/npu-guide
 ```
 
+### knowledge corrections
+
+```
+llm-cli knowledge corrections [list] [--json]
+llm-cli knowledge corrections undo ID [--yes]
+```
+
+You change what the knowledge base and Ditto's archive hold only by talking with Ditto: it proposes a correction
+(the optional tool `propose_knowledge_correction`) and you accept or decline it in the framework's own window. `list`
+(also the group without a subcommand) shows every correction you accepted, newest first: its ID, its state, where (a
+source and its excerpt, or an archive key), the wrong words, the corrected words and the ground. The state is
+**applied**, **undone**, or **outdated**: the excerpt no longer carries the correction, because its source's text
+changed with a new crawl or pack version or the source was removed. `--json` prints the same for scripts.
+
+`undo` gives a corrected excerpt its source's own words back, or puts an archive entry back as it was (a copy the
+correction kept of your confirmed text goes again). It asks first ("No" by default; `--yes` skips the question) and is
+recorded in the audit log before anything changes; without the audit log nothing is undone. Only an applied correction
+can be undone.
+
+In the GUI: **Tools > Knowledge Sources...**, the section **Corrections**, with **Undo Correction...**.
+
+```bash
+llm-cli knowledge corrections
+llm-cli knowledge corrections undo kc_0123456789ab
+```
+
 ### knowledge loose and knowledge sort
 
 ```

@@ -17,6 +17,7 @@ MOUSE_LABELS = {
     "btn_knowledge_storage_convert": (_SNAP, ("storage.convert", "storage.convert.now")),
     "btn_knowledge_storage_switch": (_SNAP, "store.switch"),
     "btn_knowledge_storage_delete_unused": (_SNAP, "store.unused.delete"),
+    "btn_knowledge_correction_undo": ("act_knowledge_sources", "corrections.undo"),
     "btn_zoo_import": (_HUB, "main.hub.import"),
     "btn_zoo_export": (_HUB, "zoo.export"),
     "btn_zoo_sort": (_HUB, "zoo.sort"),

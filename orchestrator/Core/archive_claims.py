@@ -72,14 +72,15 @@ def passage_fingerprint(page: str, quote: str) -> str:
 
 def page_text(rag: Any, address: str) -> Tuple[str, str]:
     """(kind, text) of the knowledge base's source at `address`: its kind (web, pack, docs, private, other) and its
-    stored chunks joined in their order; ("", "") when the knowledge base has no such source."""
+    stored chunks joined in their order, in the source's own words (an excerpt the person corrected counts with its
+    original text: a quote shows what the page says); ("", "") when the knowledge base has no such source."""
     entry = next((s for s in rag.list_sources() if s.get("source") == address), None)
     if entry is None:
         return "", ""
     chunks, total = rag.read_source(address, 0, 1)
     if total > 1:
         chunks, _ = rag.read_source(address, 0, total)
-    return str(entry.get("kind") or ""), "\n".join(str(c.get("content") or "") for c in chunks)
+    return str(entry.get("kind") or ""), "\n".join(str(c.get("original") or c.get("content") or "") for c in chunks)
 
 
 def check_claim(rag: Any, table: Dict[str, Any], offer: ClaimOffer) -> Tuple[Optional[Candidate], str]:

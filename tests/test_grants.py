@@ -369,7 +369,8 @@ class TestScope:
                                "delete_artifact", "restore_knowledge_snapshot",
                                "remove_pack",   # an AI's uninstall request: the person decides each time
                                "bundle_deploy",   # a board bundle: the person confirms every deploy
-                               "upstream_pull_request"}   # public, in the person's GitHub account: every step asked
+                               "upstream_pull_request",   # public, in the person's GitHub account: every step asked
+                               "propose_knowledge_correction"}   # what is stored: the person decides each change
         for name in sorted(NEVER_GRANT):
             with pytest.raises(ValueError, match="never gets a standing approval"):
                 env.registry.register(ToolSpec(name, name, "", ToolTier.LOCAL_WRITE, PackIn, PackOut,

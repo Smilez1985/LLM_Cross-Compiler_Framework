@@ -69,6 +69,7 @@ NEVER_GRANT = frozenset({
     "export_pack", "resolve_healing", "cancel_build", "cancel_job", "delete_artifact", "restore_knowledge_snapshot",
     "remove_pack", "bundle_deploy",
     "upstream_pull_request",   # writes in the person's GitHub account, publicly (DESIGN round 135)
+    "propose_knowledge_correction",   # changes what is stored; only by talking with Ditto (DESIGN round 147)
 })
 
 # Licences a standing approval may cover (design 2.4); everything else asks.
