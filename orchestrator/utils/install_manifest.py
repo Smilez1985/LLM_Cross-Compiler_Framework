@@ -19,8 +19,12 @@ details with `registered_at`; PowerShell reads and writes JSON itself, so `insta
   never written down, also not when another package of the same set was missing. `python -m orchestrator.utils.install_manifest
   record` is how `install.sh` writes: it merges the package names into an entry of the same component and keeps every other
   entry as it is.
-A component is `{"scope": "own"|"shared", "kind": "winget"|"searxng"|"folder"|"apt"|"dnf"|"zypper"|"pacman"|"apk", "ref": ...,
-"title": ...}`; for a package manager `ref` is one or more package names separated by a space.
+A component is `{"scope": "own"|"shared", "kind": "winget"|"searxng"|"folder"|"service"|"apt"|"dnf"|"zypper"|"pacman"|
+"apk", "ref": ..., "title": ...}`; for a package manager `ref` is one or more package names separated by a space. A
+`service` is a service the installer set up (its name in `ref`, only one of SERVICES, the framework's own): both
+installers write down `llmcf-store`, and the uninstaller always removes it with the installation, without a question of
+its own, because it runs the installation's Python and a new installation sets it up again (decided by the maintainer
+on 2026-12-15).
 
 What the uninstaller does with these entries (the questions and the removals) is orchestrator/Core/uninstall_components.py.
 """
@@ -36,7 +40,9 @@ from typing import Dict, List, Optional, Sequence
 FILE_NAME = "install-manifest.json"
 SCOPES = ("own", "shared")
 PACKAGE_KINDS = ("apt", "dnf", "zypper", "pacman", "apk")
-KINDS = ("winget", "searxng", "folder", *PACKAGE_KINDS)
+KINDS = ("winget", "searxng", "folder", "service", *PACKAGE_KINDS)
+# The services a manifest may name: only the framework's own, so no entry can make the uninstaller remove another one.
+SERVICES = ("llmcf-store",)
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]{0,100}$")
 
@@ -45,8 +51,8 @@ PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]{0,100}$")
 class Entry:
     id: str
     scope: str       # own: only the framework uses it; shared: another program may use it too
-    kind: str        # winget, searxng, folder, or the package manager (apt, dnf, zypper, pacman, apk)
-    ref: str         # the winget id, the folder, the package name(s) separated by a space
+    kind: str        # winget, searxng, folder, service, or the package manager (apt, dnf, zypper, pacman, apk)
+    ref: str         # the winget id, the folder, the service's name, the package name(s) separated by a space
     title: str       # what the person reads
 
 
@@ -69,6 +75,8 @@ def package_names(entry: Entry) -> List[str]:
 def _valid(entry: Entry) -> bool:
     if not (ID_PATTERN.match(entry.id) and entry.scope in SCOPES and entry.kind in KINDS and entry.ref and entry.title):
         return False
+    if entry.kind == "service":
+        return entry.ref in SERVICES
     return entry.kind not in PACKAGE_KINDS or bool(package_names(entry))
 
 
@@ -165,7 +173,7 @@ def describe(entry: Entry) -> str:
         where = ("ein Paket" if len(entry.ref.split()) == 1 else "Pakete") + f" ({entry.kind}: {entry.ref})"
     else:
         where = {"winget": "ein Programm (winget: " + entry.ref + ")", "searxng": "die Suchmaschine im eigenen Ordner",
-                 "folder": "ein Ordner (" + entry.ref + ")"}[entry.kind]
+                 "folder": "ein Ordner (" + entry.ref + ")", "service": "ein Dienst (" + entry.ref + ")"}[entry.kind]
     return f"{entry.title}: {where}"
 
 
@@ -179,7 +187,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--id", required=True)
     parser.add_argument("--scope", default="shared", choices=SCOPES)
     parser.add_argument("--kind", required=True, choices=KINDS)
-    parser.add_argument("--ref", required=True, help="the package names, separated by a space")
+    parser.add_argument("--ref", required=True, help="the package names separated by a space, or the service's name")
     parser.add_argument("--title", required=True)
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
     try:
@@ -194,5 +202,6 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
-__all__ = ["Entry", "FILE_NAME", "KINDS", "PACKAGE_KINDS", "forget", "machine_path", "main", "package_names", "parse",
+__all__ = ["Entry", "FILE_NAME", "KINDS", "PACKAGE_KINDS", "SERVICES",
+           "forget", "machine_path", "main", "package_names", "parse",
            "person_path", "read", "record", "record_merge", "describe"]

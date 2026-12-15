@@ -285,8 +285,11 @@ if (-not $Offline) {
 # programs may use it later), so the uninstaller asks about each on its own, with No as the answer. A manifest that cannot be
 # read is never overwritten.
 $InstalledByUs = @()
-function Add-InstalledByUs ($Id, $Ref, $Title) {
-    $script:InstalledByUs += [pscustomobject]@{ Id = $Id; Ref = $Ref; Title = $Title }
+# Kind and Scope: a program from winget that another program may use (the default), or the service llmcf-store, which
+# only the framework uses and the uninstaller always removes with the installation.
+function Add-InstalledByUs ($Id, $Ref, $Title, $Kind = "winget", $Scope = "shared") {
+    $script:InstalledByUs = @($script:InstalledByUs | Where-Object { $_.Id -ne $Id })
+    $script:InstalledByUs += [pscustomobject]@{ Id = $Id; Ref = $Ref; Title = $Title; Kind = $Kind; Scope = $Scope }
 }
 function Save-InstallManifest ($Path, $Entries) {
     if (-not $Entries -or @($Entries).Count -eq 0) { return }
@@ -301,7 +304,7 @@ function Save-InstallManifest ($Path, $Entries) {
         }
     }
     foreach ($Entry in $Entries) {
-        $Map[$Entry.Id] = [ordered]@{ scope = "shared"; kind = "winget"; ref = $Entry.Ref; title = $Entry.Title; registered_at = (Get-Date -Format s) }
+        $Map[$Entry.Id] = [ordered]@{ scope = $Entry.Scope; kind = $Entry.Kind; ref = $Entry.Ref; title = $Entry.Title; registered_at = (Get-Date -Format s) }
     }
     [System.IO.File]::WriteAllText($Path, ($Map | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
 }
@@ -822,6 +825,8 @@ function Set-StoreServiceConfig ([string]$Nssm, [string]$Password, [string]$Pyth
         & $Nssm install $StoreService $Python | Out-Null
         if ($LASTEXITCODE -ne 0) { return $false }
     }
+    # Written down in the installation's manifest: the uninstaller removes the service with the installation, always.
+    Add-InstalledByUs $StoreService $StoreService "Dienst $StoreService" "service" "own"
     $LogFile = Join-Path $StoreLogDir "service.log"
     $Settings = @(
         @("Application", $Python),

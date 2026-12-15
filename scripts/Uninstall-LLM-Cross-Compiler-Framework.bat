@@ -209,19 +209,24 @@ popd
 GOTO :EOF
 
 :: ------------------------------------------------------------------------------------------------------------------
-:: Der Dienst llmcf-store (install.bat, Schritt [Konto]) laeuft mit dem Python dieser Installation: Er wird angehalten,
-:: sonst sind ihre Dateien in Benutzung. Entfernt wird er hier nicht, ebenso wenig das Konto llmcf und die Daten jeder
-:: Person in "%ProgramData%\llmcf"; wie das von Hand geht, steht da.
+:: Der Dienst llmcf-store (install.bat, Schritt [Konto]) laeuft mit dem Python dieser Installation und geht immer mit ihr:
+:: Ihn entfernt :COMPONENTS (er steht im Manifest der Installation, Art "service"); steht er danach noch da (keine
+:: Python-Umgebung mehr, oder ein Manifest ohne ihn), entfernt ihn dieser Schritt mit sc.exe, ebenso die Kopie von NSSM.
+:: Ein neuer Lauf von install.bat richtet ihn wieder ein. Das Konto llmcf und die Daten jeder Person bleiben.
 :STORE_SERVICE
 IF /I NOT "!LNK_NAME!"=="%SHORTCUT_NAME%" GOTO :EOF
 sc.exe query llmcf-store >nul 2>&1
-IF ERRORLEVEL 1 GOTO :EOF
+IF ERRORLEVEL 1 GOTO :STORE_LEFT
 echo.
-echo [DIENST] Halte den Dienst llmcf-store an (er laeuft mit dem Python dieser Installation)...
-net stop llmcf-store >nul 2>&1
-echo   Nicht entfernt: der Dienst llmcf-store, das Konto llmcf und "%ProgramData%\llmcf" (die Wissensbasis und
-echo   Dittos Archiv jeder Person). Selbst entfernen, als Administrator:
-echo     "%ProgramFiles%\llmcf-store\nssm.exe" remove llmcf-store confirm
+echo [DIENST] Entferne den Dienst llmcf-store (er laeuft mit dem Python dieser Installation)...
+sc.exe stop llmcf-store >nul 2>&1
+sc.exe delete llmcf-store >nul 2>&1
+IF ERRORLEVEL 1 echo [WARNUNG] Der Dienst llmcf-store liess sich nicht entfernen. Selbst, als Administrator: sc.exe delete llmcf-store
+IF EXIST "%ProgramFiles%\llmcf-store\" rmdir /s /q "%ProgramFiles%\llmcf-store"
+:STORE_LEFT
+IF NOT EXIST "%ProgramData%\llmcf\" GOTO :EOF
+echo   Nicht entfernt: das Konto llmcf und "%ProgramData%\llmcf" (die Wissensbasis und Dittos Archiv jeder
+echo   Person). Ein neuer Lauf von install.bat nutzt beide wieder. Selbst entfernen, als Administrator:
 echo     net user llmcf /delete
 echo   Die Daten in "%ProgramData%\llmcf" erst sichern, wenn sie noch gebraucht werden.
 GOTO :EOF

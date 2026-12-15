@@ -63,6 +63,7 @@ class StoreRoot(FakeRoot):
 @needs_bash
 def test_the_account_the_data_folder_and_the_hardened_unit(tmp_path):
     root = StoreRoot(tmp_path)
+    root.person_python()
     result, calls = root.run("setup_store_service")
     assert result.returncode == 0, result.stderr
     useradd = next(c for c in calls if c.startswith("useradd "))
@@ -79,6 +80,10 @@ def test_the_account_the_data_folder_and_the_hardened_unit(tmp_path):
     assert ["systemctl daemon-reload", "systemctl enable llmcf-store", "systemctl restart llmcf-store"] == \
         [c for c in calls if c.startswith("systemctl ")]
     assert "Socket" in result.stdout and "journalctl -u llmcf-store" in result.stdout   # no socket in this fake
+    # written down in the installation's manifest, so the uninstaller removes it with the installation
+    record = next(c for c in calls if "orchestrator.utils.install_manifest record" in c)
+    assert f"--file {root.install}/install-manifest.json" in record and "--kind service" in record
+    assert "--ref llmcf-store" in record and "--scope own" in record
 
 
 @needs_bash
@@ -252,7 +257,7 @@ def test_install_bat_store_parts_that_run_outside_windows(tmp_path):
 
 
 
-def test_the_uninstallers_stop_the_service_and_name_what_they_leave():
+def test_the_uninstallers_remove_the_service_and_name_what_they_leave():
     bat = (REPO_ROOT / "scripts" / "Uninstall-LLM-Cross-Compiler-Framework.bat").read_text(encoding="utf-8")
     for label in (":DO_PARTIAL_UNINSTALL", ":DO_FULL_UNINSTALL"):
         body = bat[bat.index(label):]
@@ -260,9 +265,11 @@ def test_the_uninstallers_stop_the_service_and_name_what_they_leave():
         assert body.index("CALL :STORE_SERVICE") < body.index("rmdir /s /q"), label   # its files are not in use
     service = bat[bat.index("\n:STORE_SERVICE\n"):]
     service = service[:service.index("\nGOTO :EOF\n")]
-    assert "net stop llmcf-store" in service and "remove llmcf-store" in service and "net user llmcf /delete" in service
-    assert "rmdir" not in service and "/delete" not in service.replace("net user llmcf /delete", "")
+    # the service always goes (the manifest's entry, else sc.exe here); the account and the data only by hand
+    assert "sc.exe delete llmcf-store" in service and "echo     net user llmcf /delete" in service
+    assert service.count("rmdir") == 1 and 'rmdir /s /q "%ProgramFiles%\\llmcf-store"' in service
+    assert "ProgramData%\\llmcf\" rmdir" not in service and "\nnet user" not in service
     sh = (REPO_ROOT / "scripts" / "uninstall.sh").read_text(encoding="utf-8")
     note = sh[sh.index("closing_note() {"):]
     note = note[:note.index("\n}\n")]
-    assert "das Konto llmcf, der Dienst llmcf-store und /var/lib/llmcf" in note
+    assert "das Konto llmcf und /var/lib/llmcf" in note and "userdel" in note and "llmcf-store entfernt" in note
