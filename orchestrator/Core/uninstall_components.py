@@ -6,6 +6,10 @@ What the uninstaller removes besides the installation's folder: the entries of t
 What is not written down was not installed by the installer and is never removed: a Python or a 7-Zip that was there before
 stays, because other programs may need it. What is written down is shown first. What only the framework uses (`own`) is asked
 once for all, and every system program (`shared`) is asked on its own, with a warning and with No as the answer.
+A service the installer set up (`service`: llmcf-store) is removed always, before the questions and without one of its
+own: it runs the installation's Python, so it cannot outlive the installation, and a new installation sets it up again
+(decided by the maintainer on 2026-12-15: "der uninstaller soll den dienst immer entfernen"). The account llmcf and its
+data stay.
 
 A package of a Linux package manager is removed with the tool that REFUSES when another package needs it (`dpkg -r`, `rpm -e`,
 `pacman -R`; for apk the reverse dependencies are read first), never with `apt-get remove`, `dnf remove` or `apk del`, which
@@ -101,6 +105,52 @@ def remove_packages(entry: Entry, run: Callable = subprocess.run, which: Callabl
             f"aufgeschrieben hat. Selbst: {by_hand}")
 
 
+# Where the installers put a service's parts: the systemd unit (install.sh) and the copy of NSSM (install.bat).
+UNIT_DIR = Path("/etc/systemd/system")
+
+
+def _windows_tool_dir(name: str) -> Path:
+    return Path(os.environ.get("ProgramFiles") or "C:\\Program Files") / name
+
+
+def remove_service(entry: Entry, run: Callable = subprocess.run, which: Callable = shutil.which,
+                   windows: Optional[bool] = None, unit_dir: Optional[Path] = None,
+                   tool_dir: Optional[Path] = None) -> str:
+    """Stops and removes a service the installer set up (only one of install_manifest.SERVICES): on Linux its systemd
+    unit, on Windows its NSSM service and the copy of NSSM beside it. One plain line says what happened."""
+    name = entry.ref
+    if name not in manifest.SERVICES:
+        return "uebersprungen: kein Dienst des Frameworks."
+    if (os.name == "nt") if windows is None else windows:
+        folder = tool_dir if tool_dir is not None else _windows_tool_dir(name)
+        nssm = folder / "nssm.exe"
+        if nssm.is_file():
+            run([str(nssm), "stop", name], capture_output=True, text=True)
+            done = run([str(nssm), "remove", name, "confirm"], capture_output=True, text=True)
+        else:
+            sc = which("sc.exe") or which("sc") or "sc.exe"
+            run([sc, "stop", name], capture_output=True, text=True)
+            done = run([sc, "delete", name], capture_output=True, text=True)
+        if done.returncode != 0:
+            reason = _last_line(done.stderr) or _last_line(done.stdout) or done.returncode
+            return (f"nicht entfernt: {reason}. Selbst, als Administrator: sc.exe stop {name}, dann "
+                    f"sc.exe delete {name}")
+        left = atomic.remove_tree(folder) if folder.is_dir() else []
+        return "entfernt." if not left else f"entfernt; {folder} liess sich nicht ganz loeschen."
+    unit = Path(unit_dir if unit_dir is not None else UNIT_DIR) / f"{name}.service"
+    systemctl = which("systemctl")
+    if systemctl:
+        run([systemctl, "disable", "--now", name], capture_output=True, text=True)
+    try:
+        unit.unlink(missing_ok=True)
+    except OSError as e:
+        return (f"nicht entfernt: {unit} ({e.strerror or e}). Selbst: sudo systemctl disable --now {name}; "
+                f"sudo rm {unit}; sudo systemctl daemon-reload")
+    if systemctl:
+        run([systemctl, "daemon-reload"], capture_output=True, text=True)
+    return "entfernt."
+
+
 def remove_entry(entry: Entry, manifest_file: Path, run: Callable = subprocess.run, which: Callable = shutil.which) -> str:
     """Removes what one entry names and says in one plain line what happened. Nothing outside what the manifest names."""
     if entry.kind == "winget":
@@ -123,14 +173,17 @@ def remove_entry(entry: Entry, manifest_file: Path, run: Callable = subprocess.r
         return "entfernt." if not left else "nicht ganz entfernt: einiges liegt noch in " + str(folder)
     if entry.kind in manifest.PACKAGE_KINDS:
         return remove_packages(entry, run, which)
+    if entry.kind == "service":
+        return remove_service(entry, run, which)
     return f"nicht von hier entfernt: {entry.kind} {entry.ref}."
 
 
 def uninstall(machine: Optional[Path], person: Optional[Path], ask: Callable[[str], str] = input,
               say: Callable[[str], None] = print, run: Callable = subprocess.run, which: Callable = shutil.which,
               dry_run: bool = False) -> int:
-    """The uninstaller's questions and removals. Own entries are asked once for all; every shared entry is asked on its own
-    with its warning. Anything but a yes leaves it. With `dry_run` it only shows what it would ask about. Returns how many
+    """The uninstaller's questions and removals. A service is removed first, without a question; own entries are asked
+    once for all; every shared entry is asked on its own with its warning. Anything but a yes leaves it. With `dry_run`
+    it only shows what it would ask about. Returns how many
     entries were removed."""
     items = [(e, p) for p in (person, machine) if p is not None for e in manifest.read(p)]
     if not items:
@@ -138,11 +191,21 @@ def uninstall(machine: Optional[Path], person: Optional[Path], ask: Callable[[st
         return 0
     say("Das hat der Installer selbst installiert (nur was vorher nicht da war):")
     for entry, _ in items:
-        say(f"  - {manifest.describe(entry)}" + ("   [wird vielleicht von anderen Programmen benutzt]" if entry.scope == "shared" else ""))
+        mark = ("   [wird vielleicht von anderen Programmen benutzt]" if entry.scope == "shared" else
+                "   [wird immer mit der Installation entfernt]" if entry.kind == "service" else "")
+        say(f"  - {manifest.describe(entry)}" + mark)
     removed = 0
     if dry_run:
         say("(Nur gezeigt: nichts wird entfernt.)")
         return 0
+    # A service runs the installation's Python: it goes with the installation, without a question (the module text).
+    for entry, path in [(e, p) for e, p in items if e.kind == "service"]:
+        result = remove_service(entry, run, which)
+        say(f"  {entry.title}: {result}")
+        if result.startswith("entfernt"):        # a service that is still there stays written down
+            manifest.forget(path, entry.id)
+            removed += 1
+    items = [(e, p) for e, p in items if e.kind != "service"]
 
     def yes(question: str) -> bool:
         try:
@@ -190,4 +253,5 @@ def main(argv: Sequence[str]) -> int:
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
 
-__all__ = ["PACKAGE_REMOVERS", "SHARED_WARNING", "main", "remove_entry", "remove_packages", "uninstall"]
+__all__ = ["PACKAGE_REMOVERS", "SHARED_WARNING", "UNIT_DIR", "main", "remove_entry", "remove_packages",
+           "remove_service", "uninstall"]

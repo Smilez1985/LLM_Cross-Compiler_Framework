@@ -79,6 +79,20 @@ class TestTheInstallerWritesDownOnlyWhatItInstalled:
         assert entries["7zip"].ref == "7zip.7zip" and "registered_at" in json.loads(raw)["7zip"]
 
     @needs_pwsh
+    def test_the_service_is_written_as_the_frameworks_own_and_only_once(self, tmp_path):
+        target = tmp_path / "install-manifest.json"
+        run = run_pwsh(f'Add-InstalledByUs "llmcf-store" "llmcf-store" "Dienst llmcf-store" "service" "own"; '
+                       f'Add-InstalledByUs "llmcf-store" "llmcf-store" "Dienst llmcf-store" "service" "own"; '
+                       f'Add-InstalledByUs "7zip" "7zip.7zip" "7-Zip"; Save-InstallManifest "{target}" $InstalledByUs',
+                       tmp_path)
+        assert run.returncode == 0, run.stdout + run.stderr
+        entries = {e.id: e for e in im.read(target)}
+        assert set(entries) == {"llmcf-store", "7zip"}
+        service = entries["llmcf-store"]
+        assert (service.scope, service.kind, service.ref) == ("own", "service", "llmcf-store")
+        assert entries["7zip"].scope == "shared" and entries["7zip"].kind == "winget"
+
+    @needs_pwsh
     def test_what_was_recorded_before_and_what_another_program_wrote_stays(self, tmp_path):
         target = tmp_path / "install-manifest.json"
         im.record(target, im.Entry("python", "shared", "winget", "Python.Python.3.13", "Python 3.13"))

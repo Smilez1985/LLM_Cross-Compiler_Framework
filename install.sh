@@ -2495,6 +2495,16 @@ WantedBy=multi-user.target
 EOF
 }
 
+# Der Dienst im Manifest der Installation (orchestrator/utils/install_manifest.py, Art "service"): Der Uninstaller entfernt
+# ihn immer mit der Installation, ohne eigene Frage, weil er mit dem Python der Installation läuft und ein neuer Lauf des
+# Installers ihn wieder einrichtet. Das Konto llmcf und seine Daten stehen nicht darin und bleiben.
+record_store_service() {
+    PYTHONPATH="$INSTALL_DIR" "$INSTALL_DIR/.venv/bin/python" -m orchestrator.utils.install_manifest record \
+        --file "$INSTALL_DIR/install-manifest.json" --id "$STORE_SERVICE" --scope own --kind service \
+        --ref "$STORE_SERVICE" --title "Dienst $STORE_SERVICE" \
+        || log_warn "Der Dienst $STORE_SERVICE steht nicht im Manifest der Installation; der Uninstaller lässt ihn dann stehen (von Hand: sudo systemctl disable --now $STORE_SERVICE)."
+}
+
 # Wartet bis zu STORE_SOCKET_WAIT Sekunden, bis der Socket des Dienstes da ist.
 store_socket_ready() {
     local waited=0
@@ -2525,6 +2535,7 @@ setup_store_service() {
         log_warn "Die Unit $STORE_UNIT_DIR/$STORE_SERVICE.service ließ sich nicht schreiben (Meldungen oben); das Framework arbeitet wie bisher in deinem eigenen Konto."
         return 0
     fi
+    record_store_service
     if ! systemctl daemon-reload || ! systemctl enable "$STORE_SERVICE" || ! systemctl restart "$STORE_SERVICE"; then
         log_warn "Der Dienst $STORE_SERVICE ließ sich nicht starten (Meldungen oben; sein Protokoll: journalctl -u $STORE_SERVICE). Das Framework arbeitet bis dahin wie bisher in deinem eigenen Konto."
         return 0

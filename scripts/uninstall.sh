@@ -60,9 +60,11 @@ closing_note() {
     echo "Nicht entfernt, weil das nicht Teil dieses Skripts ist: der Installationsordner $INSTALL_DIR, der Starter"
     echo "/usr/local/bin/llm-framework, die Gruppe llmcf, der Eintrag im Anwendungsmenü und dein Ordner ~/.llm-framework"
     echo "(Einstellungen, Zugangsdaten, Builds)."
-    echo "Ebenso nicht: das Konto llmcf, der Dienst llmcf-store und /var/lib/llmcf (die Wissensbasis und Dittos Archiv"
-    echo "jeder Person). Von Hand: sudo systemctl disable --now llmcf-store; sudo rm /etc/systemd/system/llmcf-store.service;"
-    echo "sudo userdel llmcf; /var/lib/llmcf erst sichern, wenn die Daten noch gebraucht werden."
+    if [ -d /var/lib/llmcf ]; then
+        echo "Ebenso nicht: das Konto llmcf und /var/lib/llmcf (die Wissensbasis und Dittos Archiv jeder Person); ein neuer"
+        echo "Lauf von install.sh nutzt beide wieder. Von Hand: sudo userdel llmcf; /var/lib/llmcf erst sichern, wenn die"
+        echo "Daten noch gebraucht werden. Den Dienst llmcf-store entfernt der Uninstaller immer (er steht im Manifest)."
+    fi
     echo "Pakete, die nur als Abhängigkeit mitkamen, bleiben. Was die Paketverwaltung davon nicht mehr braucht, zeigt sie"
     echo "selbst, bevor sie es entfernt (zum Beispiel: sudo apt autoremove)."
     echo "Hat eine andere Person dieser Installation sich eine Suchmaschine eingerichtet, entfernt sie die selbst"
