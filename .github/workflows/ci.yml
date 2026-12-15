@@ -88,7 +88,9 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: "0.11.32"
+          # the same uv as the resolve group in uv.lock (requirements-resolve.txt), so `uv lock --check` reads the lock
+          # in the format the scheduled update run writes (tests/test_fresh_dependencies.py)
+          version: "0.13.13"
           enable-cache: false
 
       - name: uv.lock matches pyproject.toml
