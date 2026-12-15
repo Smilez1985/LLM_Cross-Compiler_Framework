@@ -265,11 +265,14 @@ def test_the_uninstallers_remove_the_service_and_name_what_they_leave():
         assert body.index("CALL :STORE_SERVICE") < body.index("rmdir /s /q"), label   # its files are not in use
     service = bat[bat.index("\n:STORE_SERVICE\n"):]
     service = service[:service.index("\nGOTO :EOF\n")]
-    # the service always goes (the manifest's entry, else sc.exe here); the account and the data only by hand
-    assert "sc.exe delete llmcf-store" in service and "echo     net user llmcf /delete" in service
+    # the service always goes (the manifest's entry, else sc.exe here); the account only through the manifest's question
+    # (here it is only named while it is there), the data never
+    assert "sc.exe delete llmcf-store" in service and "Administrator: net user llmcf /delete" in service
     assert service.count("rmdir") == 1 and 'rmdir /s /q "%ProgramFiles%\\llmcf-store"' in service
-    assert "ProgramData%\\llmcf\" rmdir" not in service and "\nnet user" not in service
+    assert "ProgramData%\\llmcf\" rmdir" not in service
+    assert [line for line in service.splitlines() if line.startswith("net user")] == ["net user llmcf >nul 2>&1"]
     sh = (REPO_ROOT / "scripts" / "uninstall.sh").read_text(encoding="utf-8")
     note = sh[sh.index("closing_note() {"):]
     note = note[:note.index("\n}\n")]
-    assert "das Konto llmcf und /var/lib/llmcf" in note and "userdel" in note and "llmcf-store entfernt" in note
+    assert "das Konto llmcf (" in note and "sudo userdel llmcf" in note and "llmcf-store entfernt" in note
+    assert "Ebenso nicht: /var/lib/llmcf" in note

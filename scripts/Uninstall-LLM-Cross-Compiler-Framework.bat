@@ -212,7 +212,8 @@ GOTO :EOF
 :: Der Dienst llmcf-store (install.bat, Schritt [Konto]) laeuft mit dem Python dieser Installation und geht immer mit ihr:
 :: Ihn entfernt :COMPONENTS (er steht im Manifest der Installation, Art "service"); steht er danach noch da (keine
 :: Python-Umgebung mehr, oder ein Manifest ohne ihn), entfernt ihn dieser Schritt mit sc.exe, ebenso die Kopie von NSSM.
-:: Ein neuer Lauf von install.bat richtet ihn wieder ein. Das Konto llmcf und die Daten jeder Person bleiben.
+:: Ein neuer Lauf von install.bat richtet ihn wieder ein. Das Konto llmcf entfernt :COMPONENTS nur nach einem eigenen Ja
+:: (es steht als "account" im Manifest); die Daten jeder Person bleiben immer.
 :STORE_SERVICE
 IF /I NOT "!LNK_NAME!"=="%SHORTCUT_NAME%" GOTO :EOF
 sc.exe query llmcf-store >nul 2>&1
@@ -224,11 +225,14 @@ sc.exe delete llmcf-store >nul 2>&1
 IF ERRORLEVEL 1 echo [WARNUNG] Der Dienst llmcf-store liess sich nicht entfernen. Selbst, als Administrator: sc.exe delete llmcf-store
 IF EXIST "%ProgramFiles%\llmcf-store\" rmdir /s /q "%ProgramFiles%\llmcf-store"
 :STORE_LEFT
+net user llmcf >nul 2>&1
+IF ERRORLEVEL 1 GOTO :STORE_DATA_LEFT
+echo   Nicht entfernt: das Konto llmcf. Ein neuer Lauf von install.bat nutzt es wieder. Selbst entfernen, als
+echo   Administrator: net user llmcf /delete
+:STORE_DATA_LEFT
 IF NOT EXIST "%ProgramData%\llmcf\" GOTO :EOF
-echo   Nicht entfernt: das Konto llmcf und "%ProgramData%\llmcf" (die Wissensbasis und Dittos Archiv jeder
-echo   Person). Ein neuer Lauf von install.bat nutzt beide wieder. Selbst entfernen, als Administrator:
-echo     net user llmcf /delete
-echo   Die Daten in "%ProgramData%\llmcf" erst sichern, wenn sie noch gebraucht werden.
+echo   Nicht entfernt: "%ProgramData%\llmcf" (die Wissensbasis und Dittos Archiv jeder Person). Ein neuer Lauf von
+echo   install.bat nutzt die Daten wieder. Erst sichern, wenn sie noch gebraucht werden, dann selbst loeschen.
 GOTO :EOF
 
 :CLEANUP_SHORTCUTS

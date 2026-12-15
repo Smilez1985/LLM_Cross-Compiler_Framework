@@ -7,6 +7,8 @@
 # Person eingerichtet hat (die Suchmaschine für Dittos Websuche). Dieses Skript zeigt diese Einträge und fragt:
 #   - was nur das Framework nutzt (die Suchmaschine im eigenen Ordner): einmal für alles,
 #   - jedes Paket einzeln, mit einer Warnung und Nein als Vorgabe: Andere Programme können es benutzen.
+#   - den Dienst llmcf-store entfernt es immer, ohne Frage; das Konto llmcf danach nur nach einem eigenen Ja (seine Daten
+#     in /var/lib/llmcf bleiben immer).
 # Was nicht aufgeschrieben ist, war vorher da und wird nie entfernt (ein Python, das schon da war). Ein Paket entfernt das
 # Skript nur, wenn kein anderes Paket es braucht (dpkg -r, rpm -e, pacman -R lehnen sonst ab; es entfernt nie mit, was davon
 # abhängt). Pakete, die nur als Abhängigkeit mitkamen, bleiben; 'sudo apt autoremove' o. ä. entscheidet die Person selbst und
@@ -60,10 +62,13 @@ closing_note() {
     echo "Nicht entfernt, weil das nicht Teil dieses Skripts ist: der Installationsordner $INSTALL_DIR, der Starter"
     echo "/usr/local/bin/llm-framework, die Gruppe llmcf, der Eintrag im Anwendungsmenü und dein Ordner ~/.llm-framework"
     echo "(Einstellungen, Zugangsdaten, Builds)."
+    if getent passwd llmcf > /dev/null 2>&1; then
+        echo "Ebenso nicht: das Konto llmcf (ein neuer Lauf von install.sh nutzt es wieder; von Hand: sudo userdel llmcf)."
+    fi
     if [ -d /var/lib/llmcf ]; then
-        echo "Ebenso nicht: das Konto llmcf und /var/lib/llmcf (die Wissensbasis und Dittos Archiv jeder Person); ein neuer"
-        echo "Lauf von install.sh nutzt beide wieder. Von Hand: sudo userdel llmcf; /var/lib/llmcf erst sichern, wenn die"
-        echo "Daten noch gebraucht werden. Den Dienst llmcf-store entfernt der Uninstaller immer (er steht im Manifest)."
+        echo "Ebenso nicht: /var/lib/llmcf (die Wissensbasis und Dittos Archiv jeder Person); ein neuer Lauf von install.sh"
+        echo "nutzt die Daten wieder. Erst sichern, wenn sie noch gebraucht werden. Den Dienst llmcf-store entfernt der"
+        echo "Uninstaller immer, das Konto llmcf nach einem eigenen Ja (beide stehen im Manifest)."
     fi
     echo "Pakete, die nur als Abhängigkeit mitkamen, bleiben. Was die Paketverwaltung davon nicht mehr braucht, zeigt sie"
     echo "selbst, bevor sie es entfernt (zum Beispiel: sudo apt autoremove)."
@@ -76,7 +81,7 @@ main() {
     for arg in "$@"; do
         case "$arg" in
             --dry-run) DRY_RUN=1 ;;
-            -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
+            -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; return 0 ;;
             *) echo "Unbekannte Option: $arg (erlaubt: --dry-run)"; return 2 ;;
         esac
     done

@@ -19,12 +19,15 @@ details with `registered_at`; PowerShell reads and writes JSON itself, so `insta
   never written down, also not when another package of the same set was missing. `python -m orchestrator.utils.install_manifest
   record` is how `install.sh` writes: it merges the package names into an entry of the same component and keeps every other
   entry as it is.
-A component is `{"scope": "own"|"shared", "kind": "winget"|"searxng"|"folder"|"service"|"apt"|"dnf"|"zypper"|"pacman"|
-"apk", "ref": ..., "title": ...}`; for a package manager `ref` is one or more package names separated by a space. A
+A component is `{"scope": "own"|"shared", "kind": "winget"|"searxng"|"folder"|"service"|"account"|"apt"|"dnf"|"zypper"|
+"pacman"|"apk", "ref": ..., "title": ...}`; for a package manager `ref` is one or more package names separated by a
+space. A
 `service` is a service the installer set up (its name in `ref`, only one of SERVICES, the framework's own): both
 installers write down `llmcf-store`, and the uninstaller always removes it with the installation, without a question of
 its own, because it runs the installation's Python and a new installation sets it up again (decided by the maintainer
-on 2026-12-15).
+on 2026-12-15). An `account` is the account the service runs as (its name in `ref`, only one of ACCOUNTS): the
+installers write `llmcf` down when it is their own, and the uninstaller removes it only after a yes of its own and
+never while the service is still there; the persons' data in it stay (decided by the maintainer on 2026-12-15).
 
 What the uninstaller does with these entries (the questions and the removals) is orchestrator/Core/uninstall_components.py.
 """
@@ -40,9 +43,11 @@ from typing import Dict, List, Optional, Sequence
 FILE_NAME = "install-manifest.json"
 SCOPES = ("own", "shared")
 PACKAGE_KINDS = ("apt", "dnf", "zypper", "pacman", "apk")
-KINDS = ("winget", "searxng", "folder", "service", *PACKAGE_KINDS)
+KINDS = ("winget", "searxng", "folder", "service", "account", *PACKAGE_KINDS)
 # The services a manifest may name: only the framework's own, so no entry can make the uninstaller remove another one.
 SERVICES = ("llmcf-store",)
+# The accounts a manifest may name, for the same reason: only the one the service runs as.
+ACCOUNTS = ("llmcf",)
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]{0,100}$")
 
@@ -51,8 +56,8 @@ PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]{0,100}$")
 class Entry:
     id: str
     scope: str       # own: only the framework uses it; shared: another program may use it too
-    kind: str        # winget, searxng, folder, service, or the package manager (apt, dnf, zypper, pacman, apk)
-    ref: str         # the winget id, the folder, the service's name, the package name(s) separated by a space
+    kind: str        # winget, searxng, folder, service, account, or the package manager (apt, dnf, zypper, pacman, apk)
+    ref: str         # winget id, folder, service's or account's name, or the package name(s), space-separated
     title: str       # what the person reads
 
 
@@ -77,6 +82,8 @@ def _valid(entry: Entry) -> bool:
         return False
     if entry.kind == "service":
         return entry.ref in SERVICES
+    if entry.kind == "account":
+        return entry.ref in ACCOUNTS
     return entry.kind not in PACKAGE_KINDS or bool(package_names(entry))
 
 
@@ -173,7 +180,8 @@ def describe(entry: Entry) -> str:
         where = ("ein Paket" if len(entry.ref.split()) == 1 else "Pakete") + f" ({entry.kind}: {entry.ref})"
     else:
         where = {"winget": "ein Programm (winget: " + entry.ref + ")", "searxng": "die Suchmaschine im eigenen Ordner",
-                 "folder": "ein Ordner (" + entry.ref + ")", "service": "ein Dienst (" + entry.ref + ")"}[entry.kind]
+                 "folder": "ein Ordner (" + entry.ref + ")", "service": "ein Dienst (" + entry.ref + ")",
+                 "account": "ein Konto (" + entry.ref + ")"}[entry.kind]
     return f"{entry.title}: {where}"
 
 
@@ -187,7 +195,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--id", required=True)
     parser.add_argument("--scope", default="shared", choices=SCOPES)
     parser.add_argument("--kind", required=True, choices=KINDS)
-    parser.add_argument("--ref", required=True, help="the package names separated by a space, or the service's name")
+    parser.add_argument("--ref", required=True,
+                        help="the package names separated by a space, or the service's or account's name")
     parser.add_argument("--title", required=True)
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
     try:
@@ -202,6 +211,6 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
-__all__ = ["Entry", "FILE_NAME", "KINDS", "PACKAGE_KINDS", "SERVICES",
+__all__ = ["ACCOUNTS", "Entry", "FILE_NAME", "KINDS", "PACKAGE_KINDS", "SERVICES",
            "forget", "machine_path", "main", "package_names", "parse",
            "person_path", "read", "record", "record_merge", "describe"]

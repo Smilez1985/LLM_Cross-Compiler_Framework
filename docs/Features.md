@@ -2391,7 +2391,9 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   ([decision](DESIGN.md#decision-round-146)). The service knows who calls from the operating system (the socket's
   peer on Linux, the pipe client's token on Windows) and gives each person a folder only they can read. The data move
   into it in later versions; until then, and wherever the service is not set up (macOS, a container, a checkout without
-  the installer), everything stays in your own account, and Mojo Oracle says which holds.
+  the installer), everything stays in your own account, and Mojo Oracle says which holds. The uninstaller removes the
+  service always and the account after a yes of its own, never while the service is still there; the data stay, and a
+  new installation makes the account again and gives them to it.
 - **Embeddings:** computed locally with FastEmbed on ONNX Runtime; the model is downloaded once into
   `models/embeddings/`. With `rag_embedding_model: auto` (default) an existing knowledge base keeps the model it was
   built with; a new one gets `intfloat/multilingual-e5-small` (384 dimensions, about 100 languages, fast on a CPU),

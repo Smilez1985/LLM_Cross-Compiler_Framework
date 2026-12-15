@@ -2410,6 +2410,9 @@ person_install() {
 # Container-Build. Kein Fehler hier hält die Installation an: Ohne den Dienst arbeitet das Framework wie bisher im
 # eigenen Konto der Person, und Mojo Oracle sagt, welches von beiden gilt.
 STORE_ACCOUNT="llmcf"
+# Der Kommentar des Kontos: Daran erkennt der Uninstaller es als das eigene des Installers (ACCOUNT_COMMENT in
+# orchestrator/Core/uninstall_components.py); ein Konto llmcf ohne ihn entfernt er nie.
+STORE_ACCOUNT_COMMENT="llmcf store service"
 STORE_SERVICE="llmcf-store"
 STORE_DATA="/var/lib/llmcf"
 STORE_SOCKET="/run/llmcf/store.sock"
@@ -2440,9 +2443,10 @@ ensure_store_account() {
     if getent passwd "$STORE_ACCOUNT" > /dev/null 2>&1; then return 0; fi
     if command -v useradd &> /dev/null; then
         useradd --system --no-create-home --home-dir "$STORE_DATA" --shell "$(nologin_shell)" --gid "$SHARED_GROUP" \
-            --comment "llmcf store service" "$STORE_ACCOUNT" || return 1
+            --comment "$STORE_ACCOUNT_COMMENT" "$STORE_ACCOUNT" || return 1
     else
-        adduser -S -D -H -h "$STORE_DATA" -s "$(nologin_shell)" -G "$SHARED_GROUP" "$STORE_ACCOUNT" || return 1
+        adduser -S -D -H -h "$STORE_DATA" -s "$(nologin_shell)" -G "$SHARED_GROUP" -g "$STORE_ACCOUNT_COMMENT" \
+            "$STORE_ACCOUNT" || return 1
     fi
     log_info "Konto $STORE_ACCOUNT angelegt (ohne Anmeldung): Es besitzt, was eine KI liest und woraus sie lernt."
 }
@@ -2497,12 +2501,24 @@ EOF
 
 # Der Dienst im Manifest der Installation (orchestrator/utils/install_manifest.py, Art "service"): Der Uninstaller entfernt
 # ihn immer mit der Installation, ohne eigene Frage, weil er mit dem Python der Installation läuft und ein neuer Lauf des
-# Installers ihn wieder einrichtet. Das Konto llmcf und seine Daten stehen nicht darin und bleiben.
+# Installers ihn wieder einrichtet.
 record_store_service() {
     PYTHONPATH="$INSTALL_DIR" "$INSTALL_DIR/.venv/bin/python" -m orchestrator.utils.install_manifest record \
         --file "$INSTALL_DIR/install-manifest.json" --id "$STORE_SERVICE" --scope own --kind service \
         --ref "$STORE_SERVICE" --title "Dienst $STORE_SERVICE" \
         || log_warn "Der Dienst $STORE_SERVICE steht nicht im Manifest der Installation; der Uninstaller lässt ihn dann stehen (von Hand: sudo systemctl disable --now $STORE_SERVICE)."
+}
+
+# Das Konto im Manifest der Installation (Art "account"), nur wenn es das eigene des Installers ist (sein Kommentar):
+# Der Uninstaller fragt eigens danach, nach dem Dienst, mit Nein als Vorgabe; die Daten in $STORE_DATA bleiben immer.
+record_store_account() {
+    local comment
+    comment="$(getent passwd "$STORE_ACCOUNT" 2> /dev/null | cut -d: -f5 | cut -d, -f1)"
+    [ "$comment" = "$STORE_ACCOUNT_COMMENT" ] || return 0
+    PYTHONPATH="$INSTALL_DIR" "$INSTALL_DIR/.venv/bin/python" -m orchestrator.utils.install_manifest record \
+        --file "$INSTALL_DIR/install-manifest.json" --id "$STORE_ACCOUNT-account" --scope own --kind account \
+        --ref "$STORE_ACCOUNT" --title "Konto $STORE_ACCOUNT" \
+        || log_warn "Das Konto $STORE_ACCOUNT steht nicht im Manifest der Installation; der Uninstaller bietet es dann nicht an (von Hand: sudo userdel $STORE_ACCOUNT)."
 }
 
 # Wartet bis zu STORE_SOCKET_WAIT Sekunden, bis der Socket des Dienstes da ist.
@@ -2523,6 +2539,7 @@ setup_store_service() {
         log_warn "Das Konto $STORE_ACCOUNT ließ sich nicht anlegen (Meldungen oben); das Framework arbeitet wie bisher in deinem eigenen Konto. Ein erneuter Lauf von 'sudo ./install.sh' versucht es wieder."
         return 0
     fi
+    record_store_account
     if ! store_data_folder; then
         log_warn "Der Datenordner $STORE_DATA ließ sich nicht einrichten (Meldungen oben); der Dienst $STORE_SERVICE startet nicht. Ein erneuter Lauf von 'sudo ./install.sh' versucht es wieder."
         return 0
