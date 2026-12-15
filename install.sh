@@ -2388,13 +2388,194 @@ person_install() {
     ensure_shared_group
     person_folder
     setup_mode
+    setup_store_choice
     setup_start_entry
     setup_ditto
-    log_success "Dein eigener Teil ist eingerichtet: die Gruppe $SHARED_GROUP, ~/$PERSON_DIR_NAME, die Container-Engine für dich, der Framework-Modus, der Eintrag im Anwendungsmenü und Ditto."
+    log_success "Dein eigener Teil ist eingerichtet: die Gruppe $SHARED_GROUP, ~/$PERSON_DIR_NAME, die Container-Engine für dich, der Framework-Modus, der Speicher der Wissensbasis, der Eintrag im Anwendungsmenü und Ditto."
     if [ "$SHARED_GROUP_ADDED" = "1" ]; then
         log_warn "Melde dich einmal ab und wieder an, damit die Gruppe $SHARED_GROUP gilt; dann startet 'llm-framework' (oder llm-cli) für dich."
     fi
     print_offline_missing
+}
+
+# --- DAS KONTO llmcf UND DER DIENST llmcf-store ---
+# docs/DESIGN.md, Geheimnisse, Anmeldung und Konten (Schritt 1 des Kontos llmcf): Ein eigenes Konto llmcf ohne
+# Anmeldung besitzt, was eine KI liest und woraus sie lernt; nur der Dienst llmcf-store schreibt es, und jede Person
+# liest nur ihren eigenen Teil. Wie rag4lls install-rag.sh: ein Systemkonto mit nologin, die Daten unter
+# /var/lib/llmcf (der Dienst legt den Ordner jeder Person beim ersten Aufruf an und gibt ihr per POSIX-ACL Lesen),
+# eine systemd-Unit mit Härtung. Die Gruppe llmcf gibt es schon (die Gruppe aller Personen dieser Installation,
+# share_installation): Sie wird die Hauptgruppe des Kontos, damit der Dienst den Code in $INSTALL_DIR lesen kann und
+# die Personen seinen Socket erreichen; die Daten selbst bekommen für die Gruppe keine Rechte (der Dienst setzt sie
+# per ACL je Person). Nur mit INSTALL_READ_ONLY (der gemeinsamen Installation), nur unter Linux und nie im
+# Container-Build. Kein Fehler hier hält die Installation an: Ohne den Dienst arbeitet das Framework wie bisher im
+# eigenen Konto der Person, und Mojo Oracle sagt, welches von beiden gilt.
+STORE_ACCOUNT="llmcf"
+STORE_SERVICE="llmcf-store"
+STORE_DATA="/var/lib/llmcf"
+STORE_SOCKET="/run/llmcf/store.sock"
+STORE_UNIT_DIR="/etc/systemd/system"
+SYSTEMD_RUN_DIR="/run/systemd/system"
+STORE_SOCKET_WAIT=10
+# Die erste Wahl des Speichers der Wissensbasis (Qdrant Edge oder ein Markdown-Vault): --knowledge-store=qdrant-edge|vault,
+# für unbeaufsichtigte Läufe auch LCF_KNOWLEDGE_STORE. Ohne Angabe fragt 'llm-cli knowledge storage choose' am Terminal.
+STORE_CHOICE="${LCF_KNOWLEDGE_STORE:-}"
+
+store_service_wanted() {
+    install_read_only_ready || return 1
+    [ "$CONTAINER_BUILD" != "1" ] || return 1
+    [ "$(uname -s)" = "Linux" ]
+}
+
+nologin_shell() {
+    local shell
+    for shell in /usr/sbin/nologin /sbin/nologin /usr/bin/nologin; do
+        if [ -x "$shell" ]; then echo "$shell"; return 0; fi
+    done
+    echo /bin/false
+}
+
+# Das Konto llmcf: ein Systemkonto ohne Anmeldung und ohne eigenes Home, mit der Gruppe llmcf als Hauptgruppe. Ein
+# vorhandenes Konto bleibt, wie es ist.
+ensure_store_account() {
+    if getent passwd "$STORE_ACCOUNT" > /dev/null 2>&1; then return 0; fi
+    if command -v useradd &> /dev/null; then
+        useradd --system --no-create-home --home-dir "$STORE_DATA" --shell "$(nologin_shell)" --gid "$SHARED_GROUP" \
+            --comment "llmcf store service" "$STORE_ACCOUNT" || return 1
+    else
+        adduser -S -D -H -h "$STORE_DATA" -s "$(nologin_shell)" -G "$SHARED_GROUP" "$STORE_ACCOUNT" || return 1
+    fi
+    log_info "Konto $STORE_ACCOUNT angelegt (ohne Anmeldung): Es besitzt, was eine KI liest und woraus sie lernt."
+}
+
+# Der Ordner der Daten: dem Konto llmcf, für die Personen nur zum Durchgehen (0711; jede liest nur ihren eigenen
+# Ordner darin, per ACL). Bei jedem Lauf wieder gesetzt: Daten von einem anderen Rechner tragen dessen Nummern.
+store_data_folder() {
+    mkdir -p "$STORE_DATA" || return 1
+    chown -R "$STORE_ACCOUNT:$SHARED_GROUP" "$STORE_DATA" || return 1
+    chmod 0711 "$STORE_DATA"
+}
+
+# Die systemd-Unit des Dienstes, mit der Härtung von rag4ll: nur sein Datenordner beschreibbar, kein Home, keine neuen
+# Rechte, ein eigenes /tmp, nur die Systemaufrufe eines Dienstes. Den Socket legt der Dienst selbst in /run/llmcf an
+# (0660, Gruppe llmcf).
+store_unit_text() {
+    cat <<EOF
+# Geschrieben von install.sh (LLM Cross-Compiler Framework); ein erneuter Lauf schreibt sie neu.
+[Unit]
+Description=llmcf store service (owns what an AI reads and learns from)
+After=network.target
+
+[Service]
+Type=simple
+User=$STORE_ACCOUNT
+Group=$SHARED_GROUP
+WorkingDirectory=$INSTALL_DIR
+ExecStart=$INSTALL_DIR/.venv/bin/python -m orchestrator.store_service --address $STORE_SOCKET --data $STORE_DATA
+Restart=on-failure
+RestartSec=3
+RuntimeDirectory=llmcf
+RuntimeDirectoryMode=0750
+UMask=0077
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$STORE_DATA
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=true
+SystemCallFilter=@system-service
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+# Wartet bis zu STORE_SOCKET_WAIT Sekunden, bis der Socket des Dienstes da ist.
+store_socket_ready() {
+    local waited=0
+    while [ "$waited" -lt "$STORE_SOCKET_WAIT" ]; do
+        if [ -S "$STORE_SOCKET" ]; then return 0; fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    [ -S "$STORE_SOCKET" ]
+}
+
+setup_store_service() {
+    store_service_wanted || return 0
+    log_info "[Konto] Das Konto $STORE_ACCOUNT und der Dienst $STORE_SERVICE..."
+    if ! ensure_store_account; then
+        log_warn "Das Konto $STORE_ACCOUNT ließ sich nicht anlegen (Meldungen oben); das Framework arbeitet wie bisher in deinem eigenen Konto. Ein erneuter Lauf von 'sudo ./install.sh' versucht es wieder."
+        return 0
+    fi
+    if ! store_data_folder; then
+        log_warn "Der Datenordner $STORE_DATA ließ sich nicht einrichten (Meldungen oben); der Dienst $STORE_SERVICE startet nicht. Ein erneuter Lauf von 'sudo ./install.sh' versucht es wieder."
+        return 0
+    fi
+    if ! command -v systemctl &> /dev/null || [ ! -d "$SYSTEMD_RUN_DIR" ]; then
+        log_warn "Ohne laufendes systemd startet der Dienst $STORE_SERVICE hier nicht (das Konto $STORE_ACCOUNT und $STORE_DATA sind eingerichtet); das Framework arbeitet wie bisher in deinem eigenen Konto."
+        return 0
+    fi
+    if ! store_unit_text > "$STORE_UNIT_DIR/$STORE_SERVICE.service" || ! chmod 0644 "$STORE_UNIT_DIR/$STORE_SERVICE.service"; then
+        log_warn "Die Unit $STORE_UNIT_DIR/$STORE_SERVICE.service ließ sich nicht schreiben (Meldungen oben); das Framework arbeitet wie bisher in deinem eigenen Konto."
+        return 0
+    fi
+    if ! systemctl daemon-reload || ! systemctl enable "$STORE_SERVICE" || ! systemctl restart "$STORE_SERVICE"; then
+        log_warn "Der Dienst $STORE_SERVICE ließ sich nicht starten (Meldungen oben; sein Protokoll: journalctl -u $STORE_SERVICE). Das Framework arbeitet bis dahin wie bisher in deinem eigenen Konto."
+        return 0
+    fi
+    if store_socket_ready; then
+        log_success "Dienst $STORE_SERVICE läuft als $STORE_ACCOUNT ($STORE_SOCKET; Daten: $STORE_DATA)."
+    else
+        log_warn "Der Dienst $STORE_SERVICE ist gestartet, aber sein Socket $STORE_SOCKET fehlt nach $STORE_SOCKET_WAIT Sekunden (sein Protokoll: journalctl -u $STORE_SERVICE)."
+    fi
+    return 0
+}
+
+# Die erste Wahl des Speichers der Wissensbasis und von Dittos Archiv, einmal gefragt: 'llm-cli knowledge storage
+# choose' als die Person (nie als root), am Terminal (Enter: Qdrant Edge, die Vorgabe). Hat die Person schon gewählt
+# oder den Speicher selbst gewechselt, sagt der Befehl nur, welcher gilt. Ohne Terminal und ohne --knowledge-store
+# wählt er nichts (der Installer fragt beim nächsten Lauf). Lässt die Installation nie scheitern.
+setup_store_choice() {
+    if [ "$CONTAINER_BUILD" = "1" ]; then return 0; fi
+    local real_user="${SUDO_USER:-${USER:-}}" run=() args=(knowledge storage choose)
+    if [ "$real_user" = "root" ] || [ -z "$real_user" ]; then
+        log_info "Der Speicher der Wissensbasis gehört einer Person, nicht root: Später als dein Benutzer: llm-cli knowledge storage choose"
+        return 0
+    fi
+    run=(sudo -H -u "$real_user")
+    if ! command -v sudo &> /dev/null; then run=(runuser -u "$real_user" --); fi
+    if [ -n "$STORE_CHOICE" ]; then args+=("$STORE_CHOICE"); fi
+    log_info "[Wissensbasis] Wo die Wissensbasis und Dittos Archiv liegen..."
+    if { : < "$ASK_TTY"; } 2> /dev/null; then
+        (cd "$INSTALL_DIR" && "${run[@]}" "$INSTALL_DIR/.venv/bin/python" -m orchestrator.cli "${args[@]}" < "$ASK_TTY") \
+            || log_warn "Der Speicher ließ sich nicht wählen (Meldungen oben); später: llm-cli knowledge storage choose"
+    else
+        (cd "$INSTALL_DIR" && "${run[@]}" "$INSTALL_DIR/.venv/bin/python" -m orchestrator.cli "${args[@]}" < /dev/null) \
+            || log_warn "Der Speicher ließ sich nicht wählen (Meldungen oben); später: llm-cli knowledge storage choose"
+    fi
+    return 0
+}
+
+# Was setup_store_service hier täte (Probelauf).
+plan_store_service() {
+    if ! install_read_only_ready || [ "$CONTAINER_BUILD" = "1" ]; then return 0; fi
+    if getent passwd "$STORE_ACCOUNT" > /dev/null 2>&1; then
+        echo "   Konto $STORE_ACCOUNT: vorhanden (bleibt); Daten $STORE_DATA (Besitz wieder gesetzt)"
+    else
+        echo "   Konto $STORE_ACCOUNT: neu (Systemkonto, $(nologin_shell), Gruppe $SHARED_GROUP); Daten $STORE_DATA (0711)"
+    fi
+    if command -v systemctl &> /dev/null && [ -d "$SYSTEMD_RUN_DIR" ]; then
+        echo "   Dienst $STORE_SERVICE: $STORE_UNIT_DIR/$STORE_SERVICE.service als $STORE_ACCOUNT, gehärtet; Socket $STORE_SOCKET"
+    else
+        echo "   Dienst $STORE_SERVICE: startet hier nicht (kein laufendes systemd); das Framework bleibt im Konto der Person"
+    fi
+    echo "   Wissensbasis: 'llm-cli knowledge storage choose' fragt einmal: Qdrant Edge (Vorgabe) oder ein Markdown-Vault${STORE_CHOICE:+ (gewählt: $STORE_CHOICE)}"
 }
 
 # Was offline nicht installiert wurde, noch einmal am Ende.
@@ -2573,6 +2754,7 @@ ditto_option() {
             --rootful) ROOTFUL=1 ;;
             --engine=*) ENGINE_CHOICE="${arg#--engine=}"; ENGINE_EXPLICIT=1 ;;
             --mode=*) MODE_CHOICE="${arg#--mode=}" ;;
+            --knowledge-store=*) STORE_CHOICE="${arg#--knowledge-store=}" ;;
             --offline) OFFLINE=1 ;;
         esac
     done
@@ -2585,6 +2767,10 @@ ditto_option() {
     case "$MODE_CHOICE" in
         ""|private|enterprise) ;;
         *) log_error "Unbekannter Wert für --mode: '$MODE_CHOICE' (private oder enterprise)." ;;
+    esac
+    case "$STORE_CHOICE" in
+        ""|qdrant-edge|vault) ;;
+        *) log_error "Unbekannter Wert für --knowledge-store: '$STORE_CHOICE' (qdrant-edge oder vault)." ;;
     esac
     case "$ENGINE_CHOICE" in
         podman|docker) ;;
@@ -2777,6 +2963,9 @@ finish() {
     if install_read_only_ready; then
         echo "📂 Daten:  ~/$PERSON_DIR_NAME je Person (der Code ist gemeinsam und nur lesbar, Gruppe $SHARED_GROUP)"
         echo "👥 Weitere Personen auf diesem Rechner: jede startet einmal selbst 'sudo ./install.sh' (nur ihr eigener Teil)"
+        if [ -S "$STORE_SOCKET" ]; then
+            echo "🔒 Konto:  $STORE_ACCOUNT mit dem Dienst $STORE_SERVICE (Daten je Person unter $STORE_DATA, für dich nur lesbar)"
+        fi
     else
         echo "📂 Daten:  $INSTALL_DIR/output, cache, models (beim ersten Gebrauch angelegt)"
     fi
@@ -2915,6 +3104,7 @@ plan_installation() {
     fi
     echo "   $INSTALL_DIR/install-manifest.json: schreibt auf, was der Installer selbst installiert (nur Pakete, die vorher fehlten); scripts/uninstall.sh entfernt genau das, nach Rückfrage, und nichts, was schon da war"
     echo "   Framework-Modus: ${MODE_CHOICE:-wird gefragt (ohne Terminal: bleibt, wie er ist; neu: privat)}"
+    plan_store_service
     log_success "Probelauf fertig: Die Installation liefe hier durch."
 }
 
@@ -2939,7 +3129,9 @@ main() {
     share_installation
     record_installation
     write_install_manifest
+    setup_store_service
     setup_mode
+    setup_store_choice
     setup_start_entry
     setup_ditto
     finish

@@ -44,6 +44,7 @@ CLI_PATHS: Dict[str, str] = {
     "knowledge storage convert": "btn_knowledge_storage_convert",
     "knowledge storage delete-old": "btn_knowledge_storage_delete_old",
     "knowledge storage switch": "btn_knowledge_storage_switch",
+    "knowledge storage choose": "btn_knowledge_storage_switch",   # the installer's first choice; Change store...
     "knowledge storage delete-unused": "btn_knowledge_storage_delete_unused",
     "knowledge clear": "btn_knowledge_clear",        # Tools > Knowledge Snapshots... > Empty Knowledge Base...
     "knowledge index-docs": ACT_INDEX_DOCS,

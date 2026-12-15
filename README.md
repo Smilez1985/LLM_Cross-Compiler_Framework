@@ -300,6 +300,16 @@ or Podman). The web search also works without it, with search APIs and keys of y
 
 The installer also asks for the framework mode: private or enterprise; Enter keeps the current mode on an update (the prompt shows it as the default, `[P/e]` or `[p/E]`) and picks private on a fresh install. Enterprise takes only OpenSSH with sudo on a board; `--mode=private|enterprise` (or `LCF_MODE`) answers it for an unattended run, and you change it later in File > Settings... or with `llmcf config set framework_mode`.
 
+The installer also sets up the account `llmcf` and its service `llmcf-store` on Linux and Windows (not in a container,
+not on macOS): a system account without sign-in that will own what an AI reads and learns from, so that no program of
+your own account can change it ([decision](docs/DESIGN.md#decision-round-146)). On Linux it is a systemd service with
+its data in `/var/lib/llmcf`, on Windows a service run by NSSM with its data in `%ProgramData%\llmcf`; Python must then
+be installed for all users (the installer installs it that way). It then asks once, as you, where the knowledge base
+and Ditto's archive are kept: Qdrant Edge (Enter, the default) or a Markdown vault you can read in Obsidian
+(`--knowledge-store=qdrant-edge|vault`, or `LCF_KNOWLEDGE_STORE`, for an unattended run; later
+`llm-cli knowledge storage choose`). A failure never stops the installation: the framework then works in your own
+account, as before, and `llmcf mojo` says which of the two is in use.
+
 To see what the installer would do on this computer without changing anything, run `./install.sh --dry-run` (no
 `sudo` needed): it names the family, the package manager, the packages, the repositories and the key
 fingerprints, calls no package manager and downloads nothing. It ends with exit code 0 when the installation

@@ -164,6 +164,7 @@ GOTO :EOF
 
 :DO_PARTIAL_UNINSTALL
 CALL :COMPONENTS
+CALL :STORE_SERVICE
 echo.
 echo [UNINSTALL] Entferne System-Komponenten (behalte Daten)...
 :: Lösche VENV (Dependencies)
@@ -178,6 +179,7 @@ GOTO :CLEANUP_SHORTCUTS
 
 :DO_FULL_UNINSTALL
 CALL :COMPONENTS
+CALL :STORE_SERVICE
 echo.
 echo [UNINSTALL] Entferne vollstaendigen Installationsordner...
 echo   - Loesche "!INSTALL_PATH!"...
@@ -204,6 +206,24 @@ SET "PYTHONUTF8=1"
 pushd "!INSTALL_PATH!"
 "!VENV_PY!" -m orchestrator.Core.uninstall_components uninstall --machine "!INSTALL_PATH!\install-manifest.json" --person "!STATE_DIR!\install-manifest.json"
 popd
+GOTO :EOF
+
+:: ------------------------------------------------------------------------------------------------------------------
+:: Der Dienst llmcf-store (install.bat, Schritt [Konto]) laeuft mit dem Python dieser Installation: Er wird angehalten,
+:: sonst sind ihre Dateien in Benutzung. Entfernt wird er hier nicht, ebenso wenig das Konto llmcf und die Daten jeder
+:: Person in "%ProgramData%\llmcf"; wie das von Hand geht, steht da.
+:STORE_SERVICE
+IF /I NOT "!LNK_NAME!"=="%SHORTCUT_NAME%" GOTO :EOF
+sc.exe query llmcf-store >nul 2>&1
+IF ERRORLEVEL 1 GOTO :EOF
+echo.
+echo [DIENST] Halte den Dienst llmcf-store an (er laeuft mit dem Python dieser Installation)...
+net stop llmcf-store >nul 2>&1
+echo   Nicht entfernt: der Dienst llmcf-store, das Konto llmcf und "%ProgramData%\llmcf" (die Wissensbasis und
+echo   Dittos Archiv jeder Person). Selbst entfernen, als Administrator:
+echo     "%ProgramFiles%\llmcf-store\nssm.exe" remove llmcf-store confirm
+echo     net user llmcf /delete
+echo   Die Daten in "%ProgramData%\llmcf" erst sichern, wenn sie noch gebraucht werden.
 GOTO :EOF
 
 :CLEANUP_SHORTCUTS

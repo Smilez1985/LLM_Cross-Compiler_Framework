@@ -676,6 +676,7 @@ llm-cli knowledge sort board/knowledge.json --target Rockchip
 ```
 llm-cli knowledge storage [show]
 llm-cli knowledge storage switch qdrant-edge|vault
+llm-cli knowledge storage choose [qdrant-edge|vault]
 llm-cli knowledge storage delete-unused
 llm-cli knowledge storage convert
 llm-cli knowledge storage delete-old
@@ -707,15 +708,24 @@ den genutzten Speicher und einen Qdrant-Server (`qdrant_url`) ab. `show` nennt d
 Terminal (Papierkorb oder endgültig; "Nein" ist die Vorgabe). Mit dem Vault lehnt `convert` ab: Der alte Speicher wird
 nur nach Qdrant Edge umgewandelt.
 
+`choose [STORE]` ist die erste Wahl des Speichers, die die Installer erfragen (`install.sh` und `install.bat` führen es
+als du aus, nie als root oder als Administratorkonto). Hast du schon gewählt oder den Speicher gewechselt, sagt es nur,
+welcher genutzt wird und wie du ihn wechselst (`switch`). Sonst erklärt es beide Speicher und fragt (Enter: der
+genutzte Speicher, bei einer neuen Installation Qdrant Edge); `STORE` antwortet ohne Frage. Ohne Daten in beiden
+Speichern wird die Einstellung `knowledge_store` einfach gesetzt; mit Daten ist die Wahl ein `switch` mit seinem Plan,
+seiner Frage und seiner Prüfung. Ohne Terminal und ohne `STORE` wird nichts gewählt, und der Installer fragt beim
+nächsten Mal wieder. Die Wahl steht in `~/.llm-framework/knowledge_store_choice.json`.
+
 In der GUI: **Tools > Knowledge Snapshots...**: die Zeile zum Speicher in jedem Zustand (`show`: Qdrant Edge, der alte
 Speicher mit seinem Grund, ein Qdrant-Server, oder Qdrant Edge, das sich nicht laden lässt); **Jetzt umwandeln** (noch
 nicht versucht) oder **Umwandlung erneut versuchen** (nach einem Fehler) für `convert`, unter derselben Bedingung
-angeboten (nicht, solange ein Qdrant-Server eingestellt ist); **Alten Speicher löschen...** für `delete-old`; **Speicher wechseln...** für `switch` (der Plan, dann dein Ja, im
+angeboten (nicht, solange ein Qdrant-Server eingestellt ist); **Alten Speicher löschen...** für `delete-old`; **Speicher wechseln...** für `switch` und `choose` (der Plan, dann dein Ja, im
 Hintergrund); **Ungenutzten Speicher löschen...** für `delete-unused`, erst nach einem Wechsel des Speichers gezeigt.
 
 ```bash
 llm-cli knowledge storage
 llm-cli knowledge storage switch vault
+llm-cli knowledge storage choose vault
 llm-cli knowledge storage delete-old
 ```
 

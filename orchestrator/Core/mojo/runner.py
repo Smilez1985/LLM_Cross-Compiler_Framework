@@ -16,6 +16,7 @@ from orchestrator.Core.mojo.checks import (check_calibration, check_chat_feed, c
                                            check_devices, check_disk, check_docker, check_doorbell, check_knowledge,
                                            check_load, check_logs,
                                            check_python, check_runtime, check_runtime_layer, check_secrets,
+                                           check_store_service,
                                            check_targets, check_tool_policy, check_user_state, check_versions)
 from orchestrator.Core.mojo.findings import Check, Finding, MojoReport, Severity
 
@@ -23,9 +24,9 @@ if TYPE_CHECKING:
     from orchestrator.Core.mojo.offers import Offer
 
 MOJO_CHECK_MS = 1000   # a Mojo check this slow gets its duration in the framework's log (utils/logging.log_step)
-DEFAULT_CHECKS: List[Check] = [check_python, check_docker, check_load, check_logs, check_disk, check_targets, check_user_state,
-                               check_secrets, check_tool_policy, check_chat_feed, check_calibration, check_community,
-                               check_dependencies, check_versions,
+DEFAULT_CHECKS: List[Check] = [check_python, check_docker, check_load, check_logs, check_disk, check_targets,
+                               check_user_state, check_secrets, check_store_service, check_tool_policy, check_chat_feed,
+                               check_calibration, check_community, check_dependencies, check_versions,
                                check_knowledge, check_runtime, check_runtime_layer, check_doorbell,
                                check_devices]
 # What Mojo Miracle can do with a finding (outcomes of MiracleEntry); "not_done" carries the verdict's reason.

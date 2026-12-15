@@ -658,6 +658,7 @@ llm-cli knowledge sort board/knowledge.json --target Rockchip
 ```
 llm-cli knowledge storage [show]
 llm-cli knowledge storage switch qdrant-edge|vault
+llm-cli knowledge storage choose [qdrant-edge|vault]
 llm-cli knowledge storage delete-unused
 llm-cli knowledge storage convert
 llm-cli knowledge storage delete-old
@@ -687,15 +688,24 @@ Qdrant server (`qdrant_url`). `show` then names the vault and the last change of
 left behind by a change and deletes it only after your answer at a terminal (trash or for good; "No" is the default).
 With the vault `convert` refuses: the old storage is converted to Qdrant Edge only.
 
+`choose [STORE]` is the first choice of store, the one the installers ask (`install.sh` and `install.bat` run it as
+you, never as root or as the administrator account). Once you have chosen or changed the store, it only says which one
+is in use and how to change it (`switch`). Otherwise it explains both stores and asks (Enter: the store in use,
+Qdrant Edge on a new installation); `STORE` answers without a question. Without data in either store the setting
+`knowledge_store` is simply set; with data the choice is a `switch` with its plan, its question and its check. Without a
+terminal and without `STORE` nothing is chosen, and the installer asks again next time. The choice is kept in
+`~/.llm-framework/knowledge_store_choice.json`.
+
 In the GUI: **Tools > Knowledge Snapshots...**: the storage line in every state (`show`: Qdrant Edge, the old storage
 with its reason, a Qdrant server, or Qdrant Edge that cannot be loaded); **Convert now** (not tried yet) or **Try the
 conversion again** (after a failure) for `convert`, offered on the same condition (not while a Qdrant server is set);
-**Delete the old storage...** for `delete-old`; **Change store...** for `switch` (the plan, then your yes, in the
+**Delete the old storage...** for `delete-old`; **Change store...** for `switch` and `choose` (the plan, then your yes, in the
 background); **Delete the store not in use...** for `delete-unused`, shown only after a change of store.
 
 ```bash
 llm-cli knowledge storage
 llm-cli knowledge storage switch vault
+llm-cli knowledge storage choose vault
 llm-cli knowledge storage delete-old
 ```
 

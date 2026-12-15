@@ -317,6 +317,17 @@ Docker oder Podman will). Die Websuche geht auch ohne sie, mit Such-APIs und eig
 
 Der Installer fragt auch nach dem Framework-Modus: privat oder enterprise; Enter behält bei einer Aktualisierung den jetzigen Modus (die Frage zeigt ihn als Vorgabe, `[P/e]` oder `[p/E]`) und wählt bei einer neuen Installation privat. Enterprise nimmt auf einem Board nur OpenSSH mit sudo; `--mode=private|enterprise` (oder `LCF_MODE`) beantwortet das für einen unbeaufsichtigten Lauf, und später änderst du ihn unter Datei > Einstellungen... oder mit `llmcf config set framework_mode`.
 
+Der Installer richtet unter Linux und Windows auch das Konto `llmcf` und seinen Dienst `llmcf-store` ein (nicht in
+einem Container, nicht unter macOS): ein Systemkonto ohne Anmeldung, das besitzen wird, was eine KI liest und woraus
+sie lernt, damit kein Programm deines eigenen Kontos es ändern kann ([Entscheidung](docs/DESIGN_DE.md#decision-round-146)).
+Unter Linux ist es ein systemd-Dienst mit seinen Daten in `/var/lib/llmcf`, unter Windows ein Dienst über NSSM mit
+seinen Daten in `%ProgramData%\llmcf`; Python muss dann für alle Benutzer installiert sein (so installiert es der
+Installer). Danach fragt er einmal, als du, wo die Wissensbasis und Dittos Archiv liegen: Qdrant Edge (Enter, die
+Vorgabe) oder ein Markdown-Vault, das du in Obsidian lesen kannst (`--knowledge-store=qdrant-edge|vault` oder
+`LCF_KNOWLEDGE_STORE` für einen unbeaufsichtigten Lauf; später `llm-cli knowledge storage choose`). Ein Fehler lässt die
+Installation nie scheitern: Das Framework arbeitet dann wie bisher in deinem eigenen Konto, und `llmcf mojo` sagt,
+welches von beidem gilt.
+
 Was der Installer auf diesem Rechner täte, ohne etwas zu verändern, zeigt `./install.sh --dry-run` (ohne `sudo`):
 die Familie, die Paketverwaltung, die Pakete, die Repositorys und die Fingerabdrücke der Schlüssel; er ruft
 keine Paketverwaltung auf und lädt nichts. Er endet mit Exit-Code 0, wenn die Installation durchliefe, und mit 1
