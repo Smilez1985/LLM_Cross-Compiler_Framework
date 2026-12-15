@@ -92,6 +92,16 @@ foreach ($InstallArg in (("" + $env:LCF_INSTALL_ARGS) -split '\s+')) {
 if ($ModeChoice -notin @("", "private", "enterprise")) {
     Write-Error "Unbekannter Wert fuer --mode: '$ModeChoice' (private oder enterprise)."
 }
+# Where the knowledge base and Ditto's archive are kept (docs/DESIGN.md, the account llmcf): --knowledge-store=qdrant-edge|vault,
+# for unattended runs also LCF_KNOWLEDGE_STORE; without either the installer asks once in this window (llm-cli knowledge
+# storage choose; Enter: Qdrant Edge). An unknown value stops here, before anything is installed.
+$StoreChoice = "" + $env:LCF_KNOWLEDGE_STORE
+foreach ($InstallArg in (("" + $env:LCF_INSTALL_ARGS) -split '\s+')) {
+    if ($InstallArg -like "--knowledge-store=*") { $StoreChoice = $InstallArg.Substring(18) }
+}
+if ($StoreChoice -notin @("", "qdrant-edge", "vault")) {
+    Write-Error "Unbekannter Wert fuer --knowledge-store: '$StoreChoice' (qdrant-edge oder vault)."
+}
 # The shortcuts (docs/DESIGN.md, starting without a terminal): the Start menu of all accounts always, the public desktop
 # when the person wants it. Asked in this window, Enter meaning yes (as before, when the installer always put it there);
 # --no-desktop-shortcut or LCF_DESKTOP_SHORTCUT=0 for a run without questions; a run without a console to ask keeps it.
@@ -409,6 +419,7 @@ if ((-not $PersonOnly) -and $Offline -and (-not $PreloadFile) -and (-not $env:PI
         "# Offline installiert er keine: Bring die Installer von einem Rechner mit Netz mit.",
         "python: winget install -e --id Python.Python.3.13",
         "7zip: winget install -e --id 7zip.7zip",
+        "nssm: winget install -e --id NSSM.NSSM --scope machine (fuer den Dienst llmcf-store; oder nssm.exe nach %ProgramFiles%\llmcf-store legen)",
         "container-engine: winget install -e --id RedHat.Podman (entfaellt, wenn schon eine Container-Engine antwortet; mit --rootful: Docker.DockerDesktop)") -join "`n"
     [IO.File]::WriteAllText($PackagesFile, $PackagesText + "`n", (New-Object System.Text.UTF8Encoding $false))
     $Version = if ($CheckoutState) { $CheckoutState.Split(' ')[0] } else { "" }
@@ -455,6 +466,11 @@ if ((-not $PersonOnly) -and $PreloadFile) {
     Write-Host "Preload geprueft: Pakete fuer $ThisTarget, Python $($Manifest['python']) (llmcf $($Manifest['version']))." -ForegroundColor Green
 }
 
+# The service llmcf-store runs the .venv's python.exe: stopped before the files are copied and the .venv is replaced
+# (Windows keeps a running program's files locked), started again in the step [Konto] below.
+if ((-not $PersonOnly) -and (Get-Service -Name "llmcf-store" -ErrorAction SilentlyContinue)) {
+    try { Stop-Service -Name "llmcf-store" -Force -ErrorAction Stop } catch { Write-Warning "Der Dienst llmcf-store liess sich nicht anhalten ($_); seine Dateien sind vielleicht in Benutzung." }
+}
 if (-not $PersonOnly) {
 # 3. DATEIEN KOPIEREN
 Write-Host "[2/5] Installiere Dateien (Robocopy)..." -ForegroundColor Yellow
@@ -612,6 +628,301 @@ try {
 $LauncherBat = Join-Path $InstallDir "start_framework.bat"
 $PythonVenv = Join-Path $InstallDir ".venv\Scripts\python.exe"
 Set-Location $InstallDir
+
+# [Konto] THE ACCOUNT llmcf AND THE SERVICE llmcf-store (docs/DESIGN.md, the account llmcf): a local account without
+# sign-in owns what an AI reads and learns from, in %ProgramData%\llmcf (each person's folder in it, which only that
+# person may read), and runs the service llmcf-store with NSSM; persons reach it through the pipe \\.\pipe\llmcf-store.
+# Its password is random and known to no person: kept with DPAPI (LocalMachine) in %ProgramData%\llmcf-service, which
+# only SYSTEM and the administrators may read, and used again on every later run. It is set anew only when that file is
+# lost. The service runs the .venv's Python, so that Python must be one for all users (winget --scope machine, as step
+# [1/5] installs it): a Python in one person's folder cannot serve another account. A failure never stops the
+# installation: the framework then works in each person's own account, as before.
+# STORE-BEGIN
+$StoreAccount = "llmcf"
+$StoreService = "llmcf-store"
+# A local account's description holds at most 48 characters; it marks the account as this installer's own.
+$StoreDescription = "llmcf store service (no sign-in)"
+$StoreData = Join-Path $env:ProgramData "llmcf"
+$StoreServiceDir = Join-Path $env:ProgramData "llmcf-service"
+$StoreSecretFile = Join-Path $StoreServiceDir "account.dpapi"
+$StoreLogDir = Join-Path $StoreServiceDir "logs"
+$StoreToolDir = Join-Path $ProgramFiles "llmcf-store"
+$StoreNssm = Join-Path $StoreToolDir "nssm.exe"
+$StorePipe = "\\.\pipe\llmcf-store"
+$StorePipeWait = 10
+$SidSystem = "S-1-5-18"
+$SidAdmins = "S-1-5-32-544"
+
+function New-StorePassword {
+    $Bytes = New-Object byte[] 30
+    $Random = [Security.Cryptography.RandomNumberGenerator]::Create()
+    $Random.GetBytes($Bytes)
+    # An upper and a lower letter, a digit and a sign whatever the random part holds: a password policy asking for them is met.
+    return "Lc7!" + [Convert]::ToBase64String($Bytes)
+}
+
+function Protect-StoreSecret ([string]$Text) {
+    Add-Type -AssemblyName System.Security
+    $Sealed = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($Text), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+    return [Convert]::ToBase64String($Sealed)
+}
+
+function Unprotect-StoreSecret ([string]$Text) {
+    Add-Type -AssemblyName System.Security
+    $Open = [Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($Text.Trim()), $null, [Security.Cryptography.DataProtectionScope]::LocalMachine)
+    return [Text.Encoding]::UTF8.GetString($Open)
+}
+
+# A folder with only SYSTEM and the administrators (full control) and the grants given ("*SID:(OI)(CI)M"); the rights
+# inherited from above are removed. $true when icacls agreed.
+function Set-StoreFolderRights ([string]$Path, [string[]]$Grants) {
+    $IcaclsArgs = @($Path, "/inheritance:r", "/grant:r", "*${SidSystem}:(OI)(CI)F", "*${SidAdmins}:(OI)(CI)F") + @($Grants)
+    & icacls @IcaclsArgs | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+# Read and run for the account on a folder it needs (the installation, the Python it rests on, NSSM), added to what is there.
+function Add-StoreReadRight ([string]$Path, [string]$Sid) {
+    & icacls $Path /grant "*${Sid}:(OI)(CI)RX" | Out-Null
+    return ($LASTEXITCODE -eq 0)
+}
+
+# A user right of the local security policy (LsaAddAccountRights), as "Log on as a service" in secpol.msc. 0 or the
+# Windows error code.
+function Grant-StoreAccountRight ([string]$Sid, [string]$Right) {
+    if (-not ("LcfLsaRights" -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+
+public static class LcfLsaRights {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LSA_UNICODE_STRING { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LSA_OBJECT_ATTRIBUTES {
+        public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes;
+        public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService;
+    }
+
+    [DllImport("advapi32.dll")]
+    private static extern uint LsaOpenPolicy(IntPtr system, ref LSA_OBJECT_ATTRIBUTES attributes, uint access, out IntPtr policy);
+    [DllImport("advapi32.dll")]
+    private static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LSA_UNICODE_STRING[] rights, uint count);
+    [DllImport("advapi32.dll")]
+    private static extern uint LsaClose(IntPtr policy);
+    [DllImport("advapi32.dll")]
+    private static extern int LsaNtStatusToWinError(uint status);
+
+    private const uint POLICY_CREATE_ACCOUNT = 0x00000010;
+    private const uint POLICY_LOOKUP_NAMES = 0x00000800;
+
+    public static int Add(string sid, string right) {
+        SecurityIdentifier account = new SecurityIdentifier(sid);
+        byte[] binary = new byte[account.BinaryLength];
+        account.GetBinaryForm(binary, 0);
+        LSA_OBJECT_ATTRIBUTES attributes = new LSA_OBJECT_ATTRIBUTES();
+        attributes.Length = Marshal.SizeOf(typeof(LSA_OBJECT_ATTRIBUTES));
+        IntPtr policy;
+        uint status = LsaOpenPolicy(IntPtr.Zero, ref attributes, POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES, out policy);
+        if (status != 0) { return LsaNtStatusToWinError(status); }
+        LSA_UNICODE_STRING name = new LSA_UNICODE_STRING();
+        name.Buffer = Marshal.StringToHGlobalUni(right);
+        name.Length = (ushort)(right.Length * 2);
+        name.MaximumLength = (ushort)(name.Length + 2);
+        try {
+            status = LsaAddAccountRights(policy, binary, new LSA_UNICODE_STRING[] { name }, 1);
+        } finally {
+            Marshal.FreeHGlobal(name.Buffer);
+            LsaClose(policy);
+        }
+        return status == 0 ? 0 : LsaNtStatusToWinError(status);
+    }
+}
+'@
+    }
+    return [LcfLsaRights]::Add($Sid, $Right)
+}
+
+# The account's password: the kept one, or a new one for a new account. $null when the account cannot be used (an account
+# llmcf this installer did not make is never changed).
+function Get-StoreAccountPassword {
+    $User = Get-LocalUser -Name $StoreAccount -ErrorAction SilentlyContinue
+    $Known = $null
+    if (Test-Path -LiteralPath $StoreSecretFile) {
+        try { $Known = Unprotect-StoreSecret (Get-Content -LiteralPath $StoreSecretFile -Raw) } catch { $Known = $null }
+    }
+    if ($User -and $Known) { return $Known }
+    if ($User -and ($User.Description -ne $StoreDescription)) {
+        Write-Warning "Es gibt schon ein Konto $StoreAccount, das nicht dieser Installer angelegt hat; er aendert es nicht, und der Dienst $StoreService wird nicht eingerichtet. Das Framework arbeitet wie bisher in deinem eigenen Konto."
+        return $null
+    }
+    $Password = New-StorePassword
+    # Built from its characters: ConvertTo-SecureString -AsPlainText is refused by PSScriptAnalyzer.
+    $Secure = New-Object System.Security.SecureString
+    foreach ($Char in $Password.ToCharArray()) { $Secure.AppendChar($Char) }
+    $Secure.MakeReadOnly()
+    if ($User) {
+        # The installer's own account, but its kept password is lost (the file is gone or unreadable): only then set anew.
+        Set-LocalUser -Name $StoreAccount -Password $Secure
+        Write-Warning "Das Passwort des Kontos $StoreAccount war nicht mehr in $StoreSecretFile; es wurde neu gesetzt (es kennt keine Person)."
+    } else {
+        New-LocalUser -Name $StoreAccount -Password $Secure -Description $StoreDescription -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires | Out-Null
+        Write-Host "Konto $StoreAccount angelegt (ohne Anmeldung): Es besitzt, was eine KI liest und woraus sie lernt."
+    }
+    Set-Content -LiteralPath $StoreSecretFile -Value (Protect-StoreSecret $Password) -Encoding ASCII
+    return $Password
+}
+
+# The Python the .venv rests on (home in pyvenv.cfg); "" when there is none.
+function Get-VenvBase {
+    $Config = Join-Path $InstallDir ".venv\pyvenv.cfg"
+    if (-not (Test-Path -LiteralPath $Config)) { return "" }
+    foreach ($Line in (Get-Content -LiteralPath $Config)) {
+        if ($Line -match '^\s*home\s*=\s*(.+?)\s*$') { return $Matches[1] }
+    }
+    return ""
+}
+
+# NSSM for this computer, as a copy in its own folder (an update or removal of the winget package leaves the service
+# as it is). Installed with winget for all users when it is missing; offline it is not installed. "" when there is none.
+function Find-StoreNssm {
+    if (Test-Path -LiteralPath $StoreNssm) { return $StoreNssm }
+    $Found = Get-Command "nssm" -ErrorAction SilentlyContinue
+    $Source = if ($Found) { $Found.Source } else { "" }
+    if (-not $Source) {
+        if ($Offline) { return "" }
+        winget install -e --id NSSM.NSSM --scope machine --accept-source-agreements --accept-package-agreements | Out-Host
+        if ($LASTEXITCODE -ne 0) { return "" }
+        Add-InstalledByUs "nssm" "NSSM.NSSM" "NSSM"
+        $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+        $Found = Get-Command "nssm" -ErrorAction SilentlyContinue
+        if ($Found) {
+            $Source = $Found.Source
+        } else {
+            $Arch = if ([Environment]::Is64BitOperatingSystem) { "win64" } else { "win32" }
+            $Hit = Get-ChildItem -Path (Join-Path $ProgramFiles "WinGet\Packages") -Recurse -Filter "nssm.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like "*\$Arch\*" } | Select-Object -First 1
+            if ($Hit) { $Source = $Hit.FullName }
+        }
+    }
+    if (-not $Source) { return "" }
+    New-Item -ItemType Directory -Force -Path $StoreToolDir | Out-Null
+    Copy-Item -LiteralPath $Source -Destination $StoreNssm -Force
+    return $StoreNssm
+}
+
+# The service's settings in NSSM, written on every run; the account and its password through the service manager
+# (Win32_Service.Change), never on a command line. The pipe and the data folder are the service's defaults
+# (orchestrator/store_service/protocol.py). $true when all were set.
+function Set-StoreServiceConfig ([string]$Nssm, [string]$Password, [string]$Python) {
+    if (Get-Service -Name $StoreService -ErrorAction SilentlyContinue) {
+        & $Nssm stop $StoreService | Out-Null
+    } else {
+        & $Nssm install $StoreService $Python | Out-Null
+        if ($LASTEXITCODE -ne 0) { return $false }
+    }
+    $LogFile = Join-Path $StoreLogDir "service.log"
+    $Settings = @(
+        @("Application", $Python),
+        @("AppParameters", "-m orchestrator.store_service"),
+        @("AppDirectory", $InstallDir),
+        @("DisplayName", "llmcf store service"),
+        @("Description", "Owns what an AI reads and learns from (LLM Cross-Compiler Framework)."),
+        @("Start", "SERVICE_AUTO_START"),
+        @("AppStdout", $LogFile),
+        @("AppStderr", $LogFile),
+        @("AppRotateFiles", "1"),
+        @("AppRotateOnline", "1"),
+        @("AppRotateBytes", "1048576"),
+        @("AppExit", "Default", "Restart"),
+        @("AppRestartDelay", "3000"),
+        @("AppEnvironmentExtra", "PYTHONUTF8=1")
+    )
+    foreach ($Setting in $Settings) {
+        & $Nssm set $StoreService @Setting | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning "NSSM: $($Setting[0]) liess sich nicht setzen."; return $false }
+    }
+    $Service = Get-CimInstance Win32_Service -Filter "Name='$StoreService'"
+    $Changed = Invoke-CimMethod -InputObject $Service -MethodName Change -Arguments @{ StartName = ".\$StoreAccount"; StartPassword = $Password }
+    if ($Changed.ReturnValue -ne 0) { Write-Warning "Das Konto des Dienstes liess sich nicht setzen (Win32_Service.Change: $($Changed.ReturnValue))."; return $false }
+    return $true
+}
+
+function Test-StorePipe {
+    try { return ([IO.Directory]::GetFiles("\\.\pipe\") -contains $StorePipe) } catch { return $false }
+}
+
+function Install-StoreService {
+    Write-Host "[Konto] Das Konto $StoreAccount und der Dienst $StoreService..." -ForegroundColor Yellow
+    $Base = Get-VenvBase
+    $UsersRoot = Split-Path -Parent $env:PUBLIC
+    if (-not $Base) {
+        Write-Warning "$InstallDir\.venv\pyvenv.cfg fehlt; ohne die Python-Umgebung startet der Dienst $StoreService nicht. Das Framework arbeitet wie bisher in deinem eigenen Konto."
+        return
+    }
+    if ($UsersRoot -and $Base.StartsWith($UsersRoot + "\", [StringComparison]::OrdinalIgnoreCase)) {
+        Write-Warning "Die Python-Umgebung beruht auf einem Python nur fuer eine Person ($Base). Der Dienst $StoreService laeuft als eigenes Konto und kann es nicht benutzen. Installiere Python fuer alle Benutzer (winget install -e --id Python.Python.3.13 --scope machine) und starte install.bat erneut; bis dahin arbeitet das Framework wie bisher in deinem eigenen Konto."
+        return
+    }
+    foreach ($Dir in @($StoreServiceDir, $StoreLogDir, $StoreData)) { New-Item -ItemType Directory -Force -Path $Dir | Out-Null }
+    if (-not (Set-StoreFolderRights $StoreServiceDir @())) {
+        Write-Warning "Die Rechte von $StoreServiceDir liessen sich nicht setzen; das Passwort des Kontos wird dort nicht abgelegt, der Dienst nicht eingerichtet."
+        return
+    }
+    $Password = Get-StoreAccountPassword
+    if (-not $Password) { return }
+    $Sid = (Get-LocalUser -Name $StoreAccount).SID.Value
+    # Not on the sign-in screen, never signed in at the computer, over the network or by remote desktop; only as a service.
+    $UserList = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList"
+    if (-not (Test-Path $UserList)) { New-Item -Path $UserList -Force | Out-Null }
+    New-ItemProperty -Path $UserList -Name $StoreAccount -Value 0 -PropertyType DWord -Force | Out-Null
+    foreach ($Right in @("SeServiceLogonRight", "SeDenyInteractiveLogonRight", "SeDenyNetworkLogonRight", "SeDenyRemoteInteractiveLogonRight")) {
+        $Code = Grant-StoreAccountRight $Sid $Right
+        if ($Code -ne 0) {
+            Write-Warning "Das Recht $Right liess sich dem Konto $StoreAccount nicht geben (Windows-Fehler $Code); der Dienst wird nicht eingerichtet."
+            return
+        }
+    }
+    $Rights = (Set-StoreFolderRights $StoreLogDir @("*${Sid}:(OI)(CI)M")) -and (Set-StoreFolderRights $StoreData @("*${Sid}:(OI)(CI)F")) -and
+        (Add-StoreReadRight $InstallDir $Sid) -and (Add-StoreReadRight $Base $Sid)
+    if (-not $Rights) {
+        Write-Warning "Die Rechte der Ordner des Dienstes liessen sich nicht setzen (icacls); der Dienst wird nicht eingerichtet."
+        return
+    }
+    $Nssm = Find-StoreNssm
+    if (-not $Nssm) {
+        if ($Offline) {
+            Write-Warning "Offline: NSSM fehlt, und ohne Netz installiert der Installer es nicht (winget). Das Konto $StoreAccount und $StoreData sind eingerichtet; den Dienst richtet ein spaeterer Lauf mit Netz ein (oder nssm.exe nach $StoreNssm legen und install.bat erneut starten)."
+        } else {
+            Write-Warning "NSSM liess sich nicht installieren (winget install -e --id NSSM.NSSM --scope machine); der Dienst $StoreService wird nicht eingerichtet. Das Framework arbeitet wie bisher in deinem eigenen Konto."
+        }
+        return
+    }
+    if (-not (Add-StoreReadRight $StoreToolDir $Sid)) {
+        Write-Warning "Das Konto $StoreAccount darf $StoreToolDir nicht lesen (icacls); der Dienst wird nicht eingerichtet."
+        return
+    }
+    if (-not (Set-StoreServiceConfig $Nssm $Password $PythonVenv)) {
+        Write-Warning "Der Dienst $StoreService liess sich nicht einrichten (Meldungen oben). Das Framework arbeitet wie bisher in deinem eigenen Konto."
+        return
+    }
+    Start-Service -Name $StoreService
+    $Waited = 0
+    while ((-not (Test-StorePipe)) -and ($Waited -lt $StorePipeWait)) { Start-Sleep -Seconds 1; $Waited++ }
+    if (Test-StorePipe) {
+        Write-Host "Dienst $StoreService laeuft als $StoreAccount ($StorePipe; Daten: $StoreData)." -ForegroundColor Green
+    } else {
+        Write-Warning "Der Dienst $StoreService ist gestartet, aber seine Pipe $StorePipe fehlt nach $StorePipeWait Sekunden (sein Protokoll: $StoreLogDir\service.log)."
+    }
+}
+# STORE-END
+
+try {
+    Install-StoreService
+} catch {
+    Write-Warning "[Konto] $_ - die Installation ist trotzdem fertig; das Framework arbeitet wie bisher in deinem eigenen Konto. Ein erneuter Lauf von install.bat versucht es wieder."
+}
 
 # 6. SHORTCUTS: in the Start menu and, when wanted, on the public desktop, so every account on this computer has them
 # (one shared installation). They start pythonw.exe of the .venv with orchestrator\main.py: no console window opens
@@ -839,6 +1150,28 @@ if ($ModeChoice) {
     } catch {
         Write-Warning "Framework-Modus: $_ - die Installation ist trotzdem fertig. Spaeter: llm-cli config set framework_mode $ModeChoice"
     }
+}
+
+# WISSENSBASIS: wo die Wissensbasis und Dittos Archiv der angemeldeten Person liegen (llm-cli knowledge storage choose),
+# einmal gefragt (Enter: Qdrant Edge); hat sie schon gewaehlt oder selbst gewechselt, sagt der Befehl nur, welcher gilt.
+# Ohne Konsole und ohne --knowledge-store waehlt er nichts (der Installer fragt beim naechsten Lauf). Ein Fehler laesst
+# die Installation nicht scheitern.
+Write-Host "[Wissensbasis] Wo die Wissensbasis und Dittos Archiv liegen..." -ForegroundColor Yellow
+try {
+    $SignedIn = (Get-CimInstance Win32_ComputerSystem).UserName
+    $Elevated = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    if ($SignedIn -and ($SignedIn -ne $Elevated)) {
+        Write-Warning "Der Speicher wird fuer $SignedIn gewaehlt, nicht fuer das Administratorkonto. Spaeter als du selbst (normales Terminal, im Ordner $InstallDir): .venv\Scripts\python.exe -m orchestrator.cli knowledge storage choose"
+    } else {
+        $ChooseArgs = @("-m", "orchestrator.cli", "knowledge", "storage", "choose")
+        if ($StoreChoice) { $ChooseArgs += $StoreChoice }
+        & $PythonVenv @ChooseArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Der Speicher liess sich nicht waehlen (Meldungen oben). Spaeter: llm-cli knowledge storage choose"
+        }
+    }
+} catch {
+    Write-Warning "Wissensbasis: $_ - die Installation ist trotzdem fertig. Spaeter: llm-cli knowledge storage choose"
 }
 
 Write-Host "Installation Erfolgreich!" -ForegroundColor Green

@@ -2382,7 +2382,16 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   and check it (counts, ids and fields, and a sample found again by its own text); only then the store changes, and a
   failure leaves it as it was. The store left behind stays until you delete it: **Delete the store not in use...** or
   `llm-cli knowledge storage delete-unused` (the deletion list, trash or for good). An AI may read the setting
-  `knowledge_store`, never change it.
+  `knowledge_store`, never change it. The installer asks once, as you, which store you want (Enter: Qdrant Edge;
+  `--knowledge-store=qdrant-edge|vault` for an unattended run): `llm-cli knowledge storage choose`, which with data
+  already there is a change of store with its plan and check, and which afterwards only names the store in use.
+- **The account `llmcf` and `llmcf-store`:** on Linux and Windows the installer sets up a system account without
+  sign-in and its service, which will own the knowledge base, Ditto's archive, the secrets and the logs Mojo and Ditto
+  learn from, so that no program of your own account can change what an AI reads and learns from
+  ([decision](DESIGN.md#decision-round-146)). The service knows who calls from the operating system (the socket's
+  peer on Linux, the pipe client's token on Windows) and gives each person a folder only they can read. The data move
+  into it in later versions; until then, and wherever the service is not set up (macOS, a container, a checkout without
+  the installer), everything stays in your own account, and Mojo Oracle says which holds.
 - **Embeddings:** computed locally with FastEmbed on ONNX Runtime; the model is downloaded once into
   `models/embeddings/`. With `rag_embedding_model: auto` (default) an existing knowledge base keeps the model it was
   built with; a new one gets `intfloat/multilingual-e5-small` (384 dimensions, about 100 languages, fast on a CPU),

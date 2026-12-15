@@ -2622,7 +2622,18 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   Felder, und eine Stichprobe über ihren eigenen Text wiedergefunden); erst dann wechselt der Speicher, und ein Fehler
   lässt ihn, wie er war. Der verlassene Speicher bleibt, bis du ihn löschst: **Ungenutzten Speicher löschen...** oder
   `llm-cli knowledge storage delete-unused` (die Löschliste, Papierkorb oder endgültig). Eine KI darf die
-  Einstellung `knowledge_store` lesen, nie ändern.
+  Einstellung `knowledge_store` lesen, nie ändern. Der Installer fragt einmal, als du, welchen Speicher du willst
+  (Enter: Qdrant Edge; `--knowledge-store=qdrant-edge|vault` für einen unbeaufsichtigten Lauf): `llm-cli knowledge
+  storage choose`, das mit schon vorhandenen Daten ein Wechsel des Speichers mit Plan und Prüfung ist und danach nur
+  den genutzten Speicher nennt.
+- **Das Konto `llmcf` und `llmcf-store`:** Unter Linux und Windows richtet der Installer ein Systemkonto ohne Anmeldung
+  und seinen Dienst ein, die die Wissensbasis, Dittos Archiv, die Secrets und die Logs besitzen werden, aus denen Mojo
+  und Ditto lernen, damit kein Programm deines eigenen Kontos ändern kann, was eine KI liest und woraus sie lernt
+  ([Entscheidung](DESIGN_DE.md#decision-round-146)). Der Dienst erfährt vom Betriebssystem, wer ruft (die Gegenseite
+  des Sockets unter Linux, das Token des Pipe-Clients unter Windows), und gibt jeder Person einen Ordner, den nur sie
+  lesen kann. Die Daten ziehen in späteren Versionen dorthin um; bis dahin, und wo der Dienst nicht eingerichtet ist
+  (macOS, ein Container, ein Checkout ohne Installer), bleibt alles in deinem eigenen Konto, und Mojo Oracle sagt,
+  welches gilt.
 - **Embeddings:** lokal mit FastEmbed auf ONNX Runtime berechnet; das Modell wird einmal nach `models/embeddings/`
   geladen. Mit `rag_embedding_model: auto` (Standard) behält eine vorhandene Wissensbasis das Modell, mit dem sie
   gebaut wurde; eine neue bekommt `intfloat/multilingual-e5-small` (384 Dimensionen, etwa 100 Sprachen, schnell auf

@@ -8170,37 +8170,100 @@ def _print_store_lines(state_dir: Path, config: Any) -> None:
 def knowledge_storage_switch(ctx: FrameworkContext, store: str):
     """Change the store of the knowledge base and Ditto's archive (Qdrant Edge or the Markdown vault) once you confirm
     it in a terminal; everything is taken over and checked, and the store left behind is kept until you delete it"""
-    from orchestrator.Core import store_switch
     ctx.require_framework()
+    if not _run_store_switch(ctx, store):
+        sys.exit(1)
+
+
+def _run_store_switch(ctx: FrameworkContext, store: str) -> bool:
+    """The change of store with its plan and the person's yes (switch, and choose where something is kept already).
+    False when it was refused or failed (it says why); True otherwise: the store changed, or the person said no or
+    nobody could be asked (it says that nothing changed)."""
+    from orchestrator.Core import store_switch
     ensure = getattr(ctx.framework_manager, "ensure_rag_manager", None)
     rag = ensure() if callable(ensure) else None
     if rag is None:
         console.print("[red]The knowledge base is off (setting enable_rag_knowledge). Switch it on in the GUI's AI "
                       "settings first.[/red]")
-        sys.exit(1)
+        return False
     with console.status("Looking at both stores..."):
         plan = store_switch.plan(rag, store)
     if plan.refusal:
         console.print(f"[red]{escape(plan.refusal)} Nothing was changed.[/red]")
-        sys.exit(1)
+        return False
     for line in plan.lines():
         console.print(escape(line))
     if not _interactive():
         console.print("[yellow]Nothing was changed: the change of store needs your answer at a terminal ('llm-cli "
                       "knowledge storage switch STORE').[/yellow]")
-        return
+        return True
     if not click.confirm(f"Change the store to {store_switch.store_name(store)}?", default=False):
         console.print("Nothing was changed.")
-        return
+        return True
     try:
         with console.status(f"Taking everything over into {store_switch.store_name(store)} and checking it..."):
             record = store_switch.switch(rag, store)
     except store_switch.SwitchFailed as e:
         console.print(f"[red]{escape(str(e))}[/red]")
-        sys.exit(1)
+        return False
     console.print(f"[green]The knowledge base and Ditto's archive are kept in {escape(store_switch.store_name(store))} "
                   f"now: {sum(record['points'].values())} point(s) taken over and checked.[/green]")
     _print_store_lines(Path(ctx.manager.config.user_state_dir), ctx.manager.config)
+    return True
+
+
+STORE_CHOICE_LINES = (
+    "Where should the knowledge base and Ditto's archive be kept?",
+    "  qdrant-edge  Qdrant Edge (the default): searches by meaning and by words; uses an embedding model on this "
+    "computer.",
+    "  vault        A Markdown vault: files you can read in Obsidian or any editor; searches by words only, no model.",
+    "You read either, never write it by hand: something wrong is corrected through Ditto. You can change the store "
+    "later (Tools > Knowledge Snapshots..., or 'llm-cli knowledge storage switch').",
+)
+
+
+@knowledge_storage.command('choose')
+@click.argument('store', required=False, type=click.Choice(['qdrant-edge', 'vault']))
+@pass_context
+def knowledge_storage_choose(ctx: FrameworkContext, store: Optional[str]):
+    """The first choice of store, asked once (the installers run it): Qdrant Edge, the default, or the Markdown vault.
+    Without STORE it asks at a terminal; once you have chosen (or changed the store yourself) it only says which one
+    is in use. Where something is kept already, a different store is a change with everything taken over and checked"""
+    from orchestrator.Core import store_switch
+    ctx.require_framework()
+    config = ctx.manager.config
+    state_dir = Path(config.user_state_dir)
+    current = store_switch.current_store(config)
+    if store_switch.chosen(state_dir):
+        console.print(f"The knowledge base and Ditto's archive are kept in {store_switch.store_name(current)} (chosen "
+                      "before). To change it: llm-cli knowledge storage switch STORE")
+        return
+    if store is None:
+        if not _interactive():
+            console.print(f"Nothing was chosen (no terminal to ask): the knowledge base stays in "
+                          f"{store_switch.store_name(current)}, and the installer asks again next time.")
+            return
+        for line in STORE_CHOICE_LINES:
+            console.print(escape(line))
+        store = click.prompt("Store", type=click.Choice(['qdrant-edge', 'vault']), default=current)
+    if store == current:
+        store_switch.record_choice(state_dir, current, "kept")
+        console.print(f"[green]The knowledge base and Ditto's archive are kept in {store_switch.store_name(current)}."
+                      "[/green]")
+        return
+    if not store_switch.has_data(state_dir):
+        try:
+            store_switch.set_without_data(config, state_dir, store)
+        except store_switch.SwitchFailed as e:
+            console.print(f"[red]{escape(str(e))} Nothing was changed.[/red]")
+            sys.exit(1)
+        console.print(f"[green]The knowledge base and Ditto's archive will be kept in {store_switch.store_name(store)}."
+                      "[/green]")
+        return
+    if not _run_store_switch(ctx, store):
+        sys.exit(1)
+    if store_switch.current_store(config) == store:
+        store_switch.record_choice(state_dir, store, "switched")
 
 
 @knowledge_storage.command('delete-unused')

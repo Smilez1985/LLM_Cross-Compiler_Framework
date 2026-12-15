@@ -124,6 +124,26 @@ not used: Mojo then says nothing about its engine or a conversion to it, and che
 - a `vault.json` that cannot be read, is not the framework's or was written by a newer version is an error: the vault
   is not opened until it is repaired or the framework is updated.
 
+### The account llmcf and llmcf-store
+
+On Linux and Windows the installer sets up the account `llmcf` and its service `llmcf-store`, which will own what an AI
+reads and learns from (the knowledge base, Ditto's archive, the secrets, the logs; they move into it in later versions).
+Mojo asks the service who you are and reads the answer (`store.service`, `store.account`, `store.identity`,
+`store.version`, `store.folder`):
+
+- not set up (macOS, a checkout without the installer, a container) is an information: everything stays in your own
+  account, as before;
+- set up but not answering is a warning for an administrator, with the way to start it again (`sudo systemctl restart
+  llmcf-store` and `journalctl -u llmcf-store` on Linux; `Start-Service llmcf-store` and the log in
+  `%ProgramData%\llmcf-service\logs` on Windows). On Linux it also says when you are not yet in the group `llmcf` (sign
+  in again after the installation);
+- the service taking you for another account (the framework started through sudo or as another person), a service of
+  another version than the framework (restart it after an update) and, on Linux, a data folder `/var/lib/llmcf` that is
+  not the account's alone are warnings;
+- your own folder in it (made at the first call, readable only for you, written only by the service) that cannot be
+  made readable, or that your account can write, is a warning;
+- otherwise one line says that the service answers, with its version and your folder.
+
 ### The boards you trusted
 
 Mojo makes no network contact with a board unless you ask it to. A check only makes sense where there is a problem to
@@ -194,8 +214,8 @@ Every problem that Mojo Miracle does not repair gets one of these reasons:
 | Reason | What it means | Examples |
 |---|---|---|
 | deleting needs your list | Freeing space means deleting, and the framework deletes only what you tick and confirm in its own window. At a terminal Mojo Miracle shows you the framework's build images (name, id, size, what each is; nothing is ticked). You type the numbers of the ones to delete and confirm exactly those; No is the default. The GUI has the same list under **Tools > Framework Build Images...**. Docker images are never deleted unless you do it, and Docker's build cache is never touched. For knowledge snapshots the list is **Tools > Knowledge Snapshots...** or `llm-cli knowledge snapshots`. | `disk.cache`, `disk.output`, `disk.builds`, `knowledge.snapshots` |
-| needs you | Only you can do this: your keys, the tool permissions, the audit log, your settings and files. An AI never changes them. | `secrets.store`, `secrets.storage`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<device id>` (a board that refuses SSH or whose host key changed), `knowledge.storage` (a failed conversion of the knowledge base, or Qdrant Edge that cannot be loaded), `knowledge.vault` (files of the Markdown vault that cannot be read, or its `vault.json`), a revoked community pack (you delete its folder yourself) |
-| needs an administrator | It changes the system outside the framework. | `docker.daemon`, `docker.version`, `docker.buildx`, `docker.engine`, `python.version`, `secrets.keyring`, `runtime.docker.unavailable` |
+| needs you | Only you can do this: your keys, the tool permissions, the audit log, your settings and files. An AI never changes them. | `secrets.store`, `secrets.storage`, `store.identity`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<device id>` (a board that refuses SSH or whose host key changed), `knowledge.storage` (a failed conversion of the knowledge base, or Qdrant Edge that cannot be loaded), `knowledge.vault` (files of the Markdown vault that cannot be read, or its `vault.json`), a revoked community pack (you delete its folder yourself) |
+| needs an administrator | It changes the system outside the framework. | `docker.daemon`, `docker.version`, `docker.buildx`, `docker.engine`, `python.version`, `secrets.keyring`, `runtime.docker.unavailable`, `store.service`, `store.account`, `store.version`, `store.folder` |
 | not repairable automatically | Nothing in the framework can do it by itself. The hint says what helps. | `runtime.build.damaged`, `runtime.build.outdated`, `runtime.docker.image` (make Ditto's image again with `llm-cli ditto runtime ensure --mode docker --force`), `data.calibration`, a check that crashed |
 
 A repair can also end like this, always with its reason:

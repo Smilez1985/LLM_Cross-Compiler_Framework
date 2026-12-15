@@ -129,6 +129,26 @@ genutzt: Mojo sagt dann nichts über dessen Engine oder eine Umwandlung dorthin 
 - eine `vault.json`, die sich nicht lesen lässt, nicht die des Frameworks ist oder von einer neueren Version stammt,
   ist ein Fehler: Das Vault wird nicht geöffnet, bis sie repariert oder das Framework aktualisiert ist.
 
+### Das Konto llmcf und llmcf-store
+
+Unter Linux und Windows richtet der Installer das Konto `llmcf` und seinen Dienst `llmcf-store` ein, die besitzen
+werden, was eine KI liest und woraus sie lernt (die Wissensbasis, Dittos Archiv, die Secrets, die Logs; sie ziehen in
+späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest die Antwort (`store.service`,
+`store.account`, `store.identity`, `store.version`, `store.folder`):
+
+- nicht eingerichtet (macOS, ein Checkout ohne Installer, ein Container) ist eine Information: Alles bleibt wie bisher
+  in deinem eigenen Konto;
+- eingerichtet, aber ohne Antwort ist eine Warnung für einen Administrator, mit dem Weg, ihn neu zu starten (`sudo
+  systemctl restart llmcf-store` und `journalctl -u llmcf-store` unter Linux; `Start-Service llmcf-store` und das
+  Protokoll in `%ProgramData%\llmcf-service\logs` unter Windows). Unter Linux sagt sie auch, wenn du noch nicht in der
+  Gruppe `llmcf` bist (nach der Installation neu anmelden);
+- dass der Dienst dich für ein anderes Konto hält (das Framework über sudo oder als andere Person gestartet), ein
+  Dienst einer anderen Version als das Framework (nach einem Update neu starten) und unter Linux ein Datenordner
+  `/var/lib/llmcf`, der nicht allein dem Konto gehört, sind Warnungen;
+- dein eigener Ordner darin (beim ersten Aufruf angelegt, nur für dich lesbar, nur vom Dienst geschrieben), der sich
+  nicht lesbar machen lässt oder den dein Konto schreiben kann, ist eine Warnung;
+- sonst sagt eine Zeile, dass der Dienst antwortet, mit seiner Version und deinem Ordner.
+
 ### Die Boards, denen du vertraust
 
 Mojo nimmt keinen Netzwerkkontakt zu einem Board auf, wenn du es nicht darum bittest. Eine Prüfung hat nur Sinn, wo es
@@ -203,8 +223,8 @@ Jedes Problem, das Mojo Miracle nicht repariert, bekommt einen dieser Gründe:
 | Grund | Was er bedeutet | Beispiele |
 |---|---|---|
 | Löschen braucht deine Liste | Platz freigeben heißt löschen, und das Framework löscht nur, was du in seinem eigenen Fenster ankreuzt und bestätigst. Im Terminal zeigt Mojo Miracle dir die Build-Images des Frameworks (Name, ID, Größe, was jedes ist; nichts ist angekreuzt). Du tippst die Nummern der zu löschenden ein und bestätigst genau diese; Nein ist die Vorgabe. Die GUI hat dieselbe Liste unter **Tools > Framework Build Images...**. Docker-Images werden nie gelöscht, außer du tust es, und Dockers Build-Cache wird nie angefasst. Für Wissens-Snapshots ist die Liste **Tools > Knowledge Snapshots...** oder `llm-cli knowledge snapshots`. | `disk.cache`, `disk.output`, `disk.builds`, `knowledge.snapshots` |
-| braucht dich | Nur du kannst das: deine Schlüssel, die Tool-Berechtigungen, das Audit-Log, deine Einstellungen und Dateien. Eine KI ändert sie nie. | `secrets.store`, `secrets.storage`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<Geräte-ID>` (ein Board, das SSH ablehnt oder dessen Host-Schlüssel sich geändert hat), `knowledge.storage` (eine fehlgeschlagene Umwandlung der Wissensbasis oder Qdrant Edge, das sich nicht laden lässt), `knowledge.vault` (Dateien des Markdown-Vaults, die sich nicht lesen lassen, oder seine `vault.json`), ein zurückgezogenes Community-Paket (seinen Ordner löschst du selbst) |
-| braucht einen Administrator | Es ändert das System außerhalb des Frameworks. | `docker.daemon`, `docker.version`, `docker.buildx`, `docker.engine`, `python.version`, `secrets.keyring`, `runtime.docker.unavailable` |
+| braucht dich | Nur du kannst das: deine Schlüssel, die Tool-Berechtigungen, das Audit-Log, deine Einstellungen und Dateien. Eine KI ändert sie nie. | `secrets.store`, `secrets.storage`, `store.identity`, `tools.permissions`, `tools.tokens`, `tools.audit`, `chat_feed.store`, `targets.none`, `devices.<Geräte-ID>` (ein Board, das SSH ablehnt oder dessen Host-Schlüssel sich geändert hat), `knowledge.storage` (eine fehlgeschlagene Umwandlung der Wissensbasis oder Qdrant Edge, das sich nicht laden lässt), `knowledge.vault` (Dateien des Markdown-Vaults, die sich nicht lesen lassen, oder seine `vault.json`), ein zurückgezogenes Community-Paket (seinen Ordner löschst du selbst) |
+| braucht einen Administrator | Es ändert das System außerhalb des Frameworks. | `docker.daemon`, `docker.version`, `docker.buildx`, `docker.engine`, `python.version`, `secrets.keyring`, `runtime.docker.unavailable`, `store.service`, `store.account`, `store.version`, `store.folder` |
 | nicht automatisch reparierbar | Nichts im Framework kann das von selbst. Der Hinweis sagt, was hilft. | `runtime.build.damaged`, `runtime.build.outdated`, `runtime.docker.image` (Dittos Image neu machen mit `llm-cli ditto runtime ensure --mode docker --force`), `data.calibration`, eine abgestürzte Prüfung |
 
 Eine Reparatur kann auch so enden, immer mit ihrem Grund:

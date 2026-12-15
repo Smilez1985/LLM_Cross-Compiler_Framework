@@ -30,6 +30,8 @@ CONTAINERS = "bookkeeping: the containers the framework started for one build, r
 OWN_SERVER = "bookkeeping: state, key and log files of the framework's own local model server"
 OWN_BRIDGE = ("bookkeeping: the endpoint and key file of the framework's own GUI bridge (W4): only a socket of this "
               "account in the bridge's own folders, its own temporary folder, or the key file it wrote itself")
+OWN_STORE_SOCKET = ("bookkeeping: the socket of the store service llmcf-store at its own place, removed only when it is "
+                    "a stale socket the service itself left (anything else at that place is refused)")
 OWN_NOTE = ("bookkeeping: the note of an open Mojo Oracle run that the framework wrote itself next to Mojo Miracle's "
             "lock, removed when a person's Miracle run ends or after an hour")
 OPEN_WINDOW = ("bookkeeping: the state file of the open framework window (gui_window.json) that the GUI wrote itself, "
@@ -327,6 +329,8 @@ DELETION_SITES = {
     ("orchestrator/Core/mojo/oracle_note.py", "close_oracle"): OWN_NOTE,
     # the framework's own GUI bridge for AI apps
     ("orchestrator/tools/gui_bridge.py", "_clear_socket_path"): OWN_BRIDGE,
+    # the socket of the store service llmcf-store
+    ("orchestrator/store_service/channel.py", "_clear_socket"): OWN_STORE_SOCKET,
     ("orchestrator/tools/gui_bridge.py", "_remove_stale_endpoint"): OWN_BRIDGE,
     ("orchestrator/tools/gui_bridge.py", "BridgeServer._stop_bridge"): OWN_BRIDGE,
     ("orchestrator/tools/gui_bridge.py", "BridgeServer._remove_temp_folder"): OWN_BRIDGE,

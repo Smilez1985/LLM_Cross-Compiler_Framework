@@ -447,6 +447,61 @@ def delete_unused_store(rag: Any, accepted: Any, trash: Any = None, audit: Any =
         lock.release()
 
 
+# --- the first choice of store: asked once by the installer -----------------------------------------------------
+
+CHOICE_NAME = "knowledge_store_choice.json"
+
+
+def choice_path(state_dir: Path) -> Path:
+    return Path(state_dir) / CHOICE_NAME
+
+
+def read_choice(state_dir: Path) -> Dict[str, Any]:
+    try:
+        data = json.loads(choice_path(state_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def chosen(state_dir: Path) -> bool:
+    """Whether the person has chosen the store: the installer asked them (CHOICE_NAME), or they changed it
+    themselves (RECORD_NAME). Then the installer does not ask again."""
+    return bool(read_choice(state_dir).get("store")) or bool(read_record(state_dir).get("to"))
+
+
+def has_data(state_dir: Path) -> bool:
+    """Whether either store has a folder here (something could have to be taken over)."""
+    return any(store_folder(Path(state_dir), store).exists() for store in STORES)
+
+
+def record_choice(state_dir: Path, store: str, how: str) -> Dict[str, Any]:
+    """Records the person's choice (`how`: kept, set or switched) so the installer asks only once."""
+    from orchestrator.utils.atomic import write_file
+    record = {"chosen_at": datetime.now().isoformat(timespec="seconds"), "store": store, "how": how}
+    write_file(choice_path(state_dir), json.dumps(record, indent=1, sort_keys=True))
+    return record
+
+
+def set_without_data(config: Any, state_dir: Path, store: str, save: Optional[Callable[[], bool]] = None) -> None:
+    """The first choice where neither store holds anything yet: the setting changes (nothing to take over), it is
+    saved to config.yml and the choice is recorded. SwitchFailed when either store has a folder here (then the
+    change goes through `switch`, with everything taken over and checked) or the setting cannot be saved."""
+    if store not in STORES:
+        raise SwitchFailed(f"{store or '(none)'} is no store of the knowledge base (qdrant-edge or vault).")
+    if has_data(state_dir):
+        raise SwitchFailed("The knowledge base has a store here already; a change of store takes everything over "
+                           "and checks it.")
+    before = current_store(config)
+    if not config.set(SETTING, store):
+        raise SwitchFailed(f"The setting {SETTING} cannot be set to {store}.")
+    saver = save or getattr(config, "save_user_config", None)
+    if callable(saver) and saver() is False:
+        config.set(SETTING, before)
+        raise SwitchFailed("The setting could not be saved to config.yml.")
+    record_choice(state_dir, store, "set")
+
+
 UNREADABLE_SHOWN = 10   # file names a status line names; the rest are counted
 
 
@@ -502,8 +557,8 @@ def summary_lines(info: Dict[str, Any]) -> List[str]:
     return lines
 
 
-__all__ = ["RECORD_NAME", "SETTING", "STORES", "STORE_EDGE", "STORE_VAULT", "SwitchFailed", "SwitchPlan",
-           "UNREADABLE_SHOWN", "UNUSED_STORE_NAME", "current_store", "delete_unused_store", "passage_of", "plan",
-           "read_record",
-           "store_folder", "store_name", "summary", "summary_lines", "summary_of", "switch", "unused_folder_of",
-           "unused_store_plan"]
+__all__ = ["CHOICE_NAME", "RECORD_NAME", "SETTING", "STORES", "STORE_EDGE", "STORE_VAULT", "SwitchFailed",
+           "SwitchPlan", "UNREADABLE_SHOWN", "UNUSED_STORE_NAME", "choice_path", "chosen", "current_store",
+           "delete_unused_store", "has_data", "passage_of", "plan", "read_choice", "read_record", "record_choice",
+           "set_without_data", "store_folder", "store_name", "summary", "summary_lines", "summary_of", "switch",
+           "unused_folder_of", "unused_store_plan"]
