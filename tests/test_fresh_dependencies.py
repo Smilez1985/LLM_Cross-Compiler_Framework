@@ -355,3 +355,20 @@ def test_the_scheduled_update_run_lands_only_when_green():
                 assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", step["uses"]), step["uses"]
             if step.get("uses", "").startswith("actions/checkout@"):
                 assert step["with"]["persist-credentials"] is False
+
+
+def test_ci_the_dev_container_and_the_resolve_group_use_one_uv():
+    """uv writes the lock in the format of its own version: the scheduled update run writes it with the uv of the
+    resolve group (requirements-resolve.txt), CI checks it with `uv lock --check`, the dev container syncs from it.
+    Two versions write two formats (0.11.32 revision 3, 0.13.x revision 5), so all three name the same uv."""
+    import tomllib
+    lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    locked = next(package["version"] for package in lock["package"] if package["name"] == "uv")
+    ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    setups = [step for job in ci["jobs"].values() for step in job["steps"]
+              if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    assert setups and all(step["with"]["version"] == locked for step in setups), (locked, setups)
+    container = (REPO_ROOT / ".devcontainer" / "devcontainer.json").read_text(encoding="utf-8")   # JSON with comments
+    assert re.findall(r"uv==([\w.]+)", container) == [locked]
+    resolve = (REPO_ROOT / "requirements-resolve.txt").read_text(encoding="utf-8")
+    assert re.search(rf"^uv=={re.escape(locked)} ", resolve, re.MULTILINE)

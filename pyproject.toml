@@ -30,7 +30,7 @@ dependencies = [
     "keyring>=25.7.0,<26",
     # Cross-process lock of the credential vault (GUI, CLI and MCP server write it); already installed through
     # huggingface-hub, now a direct dependency.
-    "filelock>=4.2.8,<5",
+    "filelock>=4.4.2,<5",
     # Privately shared community packs use the age format: rage (the Rust implementation of age) through its binding.
     # Exact pin: it encrypts and decrypts user data.
     "pyrage==1.4.0",
@@ -123,7 +123,7 @@ dev = [
 # requirements-resolve.txt into a temporary tool environment, never into the framework's own.
 resolve = [
     # uv treats a minor release as breaking while it is 0.x
-    "uv>=0.13.7,<0.14",
+    "uv>=0.13.13,<0.14",
     "pip-audit>=2.10.1,<3",
 ]
 
@@ -131,7 +131,7 @@ resolve = [
 # The cooldown (DESIGN round 65): uv takes only versions uploaded at least 5 days ago (uv computes now minus 5 days
 # in UTC at every lock). It holds for every `uv lock` and `uv lock --upgrade`, in the scheduled update run
 # (.github/workflows/deps-update.yml), on the machine (install.sh, install.bat through scripts/fresh_deps.py) and for
-# `uv lock --check` in CI. Needs a uv that reads relative values (0.11.32, the version CI uses, does).
+# `uv lock --check` in CI. Needs a uv that reads relative values (0.13.13, the version CI uses, does).
 exclude-newer = "5 days"
 # Soup Sieve before 4.0 has CVE-2026-126190, and 4.0 needs Python 3.11.5 (Debian 12 and Raspberry Pi OS bring
 # 3.11.2). Beautiful Soup imports it only for CSS selectors, which llmcf never runs: on Python before 3.11.5 it is not
