@@ -643,7 +643,8 @@ Set-Location $InstallDir
 # STORE-BEGIN
 $StoreAccount = "llmcf"
 $StoreService = "llmcf-store"
-# A local account's description holds at most 48 characters; it marks the account as this installer's own.
+# A local account's description holds at most 48 characters; it marks the account as this installer's own (the
+# uninstaller removes only an account llmcf with it: ACCOUNT_DESCRIPTION in orchestrator\Core\uninstall_components.py).
 $StoreDescription = "llmcf store service (no sign-in)"
 $StoreData = Join-Path $env:ProgramData "llmcf"
 $StoreServiceDir = Join-Path $env:ProgramData "llmcf-service"
@@ -877,7 +878,12 @@ function Install-StoreService {
     }
     $Password = Get-StoreAccountPassword
     if (-not $Password) { return }
-    $Sid = (Get-LocalUser -Name $StoreAccount).SID.Value
+    $Account = Get-LocalUser -Name $StoreAccount
+    $Sid = $Account.SID.Value
+    # Written down in the installation's manifest when it is this installer's own: the uninstaller asks for it on its own.
+    if ($Account.Description -eq $StoreDescription) {
+        Add-InstalledByUs "$StoreAccount-account" $StoreAccount "Konto $StoreAccount" "account" "own"
+    }
     # Not on the sign-in screen, never signed in at the computer, over the network or by remote desktop; only as a service.
     $UserList = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList"
     if (-not (Test-Path $UserList)) { New-Item -Path $UserList -Force | Out-Null }
@@ -894,6 +900,12 @@ function Install-StoreService {
     if (-not $Rights) {
         Write-Warning "Die Rechte der Ordner des Dienstes liessen sich nicht setzen (icacls); der Dienst wird nicht eingerichtet."
         return
+    }
+    # Each person's folder cuts the rights inherited from the root, so the account gets its own right there again on every
+    # run: an account made anew (after a removal) has a new SID and would no longer reach the persons' data.
+    foreach ($PersonDir in (Get-ChildItem -LiteralPath $StoreData -Directory -ErrorAction SilentlyContinue)) {
+        & icacls $PersonDir.FullName /grant:r "*${Sid}:(OI)(CI)F" | Out-Null
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Das Konto $StoreAccount erhielt sein Recht auf $($PersonDir.FullName) nicht (icacls)." }
     }
     $Nssm = Find-StoreNssm
     if (-not $Nssm) {

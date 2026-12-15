@@ -308,7 +308,9 @@ be installed for all users (the installer installs it that way). It then asks on
 and Ditto's archive are kept: Qdrant Edge (Enter, the default) or a Markdown vault you can read in Obsidian
 (`--knowledge-store=qdrant-edge|vault`, or `LCF_KNOWLEDGE_STORE`, for an unattended run; later
 `llm-cli knowledge storage choose`). A failure never stops the installation: the framework then works in your own
-account, as before, and `llmcf mojo` says which of the two is in use.
+account, as before, and `llmcf mojo` says which of the two is in use. The uninstaller always removes the service, and
+the account `llmcf` after a yes of its own; the data in `/var/lib/llmcf` or `%ProgramData%\llmcf` always stay
+([decision](docs/DESIGN.md#decision-round-146)).
 
 To see what the installer would do on this computer without changing anything, run `./install.sh --dry-run` (no
 `sudo` needed): it names the family, the package manager, the packages, the repositories and the key

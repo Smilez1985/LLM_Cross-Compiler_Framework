@@ -66,6 +66,9 @@ IMPORT_MARKS = ("bookkeeping: the framework's own import note of an installed pa
 OWN_SERVICE = ("bookkeeping: the service llmcf-store the installer set up and wrote down in the installation's "
                "manifest (its systemd unit, or its copy of NSSM), removed with the installation as the maintainer "
                "decided (2026-12-15); only a service of install_manifest.SERVICES, never the account llmcf or its data")
+OWN_ACCOUNT_PASSWORD = ("bookkeeping: the kept password (account.dpapi) of the account llmcf, removed with that "
+                        "account after the person's yes in the uninstaller (maintainer, 2026-12-15); never the "
+                        "persons' data")
 RELEASED_NOTE = ("bookkeeping: the framework's own note that an uninstalled pack's excerpts left the knowledge base, "
                  "removed once the pack (restored from the trash or installed again) is imported again")
 KNOWLEDGE_REPLACED = ("the knowledge base's own storage: a collection replaced by a restore, which saves the current "
@@ -85,6 +88,7 @@ DELETION_SITES = {
     ("orchestrator/Core/searxng_native.py", "fetch_source"): STAGING,
     ("orchestrator/utils/install_manifest.py", "forget"): MANIFEST_NOTE,
     ("orchestrator/Core/uninstall_components.py", "remove_service"): OWN_SERVICE,
+    ("orchestrator/Core/uninstall_components.py", "_remove_windows_account"): OWN_ACCOUNT_PASSWORD,
     ("orchestrator/Core/knowledge_snapshots.py", "delete_snapshots"): PERSON,
     ("orchestrator/Core/trash.py", "Trash.empty"): PERSON,
     ("orchestrator/Core/mojo/docker_objects.py", "delete_framework_images"): PERSON,

@@ -2633,7 +2633,8 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   des Sockets unter Linux, das Token des Pipe-Clients unter Windows), und gibt jeder Person einen Ordner, den nur sie
   lesen kann. Die Daten ziehen in späteren Versionen dorthin um; bis dahin, und wo der Dienst nicht eingerichtet ist
   (macOS, ein Container, ein Checkout ohne Installer), bleibt alles in deinem eigenen Konto, und Mojo Oracle sagt,
-  welches gilt.
+  welches gilt. Der Uninstaller entfernt den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
+  noch da ist; die Daten bleiben, und eine neue Installation legt das Konto wieder an und gibt sie ihm.
 - **Embeddings:** lokal mit FastEmbed auf ONNX Runtime berechnet; das Modell wird einmal nach `models/embeddings/`
   geladen. Mit `rag_embedding_model: auto` (Standard) behält eine vorhandene Wissensbasis das Modell, mit dem sie
   gebaut wurde; eine neue bekommt `intfloat/multilingual-e5-small` (384 Dimensionen, etwa 100 Sprachen, schnell auf

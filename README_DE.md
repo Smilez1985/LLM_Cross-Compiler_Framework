@@ -326,7 +326,8 @@ Installer). Danach fragt er einmal, als du, wo die Wissensbasis und Dittos Archi
 Vorgabe) oder ein Markdown-Vault, das du in Obsidian lesen kannst (`--knowledge-store=qdrant-edge|vault` oder
 `LCF_KNOWLEDGE_STORE` für einen unbeaufsichtigten Lauf; später `llm-cli knowledge storage choose`). Ein Fehler lässt die
 Installation nie scheitern: Das Framework arbeitet dann wie bisher in deinem eigenen Konto, und `llmcf mojo` sagt,
-welches von beidem gilt.
+welches von beidem gilt. Der Uninstaller entfernt den Dienst immer und das Konto `llmcf` nach einem eigenen Ja; die
+Daten in `/var/lib/llmcf` bzw. `%ProgramData%\llmcf` bleiben immer ([Entscheidung](docs/DESIGN_DE.md#decision-round-146)).
 
 Was der Installer auf diesem Rechner täte, ohne etwas zu verändern, zeigt `./install.sh --dry-run` (ohne `sudo`):
 die Familie, die Paketverwaltung, die Pakete, die Repositorys und die Fingerabdrücke der Schlüssel; er ruft
