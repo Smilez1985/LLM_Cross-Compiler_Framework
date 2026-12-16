@@ -73,7 +73,8 @@ def test_the_account_the_data_folder_and_the_hardened_unit(tmp_path):
     unit = (root.units / "llmcf-store.service").read_text()
     for line in ("User=llmcf", "Group=llmcf", "ProtectSystem=strict", "ProtectHome=true",
                  f"ReadWritePaths={root.data}", "NoNewPrivileges=true", "PrivateTmp=true",
-                 "SystemCallFilter=@system-service", "RuntimeDirectory=llmcf", "RestrictAddressFamilies=AF_UNIX",
+                 "SystemCallFilter=@system-service", "RuntimeDirectory=llmcf",
+                 "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6",
                  f"ExecStart={root.install}/.venv/bin/python -m orchestrator.store_service --address {root.socket} "
                  f"--data {root.data}"):
         assert line in unit, line

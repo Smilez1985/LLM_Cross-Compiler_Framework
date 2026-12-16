@@ -2461,7 +2461,8 @@ store_data_folder() {
 
 # Die systemd-Unit des Dienstes, mit der Härtung von rag4ll: nur sein Datenordner beschreibbar, kein Home, keine neuen
 # Rechte, ein eigenes /tmp, nur die Systemaufrufe eines Dienstes. Den Socket legt der Dienst selbst in /run/llmcf an
-# (0660, Gruppe llmcf).
+# (0660, Gruppe llmcf). IP-Sockets nur, weil der Dienst seine Embedding-Modelle selbst von Hugging Face lädt (über den
+# geprüften Abruf des Frameworks; DESIGN, Entscheidungsrunde 149).
 store_unit_text() {
     cat <<EOF
 # Geschrieben von install.sh (LLM Cross-Compiler Framework); ein erneuter Lauf schreibt sie neu.
@@ -2489,7 +2490,7 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-RestrictAddressFamilies=AF_UNIX
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 LockPersonality=true
 SystemCallFilter=@system-service
 SystemCallArchitectures=native

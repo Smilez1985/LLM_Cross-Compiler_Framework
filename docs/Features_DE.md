@@ -2631,7 +2631,9 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   und Ditto lernen, damit kein Programm deines eigenen Kontos ändern kann, was eine KI liest und woraus sie lernt
   ([Entscheidung](DESIGN_DE.md#decision-round-146)). Der Dienst erfährt vom Betriebssystem, wer ruft (die Gegenseite
   des Sockets unter Linux, das Token des Pipe-Clients unter Windows), und gibt jeder Person einen Ordner, den nur sie
-  lesen kann. Die Daten ziehen in späteren Versionen dorthin um; bis dahin, und wo der Dienst nicht eingerichtet ist
+  lesen kann. Er kann schon eine dort gehaltene Wissensbasis lesen, mit eigenen Embedding-Modellen in seinem
+  Datenordner, die er nach deinem Ja selbst herunterlädt und mit denen er jeden Vektor rechnet; die Daten ziehen in
+  späteren Versionen dorthin um; bis dahin, und wo der Dienst nicht eingerichtet ist
   (macOS, ein Container, ein Checkout ohne Installer), bleibt alles in deinem eigenen Konto, und Mojo Oracle sagt,
   welches gilt. Der Uninstaller entfernt den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
   noch da ist; die Daten bleiben, und eine neue Installation legt das Konto wieder an und gibt sie ihm.

@@ -80,6 +80,11 @@ def check_store_service(framework) -> List[Finding]:
         return [Finding("security", "store.service", Severity.WARN,
                         f"The account {ACCOUNT} is set up, but {SERVICE_NAME} does not answer: {found.problem}.",
                         _restart_hint(), where=address, why=WHY, cannot="admin")]
+    if not found.hello and found.refused == protocol.E_PROTOCOL:
+        # A service of another version (the framework was updated, the service not restarted): not the person's to fix.
+        return [Finding("security", "store.version", Severity.WARN,
+                        f"llmcf-store speaks another protocol than this framework: {found.problem}.",
+                        _restart_hint(), where=address, why=WHY, cannot="admin")]
     if not found.hello:
         return [Finding("security", "store.service", Severity.WARN,
                         f"llmcf-store answers, but does not serve this account: {found.problem}.",

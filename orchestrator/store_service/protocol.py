@@ -8,21 +8,35 @@ JSON messages (never pickle), one request per connection, a size limit. Unlike t
 the caller is another account, and the operating system tells the service who calls (SO_PEERCRED on Linux, the pipe
 client's token on Windows; orchestrator/store_service/channel.py).
 
-A message is a 4-byte big-endian length, then that many bytes of UTF-8 JSON: an object. A request carries
-`protocol` and `op`; an answer carries `protocol` and `ok`, and when `ok` is false an `error` code and a `message`
-for the person (it names no secret and no other person's data).
+A frame is a 4-byte big-endian length, then at most MAX_MESSAGE (1 MiB) bytes of UTF-8 JSON: an object. A request
+carries `protocol` and `op`; an answer carries `protocol` and `ok`, and when `ok` is false an `error` code and a
+`message` for the person (it names no secret and no other person's data).
+
+Protocol 2 (step 2a of the account llmcf, DESIGN decision round 149) adds two kinds of frame:
+
+- A long message (a long text, a snapshot's lines) whose JSON is larger than one frame is sent as parts: frames
+  {"protocol", "part": 1..n, "of": n, "text": a piece of the message's JSON}, in order; the reader joins the pieces and
+  reads the joined JSON as the message. A whole message holds at most MAX_LONG (64 MiB).
+- Before its answer the service may send progress frames {"protocol", "progress": {...}}: what a long call does now,
+  and at least every HEARTBEAT_SECONDS a frame that says it is still at work, so the caller's time limit counts from
+  the last frame, not from the request. A request never carries progress.
 """
 
 import json
 import os
 import struct
 from pathlib import Path
-from typing import Any, Callable, Dict
+from typing import Any, Callable, Dict, List, Optional
 
-PROTOCOL = 1
+PROTOCOL = 2
 SERVICE_NAME = "llmcf-store"
 ACCOUNT = "llmcf"
 MAX_MESSAGE = 1024 * 1024
+MAX_LONG = 64 * 1024 * 1024
+# The characters of a long message's JSON in one part: even a piece of nothing but escaped control characters
+# (6 bytes each) stays below one frame with its envelope.
+PART_CHARS = 128 * 1024
+HEARTBEAT_SECONDS = 5.0
 _LENGTH = struct.Struct(">I")
 
 # Where the service listens and keeps its data (fixed by the installers: install.sh, install.bat).
@@ -74,11 +88,67 @@ def decode(data: bytes) -> Dict[str, Any]:
 
 
 def read_message(read_exact: Callable[[int], bytes]) -> Dict[str, Any]:
-    """Reads one message with `read_exact(n)`, which returns exactly n bytes or raises (EOFError, OSError)."""
+    """Reads one frame with `read_exact(n)`, which returns exactly n bytes or raises (EOFError, OSError)."""
     (length,) = _LENGTH.unpack(read_exact(_LENGTH.size))
     if length > MAX_MESSAGE:
         raise ProtocolError("the message is larger than the protocol allows")
     return decode(read_exact(length)) if length else decode(b"")
+
+
+def encode_frames(message: Dict[str, Any]) -> List[bytes]:
+    """The frames of one message: the message itself when it fits one frame, else its parts (the module text)."""
+    text = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+    data = text.encode("utf-8")
+    if len(data) <= MAX_MESSAGE:
+        return [_LENGTH.pack(len(data)) + data]
+    if len(data) > MAX_LONG:
+        raise ProtocolError("the message is larger than the protocol allows")
+    pieces = [text[i:i + PART_CHARS] for i in range(0, len(text), PART_CHARS)]
+    return [encode({"protocol": PROTOCOL, "part": n, "of": len(pieces), "text": piece})
+            for n, piece in enumerate(pieces, 1)]
+
+
+def is_progress(frame: Dict[str, Any]) -> bool:
+    return "progress" in frame and "ok" not in frame and "op" not in frame
+
+
+def read_long(read_exact: Callable[[int], bytes],
+              on_progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+    """Reads one message, joined from its parts when it came as parts. With `on_progress` (a caller reading an answer)
+    each progress frame before it is handed to it; without, a progress frame is no message of this protocol."""
+    first = read_message(read_exact)
+    while is_progress(first):
+        if on_progress is None:
+            raise ProtocolError("a request carries no progress")
+        progress = first.get("progress")
+        on_progress(progress if isinstance(progress, dict) else {})
+        first = read_message(read_exact)
+    if "part" not in first:
+        return first
+    total = first.get("of")
+    if first.get("part") != 1 or not isinstance(total, int) or not 1 < total <= MAX_LONG // PART_CHARS + 1:
+        raise ProtocolError("a long message's first part is not part 1 of its parts")
+    pieces, size = [], 0
+    frame = first
+    for n in range(1, total + 1):
+        if n > 1:
+            frame = read_message(read_exact)
+        piece = frame.get("text")
+        if frame.get("part") != n or frame.get("of") != total or not isinstance(piece, str):
+            raise ProtocolError("a long message's parts are not in order")
+        size += len(piece)
+        if size > MAX_LONG:
+            raise ProtocolError("the message is larger than the protocol allows")
+        pieces.append(piece)
+    joined = "".join(pieces)
+    if len(joined.encode("utf-8")) > MAX_LONG:
+        raise ProtocolError("the message is larger than the protocol allows")
+    return decode(joined.encode("utf-8"))
+
+
+def progress(**fields: Any) -> Dict[str, Any]:
+    """A progress frame (what a long call does now); `alive` alone says it is still at work."""
+    return {"protocol": PROTOCOL, "progress": fields}
 
 
 def request(op: str, **fields: Any) -> Dict[str, Any]:
@@ -96,6 +166,7 @@ def failure(error: str, message: str) -> Dict[str, Any]:
     return {"protocol": PROTOCOL, "ok": False, "error": error, "message": message}
 
 
-__all__ = ["ACCOUNT", "E_FAILED", "E_PROTOCOL", "E_REFUSED", "E_UNKNOWN_OP", "LINUX_DATA", "LINUX_SOCKET",
-           "MAX_MESSAGE", "PROTOCOL", "ProtocolError", "SERVICE_NAME", "WINDOWS_DATA_FOLDER", "WINDOWS_PIPE", "answer",
-           "decode", "default_address", "default_data_root", "encode", "failure", "read_message", "request"]
+__all__ = ["ACCOUNT", "E_FAILED", "E_PROTOCOL", "E_REFUSED", "E_UNKNOWN_OP", "HEARTBEAT_SECONDS", "LINUX_DATA",
+           "LINUX_SOCKET", "MAX_LONG", "MAX_MESSAGE", "PART_CHARS", "PROTOCOL", "ProtocolError", "SERVICE_NAME",
+           "WINDOWS_DATA_FOLDER", "WINDOWS_PIPE", "answer", "decode", "default_address", "default_data_root", "encode",
+           "encode_frames", "failure", "is_progress", "progress", "read_long", "read_message", "request"]

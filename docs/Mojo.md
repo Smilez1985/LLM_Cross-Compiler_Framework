@@ -138,8 +138,8 @@ Mojo asks the service who you are and reads the answer (`store.service`, `store.
   `%ProgramData%\llmcf-service\logs` on Windows). On Linux it also says when you are not yet in the group `llmcf` (sign
   in again after the installation);
 - the service taking you for another account (the framework started through sudo or as another person), a service of
-  another version than the framework (restart it after an update) and, on Linux, a data folder `/var/lib/llmcf` that is
-  not the account's alone are warnings;
+  another version than the framework or one that speaks another protocol (restart it after an update) and, on Linux, a
+  data folder `/var/lib/llmcf` that is not the account's alone are warnings;
 - your own folder in it (made at the first call, readable only for you, written only by the service) that cannot be
   made readable, or that your account can write, is a warning;
 - otherwise one line says that the service answers, with its version and your folder.

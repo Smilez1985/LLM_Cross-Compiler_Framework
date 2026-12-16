@@ -10,7 +10,7 @@ the person's own account as before; `state()` says which of the two is in use.
 
 import os
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import ANSWER_SECONDS, ChannelError, StoreUnavailable, call as channel_call
@@ -26,11 +26,14 @@ class StoreRefused(Exception):
         self.code = code
 
 
-def call(op: str, *, address: Optional[str] = None, timeout: float = ANSWER_SECONDS, **fields: Any) -> Dict[str, Any]:
-    """One request to the service; its answer when it served it. StoreUnavailable when it does not run (or is not set
-    up), ChannelError when the call broke off, StoreRefused when it answered no."""
+def call(op: str, *, address: Optional[str] = None, timeout: float = ANSWER_SECONDS,
+         on_progress: Optional[Callable[[Dict[str, Any]], None]] = None, **fields: Any) -> Dict[str, Any]:
+    """One request to the service; its answer when it served it (`on_progress` gets each progress frame before it,
+    and `timeout` counts from the last frame). StoreUnavailable when it does not run (or is not set up), ChannelError
+    when the call broke off, StoreRefused when it answered no."""
     try:
-        reply = channel_call(address or protocol.default_address(), protocol.request(op, **fields), timeout)
+        reply = channel_call(address or protocol.default_address(), protocol.request(op, **fields), timeout,
+                             on_progress)
     except protocol.ProtocolError as e:
         raise ChannelError(f"{protocol.SERVICE_NAME} sent no answer of this protocol ({e})") from None
     if reply.get("protocol") != protocol.PROTOCOL:
@@ -74,6 +77,7 @@ class ServiceState:
     answering: bool = False
     hello: Dict[str, Any] = field(default_factory=dict)
     problem: str = ""
+    refused: str = ""   # the error code when the service answered no (protocol.E_PROTOCOL: another version of it)
 
 
 def state(*, address: Optional[str] = None) -> ServiceState:
@@ -89,6 +93,7 @@ def state(*, address: Optional[str] = None) -> ServiceState:
     except (ChannelError, StoreRefused) as e:
         found.answering = isinstance(e, StoreRefused)
         found.problem = str(e)
+        found.refused = e.code if isinstance(e, StoreRefused) else ""
     return found
 
 

@@ -143,8 +143,8 @@ späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest d
   Protokoll in `%ProgramData%\llmcf-service\logs` unter Windows). Unter Linux sagt sie auch, wenn du noch nicht in der
   Gruppe `llmcf` bist (nach der Installation neu anmelden);
 - dass der Dienst dich für ein anderes Konto hält (das Framework über sudo oder als andere Person gestartet), ein
-  Dienst einer anderen Version als das Framework (nach einem Update neu starten) und unter Linux ein Datenordner
-  `/var/lib/llmcf`, der nicht allein dem Konto gehört, sind Warnungen;
+  Dienst einer anderen Version als das Framework oder einer, der ein anderes Protokoll spricht (nach einem Update neu
+  starten) und unter Linux ein Datenordner `/var/lib/llmcf`, der nicht allein dem Konto gehört, sind Warnungen;
 - dein eigener Ordner darin (beim ersten Aufruf angelegt, nur für dich lesbar, nur vom Dienst geschrieben), der sich
   nicht lesbar machen lässt oder den dein Konto schreiben kann, ist eine Warnung;
 - sonst sagt eine Zeile, dass der Dienst antwortet, mit seiner Version und deinem Ordner.

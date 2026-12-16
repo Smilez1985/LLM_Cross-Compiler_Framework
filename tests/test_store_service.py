@@ -38,7 +38,7 @@ def test_a_message_is_its_length_then_its_json_object():
     message = protocol.request("hello", extra="ä")
     data = protocol.encode(message)
     assert struct.unpack(">I", data[:4])[0] == len(data) - 4
-    assert protocol.read_message(reader(data)) == {"protocol": 1, "op": "hello", "extra": "ä"}
+    assert protocol.read_message(reader(data)) == {"protocol": 2, "op": "hello", "extra": "ä"}
     with pytest.raises(protocol.ProtocolError, match="object"):
         protocol.read_message(reader(struct.pack(">I", 2) + b"[]"))
     with pytest.raises(protocol.ProtocolError, match="not JSON"):
@@ -52,8 +52,8 @@ def test_a_message_is_its_length_then_its_json_object():
 def test_the_service_answers_its_protocol_only_and_names_no_unknown_request_at_length():
     service = StoreService(Path(tempfile.gettempdir()))
     caller = Caller("alice", "1000", "uid")
-    assert service.handle(caller, {"protocol": 2, "op": "ping"})["error"] == protocol.E_PROTOCOL
-    assert service.handle(caller, protocol.request("ping")) == {"protocol": 1, "ok": True, "pong": True}
+    assert service.handle(caller, {"protocol": 1, "op": "ping"})["error"] == protocol.E_PROTOCOL
+    assert service.handle(caller, protocol.request("ping")) == {"protocol": 2, "ok": True, "pong": True}
     reply = service.handle(caller, protocol.request("x" * 200))
     assert reply["error"] == protocol.E_UNKNOWN_OP and len(reply["message"]) < 120
 
@@ -150,16 +150,16 @@ def running():
 @linux_only
 def test_the_system_names_the_caller_and_the_socket_is_for_the_group_only(running):
     seen = []
-    run = running(lambda caller, request: seen.append(caller) or protocol.answer(op=request["op"]))
+    run = running(lambda caller, request, progress: seen.append(caller) or protocol.answer(op=request["op"]))
     assert oct(os.stat(run.address).st_mode & 0o777) == "0o660"
-    assert client.call("anything", address=run.address) == {"protocol": 1, "ok": True, "op": "anything"}
+    assert client.call("anything", address=run.address) == {"protocol": 2, "ok": True, "op": "anything"}
     import pwd
     assert seen == [Caller(pwd.getpwuid(os.geteuid()).pw_name, str(os.geteuid()), "uid")]
 
 
 @linux_only
 def test_a_handler_that_breaks_answers_failed_without_its_text(running):
-    def broken(caller, request):
+    def broken(caller, request, progress):
         raise RuntimeError("the secret of another person")
     run = running(broken)
     with pytest.raises(client.StoreRefused) as refused:
@@ -172,7 +172,7 @@ def test_a_handler_that_breaks_answers_failed_without_its_text(running):
 def test_a_caller_that_sends_nothing_is_dropped_after_the_time_limit(running, monkeypatch):
     import socket
     monkeypatch.setattr(channel, "REQUEST_SECONDS", 0.3)
-    run = running(lambda caller, request: protocol.answer())
+    run = running(lambda caller, request, progress: protocol.answer())
     silent = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     silent.settimeout(5)
     silent.connect(run.address)
@@ -186,7 +186,7 @@ def test_something_else_at_the_socket_place_stops_the_service(tmp_path):
     place = Path(tempfile.mkdtemp(prefix="st-")) / "s.sock"
     place.write_text("not a socket")
     with pytest.raises(OSError, match="not the service's socket"):
-        ChannelServer(str(place), lambda c, r: protocol.answer()).start()
+        ChannelServer(str(place), lambda c, r, p: protocol.answer()).start()
     assert place.read_text() == "not a socket"
 
 
@@ -201,10 +201,10 @@ def test_nobody_listening_is_unavailable_not_an_error():
 
 @linux_only
 def test_the_client_names_a_refusal_and_another_protocol(running):
-    run = running(lambda caller, request: {"protocol": 9, "ok": True})
+    run = running(lambda caller, request, progress: {"protocol": 9, "ok": True})
     with pytest.raises(client.StoreRefused, match="another protocol"):
         client.call("ping", address=run.address)
-    run2 = running(lambda caller, request: protocol.failure(protocol.E_REFUSED, "not for you"))
+    run2 = running(lambda caller, request, progress: protocol.failure(protocol.E_REFUSED, "not for you"))
     with pytest.raises(client.StoreRefused, match="not for you"):
         client.call("ping", address=run2.address)
 
@@ -227,8 +227,8 @@ def test_the_pipe_names_the_caller_by_its_sid(running):
     import subprocess
     seen = []
     address = "\\\\.\\pipe\\llmcf-store-test-" + os.urandom(6).hex()
-    run = running(lambda caller, request: seen.append(caller) or protocol.answer(op=request["op"]), address)
-    assert client.call("hello", address=run.address, timeout=10) == {"protocol": 1, "ok": True, "op": "hello"}
+    run = running(lambda caller, request, progress: seen.append(caller) or protocol.answer(op=request["op"]), address)
+    assert client.call("hello", address=run.address, timeout=10) == {"protocol": 2, "ok": True, "op": "hello"}
     out = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True).stdout
     sid = out.strip().split(",")[-1].strip('"')
     assert seen[0].kind == "sid" and seen[0].id == sid and seen[0].name
@@ -238,9 +238,9 @@ def test_the_pipe_names_the_caller_by_its_sid(running):
 @windows_only
 def test_a_second_service_cannot_take_the_pipe(running):
     address = "\\\\.\\pipe\\llmcf-store-test-" + os.urandom(6).hex()
-    running(lambda caller, request: protocol.answer(), address)
+    running(lambda caller, request, progress: protocol.answer(), address)
     with pytest.raises(OSError):
-        ChannelServer(address, lambda caller, request: protocol.answer()).start()
+        ChannelServer(address, lambda caller, request, progress: protocol.answer()).start()
 
 
 # --- Mojo Oracle ------------------------------------------------------------------------------------------------------
@@ -277,6 +277,22 @@ def test_mojo_checks_the_version_the_identity_and_the_folder(monkeypatch, tmp_pa
     assert codes == {"store.identity", "store.version", "store.folder"}
     [f] = findings_with(monkeypatch, client.ServiceState(True, True, True, {}, "root is no person here"))
     assert f.severity == Severity.WARN and f.cannot == "person"
+    # A service of another version (updated framework, service not restarted) is the administrator's to restart.
+    [f] = findings_with(monkeypatch, client.ServiceState(True, True, True, {}, "it speaks another protocol (1)",
+                                                         protocol.E_PROTOCOL))
+    assert f.severity == Severity.WARN and f.code == "store.version" and f.cannot == "admin"
+    assert "another protocol" in f.message and "llmcf-store" in f.fix_hint
+
+
+@linux_only
+def test_a_service_of_the_earlier_protocol_is_named_as_such(running):
+    old = running(lambda caller, request, progress: {"protocol": 1, "ok": False, "error": protocol.E_PROTOCOL,
+                                                     "message": "llmcf-store speaks protocol 1"})
+    found = client.state(address=old.address)
+    assert found.answering and not found.hello and found.refused == protocol.E_PROTOCOL
+    assert "another protocol (1)" in found.problem
+    refusing = running(lambda caller, request, progress: protocol.failure(protocol.E_REFUSED, "root is no person"))
+    assert client.state(address=refusing.address).refused == protocol.E_REFUSED
 
 
 @linux_only
