@@ -2389,8 +2389,9 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   sign-in and its service, which will own the knowledge base, Ditto's archive, the secrets and the logs Mojo and Ditto
   learn from, so that no program of your own account can change what an AI reads and learns from
   ([decision](DESIGN.md#decision-round-146)). The service knows who calls from the operating system (the socket's
-  peer on Linux, the pipe client's token on Windows) and gives each person a folder only they can read. The data move
-  into it in later versions; until then, and wherever the service is not set up (macOS, a container, a checkout without
+  peer on Linux, the pipe client's token on Windows) and gives each person a folder only they can read. It can already
+  read a knowledge base kept there, with embedding models of its own in its data folder, which it downloads itself
+  after your yes and with which it computes every vector; the data move into it in later versions; until then, and wherever the service is not set up (macOS, a container, a checkout without
   the installer), everything stays in your own account, and Mojo Oracle says which holds. The uninstaller removes the
   service always and the account after a yes of its own, never while the service is still there; the data stay, and a
   new installation makes the account again and gives them to it.

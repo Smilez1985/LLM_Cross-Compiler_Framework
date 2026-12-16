@@ -16,8 +16,11 @@ Who calls is told by the operating system, never by the caller:
   impersonation only; the service reads the request, takes the client's token for that moment (only to read its
   account's SID and name) and serves that person only.
 
-One request per connection: the caller writes one message and reads one answer. The service reads a request for at
-most REQUEST_SECONDS and serves at most MAX_CONNECTIONS calls at once; another connection is closed at once.
+One request per connection: the caller writes one message and reads one answer (protocol 2: either may come as parts,
+and progress frames may come before the answer). The service waits at most REQUEST_SECONDS for each frame of a request
+and serves at most MAX_CONNECTIONS calls at once; another connection is closed at once. While a call is at work the
+service sends a progress frame at least every HEARTBEAT_SECONDS, and the caller's time limit counts from the last
+frame it got.
 """
 
 import os
@@ -52,16 +55,86 @@ class ChannelError(Exception):
     """A call broke off: a time limit, a connection closed early, an answer that is no answer."""
 
 
-Handler = Callable[[Caller, Dict[str, Any]], Dict[str, Any]]
+Progress = Callable[..., None]
+# handler(caller, request, progress): progress(**fields) sends a progress frame to the caller before the answer.
+Handler = Callable[[Caller, Dict[str, Any], Progress], Dict[str, Any]]
 
 
-def _served(handler: Handler, caller: Caller, request: Dict[str, Any]) -> Dict[str, Any]:
+def _served(handler: Handler, caller: Caller, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
     """The handler's answer; a handler that breaks answers "failed" (its exception's kind only, never its text, which
     could name another person's data)."""
     try:
-        return handler(caller, request)
+        return handler(caller, request, progress)
     except Exception as e:  # noqa: BLE001 - one broken call never takes the service down
         return protocol.failure(protocol.E_FAILED, f"the service could not serve this call ({type(e).__name__})")
+
+
+def _serve_call(handler: Handler, caller: Caller, request: Dict[str, Any], write: Callable[[bytes], None]) -> None:
+    """Serves one request: progress frames while the handler works (its own, and one at least every
+    HEARTBEAT_SECONDS), then its answer, as parts when it is long. `write` sends bytes to the caller."""
+    lock = threading.Lock()
+    done = threading.Event()
+    broken = threading.Event()
+
+    def send(message: Dict[str, Any]) -> None:
+        if broken.is_set():
+            return
+        with lock:
+            try:
+                for frame in protocol.encode_frames(message):
+                    write(frame)
+            except (OSError, EOFError):
+                broken.set()   # the caller went away; the handler finishes, its answer goes nowhere
+
+    def progress(**fields: Any) -> None:
+        send(protocol.progress(**fields))
+
+    def heartbeat() -> None:
+        while not done.wait(protocol.HEARTBEAT_SECONDS):
+            progress(alive=True)
+
+    beat = threading.Thread(target=heartbeat, name="llmcf-store-alive", daemon=True)
+    beat.start()
+    try:
+        reply = _served(handler, caller, request, progress)
+    finally:
+        done.set()
+        beat.join()
+    try:
+        protocol.encode_frames(reply)
+    except protocol.ProtocolError:
+        reply = protocol.failure(protocol.E_FAILED, "the answer is larger than the protocol allows")
+    send(reply)
+    if broken.is_set():
+        raise OSError("the caller went away before the answer")
+
+
+class _Watchdog:
+    """Calls `expire` when `kick()` was not called for `seconds` (a time limit counted from the last frame)."""
+
+    def __init__(self, seconds: float, expire: Callable[[], Any]):
+        self.seconds, self.expire = seconds, expire
+        self.expired = False
+        self._timer: Optional[threading.Timer] = None
+        self._lock = threading.Lock()
+
+    def _fire(self) -> None:
+        self.expired = True
+        self.expire()
+
+    def kick(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+            self._timer = threading.Timer(self.seconds, self._fire)
+            self._timer.daemon = True
+            self._timer.start()
+
+    def stop(self) -> None:
+        with self._lock:
+            if self._timer is not None:
+                self._timer.cancel()
+                self._timer = None
 
 
 # --- Linux and other POSIX systems: an AF_UNIX socket ----------------------------------------------------------------
@@ -150,15 +223,15 @@ class _UnixServer:
             caller = _peer_caller(conn)
             if caller is None:
                 return   # a system that does not name the caller is never served
-            conn.settimeout(REQUEST_SECONDS)
+            conn.settimeout(REQUEST_SECONDS)   # for each read of a frame
             try:
-                request = protocol.read_message(_socket_reader(conn))
+                request = protocol.read_long(_socket_reader(conn))
             except protocol.ProtocolError as e:
-                reply = protocol.failure(protocol.E_PROTOCOL, str(e))
-            else:
-                reply = _served(self.handler, caller, request)
+                conn.settimeout(ANSWER_SECONDS)
+                conn.sendall(protocol.encode(protocol.failure(protocol.E_PROTOCOL, str(e))))
+                return
             conn.settimeout(ANSWER_SECONDS)
-            conn.sendall(protocol.encode(reply))
+            _serve_call(self.handler, caller, request, conn.sendall)
         except (OSError, EOFError, struct.error):
             pass   # the caller went away or was too slow; it learns nothing more
         finally:
@@ -183,7 +256,8 @@ class _UnixServer:
             pass
 
 
-def _unix_call(address: str, message: Dict[str, Any], timeout: float) -> Dict[str, Any]:
+def _unix_call(address: str, message: Dict[str, Any], timeout: float,
+               on_progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     conn.settimeout(min(timeout, REQUEST_SECONDS))
     try:
@@ -195,9 +269,10 @@ def _unix_call(address: str, message: Dict[str, Any], timeout: float) -> Dict[st
             raise StoreUnavailable(f"this account may not reach {protocol.SERVICE_NAME} (it is not in the group "
                                    f"{protocol.ACCOUNT}, or the membership is not active yet: sign out and in "
                                    "again)") from None
-        conn.sendall(protocol.encode(message))
-        conn.settimeout(timeout)
-        return protocol.read_message(_socket_reader(conn))
+        for frame in protocol.encode_frames(message):
+            conn.sendall(frame)
+        conn.settimeout(timeout)   # for each read: progress frames keep a long call alive
+        return protocol.read_long(_socket_reader(conn), on_progress or (lambda _progress: None))
     except (socket.timeout, TimeoutError):
         raise ChannelError(f"{protocol.SERVICE_NAME} did not answer in time") from None
     except (OSError, EOFError, struct.error) as e:
@@ -416,20 +491,22 @@ class _PipeServer:
 
     def _handle(self, handle: Any) -> None:
         win = _Win.get()
-        timer = threading.Timer(REQUEST_SECONDS, win.k.CancelIoEx, (handle, None))
-        timer.daemon = True
+        watchdog = _Watchdog(REQUEST_SECONDS, lambda: win.k.CancelIoEx(handle, None))
+        read = win.read_exact(handle)
+
+        def read_frame_part(n: int) -> bytes:
+            watchdog.kick()   # the time limit counts for each read of a frame
+            return read(n)
         try:
-            timer.start()
             try:
-                request = protocol.read_message(win.read_exact(handle))
+                request = protocol.read_long(read_frame_part)
             finally:
-                timer.cancel()
+                watchdog.stop()
             try:
                 caller = win.client_of(handle)
             except OSError:
                 return   # a caller the system does not name is never served
-            reply = _served(self.handler, caller, request)
-            win.write_all(handle, protocol.encode(reply))
+            _serve_call(self.handler, caller, request, lambda data: win.write_all(handle, data))
             win.k.FlushFileBuffers(handle)
         except protocol.ProtocolError as e:
             try:
@@ -455,7 +532,8 @@ class _PipeServer:
             _Win.get().k.LocalFree(security[1])
 
 
-def _pipe_call(address: str, message: Dict[str, Any], timeout: float) -> Dict[str, Any]:
+def _pipe_call(address: str, message: Dict[str, Any], timeout: float,
+               on_progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
     import time
     win = _Win.get()
     deadline = time.monotonic() + min(timeout, REQUEST_SECONDS)
@@ -473,26 +551,31 @@ def _pipe_call(address: str, message: Dict[str, Any], timeout: float) -> Dict[st
         if left <= 0:
             raise ChannelError(f"{protocol.SERVICE_NAME} is busy")
         win.k.WaitNamedPipeW(address, left)
-    timer = threading.Timer(timeout, win.k.CancelIoEx, (handle, None))
-    timer.daemon = True
+    watchdog = _Watchdog(timeout, lambda: win.k.CancelIoEx(handle, None))
+    read = win.read_exact(handle)
+
+    def read_frame_part(n: int) -> bytes:
+        watchdog.kick()   # the time limit counts from the last frame: progress keeps a long call alive
+        return read(n)
     try:
-        win.write_all(handle, protocol.encode(message))
-        timer.start()
-        return protocol.read_message(win.read_exact(handle))
+        for frame in protocol.encode_frames(message):
+            win.write_all(handle, frame)
+        return protocol.read_long(read_frame_part, on_progress or (lambda _progress: None))
     except (OSError, EOFError, struct.error) as e:
-        if not timer.is_alive() and timer.finished.is_set():
+        if watchdog.expired:
             raise ChannelError(f"{protocol.SERVICE_NAME} did not answer in time") from None
         raise ChannelError(f"the connection to {protocol.SERVICE_NAME} broke ({type(e).__name__})") from None
     finally:
-        timer.cancel()
+        watchdog.stop()
         win.k.CloseHandle(handle)
 
 
 # --- both systems -----------------------------------------------------------------------------------------------------
 
 class ChannelServer:
-    """The service's end: `handler(caller, request)` gets every request with the caller the system named and returns
-    the answer (protocol.answer or protocol.failure). start() opens the address, serve_forever() serves until stop()."""
+    """The service's end: `handler(caller, request, progress)` gets every request with the caller the system named and
+    returns the answer (protocol.answer or protocol.failure); progress(**fields) sends a progress frame first.
+    start() opens the address, serve_forever() serves until stop()."""
 
     def __init__(self, address: str, handler: Handler, *, socket_mode: int = 0o660):
         self._impl: Any = (_PipeServer(address, handler) if os.name == "nt"
@@ -508,14 +591,15 @@ class ChannelServer:
         self._impl.stop()
 
 
-def call(address: str, message: Dict[str, Any], timeout: float = ANSWER_SECONDS) -> Dict[str, Any]:
-    """Sends one request to the service at `address` and returns its answer (a dict). StoreUnavailable when nobody
-    listens there; ChannelError when the call broke off or timed out; protocol.ProtocolError for an answer that is
-    no answer."""
+def call(address: str, message: Dict[str, Any], timeout: float = ANSWER_SECONDS,
+         on_progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
+    """Sends one request to the service at `address` and returns its answer (a dict); `on_progress` gets each progress
+    frame before it. `timeout` counts from the last frame. StoreUnavailable when nobody listens there; ChannelError
+    when the call broke off or timed out; protocol.ProtocolError for an answer that is no answer."""
     if os.name == "nt":
-        return _pipe_call(address, message, timeout)
-    return _unix_call(address, message, timeout)
+        return _pipe_call(address, message, timeout, on_progress)
+    return _unix_call(address, message, timeout, on_progress)
 
 
 __all__ = ["ANSWER_SECONDS", "Caller", "ChannelError", "ChannelServer", "Handler", "MAX_CONNECTIONS", "PIPE_SDDL",
-           "REQUEST_SECONDS", "StoreUnavailable", "call"]
+           "Progress", "REQUEST_SECONDS", "StoreUnavailable", "call"]

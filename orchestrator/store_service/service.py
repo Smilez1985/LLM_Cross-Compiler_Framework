@@ -3,9 +3,11 @@
 The store service `llmcf-store` (docs/DESIGN.md, Secrets, sign-in and accounts: the account llmcf).
 
 It runs as the account llmcf (a systemd unit on Linux, a service through NSSM on Windows; install.sh and install.bat
-set it up) and serves each person through the channel (channel.py), which names the caller. This first step serves
-the account, the channel and each person's folder; the knowledge base, Ditto's archive, the secrets and the logs move
-in with the next steps (ROADMAP row "An own account llmcf on the host and on boards").
+set it up) and serves each person through the channel (channel.py), which names the caller. Step 1 served the account,
+the channel and each person's folder; step 2a adds reading the person's knowledge base (knowledge.py), with the
+service's own embedding models in `.models` under its data root. Writing, Ditto's archive and the move of the existing
+data follow (2b to 2d); until 2d switches over, the framework keeps the knowledge base in the person's own account
+(ROADMAP row "An own account llmcf on the host and on boards").
 
 Requests (protocol.py):
 
@@ -13,6 +15,7 @@ Requests (protocol.py):
 - `hello`: who the service takes the caller for, its version and protocol, and the caller's folder (created at the
   first call, its rights set again on every call): {"person", "service_version", "protocol", "folder",
   "folder_created", "folder_readable", "problem"}.
+- `knowledge.*`: the person's knowledge base (knowledge.py), in the caller's folder.
 
     python -m orchestrator.store_service [--address ADDRESS] [--data FOLDER]
 
@@ -29,8 +32,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from orchestrator.store_service import protocol
-from orchestrator.store_service.channel import Caller, ChannelServer
-from orchestrator.store_service.folders import FolderRefused, ensure_person_folder
+from orchestrator.store_service.channel import Caller, ChannelServer, Progress
+from orchestrator.store_service.folders import FolderRefused, FolderState, ensure_person_folder
+from orchestrator.store_service.knowledge import OPS as KNOWLEDGE_OPS, KnowledgeHost, prepare_models_folder
 
 logger = logging.getLogger("llmcf-store")
 
@@ -43,11 +47,12 @@ def service_version() -> str:
 class StoreService:
     """The requests of the service, for the caller the channel named."""
 
-    def __init__(self, data_root: Path):
+    def __init__(self, data_root: Path, knowledge: Optional[KnowledgeHost] = None):
         self.data_root = Path(data_root)
         self._folders = threading.Lock()   # two first calls of one person create the folder once
+        self.knowledge = knowledge if knowledge is not None else KnowledgeHost(self.data_root)
 
-    def handle(self, caller: Caller, request: Dict[str, Any]) -> Dict[str, Any]:
+    def handle(self, caller: Caller, request: Dict[str, Any], progress: Optional[Progress] = None) -> Dict[str, Any]:
         if request.get("protocol") != protocol.PROTOCOL:
             return protocol.failure(protocol.E_PROTOCOL, f"{protocol.SERVICE_NAME} speaks protocol "
                                                          f"{protocol.PROTOCOL}; update the framework or the service")
@@ -56,9 +61,15 @@ class StoreService:
             return protocol.answer(pong=True)
         if op == "hello":
             return self.hello(caller)
+        if op in KNOWLEDGE_OPS:
+            state = self._folder(caller)
+            if isinstance(state, dict):
+                return state
+            return self.knowledge.handle(caller, state.path, request, progress or (lambda **_fields: None))
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {str(op)[:40]!r}")
 
-    def hello(self, caller: Caller) -> Dict[str, Any]:
+    def _folder(self, caller: Caller) -> Any:
+        """The caller's folder (created at the first call, its rights set again), or the answer that refuses it."""
         try:
             with self._folders:
                 state = ensure_person_folder(self.data_root, caller)
@@ -69,6 +80,12 @@ class StoreService:
             logger.info(f"The folder of {caller.name} was created.")
         if state.problem:
             logger.warning(f"The folder of {caller.name} is not readable for that person: {state.problem}.")
+        return state
+
+    def hello(self, caller: Caller) -> Dict[str, Any]:
+        state = self._folder(caller)
+        if not isinstance(state, FolderState):
+            return state
         return protocol.answer(person=caller.name, service_version=service_version(), folder=str(state.path),
                                folder_created=state.created, folder_readable=state.readable_by_person,
                                problem=state.problem)
@@ -86,6 +103,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     data_root = Path(args.data)
     if not data_root.is_dir():
         logger.error(f"The data folder {data_root} is missing; the installer creates it.")
+        return 2
+    try:
+        prepare_models_folder(data_root)
+    except OSError as e:
+        logger.error(f"The models folder under {data_root} cannot be made: {e}")
         return 2
     service = StoreService(data_root)
     server = ChannelServer(args.address, service.handle)
@@ -105,6 +127,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         server.serve_forever()
     except KeyboardInterrupt:
         server.stop()
+    service.knowledge.close()
     logger.info(f"{protocol.SERVICE_NAME} stopped.")
     return 0
 
