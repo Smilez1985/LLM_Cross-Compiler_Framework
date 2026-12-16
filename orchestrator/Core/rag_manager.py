@@ -439,6 +439,58 @@ def _kind_of(meta: Dict[str, Any]) -> Kind:
     return "markdown"
 
 
+def deep_ingest(kb: Any, framework: Any, url: str, crawler_options: Optional[Dict[str, Any]] = None,
+                stop: Optional[threading.Event] = None, progress: Optional[Callable[[int, int, str], None]] = None, *,
+                actor: str = "", topic: str = "") -> Dict[str, Any]:
+    """Deep Ingest (RAGManager.ingest_url, which has the whole contract): crawls `url` and stores each page in `kb` as
+    soon as it is read, with a snapshot first. `kb` is the knowledge base the pages go to: a RAGManager, or the store
+    service's client (store_service/knowledge_client.ServiceKnowledge, in the crawler's child process); it offers
+    ready(), create_snapshot(), ingest_page(), release_holder(), last_released and last_error. `framework` gives the
+    crawler its settings."""
+    log = getattr(kb, "logger", None) or get_logger("RAGManager")
+    crawler_class = _crawler_class()
+    if not crawler_class:
+        return {"success": False, "outcome": "failure", "message": "Crawler module missing"}
+    if not kb.ready():
+        return {"success": False, "outcome": "failure",
+                "message": f"Knowledge base unavailable: {kb.last_error}"}
+    try:
+        snapshot = kb.create_snapshot(f"pre_ingest_{int(time.time())}", "a Deep Ingest")  # None while empty
+    except SnapshotNoRoom as e:  # no snapshot, so no crawl either: there is no "continue anyway"
+        return dict(RAGManager._crawl_result(None, 0, 0, str(e)), snapshot=None, blocker=e.blocker)
+
+    crawler, pages, chunks, error = None, 0, 0, None
+    try:
+        # the person's actor only when there is one: a stand-in crawler class of earlier tests takes none
+        crawler = crawler_class(framework, crawler_options, **({"actor": actor} if actor else {}))
+        log.info(f"Invoking Crawler for {url}...")
+        topic = topic or site_topic(url)
+        stored = set()
+        for doc in crawler.iter_crawl(url, stop=stop, progress=progress):
+            added = kb.ingest_page(doc, url, topic)
+            if added:
+                pages += 1
+                chunks += added
+                stored.add(str((getattr(doc, "metadata", None) or {}).get("source") or url))
+    except KnowledgeBaseError as e:
+        kb.last_error = redact_secrets(str(e))
+        log.warning(f"Knowledge base: {kb.last_error}")
+        error = kb.last_error
+    except Exception as e:
+        error = redact_secrets(str(e))
+        log.error(f"Deep Ingest failed: {error}")
+    result: Dict[str, Any] = dict(RAGManager._crawl_result(crawler, pages, chunks, error), snapshot=snapshot,
+                                  removed=[])
+    if result["outcome"] == "success" and getattr(crawler, "complete", False):
+        seen = stored | {str(u) for u in getattr(crawler, "visited", ())}
+        if kb.release_holder(f"{CRAWL_HOLDER}{url}", sources=lambda s: s not in seen):
+            result["removed"] = list(kb.last_released)
+            if kb.last_released:
+                gone = f"; {len(kb.last_released)} page(s) no longer on the site were removed"
+                result["message"] = f"{result['message']}{gone}"
+    return result
+
+
 class RAGManager:
     """
     The framework's semantic memory. Storage is opened and models are loaded on first use; the embedded
@@ -1345,45 +1397,14 @@ class RAGManager:
         longer reached are let go of too ("removed": their addresses), only where this crawl was their last holder
         (release_holder). A partial or failed crawl removes nothing.
         """
-        crawler_class = _crawler_class()
-        if not crawler_class:
-            return {"success": False, "outcome": "failure", "message": "Crawler module missing"}
-        if not self._connect():
-            return {"success": False, "outcome": "failure",
-                    "message": f"Knowledge base unavailable: {self.last_error}"}
-        try:
-            snapshot = self.create_snapshot(f"pre_ingest_{int(time.time())}", "a Deep Ingest")  # None while empty
-        except SnapshotNoRoom as e:  # no snapshot, so no crawl either: there is no "continue anyway"
-            return dict(self._crawl_result(None, 0, 0, str(e)), snapshot=None, blocker=e.blocker)
+        # The framework is read only once a crawl starts (as before deep_ingest was shared): a store that is not
+        # ready or a snapshot that does not fit refuses first.
+        return deep_ingest(self, getattr(self, "framework", None), url, crawler_options, stop, progress, actor=actor,
+                           topic=topic)
 
-        crawler, pages, chunks, error = None, 0, 0, None
-        try:
-            # the person's actor only when there is one: a stand-in crawler class of earlier tests takes none
-            crawler = crawler_class(self.framework, crawler_options, **({"actor": actor} if actor else {}))
-            self.logger.info(f"Invoking Crawler for {url}...")
-            topic = topic or site_topic(url)
-            stored = set()
-            for doc in crawler.iter_crawl(url, stop=stop, progress=progress):
-                added = self.ingest_page(doc, url, topic)
-                if added:
-                    pages += 1
-                    chunks += added
-                    stored.add(str((getattr(doc, "metadata", None) or {}).get("source") or url))
-        except KnowledgeBaseError as e:
-            self._fail(e)
-            error = self.last_error
-        except Exception as e:
-            error = redact_secrets(str(e))
-            self.logger.error(f"Deep Ingest failed: {error}")
-        result: Dict[str, Any] = dict(self._crawl_result(crawler, pages, chunks, error), snapshot=snapshot, removed=[])
-        if result["outcome"] == "success" and getattr(crawler, "complete", False):
-            seen = stored | {str(u) for u in getattr(crawler, "visited", ())}
-            if self.release_holder(f"{CRAWL_HOLDER}{url}", sources=lambda s: s not in seen):
-                result["removed"] = list(self.last_released)
-                if self.last_released:
-                    gone = f"; {len(self.last_released)} page(s) no longer on the site were removed"
-                    result["message"] = f"{result['message']}{gone}"
-        return result
+    def ready(self) -> bool:
+        """Whether the knowledge base can be opened now (last_error says why not)."""
+        return self._connect()
 
     @staticmethod
     def _crawl_result(crawler: Any, pages: int, chunks: int, error: Optional[str]) -> Dict[str, Any]:
