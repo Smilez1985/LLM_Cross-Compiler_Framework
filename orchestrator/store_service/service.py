@@ -65,7 +65,7 @@ class StoreService:
             state = self._folder(caller)
             if isinstance(state, dict):
                 return state
-            return self.knowledge.handle(caller, state.path, request, progress or (lambda **_fields: None))
+            return self.knowledge.handle(caller, state.path, request, progress or (lambda **_fields: True))
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {str(op)[:40]!r}")
 
     def _folder(self, caller: Caller) -> Any:

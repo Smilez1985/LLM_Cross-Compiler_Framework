@@ -331,7 +331,7 @@ def test_each_person_has_one_manager_in_that_persons_folder_with_the_services_mo
     ask(host, ALICE, tmp_path / "alice2", "knowledge.count")
     assert len(host.made) == 3   # another folder for the same person: another manager
     host.close()
-    assert all(m.closed for m in host.made[1:]) and host._managers == {}
+    assert all(m.closed for m in host.made[1:]) and host._people == {}
 
 
 def test_the_requests_answer_what_the_manager_answers_as_json(host, tmp_path):

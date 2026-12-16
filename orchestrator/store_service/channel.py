@@ -55,8 +55,9 @@ class ChannelError(Exception):
     """A call broke off: a time limit, a connection closed early, an answer that is no answer."""
 
 
-Progress = Callable[..., None]
-# handler(caller, request, progress): progress(**fields) sends a progress frame to the caller before the answer.
+Progress = Callable[..., bool]
+# handler(caller, request, progress): progress(**fields) sends a progress frame to the caller before the answer, and
+# returns False once the caller went away (a long call then stops early: nobody reads its answer).
 Handler = Callable[[Caller, Dict[str, Any], Progress], Dict[str, Any]]
 
 
@@ -76,18 +77,19 @@ def _serve_call(handler: Handler, caller: Caller, request: Dict[str, Any], write
     done = threading.Event()
     broken = threading.Event()
 
-    def send(message: Dict[str, Any]) -> None:
+    def send(message: Dict[str, Any]) -> bool:
         if broken.is_set():
-            return
+            return False
         with lock:
             try:
                 for frame in protocol.encode_frames(message):
                     write(frame)
             except (OSError, EOFError):
                 broken.set()   # the caller went away; the handler finishes, its answer goes nowhere
+        return not broken.is_set()
 
-    def progress(**fields: Any) -> None:
-        send(protocol.progress(**fields))
+    def progress(**fields: Any) -> bool:
+        return send(protocol.progress(**fields))
 
     def heartbeat() -> None:
         while not done.wait(protocol.HEARTBEAT_SECONDS):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 The knowledge base inside the store service `llmcf-store`, step 2a of the account llmcf (docs/DESIGN.md, Secrets,
-sign-in and accounts, step (2); decision round 149): reading.
+sign-in and accounts, step (2); decision round 149): reading (2a) and writing (2b).
 
 The service keeps one `RAGManager` for each person, under the account llmcf, in that person's folder of its data root
 (folders.py): the Qdrant Edge storage, the vault and the snapshots there are the service's, never the person's. The
@@ -24,19 +24,36 @@ Requests (each answers for the caller only; protocol.py, channel.py):
 - `knowledge.count`: how many excerpts the knowledge base holds.
 - `knowledge.models` {download}: without download, {needed, gb} of the models the next use loads first; with it, the
   models are downloaded (unless offline) and loaded, with progress frames, {ready}.
+- `knowledge.holding` / `knowledge.untagged` {holder}: what a holder (a pack, a crawl) holds, as RAGManager counts it.
+- `knowledge.stop` {job}: ends the caller's own long call with that job token after its current step; {stopped}.
+
+Changes (each recorded in the person's AUDIT_FILE with the caller, the request's fields and the outcome; a text only
+by its length and sha256):
+
+- `knowledge.ingest_document` {source, content, metadata, replace, private}: {stored}. The person's text is outside
+  text, always cleaned (RAGManager.ingest_document with outside); it never claims to be one of the framework's own
+  documents (`code:`, `internal_code`).
+- `knowledge.ingest_page` {page: {content, metadata, hidden_removed}, root_url, topic}: a page the crawler read in the
+  person's process, {count}.
+- `knowledge.index_docs` {include_code, job}: the framework's own documents, read by the service from its own
+  installation, with a snapshot first and progress per file; {result} as RAGManager.ingest_codebase returns it.
+- `knowledge.release` {holder, sources}: the holder lets go of its excerpts (of the sources named, or all);
+  `knowledge.pack_leftovers` {holder, keep_sha256}: of an older version of a pack. {released, removed}.
 
 A failure of the knowledge base answers the error `knowledge` (or `model_missing` when a model is not on this
 computer yet) with RAGManager's own message, which names no other person's data.
 """
 
+import hashlib
 import json
 import logging
 import math
 import os
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Generator, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller, Progress
@@ -46,8 +63,17 @@ logger = logging.getLogger("llmcf-store")
 MODELS_FOLDER = ".models"
 E_KNOWLEDGE = "knowledge"
 E_MODEL_MISSING = "model_missing"
-OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source", "knowledge.snapshots",
-       "knowledge.count", "knowledge.models")
+# The record of the changes of a person's knowledge base, in that person's folder (tools/audit.AuditLog: a hash chain;
+# the folder is the service's, the person reads it).
+AUDIT_FILE = "knowledge-audit.sqlite"
+READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source", "knowledge.snapshots",
+            "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop")
+WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
+             "knowledge.pack_leftovers")
+OPS = READ_OPS + WRITE_OPS
+# What only the framework's own documents carry (rag_manager.source_kind "docs"; ingest_codebase writes them).
+FRAMEWORK_SOURCE = "code:"
+FRAMEWORK_TYPE = "internal_code"
 # The settings of the knowledge base a request may carry, and the type each must have.
 SETTINGS: Dict[str, Tuple[type, ...]] = {
     "knowledge_store": (str,), "rag_embedding_model": (str,), "rag_reranker": (str,), "rag_rerank_default": (bool,),
@@ -56,6 +82,9 @@ SETTINGS: Dict[str, Tuple[type, ...]] = {
 STORES = ("qdrant-edge", "vault")
 MAX_TEXT = 4000
 MAX_LIMIT = 50
+MAX_SOURCE = 2048
+MAX_SOURCES = 100_000
+MAX_CONTENT = 16 * 1024 * 1024   # characters of one document or page
 
 
 class BadRequest(ValueError):
@@ -187,6 +216,22 @@ def prepare_models_folder(data_root: Path) -> Path:
     return folder
 
 
+class _Person:
+    """What the service keeps for one person: the settings, the RAGManager, the record of changes (AUDIT_FILE in the
+    person's folder) and the stop signals of the long calls running for that person."""
+
+    def __init__(self, folder: Path, config: PersonConfig, manager: Any):
+        self.folder, self.config, self.manager = Path(folder), config, manager
+        self.jobs: Dict[str, threading.Event] = {}
+        self._audit: Any = None
+
+    def audit(self) -> Any:
+        if self._audit is None:
+            from orchestrator.tools.audit import AuditLog
+            self._audit = AuditLog(self.folder / AUDIT_FILE)
+        return self._audit
+
+
 class KnowledgeHost:
     """One RAGManager for each person, made at that person's first request; the knowledge requests (module text)."""
 
@@ -195,25 +240,30 @@ class KnowledgeHost:
         self.models_dir = self.data_root / MODELS_FOLDER
         self.installation = Path(installation) if installation is not None else installation_folder()
         self._factory = factory or _default_factory
-        self._managers: Dict[str, Tuple[PersonConfig, Any]] = {}
+        self._people: Dict[str, _Person] = {}
         self._lock = threading.Lock()
+
+    def _person(self, caller: Caller, folder: Path, settings: Dict[str, Any]) -> _Person:
+        with self._lock:
+            known = self._people.get(caller.id)
+            if known is None or known.folder != Path(folder):
+                config = PersonConfig(folder, self.models_dir)
+                known = _Person(folder, config, self._factory(_ServiceFramework(config, self.installation)))
+                self._people[caller.id] = known
+            known.config.take(settings)
+            return known
 
     def manager(self, caller: Caller, folder: Path, settings: Dict[str, Any]) -> Any:
         """The caller's RAGManager, with the settings of this request."""
-        with self._lock:
-            known = self._managers.get(caller.id)
-            if known is None or Path(known[0].user_state_dir) != Path(folder):
-                config = PersonConfig(folder, self.models_dir)
-                known = (config, self._factory(_ServiceFramework(config, self.installation)))
-                self._managers[caller.id] = known
-            known[0].take(settings)
-            return known[1]
+        return self._person(caller, folder, settings).manager
 
     def close(self) -> None:
         with self._lock:
-            managers, self._managers = list(self._managers.values()), {}
-        for _config, manager in managers:
-            close = getattr(manager, "close", None)
+            people, self._people = list(self._people.values()), {}
+        for person in people:
+            for stop in list(person.jobs.values()):
+                stop.set()
+            close = getattr(person.manager, "close", None)
             if callable(close):
                 try:
                     close()
@@ -224,10 +274,13 @@ class KnowledgeHost:
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         from orchestrator.utils.helpers import redact_secrets
         op = str(request.get("op"))
+        person: Optional[_Person] = None
         try:
             settings = check_settings(request.get("settings"))
-            manager = self.manager(caller, folder, settings)
-            return protocol.answer(**self._serve(op, manager, request, progress))
+            person = self._person(caller, folder, settings)
+            if op in WRITE_OPS:
+                return protocol.answer(**self._write(caller, person, op, request, progress))
+            return protocol.answer(**self._serve(op, person, request, progress))
         except BadRequest as e:
             return protocol.failure(protocol.E_PROTOCOL, str(e))
         except EmbeddingModelNotCached as e:
@@ -235,8 +288,11 @@ class KnowledgeHost:
         except KnowledgeBaseError as e:
             return protocol.failure(E_KNOWLEDGE, redact_secrets(str(e)))
 
+    # --- reading ---
+
     @staticmethod
-    def _serve(op: str, manager: Any, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
+    def _serve(op: str, person: _Person, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
+        manager = person.manager
         if op == "knowledge.status":
             return {"status": plain(manager.get_status())}
         if op == "knowledge.search":
@@ -252,7 +308,7 @@ class KnowledgeHost:
         if op == "knowledge.sources":
             return {"sources": plain(manager.list_sources())}
         if op == "knowledge.read_source":
-            chunks, total = manager.read_source(_text(request, "source", limit=2048),
+            chunks, total = manager.read_source(_text(request, "source", limit=MAX_SOURCE),
                                                 start=_number(request, "start", 0, 0, 10_000_000),
                                                 count=_number(request, "count", 5, 1, 200))
             return {"chunks": plain(chunks), "total": int(total)}
@@ -260,6 +316,15 @@ class KnowledgeHost:
             return {"snapshots": [str(name) for name in manager.list_snapshots()]}
         if op == "knowledge.count":
             return {"count": int(manager.chunk_count())}
+        if op == "knowledge.holding":
+            return {"holding": plain(manager.holding(_text(request, "holder", limit=MAX_SOURCE)))}
+        if op == "knowledge.untagged":
+            return {"untagged": plain(manager.untagged(_text(request, "holder", limit=MAX_SOURCE)))}
+        if op == "knowledge.stop":
+            stop = person.jobs.get(_text(request, "job", limit=64))
+            if stop is not None:
+                stop.set()
+            return {"stopped": stop is not None}
         if op == "knowledge.models":
             if not _flag(request, "download"):
                 needed, gb = manager.embedding_download()
@@ -268,6 +333,155 @@ class KnowledgeHost:
             return {"ready": bool(manager.prepare_models())}
         raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
 
+    # --- writing (2b): each change through the knowledge base's rules, and recorded ---
 
-__all__ = ["BadRequest", "E_KNOWLEDGE", "E_MODEL_MISSING", "KnowledgeHost", "MODELS_FOLDER", "OPS", "PersonConfig",
-           "SETTINGS", "STORES", "check_settings", "installation_folder", "plain", "prepare_models_folder"]
+    def _write(self, caller: Caller, person: _Person, op: str, request: Dict[str, Any],
+               progress: Progress) -> Dict[str, Any]:
+        """A change of the person's knowledge base; each one is recorded in the person's AUDIT_FILE, whether it
+        succeeded or not (the content itself never: only how long it was and its sha256)."""
+        from orchestrator.rag.errors import KnowledgeBaseError
+        arguments, run = self._prepare(person, op, request, progress)
+        try:
+            reply = run()
+        except KnowledgeBaseError as e:
+            self._record(caller, person, op, arguments, "error", str(e))
+            raise
+        problem = str(reply.get("problem") or "")
+        if not problem and reply.get("stored") is False:
+            problem = "nothing was stored: the text holds nothing to store"
+            self._record(caller, person, op, arguments, "ok", problem)
+            return reply
+        self._record(caller, person, op, arguments, "error" if problem else "ok", problem)
+        return reply
+
+    @staticmethod
+    def _record(caller: Caller, person: _Person, op: str, arguments: Dict[str, Any], outcome: str,
+                detail: str) -> None:
+        try:
+            person.audit().record(caller.name, op, "knowledge", "person", outcome, arguments=arguments,
+                                  detail=detail)
+        except Exception as e:  # noqa: BLE001 - the change is made; a record that cannot be written is logged
+            logger.warning(f"The record of {op} for {caller.name} could not be written ({type(e).__name__}).")
+
+    def _prepare(self, person: _Person, op: str, request: Dict[str, Any],
+                 progress: Progress) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
+        """The request's fields, checked before anything is changed: (what the record says, the change)."""
+        manager = person.manager
+        if op == "knowledge.ingest_document":
+            source = _text(request, "source", limit=MAX_SOURCE)
+            content = _text(request, "content", limit=MAX_CONTENT, empty=True)
+            metadata = _object(request, "metadata")
+            _not_the_frameworks_own(source, metadata)
+            replace, private = bool(_flag(request, "replace")), bool(_flag(request, "private"))
+            arguments = {"source": source, "replace": replace, "private": private, **_fingerprint(content)}
+
+            def ingest_document() -> Dict[str, Any]:
+                # The person's text is outside text, always: cleaned and marked (rag_manager.clean_outside_text).
+                stored = manager.ingest_document(source, content, metadata, replace, outside=True, private=private)
+                return {"stored": bool(stored), "problem": "" if stored else str(manager.last_error or "")}
+            return arguments, ingest_document
+        if op == "knowledge.ingest_page":
+            page = _object(request, "page")
+            content = page.get("content")
+            if not isinstance(content, str) or len(content) > MAX_CONTENT:
+                raise BadRequest(f"page.content must be a text of at most {MAX_CONTENT} characters")
+            metadata = page.get("metadata")
+            metadata = {} if metadata is None else metadata
+            removed = page.get("hidden_removed")
+            if not isinstance(metadata, dict):
+                raise BadRequest("page.metadata must be an object")
+            if removed is not None and (not isinstance(removed, dict) or not all(
+                    isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) for k, v in removed.items())):
+                raise BadRequest("page.hidden_removed must name counts")
+            root_url = _text(request, "root_url", limit=MAX_SOURCE, empty=True)
+            topic = _text(request, "topic", limit=200, empty=True)
+            _not_the_frameworks_own(str(metadata.get("source") or root_url), metadata)
+            doc = SimpleNamespace(page_content=content, metadata=dict(metadata), hidden_removed=removed)
+            arguments = {"source": str(metadata.get("source") or root_url)[:MAX_SOURCE], "root_url": root_url,
+                         "topic": topic, **_fingerprint(content)}
+            return arguments, lambda: {"count": int(manager.ingest_page(doc, root_url, topic))}
+        if op == "knowledge.index_docs":
+            include_code = bool(_flag(request, "include_code"))
+            job = _text(request, "job", limit=64, empty=True)
+
+            def index_docs() -> Dict[str, Any]:
+                # The framework's own documents, read by the service from its own installation (never a folder the
+                # caller names): the only way an excerpt becomes one of the framework's own (source "code:").
+                stop = threading.Event()
+
+                def step(n: int, total: int, name: str) -> None:
+                    if not progress(phase="index", file=n, files=total, name=name):
+                        stop.set()   # the caller went away
+                with self._job(person, job, stop):
+                    result = manager.ingest_codebase(None, include_code, stop=stop, progress=step)
+                return {"result": plain(result),
+                        "problem": "" if result.get("success") else str(result.get("message") or "")}
+            return {"include_code": include_code}, index_docs
+        if op in ("knowledge.release", "knowledge.pack_leftovers"):
+            holder = _text(request, "holder", limit=MAX_SOURCE)
+            if op == "knowledge.pack_leftovers":
+                keep = _text(request, "keep_sha256", limit=128)
+                arguments = {"holder": holder, "keep_sha256": keep}
+
+                def leftovers() -> Dict[str, Any]:
+                    released = manager.remove_pack_leftovers(holder, keep)
+                    return _released(manager, released)
+                return arguments, leftovers
+            sources = request.get("sources")
+            if sources is not None and (not isinstance(sources, list) or len(sources) > MAX_SOURCES or not all(
+                    isinstance(s, str) and len(s) <= MAX_SOURCE for s in sources)):
+                raise BadRequest(f"sources must be a list of at most {MAX_SOURCES} names")
+            chosen = None if sources is None else set(sources)
+            arguments = {"holder": holder, "sources": None if chosen is None else len(chosen)}
+
+            def release() -> Dict[str, Any]:
+                released = manager.release_holder(holder, sources=None if chosen is None else chosen.__contains__)
+                return _released(manager, released)
+            return arguments, release
+        raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
+
+    @staticmethod
+    @contextmanager
+    def _job(person: _Person, job: str, stop: threading.Event) -> Generator[None, None, None]:
+        """A long call `knowledge.stop` can end (job: the caller's own token; only the same person reaches it)."""
+        if job:
+            if job in person.jobs:
+                raise BadRequest("this job is running already")
+            person.jobs[job] = stop
+        try:
+            yield
+        finally:
+            if job:
+                person.jobs.pop(job, None)
+
+
+def _released(manager: Any, released: bool) -> Dict[str, Any]:
+    return {"released": bool(released), "removed": [str(s) for s in getattr(manager, "last_released", []) or []],
+            "problem": "" if released else str(getattr(manager, "last_error", "") or "the knowledge base could not be "
+                                                                                     "written")}
+
+
+def _object(request: Dict[str, Any], key: str) -> Dict[str, Any]:
+    value = request.get(key)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise BadRequest(f"{key} must be an object")
+    return value
+
+
+def _fingerprint(content: str) -> Dict[str, Any]:
+    """What the record keeps of a text: its length and sha256, never the text."""
+    return {"characters": len(content), "sha256": hashlib.sha256(content.encode("utf-8", "surrogatepass")).hexdigest()}
+
+
+def _not_the_frameworks_own(source: str, metadata: Dict[str, Any]) -> None:
+    """Only the service's own index (knowledge.index_docs) stores the framework's own documents: a text from the
+    person's process never claims to be one (the source prefix "code:", the type "internal_code")."""
+    if str(source).startswith(FRAMEWORK_SOURCE) or metadata.get("type") == FRAMEWORK_TYPE:
+        raise BadRequest("the framework's own documents are indexed by the service itself (knowledge.index_docs)")
+
+
+__all__ = ["AUDIT_FILE", "BadRequest", "E_KNOWLEDGE", "E_MODEL_MISSING", "KnowledgeHost", "MODELS_FOLDER", "OPS",
+           "PersonConfig", "READ_OPS", "SETTINGS", "STORES", "WRITE_OPS", "check_settings", "installation_folder",
+           "plain", "prepare_models_folder"]
