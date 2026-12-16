@@ -39,6 +39,8 @@ by its length and sha256):
   installation, with a snapshot first and progress per file; {result} as RAGManager.ingest_codebase returns it.
 - `knowledge.release` {holder, sources}: the holder lets go of its excerpts (of the sources named, or all);
   `knowledge.pack_leftovers` {holder, keep_sha256}: of an older version of a pack. {released, removed}.
+- `knowledge.snapshot_create` {name, before}: the snapshot taken before a change (a Deep Ingest), {snapshot}: its
+  name, None while the knowledge base is empty; the error `snapshot_no_room` when it does not fit on the disk.
 
 A failure of the knowledge base answers the error `knowledge` (or `model_missing` when a model is not on this
 computer yet) with RAGManager's own message, which names no other person's data.
@@ -63,13 +65,14 @@ logger = logging.getLogger("llmcf-store")
 MODELS_FOLDER = ".models"
 E_KNOWLEDGE = "knowledge"
 E_MODEL_MISSING = "model_missing"
+E_SNAPSHOT_NO_ROOM = "snapshot_no_room"   # the snapshot before a change does not fit on the disk (its blocker)
 # The record of the changes of a person's knowledge base, in that person's folder (tools/audit.AuditLog: a hash chain;
 # the folder is the service's, the person reads it).
 AUDIT_FILE = "knowledge-audit.sqlite"
 READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source", "knowledge.snapshots",
             "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop")
 WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
-             "knowledge.pack_leftovers")
+             "knowledge.pack_leftovers", "knowledge.snapshot_create")
 OPS = READ_OPS + WRITE_OPS
 # What only the framework's own documents carry (rag_manager.source_kind "docs"; ingest_codebase writes them).
 FRAMEWORK_SOURCE = "code:"
@@ -271,6 +274,7 @@ class KnowledgeHost:
                     pass
 
     def handle(self, caller: Caller, folder: Path, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
+        from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         from orchestrator.utils.helpers import redact_secrets
         op = str(request.get("op"))
@@ -285,6 +289,8 @@ class KnowledgeHost:
             return protocol.failure(protocol.E_PROTOCOL, str(e))
         except EmbeddingModelNotCached as e:
             return protocol.failure(E_MODEL_MISSING, redact_secrets(str(e)))
+        except SnapshotNoRoom as e:
+            return protocol.failure(E_SNAPSHOT_NO_ROOM, redact_secrets(str(e)))
         except KnowledgeBaseError as e:
             return protocol.failure(E_KNOWLEDGE, redact_secrets(str(e)))
 
@@ -438,6 +444,16 @@ class KnowledgeHost:
                 released = manager.release_holder(holder, sources=None if chosen is None else chosen.__contains__)
                 return _released(manager, released)
             return arguments, release
+        if op == "knowledge.snapshot_create":
+            name = _text(request, "name", limit=100)
+            before = _text(request, "before", limit=200)
+
+            def snapshot_create() -> Dict[str, Any]:
+                # RAGManager says why a snapshot failed only through last_error: it starts empty for this call.
+                manager.last_error = ""
+                made = manager.create_snapshot(name, before)
+                return {"snapshot": made, "problem": "" if made else str(manager.last_error or "")}
+            return {"name": name, "before": before}, snapshot_create
         raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
 
     @staticmethod
@@ -482,6 +498,6 @@ def _not_the_frameworks_own(source: str, metadata: Dict[str, Any]) -> None:
         raise BadRequest("the framework's own documents are indexed by the service itself (knowledge.index_docs)")
 
 
-__all__ = ["AUDIT_FILE", "BadRequest", "E_KNOWLEDGE", "E_MODEL_MISSING", "KnowledgeHost", "MODELS_FOLDER", "OPS",
-           "PersonConfig", "READ_OPS", "SETTINGS", "STORES", "WRITE_OPS", "check_settings", "installation_folder",
-           "plain", "prepare_models_folder"]
+__all__ = ["AUDIT_FILE", "BadRequest", "E_KNOWLEDGE", "E_MODEL_MISSING", "E_SNAPSHOT_NO_ROOM", "KnowledgeHost",
+           "MODELS_FOLDER", "OPS", "PersonConfig", "READ_OPS", "SETTINGS", "STORES", "WRITE_OPS", "check_settings",
+           "installation_folder", "plain", "prepare_models_folder"]

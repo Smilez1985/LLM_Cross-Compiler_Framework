@@ -9,19 +9,40 @@ settings), which the service checks. The service's answer "knowledge" is a Knowl
 "model_missing" an EmbeddingModelNotCached; a service that does not answer is the channel's StoreUnavailable or
 ChannelError. Until step 2d switches over, no part of the framework uses this yet: the knowledge base stays in the
 person's own account.
+
+Deep Ingest (ingest_url) runs its crawler in a child process of the person's GUI or CLI (crawl_child.py), under the
+person's account and with the network, which hands each page to the service itself; a crash of the crawler stops
+neither the caller nor the service, and what was stored stays.
 """
 
+import json
 import os
+import subprocess
+import sys
 import threading
+from collections import deque
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
 from orchestrator.store_service import client
-from orchestrator.store_service.knowledge import E_KNOWLEDGE, E_MODEL_MISSING, SETTINGS
+from orchestrator.store_service.knowledge import E_KNOWLEDGE, E_MODEL_MISSING, E_SNAPSHOT_NO_ROOM, SETTINGS
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
 MODELS_SECONDS = 60.0
 # A long change (the framework's own documents, a page with many excerpts): the limit counts from the last frame.
 WRITE_SECONDS = 120.0
+
+
+class ServiceSnapshotNoRoom(SnapshotNoRoom):
+    """The service's answer `snapshot_no_room`: SnapshotNoRoom with the service's text (the room's numbers stay in the
+    service)."""
+
+    def __init__(self, message: str):
+        from orchestrator.Core.knowledge_snapshots import FREE_SPACE_STEP
+        Exception.__init__(self, message)
+        self.room = None
+        self.next = FREE_SPACE_STEP
 
 
 def settings_of(config: Any) -> Dict[str, Any]:
@@ -64,6 +85,8 @@ class ServiceKnowledge:
         except client.StoreRefused as e:
             if e.code == E_MODEL_MISSING:
                 raise EmbeddingModelNotCached(str(e)) from None
+            if e.code == E_SNAPSHOT_NO_ROOM:
+                raise ServiceSnapshotNoRoom(str(e)) from None
             if e.code == E_KNOWLEDGE:
                 raise KnowledgeBaseError(str(e)) from None
             raise
@@ -190,6 +213,57 @@ class ServiceKnowledge:
         self.last_error = str(reply.get("problem") or "")
         return bool(reply.get("released"))
 
+    def ready(self) -> bool:
+        """Whether the service opens the knowledge base now (last_error says why not), as RAGManager.ready."""
+        from orchestrator.rag.errors import KnowledgeBaseError
+        try:
+            self._request("knowledge.count")
+            return True
+        except (KnowledgeBaseError, client.StoreRefused, client.StoreUnavailable, client.ChannelError) as e:
+            self.last_error = str(e)
+            return False
+
+    def create_snapshot(self, name: Optional[str] = None, before: str = "the change") -> Optional[str]:
+        """As RAGManager.create_snapshot: the snapshot's name, None while the knowledge base is empty or when it
+        failed (last_error); SnapshotNoRoom when it does not fit on the disk."""
+        from orchestrator.rag.errors import KnowledgeBaseError
+        try:
+            reply = self._request("knowledge.snapshot_create", timeout=WRITE_SECONDS, name=name or "snapshot",
+                                  before=before)
+        except SnapshotNoRoom:
+            raise
+        except KnowledgeBaseError as e:
+            self.last_error = str(e)
+            return None
+        self.last_error = str(reply.get("problem") or "")
+        made = reply.get("snapshot")
+        return str(made) if made else None
+
+    # --- Deep Ingest: the crawler in a child process ---
+
+    def child_command(self) -> List[str]:
+        """The child process that crawls (crawl_child.py), with this Python."""
+        return [sys.executable, "-m", "orchestrator.store_service.crawl_child"]
+
+    def ingest_url(self, url: str, crawler_options: Optional[Dict[str, Any]] = None,
+                   stop: Optional[threading.Event] = None,
+                   progress: Optional[Callable[[int, int, str], None]] = None, *, actor: str = "",
+                   topic: str = "") -> Dict[str, Any]:
+        """As RAGManager.ingest_url (the same contract and result, Core/rag_manager.deep_ingest), with the crawler in a
+        child process: it reads the pages under the person's account and hands each to the service. Setting `stop`
+        ends the crawl after the current page; a child that ends without its result is a failure, and the pages it
+        stored stay."""
+        job = {"url": url, "options": dict(crawler_options or {}), "actor": actor, "topic": topic,
+               "address": self.address, "config": _config_of(getattr(self.framework, "config", None))}
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        try:
+            child = subprocess.Popen(self.child_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.PIPE, cwd=str(Path(__file__).resolve().parents[2]),
+                                     text=True, encoding="utf-8", errors="replace", creationflags=flags)
+        except OSError as e:
+            return {"success": False, "outcome": "failure", "message": f"The crawler could not start: {e}"}
+        return _follow_child(child, job, stop, progress)
+
     def prepare_models(self, on_progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> bool:
         """Has the service download (unless offline) and load its models; only after the person's yes, as the
         framework's own prepare_models."""
@@ -197,4 +271,81 @@ class ServiceKnowledge:
         return bool(reply.get("ready"))
 
 
-__all__ = ["MODELS_SECONDS", "ServiceKnowledge", "WRITE_SECONDS", "settings_of"]
+def _config_of(config: Any) -> Dict[str, Any]:
+    """What the child needs of the person's settings: the folder of a ConfigManager (the child reads the same files),
+    or the values of another settings object (a dict in tests)."""
+    folder = getattr(config, "config_dir", None)
+    if folder:
+        return {"folder": str(folder)}
+    if isinstance(config, dict):
+        return {"values": json.loads(json.dumps(config, default=str))}
+    return {}
+
+
+STDERR_LINES = 20
+
+
+def _follow_child(child: Any, job: Dict[str, Any], stop: Optional[threading.Event],
+                  progress: Optional[Callable[[int, int, str], None]]) -> Dict[str, Any]:
+    """Hands the child its job, passes its progress on, asks it to stop when `stop` is set, and returns its result."""
+    from orchestrator.utils.helpers import redact_secrets
+    errors: deque = deque(maxlen=STDERR_LINES)
+    done = threading.Event()
+
+    def drain() -> None:
+        for line in child.stderr:
+            errors.append(line.rstrip())
+
+    def watch() -> None:
+        if stop is None:
+            return
+        while not done.is_set():
+            if stop.wait(0.2):
+                try:
+                    child.stdin.write("stop\n")
+                    child.stdin.flush()
+                except (OSError, ValueError):
+                    pass
+                return
+    readers = [threading.Thread(target=drain, daemon=True)]
+    readers[0].start()
+    result: Optional[Dict[str, Any]] = None
+    try:
+        child.stdin.write(json.dumps(job) + "\n")
+        child.stdin.flush()
+        readers.append(threading.Thread(target=watch, daemon=True))   # a stop goes after the job, never before it
+        readers[-1].start()
+        for line in child.stdout:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            step = message.get("progress")
+            if progress is not None and isinstance(step, list) and len(step) == 3:
+                progress(int(step[0]), int(step[1]), str(step[2]))
+            if isinstance(message.get("result"), dict):
+                result = message["result"]
+    except (OSError, ValueError):
+        pass
+    finally:
+        done.set()
+        code = child.wait()
+        try:
+            child.stdin.close()
+        except OSError:
+            pass
+        for thread in readers:
+            thread.join(timeout=5)
+    if result is not None:
+        return result
+    tail = redact_secrets(" | ".join(list(errors)[-3:]))
+    return {"success": False, "outcome": "failure", "count": 0, "documents": 0, "skipped": [], "failed": [],
+            "stopped": False, "snapshot": None, "removed": [],
+            "message": f"The crawler ended unexpectedly (exit code {code}); the pages it stored stay"
+                       + (f": {tail}" if tail else "")}
+
+
+__all__ = ["MODELS_SECONDS", "STDERR_LINES", "ServiceKnowledge", "ServiceSnapshotNoRoom", "WRITE_SECONDS",
+           "settings_of"]
