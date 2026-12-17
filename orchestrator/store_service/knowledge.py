@@ -26,6 +26,11 @@ Requests (each answers for the caller only; protocol.py, channel.py):
   models are downloaded (unless offline) and loaded, with progress frames, {ready}.
 - `knowledge.holding` / `knowledge.untagged` {holder}: what a holder (a pack, a crawl) holds, as RAGManager counts it.
 - `knowledge.stop` {job}: ends the caller's own long call with that job token after its current step; {stopped}.
+- `knowledge.corrections`: the person's corrections, newest first, each with its state as it is now
+  (Core/knowledge_corrections.KnowledgeCorrections.records).
+- `knowledge.correction_plan` {source, chunk_index, wrong, corrected, ground}: the checked proposal for one excerpt,
+  {plan: {source, chunk_index, point_id, section, content, wrong, corrected, ground}}; the error `correction` says why
+  it cannot be carried out.
 
 Changes (each recorded in the person's AUDIT_FILE with the caller, the request's fields and the outcome; a text only
 by its length and sha256):
@@ -41,6 +46,14 @@ by its length and sha256):
   `knowledge.pack_leftovers` {holder, keep_sha256}: of an older version of a pack. {released, removed}.
 - `knowledge.snapshot_create` {name, before}: the snapshot taken before a change (a Deep Ingest), {snapshot}: its
   name, None while the knowledge base is empty; the error `snapshot_no_room` when it does not fit on the disk.
+- `knowledge.correct` {source, chunk_index, wrong, corrected, ground, content, proposed_by, entry}: the correction the
+  person accepted (`source`: the source's address as the plan names it), checked again here and carried out only on
+  the excerpt's text the person was shown (`content`); {correction}: its record in the person's record of corrections (knowledge_corrections.json in the person's folder).
+- `knowledge.correction_undo` {id, actor}: the person undoes a correction (actor `gui` or `cli`; anything else is the
+  error `not_person`); written to the record of changes before anything changes (the error `no_audit` when it cannot
+  be). {correction}.
+
+Corrections of Ditto's archive are not made here yet: the archive comes into the service with it (step 2c).
 
 A failure of the knowledge base answers the error `knowledge` (or `model_missing` when a model is not on this
 computer yet) with RAGManager's own message, which names no other person's data.
@@ -66,13 +79,17 @@ MODELS_FOLDER = ".models"
 E_KNOWLEDGE = "knowledge"
 E_MODEL_MISSING = "model_missing"
 E_SNAPSHOT_NO_ROOM = "snapshot_no_room"   # the snapshot before a change does not fit on the disk (its blocker)
+E_CORRECTION = "correction"     # a correction that cannot be carried out or undone (CorrectionError's text)
+E_NOT_PERSON = "not_person"     # only the person undoes a correction (PermissionError)
+E_NO_AUDIT = "no_audit"         # the record of changes cannot take the undo, so nothing was undone
 # The record of the changes of a person's knowledge base, in that person's folder (tools/audit.AuditLog: a hash chain;
 # the folder is the service's, the person reads it).
 AUDIT_FILE = "knowledge-audit.sqlite"
 READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source", "knowledge.snapshots",
-            "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop")
+            "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop",
+            "knowledge.corrections", "knowledge.correction_plan")
 WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
-             "knowledge.pack_leftovers", "knowledge.snapshot_create")
+             "knowledge.pack_leftovers", "knowledge.snapshot_create", "knowledge.correct", "knowledge.correction_undo")
 OPS = READ_OPS + WRITE_OPS
 # What only the framework's own documents carry (rag_manager.source_kind "docs"; ingest_codebase writes them).
 FRAMEWORK_SOURCE = "code:"
@@ -92,6 +109,10 @@ MAX_CONTENT = 16 * 1024 * 1024   # characters of one document or page
 
 class BadRequest(ValueError):
     """A request's field is not what the service takes."""
+
+
+class NoAudit(RuntimeError):
+    """The record of changes cannot take an undo (KnowledgeCorrections.undo's RuntimeError): nothing was undone."""
 
 
 def check_settings(raw: Any) -> Dict[str, Any]:
@@ -221,12 +242,23 @@ def prepare_models_folder(data_root: Path) -> Path:
 
 class _Person:
     """What the service keeps for one person: the settings, the RAGManager, the record of changes (AUDIT_FILE in the
-    person's folder) and the stop signals of the long calls running for that person."""
+    person's folder), the record of corrections (knowledge_corrections.json there) and the stop signals of the long
+    calls running for that person."""
 
     def __init__(self, folder: Path, config: PersonConfig, manager: Any):
         self.folder, self.config, self.manager = Path(folder), config, manager
         self.jobs: Dict[str, threading.Event] = {}
         self._audit: Any = None
+        self._corrections: Any = None
+
+    def corrections(self) -> Any:
+        """The person's corrections (Core/knowledge_corrections.KnowledgeCorrections) over this knowledge base; Ditto's
+        archive is not in the service yet, so its entries are not corrected here ("Ditto's archive is not
+        available")."""
+        if self._corrections is None:
+            from orchestrator.Core.knowledge_corrections import KnowledgeCorrections
+            self._corrections = KnowledgeCorrections(self.folder, lambda: self.manager, lambda: None)
+        return self._corrections
 
     def audit(self) -> Any:
         if self._audit is None:
@@ -274,6 +306,7 @@ class KnowledgeHost:
                     pass
 
     def handle(self, caller: Caller, folder: Path, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
+        from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         from orchestrator.utils.helpers import redact_secrets
@@ -291,6 +324,12 @@ class KnowledgeHost:
             return protocol.failure(E_MODEL_MISSING, redact_secrets(str(e)))
         except SnapshotNoRoom as e:
             return protocol.failure(E_SNAPSHOT_NO_ROOM, redact_secrets(str(e)))
+        except CorrectionError as e:
+            return protocol.failure(E_CORRECTION, redact_secrets(str(e)))
+        except PermissionError as e:
+            return protocol.failure(E_NOT_PERSON, redact_secrets(str(e)))
+        except NoAudit as e:
+            return protocol.failure(E_NO_AUDIT, redact_secrets(str(e)))
         except KnowledgeBaseError as e:
             return protocol.failure(E_KNOWLEDGE, redact_secrets(str(e)))
 
@@ -337,6 +376,11 @@ class KnowledgeHost:
                 return {"needed": needed, "gb": float(gb)}
             progress(phase="models")
             return {"ready": bool(manager.prepare_models())}
+        if op == "knowledge.corrections":
+            return {"corrections": plain(person.corrections().records())}
+        if op == "knowledge.correction_plan":
+            plan = person.corrections().plan_excerpt(*_correction_fields(request))
+            return {"plan": {field: getattr(plan, field) for field in PLAN_FIELDS}}
         raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
 
     # --- writing (2b): each change through the knowledge base's rules, and recorded ---
@@ -345,11 +389,12 @@ class KnowledgeHost:
                progress: Progress) -> Dict[str, Any]:
         """A change of the person's knowledge base; each one is recorded in the person's AUDIT_FILE, whether it
         succeeded or not (the content itself never: only how long it was and its sha256)."""
+        from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.rag.errors import KnowledgeBaseError
         arguments, run = self._prepare(person, op, request, progress)
         try:
             reply = run()
-        except KnowledgeBaseError as e:
+        except (KnowledgeBaseError, CorrectionError, PermissionError, NoAudit) as e:
             self._record(caller, person, op, arguments, "error", str(e))
             raise
         problem = str(reply.get("problem") or "")
@@ -454,6 +499,35 @@ class KnowledgeHost:
                 made = manager.create_snapshot(name, before)
                 return {"snapshot": made, "problem": "" if made else str(manager.last_error or "")}
             return {"name": name, "before": before}, snapshot_create
+        if op == "knowledge.correct":
+            from orchestrator.Core.rag_manager import source_id
+            source, chunk_index, wrong, corrected, ground = _correction_fields(request)
+            shown = _text(request, "content", limit=MAX_CONTENT, empty=True)
+            proposed_by = _text(request, "proposed_by", limit=200)
+            entry = _text(request, "entry", limit=200, empty=True)
+            arguments = {"source": source, "chunk_index": chunk_index, "wrong": wrong, "corrected": corrected,
+                         "ground": ground, "proposed_by": proposed_by, "entry": entry}
+
+            def correct() -> Dict[str, Any]:
+                from orchestrator.Core.knowledge_corrections import CorrectionError
+                corrections = person.corrections()
+                # Checked again here, and carried out only on the text the person was shown and accepted.
+                plan = corrections.plan_excerpt(source_id(source), chunk_index, wrong, corrected, ground)
+                if plan.content != shown:
+                    raise CorrectionError("The excerpt's text changed since it was shown; nothing was corrected.")
+                return {"correction": plain(corrections.apply_excerpt(plan, proposed_by, entry))}
+            return arguments, correct
+        if op == "knowledge.correction_undo":
+            correction_id = _text(request, "id", limit=64)
+            actor = _text(request, "actor", limit=32)
+
+            def undo() -> Dict[str, Any]:
+                try:   # the person's record of changes takes the undo before anything changes
+                    record = person.corrections().undo(correction_id, actor, person.audit())
+                except RuntimeError as e:
+                    raise NoAudit(str(e)) from None
+                return {"correction": plain(record)}
+            return {"id": correction_id, "actor": actor}, undo
         raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
 
     @staticmethod
@@ -469,6 +543,23 @@ class KnowledgeHost:
         finally:
             if job:
                 person.jobs.pop(job, None)
+
+
+# What a checked proposal for an excerpt carries (Core/knowledge_corrections.ExcerptPlan).
+PLAN_FIELDS = ("source", "chunk_index", "point_id", "section", "content", "wrong", "corrected", "ground")
+
+
+def _correction_fields(request: Dict[str, Any]) -> Tuple[str, int, str, str, str]:
+    """(source, chunk_index, wrong, corrected, ground) of a proposal; the words as given (they are matched in the
+    excerpt's text), checked by Core/knowledge_corrections.check_words."""
+    words = []
+    for key in ("wrong", "corrected", "ground"):
+        value = request.get(key, "")
+        if not isinstance(value, str) or len(value) > MAX_TEXT:
+            raise BadRequest(f"{key} must be a text of at most {MAX_TEXT} characters")
+        words.append(value)
+    return (_text(request, "source", limit=MAX_SOURCE), _number(request, "chunk_index", 0, 0, 10_000_000),
+            words[0], words[1], words[2])
 
 
 def _released(manager: Any, released: bool) -> Dict[str, Any]:
@@ -498,6 +589,7 @@ def _not_the_frameworks_own(source: str, metadata: Dict[str, Any]) -> None:
         raise BadRequest("the framework's own documents are indexed by the service itself (knowledge.index_docs)")
 
 
-__all__ = ["AUDIT_FILE", "BadRequest", "E_KNOWLEDGE", "E_MODEL_MISSING", "E_SNAPSHOT_NO_ROOM", "KnowledgeHost",
-           "MODELS_FOLDER", "OPS", "PersonConfig", "READ_OPS", "SETTINGS", "STORES", "WRITE_OPS", "check_settings",
-           "installation_folder", "plain", "prepare_models_folder"]
+__all__ = ["AUDIT_FILE", "BadRequest", "E_CORRECTION", "E_KNOWLEDGE", "E_MODEL_MISSING", "E_NOT_PERSON", "E_NO_AUDIT",
+           "E_SNAPSHOT_NO_ROOM", "KnowledgeHost", "MODELS_FOLDER", "NoAudit", "OPS", "PLAN_FIELDS", "PersonConfig",
+           "READ_OPS", "SETTINGS", "STORES", "WRITE_OPS", "check_settings", "installation_folder", "plain",
+           "prepare_models_folder"]

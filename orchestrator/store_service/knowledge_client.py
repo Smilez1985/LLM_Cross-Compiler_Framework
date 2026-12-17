@@ -13,6 +13,11 @@ person's own account.
 Deep Ingest (ingest_url) runs its crawler in a child process of the person's GUI or CLI (crawl_child.py), under the
 person's account and with the network, which hands each page to the service itself; a crash of the crawler stops
 neither the caller nor the service, and what was stored stays.
+
+ServiceCorrections is the person's corrections in the service, with the methods of Core/knowledge_corrections.
+KnowledgeCorrections: the service checks every proposal again, carries it out only on the text the person was shown,
+keeps the record of corrections and records the undo before anything changes. The answers "correction", "not_person"
+and "no_audit" are CorrectionError, PermissionError and RuntimeError, as KnowledgeCorrections raises them.
 """
 
 import json
@@ -26,7 +31,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
 from orchestrator.store_service import client
-from orchestrator.store_service.knowledge import E_KNOWLEDGE, E_MODEL_MISSING, E_SNAPSHOT_NO_ROOM, SETTINGS
+from orchestrator.store_service.knowledge import (E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT, E_NOT_PERSON,
+                                                  E_SNAPSHOT_NO_ROOM, PLAN_FIELDS, SETTINGS)
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
 MODELS_SECONDS = 60.0
@@ -75,6 +81,7 @@ class ServiceKnowledge:
 
     def _request(self, op: str, *, timeout: Optional[float] = None,
                  on_progress: Optional[Callable[[Dict[str, Any]], None]] = None, **fields: Any) -> Dict[str, Any]:
+        from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         settings = settings_of(getattr(self.framework, "config", None))
         extra: Dict[str, Any] = {"on_progress": on_progress} if on_progress is not None else {}
@@ -89,6 +96,12 @@ class ServiceKnowledge:
                 raise ServiceSnapshotNoRoom(str(e)) from None
             if e.code == E_KNOWLEDGE:
                 raise KnowledgeBaseError(str(e)) from None
+            if e.code == E_CORRECTION:
+                raise CorrectionError(str(e)) from None
+            if e.code == E_NOT_PERSON:
+                raise PermissionError(str(e)) from None
+            if e.code == E_NO_AUDIT:
+                raise RuntimeError(str(e)) from None
             raise
 
     def get_status(self) -> Dict[str, Any]:
@@ -271,6 +284,60 @@ class ServiceKnowledge:
         return bool(reply.get("ready"))
 
 
+class ServiceCorrections:
+    """The person's corrections in llmcf-store (module text), for one framework; the methods and results of
+    KnowledgeCorrections, so a caller does not tell the two apart. Ditto's archive comes into the service with step
+    2c: until then an archive entry is not corrected through the service (CorrectionError)."""
+
+    ARCHIVE_LATER = "Corrections of Ditto's archive are not made through llmcf-store yet; nothing was changed."
+
+    def __init__(self, knowledge: ServiceKnowledge):
+        self.knowledge = knowledge
+
+    def plan_excerpt(self, source_id: str, chunk_index: int, wrong: Any, corrected: Any, ground: Any) -> Any:
+        """The service's checked proposal for one excerpt (an ExcerptPlan), or CorrectionError: why not."""
+        from orchestrator.Core.knowledge_corrections import CorrectionError, ExcerptPlan
+        plan = self.knowledge._request("knowledge.correction_plan", source=source_id, chunk_index=int(chunk_index),
+                                       wrong=str(wrong or ""), corrected=str(corrected or ""),
+                                       ground=str(ground or "")).get("plan")
+        if not isinstance(plan, dict) or any(field not in plan for field in PLAN_FIELDS):
+            raise CorrectionError("The store service answered without the checked proposal; nothing was changed.")
+        return ExcerptPlan(**{field: plan[field] for field in PLAN_FIELDS})
+
+    def apply_excerpt(self, plan: Any, proposed_by: str, entry_id: str = "") -> Dict[str, Any]:
+        """Carries out the correction the person accepted, on the excerpt's text as it was shown (plan.content); the
+        record of it, or CorrectionError when the excerpt changed since (nothing changed)."""
+        reply = self.knowledge._request("knowledge.correct", timeout=WRITE_SECONDS, source=plan.source,
+                                        chunk_index=int(plan.chunk_index), wrong=plan.wrong, corrected=plan.corrected,
+                                        ground=plan.ground, content=plan.content, proposed_by=str(proposed_by or "?"),
+                                        entry=str(entry_id or ""))
+        return dict(reply.get("correction") or {})
+
+    def plan_archive(self, entry_id: str, action: str, value: Any = "", sentence: Any = "",
+                     sources: Optional[List[str]] = None, ground: Any = "") -> Any:
+        from orchestrator.Core.knowledge_corrections import CorrectionError
+        raise CorrectionError(self.ARCHIVE_LATER)
+
+    def apply_archive(self, plan: Any, proposed_by: str) -> Dict[str, Any]:
+        from orchestrator.Core.knowledge_corrections import CorrectionError
+        raise CorrectionError(self.ARCHIVE_LATER)
+
+    def records(self) -> List[Dict[str, Any]]:
+        """Every correction, newest first, each with its state as it is now (applied, undone or outdated)."""
+        return [dict(r) for r in self.knowledge._request("knowledge.corrections").get("corrections") or []
+                if isinstance(r, dict)]
+
+    def get(self, correction_id: str) -> Optional[Dict[str, Any]]:
+        return next((r for r in self.records() if r.get("id") == correction_id), None)
+
+    def undo(self, correction_id: str, actor: str, audit: Any = None) -> Dict[str, Any]:
+        """The person undoes a correction (actor gui or cli). The service records it in the person's record of
+        changes before anything changes, so `audit` (the caller's own log) is not written."""
+        reply = self.knowledge._request("knowledge.correction_undo", timeout=WRITE_SECONDS, id=correction_id,
+                                        actor=str(actor or ""))
+        return dict(reply.get("correction") or {})
+
+
 def _config_of(config: Any) -> Dict[str, Any]:
     """What the child needs of the person's settings: the folder of a ConfigManager (the child reads the same files),
     or the values of another settings object (a dict in tests)."""
@@ -347,5 +414,5 @@ def _follow_child(child: Any, job: Dict[str, Any], stop: Optional[threading.Even
                        + (f": {tail}" if tail else "")}
 
 
-__all__ = ["MODELS_SECONDS", "STDERR_LINES", "ServiceKnowledge", "ServiceSnapshotNoRoom", "WRITE_SECONDS",
-           "settings_of"]
+__all__ = ["MODELS_SECONDS", "STDERR_LINES", "ServiceCorrections", "ServiceKnowledge", "ServiceSnapshotNoRoom",
+           "WRITE_SECONDS", "settings_of"]
