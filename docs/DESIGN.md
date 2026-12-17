@@ -5412,6 +5412,27 @@ each with its design, tests, documentation and commit, and the switch to the ser
 Now in: [Secrets, sign-in and accounts](#secrets-sign-in-and-accounts) (the row of the account `llmcf`, step (2)) and the
 [roadmap](ROADMAP.md)
 
+### Round 150
+
+<a id="decision-round-150"></a>
+Decided 2026-12-17, on a text about local and cloud prompt caches the maintainer brought, asking what it means for
+llmcf. Compared with what is there: the prompt cache in RAM (`--cache-ram`, one slot) and
+`cache_prompt` in the gateway are built, the cache in slot files on disk is planned ([decision](#decision-round-121)),
+and the stable prefix for the providers that cache by themselves is built (`llm/cloud_cache.py`). A response cache in
+front of a cloud API (the same or a similar prompt answered from disk) is not planned: Ditto works with tools, so the
+same words can need another answer after a file, a build or the knowledge base changed, a repeated request in a tool
+loop is a fault that such a cache would hide, and it would keep prompts and answers on disk. The gap found was DeepSeek:
+it has no preset, so it can only be entered as a custom server. Asked whether to plan it, the maintainer chose "DeepSeek
+Zeile planen". DeepSeek's documentation (read on 2026-12-17: the context caching guide
+https://api-docs.deepseek.com/guides/kv_cache, the chat completion reference
+https://api-docs.deepseek.com/api/create-chat-completion and the pricing page
+https://api-docs.deepseek.com/quick_start/pricing; none carries a date of its own) says the cache is on for everyone, by
+prefix, on disk, without a parameter, best effort, cleared after hours to days when unused; `prompt_tokens` is
+`prompt_cache_hit_tokens` plus `prompt_cache_miss_tokens`, and `prompt_tokens_details.cached_tokens` is the same as the
+hits, so the adapter's existing reading counts them already.
+
+Now in: the [roadmap](ROADMAP.md) (Ditto's context)
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

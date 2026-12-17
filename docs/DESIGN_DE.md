@@ -5720,6 +5720,28 @@ letzten Teil.
 Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos `llmcf`, Schritt (2)) und
 der [Roadmap](ROADMAP_DE.md)
 
+### Runde 150
+
+<a id="decision-round-150"></a>
+Entschieden am 2026-12-17, zu einem Text über lokale und Cloud-Prompt-Caches, den der Maintainer mitbrachte, mit der
+Frage, was er für llmcf bedeutet. Verglichen mit dem, was da ist: Der Prompt-Cache im RAM
+(`--cache-ram`, ein Slot) und `cache_prompt` im Gateway sind gebaut, der Cache in Slot-Dateien auf der Platte ist geplant
+([Entscheidung](#decision-round-121)), und der stabile Präfix für die Anbieter, die von selbst cachen, ist gebaut
+(`llm/cloud_cache.py`). Ein Antwort-Cache vor einer Cloud-API (derselbe oder ein ähnlicher Prompt von der Platte
+beantwortet) ist nicht geplant: Ditto arbeitet mit Tools, also können dieselben Worte nach einer Änderung an einer Datei,
+einem Build oder der Wissensbasis eine andere Antwort brauchen, eine wiederholte Anfrage in einer Tool-Schleife ist ein
+Fehler, den so ein Cache verstecken würde, und er hielte Prompts und Antworten auf der Platte. Die gefundene Lücke war
+DeepSeek: Es hat kein Preset und lässt sich nur als eigener Server eintragen. Gefragt, ob es geplant werden soll, wählte
+der Maintainer die geplante DeepSeek-Zeile. DeepSeeks Dokumentation (gelesen am 2026-12-17: die Anleitung zum Context Caching
+https://api-docs.deepseek.com/guides/kv_cache, die Referenz der Chat Completion
+https://api-docs.deepseek.com/api/create-chat-completion und die Preisseite
+https://api-docs.deepseek.com/quick_start/pricing; keine trägt ein eigenes Datum) sagt, dass der Cache für alle an ist,
+nach Präfix, auf der Platte, ohne Parameter, nach bestem Bemühen, und nach Stunden bis Tagen ohne Nutzung geleert wird;
+`prompt_tokens` ist `prompt_cache_hit_tokens` plus `prompt_cache_miss_tokens`, und `prompt_tokens_details.cached_tokens`
+ist gleich den Treffern, also zählt das bestehende Lesen des Adapters sie schon.
+
+Jetzt in: der [Roadmap](ROADMAP_DE.md) (Dittos Kontext)
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für
