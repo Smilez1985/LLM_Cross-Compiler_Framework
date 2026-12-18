@@ -112,8 +112,11 @@ class FakeSSHServer(paramiko.ServerInterface):
             self.keys.add(command.split("ssh-ed25519 ", 1)[1].split(" ", 1)[0])
 
         def finish():  # after the exec request was acknowledged
-            channel.send_exit_status(0)
-            channel.close()
+            try:
+                channel.send_exit_status(0)
+                channel.close()
+            except (EOFError, OSError, paramiko.SSHException):
+                pass   # the client got its answer and hung up first: as with a real server, nothing is left to close
         threading.Timer(0.05, finish).start()
         return True
 
@@ -126,6 +129,7 @@ def ssh_server():
     listener.bind(("127.0.0.1", 0))
     listener.listen(5)
     stop = threading.Event()
+    transports = []   # each connection's, closed when the test ends (none outlives it)
 
     def serve():
         listener.settimeout(0.2)
@@ -137,6 +141,7 @@ def ssh_server():
                     break
                 continue
             transport = paramiko.Transport(conn)
+            transports.append(transport)
             transport.add_server_key(host_key)
             try:
                 transport.start_server(server=server)
@@ -148,6 +153,9 @@ def ssh_server():
     yield SimpleServer(listener.getsockname()[1], host_key, server)
     stop.set()
     listener.close()
+    thread.join(timeout=2)
+    for transport in transports:
+        transport.close()
 
 
 class SimpleServer:
