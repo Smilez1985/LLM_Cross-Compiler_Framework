@@ -31,6 +31,14 @@ Requests (each answers for the caller only; protocol.py, channel.py):
 - `knowledge.correction_plan` {source, chunk_index, wrong, corrected, ground}: the checked proposal for one excerpt,
   {plan: {source, chunk_index, point_id, section, content, wrong, corrected, ground}}; the error `correction` says why
   it cannot be carried out.
+- `knowledge.snapshot_files`: every snapshot, oldest first, {name, file_name, path, size_bytes, modified}
+  (Core/knowledge_snapshots.list_snapshots of the person's snapshot folder in the service).
+- `knowledge.snapshot_room` {estimate}: the room on the disk for the next snapshot (of `estimate` bytes, or as the
+  knowledge base estimates it): {estimate, folder_bytes, verdict, free, sentence, line, warning}.
+- `knowledge.snapshot_plan` {names}: the deletion plan of these snapshots (every one without names), {plan} (None
+  when there are none); a name that is not a snapshot is the error `not_found`.
+- `knowledge.trash` / `knowledge.trash_plan` {ids}: the service's own trash of the person (`.trash` and
+  `tool_trash.json` in the person's folder; Core/trash.Trash), its entries and the plan to empty it.
 
 Changes (each recorded in the person's AUDIT_FILE with the caller, the request's fields and the outcome; a text only
 by its length and sha256):
@@ -48,10 +56,24 @@ by its length and sha256):
   name, None while the knowledge base is empty; the error `snapshot_no_room` when it does not fit on the disk.
 - `knowledge.correct` {source, chunk_index, wrong, corrected, ground, content, proposed_by, entry}: the correction the
   person accepted (`source`: the source's address as the plan names it), checked again here and carried out only on
-  the excerpt's text the person was shown (`content`); {correction}: its record in the person's record of corrections (knowledge_corrections.json in the person's folder).
+  the excerpt's text the person was shown (`content`); {correction}: its record in the person's record of
+  corrections (knowledge_corrections.json in the person's folder).
 - `knowledge.correction_undo` {id, actor}: the person undoes a correction (actor `gui` or `cli`; anything else is the
   error `not_person`); written to the record of changes before anything changes (the error `no_audit` when it cannot
   be). {correction}.
+
+- `knowledge.snapshot_restore` {name, backup, job}: replaces the knowledge base with the snapshot, after the backup of
+  what it holds now (RAGManager.restore_snapshot); `knowledge.stop` with the job token before the knowledge base is
+  replaced cancels it. {restored, backup, chunks, problem, blocker}.
+- `knowledge.snapshot_delete` {names, mode, actor, channel, plan_sha256}: exactly the snapshots of the plan the person
+  accepted in the framework's own window (actor and channel as Core/deletion.AcceptedDeletion takes them), into the
+  service's trash or for good; the plan is built again here and must have the accepted sha256 (the error
+  `plan_changed` otherwise); recorded before anything goes (Core/knowledge_snapshots.delete_snapshots).
+  {done, freed_bytes, trash_ids, failed, remaining}.
+- `knowledge.trash_restore` {id, actor}: an entry of the service's trash goes back where it was, {restored}: its name.
+- `knowledge.trash_empty` {ids, actor, channel, plan_sha256}: the trash entries of the accepted plan are deleted for
+  good, recorded first (Trash.empty). {deleted, freed_bytes, failed, remaining}. A failure of the trash is the
+  error `trash` with Trash's own text.
 
 Corrections of Ditto's archive are not made here yet: the archive comes into the service with it (step 2c).
 
@@ -81,15 +103,21 @@ E_MODEL_MISSING = "model_missing"
 E_SNAPSHOT_NO_ROOM = "snapshot_no_room"   # the snapshot before a change does not fit on the disk (its blocker)
 E_CORRECTION = "correction"     # a correction that cannot be carried out or undone (CorrectionError's text)
 E_NOT_PERSON = "not_person"     # only the person undoes a correction (PermissionError)
-E_NO_AUDIT = "no_audit"         # the record of changes cannot take the undo, so nothing was undone
+E_NO_AUDIT = "no_audit"         # the record of changes cannot take the change, so nothing was changed
+E_PLAN_CHANGED = "plan_changed" # what would be deleted changed since the person saw the list (Core/deletion)
+E_NOT_FOUND = "not_found"       # a snapshot name the person's snapshot folder does not hold
+E_TRASH = "trash"               # the service's trash refused (Core/trash.TrashError's text)
 # The record of the changes of a person's knowledge base, in that person's folder (tools/audit.AuditLog: a hash chain;
 # the folder is the service's, the person reads it).
 AUDIT_FILE = "knowledge-audit.sqlite"
 READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source", "knowledge.snapshots",
             "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop",
-            "knowledge.corrections", "knowledge.correction_plan")
+            "knowledge.corrections", "knowledge.correction_plan", "knowledge.snapshot_files", "knowledge.snapshot_room",
+            "knowledge.snapshot_plan", "knowledge.trash", "knowledge.trash_plan")
 WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
-             "knowledge.pack_leftovers", "knowledge.snapshot_create", "knowledge.correct", "knowledge.correction_undo")
+             "knowledge.pack_leftovers", "knowledge.snapshot_create", "knowledge.correct", "knowledge.correction_undo",
+             "knowledge.snapshot_restore", "knowledge.snapshot_delete", "knowledge.trash_restore",
+             "knowledge.trash_empty")
 OPS = READ_OPS + WRITE_OPS
 # What only the framework's own documents carry (rag_manager.source_kind "docs"; ingest_codebase writes them).
 FRAMEWORK_SOURCE = "code:"
@@ -112,7 +140,11 @@ class BadRequest(ValueError):
 
 
 class NoAudit(RuntimeError):
-    """The record of changes cannot take an undo (KnowledgeCorrections.undo's RuntimeError): nothing was undone."""
+    """The record of changes cannot take a change it must hold first (an undo, a deletion): nothing was changed."""
+
+
+class NotFound(ValueError):
+    """A snapshot name the person's snapshot folder does not hold."""
 
 
 def check_settings(raw: Any) -> Dict[str, Any]:
@@ -250,6 +282,16 @@ class _Person:
         self.jobs: Dict[str, threading.Event] = {}
         self._audit: Any = None
         self._corrections: Any = None
+        self._trash: Any = None
+
+    def trash(self) -> Any:
+        """The service's own trash of the person (Core/trash.Trash in the person's folder: `.trash` and
+        `tool_trash.json`), which only the service writes; its restores and its emptying go to the record of changes.
+        Its index is not signed: no program of the person's account can write the folder."""
+        if self._trash is None:
+            from orchestrator.Core.trash import Trash
+            self._trash = Trash(self.folder, audit=self.audit())
+        return self._trash
 
     def corrections(self) -> Any:
         """The person's corrections (Core/knowledge_corrections.KnowledgeCorrections) over this knowledge base; Ditto's
@@ -306,8 +348,10 @@ class KnowledgeHost:
                     pass
 
     def handle(self, caller: Caller, folder: Path, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
+        from orchestrator.Core.deletion import PlanChanged
         from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
+        from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         from orchestrator.utils.helpers import redact_secrets
         op = str(request.get("op"))
@@ -330,6 +374,12 @@ class KnowledgeHost:
             return protocol.failure(E_NOT_PERSON, redact_secrets(str(e)))
         except NoAudit as e:
             return protocol.failure(E_NO_AUDIT, redact_secrets(str(e)))
+        except PlanChanged as e:
+            return protocol.failure(E_PLAN_CHANGED, redact_secrets(str(e)))
+        except NotFound as e:
+            return protocol.failure(E_NOT_FOUND, redact_secrets(str(e)))
+        except TrashError as e:
+            return protocol.failure(E_TRASH, redact_secrets(f"{e.code}: {e}"))
         except KnowledgeBaseError as e:
             return protocol.failure(E_KNOWLEDGE, redact_secrets(str(e)))
 
@@ -381,6 +431,27 @@ class KnowledgeHost:
         if op == "knowledge.correction_plan":
             plan = person.corrections().plan_excerpt(*_correction_fields(request))
             return {"plan": {field: getattr(plan, field) for field in PLAN_FIELDS}}
+        if op == "knowledge.snapshot_files":
+            from orchestrator.Core.knowledge_snapshots import list_snapshots
+            return {"snapshots": [{"name": f.name, "file_name": f.file_name, "path": str(f.path),
+                                   "size_bytes": f.size_bytes, "modified": f.modified}
+                                  for f in list_snapshots(Path(manager.snapshot_dir))]}
+        if op == "knowledge.snapshot_room":
+            return {"room": _room(manager, request)}
+        if op == "knowledge.snapshot_plan":
+            from orchestrator.Core.knowledge_snapshots import snapshot_plan
+            names = _names(request, "names", allow_none=True)
+            try:
+                plan = snapshot_plan(Path(manager.snapshot_dir), names)
+            except ValueError as e:
+                raise NotFound(str(e)) from None
+            return {"plan": plan.model_dump(mode="json") if plan is not None else None}
+        if op == "knowledge.trash":
+            trash = person.trash()
+            return {"entries": [{**e.model_dump(mode="json"), "present": trash.present(e)} for e in trash.entries()]}
+        if op == "knowledge.trash_plan":
+            plan = person.trash().plan(_names(request, "ids", allow_none=True))
+            return {"plan": plan.model_dump(mode="json") if plan is not None else None}
         raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
 
     # --- writing (2b): each change through the knowledge base's rules, and recorded ---
@@ -389,12 +460,14 @@ class KnowledgeHost:
                progress: Progress) -> Dict[str, Any]:
         """A change of the person's knowledge base; each one is recorded in the person's AUDIT_FILE, whether it
         succeeded or not (the content itself never: only how long it was and its sha256)."""
+        from orchestrator.Core.deletion import PlanChanged
         from orchestrator.Core.knowledge_corrections import CorrectionError
+        from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import KnowledgeBaseError
         arguments, run = self._prepare(person, op, request, progress)
         try:
             reply = run()
-        except (KnowledgeBaseError, CorrectionError, PermissionError, NoAudit) as e:
+        except (KnowledgeBaseError, CorrectionError, PermissionError, NoAudit, PlanChanged, NotFound, TrashError) as e:
             self._record(caller, person, op, arguments, "error", str(e))
             raise
         problem = str(reply.get("problem") or "")
@@ -528,7 +601,75 @@ class KnowledgeHost:
                     raise NoAudit(str(e)) from None
                 return {"correction": plain(record)}
             return {"id": correction_id, "actor": actor}, undo
+        if op == "knowledge.snapshot_restore":
+            name = _text(request, "name", limit=200)
+            backup = _text(request, "backup", limit=100, empty=True) or None
+            job = _text(request, "job", limit=64, empty=True)
+
+            def restore() -> Dict[str, Any]:
+                stop = threading.Event()
+                progress(phase="restore")
+                with self._job(person, job, stop):
+                    restored = manager.restore_snapshot(name, backup=backup, proceed=lambda: not stop.is_set())
+                problem = "" if restored else str(getattr(manager, "last_restore_problem", "") or "")
+                return {"restored": bool(restored), "backup": getattr(manager, "last_backup", None),
+                        "chunks": int(getattr(manager, "last_restored_chunks", 0) or 0), "problem": problem,
+                        "blocker": str(getattr(manager, "last_restore_blocker", "") or "")}
+            return {"name": name, "backup": backup or ""}, restore
+        if op in ("knowledge.snapshot_delete", "knowledge.trash_empty"):
+            return self._deletion(person, op, request)
+        if op == "knowledge.trash_restore":
+            entry_id = _text(request, "id", limit=64)
+            actor = _text(request, "actor", limit=32)
+            return {"id": entry_id, "actor": actor}, lambda: {"restored": person.trash().restore(entry_id, actor).name}
         raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
+
+    @staticmethod
+    def _deletion(person: _Person, op: str,
+                  request: Dict[str, Any]) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
+        """A deletion the person accepted in the framework's own window (snapshots, or entries of the service's
+        trash): the plan is built again here from what is on disk and must be the accepted one (its sha256), then the
+        store's own delete checks the person, records the deletion first and deletes exactly that."""
+        from orchestrator.Core.deletion import AcceptedDeletion, PlanChanged
+        snapshots = op == "knowledge.snapshot_delete"
+        names = _names(request, "names" if snapshots else "ids")
+        mode = _text(request, "mode", limit=16) if snapshots else "permanent"
+        actor = _text(request, "actor", limit=32)
+        channel = _text(request, "channel", limit=64, empty=True)
+        accepted_sha = _text(request, "plan_sha256", limit=64)
+        arguments = {"names" if snapshots else "ids": names, "mode": mode, "actor": actor, "channel": channel}
+
+        def delete() -> Dict[str, Any]:
+            from orchestrator.Core.knowledge_snapshots import delete_snapshots, snapshot_plan
+            folder = Path(person.manager.snapshot_dir)
+            if snapshots:
+                try:
+                    current = snapshot_plan(folder, names)
+                except ValueError:
+                    current = None
+            else:
+                current = person.trash().plan(names)
+            what = "the list of knowledge snapshots" if snapshots else "the trash"
+            if current is None or current.sha256() != accepted_sha:
+                raise PlanChanged(what)
+            try:
+                accepted = AcceptedDeletion(current, mode, actor, channel)
+            except ValueError as e:
+                raise BadRequest(str(e)) from None
+            try:
+                if snapshots:
+                    done = delete_snapshots(folder, accepted, trash=person.trash(), audit=person.audit())
+                    return {"done": list(done.done), "freed_bytes": int(done.freed_bytes),
+                            "trash_ids": list(done.trash_ids), "failed": [list(f) for f in done.failed],
+                            "remaining": plain(done.remaining)}
+                emptied = person.trash().empty(accepted)
+            except RuntimeError as e:
+                if isinstance(e, PlanChanged):
+                    raise
+                raise NoAudit(str(e)) from None
+            return {"deleted": list(emptied.deleted), "freed_bytes": int(emptied.freed_bytes),
+                    "failed": [list(f) for f in emptied.failed], "remaining": plain(emptied.remaining)}
+        return arguments, delete
 
     @staticmethod
     @contextmanager
@@ -562,6 +703,31 @@ def _correction_fields(request: Dict[str, Any]) -> Tuple[str, int, str, str, str
             words[0], words[1], words[2])
 
 
+def _names(request: Dict[str, Any], key: str, *, allow_none: bool = False) -> Any:
+    """A list of names (snapshots, trash entries): at least one unless `allow_none` lets it be missing (None)."""
+    value = request.get(key)
+    if value is None and allow_none:
+        return None
+    if not isinstance(value, list) or not 0 < len(value) <= 1000 or not all(
+            isinstance(v, str) and 0 < len(v) <= 300 for v in value):
+        raise BadRequest(f"{key} must be a list of 1 to 1000 names")
+    return list(value)
+
+
+def _room(manager: Any, request: Dict[str, Any]) -> Dict[str, Any]:
+    """The room for the next snapshot as the person's listings show it (knowledge_snapshots.SnapshotRoom and
+    SnapshotDisk): of `estimate` bytes, or as the knowledge base estimates it."""
+    from orchestrator.Core.knowledge_snapshots import SnapshotDisk
+    estimate = request.get("estimate")
+    if estimate is not None and (isinstance(estimate, bool) or not isinstance(estimate, int) or estimate < 0):
+        raise BadRequest("estimate must be a number of bytes")
+    room = manager.snapshot_room(estimate)
+    disk = SnapshotDisk(total=room.folder_bytes, room=room) if room.check is not None else None
+    return {"estimate": int(room.estimate), "folder_bytes": int(room.folder_bytes), "verdict": room.verdict,
+            "free": int(room.free), "sentence": room.sentence(), "line": disk.line() if disk else "",
+            "warning": disk.warning() if disk else ""}
+
+
 def _released(manager: Any, released: bool) -> Dict[str, Any]:
     return {"released": bool(released), "removed": [str(s) for s in getattr(manager, "last_released", []) or []],
             "problem": "" if released else str(getattr(manager, "last_error", "") or "the knowledge base could not be "
@@ -589,7 +755,8 @@ def _not_the_frameworks_own(source: str, metadata: Dict[str, Any]) -> None:
         raise BadRequest("the framework's own documents are indexed by the service itself (knowledge.index_docs)")
 
 
-__all__ = ["AUDIT_FILE", "BadRequest", "E_CORRECTION", "E_KNOWLEDGE", "E_MODEL_MISSING", "E_NOT_PERSON", "E_NO_AUDIT",
-           "E_SNAPSHOT_NO_ROOM", "KnowledgeHost", "MODELS_FOLDER", "NoAudit", "OPS", "PLAN_FIELDS", "PersonConfig",
+__all__ = ["AUDIT_FILE", "BadRequest", "E_CORRECTION", "E_KNOWLEDGE", "E_MODEL_MISSING", "E_NOT_FOUND", "E_NOT_PERSON",
+           "E_NO_AUDIT", "E_PLAN_CHANGED", "E_SNAPSHOT_NO_ROOM", "E_TRASH", "KnowledgeHost", "MODELS_FOLDER", "NoAudit",
+           "NotFound", "OPS", "PLAN_FIELDS", "PersonConfig",
            "READ_OPS", "SETTINGS", "STORES", "WRITE_OPS", "check_settings", "installation_folder", "plain",
            "prepare_models_folder"]

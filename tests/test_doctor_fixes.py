@@ -548,11 +548,13 @@ def test_the_facts_vocabulary_has_no_snapshot_count_and_no_deleting_healing():
 
 def test_nothing_calls_the_snapshot_pruning():
     """Deleting snapshots is the person's clean-up (WP7): only the CLI's question at a terminal and the GUI's deletion
-    dialog call it (the RAG manager's method only hands the accepted plan on); nothing deletes by count or age."""
+    dialog call it (the RAG manager's method only hands the accepted plan on, and the store service llmcf-store
+    carries out the plan the person accepted in those windows after building it again: knowledge.snapshot_delete);
+    nothing deletes by count or age."""
     callers = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "orchestrator").rglob("*.py")
                      if "delete_snapshots(" in p.read_text(encoding="utf-8").replace("def delete_snapshots(", ""))
     assert callers == ["orchestrator/Core/rag_manager.py", "orchestrator/cli.py",
-                       "orchestrator/gui/knowledge_snapshots_window.py"]
+                       "orchestrator/gui/knowledge_snapshots_window.py", "orchestrator/store_service/knowledge.py"]
     hits = [p.relative_to(REPO).as_posix() for p in (REPO / "orchestrator").rglob("*.py")
             if "_prune_snapshots" in p.read_text(encoding="utf-8")]
     assert hits == []

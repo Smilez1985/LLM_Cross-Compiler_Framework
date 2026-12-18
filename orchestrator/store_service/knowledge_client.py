@@ -18,6 +18,12 @@ ServiceCorrections is the person's corrections in the service, with the methods 
 KnowledgeCorrections: the service checks every proposal again, carries it out only on the text the person was shown,
 keeps the record of corrections and records the undo before anything changes. The answers "correction", "not_person"
 and "no_audit" are CorrectionError, PermissionError and RuntimeError, as KnowledgeCorrections raises them.
+
+The snapshots are the service's too: listing them (snapshot_files), the room for the next one (snapshot_room),
+restoring one (restore_snapshot) and deleting exactly those of the plan the person accepted (snapshot_plan,
+delete_snapshots), into the service's own trash of the person, which ServiceTrash lists, restores from and empties.
+The answers "plan_changed", "not_found" and "trash" are PlanChanged, ValueError and TrashError, as the framework's
+own stores raise them.
 """
 
 import json
@@ -26,13 +32,17 @@ import subprocess
 import sys
 import threading
 from collections import deque
+from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
+from orchestrator.Core.deletion import PlanChanged
 from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
 from orchestrator.store_service import client
-from orchestrator.store_service.knowledge import (E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT, E_NOT_PERSON,
-                                                  E_SNAPSHOT_NO_ROOM, PLAN_FIELDS, SETTINGS)
+from orchestrator.store_service.knowledge import (E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT, E_NOT_FOUND,
+                                                  E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM, E_TRASH,
+                                                  PLAN_FIELDS, SETTINGS)
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
 MODELS_SECONDS = 60.0
@@ -49,6 +59,34 @@ class ServiceSnapshotNoRoom(SnapshotNoRoom):
         Exception.__init__(self, message)
         self.room = None
         self.next = FREE_SPACE_STEP
+
+
+class ServicePlanChanged(PlanChanged):
+    """The service's answer `plan_changed`: PlanChanged with the service's text."""
+
+    def __init__(self, message: str):
+        RuntimeError.__init__(self, message)
+
+
+@dataclass(frozen=True)
+class ServiceSnapshotRoom:
+    """The room for the next snapshot as the service tells it, with what knowledge_snapshots.SnapshotRoom offers its
+    callers (estimate, folder_bytes, verdict, fits, free, sentence()) and the listings' disk line and warning
+    (SnapshotDisk.line and warning)."""
+    estimate: int
+    folder_bytes: int
+    verdict: str
+    free: int
+    text: str
+    line: str = ""
+    warning: str = ""
+
+    @property
+    def fits(self) -> bool:
+        return self.verdict != "does_not_fit"
+
+    def sentence(self) -> str:
+        return self.text
 
 
 def settings_of(config: Any) -> Dict[str, Any]:
@@ -78,10 +116,16 @@ class ServiceKnowledge:
         self._call = call or client.call
         self.last_error = ""        # as RAGManager.last_error: why the last change was not made
         self.last_released: List[str] = []   # as RAGManager.last_released: the sources the last release removed
+        # as RAGManager's: what the last restore did (restore_snapshot)
+        self.last_backup: Optional[str] = None
+        self.last_restored_chunks = 0
+        self.last_restore_problem = ""
+        self.last_restore_blocker = ""
 
     def _request(self, op: str, *, timeout: Optional[float] = None,
                  on_progress: Optional[Callable[[Dict[str, Any]], None]] = None, **fields: Any) -> Dict[str, Any]:
         from orchestrator.Core.knowledge_corrections import CorrectionError
+        from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         settings = settings_of(getattr(self.framework, "config", None))
         extra: Dict[str, Any] = {"on_progress": on_progress} if on_progress is not None else {}
@@ -102,6 +146,13 @@ class ServiceKnowledge:
                 raise PermissionError(str(e)) from None
             if e.code == E_NO_AUDIT:
                 raise RuntimeError(str(e)) from None
+            if e.code == E_PLAN_CHANGED:
+                raise ServicePlanChanged(str(e)) from None
+            if e.code == E_NOT_FOUND:
+                raise ValueError(str(e)) from None
+            if e.code == E_TRASH:
+                code, _, text = str(e).partition(": ")
+                raise TrashError(text or str(e), code=code if text else "failed") from None
             raise
 
     def get_status(self) -> Dict[str, Any]:
@@ -173,17 +224,25 @@ class ServiceKnowledge:
         `root_path` is refused). Setting `stop` ends it after the current file, through `knowledge.stop`."""
         if root_path is not None:
             raise ValueError("the service indexes the framework it runs from, never another folder")
-        job = os.urandom(12).hex()
-
         def on_progress(found: Dict[str, Any]) -> None:
             if progress is not None and found.get("phase") == "index":
                 progress(int(found.get("file") or 0), int(found.get("files") or 0), str(found.get("name") or ""))
+        with self._job(stop.is_set if stop is not None else None) as job:
+            reply = self._request("knowledge.index_docs", timeout=WRITE_SECONDS, on_progress=on_progress,
+                                  include_code=include_code, job=job)
+        return dict(reply.get("result") or {})
+
+    @contextmanager
+    def _job(self, cancelled: Optional[Callable[[], bool]]) -> Generator[str, None, None]:
+        """A job token for a long call; while it runs, a watcher asks `cancelled` every 0.2 seconds and, once it is
+        true, ends the call through `knowledge.stop` (on a connection of its own) after its current step."""
+        job = os.urandom(12).hex()
         done = threading.Event()
         watcher = None
-        if stop is not None:
+        if cancelled is not None:
             def watch() -> None:
-                while not done.is_set():
-                    if stop.wait(0.2):
+                while not done.wait(0.2):
+                    if cancelled():
                         try:
                             self._request("knowledge.stop", job=job)
                         except Exception:  # noqa: BLE001 - the call then runs to its end, as without a stop
@@ -192,13 +251,11 @@ class ServiceKnowledge:
             watcher = threading.Thread(target=watch, name="llmcf-store-stop", daemon=True)
             watcher.start()
         try:
-            reply = self._request("knowledge.index_docs", timeout=WRITE_SECONDS, on_progress=on_progress,
-                                  include_code=include_code, job=job)
+            yield job
         finally:
             done.set()
             if watcher is not None:
                 watcher.join(timeout=5)
-        return dict(reply.get("result") or {})
 
     def release_holder(self, holder: str, sources: Optional[Callable[[str], bool]] = None) -> bool:
         """As RAGManager.release_holder with `sources` (the sources it lets go of: the ones of list_sources the
@@ -253,6 +310,69 @@ class ServiceKnowledge:
         return str(made) if made else None
 
     # --- Deep Ingest: the crawler in a child process ---
+
+    # --- snapshots (2b): the service's own, listed, restored and deleted there ---
+
+    def snapshot_files(self) -> List[Any]:
+        """Every snapshot, oldest first, as knowledge_snapshots.SnapshotFile (its path is the service's, in the
+        person's folder, which the person reads)."""
+        from orchestrator.Core.knowledge_snapshots import SnapshotFile
+        return [SnapshotFile(name=str(f.get("name") or ""), path=Path(str(f.get("path") or "")),
+                             size_bytes=int(f.get("size_bytes") or 0), modified=float(f.get("modified") or 0.0))
+                for f in self._request("knowledge.snapshot_files").get("snapshots") or [] if isinstance(f, dict)]
+
+    def snapshot_room(self, estimate: Optional[int] = None) -> ServiceSnapshotRoom:
+        """As RAGManager.snapshot_room: the room for the next snapshot (of `estimate` bytes, or as the knowledge
+        base estimates it)."""
+        room = dict(self._request("knowledge.snapshot_room", estimate=estimate).get("room") or {})
+        return ServiceSnapshotRoom(
+            estimate=int(room.get("estimate") or 0), folder_bytes=int(room.get("folder_bytes") or 0),
+            verdict=str(room.get("verdict") or "enough"), free=int(room.get("free") or 0),
+            text=str(room.get("sentence") or ""), line=str(room.get("line") or ""),
+            warning=str(room.get("warning") or ""))
+
+    def snapshot_plan(self, names: Optional[List[str]] = None) -> Any:
+        """As RAGManager.snapshot_plan: the deletion plan of these snapshots (every one without names), None when
+        there are none; ValueError for a name that is not a snapshot."""
+        from orchestrator.tools.spec import DeletionPlan
+        plan = self._request("knowledge.snapshot_plan", names=list(names) if names is not None else None).get("plan")
+        return DeletionPlan.model_validate(plan) if plan else None
+
+    def delete_snapshots(self, accepted: Any, trash: Any = None, audit: Any = None) -> Any:
+        """As RAGManager.delete_snapshots, of the plan the person accepted (Core/deletion.AcceptedDeletion): into
+        the service's own trash or for good, recorded by the service first. `trash` and `audit` (the caller's own) are
+        not used: the service's trash and record take it. PlanChanged when the snapshots changed since."""
+        from orchestrator.Core.deletion import require_person
+        from orchestrator.Core.knowledge_snapshots import SnapshotDeletion
+        accepted = require_person(accepted)
+        reply = self._request("knowledge.snapshot_delete", timeout=WRITE_SECONDS,
+                              names=[i.speaking_name for i in accepted.plan.items], mode=accepted.mode,
+                              actor=accepted.actor, channel=accepted.channel, plan_sha256=accepted.sha256)
+        return SnapshotDeletion(done=[str(n) for n in reply.get("done") or []],
+                                freed_bytes=int(reply.get("freed_bytes") or 0),
+                                trash_ids=[str(i) for i in reply.get("trash_ids") or []],
+                                failed=_pairs(reply.get("failed")), remaining=_remaining(reply.get("remaining")))
+
+    def restore_snapshot(self, snapshot_name: str, backup: Optional[str] = None,
+                         proceed: Optional[Callable[[], bool]] = None) -> bool:
+        """As RAGManager.restore_snapshot, in the service: the backup first, then the snapshot replaces the
+        knowledge base; `proceed` turning False before that cancels it (knowledge.stop). last_backup,
+        last_restored_chunks, last_restore_problem and last_restore_blocker tell what happened."""
+        from orchestrator.rag.errors import KnowledgeBaseError
+        self.last_backup, self.last_restored_chunks = None, 0
+        self.last_restore_problem, self.last_restore_blocker = "", ""
+        try:
+            with self._job((lambda: not proceed()) if proceed is not None else None) as job:
+                reply = self._request("knowledge.snapshot_restore", timeout=WRITE_SECONDS, name=snapshot_name,
+                                      backup=backup or "", job=job)
+        except KnowledgeBaseError as e:
+            self.last_restore_problem = str(e)
+            return False
+        self.last_backup = reply.get("backup") or None
+        self.last_restored_chunks = int(reply.get("chunks") or 0)
+        self.last_restore_problem = str(reply.get("problem") or "")
+        self.last_restore_blocker = str(reply.get("blocker") or "")
+        return bool(reply.get("restored"))
 
     def child_command(self) -> List[str]:
         """The child process that crawls (crawl_child.py), with this Python."""
@@ -338,6 +458,71 @@ class ServiceCorrections:
         return dict(reply.get("correction") or {})
 
 
+class ServiceTrash:
+    """The service's own trash of the person (deleted snapshots), with the methods of Core/trash.Trash the
+    framework's windows use to list, restore and empty it: entries, get, present, plan, restore and empty."""
+
+    def __init__(self, knowledge: ServiceKnowledge):
+        self.knowledge = knowledge
+        self._present: Dict[str, bool] = {}
+
+    def entries(self) -> List[Any]:
+        """Every entry, oldest first (Core/trash.TrashEntry; its folder is the service's)."""
+        from orchestrator.Core.trash import TrashEntry
+        found = []
+        for raw in self.knowledge._request("knowledge.trash").get("entries") or []:
+            if isinstance(raw, dict):
+                fields = {k: v for k, v in raw.items() if k != "present"}
+                entry = TrashEntry.model_validate(fields)
+                self._present[entry.id] = bool(raw.get("present"))
+                found.append(entry)
+        return found
+
+    def get(self, entry_id: str) -> Optional[Any]:
+        return next((e for e in self.entries() if e.id == entry_id), None)
+
+    def present(self, entry: Any) -> bool:
+        """Whether the entry's files are still in the service's trash folder (as the last listing said)."""
+        return self._present.get(entry.id, False)
+
+    def plan(self, entry_ids: Optional[List[str]] = None) -> Any:
+        """The plan to empty these entries for good (every entry without ids), None when there are none."""
+        from orchestrator.tools.spec import DeletionPlan
+        plan = self.knowledge._request("knowledge.trash_plan",
+                                       ids=list(entry_ids) if entry_ids is not None else None).get("plan")
+        return DeletionPlan.model_validate(plan) if plan else None
+
+    def restore(self, entry_id: str, actor: str) -> Path:
+        """Moves an entry back where it was in the service; its name (TrashError: why not)."""
+        reply = self.knowledge._request("knowledge.trash_restore", timeout=WRITE_SECONDS, id=entry_id,
+                                        actor=str(actor or ""))
+        return Path(str(reply.get("restored") or ""))
+
+    def empty(self, accepted: Any) -> Any:
+        """Deletes for good exactly the entries of the plan the person accepted, recorded by the service first
+        (PlanChanged when the trash changed since)."""
+        from orchestrator.Core.deletion import require_person
+        from orchestrator.Core.trash import EmptyResult
+        accepted = require_person(accepted)
+        reply = self.knowledge._request("knowledge.trash_empty", timeout=WRITE_SECONDS,
+                                        ids=[Path(i.full_path).parent.name for i in accepted.plan.items],
+                                        actor=accepted.actor, channel=accepted.channel, plan_sha256=accepted.sha256)
+        return EmptyResult(deleted=[str(n) for n in reply.get("deleted") or []],
+                           freed_bytes=int(reply.get("freed_bytes") or 0), failed=_pairs(reply.get("failed")),
+                           remaining=_remaining(reply.get("remaining")))
+
+
+def _pairs(value: Any) -> List[Tuple[str, str]]:
+    """(name, reason) pairs of an answer."""
+    return [(str(p[0]), str(p[1])) for p in value or [] if isinstance(p, (list, tuple)) and len(p) == 2]
+
+
+def _remaining(value: Any) -> Dict[str, List[str]]:
+    """{name: the paths that stayed} of an answer."""
+    return {str(k): [str(p) for p in v] for k, v in (value or {}).items() if isinstance(v, list)} \
+        if isinstance(value, dict) else {}
+
+
 def _config_of(config: Any) -> Dict[str, Any]:
     """What the child needs of the person's settings: the folder of a ConfigManager (the child reads the same files),
     or the values of another settings object (a dict in tests)."""
@@ -414,5 +599,5 @@ def _follow_child(child: Any, job: Dict[str, Any], stop: Optional[threading.Even
                        + (f": {tail}" if tail else "")}
 
 
-__all__ = ["MODELS_SECONDS", "STDERR_LINES", "ServiceCorrections", "ServiceKnowledge", "ServiceSnapshotNoRoom",
-           "WRITE_SECONDS", "settings_of"]
+__all__ = ["MODELS_SECONDS", "STDERR_LINES", "ServiceCorrections", "ServiceKnowledge", "ServicePlanChanged",
+           "ServiceSnapshotNoRoom", "ServiceSnapshotRoom", "ServiceTrash", "WRITE_SECONDS", "settings_of"]
