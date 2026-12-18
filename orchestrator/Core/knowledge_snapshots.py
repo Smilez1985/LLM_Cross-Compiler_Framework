@@ -15,7 +15,9 @@ default) or exports them.
   stays used) or for good. Audited (`snapshots_pruned`) before anything is moved or deleted.
 - Exporting (`export_snapshots`): copies the chosen snapshots to a folder the person picks (on this computer, a USB
   stick, a network share). Each copy is checked against the original by sha256 before it counts as done; a copy that
-  does not match is removed again and reported. Exporting never deletes or changes a snapshot.
+  does not match is removed again and reported. Exporting never deletes or changes a snapshot. It reads through a
+  `LocalSnapshots` source (the snapshot folder on this computer, the default); the store service's snapshots come
+  through the client's own source, which the service hands over in parts (store_service/knowledge_client.py).
 - Room on the disk (`snapshot_room`, DESIGN round 8, answer 2): before a snapshot is made, its size is
   estimated. When it does not fit on the disk of the snapshot folder (beside the reserve that always stays free and what
   other calls reserved), no snapshot is made and the change that needed it does not run either: there is no "continue
@@ -36,7 +38,7 @@ import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.utils.helpers import sha256_file as _sha256
@@ -385,14 +387,48 @@ def private_in_snapshot(path: Path) -> int:
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
 
 
-def _copy_checked(source: Path, target: Path, original: str) -> str:
-    """Copies `source` to the new file `target` through an unfinished file next to it and returns the copy's sha256;
-    the unfinished file is the export's own and is removed again whatever happens. OSError on a failure,
-    ValueError when the copy does not match `original`."""
+EXPORT_CHUNK = 1 << 20   # bytes an export reads at a time from a snapshot on this computer
+
+
+class LocalSnapshots:
+    """Where an export reads its snapshots: a snapshot folder on this computer (the person's own). A source gives the
+    snapshots, the sha256 of one, how many private excerpts it holds and its bytes in parts, and names the per-user
+    folder whose reservation ledger counts at the destination (None: none). The store service's snapshots come through
+    the client's own source with the same methods (store_service/knowledge_client.py)."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+
+    def snapshots(self) -> List[SnapshotFile]:
+        return list_snapshots(self.folder)
+
+    def ledger_dir(self) -> Optional[Path]:
+        return self.folder.parent if self.folder.name == FOLDER else None   # the per-user folder's ledger
+
+    def sha256(self, snap: SnapshotFile) -> str:
+        return _sha256(snap.path)
+
+    def private(self, snap: SnapshotFile) -> int:
+        return private_in_snapshot(snap.path)
+
+    def chunks(self, snap: SnapshotFile) -> Iterator[bytes]:
+        with open(snap.path, "rb") as f:
+            while True:
+                data = f.read(EXPORT_CHUNK)
+                if not data:
+                    return
+                yield data
+
+
+def _copy_checked(chunks: Iterable[bytes], target: Path, original: str) -> str:
+    """Writes `chunks` (a snapshot's bytes, in parts) to the new file `target` through an unfinished file next to it
+    and returns the copy's sha256; the unfinished file is the export's own and is removed again whatever happens.
+    OSError on a failure, ValueError when the copy does not match `original`."""
     partial = target.with_name(f".{target.name}.{os.getpid()}.part")
     try:
-        with open(source, "rb") as src, open(partial, "xb") as dst:
-            shutil.copyfileobj(src, dst, 1 << 20)
+        with open(partial, "xb") as dst:
+            for data in chunks:
+                dst.write(data)
             dst.flush()
             os.fsync(dst.fileno())
         copied = _sha256(partial)
@@ -408,6 +444,9 @@ def _copy_checked(source: Path, target: Path, original: str) -> str:
             os.rename(partial, target)
         return copied
     finally:
+        close = getattr(chunks, "close", None)   # a generator's open file (or call) ends here, not at collection
+        if callable(close):
+            close()
         try:
             if os.path.lexists(partial):
                 partial.unlink()
@@ -415,14 +454,17 @@ def _copy_checked(source: Path, target: Path, original: str) -> str:
             pass
 
 
-def export_snapshots(folder: Path, names: Iterable[str], destination: Path) -> List[ExportedSnapshot]:
+def export_snapshots(folder: Path, names: Iterable[str], destination: Path,
+                     source: Optional[Any] = None) -> List[ExportedSnapshot]:
     """Copies the snapshots `names` into the existing folder `destination` (on this computer, a USB stick, a network
     share) and checks each copy against the original by sha256. A file of the same name that is there already is
     never overwritten (it counts as done only when it has the same content). A copy that does not match is removed
-    again (it is the export's own unfinished file) and reported. Nothing in `folder` is changed. ValueError for an
-    unknown name, a destination that is not a folder, or one without room for every copy."""
+    again (it is the export's own unfinished file) and reported. Nothing in `folder` is changed. `source` is where the
+    snapshots are read (LocalSnapshots(folder) by default; `folder` is the snapshots' own folder either way). ValueError
+    for an unknown name, a destination that is not a folder, or one without room for every copy."""
     folder, destination = Path(folder), Path(destination)
-    snapshots = {s.name: s for s in list_snapshots(folder)}
+    source = source if source is not None else LocalSnapshots(folder)
+    snapshots = {s.name: s for s in source.snapshots()}
     wanted = list(dict.fromkeys(names))
     unknown = [n for n in wanted if n not in snapshots]
     if unknown:
@@ -440,7 +482,8 @@ def export_snapshots(folder: Path, names: Iterable[str], destination: Path) -> L
     needed = sum(snapshots[n].size_bytes for n in wanted if not os.path.lexists(destination / snapshots[n].file_name))
     # the one disk rule (A4): the reserve stays free there beside what running builds and downloads reserved
     from orchestrator.Core.disk_plan import ReservationLedger, room
-    ledger = ReservationLedger(folder.parent) if folder.name == FOLDER else None   # the per-user folder's ledger
+    state = source.ledger_dir()
+    ledger = ReservationLedger(state) if state is not None else None
     try:
         check = room(destination, needed, ledger=ledger) if needed else None
     except OSError:
@@ -454,11 +497,11 @@ def export_snapshots(folder: Path, names: Iterable[str], destination: Path) -> L
     for name in wanted:
         snap = snapshots[name]
         target = destination / snap.file_name
-        result = ExportedSnapshot(name=name, copy=str(target), size_bytes=snap.size_bytes,
-                                  private=private_in_snapshot(snap.path))
+        result = ExportedSnapshot(name=name, copy=str(target), size_bytes=snap.size_bytes)
         results.append(result)
         try:
-            original = _sha256(snap.path)
+            original = source.sha256(snap)
+            result.private = source.private(snap)
             if os.path.lexists(target):
                 if not target.is_symlink() and target.is_file() and _sha256(target) == original:
                     result.sha256, result.ok = original, True
@@ -466,7 +509,7 @@ def export_snapshots(folder: Path, names: Iterable[str], destination: Path) -> L
                 else:
                     result.problem = "a different file of that name is there already; nothing was overwritten"
                 continue
-            result.sha256 = _copy_checked(snap.path, target, original)
+            result.sha256 = _copy_checked(source.chunks(snap), target, original)
             result.ok = True
         except FileExistsError:
             result.problem = "a different file of that name is there already; nothing was overwritten"

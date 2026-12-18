@@ -23,9 +23,14 @@ The snapshots are the service's too: listing them (snapshot_files), the room for
 restoring one (restore_snapshot) and deleting exactly those of the plan the person accepted (snapshot_plan,
 delete_snapshots), into the service's own trash of the person, which ServiceTrash lists, restores from and empties.
 The answers "plan_changed", "not_found" and "trash" are PlanChanged, ValueError and TrashError, as the framework's
-own stores raise them.
+own stores raise them. Exporting snapshots (export_snapshots) is the framework's one export
+(Core/knowledge_snapshots.export_snapshots) with ServiceSnapshotSource: the service hands each snapshot over in parts,
+the person's process writes the copy and checks it by sha256 against what the service computed.
 """
 
+import base64
+import binascii
+import errno
 import json
 import os
 import subprocess
@@ -35,14 +40,14 @@ from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Generator, Iterator, List, Optional, Tuple
 
 from orchestrator.Core.deletion import PlanChanged
 from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
 from orchestrator.store_service import client
 from orchestrator.store_service.knowledge import (E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT, E_NOT_FOUND,
                                                   E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM, E_TRASH,
-                                                  PLAN_FIELDS, SETTINGS)
+                                                  PLAN_FIELDS, SETTINGS, SNAPSHOT_PART)
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
 MODELS_SECONDS = 60.0
@@ -374,6 +379,18 @@ class ServiceKnowledge:
         self.last_restore_blocker = str(reply.get("blocker") or "")
         return bool(reply.get("restored"))
 
+    def export_snapshots(self, names: List[str], destination: Path) -> List[Any]:
+        """As Core/knowledge_snapshots.export_snapshots, of the service's snapshots: each copy is written in the
+        person's process from the parts the service hands over and checked by sha256 against the service's; the
+        destination's room counts the person's own reservation ledger. ValueError as there (an unknown name, a
+        destination that is not a folder or has no room); a snapshot the service cannot hand over is that copy's
+        problem. StoreUnavailable or ChannelError when the service cannot list the snapshots."""
+        from orchestrator.Core.knowledge_snapshots import FOLDER, export_snapshots
+        source = ServiceSnapshotSource(self)
+        files = source.snapshots()
+        folder = files[0].path.parent if files else Path(FOLDER)
+        return export_snapshots(folder, names, Path(destination), source=source)
+
     def child_command(self) -> List[str]:
         """The child process that crawls (crawl_child.py), with this Python."""
         return [sys.executable, "-m", "orchestrator.store_service.crawl_child"]
@@ -456,6 +473,63 @@ class ServiceCorrections:
         reply = self.knowledge._request("knowledge.correction_undo", timeout=WRITE_SECONDS, id=correction_id,
                                         actor=str(actor or ""))
         return dict(reply.get("correction") or {})
+
+
+class ServiceSnapshotSource:
+    """The service's snapshots as Core/knowledge_snapshots.export_snapshots reads them (the methods of its
+    LocalSnapshots): listed once, checked by the service (sha256 and the count of private excerpts) and read in parts
+    of SNAPSHOT_PART bytes. A part or a check the service does not hand over is an OSError, so the export reports that
+    copy and goes on with the next. The ledger is the person's own (the per-user folder of the framework)."""
+
+    def __init__(self, knowledge: ServiceKnowledge):
+        self.knowledge = knowledge
+        self._files: Optional[List[Any]] = None
+        self._checks: Dict[str, Dict[str, Any]] = {}
+
+    def snapshots(self) -> List[Any]:
+        if self._files is None:
+            self._files = self.knowledge.snapshot_files()
+        return self._files
+
+    def ledger_dir(self) -> Optional[Path]:
+        from orchestrator.Core.disk_plan import state_dir
+        return state_dir(self.knowledge.framework)
+
+    def _read(self, op: str, **fields: Any) -> Dict[str, Any]:
+        from orchestrator.rag.errors import KnowledgeBaseError
+        try:
+            return self.knowledge._request(op, **fields)
+        except (client.StoreRefused, client.StoreUnavailable, client.ChannelError, KnowledgeBaseError,
+                ValueError) as e:
+            raise OSError(errno.EIO, f"the store service did not hand it over: {e}") from None
+
+    def _check(self, snap: Any) -> Dict[str, Any]:
+        if snap.name not in self._checks:
+            self._checks[snap.name] = self._read("knowledge.snapshot_check", name=snap.name)
+        return self._checks[snap.name]
+
+    def sha256(self, snap: Any) -> str:
+        value = self._check(snap).get("sha256")
+        if not isinstance(value, str) or len(value) != 64:
+            raise OSError(errno.EIO, "the store service did not hand over the snapshot's sha256")
+        return value
+
+    def private(self, snap: Any) -> int:
+        value = self._check(snap).get("private")
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+    def chunks(self, snap: Any) -> Iterator[bytes]:
+        offset = 0
+        while True:
+            reply = self._read("knowledge.snapshot_read", name=snap.name, offset=offset, length=SNAPSHOT_PART)
+            try:
+                data = base64.b64decode(str(reply.get("data") or ""), validate=True)
+            except (binascii.Error, ValueError):
+                raise OSError(errno.EIO, "the store service handed over a part that is no base64") from None
+            if not data:
+                return
+            offset += len(data)
+            yield data
 
 
 class ServiceTrash:
@@ -600,4 +674,5 @@ def _follow_child(child: Any, job: Dict[str, Any], stop: Optional[threading.Even
 
 
 __all__ = ["MODELS_SECONDS", "STDERR_LINES", "ServiceCorrections", "ServiceKnowledge", "ServicePlanChanged",
-           "ServiceSnapshotNoRoom", "ServiceSnapshotRoom", "ServiceTrash", "WRITE_SECONDS", "settings_of"]
+           "ServiceSnapshotNoRoom", "ServiceSnapshotRoom", "ServiceSnapshotSource", "ServiceTrash", "WRITE_SECONDS",
+           "settings_of"]
