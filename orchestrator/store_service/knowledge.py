@@ -43,6 +43,8 @@ Requests (each answers for the caller only; protocol.py, channel.py):
   process writes the export from these parts and checks the copy (Core/knowledge_snapshots.export_snapshots with the
   client's source), so the export works even where the person cannot read their folder in the service. A name that is
   not a snapshot is the error `not_found`.
+- `knowledge.clear_plan`: what emptying the knowledge base would delete (RAGManager.clear_plan: every collection,
+  the active one with its number of excerpts), {plan} (None when nothing is stored).
 - `knowledge.trash` / `knowledge.trash_plan` {ids}: the service's own trash of the person (`.trash` and
   `tool_trash.json` in the person's folder; Core/trash.Trash), its entries and the plan to empty it.
 
@@ -80,6 +82,11 @@ by its length and sha256):
 - `knowledge.trash_empty` {ids, actor, channel, plan_sha256}: the trash entries of the accepted plan are deleted for
   good, recorded first (Trash.empty). {deleted, freed_bytes, failed, remaining}. A failure of the trash is the
   error `trash` with Trash's own text.
+- `knowledge.clear` {names, mode, actor, channel, plan_sha256}: empties the knowledge base, exactly the collections of
+  the plan the person accepted (built again here, the error `plan_changed` otherwise); only the person (the error
+  `not_person` for anything else), after the snapshot pre_clear_<time> of the active collection (the error
+  `snapshot_no_room` when it does not fit), recorded before anything goes (RAGManager.clear_knowledge_base).
+  {done, snapshot, problem, emptied}.
 
 Corrections of Ditto's archive are not made here yet: the archive comes into the service with it (step 2c).
 
@@ -120,11 +127,11 @@ READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowle
             "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop",
             "knowledge.corrections", "knowledge.correction_plan", "knowledge.snapshot_files", "knowledge.snapshot_room",
             "knowledge.snapshot_plan", "knowledge.snapshot_check", "knowledge.snapshot_read", "knowledge.trash",
-            "knowledge.trash_plan")
+            "knowledge.trash_plan", "knowledge.clear_plan")
 WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
              "knowledge.pack_leftovers", "knowledge.snapshot_create", "knowledge.correct", "knowledge.correction_undo",
              "knowledge.snapshot_restore", "knowledge.snapshot_delete", "knowledge.trash_restore",
-             "knowledge.trash_empty")
+             "knowledge.trash_empty", "knowledge.clear")
 OPS = READ_OPS + WRITE_OPS
 # What only the framework's own documents carry (rag_manager.source_kind "docs"; ingest_codebase writes them).
 FRAMEWORK_SOURCE = "code:"
@@ -466,6 +473,9 @@ class KnowledgeHost:
                 raise NotFound(f"the snapshot {snap.name} cannot be read ({type(e).__name__})") from None
         if op == "knowledge.snapshot_read":
             return _snapshot_part(_snapshot(manager, request), request)
+        if op == "knowledge.clear_plan":
+            plan = manager.clear_plan()
+            return {"plan": plan.model_dump(mode="json") if plan is not None else None}
         if op == "knowledge.trash":
             trash = person.trash()
             return {"entries": [{**e.model_dump(mode="json"), "present": trash.present(e)} for e in trash.entries()]}
@@ -636,7 +646,7 @@ class KnowledgeHost:
                         "chunks": int(getattr(manager, "last_restored_chunks", 0) or 0), "problem": problem,
                         "blocker": str(getattr(manager, "last_restore_blocker", "") or "")}
             return {"name": name, "backup": backup or ""}, restore
-        if op in ("knowledge.snapshot_delete", "knowledge.trash_empty"):
+        if op in ("knowledge.snapshot_delete", "knowledge.trash_empty", "knowledge.clear"):
             return self._deletion(person, op, request)
         if op == "knowledge.trash_restore":
             entry_id = _text(request, "id", limit=64)
@@ -647,17 +657,20 @@ class KnowledgeHost:
     @staticmethod
     def _deletion(person: _Person, op: str,
                   request: Dict[str, Any]) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
-        """A deletion the person accepted in the framework's own window (snapshots, or entries of the service's
-        trash): the plan is built again here from what is on disk and must be the accepted one (its sha256), then the
-        store's own delete checks the person, records the deletion first and deletes exactly that."""
+        """A deletion the person accepted in the framework's own window (snapshots, entries of the service's trash, or
+        the knowledge base's collections when it is emptied): the plan is built again here from what is stored and must
+        be the accepted one (its sha256), then the store's own delete checks the person, records the deletion first and
+        deletes exactly that."""
         from orchestrator.Core.deletion import AcceptedDeletion, PlanChanged
-        snapshots = op == "knowledge.snapshot_delete"
-        names = _names(request, "names" if snapshots else "ids")
-        mode = _text(request, "mode", limit=16) if snapshots else "permanent"
+        from orchestrator.rag.errors import KnowledgeBaseError
+        snapshots, trash = op == "knowledge.snapshot_delete", op == "knowledge.trash_empty"
+        key = "ids" if trash else "names"
+        names = _names(request, key)
+        mode = "permanent" if trash else _text(request, "mode", limit=16)
         actor = _text(request, "actor", limit=32)
         channel = _text(request, "channel", limit=64, empty=True)
         accepted_sha = _text(request, "plan_sha256", limit=64)
-        arguments = {"names" if snapshots else "ids": names, "mode": mode, "actor": actor, "channel": channel}
+        arguments = {key: names, "mode": mode, "actor": actor, "channel": channel}
 
         def delete() -> Dict[str, Any]:
             from orchestrator.Core.knowledge_snapshots import delete_snapshots, snapshot_plan
@@ -667,9 +680,11 @@ class KnowledgeHost:
                     current = snapshot_plan(folder, names)
                 except ValueError:
                     current = None
+                what = "the list of knowledge snapshots"
+            elif trash:
+                current, what = person.trash().plan(names), "the trash"
             else:
-                current = person.trash().plan(names)
-            what = "the list of knowledge snapshots" if snapshots else "the trash"
+                current, what = person.manager.clear_plan(), "the list of the knowledge base's collections"
             if current is None or current.sha256() != accepted_sha:
                 raise PlanChanged(what)
             try:
@@ -682,9 +697,13 @@ class KnowledgeHost:
                     return {"done": list(done.done), "freed_bytes": int(done.freed_bytes),
                             "trash_ids": list(done.trash_ids), "failed": [list(f) for f in done.failed],
                             "remaining": plain(done.remaining)}
+                if not trash:
+                    cleared = person.manager.clear_knowledge_base(accepted, audit=person.audit())
+                    return {"done": bool(cleared.done), "snapshot": cleared.snapshot, "problem": cleared.problem,
+                            "emptied": list(cleared.emptied or [])}
                 emptied = person.trash().empty(accepted)
             except RuntimeError as e:
-                if isinstance(e, PlanChanged):
+                if isinstance(e, (PlanChanged, KnowledgeBaseError)):   # SnapshotNoRoom too: its own answer
                     raise
                 raise NoAudit(str(e)) from None
             return {"deleted": list(emptied.deleted), "freed_bytes": int(emptied.freed_bytes),
