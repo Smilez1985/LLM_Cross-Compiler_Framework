@@ -45,6 +45,9 @@ Requests (each answers for the caller only; protocol.py, channel.py):
   not a snapshot is the error `not_found`.
 - `knowledge.clear_plan`: what emptying the knowledge base would delete (RAGManager.clear_plan: every collection,
   the active one with its number of excerpts), {plan} (None when nothing is stored).
+- `knowledge.store_plan` {target}: what a change of store to `target` (qdrant-edge or vault) would do
+  (Core/store_switch.plan): {plan: {source, target, points, target_points, model, model_download_gb, need_bytes,
+  refusal, lines}}.
 - `knowledge.trash` / `knowledge.trash_plan` {ids}: the service's own trash of the person (`.trash` and
   `tool_trash.json` in the person's folder; Core/trash.Trash), its entries and the plan to empty it.
 
@@ -87,6 +90,14 @@ by its length and sha256):
   `not_person` for anything else), after the snapshot pre_clear_<time> of the active collection (the error
   `snapshot_no_room` when it does not fit), recorded before anything goes (RAGManager.clear_knowledge_base).
   {done, snapshot, problem, emptied}.
+- `knowledge.store_switch` {target, actor}: the change of store the person accepted (actor `gui` or `cli`; anything
+  else is the error `not_person`): everything is taken over into `target` and checked (Core/store_switch.switch,
+  with progress frames {phase, done, total}), but the setting knowledge_store stays the person's: the record is kept
+  as pending (`knowledge_store_switch.pending.json` in the person's folder). {record}. The error `switch_failed` with
+  store_switch's own text when it did not happen; the store in use stays as it was.
+- `knowledge.store_switched` {to, actor}: after the person's process saved the setting, a request that carries the
+  new store (knowledge_store == to) makes the pending record the record of the last change
+  (store_switch.confirm_pending); {record}; the error `not_found` when no change to `to` is pending.
 
 Corrections of Ditto's archive are not made here yet: the archive comes into the service with it (step 2c).
 
@@ -103,7 +114,7 @@ import threading
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, Generator, Optional, Tuple
+from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller, Progress
@@ -120,6 +131,7 @@ E_NO_AUDIT = "no_audit"         # the record of changes cannot take the change, 
 E_PLAN_CHANGED = "plan_changed" # what would be deleted changed since the person saw the list (Core/deletion)
 E_NOT_FOUND = "not_found"       # a snapshot name the person's snapshot folder does not hold
 E_TRASH = "trash"               # the service's trash refused (Core/trash.TrashError's text)
+E_SWITCH = "switch_failed"      # a change of store that did not happen (Core/store_switch.SwitchFailed's text)
 # The record of the changes of a person's knowledge base, in that person's folder (tools/audit.AuditLog: a hash chain;
 # the folder is the service's, the person reads it).
 AUDIT_FILE = "knowledge-audit.sqlite"
@@ -127,11 +139,11 @@ READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowle
             "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop",
             "knowledge.corrections", "knowledge.correction_plan", "knowledge.snapshot_files", "knowledge.snapshot_room",
             "knowledge.snapshot_plan", "knowledge.snapshot_check", "knowledge.snapshot_read", "knowledge.trash",
-            "knowledge.trash_plan", "knowledge.clear_plan")
+            "knowledge.trash_plan", "knowledge.clear_plan", "knowledge.store_plan")
 WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
              "knowledge.pack_leftovers", "knowledge.snapshot_create", "knowledge.correct", "knowledge.correction_undo",
              "knowledge.snapshot_restore", "knowledge.snapshot_delete", "knowledge.trash_restore",
-             "knowledge.trash_empty", "knowledge.clear")
+             "knowledge.trash_empty", "knowledge.clear", "knowledge.store_switch", "knowledge.store_switched")
 OPS = READ_OPS + WRITE_OPS
 # What only the framework's own documents carry (rag_manager.source_kind "docs"; ingest_codebase writes them).
 FRAMEWORK_SOURCE = "code:"
@@ -235,15 +247,26 @@ class PersonConfig(dict):
         self.user_state_dir = Path(folder)
         self._revisions: Dict[str, int] = {}
 
-    def take(self, settings: Dict[str, Any]) -> None:
+    def take(self, settings: Dict[str, Any]) -> List[str]:
+        """The request's settings; the keys that changed."""
+        changed = []
         for key in SETTINGS:
             value = settings.get(key)
             if self.get(key) != value:
+                changed.append(key)
                 self._revisions[key] = self._revisions.get(key, 0) + 1
                 if value is None:
                     self.pop(key, None)
                 else:
                     self[key] = value
+        return changed
+
+    def set(self, key: str, value: Any) -> bool:
+        """As ConfigManager.set, in memory only (Core/store_switch opens each side as itself this way)."""
+        if self.get(key) != value:
+            self._revisions[key] = self._revisions.get(key, 0) + 1
+        self[key] = value
+        return True
 
     def revision(self, key: str) -> int:
         return self._revisions.get(key, 0)
@@ -343,8 +366,14 @@ class KnowledgeHost:
                 config = PersonConfig(folder, self.models_dir)
                 known = _Person(folder, config, self._factory(_ServiceFramework(config, self.installation)))
                 self._people[caller.id] = known
-            known.config.take(settings)
-            return known
+            changed = known.config.take(settings)
+        if "knowledge_store" in changed:
+            # Another store than the last request's: the one open now is let go of, so this request opens its own.
+            lock, close = getattr(known.manager, "_lock", None), getattr(known.manager, "_close_client", None)
+            if lock is not None and callable(close):
+                with lock:
+                    close()
+        return known
 
     def manager(self, caller: Caller, folder: Path, settings: Dict[str, Any]) -> Any:
         """The caller's RAGManager, with the settings of this request."""
@@ -367,6 +396,7 @@ class KnowledgeHost:
         from orchestrator.Core.deletion import PlanChanged
         from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
+        from orchestrator.Core.store_switch import SwitchFailed
         from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         from orchestrator.utils.helpers import redact_secrets
@@ -396,6 +426,8 @@ class KnowledgeHost:
             return protocol.failure(E_NOT_FOUND, redact_secrets(str(e)))
         except TrashError as e:
             return protocol.failure(E_TRASH, redact_secrets(f"{e.code}: {e}"))
+        except SwitchFailed as e:
+            return protocol.failure(E_SWITCH, redact_secrets(str(e)))
         except KnowledgeBaseError as e:
             return protocol.failure(E_KNOWLEDGE, redact_secrets(str(e)))
 
@@ -476,6 +508,13 @@ class KnowledgeHost:
         if op == "knowledge.clear_plan":
             plan = manager.clear_plan()
             return {"plan": plan.model_dump(mode="json") if plan is not None else None}
+        if op == "knowledge.store_plan":
+            from orchestrator.Core.store_switch import plan as store_plan
+            found = store_plan(manager, _text(request, "target", limit=32))
+            return {"plan": {"source": found.source, "target": found.target, "points": dict(found.points),
+                             "target_points": dict(found.target_points), "model": found.model,
+                             "model_download_gb": float(found.model_download_gb), "need_bytes": int(found.need_bytes),
+                             "refusal": found.refusal, "lines": found.lines()}}
         if op == "knowledge.trash":
             trash = person.trash()
             return {"entries": [{**e.model_dump(mode="json"), "present": trash.present(e)} for e in trash.entries()]}
@@ -646,6 +685,8 @@ class KnowledgeHost:
                         "chunks": int(getattr(manager, "last_restored_chunks", 0) or 0), "problem": problem,
                         "blocker": str(getattr(manager, "last_restore_blocker", "") or "")}
             return {"name": name, "backup": backup or ""}, restore
+        if op in ("knowledge.store_switch", "knowledge.store_switched"):
+            return self._store_change(person, op, request, progress)
         if op in ("knowledge.snapshot_delete", "knowledge.trash_empty", "knowledge.clear"):
             return self._deletion(person, op, request)
         if op == "knowledge.trash_restore":
@@ -653,6 +694,39 @@ class KnowledgeHost:
             actor = _text(request, "actor", limit=32)
             return {"id": entry_id, "actor": actor}, lambda: {"restored": person.trash().restore(entry_id, actor).name}
         raise BadRequest(f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
+
+    @staticmethod
+    def _store_change(person: _Person, op: str, request: Dict[str, Any],
+                      progress: Progress) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
+        """The change of store (Core/store_switch) in two steps, because the setting is the person's: the service takes
+        everything over and checks it (the record pending), the person's process saves the setting, and the next
+        request that carries the new store records the change."""
+        from orchestrator.Core import store_switch
+        from orchestrator.utils.actors import is_person
+        target = _text(request, "target" if op == "knowledge.store_switch" else "to", limit=32)
+        actor = _text(request, "actor", limit=32)
+        if target not in STORES:
+            raise BadRequest("the store is qdrant-edge or vault")
+        if op == "knowledge.store_switched" and store_switch.current_store(person.config) != target:
+            raise BadRequest(f"the request does not carry the store {target}")
+        arguments = {"target": target, "actor": actor}
+
+        def change() -> Dict[str, Any]:
+            if not is_person(actor):
+                raise PermissionError("Only the person changes the store, in the GUI or at a terminal.")
+            folder = Path(person.config.user_state_dir)
+            if op == "knowledge.store_switched":
+                record = store_switch.confirm_pending(folder, target)
+                if record is None:
+                    raise NotFound(f"No change to {store_switch.store_name(target)} is waiting for the setting.")
+                return {"record": plain(record)}
+
+            def step(stage: str, done: int, total: int) -> None:
+                progress(phase=stage, done=done, total=total)
+            record = store_switch.switch(person.manager, target, progress=step, save=lambda: True, settle=False)
+            store_switch.write_pending(folder, record)
+            return {"record": plain(record)}
+        return arguments, change
 
     @staticmethod
     def _deletion(person: _Person, op: str,

@@ -30,6 +30,10 @@ the person's process writes the copy and checks it by sha256 against what the se
 Emptying the knowledge base (clear_plan, clear_knowledge_base) is the service's too, with RAGManager's rules: exactly
 the collections of the plan the person accepted, only the person, the snapshot of the active collection first, and the
 emptying recorded before anything goes.
+
+The change of store (store_plan, store_switch) takes everything over in the service and checks it there
+(Core/store_switch, the answer "switch_failed" is SwitchFailed); the setting knowledge_store stays the person's, so
+this process changes and saves it afterwards, and the service records the change once a request carries the new store.
 """
 
 import base64
@@ -50,7 +54,7 @@ from orchestrator.Core.deletion import PlanChanged
 from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
 from orchestrator.store_service import client
 from orchestrator.store_service.knowledge import (E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT, E_NOT_FOUND,
-                                                  E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM, E_TRASH,
+                                                  E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM, E_SWITCH, E_TRASH,
                                                   PLAN_FIELDS, SETTINGS, SNAPSHOT_PART)
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
@@ -159,6 +163,9 @@ class ServiceKnowledge:
                 raise ServicePlanChanged(str(e)) from None
             if e.code == E_NOT_FOUND:
                 raise ValueError(str(e)) from None
+            if e.code == E_SWITCH:
+                from orchestrator.Core.store_switch import SwitchFailed
+                raise SwitchFailed(str(e)) from None
             if e.code == E_TRASH:
                 code, _, text = str(e).partition(": ")
                 raise TrashError(text or str(e), code=code if text else "failed") from None
@@ -408,6 +415,62 @@ class ServiceKnowledge:
         return KnowledgeCleared(bool(reply.get("done")), reply.get("snapshot") or None,
                                 problem=str(reply.get("problem") or ""),
                                 emptied=[str(n) for n in reply.get("emptied") or []] if reply.get("done") else None)
+
+    # --- the change of store (2b) ---
+
+    def store_plan(self, target: str) -> Any:
+        """As Core/store_switch.plan, of the knowledge base in the service: a SwitchPlan (its refusal says why the
+        change cannot be made now)."""
+        from orchestrator.Core.store_switch import SwitchPlan
+        plan = dict(self._request("knowledge.store_plan", target=target).get("plan") or {})
+        return SwitchPlan(source=str(plan.get("source") or ""), target=str(plan.get("target") or ""),
+                          points={str(k): int(v) for k, v in dict(plan.get("points") or {}).items()},
+                          target_points={str(k): int(v) for k, v in dict(plan.get("target_points") or {}).items()},
+                          model=str(plan.get("model") or ""),
+                          model_download_gb=float(plan.get("model_download_gb") or 0.0),
+                          need_bytes=int(plan.get("need_bytes") or 0), refusal=str(plan.get("refusal") or ""))
+
+    def store_switch(self, target: str, *, actor: str, progress: Optional[Callable[[str, int, int], None]] = None,
+                     save: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+        """As Core/store_switch.switch, with the knowledge base in the service: the change the person accepted (actor
+        `gui` or `cli`). To Qdrant Edge the service fetches its embedding model first when the plan says so (the plan
+        the person saw names its size). The service takes everything over and checks it; then the setting
+        knowledge_store is changed here and saved (`save`, the config's save_user_config by default), and the service
+        records the change. Returns the record (`recorded` False when the service could not record it after the setting
+        was saved: the change itself is made). SwitchFailed, with the store in use as it was, on any problem before."""
+        from orchestrator.Core.store_switch import SETTING, STORE_EDGE, SwitchFailed, current_store, store_name
+        from orchestrator.utils.actors import is_person
+        if not is_person(actor):
+            raise PermissionError("Only the person changes the store, in the GUI or at a terminal.")
+        plan = self.store_plan(target)
+        if plan.refusal:
+            raise SwitchFailed(plan.refusal)
+        if plan.target == STORE_EDGE and plan.model_download_gb and not self.prepare_models():
+            raise SwitchFailed(f"The embedding model for {store_name(STORE_EDGE)} could not be fetched; "
+                               f"{store_name(plan.source)} stays in use.")
+
+        def frame(fields: Dict[str, Any]) -> None:
+            if progress is not None and isinstance(fields.get("done"), int) and isinstance(fields.get("total"), int):
+                progress(str(fields.get("phase") or ""), int(fields["done"]), int(fields["total"]))
+        reply = self._request("knowledge.store_switch", timeout=WRITE_SECONDS, on_progress=frame, target=target,
+                              actor=actor)
+        record = dict(reply.get("record") or {})
+        config = getattr(self.framework, "config", None)
+        before = current_store(config)
+        setter = getattr(config, "set", None)
+        if not callable(setter) or not setter(SETTING, target):
+            raise SwitchFailed(f"The setting {SETTING} cannot be set to {target}; {store_name(before)} stays in use.")
+        saver = save or getattr(config, "save_user_config", None)
+        if callable(saver) and saver() is False:
+            setter(SETTING, before)
+            raise SwitchFailed(f"The setting could not be saved to config.yml; {store_name(before)} stays in use.")
+        try:   # this request carries the new store: the service records the change
+            record = dict(self._request("knowledge.store_switched", to=target, actor=actor).get("record") or record)
+            record["recorded"] = True
+        except (client.StoreRefused, client.StoreUnavailable, client.ChannelError, ValueError, RuntimeError) as e:
+            self.last_error = f"The change of store is made, but the service could not record it: {e}"
+            record["recorded"] = False
+        return record
 
     def export_snapshots(self, names: List[str], destination: Path) -> List[Any]:
         """As Core/knowledge_snapshots.export_snapshots, of the service's snapshots: each copy is written in the

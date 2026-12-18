@@ -20,6 +20,11 @@ over automatically, under the storage lock, and checked like the conversion of t
 
 The store left behind stays until the person deletes it through the deletion list (`unused_store_plan`,
 `delete_unused_store`): it is a copy of the time of the change and is never read again by itself.
+
+In the store service llmcf-store the setting stays the person's (it is in the person's config.yml): the service runs
+steps 1 to 4 (`switch` with settle=False) and keeps the record as pending (`write_pending`); the person's process then
+changes and saves the setting, and the service records the change (`confirm_pending`) once the person's next request
+carries the new store (store_service/knowledge.py).
 """
 
 import json
@@ -37,6 +42,7 @@ STORE_VAULT = "vault"
 STORES = (STORE_EDGE, STORE_VAULT)
 SETTING = "knowledge_store"
 RECORD_NAME = "knowledge_store_switch.json"
+PENDING_NAME = "knowledge_store_switch.pending.json"   # the service's record until the person's setting follows
 VERIFY_SAMPLES = 16
 VERIFY_TOP = 20
 EMBED_BATCH = 64
@@ -68,6 +74,30 @@ def read_record(state_dir: Path) -> Dict[str, Any]:
 def write_record(state_dir: Path, record: Dict[str, Any]) -> None:
     from orchestrator.utils.atomic import write_file
     write_file(record_path(state_dir), json.dumps(record, indent=1, sort_keys=True))
+
+
+def pending_path(state_dir: Path) -> Path:
+    return Path(state_dir) / PENDING_NAME
+
+
+def write_pending(state_dir: Path, record: Dict[str, Any]) -> None:
+    """The record of a change the store service made, kept until the person's setting follows (confirm_pending)."""
+    from orchestrator.utils.atomic import write_file
+    write_file(pending_path(state_dir), json.dumps(record, indent=1, sort_keys=True))
+
+
+def confirm_pending(state_dir: Path, store: str) -> Optional[Dict[str, Any]]:
+    """The pending record becomes the record of the last change when it is a change to `store` (the store the person's
+    setting now names): it is renamed, never copied. The record, or None when no such change is pending."""
+    import os
+    try:
+        pending = json.loads(pending_path(state_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(pending, dict) or pending.get("to") != store:
+        return None
+    os.replace(pending_path(state_dir), record_path(state_dir))
+    return pending
 
 
 def _aliases() -> Tuple[str, str]:
@@ -285,10 +315,11 @@ def _verify(rag: Any, target: str, points: Dict[str, List[Tuple[str, Dict[str, A
 
 
 def switch(rag: Any, target: str, *, progress: Progress = None,
-           save: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+           save: Optional[Callable[[], bool]] = None, settle: bool = True) -> Dict[str, Any]:
     """Changes the store to `target` with everything taken over and checked (see the module docstring). `save` writes
     the setting to config.yml (the config's save_user_config by default). Returns the record; SwitchFailed (and the
-    store in use as it was) on any problem."""
+    store in use as it was) on any problem. With settle=False (the store service) everything is taken over and checked
+    but the setting is left as it is and no record is written: the record is returned for write_pending."""
     p = plan(rag, target)
     if p.refusal:
         raise SwitchFailed(p.refusal)
@@ -315,16 +346,19 @@ def switch(rag: Any, target: str, *, progress: Progress = None,
             raise SwitchFailed(f"The change to {store_name(target)} failed ({type(e).__name__}: "
                                f"{redact_secrets(str(e))}). {store_name(p.source)} stays in use.") from e
         rag._close_client()
-        if not rag.config.set(SETTING, target):
-            raise SwitchFailed(f"The setting {SETTING} cannot be set to {target}.")
-        saver = save or getattr(rag.config, "save_user_config", None)
-        if callable(saver) and saver() is False:
-            rag.config.set(SETTING, p.source)
-            raise SwitchFailed("The setting could not be saved to config.yml; "
-                               f"{store_name(p.source)} stays in use.")
+        if settle:
+            if not rag.config.set(SETTING, target):
+                raise SwitchFailed(f"The setting {SETTING} cannot be set to {target}.")
+            saver = save or getattr(rag.config, "save_user_config", None)
+            if callable(saver) and saver() is False:
+                rag.config.set(SETTING, p.source)
+                raise SwitchFailed("The setting could not be saved to config.yml; "
+                                   f"{store_name(p.source)} stays in use.")
     record = {"switched_at": datetime.now().isoformat(timespec="seconds"), "from": p.source, "to": target,
               "points": {a: len(v) for a, v in points.items()}, "checked": checked,
               "seconds": round(time.monotonic() - started, 1), "model": p.model, "unused_kept": True}
+    if not settle:
+        return record
     write_record(state_dir, record)
     rag.logger.info(f"The knowledge base moved from {store_name(p.source)} to {store_name(target)}: "
                     f"{sum(record['points'].values())} point(s) taken over and checked in {record['seconds']} s.")
@@ -557,8 +591,8 @@ def summary_lines(info: Dict[str, Any]) -> List[str]:
     return lines
 
 
-__all__ = ["CHOICE_NAME", "RECORD_NAME", "SETTING", "STORES", "STORE_EDGE", "STORE_VAULT", "SwitchFailed",
-           "SwitchPlan", "UNREADABLE_SHOWN", "UNUSED_STORE_NAME", "choice_path", "chosen", "current_store",
-           "delete_unused_store", "has_data", "passage_of", "plan", "read_choice", "read_record", "record_choice",
-           "set_without_data", "store_folder", "store_name", "summary", "summary_lines", "summary_of", "switch",
-           "unused_folder_of", "unused_store_plan"]
+__all__ = ["CHOICE_NAME", "PENDING_NAME", "RECORD_NAME", "SETTING", "STORES", "STORE_EDGE", "STORE_VAULT",
+           "SwitchFailed", "SwitchPlan", "UNREADABLE_SHOWN", "UNUSED_STORE_NAME", "choice_path", "chosen",
+           "confirm_pending", "current_store", "delete_unused_store", "has_data", "passage_of", "pending_path", "plan",
+           "read_choice", "read_record", "record_choice", "set_without_data", "store_folder", "store_name", "summary",
+           "summary_lines", "summary_of", "switch", "unused_folder_of", "unused_store_plan", "write_pending"]
