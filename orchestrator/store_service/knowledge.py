@@ -37,6 +37,12 @@ Requests (each answers for the caller only; protocol.py, channel.py):
   knowledge base estimates it): {estimate, folder_bytes, verdict, free, sentence, line, warning}.
 - `knowledge.snapshot_plan` {names}: the deletion plan of these snapshots (every one without names), {plan} (None
   when there are none); a name that is not a snapshot is the error `not_found`.
+- `knowledge.snapshot_check` {name}: what an export checks its copy against, {sha256, size_bytes, private} (the
+  count of private excerpts the snapshot's header names); `knowledge.snapshot_read` {name, offset, length}: at most
+  SNAPSHOT_PART bytes of the snapshot from `offset` (base64), {data, size_bytes}, nothing at its end. The person's
+  process writes the export from these parts and checks the copy (Core/knowledge_snapshots.export_snapshots with the
+  client's source), so the export works even where the person cannot read their folder in the service. A name that is
+  not a snapshot is the error `not_found`.
 - `knowledge.trash` / `knowledge.trash_plan` {ids}: the service's own trash of the person (`.trash` and
   `tool_trash.json` in the person's folder; Core/trash.Trash), its entries and the plan to empty it.
 
@@ -113,7 +119,8 @@ AUDIT_FILE = "knowledge-audit.sqlite"
 READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source", "knowledge.snapshots",
             "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop",
             "knowledge.corrections", "knowledge.correction_plan", "knowledge.snapshot_files", "knowledge.snapshot_room",
-            "knowledge.snapshot_plan", "knowledge.trash", "knowledge.trash_plan")
+            "knowledge.snapshot_plan", "knowledge.snapshot_check", "knowledge.snapshot_read", "knowledge.trash",
+            "knowledge.trash_plan")
 WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
              "knowledge.pack_leftovers", "knowledge.snapshot_create", "knowledge.correct", "knowledge.correction_undo",
              "knowledge.snapshot_restore", "knowledge.snapshot_delete", "knowledge.trash_restore",
@@ -133,6 +140,8 @@ MAX_LIMIT = 50
 MAX_SOURCE = 2048
 MAX_SOURCES = 100_000
 MAX_CONTENT = 16 * 1024 * 1024   # characters of one document or page
+# Bytes of a snapshot one `knowledge.snapshot_read` answers: as base64 (4/3 of it) well inside protocol.MAX_MESSAGE.
+SNAPSHOT_PART = 512 * 1024
 
 
 class BadRequest(ValueError):
@@ -446,6 +455,17 @@ class KnowledgeHost:
             except ValueError as e:
                 raise NotFound(str(e)) from None
             return {"plan": plan.model_dump(mode="json") if plan is not None else None}
+        if op == "knowledge.snapshot_check":
+            from orchestrator.Core.knowledge_snapshots import private_in_snapshot
+            from orchestrator.utils.helpers import sha256_file
+            snap = _snapshot(manager, request)
+            try:
+                return {"sha256": sha256_file(snap.path, follow_links=False), "size_bytes": snap.path.stat().st_size,
+                        "private": private_in_snapshot(snap.path)}
+            except OSError as e:
+                raise NotFound(f"the snapshot {snap.name} cannot be read ({type(e).__name__})") from None
+        if op == "knowledge.snapshot_read":
+            return _snapshot_part(_snapshot(manager, request), request)
         if op == "knowledge.trash":
             trash = person.trash()
             return {"entries": [{**e.model_dump(mode="json"), "present": trash.present(e)} for e in trash.entries()]}
@@ -712,6 +732,40 @@ def _names(request: Dict[str, Any], key: str, *, allow_none: bool = False) -> An
             isinstance(v, str) and 0 < len(v) <= 300 for v in value):
         raise BadRequest(f"{key} must be a list of 1 to 1000 names")
     return list(value)
+
+
+def _snapshot(manager: Any, request: Dict[str, Any]) -> Any:
+    """The snapshot `name` of the person's snapshot folder in the service (knowledge_snapshots.SnapshotFile): only a
+    name that list_snapshots gives, so no name reaches another file; NotFound otherwise."""
+    from orchestrator.Core.knowledge_snapshots import list_snapshots
+    name = _text(request, "name", limit=300)
+    found = next((s for s in list_snapshots(Path(manager.snapshot_dir)) if s.name == name), None)
+    if found is None:
+        raise NotFound(f"No such knowledge snapshot: {name}.")
+    return found
+
+
+def _snapshot_part(snap: Any, request: Dict[str, Any]) -> Dict[str, Any]:
+    """At most `length` (up to SNAPSHOT_PART) bytes of the snapshot from `offset`, as base64, and its size now."""
+    import base64
+    offset = _number(request, "offset", 0, 0, 1 << 50)
+    length = _number(request, "length", SNAPSHOT_PART, 1, SNAPSHOT_PART)
+    try:
+        if os.path.islink(snap.path):   # never through a link (also where the system has no O_NOFOLLOW)
+            raise OSError("a link is not followed")
+        fd = os.open(str(snap.path), os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            reader = open(fd, "rb")
+        except BaseException:   # a folder: the reader refuses the descriptor but leaves it open
+            os.close(fd)
+            raise
+        with reader as f:
+            size = os.fstat(f.fileno()).st_size
+            f.seek(offset)
+            data = f.read(length)
+    except OSError as e:
+        raise NotFound(f"the snapshot {snap.name} cannot be read ({type(e).__name__})") from None
+    return {"data": base64.b64encode(data).decode("ascii"), "size_bytes": int(size)}
 
 
 def _room(manager: Any, request: Dict[str, Any]) -> Dict[str, Any]:
