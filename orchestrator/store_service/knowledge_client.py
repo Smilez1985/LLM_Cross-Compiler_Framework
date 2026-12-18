@@ -26,6 +26,10 @@ The answers "plan_changed", "not_found" and "trash" are PlanChanged, ValueError 
 own stores raise them. Exporting snapshots (export_snapshots) is the framework's one export
 (Core/knowledge_snapshots.export_snapshots) with ServiceSnapshotSource: the service hands each snapshot over in parts,
 the person's process writes the copy and checks it by sha256 against what the service computed.
+
+Emptying the knowledge base (clear_plan, clear_knowledge_base) is the service's too, with RAGManager's rules: exactly
+the collections of the plan the person accepted, only the person, the snapshot of the active collection first, and the
+emptying recorded before anything goes.
 """
 
 import base64
@@ -378,6 +382,32 @@ class ServiceKnowledge:
         self.last_restore_problem = str(reply.get("problem") or "")
         self.last_restore_blocker = str(reply.get("blocker") or "")
         return bool(reply.get("restored"))
+
+    # --- emptying the knowledge base (2b) ---
+
+    def clear_plan(self) -> Any:
+        """As RAGManager.clear_plan: every collection emptying would delete, as a deletion plan; None when nothing is
+        stored. KnowledgeBaseError when the knowledge base cannot be read."""
+        from orchestrator.tools.spec import DeletionPlan
+        plan = self._request("knowledge.clear_plan").get("plan")
+        return DeletionPlan.model_validate(plan) if plan else None
+
+    def clear_knowledge_base(self, accepted: Any, audit: Any = None) -> Any:
+        """As RAGManager.clear_knowledge_base, in the service: exactly the collections of the plan the person accepted
+        (Core/deletion.AcceptedDeletion), after the snapshot pre_clear_<time> of the active collection, recorded by
+        the service first (`audit`, the caller's own, is not used). PermissionError for anything but the person's
+        yes, PlanChanged when the collections changed since, SnapshotNoRoom without room for the snapshot,
+        RuntimeError when the service's record cannot take it. KnowledgeCleared."""
+        from orchestrator.Core.deletion import require_person
+        from orchestrator.Core.rag_manager import KnowledgeCleared
+        accepted = require_person(accepted)
+        reply = self._request("knowledge.clear", timeout=WRITE_SECONDS,
+                              names=[i.speaking_name for i in accepted.plan.items], mode=accepted.mode,
+                              actor=accepted.actor, channel=accepted.channel, plan_sha256=accepted.sha256)
+        self.last_error = str(reply.get("problem") or "")
+        return KnowledgeCleared(bool(reply.get("done")), reply.get("snapshot") or None,
+                                problem=str(reply.get("problem") or ""),
+                                emptied=[str(n) for n in reply.get("emptied") or []] if reply.get("done") else None)
 
     def export_snapshots(self, names: List[str], destination: Path) -> List[Any]:
         """As Core/knowledge_snapshots.export_snapshots, of the service's snapshots: each copy is written in the
