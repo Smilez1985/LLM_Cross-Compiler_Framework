@@ -100,7 +100,8 @@ by its length and sha256):
   (store_switch.confirm_pending); {record}; the error `not_found` when no change to `to` is pending.
 
 Ditto's archive is served here too (archive.py: the requests `archive.*`, with the same settings, failures and record
-of changes). Corrections of the archive are not made through the service yet.
+of changes; the person's own actions on it are recorded before they change anything). Corrections of the archive are
+not made through the service yet.
 
 A failure of the knowledge base answers the error `knowledge` (or `model_missing` when a model is not on this
 computer yet) with RAGManager's own message, which names no other person's data.
@@ -559,7 +560,7 @@ class KnowledgeHost:
         from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import KnowledgeBaseError
-        arguments, run = self._prepare(person, op, request, progress)
+        arguments, run = self._prepare(person, op, request, progress, caller)
         try:
             reply = run()
         except (KnowledgeBaseError, CorrectionError, PermissionError, NoAudit, PlanChanged, NotFound, TrashError) as e:
@@ -583,12 +584,20 @@ class KnowledgeHost:
         except Exception as e:  # noqa: BLE001 - the change is made; a record that cannot be written is logged
             logger.warning(f"The record of {op} for {caller.name} could not be written ({type(e).__name__}).")
 
-    def _prepare(self, person: _Person, op: str, request: Dict[str, Any],
-                 progress: Progress) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
+    def _prepare(self, person: _Person, op: str, request: Dict[str, Any], progress: Progress,
+                 caller: Optional[Caller] = None) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
         """The request's fields, checked before anything is changed: (what the record says, the change)."""
         if op.startswith("archive."):
             from orchestrator.store_service import archive
-            return archive.prepare(person.archive(), op, request)
+
+            def before(arguments: Dict[str, Any]) -> None:
+                try:   # the person's record of changes takes the action before anything changes
+                    person.audit().record(caller.name if caller else "?", op, "knowledge", "person", "started",
+                                          arguments=arguments)
+                except Exception as e:  # noqa: BLE001 - whatever stops the record stops the action
+                    raise NoAudit(f"The record of changes cannot take this action ({type(e).__name__}); nothing "
+                                  "was changed.") from None
+            return archive.prepare(person.archive(), op, request, before)
         manager = person.manager
         if op == "knowledge.ingest_document":
             source = _text(request, "source", limit=MAX_SOURCE)
