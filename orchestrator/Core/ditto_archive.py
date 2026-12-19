@@ -582,12 +582,19 @@ class DittoArchive:
         inside the existing folder `destination`; the archive is only read. Returns the MarkdownExport. Not offered
         with the Markdown vault (ArchiveError): the archive is Markdown there already, and a copy of it is a copy of
         its folder."""
+        refusal = self.export_refusal()
+        if refusal:
+            raise ArchiveError(refusal)
+        return write_markdown(self.entries(kind=""), destination, overview=self.overview())
+
+    def export_refusal(self) -> str:
+        """Why the archive is not exported as Markdown ("" when it is): with the Markdown vault it is Markdown already
+        (the store service answers this to the person's process, which writes the export itself)."""
         rag = self._rag()
         if getattr(rag, "vault_mode", lambda: False)():
-            raise ArchiveError(f"The archive is kept in the Markdown vault, which is Markdown already: read it in "
-                               f"{rag.vault_dir / 'archive'} (Obsidian or any editor). A copy of it is a copy of that "
-                               "folder.")
-        return write_markdown(self.entries(kind=""), destination, overview=self.overview())
+            return (f"The archive is kept in the Markdown vault, which is Markdown already: read it in "
+                    f"{rag.vault_dir / 'archive'} (Obsidian or any editor). A copy of it is a copy of that folder.")
+        return ""
 
     def overview(self) -> Dict[str, Any]:
         """The numbers the CLI and the window show: entries, confirmed, copies, the level and what it needs."""

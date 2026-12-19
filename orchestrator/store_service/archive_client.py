@@ -130,6 +130,24 @@ class ServiceArchive:
         return [SearchHit(_entry(hit.get("entry") if isinstance(hit, dict) else None),
                           float(hit.get("score") or 0.0)) for hit in hits]
 
+    # --- the Markdown export ---------------------------------------------------------------------------------------
+
+    def export_refusal(self) -> str:
+        """Why the archive is not exported as Markdown ("" when it is), as the service answers it."""
+        return str(self.knowledge._request("archive.export_check").get("refusal") or "")
+
+    def export_markdown(self, destination: Any) -> Any:
+        """The archive's export in its Markdown form, written here into a new folder inside `destination` with the
+        framework's one Markdown writer (Core/archive_markdown.write_markdown), from the entries the service hands
+        over in parts; the archive is only read. ArchiveError with the Markdown vault (the archive is Markdown
+        there already)."""
+        from orchestrator.Core.archive_markdown import write_markdown
+        from orchestrator.Core.ditto_archive import ArchiveError
+        refusal = self.export_refusal()
+        if refusal:
+            raise ArchiveError(refusal)
+        return write_markdown(self.entries(kind=""), destination, overview=self.overview())
+
     # --- Ditto's offers ----------------------------------------------------------------------------------------
 
     def record(self, candidate: Any) -> Any:

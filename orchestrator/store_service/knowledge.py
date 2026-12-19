@@ -31,6 +31,9 @@ Requests (each answers for the caller only; protocol.py, channel.py):
 - `knowledge.correction_plan` {source, chunk_index, wrong, corrected, ground}: the checked proposal for one excerpt,
   {plan: {source, chunk_index, point_id, section, content, wrong, corrected, ground}}; the error `correction` says why
   it cannot be carried out.
+- `knowledge.correction_archive_plan` {entry_id, action, value, sentence, sources, ground}: the checked proposal for
+  one entry of Ditto's archive (action delete or correct), {plan: {entry, action, value, sentence, sources, ground}}
+  with the entry as it is now; the error `correction` says why it cannot be carried out.
 - `knowledge.snapshot_files`: every snapshot, oldest first, {name, file_name, path, size_bytes, modified}
   (Core/knowledge_snapshots.list_snapshots of the person's snapshot folder in the service).
 - `knowledge.snapshot_room` {estimate}: the room on the disk for the next snapshot (of `estimate` bytes, or as the
@@ -69,6 +72,10 @@ by its length and sha256):
   person accepted (`source`: the source's address as the plan names it), checked again here and carried out only on
   the excerpt's text the person was shown (`content`); {correction}: its record in the person's record of
   corrections (knowledge_corrections.json in the person's folder).
+- `knowledge.correct_archive` {entry_id, action, value, sentence, sources, ground, shown, proposed_by}: the
+  correction of an archive entry the person accepted, checked again here and carried out only when the entry is still
+  the one the person was shown (`shown`: the entry as the plan named it); the entry as it was is kept in the record of
+  corrections, so its undo puts it back. {correction}.
 - `knowledge.correction_undo` {id, actor}: the person undoes a correction (actor `gui` or `cli`; anything else is the
   error `not_person`); written to the record of changes before anything changes (the error `no_audit` when it cannot
   be). {correction}.
@@ -100,8 +107,8 @@ by its length and sha256):
   (store_switch.confirm_pending); {record}; the error `not_found` when no change to `to` is pending.
 
 Ditto's archive is served here too (archive.py: the requests `archive.*`, with the same settings, failures and record
-of changes; the person's own actions on it are recorded before they change anything). Corrections of the archive are
-not made through the service yet.
+of changes; the person's own actions on it are recorded before they change anything), and the person's corrections
+cover its entries.
 
 A failure of the knowledge base answers the error `knowledge` (or `model_missing` when a model is not on this
 computer yet) with RAGManager's own message, which names no other person's data.
@@ -142,11 +149,12 @@ READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowle
             "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop",
             "knowledge.corrections", "knowledge.correction_plan", "knowledge.snapshot_files", "knowledge.snapshot_room",
             "knowledge.snapshot_plan", "knowledge.snapshot_check", "knowledge.snapshot_read", "knowledge.trash",
-            "knowledge.trash_plan", "knowledge.clear_plan", "knowledge.store_plan")
+            "knowledge.trash_plan", "knowledge.clear_plan", "knowledge.store_plan", "knowledge.correction_archive_plan")
 WRITE_OPS = ("knowledge.ingest_document", "knowledge.ingest_page", "knowledge.index_docs", "knowledge.release",
              "knowledge.pack_leftovers", "knowledge.snapshot_create", "knowledge.correct", "knowledge.correction_undo",
              "knowledge.snapshot_restore", "knowledge.snapshot_delete", "knowledge.trash_restore",
-             "knowledge.trash_empty", "knowledge.clear", "knowledge.store_switch", "knowledge.store_switched")
+             "knowledge.trash_empty", "knowledge.clear", "knowledge.store_switch", "knowledge.store_switched",
+             "knowledge.correct_archive")
 OPS = READ_OPS + WRITE_OPS
 # What only the framework's own documents carry (rag_manager.source_kind "docs"; ingest_codebase writes them).
 FRAMEWORK_SOURCE = "code:"
@@ -352,12 +360,11 @@ class _Person:
         return self._trash
 
     def corrections(self) -> Any:
-        """The person's corrections (Core/knowledge_corrections.KnowledgeCorrections) over this knowledge base; Ditto's
-        archive is not in the service yet, so its entries are not corrected here ("Ditto's archive is not
-        available")."""
+        """The person's corrections (Core/knowledge_corrections.KnowledgeCorrections) over this knowledge base and
+        Ditto's archive in it; the undo of an archive correction puts the entry back here (DittoArchive.restore)."""
         if self._corrections is None:
             from orchestrator.Core.knowledge_corrections import KnowledgeCorrections
-            self._corrections = KnowledgeCorrections(self.folder, lambda: self.manager, lambda: None)
+            self._corrections = KnowledgeCorrections(self.folder, lambda: self.manager, self.archive)
         return self._corrections
 
     def audit(self) -> Any:
@@ -505,6 +512,9 @@ class KnowledgeHost:
         if op == "knowledge.correction_plan":
             plan = person.corrections().plan_excerpt(*_correction_fields(request))
             return {"plan": {field: getattr(plan, field) for field in PLAN_FIELDS}}
+        if op == "knowledge.correction_archive_plan":
+            plan = person.corrections().plan_archive(*_archive_correction_fields(request))
+            return {"plan": _archive_plan(plan)}
         if op == "knowledge.snapshot_files":
             from orchestrator.Core.knowledge_snapshots import list_snapshots
             return {"snapshots": [{"name": f.name, "file_name": f.file_name, "path": str(f.path),
@@ -698,6 +708,25 @@ class KnowledgeHost:
                     raise CorrectionError("The excerpt's text changed since it was shown; nothing was corrected.")
                 return {"correction": plain(corrections.apply_excerpt(plan, proposed_by, entry))}
             return arguments, correct
+        if op == "knowledge.correct_archive":
+            fields = _archive_correction_fields(request)
+            shown = request.get("shown")
+            if not isinstance(shown, dict):
+                raise BadRequest("shown must be the entry as the plan named it")
+            proposed_by = _text(request, "proposed_by", limit=200)
+            entry_id, action, value, sentence, sources, ground = fields
+            arguments = {"entry_id": entry_id, "action": action, "value": value, "sentence": sentence,
+                         "sources": len(sources), "ground": ground, "proposed_by": proposed_by}
+
+            def correct_archive() -> Dict[str, Any]:
+                from orchestrator.Core.knowledge_corrections import CorrectionError
+                corrections = person.corrections()
+                # Checked again here, and carried out only on the entry the person was shown and accepted.
+                plan = corrections.plan_archive(*fields)
+                if plan.entry.model_dump(mode="json") != shown:
+                    raise CorrectionError("The archive entry changed since it was shown; nothing was changed.")
+                return {"correction": plain(corrections.apply_archive(plan, proposed_by))}
+            return arguments, correct_archive
         if op == "knowledge.correction_undo":
             correction_id = _text(request, "id", limit=64)
             actor = _text(request, "actor", limit=32)
@@ -840,6 +869,27 @@ class KnowledgeHost:
 
 # What a checked proposal for an excerpt carries (Core/knowledge_corrections.ExcerptPlan).
 PLAN_FIELDS = ("source", "chunk_index", "point_id", "section", "content", "wrong", "corrected", "ground")
+
+
+def _archive_correction_fields(request: Dict[str, Any]) -> Tuple[str, str, str, str, List[str], str]:
+    """(entry_id, action, value, sentence, sources, ground) of a proposal for an archive entry, of the types and sizes
+    the service takes; Core/knowledge_corrections.plan_archive checks the rest."""
+    sources = request.get("sources")
+    sources = [] if sources is None else sources
+    if not isinstance(sources, list) or len(sources) > 100 or not all(
+            isinstance(s, str) and len(s) <= MAX_SOURCE for s in sources):
+        raise BadRequest("sources must be a list of at most 100 addresses")
+    ground = request.get("ground", "")
+    if not isinstance(ground, str) or len(ground) > MAX_TEXT:
+        raise BadRequest(f"ground must be a text of at most {MAX_TEXT} characters")
+    return (_text(request, "entry_id", limit=100), _text(request, "action", limit=16),
+            _text(request, "value", empty=True), _text(request, "sentence", empty=True), list(sources), ground)
+
+
+def _archive_plan(plan: Any) -> Dict[str, Any]:
+    """A checked proposal for an archive entry as JSON carries it, with the entry as it is now."""
+    return {"entry": plan.entry.model_dump(mode="json"), "action": plan.action, "value": plan.value,
+            "sentence": plan.sentence, "sources": list(plan.sources), "ground": plan.ground}
 
 
 def _correction_fields(request: Dict[str, Any]) -> Tuple[str, int, str, str, str]:

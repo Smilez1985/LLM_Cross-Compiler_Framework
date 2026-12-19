@@ -1,7 +1,8 @@
 """Corrections through the store service llmcf-store, part (2b) of step 2 of the account llmcf (docs/DESIGN.md, Secrets,
 sign-in and accounts): the service checks a proposal, carries it out only on the excerpt's text the person was shown,
 keeps the record of corrections in the person's folder, records every change and the undo before anything changes, and
-lets only the person undo. The client (ServiceCorrections) has the methods and results of KnowledgeCorrections.
+lets only the person undo. The client (ServiceCorrections) has the methods and results of KnowledgeCorrections. The
+corrections of Ditto's archive are in test_store_archive_corrections.py.
 
 A real knowledge base (Qdrant Edge, the fake embedders of test_rag) behind a knowledge host reached in this process;
 documentation addresses only."""
@@ -112,14 +113,6 @@ def test_a_correction_that_does_not_fit_an_outdated_text_is_listed_as_outdated(s
     assert kb.ingest_document(PAGE, TEXT.replace(WRONG, "The RK3566 has no RKLLM."), {"title": "RK3566"},
                               replace=True)
     assert corrections.records()[0]["state"] == "outdated"
-
-
-def test_ditto_s_archive_is_not_corrected_through_the_service_yet(service):  # noqa: F811
-    _, corrections, _ = setup(service)
-    with pytest.raises(CorrectionError, match="not made through llmcf-store yet"):
-        corrections.plan_archive("entry", "delete", ground=GROUND)
-    with pytest.raises(CorrectionError, match="not made through llmcf-store yet"):
-        corrections.apply_archive(None, "ditto")
 
 
 @pytest.mark.parametrize("op, fields", [
