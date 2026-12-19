@@ -48,7 +48,7 @@ dependencies = [
     # qdrant_url) and reads the local storage of earlier versions to convert it.
     # 0.x: fastembed and Qdrant Edge change models, API or the storage format in a minor release, so the range ends
     # before the next minor (Qdrant Edge holds the person's knowledge base: a new minor is a deliberate step).
-    "fastembed>=0.9.1,<0.10",
+    "fastembed>=0.9.1,<0.11",
     "qdrant-edge-py>=0.9.0,<0.10; sys_platform != 'win32' or platform_machine != 'ARM64'",
     "qdrant-client>=1.20.0,<2",
     "huggingface-hub>=1.33.0,<3",
@@ -116,7 +116,7 @@ dev = [
     # pyrage's types for the type check (ty), a range like every other dependency; the lock holds pyrage's version
     "pyrage-stubs>=1.4.0,<2",
     # Astral's type checker, the CI job "Types": pinned exactly, since a new release can add findings ([tool.ty])
-    "ty==1.2.0",
+    "ty==1.4.0",
 ]
 # The fresh resolve on the machine (scripts/fresh_deps.py from install.sh and install.bat) and the scheduled update run:
 # uv resolves the newest compatible set, pip-audit audits it. Installed from the hash-pinned export
