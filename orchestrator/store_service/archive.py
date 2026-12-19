@@ -25,6 +25,11 @@ Requests (each answers for the caller only; KnowledgeHost routes them, with the 
 - `archive.copies` {key}: the copies kept of the key, newest first, {entries}.
 - `archive.search` {query, limit, confirmed_only}: the hybrid search over the entries (never a copy),
   {hits: [{entry, score}]}.
+- `archive.export_check`: whether the archive may be exported as Markdown, {refusal} ("" when it may; with the
+  Markdown vault the archive is Markdown already). The export itself is written by the person's process from the
+  entries it reads in parts (`archive.entries`), with the framework's one Markdown writer (Core/archive_markdown), so
+  the service never writes into a folder of the person's, and the person's folder in the service is never read
+  directly.
 
 Changes (each recorded in the person's record of changes, knowledge.AUDIT_FILE, with the caller and the outcome; the
 sentence only by its length and sha256):
@@ -61,7 +66,7 @@ from orchestrator.store_service.knowledge import (MAX_LIMIT, MAX_SOURCE, BadRequ
                                                   _number, _text)
 
 READ_OPS = ("archive.overview", "archive.entries", "archive.get", "archive.read_keys", "archive.resolve_id",
-            "archive.copies", "archive.search")
+            "archive.copies", "archive.search", "archive.export_check")
 PERSON_OPS = ("archive.confirm", "archive.unconfirm", "archive.delete", "archive.undo", "archive.accept_expert")
 WRITE_OPS = ("archive.record",) + PERSON_OPS
 OPS = READ_OPS + WRITE_OPS
@@ -131,6 +136,8 @@ def serve(op: str, archive: Any, request: Dict[str, Any]) -> Dict[str, Any]:
                               confirmed_only=bool(_flag(request, "confirmed_only")))
         return {"hits": [{"entry": entry_fields(h.entry),
                           "score": float(h.score) if math.isfinite(float(h.score)) else 0.0} for h in hits]}
+    if op == "archive.export_check":
+        return {"refusal": str(archive.export_refusal() or "")}
     raise BadRequest(f"the archive knows no request {op[:40]!r}")
 
 

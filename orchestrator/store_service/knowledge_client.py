@@ -522,10 +522,8 @@ class ServiceKnowledge:
 
 class ServiceCorrections:
     """The person's corrections in llmcf-store (module text), for one framework; the methods and results of
-    KnowledgeCorrections, so a caller does not tell the two apart. Ditto's archive comes into the service with step
-    2c: until then an archive entry is not corrected through the service (CorrectionError)."""
-
-    ARCHIVE_LATER = "Corrections of Ditto's archive are not made through llmcf-store yet; nothing was changed."
+    KnowledgeCorrections, so a caller does not tell the two apart: excerpts of the knowledge base and entries of
+    Ditto's archive in the service."""
 
     def __init__(self, knowledge: ServiceKnowledge):
         self.knowledge = knowledge
@@ -551,12 +549,36 @@ class ServiceCorrections:
 
     def plan_archive(self, entry_id: str, action: str, value: Any = "", sentence: Any = "",
                      sources: Optional[List[str]] = None, ground: Any = "") -> Any:
-        from orchestrator.Core.knowledge_corrections import CorrectionError
-        raise CorrectionError(self.ARCHIVE_LATER)
+        """The service's checked proposal for one archive entry (an ArchivePlan with the entry as it is now), or
+        CorrectionError: why not."""
+        from pydantic import ValidationError
+
+        from orchestrator.Core.knowledge_corrections import ArchivePlan, CorrectionError
+        from orchestrator.schemas.archive import ArchiveEntry
+        plan = self.knowledge._request("knowledge.correction_archive_plan", entry_id=str(entry_id or ""),
+                                       action=str(action or ""), value=str(value or ""),
+                                       sentence=str(sentence or ""),
+                                       sources=[str(s) for s in (sources or [])][:100],
+                                       ground=str(ground or "")).get("plan")
+        try:
+            if not isinstance(plan, dict):
+                raise ValueError("no plan")
+            return ArchivePlan(ArchiveEntry.model_validate(plan.get("entry")), str(plan["action"]),
+                               str(plan["value"]), str(plan["sentence"]), tuple(str(s) for s in plan["sources"]),
+                               str(plan["ground"]))
+        except (KeyError, TypeError, ValueError, ValidationError):
+            raise CorrectionError("The store service answered without the checked proposal; nothing was "
+                                  "changed.") from None
 
     def apply_archive(self, plan: Any, proposed_by: str) -> Dict[str, Any]:
-        from orchestrator.Core.knowledge_corrections import CorrectionError
-        raise CorrectionError(self.ARCHIVE_LATER)
+        """Carries out the correction the person accepted, only on the entry as it was shown (plan.entry); the record
+        of it, or CorrectionError when the entry changed since (nothing changed)."""
+        reply = self.knowledge._request("knowledge.correct_archive", timeout=WRITE_SECONDS, entry_id=plan.entry.id,
+                                        action=plan.action, value=plan.value, sentence=plan.sentence,
+                                        sources=list(plan.sources), ground=plan.ground,
+                                        shown=plan.entry.model_dump(mode="json"),
+                                        proposed_by=str(proposed_by or "?"))
+        return dict(reply.get("correction") or {})
 
     def records(self) -> List[Dict[str, Any]]:
         """Every correction, newest first, each with its state as it is now (applied, undone or outdated)."""
