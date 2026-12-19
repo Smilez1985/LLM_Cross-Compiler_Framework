@@ -34,6 +34,9 @@ emptying recorded before anything goes.
 The change of store (store_plan, store_switch) takes everything over in the service and checks it there
 (Core/store_switch, the answer "switch_failed" is SwitchFailed); the setting knowledge_store stays the person's, so
 this process changes and saves it afterwards, and the service records the change once a request carries the new store.
+
+Ditto's archive in the service is archive_client.ServiceArchive over this client; its answer "archive" is the
+archive's ArchiveError.
 """
 
 import base64
@@ -53,9 +56,9 @@ from typing import Any, Callable, Dict, Generator, Iterator, List, Optional, Tup
 from orchestrator.Core.deletion import PlanChanged
 from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
 from orchestrator.store_service import client
-from orchestrator.store_service.knowledge import (E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT, E_NOT_FOUND,
-                                                  E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM, E_SWITCH, E_TRASH,
-                                                  PLAN_FIELDS, SETTINGS, SNAPSHOT_PART)
+from orchestrator.store_service.knowledge import (E_ARCHIVE, E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT,
+                                                  E_NOT_FOUND, E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM,
+                                                  E_SWITCH, E_TRASH, PLAN_FIELDS, SETTINGS, SNAPSHOT_PART)
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
 MODELS_SECONDS = 60.0
@@ -153,6 +156,9 @@ class ServiceKnowledge:
                 raise ServiceSnapshotNoRoom(str(e)) from None
             if e.code == E_KNOWLEDGE:
                 raise KnowledgeBaseError(str(e)) from None
+            if e.code == E_ARCHIVE:
+                from orchestrator.Core.ditto_archive import ArchiveError
+                raise ArchiveError(str(e)) from None
             if e.code == E_CORRECTION:
                 raise CorrectionError(str(e)) from None
             if e.code == E_NOT_PERSON:
