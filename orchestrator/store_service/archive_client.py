@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""
+The person's side of Ditto's archive inside the store service (part (2c) of step 2 of the account llmcf; DESIGN,
+Secrets, sign-in and accounts, step (2); the service's side is archive.py): the methods of Core/ditto_archive.
+DittoArchive with the same results (ArchiveEntry, RecordResult, SearchHit), so a caller does not tell the two apart.
+
+Every request goes through the knowledge base's client (knowledge_client.ServiceKnowledge), so it carries the person's
+settings, the level `ditto_archive_security` among them, and its failures are the knowledge base's: "archive" is
+ArchiveError, "knowledge" KnowledgeBaseError, "model_missing" EmbeddingModelNotCached. As DittoArchive.record does,
+record never raises for an archive that cannot be reached or opened: its outcome is "unavailable".
+
+Each entry the service answers is read back with ArchiveEntry's own checks; an answer the framework cannot read is a
+KnowledgeBaseError, never a half-read entry. Until step 2d switches over, no part of the framework uses this yet.
+"""
+
+import dataclasses
+from typing import Any, Dict, List, Optional
+
+from orchestrator.store_service import client, protocol
+from orchestrator.store_service.archive import ENTRIES_PART, MAX_EVIDENCE, MAX_KEYS
+from orchestrator.store_service.knowledge_client import WRITE_SECONDS, ServiceKnowledge
+
+
+def _entry(raw: Any) -> Any:
+    """An entry the service answered, read with ArchiveEntry's checks (KnowledgeBaseError when it cannot be read)."""
+    from pydantic import ValidationError
+
+    from orchestrator.rag.errors import KnowledgeBaseError
+    from orchestrator.schemas.archive import ArchiveEntry
+    if not isinstance(raw, dict):
+        raise KnowledgeBaseError("The store service answered an archive entry the framework cannot read.")
+    try:
+        return ArchiveEntry.model_validate(raw)
+    except ValidationError:
+        raise KnowledgeBaseError("The store service answered an archive entry the framework cannot read.") from None
+
+
+def _entries(raw: Any) -> List[Any]:
+    return [_entry(item) for item in (raw if isinstance(raw, list) else [])]
+
+
+class ServiceArchive:
+    """Ditto's archive in llmcf-store, for the framework of `knowledge` (module text)."""
+
+    def __init__(self, knowledge: ServiceKnowledge):
+        self.knowledge = knowledge
+
+    @property
+    def config(self) -> Any:
+        return getattr(self.knowledge.framework, "config", None)
+
+    # --- settings ----------------------------------------------------------------------------------------------
+
+    def level(self) -> str:
+        """The person's level, as the service reads it from the request's settings (mid when unset)."""
+        from orchestrator.schemas.archive import DEFAULT_LEVEL, SETTING, normalize_level
+        getter = getattr(self.config, "get", None)
+        return normalize_level(getter(SETTING, DEFAULT_LEVEL) if callable(getter) else DEFAULT_LEVEL)
+
+    def needed(self) -> int:
+        """How many independent sources Ditto needs to confirm an entry now."""
+        from orchestrator.schemas.archive import confirm_needed
+        return confirm_needed(self.level())
+
+    # --- reading -----------------------------------------------------------------------------------------------
+
+    def overview(self) -> Dict[str, Any]:
+        """The numbers the CLI and the window show: entries, confirmed, copies, the level and what it needs, and the
+        offers the service dropped since it started."""
+        return dict(self.knowledge._request("archive.overview").get("overview") or {})
+
+    def entries(self, *, status: str = "", kind: str = "entry") -> List[Any]:
+        """Every entry (or copy, kind "copy"; "" for both), newest first; status narrows. Read in parts of
+        ENTRIES_PART; an entry a change moved between two parts is listed once."""
+        found: List[Any] = []
+        seen = set()
+        start = 0
+        while True:
+            reply = self.knowledge._request("archive.entries", status=status, kind=kind, start=start,
+                                            count=ENTRIES_PART)
+            part = _entries(reply.get("entries"))
+            for entry in part:
+                if entry.id not in seen:
+                    seen.add(entry.id)
+                    found.append(entry)
+            start += len(part)
+            if not part or start >= int(reply.get("total") or 0):
+                break
+        return sorted(found, key=lambda e: (e.updated, e.key), reverse=True)
+
+    def get(self, entry_id_: str) -> Optional[Any]:
+        raw = self.knowledge._request("archive.get", id=str(entry_id_)).get("entry")
+        return None if raw is None else _entry(raw)
+
+    def read_keys(self, keys: List[str]) -> List[Any]:
+        """The stored entries of these keys (no search and no embedding); a key without an entry is left out."""
+        wanted = list(dict.fromkeys(str(k) for k in keys))
+        found: List[Any] = []
+        for start in range(0, len(wanted), MAX_KEYS):
+            found += _entries(self.knowledge._request("archive.read_keys",
+                                                      keys=wanted[start:start + MAX_KEYS]).get("entries"))
+        return found
+
+    def resolve_id(self, text: str) -> str:
+        """The id an `ids` text names (a whole id, or the beginning only one entry or copy has); ArchiveError for
+        none or several."""
+        return str(self.knowledge._request("archive.resolve_id", text=str(text or "").strip()).get("id") or "")
+
+    def copies(self, key: str) -> List[Any]:
+        """The copies kept of `key`, newest first."""
+        return _entries(self.knowledge._request("archive.copies", key=str(key)).get("entries"))
+
+    def search(self, query: str, limit: int = 5, *, confirmed_only: bool = False) -> List[Any]:
+        """Hybrid search over the entries; a copy is never returned."""
+        from orchestrator.Core.ditto_archive import SearchHit, normalized
+        if not normalized(query):
+            return []
+        reply = self.knowledge._request("archive.search", query=str(query), limit=int(limit),
+                                        confirmed_only=bool(confirmed_only))
+        raw_hits = reply.get("hits")
+        hits: List[Any] = raw_hits if isinstance(raw_hits, list) else []
+        return [SearchHit(_entry(hit.get("entry") if isinstance(hit, dict) else None),
+                          float(hit.get("score") or 0.0)) for hit in hits]
+
+    # --- Ditto's offers ----------------------------------------------------------------------------------------
+
+    def record(self, candidate: Any) -> Any:
+        """Offers an entry: the service checks it with every rule of the archive and stores it (or drops it, with the
+        reason). Never raises for an archive that cannot be reached or opened: the outcome is "unavailable"."""
+        from orchestrator.Core.ditto_archive import RecordResult
+        from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
+        fields = dataclasses.asdict(candidate)
+        # As DittoArchive.check, only the first distinct evidence items count (it keeps EVIDENCE_MAX of them).
+        fields["evidence"] = list(dict.fromkeys(str(e) for e in fields.get("evidence") or []))[:MAX_EVIDENCE]
+        try:
+            reply = self.knowledge._request("archive.record", timeout=WRITE_SECONDS, **fields)
+        except client.StoreRefused as e:
+            # The service took the offer's fields for none it takes (too long, of the wrong type): dropped, as the
+            # archive drops what its rules refuse; any other refusal means the archive could not be reached.
+            return RecordResult("dropped" if e.code == protocol.E_PROTOCOL else "unavailable", str(e)[:200])
+        except (KnowledgeBaseError, EmbeddingModelNotCached, client.StoreUnavailable, client.ChannelError) as e:
+            return RecordResult("unavailable", str(e)[:200])
+        raw_result = reply.get("result")
+        result: Dict[str, Any] = raw_result if isinstance(raw_result, dict) else {}
+        outcome = str(result.get("outcome") or "")
+        if outcome not in ("created", "merged", "replaced", "contested", "unchanged", "dropped", "unavailable"):
+            return RecordResult("unavailable", "the store service answered no outcome the framework knows")
+        raw = result.get("entry")
+        try:
+            entry = None if raw is None else _entry(raw)
+        except KnowledgeBaseError as e:
+            return RecordResult("unavailable", str(e)[:200])
+        return RecordResult(outcome, str(result.get("reason") or ""), entry)   # type: ignore[arg-type]
+
+
+__all__ = ["ServiceArchive"]

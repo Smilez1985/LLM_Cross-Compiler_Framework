@@ -99,7 +99,8 @@ by its length and sha256):
   new store (knowledge_store == to) makes the pending record the record of the last change
   (store_switch.confirm_pending); {record}; the error `not_found` when no change to `to` is pending.
 
-Corrections of Ditto's archive are not made here yet: the archive comes into the service with it (step 2c).
+Ditto's archive is served here too (archive.py: the requests `archive.*`, with the same settings, failures and record
+of changes). Corrections of the archive are not made through the service yet.
 
 A failure of the knowledge base answers the error `knowledge` (or `model_missing` when a model is not on this
 computer yet) with RAGManager's own message, which names no other person's data.
@@ -132,6 +133,7 @@ E_PLAN_CHANGED = "plan_changed" # what would be deleted changed since the person
 E_NOT_FOUND = "not_found"       # a snapshot name the person's snapshot folder does not hold
 E_TRASH = "trash"               # the service's trash refused (Core/trash.TrashError's text)
 E_SWITCH = "switch_failed"      # a change of store that did not happen (Core/store_switch.SwitchFailed's text)
+E_ARCHIVE = "archive"           # Ditto's archive cannot do what was asked (Core/ditto_archive.ArchiveError's text)
 # The record of the changes of a person's knowledge base, in that person's folder (tools/audit.AuditLog: a hash chain;
 # the folder is the service's, the person reads it).
 AUDIT_FILE = "knowledge-audit.sqlite"
@@ -152,6 +154,7 @@ FRAMEWORK_TYPE = "internal_code"
 SETTINGS: Dict[str, Tuple[type, ...]] = {
     "knowledge_store": (str,), "rag_embedding_model": (str,), "rag_reranker": (str,), "rag_rerank_default": (bool,),
     "rag_rerank_min_score": (float, int), "rag_model_idle_minutes": (int,), "offline_mode": (bool,),
+    "ditto_archive_security": (str,),
 }
 STORES = ("qdrant-edge", "vault")
 MAX_TEXT = 4000
@@ -202,6 +205,11 @@ def check_settings(raw: Any) -> Dict[str, Any]:
     idle = settings.get("rag_model_idle_minutes")
     if idle is not None and not 0 <= idle <= 24 * 60:
         raise BadRequest("rag_model_idle_minutes is 0 to 1440")
+    level = settings.get("ditto_archive_security")
+    if level is not None:
+        from orchestrator.schemas.archive import LEVELS
+        if str(level).strip().lower() not in LEVELS:
+            raise BadRequest(f"ditto_archive_security is {', '.join(LEVELS)}")
     return settings
 
 
@@ -312,9 +320,9 @@ def prepare_models_folder(data_root: Path) -> Path:
 
 
 class _Person:
-    """What the service keeps for one person: the settings, the RAGManager, the record of changes (AUDIT_FILE in the
-    person's folder), the record of corrections (knowledge_corrections.json there) and the stop signals of the long
-    calls running for that person."""
+    """What the service keeps for one person: the settings, the RAGManager, Ditto's archive over it, the record of
+    changes (AUDIT_FILE in the person's folder), the record of corrections (knowledge_corrections.json there) and the
+    stop signals of the long calls running for that person."""
 
     def __init__(self, folder: Path, config: PersonConfig, manager: Any):
         self.folder, self.config, self.manager = Path(folder), config, manager
@@ -322,6 +330,16 @@ class _Person:
         self._audit: Any = None
         self._corrections: Any = None
         self._trash: Any = None
+        self._archive: Any = None
+
+    def archive(self) -> Any:
+        """Ditto's archive (Core/ditto_archive.DittoArchive) in the person's knowledge base in the service, with the
+        person's level from the request's settings and the installation's source table and project manifest; one for
+        the person, so its count of dropped offers runs on (archive.py)."""
+        if self._archive is None:
+            from orchestrator.Core.ditto_archive import DittoArchive
+            self._archive = DittoArchive(lambda: self.manager, self.config)
+        return self._archive
 
     def trash(self) -> Any:
         """The service's own trash of the person (Core/trash.Trash in the person's folder: `.trash` and
@@ -394,18 +412,20 @@ class KnowledgeHost:
 
     def handle(self, caller: Caller, folder: Path, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
         from orchestrator.Core.deletion import PlanChanged
+        from orchestrator.Core.ditto_archive import ArchiveError
         from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
         from orchestrator.Core.store_switch import SwitchFailed
         from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
+        from orchestrator.store_service import archive
         from orchestrator.utils.helpers import redact_secrets
         op = str(request.get("op"))
         person: Optional[_Person] = None
         try:
             settings = check_settings(request.get("settings"))
             person = self._person(caller, folder, settings)
-            if op in WRITE_OPS:
+            if op in WRITE_OPS or op in archive.WRITE_OPS:
                 return protocol.answer(**self._write(caller, person, op, request, progress))
             return protocol.answer(**self._serve(op, person, request, progress))
         except BadRequest as e:
@@ -428,6 +448,8 @@ class KnowledgeHost:
             return protocol.failure(E_TRASH, redact_secrets(f"{e.code}: {e}"))
         except SwitchFailed as e:
             return protocol.failure(E_SWITCH, redact_secrets(str(e)))
+        except ArchiveError as e:
+            return protocol.failure(E_ARCHIVE, redact_secrets(str(e)))
         except KnowledgeBaseError as e:
             return protocol.failure(E_KNOWLEDGE, redact_secrets(str(e)))
 
@@ -435,6 +457,9 @@ class KnowledgeHost:
 
     @staticmethod
     def _serve(op: str, person: _Person, request: Dict[str, Any], progress: Progress) -> Dict[str, Any]:
+        if op.startswith("archive."):
+            from orchestrator.store_service import archive
+            return archive.serve(op, person.archive(), request)
         manager = person.manager
         if op == "knowledge.status":
             return {"status": plain(manager.get_status())}
@@ -528,7 +553,8 @@ class KnowledgeHost:
     def _write(self, caller: Caller, person: _Person, op: str, request: Dict[str, Any],
                progress: Progress) -> Dict[str, Any]:
         """A change of the person's knowledge base; each one is recorded in the person's AUDIT_FILE, whether it
-        succeeded or not (the content itself never: only how long it was and its sha256)."""
+        succeeded or not (the content itself never: only how long it was and its sha256). A reply's `note` (how an
+        archive offer ended) goes to the record only, as its detail."""
         from orchestrator.Core.deletion import PlanChanged
         from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.Core.trash import TrashError
@@ -539,12 +565,13 @@ class KnowledgeHost:
         except (KnowledgeBaseError, CorrectionError, PermissionError, NoAudit, PlanChanged, NotFound, TrashError) as e:
             self._record(caller, person, op, arguments, "error", str(e))
             raise
+        note = str(reply.pop("note", "") or "")
         problem = str(reply.get("problem") or "")
         if not problem and reply.get("stored") is False:
             problem = "nothing was stored: the text holds nothing to store"
             self._record(caller, person, op, arguments, "ok", problem)
             return reply
-        self._record(caller, person, op, arguments, "error" if problem else "ok", problem)
+        self._record(caller, person, op, arguments, "error" if problem else "ok", problem or note)
         return reply
 
     @staticmethod
@@ -559,6 +586,9 @@ class KnowledgeHost:
     def _prepare(self, person: _Person, op: str, request: Dict[str, Any],
                  progress: Progress) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
         """The request's fields, checked before anything is changed: (what the record says, the change)."""
+        if op.startswith("archive."):
+            from orchestrator.store_service import archive
+            return archive.prepare(person.archive(), op, request)
         manager = person.manager
         if op == "knowledge.ingest_document":
             source = _text(request, "source", limit=MAX_SOURCE)
@@ -902,8 +932,7 @@ def _not_the_frameworks_own(source: str, metadata: Dict[str, Any]) -> None:
         raise BadRequest("the framework's own documents are indexed by the service itself (knowledge.index_docs)")
 
 
-__all__ = ["AUDIT_FILE", "BadRequest", "E_CORRECTION", "E_KNOWLEDGE", "E_MODEL_MISSING", "E_NOT_FOUND", "E_NOT_PERSON",
-           "E_NO_AUDIT", "E_PLAN_CHANGED", "E_SNAPSHOT_NO_ROOM", "E_TRASH", "KnowledgeHost", "MODELS_FOLDER", "NoAudit",
-           "NotFound", "OPS", "PLAN_FIELDS", "PersonConfig",
-           "READ_OPS", "SETTINGS", "STORES", "WRITE_OPS", "check_settings", "installation_folder", "plain",
-           "prepare_models_folder"]
+__all__ = ["AUDIT_FILE", "BadRequest", "E_ARCHIVE", "E_CORRECTION", "E_KNOWLEDGE", "E_MODEL_MISSING", "E_NOT_FOUND",
+           "E_NOT_PERSON", "E_NO_AUDIT", "E_PLAN_CHANGED", "E_SNAPSHOT_NO_ROOM", "E_SWITCH", "E_TRASH", "KnowledgeHost",
+           "MODELS_FOLDER", "NoAudit", "NotFound", "OPS", "PLAN_FIELDS", "PersonConfig", "READ_OPS", "SETTINGS",
+           "STORES", "WRITE_OPS", "check_settings", "installation_folder", "plain", "prepare_models_folder"]
