@@ -34,6 +34,22 @@ sentence only by its length and sha256):
   {result: {outcome, reason, entry}}. An archive that cannot be opened is the outcome `unavailable`, never an error, as
   DittoArchive.record answers it.
 
+The person's own actions (only actor `gui` or `cli`, the person's own channels, utils/actors.py; anything else is the
+error `not_person`, recorded as refused). Each one is written to the record of changes before anything changes (the
+error `no_audit` when it cannot be, and nothing changes), and its outcome after:
+
+- `archive.confirm` {id, actor} / `archive.unconfirm` {id, actor}: the person confirms an entry or takes the
+  confirmation back, {entry}.
+- `archive.delete` {id, actor}: the person deletes an entry or a copy, {deleted} (false when it was not there).
+- `archive.undo` {key, actor}: the newest replacement of the key is undone (the person's confirmed text comes back,
+  the newer one becomes the copy), {entry}.
+- `archive.accept_expert` {id, sources, value, text, actor}: the person accepts the expert's verdict on an entry
+  (DittoArchive.accept_expert: the same value merges the expert's public sources, another value with its sentence
+  replaces the entry, the old one kept as a copy when the person had confirmed it), {entry}.
+
+DittoArchive.restore (an entry put back as it was) has no request: only the undo of an archive correction uses it, and
+the service's own record of corrections does that itself.
+
 An entry travels as ArchiveEntry.model_dump(mode="json"); the person's process reads it back with ArchiveEntry's own
 checks (archive_client.py). The failure `archive` is DittoArchive's ArchiveError with its own text.
 """
@@ -46,7 +62,8 @@ from orchestrator.store_service.knowledge import (MAX_LIMIT, MAX_SOURCE, BadRequ
 
 READ_OPS = ("archive.overview", "archive.entries", "archive.get", "archive.read_keys", "archive.resolve_id",
             "archive.copies", "archive.search")
-WRITE_OPS = ("archive.record",)
+PERSON_OPS = ("archive.confirm", "archive.unconfirm", "archive.delete", "archive.undo", "archive.accept_expert")
+WRITE_OPS = ("archive.record",) + PERSON_OPS
 OPS = READ_OPS + WRITE_OPS
 # Entries one `archive.entries` answers: even the largest entries the schema allows stay inside one long message.
 ENTRIES_PART = 200
@@ -136,10 +153,15 @@ def candidate(request: Dict[str, Any]) -> Any:
                      passages=dict(passages))
 
 
-def prepare(archive: Any, op: str, request: Dict[str, Any]) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
+def prepare(archive: Any, op: str, request: Dict[str, Any],
+            before: Callable[[Dict[str, Any]], None]) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
     """A change of the archive, checked before anything is changed: (what the record says, the change). The record
-    keeps the key only when it is one (a key holds no private data), the sentence only by its length and sha256."""
+    keeps the key only when it is one (a key holds no private data), a sentence only by its length and sha256.
+    `before(arguments)` writes a person's action to the record of changes before it changes anything (it raises when
+    it cannot)."""
     from orchestrator.schemas.archive import valid_key
+    if op in PERSON_OPS:
+        return _person_action(archive, op, request, before)
     if op != "archive.record":
         raise BadRequest(f"the archive knows no request {op[:40]!r}")
     offer = candidate(request)
@@ -160,5 +182,52 @@ def prepare(archive: Any, op: str, request: Dict[str, Any]) -> Tuple[Dict[str, A
     return arguments, record
 
 
-__all__ = ["ENTRIES_PART", "KINDS", "MAX_KEYS", "OPS", "READ_OPS", "STATUSES", "WRITE_OPS", "candidate", "entry_fields",
-           "prepare", "serve"]
+def _person_action(archive: Any, op: str, request: Dict[str, Any],
+                   before: Callable[[Dict[str, Any]], None]) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
+    """One of the person's own actions (module text): its fields checked first, then, when it runs, the actor (a
+    refusal is recorded too), the record written before anything changes, and the action."""
+    from orchestrator.schemas.archive import valid_key
+    from orchestrator.utils.actors import require_person
+    actor = _text(request, "actor", limit=MAX_WORD, empty=True)
+    arguments: Dict[str, Any] = {"actor": actor}
+    if op == "archive.undo":
+        key = _text(request, "key", limit=MAX_KEY)
+        arguments["key"] = key if valid_key(key) else "(not a key)"
+
+        def act() -> Dict[str, Any]:
+            return {"entry": entry_fields(archive.undo(key))}
+    else:
+        entry = _id(request)
+        arguments["id"] = entry
+        if op == "archive.confirm":
+            def act() -> Dict[str, Any]:
+                return {"entry": entry_fields(archive.confirm(entry))}
+        elif op == "archive.unconfirm":
+            def act() -> Dict[str, Any]:
+                return {"entry": entry_fields(archive.unconfirm(entry))}
+        elif op == "archive.delete":
+            def act() -> Dict[str, Any]:
+                deleted = bool(archive.delete(entry))
+                return {"deleted": deleted, "note": "deleted" if deleted else "it was not there"}
+        else:
+            sources = _texts(request, "sources", MAX_EVIDENCE, MAX_SOURCE)
+            value = _text(request, "value", empty=True) or None
+            text = _text(request, "text", empty=True) or None
+            arguments.update({"sources": len(sources), "value": value is not None,
+                              **({"sentence": _fingerprint(text)} if text else {})})
+
+            def act() -> Dict[str, Any]:
+                return {"entry": entry_fields(archive.accept_expert(entry, sources, value, text))}
+    what = {"archive.confirm": "Confirming an archive entry", "archive.unconfirm": "Taking a confirmation back",
+            "archive.delete": "Deleting an archive entry", "archive.undo": "Undoing a replacement in the archive",
+            "archive.accept_expert": "Accepting the expert's verdict"}[op]
+
+    def run() -> Dict[str, Any]:
+        require_person(actor, what)
+        before(arguments)
+        return act()
+    return arguments, run
+
+
+__all__ = ["ENTRIES_PART", "KINDS", "MAX_KEYS", "OPS", "PERSON_OPS", "READ_OPS", "STATUSES", "WRITE_OPS", "candidate",
+           "entry_fields", "prepare", "serve"]

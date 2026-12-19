@@ -9,6 +9,12 @@ settings, the level `ditto_archive_security` among them, and its failures are th
 ArchiveError, "knowledge" KnowledgeBaseError, "model_missing" EmbeddingModelNotCached. As DittoArchive.record does,
 record never raises for an archive that cannot be reached or opened: its outcome is "unavailable".
 
+The person's own actions (confirm, unconfirm, delete, undo, accept_expert) carry the channel this process is for the
+person (`actor`: "gui" or "cli", given when the client is made); the service carries them out only for the person (else
+PermissionError, as the answer "not_person") and writes each to the person's record of changes first (else
+RuntimeError, as the answer "no_audit"; nothing changed). DittoArchive.restore has no counterpart here: only the undo
+of an archive correction uses it, which the service does itself.
+
 Each entry the service answers is read back with ArchiveEntry's own checks; an answer the framework cannot read is a
 KnowledgeBaseError, never a half-read entry. Until step 2d switches over, no part of the framework uses this yet.
 """
@@ -40,10 +46,12 @@ def _entries(raw: Any) -> List[Any]:
 
 
 class ServiceArchive:
-    """Ditto's archive in llmcf-store, for the framework of `knowledge` (module text)."""
+    """Ditto's archive in llmcf-store, for the framework of `knowledge` (module text); `actor` is the person's channel
+    this process is ("gui" or "cli"; "" where the person's actions are not offered, as in Ditto's tools)."""
 
-    def __init__(self, knowledge: ServiceKnowledge):
+    def __init__(self, knowledge: ServiceKnowledge, actor: str = ""):
         self.knowledge = knowledge
+        self.actor = str(actor or "")
 
     @property
     def config(self) -> Any:
@@ -151,6 +159,35 @@ class ServiceArchive:
         except KnowledgeBaseError as e:
             return RecordResult("unavailable", str(e)[:200])
         return RecordResult(outcome, str(result.get("reason") or ""), entry)   # type: ignore[arg-type]
+
+    # --- the person's own actions (module text) ----------------------------------------------------------------
+
+    def _act(self, op: str, **fields: Any) -> Dict[str, Any]:
+        return self.knowledge._request(op, timeout=WRITE_SECONDS, actor=self.actor, **fields)
+
+    def confirm(self, entry_id_: str) -> Any:
+        """The person confirms an entry (whatever its ground and its sources)."""
+        return _entry(self._act("archive.confirm", id=str(entry_id_)).get("entry"))
+
+    def unconfirm(self, entry_id_: str) -> Any:
+        """The person takes a confirmation back (the entry stays, unconfirmed)."""
+        return _entry(self._act("archive.unconfirm", id=str(entry_id_)).get("entry"))
+
+    def delete(self, entry_id_: str) -> bool:
+        """The person deletes an entry or a copy; True when it was there."""
+        return bool(self._act("archive.delete", id=str(entry_id_)).get("deleted"))
+
+    def undo(self, key: str) -> Any:
+        """Undoes the newest replacement of `key`; ArchiveError when there is nothing to undo."""
+        return _entry(self._act("archive.undo", key=str(key)).get("entry"))
+
+    def accept_expert(self, entry_id_: str, sources: List[str], value: Optional[str] = None,
+                      text: Optional[str] = None) -> Any:
+        """The person accepts the expert's verdict on an entry (DittoArchive.accept_expert, checked in the service)."""
+        public = [str(s) for s in dict.fromkeys(sources or []) if isinstance(s, str)][:MAX_EVIDENCE]
+        return _entry(self._act("archive.accept_expert", id=str(entry_id_), sources=public,
+                                value="" if value is None else str(value), text="" if text is None else str(text))
+                      .get("entry"))
 
 
 __all__ = ["ServiceArchive"]
