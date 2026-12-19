@@ -71,8 +71,8 @@ class FakeApi:
         self.hub.calls.append(("auth_check", repo, kwargs))
         from huggingface_hub.errors import GatedRepoError
         if not self.hub.access:
-            import httpx
-            denied = httpx.Response(403, request=httpx.Request("GET", "https://hub.invalid"))
+            import httpx2
+            denied = httpx2.Response(403, request=httpx2.Request("GET", "https://hub.invalid"))
             raise GatedRepoError("no access", response=denied)
 
 

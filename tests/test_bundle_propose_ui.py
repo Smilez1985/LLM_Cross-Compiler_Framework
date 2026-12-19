@@ -24,8 +24,8 @@ class Api:
     def model_info(self, repo, **kwargs):
         if repo not in self.info:
             from huggingface_hub.errors import RepositoryNotFoundError
-            import httpx
-            missing = httpx.Response(404, request=httpx.Request("GET", "https://hub.invalid"))
+            import httpx2
+            missing = httpx2.Response(404, request=httpx2.Request("GET", "https://hub.invalid"))
             raise RepositoryNotFoundError("no", response=missing)
         return self.info[repo]
 

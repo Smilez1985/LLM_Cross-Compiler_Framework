@@ -4,7 +4,7 @@ huggingface.co, never to the host in HF_ENDPOINT, and an implicit token (HF_TOKE
 token file) is never sent.
 
 The callers are driven through huggingface_hub's own HTTP client (huggingface_hub.utils._http.set_client_factory)
-over a stand-in for the Hub's API (httpx.MockTransport): every request is recorded with its host, its path and the
+over a stand-in for the Hub's API (httpx2.MockTransport): every request is recorded with its host, its path and the
 token it carries, and answered with the Hub's JSON. No test reaches the network or the real home folder."""
 
 import re
@@ -48,44 +48,45 @@ class Wire:
         return {host for host, path, _ in self.seen if path != "/api/agent-harnesses"}
 
     def handle(self, request):
-        import httpx
+        import httpx2
         auth = request.headers.get("authorization", "")
         self.seen.append((request.url.host, request.url.path, auth[len("Bearer "):] if auth else None))
         path = request.url.path
         repo = re.match(r"/api/models/([^/]+/[^/]+)", path)
         if repo and repo.group(1) in self.private and not auth and request.url.host == "huggingface.co":
-            return httpx.Response(401, json={"error": "Repository not found"}, headers={"X-Error-Code": "RepoNotFound"})
+            return httpx2.Response(401, json={"error": "Repository not found"},
+                                   headers={"X-Error-Code": "RepoNotFound"})
         if self.redirect and request.url.host == "huggingface.co" and path.startswith("/api/"):
-            return httpx.Response(307, headers={"Location": f"{self.redirect}{path}"})
+            return httpx2.Response(307, headers={"Location": f"{self.redirect}{path}"})
         if path == "/api/models":
-            return httpx.Response(200, json=[
+            return httpx2.Response(200, json=[
                 {"id": "acme/free", "modelId": "acme/free", "downloads": 10, "likes": 1, "gated": False,
                  "tags": ["license:mit", "gguf"]},
                 {"id": "acme/locked", "modelId": "acme/locked", "downloads": 5, "likes": 0, "gated": "manual",
                  "tags": []}])
         if re.fullmatch(r"/api/models/[^/]+/[^/]+/tree/[^/]+", path):
-            return httpx.Response(200, json=[{"type": "file", "path": s["rfilename"], "size": s["size"],
+            return httpx2.Response(200, json=[{"type": "file", "path": s["rfilename"], "size": s["size"],
                                               "oid": "0" * 40} for s in SIBLINGS])
         if re.fullmatch(r"/api/models/[^/]+/[^/]+/auth-check", path):
-            return httpx.Response(200, json={})
+            return httpx2.Response(200, json={})
         found = re.fullmatch(r"/api/models/([^/]+/[^/]+)(?:/revision/[^/]+)?", path)
         if found:
-            return httpx.Response(200, json={
+            return httpx2.Response(200, json={
                 "id": found.group(1), "modelId": found.group(1), "sha": COMMIT, "siblings": SIBLINGS,
                 "cardData": {"license": self.licence}, "tags": [f"license:{self.licence}"], "gated": self.gated,
                 "private": found.group(1) in self.private,
                 "safetensors": {"total": 1234, "parameters": {"F32": 1234}}})
-        return httpx.Response(404, json={"error": "not found"})
+        return httpx2.Response(404, json={"error": "not found"})
 
 
 @pytest.fixture
 def wire(monkeypatch):
     """huggingface_hub's own client over the stand-in transport; HF_TOKEN is set (and must never be sent)."""
-    import httpx
+    import httpx2
     from huggingface_hub.utils import _http
     monkeypatch.setenv("HF_TOKEN", IMPLICIT)
     hub = Wire()
-    _http.set_client_factory(lambda: httpx.Client(transport=httpx.MockTransport(hub.handle),
+    _http.set_client_factory(lambda: httpx2.Client(transport=httpx2.MockTransport(hub.handle),
                                                   event_hooks={"request": [_http.hf_request_event_hook]},
                                                   follow_redirects=True))
     try:
@@ -329,7 +330,7 @@ class TestTheTokenGoesOnlyToHuggingFace:
 
     def test_a_redirect_to_another_host_carries_no_token(self, wire, tmp_path):
         """An API answer that redirects to another host (a renamed repository, a mirror, a CDN): huggingface_hub's
-        client follows it, and the token stays with huggingface.co (httpx drops Authorization when the origin changes;
+        client follows it, and the token stays with huggingface.co (httpx2 drops Authorization when the origin changes;
         the fetcher's redirects are tests/test_hf_tools.py's). A private repository, so the token is sent at all."""
         from orchestrator.Core.build_service import BuildService
         from orchestrator.Core.hf_hub import HubClient
@@ -521,8 +522,8 @@ class TestTheBrowserWindowOffline:
 
 def guard_sockets(monkeypatch):
     """Every way to open a network connection refuses and is recorded: a name lookup, socket.create_connection
-    (httpx, huggingface_hub's client) and a socket's connect (urllib3, the fetcher's requests). huggingface_hub uses its
-    real client here, never the stand-in transport. A loopback connect is let through (Windows builds a socketpair
+    (httpx2, huggingface_hub's client) and a socket's connect (urllib3, the fetcher's requests). huggingface_hub uses
+    its real client here, never the stand-in transport. A loopback connect is let through (Windows builds a socketpair
     with one). Returns the list of what was tried."""
     import socket
     from huggingface_hub.utils import _http

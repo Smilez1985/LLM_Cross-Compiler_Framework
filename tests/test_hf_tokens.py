@@ -9,7 +9,7 @@
 - fastembed's models come through the framework's fetcher into fastembed's cache (hf_hub.fetch_snapshot) without a
   token, and offline mode opens no socket.
 
-huggingface_hub runs over its own client with a stand-in transport (httpx.MockTransport); the fetcher's requests go to
+huggingface_hub runs over its own client with a stand-in transport (httpx2.MockTransport); the fetcher's requests go to
 a stand-in session. No test reaches the network or the real home folder."""
 
 import hashlib
@@ -54,14 +54,14 @@ class Hub:
         self.repos = {E5: FILES, "Qdrant/bm25": BM25}
 
     def handle(self, request):
-        import httpx
+        import httpx2
         auth = request.headers.get("authorization", "")
         self.api.append((request.url.host, request.url.path, auth[len("Bearer "):] if auth else None))
         found = re.fullmatch(r"/api/models/([^/]+/[^/]+)(?:/revision/[^/]+)?", request.url.path)
         if found and found.group(1) in self.repos:
-            return httpx.Response(200, json={"id": found.group(1), "sha": COMMIT, "gated": self.gated, "private": False,
-                                             "siblings": siblings(self.repos[found.group(1)])})
-        return httpx.Response(404, json={"error": "not found"})
+            return httpx2.Response(200, json={"id": found.group(1), "sha": COMMIT, "gated": self.gated,
+                                              "private": False, "siblings": siblings(self.repos[found.group(1)])})
+        return httpx2.Response(404, json={"error": "not found"})
 
     def get(self, url, headers=None, **kwargs):
         from urllib.parse import unquote, urlparse
@@ -90,7 +90,7 @@ class Body:
 @pytest.fixture
 def hub(monkeypatch):
     """huggingface_hub's own client over the stand-in; HF_TOKEN is set and HF_ENDPOINT names another host."""
-    import httpx
+    import httpx2
     from huggingface_hub import constants
     from huggingface_hub.utils import _http
     from orchestrator.Core import hf_hub
@@ -98,7 +98,7 @@ def hub(monkeypatch):
     monkeypatch.setenv("HF_ENDPOINT", FOREIGN)
     monkeypatch.setattr(constants, "ENDPOINT", FOREIGN)
     stand_in = Hub()
-    _http.set_client_factory(lambda: httpx.Client(transport=httpx.MockTransport(stand_in.handle),
+    _http.set_client_factory(lambda: httpx2.Client(transport=httpx2.MockTransport(stand_in.handle),
                                                   event_hooks={"request": [_http.hf_request_event_hook]},
                                                   follow_redirects=True))
     monkeypatch.setattr(hf_hub.HubFetcher, "session", property(lambda self: stand_in))

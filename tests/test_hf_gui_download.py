@@ -387,10 +387,10 @@ class TestTheTokenGoesOnlyToHuggingFace:
         def model_info(self, repo_id, **kwargs):
             seen.append((self.endpoint, kwargs.get("token")))
             if kwargs.get("token") is False:   # the Hub refuses the request without a token (a private repository)
-                import httpx
+                import httpx2
                 from huggingface_hub.errors import RepositoryNotFoundError
-                raise RepositoryNotFoundError("401 Client Error", response=httpx.Response(
-                    401, request=httpx.Request("GET", f"{self.endpoint}/api/models/{repo_id}")))
+                raise RepositoryNotFoundError("401 Client Error", response=httpx2.Response(
+                    401, request=httpx2.Request("GET", f"{self.endpoint}/api/models/{repo_id}")))
             raise ConnectionError("no network in tests")
 
         monkeypatch.setattr(huggingface_hub.HfApi, "model_info", model_info)

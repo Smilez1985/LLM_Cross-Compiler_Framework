@@ -48,7 +48,7 @@ dependencies = [
     # qdrant_url) and reads the local storage of earlier versions to convert it.
     # 0.x: fastembed and Qdrant Edge change models, API or the storage format in a minor release, so the range ends
     # before the next minor (Qdrant Edge holds the person's knowledge base: a new minor is a deliberate step).
-    "fastembed>=0.9.1,<0.10",
+    "fastembed>=0.10.0,<0.11",
     "qdrant-edge-py>=0.9.0,<0.10; sys_platform != 'win32' or platform_machine != 'ARM64'",
     "qdrant-client>=1.20.0,<2",
     "huggingface-hub>=1.33.0,<3",
@@ -116,14 +116,14 @@ dev = [
     # pyrage's types for the type check (ty), a range like every other dependency; the lock holds pyrage's version
     "pyrage-stubs>=1.4.0,<2",
     # Astral's type checker, the CI job "Types": pinned exactly, since a new release can add findings ([tool.ty])
-    "ty==1.2.0",
+    "ty==1.5.0",
 ]
 # The fresh resolve on the machine (scripts/fresh_deps.py from install.sh and install.bat) and the scheduled update run:
 # uv resolves the newest compatible set, pip-audit audits it. Installed from the hash-pinned export
 # requirements-resolve.txt into a temporary tool environment, never into the framework's own.
 resolve = [
     # uv treats a minor release as breaking while it is 0.x
-    "uv>=0.13.13,<0.14",
+    "uv>=0.13.15,<0.14",
     "pip-audit>=2.10.1,<3",
 ]
 
@@ -131,7 +131,7 @@ resolve = [
 # The cooldown (DESIGN round 65): uv takes only versions uploaded at least 5 days ago (uv computes now minus 5 days
 # in UTC at every lock). It holds for every `uv lock` and `uv lock --upgrade`, in the scheduled update run
 # (.github/workflows/deps-update.yml), on the machine (install.sh, install.bat through scripts/fresh_deps.py) and for
-# `uv lock --check` in CI. Needs a uv that reads relative values (0.13.13, the version CI uses, does).
+# `uv lock --check` in CI. Needs a uv that reads relative values (0.13.15, the version CI uses, does).
 exclude-newer = "5 days"
 # Soup Sieve before 4.0 has CVE-2026-126190, and 4.0 needs Python 3.11.5 (Debian 12 and Raspberry Pi OS bring
 # 3.11.2). Beautiful Soup imports it only for CSS selectors, which llmcf never runs: on Python before 3.11.5 it is not
@@ -143,7 +143,8 @@ override-dependencies = ["soupsieve>=4.0 ; python_full_version >= '3.11.5'"]
 # Versions taken inside their cooldown on purpose, each up to the second after its upload. An entry ends once the
 # cooldown has passed its date (then it would only hold the package back): scripts/fresh_deps.py drops it in the
 # scheduled update run and in every installer run.
-# None at the moment (the last ones, pypdf 7.0.0, filelock 4.2.9 and openai 3.45.0, ended on 2026-12-07).
+# ty 1.5.0, the newest type checker, which the CI job "Types (ty)" runs (maintainer, 2026-12-19); ends on 2026-12-22.
+ty = "2026-12-17T10:20:31Z"
 
 [tool.ty.src]
 # The whole Python code: no file is left out (docs/DESIGN.md, decision round 140).

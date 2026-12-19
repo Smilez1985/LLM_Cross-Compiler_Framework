@@ -272,11 +272,11 @@ class FakeApi:
                                siblings=sib, safetensors=SimpleNamespace(total=7))
 
     def auth_check(self, repo, token=None):
-        import httpx
+        import httpx2
         from huggingface_hub.utils import GatedRepoError
         self.calls.append(("auth_check", token))
         if not self.access:
-            refused = httpx.Response(403, request=httpx.Request("GET", f"https://huggingface.co/api/models/{repo}"))
+            refused = httpx2.Response(403, request=httpx2.Request("GET", f"https://huggingface.co/api/models/{repo}"))
             raise GatedRepoError("no access", response=refused)
 
 

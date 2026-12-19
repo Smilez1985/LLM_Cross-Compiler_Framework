@@ -202,7 +202,7 @@ def test_the_client_answers_every_method_of_the_sdk_client():
     from orchestrator.Core.acp_client import _Client
 
     members = [name for name in vars(Client) if not name.startswith("_") and callable(vars(Client)[name])]
-    assert {"connect_mcp", "disconnect_mcp", "mcp_message", "notify_mcp", "on_connect"} <= set(members)
+    assert {"mcp_message", "auth_status_update", "on_connect"} <= set(members)
     assert [name for name in members if not callable(getattr(_Client, name, None))] == []
 
     class Session:
@@ -212,14 +212,12 @@ def test_the_client_answers_every_method_of_the_sdk_client():
             self.notices.append(text)
 
     client = _Client(cast(AgentSession, Session()))   # a stand-in session that only records notices
-    for call, method in ((client.connect_mcp("server-1"), "mcp/connect"),
-                         (client.disconnect_mcp("connection-1"), "mcp/disconnect"),
-                         (client.mcp_message("connection-1", "tools/list"), "mcp/message")):
-        with pytest.raises(acp.RequestError) as refused:
-            asyncio.run(call)
-        assert refused.value.code == -32601 and method in Session.notices[-1]
-    assert asyncio.run(client.notify_mcp("connection-1", "notifications/initialized")) is None
-    assert len(Session.notices) == 3
+    with pytest.raises(acp.RequestError) as refused:
+        asyncio.run(client.mcp_message("server-1", "request-1", "tools/list"))
+    assert refused.value.code == -32601 and "mcp/message" in Session.notices[-1]
+    # an agent's sign-in state changes nothing: the framework signs in to no agent, and no notice is shown
+    assert asyncio.run(client.auth_status_update("authenticated")) is None
+    assert len(Session.notices) == 1
 
 
 def test_a_form_is_asked_but_a_secret_form_is_declined(running):

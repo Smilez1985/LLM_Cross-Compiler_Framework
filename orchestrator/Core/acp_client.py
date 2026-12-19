@@ -217,6 +217,12 @@ class _Client:
     async def complete_elicitation(self, elicitation_id: str, **kwargs: Any) -> None:
         return None
 
+    async def auth_status_update(self, state: str, accounts: Optional[List[Any]] = None, **kwargs: Any) -> None:
+        """The agent's sign-in state (auth/status_update, a notification of ACP's unstable surface): the framework
+        signs in to no agent and offers no sign-in, so the notice changes nothing; the agent's own error says when a
+        session cannot start."""
+        return None
+
     async def _refuse(self, method: str):
         from acp import RequestError
         self.session._notice(f"The agent asked for {method}, which the framework does not offer; it works through "
@@ -244,18 +250,10 @@ class _Client:
     async def kill_terminal(self, *args: Any, **kwargs: Any):
         await self._refuse("terminal/kill")
 
-    # MCP over ACP: the agent reaches the framework's tools through the MCP server it was given at session/new.
-    async def connect_mcp(self, *args: Any, **kwargs: Any):
-        await self._refuse("mcp/connect")
-
-    async def disconnect_mcp(self, *args: Any, **kwargs: Any):
-        await self._refuse("mcp/disconnect")
-
+    # MCP over ACP (mcp/message, the only MCP method of ACP's client side since schema 1.35): the agent reaches the
+    # framework's tools through the MCP server it was given at session/new.
     async def mcp_message(self, *args: Any, **kwargs: Any):
         await self._refuse("mcp/message")
-
-    async def notify_mcp(self, *args: Any, **kwargs: Any) -> None:
-        return None  # a notification over a connection that was never made: nothing to answer
 
     async def ext_method(self, method: str, params: Dict[str, Any]) -> Dict[str, Any]:
         from acp import RequestError

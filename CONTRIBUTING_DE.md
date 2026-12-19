@@ -116,7 +116,7 @@ eigenes Schnellprüf-Skript gibt es nicht.
   hochgeladen wurden (uv rechnet bei jedem Lock jetzt minus 5 Tage in UTC), für jedes `uv lock` und für
   `uv lock --check`. Eine Version, die bewusst innerhalb ihrer Wartezeit genommen wird, steht in
   `[tool.uv.exclude-newer-package]` mit der Sekunde nach ihrem Hochladen; der geplante Update-Lauf und die Installer
-  entfernen einen solchen Eintrag, sobald die Wartezeit sein Datum überholt hat. Braucht ein uv, das einen solchen relativen Wert liest (0.13.13, die Version der CI, tut es). CI, der Dev-Container
+  entfernen einen solchen Eintrag, sobald die Wartezeit sein Datum überholt hat. Braucht ein uv, das einen solchen relativen Wert liest (0.13.15, die Version der CI, tut es). CI, der Dev-Container
   und die Resolve-Gruppe in `uv.lock` nutzen dasselbe uv, also hat das Lock ein Format, wo immer es geschrieben oder
   geprüft wird.
 - `[tool.uv] override-dependencies` hat einen Eintrag: Soup Sieve erst ab Python 3.11.5, und nur 4.0 oder neuer
