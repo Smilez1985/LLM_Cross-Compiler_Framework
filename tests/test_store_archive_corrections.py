@@ -32,6 +32,12 @@ def parts(service, config=None):  # noqa: F811
     return ServiceArchive(kb, actor="gui"), ServiceCorrections(kb)
 
 
+def same_as_before(found, entry):
+    """`found` is `entry` as it was; the restore stamps its own time (DittoArchive.restore sets `updated`)."""
+    assert found is not None and found.updated >= entry.updated
+    assert found.model_dump(exclude={"updated"}) == entry.model_dump(exclude={"updated"})
+
+
 def stored(archive, key=KEY, text=TEXT):
     result = archive.record(Candidate(key, text, "sources", PAGES[:2], value_type="number", value="6 TOPS"))
     assert result.outcome == "created", result
@@ -55,7 +61,8 @@ def test_an_entry_is_deleted_by_a_correction_and_the_persons_undo_brings_it_back
     with pytest.raises(PermissionError):
         corrections.undo(record["id"], "ditto")
     undone = corrections.undo(record["id"], "gui")
-    assert undone["state"] == "undone" and archive.get(entry.id) == entry   # back as it was, in the service
+    assert undone["state"] == "undone"
+    same_as_before(archive.get(entry.id), entry)   # back as it was, in the service
 
 
 def test_a_corrected_value_replaces_the_entry_and_its_undo_removes_the_copy_it_made(service):  # noqa: F811
@@ -70,7 +77,8 @@ def test_a_corrected_value_replaces_the_entry_and_its_undo_removes_the_copy_it_m
     (copy,) = archive.copies(KEY)
     assert record["copies"] == [copy.id] and copy.value == "6 tops"
     corrections.undo(record["id"], "cli")
-    assert archive.get(entry.id) == entry and archive.copies(KEY) == []
+    same_as_before(archive.get(entry.id), entry)
+    assert archive.copies(KEY) == []
 
 
 def test_an_entry_that_changed_since_it_was_shown_is_not_corrected(service):  # noqa: F811
