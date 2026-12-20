@@ -12,6 +12,11 @@ self-healing pattern library healed teaches the archive without any tool call (s
 build that failed with a cause of the library (its lesson, Core/build_lessons.py, DESIGN round 145). The work never
 downloads a model (`local_models_only`): without the embedding model
 on this computer the archive is simply not offered anything.
+
+Once the person's data moved into llmcf-store, an archive that keeps what it cannot hand in (`record_or_keep`, the
+service's archive: store_service/archive_client.py and waiting.py) is offered through it: an offer the service did not
+answer is kept in the person's state folder instead of being lost. The worker hands the kept offers in after the
+start and, while any wait, asks every CHECK_SECONDS whether the service answers again; it lives on only for that.
 """
 
 import queue
@@ -27,10 +32,14 @@ from orchestrator.utils.logging import get_logger
 
 # The ends of a build request the archive is offered (a cancelled one teaches nothing: the person stopped it)
 LESSON_ENDS = ("done", "failed", "idle", "soft_cap")
+IDLE_SECONDS = 5.0      # the worker ends after this long without work, unless offers wait for the service
+CHECK_SECONDS = 60.0    # while offers wait: how often the worker asks whether the service answers again (waiting.py)
+HAND_IN = ("hand_in",)  # the queue's item for "hand the kept offers in"
 
 
 class ArchiveRecorder:
-    def __init__(self, archive: DittoArchive, capabilities: Callable[[str], Any] = lambda target: None):
+    def __init__(self, archive: Any, capabilities: Callable[[str], Any] = lambda target: None):
+        # archive: DittoArchive, or the archive in llmcf-store (store_service/archive_client.ServiceArchive)
         self.archive = archive
         self.context = ExtractContext(archive.table, capabilities)
         self.logger = get_logger("ArchiveRecorder")
@@ -42,6 +51,8 @@ class ArchiveRecorder:
         self.stored = 0
         self._listened = archive_sources.listened_tools(archive.table)
         self.status_of: Optional[Callable[[str], Any]] = None   # a request's get_build_status (attach_archive)
+        self._closed = False
+        self.check_seconds = CHECK_SECONDS
 
     def attach(self, registry: Any) -> "ArchiveRecorder":
         """Subscribes to the registry's result observers (nothing happens for a registry without them)."""
@@ -54,11 +65,33 @@ class ArchiveRecorder:
         """The registry's callback: queues a listed tool's result; every other result is not looked at."""
         if tool not in self._listened:
             return
-        self._queue.put((tool, result))
+        self._put((tool, result))
+
+    def hand_in_soon(self) -> None:
+        """Queues a hand-in of the kept offers (attach_archive, at the start); nothing for an archive that keeps
+        none."""
+        if self._waiting():
+            self._put(HAND_IN)
+
+    def _put(self, item: tuple) -> None:
+        self._queue.put(item)
         with self._lock:
             if self._worker is None or not self._worker.is_alive():
                 self._worker = threading.Thread(target=self._work, name="archive-recorder", daemon=True)
                 self._worker.start()
+
+    def _waiting(self) -> int:
+        """How many offers wait for the service (0 for an archive that keeps none)."""
+        if not callable(getattr(type(self.archive), "waiting_offers", None)):
+            return 0
+        try:
+            return int(self.archive.waiting_offers())
+        except Exception:  # noqa: BLE001 - a folder that cannot be read keeps nothing waiting here
+            return 0
+
+    def _hand_in(self) -> None:
+        if callable(getattr(type(self.archive), "hand_in", None)):
+            self.archive.hand_in()
 
     def on_build_end(self, facts: Any) -> None:
         """The orchestrator's end listener: a request that ended done, failed, idle or past its soft cap is offered as
@@ -74,29 +107,40 @@ class ArchiveRecorder:
 
     def _work(self) -> None:
         while True:
+            waiting = not self._closed and self._waiting() > 0
             try:
-                item = self._queue.get(timeout=5)
+                item = self._queue.get(timeout=self.check_seconds if waiting else IDLE_SECONDS)
             except queue.Empty:
-                return    # nothing came for a while: the worker ends, the next result starts a new one
+                if not waiting or self._closed:
+                    return    # nothing came for a while: the worker ends, the next result starts a new one
+                self._run(HAND_IN)   # offers wait: ask whether the service answers again
+                continue
             try:
-                if item is not None:
-                    self._offer(*item)
-            except Exception as e:  # noqa: BLE001 - the archive never fails a call
-                self.logger.warning(f"The archive could not take a result: {redact_secrets(str(e))}")
+                self._run(item)
             finally:
                 self._queue.task_done()
             if item is None:
                 return
+
+    def _run(self, item: Optional[tuple]) -> None:
+        try:
+            if item == HAND_IN:
+                self._hand_in()
+            elif item is not None:
+                self._offer(*item)
+        except Exception as e:  # noqa: BLE001 - the archive never fails a call
+            self.logger.warning(f"The archive could not take a result: {redact_secrets(str(e))}")
 
     def _offer(self, tool: str, result: Any) -> None:
         from orchestrator.Core.rag_manager import local_models_only
         if callable(result):   # a build end: its status, read here
             result = result()
         candidates = extract(tool, result, self.context)
+        keeps = callable(getattr(type(self.archive), "record_or_keep", None))
         with local_models_only():
             for candidate in candidates:
                 self.offered += 1
-                outcome = self.archive.record(candidate)
+                outcome = self.archive.record_or_keep(candidate) if keeps else self.archive.record(candidate)
                 if outcome.outcome in ("created", "merged", "replaced"):
                     self.stored += 1
 
@@ -111,6 +155,7 @@ class ArchiveRecorder:
         return done.wait(timeout)
 
     def close(self) -> None:
+        self._closed = True
         if self._unsubscribe is not None:
             self._unsubscribe()
             self._unsubscribe = None
@@ -142,6 +187,7 @@ def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
         except Exception:  # noqa: BLE001 - an unknown target declares nothing
             return None
     recorder = ArchiveRecorder(archive, capabilities).attach(registry)
+    recorder.hand_in_soon()   # offers kept while llmcf-store did not answer, from this or an earlier run
     add_end_listener = getattr(getattr(framework, "orchestrator", None), "add_end_listener", None)
     if service is not None and callable(add_end_listener):
         recorder.status_of = service.get_status

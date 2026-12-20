@@ -129,7 +129,7 @@ not used: Mojo then says nothing about its engine or a conversion to it, and che
 On Linux and Windows the installer sets up the account `llmcf` and its service `llmcf-store`, which will own what an AI
 reads and learns from (the knowledge base, Ditto's archive, the secrets, the logs; they move into it in later versions).
 Mojo asks the service who you are and reads the answer (`store.service`, `store.account`, `store.identity`,
-`store.version`, `store.folder`, `store.move`):
+`store.version`, `store.folder`, `store.move`, `store.waiting`):
 
 - not set up (macOS, a checkout without the installer, a container) is an information: everything stays in your own
   account, as before;
@@ -147,7 +147,11 @@ Mojo asks the service who you are and reads the answer (`store.service`, `store.
   information says so (it moves with the update that switches over; nothing to do now); a move that began and did not
   finish is an information too (it starts afresh, your data stay in your own account); once it moved, one line says
   when, how many points, whether the vectors handed over were kept after the service's sample or computed by the
-  service, and its first snapshot there, and names the old snapshots that moved as they were.
+  service, and its first snapshot there, and names the old snapshots that moved as they were;
+- Ditto's offers to the archive kept in your own state folder (`store_waiting/archive_offers`) while the service did
+  not answer (`store.waiting`): an information says how many wait (they are handed in once it answers, each checked by
+  the service then; at most 1000 are kept), and a kept offer that could not be read is a warning: it was set aside with
+  the suffix `.unreadable` and is never handed in ([decision](DESIGN.md#decision-round-155)).
 
 ### The boards you trusted
 

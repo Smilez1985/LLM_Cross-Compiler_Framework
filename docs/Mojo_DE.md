@@ -134,7 +134,7 @@ genutzt: Mojo sagt dann nichts über dessen Engine oder eine Umwandlung dorthin 
 Unter Linux und Windows richtet der Installer das Konto `llmcf` und seinen Dienst `llmcf-store` ein, die besitzen
 werden, was eine KI liest und woraus sie lernt (die Wissensbasis, Dittos Archiv, die Secrets, die Logs; sie ziehen in
 späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest die Antwort (`store.service`,
-`store.account`, `store.identity`, `store.version`, `store.folder`, `store.move`):
+`store.account`, `store.identity`, `store.version`, `store.folder`, `store.move`, `store.waiting`):
 
 - nicht eingerichtet (macOS, ein Checkout ohne Installer, ein Container) ist eine Information: Alles bleibt wie bisher
   in deinem eigenen Konto;
@@ -153,7 +153,12 @@ späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest d
   und nicht fertig wurde, ist auch eine Information (er beginnt neu, deine Daten bleiben in deinem eigenen Konto);
   nach dem Umzug sagt eine Zeile, wann, wie viele Punkte, ob die übergebenen Vektoren nach der Stichprobe des Dienstes
   behalten oder vom Dienst berechnet wurden, und seinen ersten Schnappschuss dort, und sie nennt die alten
-  Schnappschüsse, die unverändert umgezogen sind.
+  Schnappschüsse, die unverändert umgezogen sind;
+- Dittos Angebote ans Archiv, die in deinem eigenen Zustandsordner (`store_waiting/archive_offers`) behalten wurden,
+  während der Dienst nicht antwortete (`store.waiting`): Eine Information sagt, wie viele warten (sie werden
+  nachgereicht, sobald er antwortet, jedes dann vom Dienst geprüft; höchstens 1000 werden behalten), und ein
+  behaltenes Angebot, das sich nicht lesen ließ, ist eine Warnung: Es wurde mit der Endung `.unreadable` beiseitegelegt
+  und wird nie nachgereicht ([Entscheidung](DESIGN_DE.md#decision-round-155)).
 
 ### Die Boards, denen du vertraust
 

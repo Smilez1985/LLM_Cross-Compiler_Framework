@@ -18,6 +18,13 @@ of an archive correction uses it, which the service does itself.
 Each entry the service answers is read back with ArchiveEntry's own checks; an answer the framework cannot read is a
 KnowledgeBaseError, never a half-read entry. Once the person's data moved into the service, the framework's archive
 is this one (store_service/switch_over.py; the person's own actions through switch_over.person_archive).
+
+Ditto's offers made in the background (Core/archive_recorder.py) go through `record_or_keep`: an offer the service did
+not answer (it waited the 30 seconds of a request) is kept in the person's own state folder (store_service/waiting.py)
+and handed in once the service answers again, oldest first and before any new offer; while offers wait, a new one asks
+the service once whether it answers (without the wait) and is kept at once when it does not. Offers are kept only
+while the knowledge base is on, and handed in only then; `record`, which an AI's or the person's own call uses, never
+keeps one.
 """
 
 import dataclasses
@@ -25,7 +32,7 @@ from typing import Any, Dict, List, Optional
 
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.archive import ENTRIES_PART, MAX_EVIDENCE, MAX_KEYS
-from orchestrator.store_service.knowledge_client import WRITE_SECONDS, ServiceKnowledge
+from orchestrator.store_service.knowledge_client import WRITE_SECONDS, ServiceKnowledge, StoreNotAnswering
 
 
 def _entry(raw: Any) -> Any:
@@ -54,6 +61,7 @@ class ServiceArchive:
         self.knowledge = knowledge
         self.actor = str(actor or "")
         self._table: Optional[Dict[str, Any]] = None
+        self._waiting: Any = None
 
     @property
     def config(self) -> Any:
@@ -170,16 +178,21 @@ class ServiceArchive:
 
     # --- Ditto's offers ----------------------------------------------------------------------------------------
 
-    def record(self, candidate: Any) -> Any:
-        """Offers an entry: the service checks it with every rule of the archive and stores it (or drops it, with the
-        reason). Never raises for an archive that cannot be reached or opened: the outcome is "unavailable"."""
-        from orchestrator.Core.ditto_archive import RecordResult
-        from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
+    def _fields(self, candidate: Any) -> Dict[str, Any]:
         fields = dataclasses.asdict(candidate)
         # As DittoArchive.check, only the first distinct evidence items count (it keeps EVIDENCE_MAX of them).
         fields["evidence"] = list(dict.fromkeys(str(e) for e in fields.get("evidence") or []))[:MAX_EVIDENCE]
+        return fields
+
+    def _send(self, fields: Dict[str, Any]) -> Any:
+        """One offer's request and its RecordResult; StoreNotAnswering passes through (the service did not answer for
+        the 30 seconds a request waits), every other failure is the outcome "unavailable" or "dropped" as in record."""
+        from orchestrator.Core.ditto_archive import RecordResult
+        from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         try:
             reply = self._request("archive.record", timeout=WRITE_SECONDS, **fields)
+        except StoreNotAnswering:
+            raise
         except client.StoreRefused as e:
             # The service took the offer's fields for none it takes (too long, of the wrong type): dropped, as the
             # archive drops what its rules refuse; any other refusal means the archive could not be reached.
@@ -197,6 +210,64 @@ class ServiceArchive:
         except KnowledgeBaseError as e:
             return RecordResult("unavailable", str(e)[:200])
         return RecordResult(outcome, str(result.get("reason") or ""), entry)   # type: ignore[arg-type]
+
+    def record(self, candidate: Any) -> Any:
+        """Offers an entry: the service checks it with every rule of the archive and stores it (or drops it, with the
+        reason). Never raises for an archive that cannot be reached or opened: the outcome is "unavailable"."""
+        from orchestrator.Core.ditto_archive import RecordResult
+        try:
+            return self._send(self._fields(candidate))
+        except StoreNotAnswering as e:
+            return RecordResult("unavailable", str(e)[:200])
+
+    # --- Ditto's offers in the background: kept while the service does not answer (module text) ------------------
+
+    @property
+    def waiting(self) -> Any:
+        """The person's kept offers (store_service/waiting.WaitingOffers), None without a state folder."""
+        if self._waiting is None:
+            state = getattr(self.config, "user_state_dir", None)
+            if isinstance(state, (str, bytes)) or hasattr(state, "__fspath__"):
+                from orchestrator.store_service.waiting import WaitingOffers
+                self._waiting = WaitingOffers(state)
+        return self._waiting
+
+    def waiting_offers(self) -> int:
+        """How many of Ditto's offers wait for the service."""
+        waiting = self.waiting
+        return waiting.count() if waiting is not None else 0
+
+    def _keep(self, fields: Dict[str, Any]) -> Any:
+        from orchestrator.Core.ditto_archive import RecordResult
+        if self.waiting.keep(fields):
+            return RecordResult("unavailable", "kept: the store service llmcf-store does not answer; the offer is "
+                                               "handed in once it does")
+        return RecordResult("unavailable", "not kept: the store service llmcf-store does not answer and the offers "
+                                           "it can keep wait already")
+
+    def record_or_keep(self, candidate: Any) -> Any:
+        """As record, for Ditto's offers made in the background: an offer the service does not answer is kept and
+        handed in later (module text); the kept ones are handed in first once the service answers."""
+        if self.waiting is None or self.knowledge.switched_off():
+            return self.record(candidate)
+        fields = self._fields(candidate)
+        if self.waiting.count():
+            if not self.knowledge.answering():   # one hello: the offers waiting already need no 30 seconds each
+                return self._keep(fields)
+            self.hand_in()
+        try:
+            return self._send(fields)
+        except StoreNotAnswering:
+            return self._keep(fields)
+
+    def hand_in(self) -> Any:
+        """Hands the kept offers in once the service answers (store_service/waiting.HandedIn); nothing while the
+        knowledge base is switched off, the service does not answer, or another process of the person hands them in."""
+        from orchestrator.store_service.waiting import HandedIn
+        waiting = self.waiting
+        if waiting is None or not waiting.count() or self.knowledge.switched_off() or not self.knowledge.answering():
+            return HandedIn(waiting=waiting.count() if waiting is not None else 0)
+        return waiting.hand_in(self._send, stop=(StoreNotAnswering,))
 
     # --- the person's own actions (module text) ----------------------------------------------------------------
 

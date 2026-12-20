@@ -2394,7 +2394,8 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   after your yes and with which it computes every vector. Once your data moved into it (a later version starts the move), the GUI, the
   CLI, the MCP server and Ditto use the knowledge base, Ditto's archive, the corrections, the snapshots and their trash
   there; when the service does not answer, a request waits up to 30 seconds while the system restarts it and then says
-  plainly that it did not run ([decision](DESIGN.md#decision-round-155)). Before the move, and wherever the service is
+  plainly that it did not run, while Ditto's offers to the archive made meanwhile are kept in your state folder and
+  handed in once it answers again ([decision](DESIGN.md#decision-round-155)). Before the move, and wherever the service is
   not set up (macOS, a container, a checkout without the installer), everything stays in your own account, and Mojo
   Oracle says which holds. The uninstaller removes the
   service always and the account after a yes of its own, never while the service is still there; the data stay, and a

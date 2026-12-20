@@ -6,7 +6,8 @@ LLM Cross-Compiler Framework - Mojo check: the account llmcf and the store servi
 Whether the installer set the account and the service up on this computer, whether the service answers and whom it
 takes the caller for, whether its version is the framework's, the rights of the person's folder (readable for the
 person, written only by the service), and whether the person's knowledge base moved into the service
-(store_service/move.py). Reads only; the calls to the service are `hello`, which creates the person's folder at the
+(store_service/move.py), and Ditto's offers kept in the person's state folder while the service did not answer
+(store_service/waiting.py). Reads only; the calls to the service are `hello`, which creates the person's folder at the
 first call (the service's own data, never the person's files), and `knowledge.move_state`, which reads the marker.
 """
 
@@ -63,6 +64,38 @@ def _data_root_findings() -> List[Finding]:
 
 
 def check_store_service(framework) -> List[Finding]:
+    return _service_findings(framework) + waiting_findings(framework)
+
+
+def waiting_findings(framework) -> List[Finding]:
+    """Ditto's offers to the archive kept in the person's state folder while llmcf-store did not answer
+    (store_service/waiting.py): how many wait, and files set aside as unreadable; nothing when none. Reads the folder
+    only."""
+    from orchestrator.store_service.waiting import MAX_WAITING, UNREADABLE, WaitingOffers
+    state = getattr(getattr(framework, "config", None), "user_state_dir", None)
+    if not isinstance(state, (str, Path)):
+        return []
+    waiting = WaitingOffers(state)
+    count, unreadable = waiting.count(), waiting.unreadable()
+    findings: List[Finding] = []
+    if count:
+        full = f" At most {MAX_WAITING} are kept; offers made meanwhile are not." if count >= MAX_WAITING else ""
+        findings.append(Finding("security", "store.waiting", Severity.INFO,
+                                f"{count} of Ditto's offers to the archive wait in {waiting.folder} for "
+                                f"{SERVICE_NAME}, which did not answer; they are handed in once it does, each checked "
+                                "by the service as it would have been." + full, where=str(waiting.folder)))
+    if unreadable:
+        findings.append(Finding("security", "store.waiting", Severity.WARN,
+                                f"{unreadable} kept offer(s) to Ditto's archive in {waiting.folder} could not be read "
+                                f"and were set aside (suffix {UNREADABLE}); they are never handed in.",
+                                "Nothing in the archive itself is lost; the files are yours to keep or delete.",
+                                where=str(waiting.folder), cannot="person",
+                                why="An offer that cannot be read cannot be checked by the archive's rules, so it is "
+                                    "never handed in."))
+    return findings
+
+
+def _service_findings(framework) -> List[Finding]:
     from orchestrator import __version__
     from orchestrator.store_service import client, protocol
     found = client.state()

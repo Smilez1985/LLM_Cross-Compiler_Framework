@@ -2635,7 +2635,8 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   Datenordner, die er nach deinem Ja selbst herunterlädt und mit denen er jeden Vektor rechnet. Sobald deine Daten dorthin umgezogen sind (eine
   spätere Version startet den Umzug), nutzen GUI, CLI, MCP-Server und Ditto dort die Wissensbasis, Dittos Archiv, die
   Korrekturen, die Schnappschüsse und ihren Papierkorb; antwortet der Dienst nicht, wartet eine Anfrage bis zu 30
-  Sekunden, während das System ihn neu startet, und sagt dann klar, dass sie nicht lief
+  Sekunden, während das System ihn neu startet, und sagt dann klar, dass sie nicht lief, während Dittos Angebote ans
+  Archiv aus dieser Zeit in deinem Zustandsordner behalten und nachgereicht werden, sobald er wieder antwortet
   ([Entscheidung](DESIGN_DE.md#decision-round-155)). Vor dem Umzug, und wo der Dienst nicht eingerichtet ist (macOS,
   ein Container, ein Checkout ohne Installer), bleibt alles in deinem eigenen Konto, und Mojo Oracle sagt, welches
   gilt. Der Uninstaller entfernt den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
