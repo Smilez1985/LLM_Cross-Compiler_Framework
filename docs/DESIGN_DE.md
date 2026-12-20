@@ -5809,6 +5809,40 @@ dass sie nicht liefen. Die Lieferung: in Teilen, der automatische Umzug im letzt
 Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos `llmcf`, Schritt (2d)) und
 die [Roadmap](ROADMAP_DE.md) (die Zeile „Der Speicherdienst auf der GPU“)
 
+### Runde 154
+
+<a id="decision-round-154"></a>
+Entschieden am 2026-12-20. Der Maintainer fragte, ob es sinnvoll ist, RustyFiles (https://rustyfiles.com/,
+https://github.com/gelenmedya/rustyfiles) in llmcf zu integrieren, um Daten wie Modellgewichte, Docker-Container und
+Artefakte schneller zu kopieren (kurz alles, was Daten sind), und seine Lizenz zu prüfen und was sie erlaubt (was erlaubt ist und was nicht).
+Gelesen am 2026-12-20, nichts installiert oder ausgeführt: RustyFiles 1.3.0 ist ein Dateimanager mit Fenster für Windows
+11 (macOS in der Beta, Linux nicht veröffentlicht), von einer Person gemacht; seine Kopier-Engine liegt in seinem
+Windows-Paket `rf-win` neben der Explorer-Integration, seine Pakete werden nicht veröffentlicht (`publish = false`), und
+es bietet keine Bibliothek und keine Programmschnittstelle (seine Kommandozeile konvertiert Dateien und steuert
+Fenster). Seine Lizenz ist MIT (dieselbe wie die von llmcf, erlaubt in der cargo-deny-Liste des Frameworks): Benutzen,
+Ändern, Einbauen, Weitergeben und Verkaufen sind erlaubt, der Copyright-Hinweis und der Lizenztext gehen mit jeder Kopie
+oder jedem wesentlichen Teil mit (in `THIRD_PARTY_NOTICES.md`), sein Name und sein Logo stehen uns nicht zu, und es gibt
+keine Gewährleistung; sein GPUI-Fork steht unter Apache-2.0. Seine eigenen Messungen (ein Rechner, NVMe zu NVMe) zeigen
+seinen Gewinn bei 10.000 kleinen Dateien (1,0 s gegen 17,0 s beim Explorer, dieselben 1,0 s wie `robocopy /MT:16`) und
+wenig bei einer Datei von 4,3 GB (1,53 s gegen 1,92 s; FastCopy war schneller), während die Daten des Frameworks meist
+einzelne große Dateien sind (Gewichte, `docker save`-Archive, Artefakte), deren Kopie auf die Platte oder das Netz
+wartet. Angeboten wurde eine geplante Zeile mit einer Messung zuerst, und der Maintainer wählte die geplante
+Zeile: RustyFiles wird nicht übernommen, seine Ideen dürfen im eigenen Code des Frameworks gebaut werden.
+
+Gefragt wurde danach, ob nur die Kopier-Engine herausgenommen und angepasst in Rust für die Zwecke des Frameworks
+nachgebaut werden soll; ihre Engine wurde am 2026-12-20 gelesen, nichts ausgeführt: Der Windows-Teil
+(`crates/rf-win/src/fastcopy.rs`, `journal.rs`) kopiert viele Dateien gleichzeitig mit `CopyFile2`, verteilt kleine
+Dateien über ihre Ordner, beginnt mit großen Dateien, führt ein Journal aus crc32-geprüften Zeilen zum Fortsetzen und
+tauscht eine ersetzte Datei über einen temporären Namen ein; ReFS erkennt er nur und fällt auf die Explorer-Engine
+zurück. Der Linux-Teil (`crates/rf-linux/src/ops.rs`) kopiert mit einfachem `std::fs`, ohne Reflink, ohne
+`copy_file_range` und nichts parallel. Den Code herauszunehmen wurde nicht vorgeschlagen, weil er an Windows und an die
+eigenen Typen und Dialoge der App gebunden ist; vorgeschlagen wurde ein Nachbau als eigenes Rust-Programm des Frameworks
+`llmcf-copy`, nach der Messung, mit den schnellen Wegen der Betriebssysteme dazu (ein Reflink und `copy_file_range`
+unter Linux, Block-Cloning auf ReFS) und der Python-Kopie als Rückfall. Der Maintainer nahm ihn als `llmcf-copy` in die
+Zeile auf.
+
+Jetzt in: die [Roadmap](ROADMAP_DE.md) (die Zeile „Schnellere Kopien großer Daten, zuerst gemessen“)
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

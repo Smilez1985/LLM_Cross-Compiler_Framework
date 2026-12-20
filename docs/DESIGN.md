@@ -5496,6 +5496,37 @@ move switched on in the last one.
 Now in: [Secrets, sign-in and accounts](#secrets-sign-in-and-accounts) (the row of the account `llmcf`, step (2d)) and the
 [roadmap](ROADMAP.md) (the row "The store service on the GPU")
 
+### Round 154
+
+<a id="decision-round-154"></a>
+Decided 2026-12-20. The maintainer asked whether it makes sense to integrate RustyFiles (https://rustyfiles.com/,
+https://github.com/gelenmedya/rustyfiles) into llmcf to copy data such as model weights, Docker containers and artifacts
+faster, in short everything that is data, and to check its
+licence and what it allows and forbids. Read on 2026-12-20, nothing
+installed or run: RustyFiles 1.3.0 is a file manager with a window for Windows 11 (macOS in beta, Linux not released),
+made by one person; its copy engine sits in its Windows crate `rf-win` beside the shell integration, its crates are not
+published (`publish = false`), and it offers no library or programming interface (its command line converts files and
+controls windows). Its licence is MIT (the same as llmcf's, allowed by the framework's cargo-deny list): use, change,
+build in, pass on and sell are allowed, the copyright notice and the licence text go with every copy or substantial part
+(in `THIRD_PARTY_NOTICES.md`), its name and logo are not ours to use, and there is no warranty; its GPUI fork is
+Apache-2.0. Its own measurements (one computer, NVMe to NVMe) show its gain on 10,000 small files (1.0 s against 17.0 s
+for File Explorer, the same 1.0 s as `robocopy /MT:16`) and little on one 4.3 GB file (1.53 s against 1.92 s; FastCopy
+was faster), while the framework's data are mostly single large files (weights, `docker save` archives, artifacts) whose
+copy waits on the disk or the network. Offered a planned row with a measurement first, the maintainer chose the
+planned row: RustyFiles is not taken, its ideas may be built in the framework's own code.
+
+Asked then whether to take only the copy engine and rebuild it adapted in Rust for the framework's purposes, its engine
+was read on 2026-12-20, nothing run: the Windows part (`crates/rf-win/src/fastcopy.rs`, `journal.rs`) copies many files
+at once with `CopyFile2`, spreads small files over their folders, starts large files first, keeps a journal of
+crc32-checked lines for a resume and swaps a replaced file in through a temporary name; it only detects ReFS and falls
+back to the Explorer engine. The Linux part (`crates/rf-linux/src/ops.rs`) copies with plain `std::fs`, with no reflink,
+no `copy_file_range` and nothing in parallel. Taking the code out was not proposed, since it is bound to Windows and to
+the app's own types and dialogs; proposed was a rebuild as the framework's own Rust program `llmcf-copy`, after the
+measurement, with the operating systems' fast ways added (a reflink and `copy_file_range` on Linux, block cloning on
+ReFS) and the Python copy kept as the fallback. The maintainer took `llmcf-copy` into the row.
+
+Now in: the [roadmap](ROADMAP.md) (the row "Faster copies of large data, measured first")
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.
