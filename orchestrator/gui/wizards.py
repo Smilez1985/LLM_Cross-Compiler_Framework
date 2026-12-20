@@ -1480,7 +1480,8 @@ class ModuleCreationWizard(QWizard):
         accepted (*Ask the Expert...*) the question comes again with the entry as accepted and the verdict shown."""
         from orchestrator.gui import claim_question
         from orchestrator.gui.plain import plain_box
-        archive = getattr(self.framework_manager, "ditto_archive", None)
+        from orchestrator.store_service.switch_over import person_archive
+        archive = person_archive(self.framework_manager, "gui")   # the person confirms here: their channel
         for pending in list(getattr(proposal, "pending", lambda: [])()):
             verdict: list = []
             while True:

@@ -86,6 +86,12 @@ TEXTS = {
         "store.switch.done": "The knowledge base and Ditto's archive are kept in {target} now ({points} point(s) "
                              "taken over and checked).",
         "store.switch.failed": "The store was not changed: {reason}",
+        "store.service": "The knowledge base and Ditto's archive are kept in the store service llmcf-store, in "
+                         "{store}; your data moved there on {when}. Its snapshots are listed here from the service.",
+        "store.service.old": "The old copy in your own folder stays as it is until a later version offers its removal "
+                             "with a deletion plan; converting the old storage and deleting a store not in use are "
+                             "not offered after the move.",
+        "store.service.problem": "The snapshots in llmcf-store cannot be listed: {reason}",
         "store.plan.from_to": "From {source} to {target}.",
         "store.plan.taken": "Taken over: {excerpts} excerpt(s) of the knowledge base and {entries} archive "
                             "entr(y/ies).",
@@ -457,6 +463,13 @@ TEXTS = {
         "store.switch.done": "Die Wissensdatenbank und Dittos Archiv liegen jetzt in {target} ({points} Punkt(e) "
                              "übernommen und geprüft).",
         "store.switch.failed": "Der Speicher wurde nicht gewechselt: {reason}",
+        "store.service": "Die Wissensdatenbank und Dittos Archiv liegen im Speicherdienst llmcf-store, in {store}; "
+                         "deine Daten sind am {when} dorthin umgezogen. Ihre Snapshots werden hier vom Dienst "
+                         "aufgelistet.",
+        "store.service.old": "Die alte Kopie in deinem eigenen Ordner bleibt, wie sie ist, bis eine spätere Version "
+                             "ihr Entfernen mit einem Löschplan anbietet; das Umwandeln des alten Speichers und das "
+                             "Löschen eines ungenutzten Speichers werden nach dem Umzug nicht angeboten.",
+        "store.service.problem": "Die Snapshots in llmcf-store können nicht aufgelistet werden: {reason}",
         "store.plan.from_to": "Von {source} zu {target}.",
         "store.plan.taken": "Übernommen werden: {excerpts} Auszug/Auszüge der Wissensdatenbank und {entries} "
                             "Archiveintrag/-einträge.",

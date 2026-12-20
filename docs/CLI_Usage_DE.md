@@ -512,6 +512,11 @@ In der GUI: **Tools > Knowledge Snapshots...**: dieselbe Liste, und die Zeile zu
 Worten, ob der nächste Snapshot passt; **Angehakte löschen…** für `prune` und `delete` (die Löschliste, „Nein“ ist die
 Vorgabe), **Angehakte exportieren…** für `export --to`.
 
+Sobald deine Wissensbasis in den Speicherdienst `llmcf-store` umgezogen ist, sind die Liste, die Zeile zur Festplatte,
+das Löschen und das Exportieren die des Dienstes: seine Schnappschüsse in deinem Ordner dort, seine Platte, wie er sie
+misst, und die Schnappschüsse, die du löschst, gehen in seinen Papierkorb ([`trash`](#trash))
+([Entscheidung](DESIGN_DE.md#decision-round-155)).
+
 ```bash
 llm-cli knowledge snapshots
 llm-cli knowledge snapshots prune
@@ -721,6 +726,11 @@ Speicher mit seinem Grund, ein Qdrant-Server, oder Qdrant Edge, das sich nicht l
 nicht versucht) oder **Umwandlung erneut versuchen** (nach einem Fehler) für `convert`, unter derselben Bedingung
 angeboten (nicht, solange ein Qdrant-Server eingestellt ist); **Alten Speicher löschen...** für `delete-old`; **Speicher wechseln...** für `switch` und `choose` (der Plan, dann dein Ja, im
 Hintergrund); **Ungenutzten Speicher löschen...** für `delete-unused`, erst nach einem Wechsel des Speichers gezeigt.
+
+Sobald deine Wissensbasis in den Speicherdienst `llmcf-store` umgezogen ist, nennt `show` den Dienst und wann die
+Daten umzogen, `switch` und `choose` wechseln den Speicher dort, und `convert`, `delete-old` und `delete-unused` sagen
+nur, dass die alte Kopie in deinem eigenen Ordner bleibt, wie sie ist, bis eine spätere Version ihr Entfernen mit einem
+Löschplan anbietet; die GUI blendet diese Knöpfe aus ([Entscheidung](DESIGN_DE.md#decision-round-155)).
 
 ```bash
 llm-cli knowledge storage
@@ -4877,6 +4887,12 @@ Eintrag mit ID, was er ist, Größe, wann er verschoben wurde, wer es angeforder
 | `empty --all` / `--due` | Listet jeden Eintrag oder die, deren Erinnerungsdatum vorbei ist, mit einer Nummer; nichts ist ausgewählt. Du gibst die Nummern ein und bestätigst dann genau diese. |
 
 Kein Tool und keine KI-App leert den Papierkorb. Die GUI zeigt dasselbe unter **File > Trash...**.
+
+Sobald deine Wissensbasis in den Speicherdienst `llmcf-store` umgezogen ist, gehen die Schnappschüsse, die du dort
+löschst, in den Papierkorb des Dienstes für deine Daten: `list` zeigt ihn als zweite Tabelle, `restore` und `empty`
+finden jede ID in dem Papierkorb, der sie hält, und `empty` fragt je Papierkorb eine Bestätigung ab. `--due` umfasst nur
+deinen eigenen Papierkorb, weil der Dienst seine eigenen Erinnerungen führt
+([Entscheidung](DESIGN_DE.md#decision-round-155)).
 
 ```bash
 llm-cli trash

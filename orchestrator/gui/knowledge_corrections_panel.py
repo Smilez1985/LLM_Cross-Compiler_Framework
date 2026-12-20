@@ -75,8 +75,8 @@ class KnowledgeCorrectionsPanel(QGroupBox):
         return ui_text(text_id, self.lang, **values)
 
     def _corrections(self) -> Any:
-        from orchestrator.Core.knowledge_corrections import KnowledgeCorrections
-        return KnowledgeCorrections.for_framework(self.framework)
+        from orchestrator.store_service.switch_over import corrections
+        return corrections(self.framework)
 
     def _run(self, work: Any, then: Any) -> object:
         """Runs `work` in a worker thread; `then(ok, value)` runs in the GUI thread with its result or error."""

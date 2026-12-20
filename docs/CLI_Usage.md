@@ -503,6 +503,10 @@ In the GUI: **Tools > Knowledge Snapshots...**: the same list, and the disk line
 whether the next snapshot fits; **Delete ticked…** for `prune` and `delete` (the deletion list, "No" is the default),
 **Export ticked…** for `export --to`.
 
+Once your knowledge base moved into the store service `llmcf-store`, the list, the disk line, deleting and exporting are
+those of the service: its snapshots in your folder there, its disk as it measures it, and the snapshots you delete go
+to its trash ([`trash`](#trash)) ([decision](DESIGN.md#decision-round-155)).
+
 ```bash
 llm-cli knowledge snapshots
 llm-cli knowledge snapshots prune
@@ -701,6 +705,11 @@ with its reason, a Qdrant server, or Qdrant Edge that cannot be loaded); **Conve
 conversion again** (after a failure) for `convert`, offered on the same condition (not while a Qdrant server is set);
 **Delete the old storage...** for `delete-old`; **Change store...** for `switch` and `choose` (the plan, then your yes, in the
 background); **Delete the store not in use...** for `delete-unused`, shown only after a change of store.
+
+Once your knowledge base moved into the store service `llmcf-store`, `show` names the service and when the data moved,
+`switch` and `choose` change the store there, and `convert`, `delete-old` and `delete-unused` only say that the old copy
+in your own folder stays as it is until a later version offers its removal with a deletion plan; the GUI hides those
+buttons ([decision](DESIGN.md#decision-round-155)).
 
 ```bash
 llm-cli knowledge storage
@@ -4656,6 +4665,11 @@ only reminds you.
 | `empty --all` / `--due` | Lists every entry, or those past their reminder date, with a number; nothing is picked. You type the numbers, then confirm exactly those. |
 
 No tool and no AI app empties the trash. The GUI shows the same under **File > Trash...**.
+
+Once your knowledge base moved into the store service `llmcf-store`, the snapshots you delete there go to the service's
+trash of your data: `list` shows it as a second table, `restore` and `empty` find each id in the trash that holds it, and
+`empty` asks for one confirmation per trash. `--due` covers your own trash only, since the service keeps its own reminders
+([decision](DESIGN.md#decision-round-155)).
 
 ```bash
 llm-cli trash

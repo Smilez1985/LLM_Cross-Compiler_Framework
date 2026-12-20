@@ -200,19 +200,30 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
         if inp.snapshot not in names:
             raise ToolError(f"There is no knowledge base snapshot '{inp.snapshot}'.", code="unknown_id",
                             next="get_status with sections ['knowledge'] lists the snapshots.")
-        path = rag.snapshot_dir / f"{inp.snapshot}.jsonl.gz"
-        needed = max(newest_size(rag.snapshot_dir), path.stat().st_size)  # the backup is about a snapshot's size
-        service = getattr(framework, "build_service", None)
-        state = getattr(getattr(framework, "config", None), "user_state_dir", None)
-        room = snapshot_room(rag.snapshot_dir, needed, Path(state) if isinstance(state, (str, Path)) else None,
-                             disk_usage=getattr(service, "disk_usage", None))
+        from orchestrator.store_service.switch_over import in_service
+        if in_service(rag):
+            # the knowledge base is in llmcf-store: the service measures its own snapshots and its own disk
+            files = {f.name: f.size_bytes for f in rag.snapshot_files()}
+            size = int(files.get(inp.snapshot, 0))
+            room: Any = rag.snapshot_room(max(max(files.values(), default=0), size))
+            free_after, reserve = room.after, room.reserve
+        else:
+            path = rag.snapshot_dir / f"{inp.snapshot}.jsonl.gz"
+            size = path.stat().st_size
+            needed = max(newest_size(rag.snapshot_dir), size)  # the backup is about a snapshot's size
+            service = getattr(framework, "build_service", None)
+            state = getattr(getattr(framework, "config", None), "user_state_dir", None)
+            room = snapshot_room(rag.snapshot_dir, needed, Path(state) if isinstance(state, (str, Path)) else None,
+                                 disk_usage=getattr(service, "disk_usage", None))
+            free_after = room.check.after if room.check is not None else 0
+            reserve = room.check.reserve if room.check is not None else 0
         if not room.fits:  # eighth round, answer 2: no backup, no restore, no "continue anyway"
             error = SnapshotNoRoom(room, "the restore")
             raise blocked("snapshot_no_room", str(error), error.next)
         backup = f"pre_restore_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         # The backup's name (the time of the look-up) and the free space move while a question waits: shown, never
         # part of the decision, which is the snapshot (delegation design 4.4, F3)
-        facts = (Fact("Snapshot", f"{inp.snapshot} ({_gb(path.stat().st_size)})"),
+        facts = (Fact("Snapshot", f"{inp.snapshot} ({_gb(size)})"),
                  Fact("Backup", f"the current knowledge base is saved first as the snapshot {backup}; the restore "
                                 "does not start without it (an empty knowledge base needs none)", volatile=True),
                  Fact("Disk", f"backup snapshot: {room.sentence()}", volatile=True))
@@ -220,8 +231,7 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
                        "removed (kept in the backup snapshot).")
         warnings = ()
         if room.verdict == "tight":  # fits, but leaves little free space: a situation warning
-            warnings = (warn("disk_tight", free_after_gb=gb_number(room.check.after),
-                             reserve_gb=gb_number(room.check.reserve)),)
+            warnings = (warn("disk_tight", free_after_gb=gb_number(free_after), reserve_gb=gb_number(reserve)),)
         return CallFacts(consequence=consequence, facts=facts, bound={"snapshot": inp.snapshot, "backup": backup},
                          warnings=warnings, digest_keys=("snapshot",), consequence_template=consequence)
 

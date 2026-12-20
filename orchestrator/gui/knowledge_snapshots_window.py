@@ -33,6 +33,12 @@ vault searches) and, on the person's yes, takes everything over and checks it (s
 knowledge storage switch STORE`). [Delete the store not in use...] opens the deletion dialog with the store left
 behind ("No" is the default), as `llm-cli knowledge storage delete-unused`.
 
+Once the person's data moved into the store service llmcf-store (store_service/switch_over.py, DESIGN round 155), the
+window lists, deletes (into the service's own trash) and exports the snapshots there through the service, shows the
+service's disk, and changes the store there (ServiceKnowledge.store_plan and store_switch); the old storage of the
+person's own folder is not converted and no store not in use is deleted any more: a notice says that the old copy stays
+until part (2d-3) offers its removal with a deletion plan.
+
 Every text is plain text.
 """
 
@@ -52,6 +58,11 @@ from orchestrator.utils.localization import current_language, ui_text
 
 COLUMNS = ("snapshots.col.name", "snapshots.col.taken", "snapshots.col.size", "snapshots.col.what",
            "snapshots.col.path")
+
+
+def _in_service(rag: Any) -> bool:
+    from orchestrator.store_service.switch_over import in_service
+    return in_service(rag)
 
 
 def _plain(text: str) -> QLabel:
@@ -129,16 +140,36 @@ class KnowledgeSnapshotsDialog(QDialog):
     def _t(self, key: str, **values) -> str:
         return ui_text(key, self.lang, **values)
 
+    def _service(self) -> Any:
+        """The knowledge base in llmcf-store when the person's data moved there, else None (switch_over)."""
+        if self.framework is None:
+            return None
+        from orchestrator.store_service.switch_over import service_knowledge
+        return service_knowledge(self.framework)
+
     def _size(self, n: int) -> str:
         """A size in the window's language (the one formatter, utils/sizes through Core/deletion.size_text)."""
         return _size_text(n, self.lang)
 
     def reload(self) -> None:
-        self.snapshots = list_snapshots(self.folder)
+        service, problem = self._service(), ""
+        folder = self.folder
+        if service is not None:
+            from orchestrator.rag.errors import KnowledgeBaseError
+            try:
+                self.snapshots = service.snapshot_files()
+            except KnowledgeBaseError as e:
+                self.snapshots, problem = [], str(e)
+            folder = self._service_folder()
+        else:
+            self.snapshots = list_snapshots(self.folder)
         total = sum(s.size_bytes for s in self.snapshots)
-        self.intro.setText(self._t("snapshots.intro", n=len(self.snapshots), size=self._size(total),
-                                   folder=str(self.folder)))
-        self.disk.setText(self._disk_line(total))
+        intro = self._t("snapshots.intro", n=len(self.snapshots), size=self._size(total), folder=str(folder))
+        if problem:
+            from orchestrator.gui.plain import one_line
+            intro += "\n" + self._t("store.service.problem", reason=one_line(problem))
+        self.intro.setText(intro)
+        self.disk.setText("" if problem else self._disk_line(total, service))
         self.table.setRowCount(len(self.snapshots))
         for row, snap in enumerate(self.snapshots):
             for column, value in enumerate((snap.name, snap.taken, self._size(snap.size_bytes), snap.what,
@@ -151,8 +182,16 @@ class KnowledgeSnapshotsDialog(QDialog):
         has = bool(self.snapshots)
         self.btn_delete.setEnabled(has and self.framework is not None)
         self.btn_export.setEnabled(has)
-        self.open_folder.setEnabled(self.folder.is_dir())
+        self.open_folder.setEnabled(Path(folder).is_dir())
         self._storage_line()
+
+    def _service_folder(self) -> Path:
+        """The folder of the snapshots in llmcf-store (in the person's folder there, which they read)."""
+        if self.snapshots:
+            return Path(self.snapshots[0].path).parent
+        from orchestrator.store_service.switch_over import own_folder
+        found = own_folder()
+        return found / self.folder.name if found is not None else self.folder
 
     def _storage_line(self) -> None:
         """Where the knowledge base is stored, in every state (migration.storage_status, the same status as `llm-cli
@@ -160,6 +199,9 @@ class KnowledgeSnapshotsDialog(QDialog):
         Qdrant Edge that cannot be loaded; the conversion and the old folder. [Convert now] (before any attempt) or
         [Try the conversion again] (after a failed one) is offered on the condition of `llm-cli knowledge storage
         convert` (migration.convert_refusal); [Delete the old storage...] only after the conversion."""
+        if self._service() is not None:
+            self._service_storage_line()
+            return
         from orchestrator.rag import migration
         rag = getattr(self.framework, "rag_manager", None) if self.framework is not None else None
         used = str(getattr(rag, "storage_format", "") or "") or None   # an open knowledge base names its storage
@@ -196,6 +238,27 @@ class KnowledgeSnapshotsDialog(QDialog):
                       and store_switch.summary_of(self.state_dir, config, files=False)["unused_kept"])
         self.btn_unused.setVisible(can_act and unused)
         self.btn_unused.setEnabled(can_act and unused and not busy)
+
+    def _service_storage_line(self) -> None:
+        """After the move into llmcf-store: where the knowledge base is kept, and that the old copy in the person's
+        folder stays until part (2d-3) offers its removal (DESIGN round 155); only the change of store is offered."""
+        from orchestrator.Core import store_switch
+        from orchestrator.store_service.switch_over import where
+        config = getattr(self.framework, "config", None)
+        marker = where(config).marker
+        when = str(marker.get("moved_at") or "?")[:16].replace("T", " ")
+        if self._store_token is not None:
+            text = self._t("store.switching")
+        else:
+            text = "\n".join((self._t("store.service", store=self._store_name(store_switch.current_store(config)),
+                                       when=when), self._t("store.service.old")))
+        self.storage.setText(text)
+        self.storage.setVisible(True)
+        for button in (self.btn_old, self.btn_convert, self.btn_unused):
+            button.setVisible(False)
+            button.setEnabled(False)
+        self.btn_switch.setVisible(True)
+        self.btn_switch.setEnabled(self._store_token is None)
 
     def _store_text(self, config: Any) -> str:
         """The store in use and the last change of store, in the window's language (store_switch.summary_lines says the
@@ -260,7 +323,8 @@ class KnowledgeSnapshotsDialog(QDialog):
             return
         target = store_switch.STORE_EDGE if store_switch.current_store(config) == store_switch.STORE_VAULT else \
             store_switch.STORE_VAULT
-        self._run_store("plan", lambda rag: store_switch.plan(rag, target))
+        self._run_store("plan", lambda rag: rag.store_plan(target) if _in_service(rag) else
+                        store_switch.plan(rag, target))
 
     def _run_store(self, phase: str, operation: Any) -> None:
         from orchestrator.gui.worker_relay import worker_relay
@@ -299,7 +363,9 @@ class KnowledgeSnapshotsDialog(QDialog):
                      self._plan_text(plan) + "\n\n" + self._t("store.switch.question",
                                                                  target=self._store_name(plan.target))):
                 target = plan.target
-                self._run_store("switch", lambda rag: store_switch.switch(rag, target))
+                # in llmcf-store the service takes everything over and checks it; the person's channel goes with it
+                self._run_store("switch", lambda rag: rag.store_switch(target, actor="gui") if _in_service(rag) else
+                                store_switch.switch(rag, target))
                 return
         elif result.get("phase") == "switch":
             record = result.get("value") or {}
@@ -315,6 +381,9 @@ class KnowledgeSnapshotsDialog(QDialog):
         from orchestrator.gui.deletion_dialog import ask_deletion
         from orchestrator.gui.plain import one_line
         from orchestrator.Core import store_switch
+        if self._service() is not None:   # after the move: the old copy stays until (2d-3)
+            self._box("information", self._t("store.service.old"))
+            return
         ensure = getattr(self.framework, "ensure_rag_manager", None)
         rag = ensure() if callable(ensure) else None
         plan = store_switch.unused_store_plan(rag) if rag is not None else None
@@ -387,6 +456,9 @@ class KnowledgeSnapshotsDialog(QDialog):
         large knowledge base); the result arrives through the WorkerRelay (_converted). Nothing is deleted."""
         if self._convert_token is not None:
             return
+        if self._service() is not None:   # after the move: the old storage is not converted any more
+            self._box("information", self._t("store.service.old"))
+            return
         from orchestrator.gui.worker_relay import worker_relay
         token, relay, framework = object(), worker_relay(), self.framework
         self._convert_token = token
@@ -417,13 +489,23 @@ class KnowledgeSnapshotsDialog(QDialog):
             self._box("warning", self._t("storage.convert.failed", reason=one_line(str(reason))))
         self.reload()
 
-    def _disk_line(self, total: int) -> str:
+    def _disk_line(self, total: int, service: Any = None) -> str:
         """What the snapshots use against the free space of their disk, and whether the next snapshot fits
         (knowledge_snapshots.snapshot_disk, the same as `llm-cli knowledge snapshots`: the newest snapshot's size is the
-        estimate). "" when the disk cannot be read. Said beforehand, so the person sees that a Deep Ingest, a restore
-        or a pack import would be refused; nothing is deleted by itself."""
-        from orchestrator.Core.knowledge_snapshots import snapshot_disk
-        disk = snapshot_disk(self.state_dir, total)
+        estimate; in llmcf-store the service's own disk, as it measures it). "" when the disk cannot be read. Said
+        beforehand, so the person sees that a Deep Ingest, a restore or a pack import would be refused; nothing is
+        deleted by itself."""
+        from orchestrator.Core.knowledge_snapshots import SnapshotDisk, snapshot_disk
+        if service is not None:
+            from orchestrator.rag.errors import KnowledgeBaseError
+            newest = self.snapshots[-1].size_bytes if self.snapshots else None
+            try:
+                room: Any = service.snapshot_room(newest)
+            except KnowledgeBaseError:
+                room = None
+            disk = SnapshotDisk(total=total, room=room) if room is not None else None
+        else:
+            disk = snapshot_disk(self.state_dir, total)
         self.snapshot_disk = disk
         if disk is None:
             return ""
@@ -455,8 +537,9 @@ class KnowledgeSnapshotsDialog(QDialog):
         if self.framework is None:
             self._box("information", self._t("snapshots.no_delete"))
             return
+        service = self._service()
         try:
-            plan = snapshot_plan(self.folder, names)
+            plan = service.snapshot_plan(names) if service is not None else snapshot_plan(self.folder, names)
         except ValueError:
             plan = None
         if plan is None:
@@ -468,7 +551,11 @@ class KnowledgeSnapshotsDialog(QDialog):
             return
         audit = getattr(getattr(self.framework, "tool_registry", None), "audit", None)
         try:
-            result = delete_snapshots(self.folder, accepted, trash=Trash.for_framework(self.framework), audit=audit)
+            if service is not None:   # into the service's own trash of the person, recorded there first
+                result = service.delete_snapshots(accepted, audit=audit)
+            else:
+                result = delete_snapshots(self.folder, accepted, trash=Trash.for_framework(self.framework),
+                                          audit=audit)
         except PlanChanged:
             self._box("warning", self._t("deletion.changed"))
             self.reload()
@@ -491,6 +578,9 @@ class KnowledgeSnapshotsDialog(QDialog):
         from orchestrator.gui.deletion_dialog import ask_deletion
         from orchestrator.gui.plain import one_line
         from orchestrator.rag import migration
+        if self._service() is not None:   # after the move: the old copy stays until (2d-3)
+            self._box("information", self._t("store.service.old"))
+            return
         plan = migration.old_store_plan(self.state_dir) if self.framework is not None else None
         if plan is None:
             self._box("information", self._t("storage.old.none"))
@@ -571,8 +661,10 @@ class KnowledgeSnapshotsDialog(QDialog):
         target = QFileDialog.getExistingDirectory(self, self._t("snapshots.export_to"))
         if not target:
             return
+        service = self._service()
         try:
-            results = export_snapshots(self.folder, names, Path(target))
+            results = (service.export_snapshots(names, Path(target)) if service is not None else
+                       export_snapshots(self.folder, names, Path(target)))
         except ValueError as e:
             self._box("warning", one_line(str(e)))
             return
@@ -584,7 +676,8 @@ class KnowledgeSnapshotsDialog(QDialog):
         self._box("information", "\n".join(lines + [self._t("snapshots.export_note")]))
 
     def _open_folder(self) -> None:
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(self.folder))))
+        folder = self._service_folder() if self._service() is not None else Path(self.folder)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
 def offer_snapshot_list(parent, framework: Any, text: str, lang: Optional[str] = None) -> bool:

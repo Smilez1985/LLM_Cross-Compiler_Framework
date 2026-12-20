@@ -41,6 +41,8 @@ TEXTS = {
 
         # the trash window (File > Trash...)
         "trash.title": "Trash",
+        "trash.source.own": "Your trash",
+        "trash.source.service": "The knowledge base's trash in llmcf-store (deleted snapshots)",
         "trash.intro": "What deletions moved here. Nothing leaves the trash by itself; its space stays used until "
                        "you empty it. {n} entries, {size}.",
         "trash.empty_note": "The trash is empty.",
@@ -136,6 +138,8 @@ TEXTS = {
         "deletion.done.permanent": "Endgültig gelöscht: {name}",
 
         "trash.title": "Papierkorb",
+        "trash.source.own": "Dein Papierkorb",
+        "trash.source.service": "Der Papierkorb der Wissensdatenbank in llmcf-store (gelöschte Snapshots)",
         "trash.intro": "Was Löschungen hierher verschoben haben. Nichts verlässt den Papierkorb von selbst; sein "
                        "Platz bleibt belegt, bis du ihn leerst. {n} Einträge, {size}.",
         "trash.empty_note": "Der Papierkorb ist leer.",

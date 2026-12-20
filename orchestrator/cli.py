@@ -1464,7 +1464,8 @@ def _decide_pending_values(ctx: FrameworkContext, proposal) -> None:
     leave the field empty ("skip", the default). Without a terminal the values keep waiting."""
     from orchestrator.Core import archive_expert
     from orchestrator.tools.confirmation import visible
-    archive = getattr(ctx.framework_manager, "ditto_archive", None)
+    from orchestrator.store_service.switch_over import person_archive
+    archive = person_archive(ctx.framework_manager, "cli")   # the person confirms here: their channel
     expert = archive is not None and archive_expert.check_for(ctx.framework_manager).usable
     choices = ["use", "confirm", "skip"] if archive is not None else ["use", "skip"]
     if expert:
@@ -5930,10 +5931,12 @@ def _set_cloud_cache(config: Any, ttl: Optional[str], limit: Union[float, str, N
 # --- Ditto's archive (DESIGN, Ditto, the archive's rows; maintainer's decisions of 2026-11-13) ---------------------------
 
 def _archive(ctx: FrameworkContext):
-    """Ditto's archive of this process (made with the framework); the person's own actions only."""
+    """Ditto's archive of this process (made with the framework); the person's own actions only (with this terminal's
+    channel once their data moved into llmcf-store)."""
+    from orchestrator.store_service.switch_over import person_archive
     ctx.require_framework()
     fm = ctx.framework_manager
-    archive = getattr(fm, "ditto_archive", None)
+    archive = person_archive(fm, "cli")
     if archive is None:
         console.print("[red]Ditto's archive is not available.[/red]")
         sys.exit(1)
@@ -8005,15 +8008,37 @@ def knowledge_snapshots(click_ctx):
         click_ctx.invoke(knowledge_snapshots_list)
 
 
+def _service_kb(ctx: FrameworkContext) -> Any:
+    """The knowledge base in llmcf-store once the person's data moved there (store_service/switch_over.py), else None:
+    the snapshots and the store of the person's own folder are used."""
+    from orchestrator.store_service.switch_over import service_knowledge
+    return service_knowledge(ctx.framework_manager)
+
+
+SERVICE_OLD_COPY = ("Your knowledge base is kept in the store service llmcf-store. The old copy in your own folder stays "
+                    "as it is until a later version offers its removal with a deletion plan; converting the old storage "
+                    "and deleting a store not in use are not offered after the move.")
+
+
 @knowledge_snapshots.command('list')
 @pass_context
 def knowledge_snapshots_list(ctx: FrameworkContext):
     """Every snapshot with its full path, file name, size and what it is; nothing is deleted"""
     from orchestrator.Core.deletion import size_text
     from orchestrator.Core.knowledge_snapshots import KEEPING_NOTE, list_snapshots, snapshot_folder
+    from orchestrator.rag.errors import KnowledgeBaseError
     ctx.require_framework()
     folder = snapshot_folder(ctx.manager.config.user_state_dir)
-    snapshots = list_snapshots(folder)
+    service = _service_kb(ctx)
+    if service is not None:   # the snapshots in llmcf-store, listed by the service
+        try:
+            snapshots = service.snapshot_files()
+        except KnowledgeBaseError as e:
+            console.print(f"[red]{escape(str(e))}[/red]")
+            sys.exit(1)
+        folder = Path(snapshots[0].path).parent if snapshots else Path("llmcf-store")
+    else:
+        snapshots = list_snapshots(folder)
     if not snapshots:
         console.print(f"No knowledge snapshots in {escape(str(folder))}.")
         return
@@ -8024,15 +8049,24 @@ def knowledge_snapshots_list(ctx: FrameworkContext):
     for s in snapshots:
         table.add_row(escape(s.name), s.taken, size_text(s.size_bytes), escape(s.what), escape(str(s.path)))
     console.print(table)
-    _print_snapshot_disk(ctx, total)
+    _print_snapshot_disk(ctx, total, service, snapshots[-1].size_bytes)
     console.print(escape(KEEPING_NOTE))
 
 
-def _print_snapshot_disk(ctx: FrameworkContext, total: int) -> None:
+def _print_snapshot_disk(ctx: FrameworkContext, total: int, service: Any = None, newest: int = 0) -> None:
     """What the snapshots use against the free space of their disk, and whether the next one fits (eighth round,
-    answer 2: a snapshot that does not fit stops the change that needs it; nothing is deleted by itself)."""
-    from orchestrator.Core.knowledge_snapshots import snapshot_disk
-    disk = snapshot_disk(ctx.manager.config.user_state_dir, total)  # the GUI's line says the same
+    answer 2: a snapshot that does not fit stops the change that needs it; nothing is deleted by itself). In
+    llmcf-store the service's own disk, as it measures it."""
+    from orchestrator.Core.knowledge_snapshots import SnapshotDisk, snapshot_disk
+    if service is not None:
+        from orchestrator.rag.errors import KnowledgeBaseError
+        try:
+            room: Any = service.snapshot_room(newest or None)
+        except KnowledgeBaseError:
+            return
+        disk: Any = SnapshotDisk(total=total, room=room)
+    else:
+        disk = snapshot_disk(ctx.manager.config.user_state_dir, total)  # the GUI's line says the same
     if disk is None:
         return
     console.print(escape(disk.line()))
@@ -8048,8 +8082,10 @@ def _delete_snapshots_cli(ctx: FrameworkContext, names: Optional[Tuple[str, ...]
     from orchestrator.Core.knowledge_snapshots import delete_snapshots, snapshot_folder, snapshot_plan
     ctx.require_framework()
     folder = snapshot_folder(ctx.manager.config.user_state_dir)
+    service = _service_kb(ctx)
     try:
-        plan = snapshot_plan(folder, names or None)
+        plan = (service.snapshot_plan(list(names or ()) or None) if service is not None else
+                snapshot_plan(folder, names or None))
     except ValueError as e:
         console.print(f"[red]{escape(str(e))}[/red] 'llm-cli knowledge snapshots' lists them.")
         sys.exit(2)
@@ -8062,7 +8098,10 @@ def _delete_snapshots_cli(ctx: FrameworkContext, names: Optional[Tuple[str, ...]
     if accepted is None:
         return
     try:
-        result = delete_snapshots(folder, accepted, trash=_cli_trash(ctx), audit=_cli_audit(ctx))
+        if service is not None:   # into the service's own trash of the person, recorded there first
+            result = service.delete_snapshots(accepted, audit=_cli_audit(ctx))
+        else:
+            result = delete_snapshots(folder, accepted, trash=_cli_trash(ctx), audit=_cli_audit(ctx))
     except (PlanChanged, PermissionError, RuntimeError) as e:
         console.print(f"[yellow]{escape(str(e))}[/yellow]")
         return
@@ -8101,8 +8140,10 @@ def knowledge_snapshots_export(ctx: FrameworkContext, names: Tuple[str, ...], de
     from orchestrator.Core.knowledge_snapshots import export_snapshots, snapshot_folder
     ctx.require_framework()
     folder = snapshot_folder(ctx.manager.config.user_state_dir)
+    service = _service_kb(ctx)
     try:
-        results = export_snapshots(folder, names, destination)
+        results = (service.export_snapshots(list(names), destination) if service is not None else
+                   export_snapshots(folder, names, destination))
     except ValueError as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(2)
@@ -8149,7 +8190,14 @@ def knowledge_storage_show(ctx: FrameworkContext):
     from orchestrator.rag import migration
     ctx.require_framework()
     state_dir = Path(ctx.manager.config.user_state_dir)
-    from orchestrator.Core.store_switch import STORE_VAULT, current_store
+    from orchestrator.Core.store_switch import STORE_VAULT, current_store, store_name
+    if _service_kb(ctx) is not None:
+        from orchestrator.store_service.switch_over import where
+        when = str(where(ctx.manager.config).marker.get("moved_at") or "?")[:16].replace("T", " ")
+        console.print(escape(f"The knowledge base and Ditto's archive are kept in the store service llmcf-store, in "
+                             f"{store_name(current_store(ctx.manager.config))}; your data moved there on {when}."))
+        console.print(escape(SERVICE_OLD_COPY))
+        return
     if current_store(ctx.manager.config) != STORE_VAULT:   # the storage line names Qdrant Edge's states
         _print_storage_summary(migration.summary(state_dir), state_dir,
                                server=migration.server_configured(ctx.manager.config))
@@ -8186,8 +8234,10 @@ def _run_store_switch(ctx: FrameworkContext, store: str) -> bool:
         console.print("[red]The knowledge base is off (setting enable_rag_knowledge). Switch it on in the GUI's AI "
                       "settings first.[/red]")
         return False
+    from orchestrator.store_service.switch_over import in_service
+    service = in_service(rag)   # in llmcf-store the service looks, takes over and checks
     with console.status("Looking at both stores..."):
-        plan = store_switch.plan(rag, store)
+        plan = rag.store_plan(store) if service else store_switch.plan(rag, store)
     if plan.refusal:
         console.print(f"[red]{escape(plan.refusal)} Nothing was changed.[/red]")
         return False
@@ -8202,7 +8252,7 @@ def _run_store_switch(ctx: FrameworkContext, store: str) -> bool:
         return True
     try:
         with console.status(f"Taking everything over into {store_switch.store_name(store)} and checking it..."):
-            record = store_switch.switch(rag, store)
+            record = rag.store_switch(store, actor="cli") if service else store_switch.switch(rag, store)
     except store_switch.SwitchFailed as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         return False
@@ -8273,6 +8323,9 @@ def knowledge_storage_delete_unused(ctx: FrameworkContext):
     from orchestrator.Core.deletion import PlanChanged
     from orchestrator.Core import store_switch
     ctx.require_framework()
+    if _service_kb(ctx) is not None:
+        console.print(escape(SERVICE_OLD_COPY))
+        return
     ensure = getattr(ctx.framework_manager, "ensure_rag_manager", None)
     rag = ensure() if callable(ensure) else None
     plan = store_switch.unused_store_plan(rag) if rag is not None else None
@@ -8311,6 +8364,9 @@ def knowledge_storage_convert(ctx: FrameworkContext):
     checked, nothing is embedded again, and the old folder is kept"""
     from orchestrator.rag import migration
     ctx.require_framework()
+    if _service_kb(ctx) is not None:
+        console.print(escape(SERVICE_OLD_COPY))
+        return
     state_dir = Path(ctx.manager.config.user_state_dir)
     server = migration.server_configured(ctx.manager.config)
     refusal = migration.convert_refusal(state_dir, server)   # the GUI's [Convert now] is offered on the same condition
@@ -8351,6 +8407,9 @@ def knowledge_storage_delete_old(ctx: FrameworkContext):
     from orchestrator.Core.deletion import PlanChanged
     from orchestrator.rag import migration
     ctx.require_framework()
+    if _service_kb(ctx) is not None:
+        console.print(escape(SERVICE_OLD_COPY))
+        return
     state_dir = Path(ctx.manager.config.user_state_dir)
     plan = migration.old_store_plan(state_dir)
     if plan is None:
@@ -8570,9 +8629,9 @@ def knowledge_corrections(click_ctx):
 
 
 def _corrections(ctx: FrameworkContext):
-    from orchestrator.Core.knowledge_corrections import KnowledgeCorrections
+    from orchestrator.store_service.switch_over import corrections
     ctx.require_framework()
-    return KnowledgeCorrections.for_framework(ctx.framework_manager)
+    return corrections(ctx.framework_manager)
 
 
 @knowledge_corrections.command('list')
@@ -8698,33 +8757,70 @@ def trash(click_ctx):
         click_ctx.invoke(trash_list)
 
 
+SERVICE_TRASH_TITLE = "The knowledge base's trash in llmcf-store (deleted snapshots)"
+
+
+def _trash_stores(ctx: FrameworkContext) -> List[Tuple[str, Any]]:
+    """The person's own trash, and once their data moved into llmcf-store the service's own trash of the person
+    (DESIGN round 151), each with its title."""
+    from orchestrator.store_service.switch_over import service_trash
+    stores: List[Tuple[str, Any]] = [("Trash", _cli_trash(ctx))]
+    service = service_trash(ctx.framework_manager)
+    if service is not None:
+        stores.append((SERVICE_TRASH_TITLE, service))
+    return stores
+
+
 @trash.command('list')
 @pass_context
 def trash_list(ctx: FrameworkContext):
     """Every entry with what it is, where it came from, its size and who asked to delete it"""
     from orchestrator.Core.deletion import size_text
-    from orchestrator.Core.trash import Trash, TrashError, describe
+    from orchestrator.Core.trash import TrashError, describe
+    from orchestrator.rag.errors import KnowledgeBaseError
     ctx.require_framework()
-    try:
-        entries = _cli_trash(ctx).entries()
-    except TrashError as e:
-        console.print(f"[red]{escape(str(e))}[/red]")
-        sys.exit(1)
-    if not entries:
-        console.print("The trash is empty.")
-        return
-    total = sum(e.size for e in entries if Trash.present(e))
-    table = Table(title=f"Trash ({len(entries)} entries, {size_text(total)}; the space stays used until you empty it)")
-    for column in ("Id", "Item", "What it is", "Size", "Moved there", "Asked by", "Reminder", "From (full path)"):
-        table.add_column(column, overflow="fold")
-    for entry in entries:
-        row = describe(entry)
-        gone = "" if Trash.present(entry) else " (gone from the trash folder)"
-        table.add_row(row["id"], escape(row["name"]) + gone, row["what"], row["size"], row["deleted"],
-                      escape(row["by"]), row["remind"], escape(row["from"]))
-    console.print(table)
-    console.print("Nothing leaves the trash by itself. 'llm-cli trash restore ID' puts an entry back; "
-                  "'llm-cli trash empty' deletes for good what you confirm.")
+    stores = _trash_stores(ctx)
+    shown = 0
+    for title, store in stores:
+        try:
+            entries = store.entries()
+        except (TrashError, KnowledgeBaseError) as e:
+            console.print(f"[red]{escape(title)}: {escape(str(e))}[/red]")
+            if len(stores) == 1:
+                sys.exit(1)
+            continue
+        if not entries:
+            console.print(f"{escape(title)}: empty." if len(stores) > 1 else "The trash is empty.")
+            continue
+        shown += len(entries)
+        total = sum(e.size for e in entries if store.present(e))
+        table = Table(title=f"{escape(title)} ({len(entries)} entries, {size_text(total)}; the space stays used until "
+                            "you empty it)")
+        for column in ("Id", "Item", "What it is", "Size", "Moved there", "Asked by", "Reminder", "From (full path)"):
+            table.add_column(column, overflow="fold")
+        for entry in entries:
+            row = describe(entry)
+            gone = "" if store.present(entry) else " (gone from the trash folder)"
+            table.add_row(row["id"], escape(row["name"]) + gone, row["what"], row["size"], row["deleted"],
+                          escape(row["by"]), row["remind"], escape(row["from"]))
+        console.print(table)
+    if shown:
+        console.print("Nothing leaves the trash by itself. 'llm-cli trash restore ID' puts an entry back; "
+                      "'llm-cli trash empty' deletes for good what you confirm.")
+
+
+def _trash_holding(stores: List[Tuple[str, Any]], entry_id: str) -> Optional[Tuple[str, Any]]:
+    """The trash (title, store) that holds `entry_id`, the person's own first; None when none does or none can be
+    read."""
+    from orchestrator.Core.trash import TrashError
+    from orchestrator.rag.errors import KnowledgeBaseError
+    for title, store in stores:
+        try:
+            if any(e.id == entry_id for e in store.entries()):
+                return title, store
+        except (TrashError, KnowledgeBaseError):
+            continue
+    return None
 
 
 @trash.command('restore')
@@ -8733,13 +8829,19 @@ def trash_list(ctx: FrameworkContext):
 def trash_restore(ctx: FrameworkContext, ids: Tuple[str, ...]):
     """Put entries back where they were (next to it with a new name when that place is taken)"""
     from orchestrator.Core.trash import TrashError
+    from orchestrator.rag.errors import KnowledgeBaseError
     ctx.require_framework()
-    store = _cli_trash(ctx)
+    stores = _trash_stores(ctx)
     failed = False
     for entry_id in ids:
+        found = _trash_holding(stores, entry_id) if len(stores) > 1 else stores[0]
+        if found is None:
+            console.print(f"[yellow]{escape(entry_id)}: not in the trash ('llm-cli trash' lists it).[/yellow]")
+            failed = True
+            continue
         try:
-            dest = store.restore(entry_id, "cli")
-        except TrashError as e:
+            dest = found[1].restore(entry_id, "cli")
+        except (TrashError, KnowledgeBaseError) as e:
             console.print(f"[yellow]{escape(entry_id)}: {escape(str(e))}[/yellow]")
             failed = True
             continue
@@ -8757,37 +8859,53 @@ def trash_empty(ctx: FrameworkContext, ids: Tuple[str, ...], everything: bool, d
     """Delete trash entries for good, after you confirm the list in a terminal (no AI and no tool does this)"""
     from orchestrator.Core.deletion import PlanChanged, size_text
     from orchestrator.Core.trash import TrashError
+    from orchestrator.rag.errors import KnowledgeBaseError
     ctx.require_framework()
     if bool(ids) + everything + due != 1:
         console.print("[red]Name the entries (IDS), or use --all or --due.[/red]")
         sys.exit(2)
-    store = _cli_trash(ctx)
-    try:
-        plan = store.plan(ids if ids else None, due_only=due)
-    except TrashError as e:
-        console.print(f"[red]{escape(str(e))}[/red]")
-        sys.exit(1)
-    listed = {Path(i.full_path).parent.name for i in plan.items} if plan is not None else set()
+    stores = _trash_stores(ctx)
+    if due:   # the reminders of the service's trash are the service's: --due lists the person's own trash
+        stores = stores[:1]
+    plans = []
+    listed = set()
+    for title, store in stores:
+        wanted = None
+        if ids:
+            holding = [i for i in ids if _trash_holding([(title, store)], i) is not None]
+            if not holding:
+                continue
+            wanted = holding
+        try:
+            plan = store.plan(wanted, due_only=True) if due else store.plan(wanted)
+        except (TrashError, KnowledgeBaseError) as e:
+            console.print(f"[red]{escape(title)}: {escape(str(e))}[/red]")
+            sys.exit(1)
+        if plan is not None:
+            listed |= {Path(i.full_path).parent.name for i in plan.items}
+            plans.append((title, store, plan))
     missing = [i for i in ids if i not in listed]
     if missing:
         console.print(f"[red]Not in the trash: {escape(', '.join(missing))}[/red] ('llm-cli trash' lists it).")
         sys.exit(2)
-    if plan is None:
+    if not plans:
         console.print("Nothing to delete.")
         return
-    accepted = confirm_deletion(plan, title=f"Trash entries ({len(plan.items)}, {size_text(plan.total_bytes)}) to "
-                                            "delete for good", multiple=not ids, again="llm-cli trash empty")
-    if accepted is None:
-        return
-    try:
-        result = store.empty(accepted)
-    except (PlanChanged, PermissionError, RuntimeError, TrashError) as e:
-        console.print(f"[yellow]{escape(str(e))}[/yellow]")
-        return
-    for name in result.deleted:
-        console.print(f"[green]Deleted for good: {escape(name)}[/green]")
-    _print_kept(result)
-    console.print(f"{len(result.deleted)} entries deleted, {size_text(result.freed_bytes)} freed.")
+    for title, store, plan in plans:   # one confirmation per trash: each plan is accepted on its own
+        name = "Trash entries" if title == "Trash" else title
+        accepted = confirm_deletion(plan, title=f"{name} ({len(plan.items)}, {size_text(plan.total_bytes)}) to "
+                                                "delete for good", multiple=not ids, again="llm-cli trash empty")
+        if accepted is None:
+            continue
+        try:
+            result = store.empty(accepted)
+        except (PlanChanged, PermissionError, RuntimeError, TrashError, KnowledgeBaseError) as e:
+            console.print(f"[yellow]{escape(str(e))}[/yellow]")
+            continue
+        for deleted in result.deleted:
+            console.print(f"[green]Deleted for good: {escape(deleted)}[/green]")
+        _print_kept(result)
+        console.print(f"{len(result.deleted)} entries deleted, {size_text(result.freed_bytes)} freed.")
 
 
 # ============================================================================

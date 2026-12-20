@@ -547,7 +547,10 @@ def snapshot_space(rag, disk_usage=None) -> List:
     same estimate create_snapshot checks), whichever is larger, so the first snapshot is checked too. When the
     knowledge base cannot give an estimate, the size of its own storage folder stands in. A check that does not fit
     means: nothing is indexed (no snapshot, no "continue anyway"); "tight" is a situation warning. Its sentences name
-    labels, never a path."""
+    labels, never a path. A knowledge base that makes this check itself (the one in llmcf-store, on the service's own
+    disk: knowledge_client.ServiceKnowledge.snapshot_space) gives its own checks."""
+    if callable(getattr(type(rag), "snapshot_space", None)):
+        return list(rag.snapshot_space())
     from orchestrator.Core.disk_plan import DiskNeed, check_disk
     folder = Path(rag.snapshot_dir)
     largest = max((files_size([p]) for p in folder.glob("*.jsonl.gz")), default=0) if folder.is_dir() else 0

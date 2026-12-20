@@ -100,12 +100,21 @@ def test_an_offer_too_long_for_the_service_is_dropped_never_raised(service):  # 
 
 
 def test_an_archive_that_cannot_be_reached_is_unavailable_for_an_offer():
+    from orchestrator.store_service.knowledge_client import StoreNotAnswering
+    now = [0.0]
+
     def refuse(op, **fields):
         raise client.StoreUnavailable("llmcf-store does not run")
-    archive = ServiceArchive(ServiceKnowledge(SimpleNamespace(config={}), call=refuse))
+
+    def sleep(seconds):
+        now[0] += seconds
+    # the request waits 30 seconds for the system to start the service again (DESIGN round 153), then did not run
+    archive = ServiceArchive(ServiceKnowledge(SimpleNamespace(config={}), call=refuse, sleep=sleep,
+                                              clock=lambda: now[0]))
     result = offer(archive)
-    assert result.outcome == "unavailable" and "does not run" in result.reason
-    with pytest.raises(client.StoreUnavailable):   # reading says so
+    assert result.outcome == "unavailable" and "did not answer for 30 seconds" in result.reason
+    assert now[0] >= 30   # it waited the 30 seconds (on the clock it was given), never more
+    with pytest.raises(StoreNotAnswering, match="does not run"):   # reading says so
         archive.entries()
 
 

@@ -135,6 +135,8 @@ class KnowledgeCorrections:
 
     @classmethod
     def for_framework(cls, framework: Any) -> "KnowledgeCorrections":
+        """The person's corrections in their own account for `framework` (once their data moved into llmcf-store,
+        store_service.switch_over.corrections gives the service's)."""
         from orchestrator.Core.model_ranking import state_dir_of
 
         def rag():

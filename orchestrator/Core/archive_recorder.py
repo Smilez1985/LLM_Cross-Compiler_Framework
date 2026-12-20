@@ -119,12 +119,20 @@ class ArchiveRecorder:
 
 def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
     """The process's archive and recorder, subscribed to the framework's tool registry (None without one). The
-    archive uses the knowledge base the framework creates on demand; a target's capabilities come from the build
-    service."""
+    archive uses the knowledge base the framework creates on demand, or, once the person's data moved into llmcf-store,
+    is the archive there (store_service/switch_over.py; it carries no person's channel); a target's capabilities come
+    from the build service."""
     registry = getattr(framework, "tool_registry", None)
     if registry is None:
         return None
-    archive = DittoArchive(lambda: framework.ensure_rag_manager(), framework.config)
+    from orchestrator.store_service import switch_over
+    knowledge = getattr(framework, "rag_manager", None)
+    if switch_over.in_service(knowledge):
+        archive: Any = switch_over.service_archive(knowledge)
+    elif knowledge is None and switch_over.where(framework.config).service:   # the knowledge base is switched off
+        archive = switch_over.service_archive(switch_over.knowledge_base(framework))
+    else:
+        archive = DittoArchive(lambda: framework.ensure_rag_manager(), framework.config)
     framework.ditto_archive = archive
     service = getattr(framework, "build_service", None)
 

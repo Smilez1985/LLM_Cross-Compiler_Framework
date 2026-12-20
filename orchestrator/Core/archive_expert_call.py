@@ -390,7 +390,8 @@ def accept(framework: Any, entry_id: str, result: ExpertResult, actor: str, *, u
     v = result.verdict
     if use_corrected and not v.corrected_value:
         raise ValueError("The expert gave no corrected value.")
-    archive = framework.ditto_archive
+    from orchestrator.store_service.switch_over import person_archive
+    archive = person_archive(framework, actor)   # the person's channel, which llmcf-store checks
     return archive.accept_expert(entry_id, v.new_sources, v.corrected_value if use_corrected else None,
                                  v.corrected_sentence if use_corrected else None)
 

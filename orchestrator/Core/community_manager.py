@@ -1982,6 +1982,14 @@ class CommunityManager:
         return changes
 
     # --- knowledge base ---------------------------------------------------------------------------------------
+    @staticmethod
+    def _service_answers(rag_manager: Any) -> bool:
+        """True for the person's own knowledge base; for one behind a service (the one in llmcf-store:
+        knowledge_client.ServiceKnowledge.answering) whether it answers now, without the wait a request has."""
+        if callable(getattr(type(rag_manager), "answering", None)):
+            return bool(rag_manager.answering())
+        return True
+
     def sync_knowledge_base(self, rag_manager=None) -> int:
         """Imports the knowledge packs not imported yet, and the knowledge snapshots of installed target packs (also
         those installed while the knowledge base was off; the framework calls this when the knowledge base starts).
@@ -2027,6 +2035,13 @@ class CommunityManager:
         fresh = [(item.marker.with_suffix(".snapshotted"), _file_stamp(item.file), item) for item in pending]
         fresh = [(mark, stamp) for mark, stamp, item in fresh
                  if _read_text(mark) != stamp or self._released_note(item.origin).exists()]
+        if pending and not self._service_answers(rag_manager):
+            # the knowledge base is in llmcf-store and the service does not run: the packs stay pending and are
+            # imported at the next start, instead of each request waiting for it (DESIGN round 155)
+            self.last_sync_problem = ("The store service llmcf-store does not answer; the knowledge packs are "
+                                      "imported once it does (at the next start).")
+            self.logger.warning(f"Knowledge packs not imported: {self.last_sync_problem}")
+            return 0
         if fresh and callable(getattr(rag_manager, "create_snapshot", None)):
             from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
             try:

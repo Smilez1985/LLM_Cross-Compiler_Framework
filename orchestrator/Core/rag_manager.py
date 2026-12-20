@@ -1835,11 +1835,13 @@ class RAGManager:
         start, count = max(0, int(start)), max(0, int(count))
         return chunks[start:start + count], len(chunks)
 
-    def export_records(self) -> Iterator[Dict[str, Any]]:
-        """All stored chunks as plain records (source, content, metadata), e.g. for a community export. A corrected
-        excerpt is exported with the source's own words and the line that names the person's correction
-        (CORRECTION_NOTE_FIELD), never with the correction as the source's text."""
-        records = self._with_store(lambda store: list(store.records()))
+    def export_records(self, source: Optional[str] = None) -> Iterator[Dict[str, Any]]:
+        """All stored chunks as plain records (source, content, metadata), e.g. for a community export; with `source`
+        only that source's chunks (the store service hands them over one source at a time). A corrected excerpt is
+        exported with the source's own words and the line that names the person's correction (CORRECTION_NOTE_FIELD),
+        never with the correction as the source's text."""
+        records = self._with_store(lambda store: list(store.records() if source is None
+                                                      else store.source_records(source)))
         for record in records:
             payload = dict(record.payload or {})
             for key in (HOLDERS, HOLDER_INFO):   # this installation's bookkeeping, never part of a page

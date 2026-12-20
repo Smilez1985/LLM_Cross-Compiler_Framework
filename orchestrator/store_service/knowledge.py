@@ -20,6 +20,9 @@ Requests (each answers for the caller only; protocol.py, channel.py):
 - `knowledge.search` {query, limit, score_threshold, strict, rerank}: the hits as {score, content, source, metadata}.
 - `knowledge.sources`: RAGManager.list_sources.
 - `knowledge.read_source` {source, start, count}: {chunks, total}.
+- `knowledge.export_source` {source}: {records}: that source's excerpts as RAGManager.export_records gives them (the
+  source's own words, the correction named by its line, never this installation's bookkeeping), one source at a time,
+  so a person's pages can be shared as a pack (CommunityManager.knowledge_share).
 - `knowledge.snapshots`: the names of the snapshots.
 - `knowledge.count`: how many excerpts the knowledge base holds.
 - `knowledge.models` {download}: without download, {needed, gb} of the models the next use loads first; with it, the
@@ -145,7 +148,8 @@ E_ARCHIVE = "archive"           # Ditto's archive cannot do what was asked (Core
 # The record of the changes of a person's knowledge base, in that person's folder (tools/audit.AuditLog: a hash chain;
 # the folder is the service's, the person reads it).
 AUDIT_FILE = "knowledge-audit.sqlite"
-READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source", "knowledge.snapshots",
+READ_OPS = ("knowledge.status", "knowledge.search", "knowledge.sources", "knowledge.read_source",
+            "knowledge.export_source", "knowledge.snapshots",
             "knowledge.count", "knowledge.models", "knowledge.holding", "knowledge.untagged", "knowledge.stop",
             "knowledge.corrections", "knowledge.correction_plan", "knowledge.snapshot_files", "knowledge.snapshot_room",
             "knowledge.snapshot_plan", "knowledge.snapshot_check", "knowledge.snapshot_read", "knowledge.trash",
@@ -495,6 +499,8 @@ class KnowledgeHost:
                                                 start=_number(request, "start", 0, 0, 10_000_000),
                                                 count=_number(request, "count", 5, 1, 200))
             return {"chunks": plain(chunks), "total": int(total)}
+        if op == "knowledge.export_source":
+            return {"records": plain(list(manager.export_records(_text(request, "source", limit=MAX_SOURCE))))}
         if op == "knowledge.snapshots":
             return {"snapshots": [str(name) for name in manager.list_snapshots()]}
         if op == "knowledge.count":
@@ -971,7 +977,10 @@ def _room(manager: Any, request: Dict[str, Any]) -> Dict[str, Any]:
     disk = SnapshotDisk(total=room.folder_bytes, room=room) if room.check is not None else None
     return {"estimate": int(room.estimate), "folder_bytes": int(room.folder_bytes), "verdict": room.verdict,
             "free": int(room.free), "sentence": room.sentence(), "line": disk.line() if disk else "",
-            "warning": disk.warning() if disk else ""}
+            "warning": disk.warning() if disk else "",
+            # the disk check's own numbers, for the warning "tight" of a question (tools_optional)
+            "after": int(room.check.after) if room.check is not None else 0,
+            "reserve": int(room.check.reserve) if room.check is not None else 0}
 
 
 def _released(manager: Any, released: bool) -> Dict[str, Any]:

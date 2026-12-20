@@ -784,8 +784,10 @@ class MainOrchestrator(QMainWindow):
     def _open_trash(self):
         from orchestrator.Core.trash import Trash
         from orchestrator.gui.trash_window import TrashDialog
+        from orchestrator.store_service.switch_over import service_trash
         try:
-            TrashDialog(Trash.for_framework(self.framework), self).exec()
+            # once the person's data moved into llmcf-store, its own trash of the person is offered too
+            TrashDialog(Trash.for_framework(self.framework), self, service=service_trash(self.framework)).exec()
         except Exception as e:  # e.g. no per-user folder; plain text (SEC-M2)
             plain_box(self, "critical", "Trash", str(e))
 

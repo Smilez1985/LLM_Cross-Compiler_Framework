@@ -32,6 +32,11 @@ COLUMNS = ("status", "ground", "sources", "key", "text", "updated")
 FOUND_LIMIT = 50   # the most entries a search shows
 
 
+def _person_archive(framework, actor: str):
+    from orchestrator.store_service.switch_over import person_archive
+    return person_archive(framework, actor)
+
+
 class DittoArchiveWindow(QDialog):
     """Ditto's archive: the list, the search, the person's actions and the level."""
 
@@ -41,7 +46,8 @@ class DittoArchiveWindow(QDialog):
         self.setObjectName("dlg_ditto_archive")
         self.framework = framework
         self.lang = lang or current_language()
-        self._factory = archive_factory or (lambda: getattr(framework, "ditto_archive", None))
+        # the person's own actions carry this window's channel to llmcf-store once their data moved there
+        self._factory = archive_factory or (lambda: _person_archive(framework, "gui"))
         self.entries: List[Any] = []           # what the table shows now
         self.copies: List[Any] = []            # every copy kept (to know which entry can be undone)
         self._jobs: Dict[object, Callable[[bool, Any], None]] = {}

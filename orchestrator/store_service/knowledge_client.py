@@ -7,8 +7,10 @@ framework's parts and the same results, so a caller does not tell the two apart.
 Every request carries the knowledge base's settings the person chose (knowledge.SETTINGS, read from the framework's
 settings), which the service checks. The service's answer "knowledge" is a KnowledgeBaseError with the service's text,
 "model_missing" an EmbeddingModelNotCached; a service that does not answer is the channel's StoreUnavailable or
-ChannelError. Until step 2d switches over, no part of the framework uses this yet: the knowledge base stays in the
-person's own account.
+ChannelError; while the service does not run, a request is tried again for RESTART_WAIT_SECONDS (the system restarts it)
+and then says that it did not run (StoreNotAnswering, a KnowledgeBaseError). Once the person's data moved into the
+service, this is the framework's knowledge base (store_service/switch_over.py, Framework.ensure_rag_manager); before,
+the knowledge base stays in the person's own account.
 
 Deep Ingest (ingest_url) runs its crawler in a child process of the person's GUI or CLI (crawl_child.py), under the
 person's account and with the network, which hands each page to the service itself; a crash of the crawler stops
@@ -58,6 +60,7 @@ from typing import Any, Callable, Dict, Generator, Iterator, List, Optional, Tup
 
 from orchestrator.Core.deletion import PlanChanged
 from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
+from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.store_service import client
 from orchestrator.store_service.knowledge import (E_ARCHIVE, E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT,
                                                   E_NOT_FOUND, E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM,
@@ -67,6 +70,15 @@ from orchestrator.store_service.knowledge import (E_ARCHIVE, E_CORRECTION, E_KNO
 MODELS_SECONDS = 60.0
 # A long change (the framework's own documents, a page with many excerpts): the limit counts from the last frame.
 WRITE_SECONDS = 120.0
+# How long a request waits for a service that does not run (the system restarts it after 3 seconds: systemd
+# Restart=on-failure, NSSM AppExit Restart) before it says that it did not run (DESIGN round 153).
+RESTART_WAIT_SECONDS = 30.0
+RETRY_STEPS = (0.5, 1.0, 2.0, 3.0)   # the pauses between the tries, the last one repeated
+
+
+class StoreNotAnswering(KnowledgeBaseError):
+    """The store service did not run for RESTART_WAIT_SECONDS: the request was never sent, so nothing ran; every
+    caller that handles the knowledge base's own errors shows it as one (the person's action or search did not run)."""
 
 
 class ServiceSnapshotNoRoom(SnapshotNoRoom):
@@ -99,6 +111,8 @@ class ServiceSnapshotRoom:
     text: str
     line: str = ""
     warning: str = ""
+    after: int = 0      # the free space after the snapshot, as the service's disk check counts it
+    reserve: int = 0    # what always stays free on that disk
 
     @property
     def fits(self) -> bool:
@@ -129,10 +143,31 @@ class ServiceKnowledge:
     """The knowledge base in llmcf-store, for one framework (its settings travel with every request)."""
 
     def __init__(self, framework: Any = None, *, address: Optional[str] = None,
-                 call: Optional[Callable[..., Dict[str, Any]]] = None):
+                 call: Optional[Callable[..., Dict[str, Any]]] = None,
+                 sleep: Optional[Callable[[float], None]] = None, clock: Optional[Callable[[], float]] = None):
+        import time
         self.framework = framework
         self.address = address
         self._call = call or client.call
+        self._sleep = sleep or time.sleep
+        self._clock = clock or time.monotonic
+        # Made by the framework for the person once their data moved (switch_over.knowledge_base): Ditto's archive and
+        # the corrections then follow the setting enable_rag_knowledge, as they do in the person's own account.
+        self.follows_setting = False
+
+    @property
+    def app_root(self) -> Path:
+        """RAGManager.app_root: the framework's installation, which the service indexes its own documents from (the
+        same installation; the person's process only counts the files for the question)."""
+        installation = getattr(getattr(self.framework, "info", None), "installation_path", None)
+        return Path(installation) if installation else Path(".").resolve()
+
+    def switched_off(self) -> bool:
+        """Whether the person switched the knowledge base off (only for a client that follows the setting)."""
+        if not self.follows_setting:
+            return False
+        getter = getattr(getattr(self.framework, "config", None), "get", None)
+        return callable(getter) and not getter("enable_rag_knowledge", False)
         self.last_error = ""        # as RAGManager.last_error: why the last change was not made
         self.last_released: List[str] = []   # as RAGManager.last_released: the sources the last release removed
         # as RAGManager's: what the last restore did (restore_snapshot)
@@ -141,17 +176,37 @@ class ServiceKnowledge:
         self.last_restore_problem = ""
         self.last_restore_blocker = ""
 
+    def _sent(self, op: str, settings: Dict[str, Any], extra: Dict[str, Any], fields: Dict[str, Any]) -> Dict[str, Any]:
+        """The request, tried again while the service does not run (StoreUnavailable: nobody listened, so the request
+        was never sent and trying again cannot run it twice) for up to RESTART_WAIT_SECONDS; then StoreNotAnswering.
+        A call that broke off after it was sent (ChannelError) is never tried again: it may have run."""
+        started = self._clock()
+        tries = 0
+        while True:
+            try:
+                return self._call(op, address=self.address, settings=settings, **extra, **fields)
+            except client.StoreUnavailable as e:
+                waited = self._clock() - started
+                if waited >= RESTART_WAIT_SECONDS:
+                    raise StoreNotAnswering(
+                        f"The store service llmcf-store did not answer for {int(RESTART_WAIT_SECONDS)} seconds "
+                        f"({e}); this did not run. The system starts the service again by itself; try once more "
+                        "in a moment, and Mojo Oracle says what it finds.") from None
+                pause = RETRY_STEPS[min(tries, len(RETRY_STEPS) - 1)]
+                self._sleep(min(pause, max(0.0, RESTART_WAIT_SECONDS - waited)))
+                tries += 1
+
     def _request(self, op: str, *, timeout: Optional[float] = None,
                  on_progress: Optional[Callable[[Dict[str, Any]], None]] = None, **fields: Any) -> Dict[str, Any]:
         from orchestrator.Core.knowledge_corrections import CorrectionError
         from orchestrator.Core.trash import TrashError
-        from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
+        from orchestrator.rag.errors import EmbeddingModelNotCached
         settings = settings_of(getattr(self.framework, "config", None))
         extra: Dict[str, Any] = {"on_progress": on_progress} if on_progress is not None else {}
         if timeout is not None:
             extra["timeout"] = timeout
         try:
-            return self._call(op, address=self.address, settings=settings, **extra, **fields)
+            return self._sent(op, settings, extra, fields)
         except client.StoreRefused as e:
             if e.code == E_MODEL_MISSING:
                 raise EmbeddingModelNotCached(str(e)) from None
@@ -197,6 +252,24 @@ class ServiceKnowledge:
 
     def list_sources(self) -> List[Dict[str, Any]]:
         return list(self._request("knowledge.sources").get("sources") or [])
+
+    def find_source(self, sid: str) -> Optional[Dict[str, Any]]:
+        """The source with this id (list_sources), or None: RAGManager.find_source."""
+        return next((s for s in self.list_sources() if s.get("source_id") == sid), None)
+
+    def export_records(self, source: Optional[str] = None) -> Iterator[Dict[str, Any]]:
+        """RAGManager.export_records from the service, one source per request (so no answer grows with the whole
+        knowledge base); with `source` only that one."""
+        names = [source] if source is not None else [str(s.get("source") or "") for s in self.list_sources()]
+        for name in names:
+            for record in self._request("knowledge.export_source", source=name).get("records") or []:
+                if isinstance(record, dict):
+                    yield {"source": str(record.get("source") or ""), "content": str(record.get("content") or ""),
+                           "metadata": dict(record.get("metadata") or {})}
+
+    def close(self) -> None:
+        """RAGManager.close: this process holds nothing of the knowledge base in the service (each request opens and
+        ends its own connection), so there is nothing to release."""
 
     def read_source(self, source: str, start: int = 0, count: int = 5) -> Tuple[List[Dict[str, Any]], int]:
         reply = self._request("knowledge.read_source", source=source, start=start, count=count)
@@ -357,7 +430,18 @@ class ServiceKnowledge:
             estimate=int(room.get("estimate") or 0), folder_bytes=int(room.get("folder_bytes") or 0),
             verdict=str(room.get("verdict") or "enough"), free=int(room.get("free") or 0),
             text=str(room.get("sentence") or ""), line=str(room.get("line") or ""),
-            warning=str(room.get("warning") or ""))
+            warning=str(room.get("warning") or ""), after=int(room.get("after") or 0),
+            reserve=int(room.get("reserve") or 0))
+
+    def snapshot_space(self) -> List[ServiceSnapshotRoom]:
+        """The check knowledge_snapshots.snapshot_space makes before indexing, here as the service makes it: the room
+        for a snapshot the size of the largest one (or as the knowledge base estimates it) on the service's own disk."""
+        largest = max((f.size_bytes for f in self.snapshot_files()), default=0)
+        return [self.snapshot_room(largest or None)]
+
+    def answering(self) -> bool:
+        """Whether the service answers now: one hello, without the 30 seconds a request waits for it."""
+        return client.state(address=self.address).answering
 
     def snapshot_plan(self, names: Optional[List[str]] = None) -> Any:
         """As RAGManager.snapshot_plan: the deletion plan of these snapshots (every one without names), None when
@@ -534,10 +618,19 @@ class ServiceCorrections:
     def __init__(self, knowledge: ServiceKnowledge):
         self.knowledge = knowledge
 
+    def _changes(self, op: str, **fields: Any) -> Dict[str, Any]:
+        """A proposal, a correction or its undo; as KnowledgeCorrections, nothing is corrected while the person
+        switched the knowledge base off (CorrectionError)."""
+        from orchestrator.Core.knowledge_corrections import CorrectionError
+        if self.knowledge.switched_off():
+            raise CorrectionError("The knowledge base is switched off (setting enable_rag_knowledge); nothing can be "
+                                  "corrected in it.")
+        return self.knowledge._request(op, **fields)
+
     def plan_excerpt(self, source_id: str, chunk_index: int, wrong: Any, corrected: Any, ground: Any) -> Any:
         """The service's checked proposal for one excerpt (an ExcerptPlan), or CorrectionError: why not."""
         from orchestrator.Core.knowledge_corrections import CorrectionError, ExcerptPlan
-        plan = self.knowledge._request("knowledge.correction_plan", source=source_id, chunk_index=int(chunk_index),
+        plan = self._changes("knowledge.correction_plan", source=source_id, chunk_index=int(chunk_index),
                                        wrong=str(wrong or ""), corrected=str(corrected or ""),
                                        ground=str(ground or "")).get("plan")
         if not isinstance(plan, dict) or any(field not in plan for field in PLAN_FIELDS):
@@ -547,7 +640,7 @@ class ServiceCorrections:
     def apply_excerpt(self, plan: Any, proposed_by: str, entry_id: str = "") -> Dict[str, Any]:
         """Carries out the correction the person accepted, on the excerpt's text as it was shown (plan.content); the
         record of it, or CorrectionError when the excerpt changed since (nothing changed)."""
-        reply = self.knowledge._request("knowledge.correct", timeout=WRITE_SECONDS, source=plan.source,
+        reply = self._changes("knowledge.correct", timeout=WRITE_SECONDS, source=plan.source,
                                         chunk_index=int(plan.chunk_index), wrong=plan.wrong, corrected=plan.corrected,
                                         ground=plan.ground, content=plan.content, proposed_by=str(proposed_by or "?"),
                                         entry=str(entry_id or ""))
@@ -561,7 +654,7 @@ class ServiceCorrections:
 
         from orchestrator.Core.knowledge_corrections import ArchivePlan, CorrectionError
         from orchestrator.schemas.archive import ArchiveEntry
-        plan = self.knowledge._request("knowledge.correction_archive_plan", entry_id=str(entry_id or ""),
+        plan = self._changes("knowledge.correction_archive_plan", entry_id=str(entry_id or ""),
                                        action=str(action or ""), value=str(value or ""),
                                        sentence=str(sentence or ""),
                                        sources=[str(s) for s in (sources or [])][:100],
@@ -579,7 +672,7 @@ class ServiceCorrections:
     def apply_archive(self, plan: Any, proposed_by: str) -> Dict[str, Any]:
         """Carries out the correction the person accepted, only on the entry as it was shown (plan.entry); the record
         of it, or CorrectionError when the entry changed since (nothing changed)."""
-        reply = self.knowledge._request("knowledge.correct_archive", timeout=WRITE_SECONDS, entry_id=plan.entry.id,
+        reply = self._changes("knowledge.correct_archive", timeout=WRITE_SECONDS, entry_id=plan.entry.id,
                                         action=plan.action, value=plan.value, sentence=plan.sentence,
                                         sources=list(plan.sources), ground=plan.ground,
                                         shown=plan.entry.model_dump(mode="json"),
@@ -597,7 +690,7 @@ class ServiceCorrections:
     def undo(self, correction_id: str, actor: str, audit: Any = None) -> Dict[str, Any]:
         """The person undoes a correction (actor gui or cli). The service records it in the person's record of
         changes before anything changes, so `audit` (the caller's own log) is not written."""
-        reply = self.knowledge._request("knowledge.correction_undo", timeout=WRITE_SECONDS, id=correction_id,
+        reply = self._changes("knowledge.correction_undo", timeout=WRITE_SECONDS, id=correction_id,
                                         actor=str(actor or ""))
         return dict(reply.get("correction") or {})
 

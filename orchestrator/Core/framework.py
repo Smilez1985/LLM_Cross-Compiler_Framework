@@ -58,6 +58,7 @@ if TYPE_CHECKING:  # annotations only
     from orchestrator.Core.secrets_manager import SecretsManager
     from orchestrator.Core.self_healing_manager import SelfHealingManager
     from orchestrator.Core.target_manager import TargetManager
+    from orchestrator.store_service.knowledge_client import ServiceKnowledge
     from orchestrator.utils.updater import UpdateManager
 
 
@@ -112,7 +113,8 @@ class FrameworkManager:
         self.docker_manager: Optional[DockerManager] = None
         self.target_manager: Optional[TargetManager] = None
         self.model_manager: Optional[ModelManager] = None
-        self.rag_manager: Optional[RAGManager] = None
+        # the person's own knowledge base, or the one in llmcf-store once their data moved (ensure_rag_manager)
+        self.rag_manager: Optional[RAGManager | ServiceKnowledge] = None
         self.ditto_manager: Optional[DittoCoder] = None
         self.self_healing_manager: Optional[SelfHealingManager] = None
         self.deployment_manager: Optional[DeploymentManager] = None
@@ -309,10 +311,21 @@ class FrameworkManager:
         if thread is None or not thread.is_alive():
             loop.close()
 
-    def ensure_rag_manager(self) -> Optional["RAGManager"]:
-        """Creates the RAG manager on demand once RAG is enabled (also at runtime via GUI)."""
+    def ensure_rag_manager(self) -> Optional["RAGManager | ServiceKnowledge"]:
+        """Creates the RAG manager on demand once RAG is enabled (also at runtime via GUI). Once the person's data
+        moved into the store service llmcf-store, it is the service's knowledge base (store_service/switch_over.py,
+        DESIGN round 155), with RAGManager's methods and results; when it cannot be told whether they moved, the
+        service's is used for this call only (never the person's old copy) and the next call decides again."""
         if self.rag_manager is None and self.config.get("enable_rag_knowledge", False):
-            self.rag_manager = _component("RAGManager")(self)
+            from orchestrator.store_service import switch_over
+            place = switch_over.where(self.config)
+            if place.service:
+                knowledge = switch_over.knowledge_base(self)
+                if not place.settled:
+                    return knowledge
+                self.rag_manager = knowledge
+            else:
+                self.rag_manager = _component("RAGManager")(self)
             if self.community_manager is not None:  # knowledge packs installed while it was off
                 self.community_manager.sync_knowledge_base(self.rag_manager)
         return self.rag_manager

@@ -497,8 +497,8 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                                manufacturer=entry.manufacturer)
 
     def corrections():
-        from orchestrator.Core.knowledge_corrections import KnowledgeCorrections
-        return KnowledgeCorrections.for_framework(framework)
+        from orchestrator.store_service.switch_over import corrections
+        return corrections(framework)
 
     def correction_plan(inp: ProposeCorrectionIn):
         """The checked proposal (Core/knowledge_corrections.py), or a refusal that says why; nothing is shown to the
