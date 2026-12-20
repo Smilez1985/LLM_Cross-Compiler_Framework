@@ -37,6 +37,9 @@ this process changes and saves it afterwards, and the service records the change
 
 Ditto's archive in the service is archive_client.ServiceArchive over this client; its answer "archive" is the
 archive's ArchiveError.
+
+The move of the person's data into the service is move_client.ServiceMove over this client; its answers
+"move_failed" and "already_moved" are move.MoveFailed with that code.
 """
 
 import base64
@@ -175,6 +178,9 @@ class ServiceKnowledge:
             if e.code == E_TRASH:
                 code, _, text = str(e).partition(": ")
                 raise TrashError(text or str(e), code=code if text else "failed") from None
+            from orchestrator.store_service.move import E_MOVE, E_MOVED, MoveFailed
+            if e.code in (E_MOVE, E_MOVED):
+                raise MoveFailed(str(e), e.code) from None
             raise
 
     def get_status(self) -> Dict[str, Any]:

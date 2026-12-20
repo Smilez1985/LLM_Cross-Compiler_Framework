@@ -340,6 +340,8 @@ class _Person:
         self._corrections: Any = None
         self._trash: Any = None
         self._archive: Any = None
+        from orchestrator.store_service.move import new_lock
+        self.move_lock = new_lock()   # one move, part or upload of this person at a time (move.py)
 
     def archive(self) -> Any:
         """Ditto's archive (Core/ditto_archive.DittoArchive) in the person's knowledge base in the service, with the
@@ -426,18 +428,20 @@ class KnowledgeHost:
         from orchestrator.Core.store_switch import SwitchFailed
         from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
-        from orchestrator.store_service import archive
+        from orchestrator.store_service import archive, move
         from orchestrator.utils.helpers import redact_secrets
         op = str(request.get("op"))
         person: Optional[_Person] = None
         try:
             settings = check_settings(request.get("settings"))
             person = self._person(caller, folder, settings)
-            if op in WRITE_OPS or op in archive.WRITE_OPS:
+            if op in WRITE_OPS or op in archive.WRITE_OPS or op in move.WRITE_OPS:
                 return protocol.answer(**self._write(caller, person, op, request, progress))
             return protocol.answer(**self._serve(op, person, request, progress))
         except BadRequest as e:
             return protocol.failure(protocol.E_PROTOCOL, str(e))
+        except move.MoveFailed as e:
+            return protocol.failure(e.code, redact_secrets(str(e)))
         except EmbeddingModelNotCached as e:
             return protocol.failure(E_MODEL_MISSING, redact_secrets(str(e)))
         except SnapshotNoRoom as e:
@@ -468,6 +472,9 @@ class KnowledgeHost:
         if op.startswith("archive."):
             from orchestrator.store_service import archive
             return archive.serve(op, person.archive(), request)
+        if op.startswith("knowledge.move_"):
+            from orchestrator.store_service import move
+            return move.serve(op, person, request)
         manager = person.manager
         if op == "knowledge.status":
             return {"status": plain(manager.get_status())}
@@ -608,6 +615,9 @@ class KnowledgeHost:
                     raise NoAudit(f"The record of changes cannot take this action ({type(e).__name__}); nothing "
                                   "was changed.") from None
             return archive.prepare(person.archive(), op, request, before)
+        if op.startswith("knowledge.move_"):
+            from orchestrator.store_service import move
+            return move.prepare(self, person, op, request, progress)
         manager = person.manager
         if op == "knowledge.ingest_document":
             source = _text(request, "source", limit=MAX_SOURCE)

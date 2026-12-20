@@ -5,9 +5,9 @@ The store service `llmcf-store` (docs/DESIGN.md, Secrets, sign-in and accounts: 
 It runs as the account llmcf (a systemd unit on Linux, a service through NSSM on Windows; install.sh and install.bat
 set it up) and serves each person through the channel (channel.py), which names the caller. Step 1 served the account,
 the channel and each person's folder; step 2a adds reading the person's knowledge base (knowledge.py), with the
-service's own embedding models in `.models` under its data root, 2b writing, 2c Ditto's archive (archive.py). The
-move of the existing data follows (2d); until 2d switches over, the framework keeps the knowledge base in the person's
-own account (ROADMAP row "An own account llmcf on the host and on boards").
+service's own embedding models in `.models` under its data root, 2b writing, 2c Ditto's archive (archive.py), 2d-1 the
+move of the person's existing data into the service (move.py). Until 2d-2 switches over, the framework keeps the
+knowledge base in the person's own account (ROADMAP row "An own account llmcf on the host and on boards").
 
 Requests (protocol.py):
 
@@ -17,6 +17,8 @@ Requests (protocol.py):
   "folder_created", "folder_readable", "problem"}.
 - `knowledge.*`: the person's knowledge base (knowledge.py), in the caller's folder.
 - `archive.*`: Ditto's archive in the person's knowledge base (archive.py), served by the same knowledge host.
+- `knowledge.move_*`: the move of the person's data from their own account into the service (move.py), served by the
+  same knowledge host.
 
     python -m orchestrator.store_service [--address ADDRESS] [--data FOLDER]
 
@@ -37,6 +39,7 @@ from orchestrator.store_service.channel import Caller, ChannelServer, Progress
 from orchestrator.store_service.folders import FolderRefused, FolderState, ensure_person_folder
 from orchestrator.store_service.archive import OPS as ARCHIVE_OPS
 from orchestrator.store_service.knowledge import OPS as KNOWLEDGE_OPS, KnowledgeHost, prepare_models_folder
+from orchestrator.store_service.move import OPS as MOVE_OPS
 
 logger = logging.getLogger("llmcf-store")
 
@@ -63,7 +66,7 @@ class StoreService:
             return protocol.answer(pong=True)
         if op == "hello":
             return self.hello(caller)
-        if op in KNOWLEDGE_OPS or op in ARCHIVE_OPS:
+        if op in KNOWLEDGE_OPS or op in ARCHIVE_OPS or op in MOVE_OPS:
             state = self._folder(caller)
             if isinstance(state, dict):
                 return state

@@ -219,10 +219,12 @@ class TestTheIndex:
                    if "ingest_codebase(" in p.read_text(encoding="utf-8") and p.name != "rag_manager.py"]
         # The store service and its client only carry those explicit actions to the service (knowledge.index_docs,
         # answered for the person who asked; DESIGN, the account llmcf, part 2b): neither starts an index by itself.
+        # The move into the service (part 2d-1) indexes them only where the person's own knowledge base held them, in
+        # place of those points, which never leave the person's process: the index the person asked for, made again.
         assert sorted(p.relative_to(REPO_ROOT).as_posix() for p in callers) == [
             "orchestrator/cli.py", "orchestrator/gui/framework_docs_action.py",
             "orchestrator/store_service/knowledge.py", "orchestrator/store_service/knowledge_client.py",
-            "orchestrator/tools/tools_framework_docs.py"]
+            "orchestrator/store_service/move.py", "orchestrator/tools/tools_framework_docs.py"]
 
 
 class TestTheTool:

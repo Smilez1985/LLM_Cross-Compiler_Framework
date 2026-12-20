@@ -74,6 +74,10 @@ RELEASED_NOTE = ("bookkeeping: the framework's own note that an uninstalled pack
 KNOWLEDGE_REPLACED = ("the knowledge base's own storage: a collection replaced by a restore, which saves the current "
                       "content as a snapshot first (round 5 b), and clear_knowledge_base, the person's `knowledge "
                       "clear` (the exact list, the active collection saved as a snapshot first, audited)")
+MOVE_STAGING = ("bookkeeping: the staging folder (knowledge_move) of a person's move into llmcf-store, which the "
+                "service made itself for that move: let go of when a new move begins or once the move is finished "
+                "and its first snapshot is made, and an upload's own partial file started afresh or taken in "
+                "(DESIGN, the account llmcf: as built of (2d)); never the person's knowledge or snapshots")
 VAULT_FILES = ("the Markdown vault's own files: a page or topic file whose last point was released or replaced (as "
                "Qdrant Edge deletes those points), and the empty folders it leaves")
 
@@ -339,6 +343,11 @@ DELETION_SITES = {
     ("orchestrator/tools/gui_bridge.py", "_clear_socket_path"): OWN_BRIDGE,
     # the socket of the store service llmcf-store
     ("orchestrator/store_service/channel.py", "_clear_socket"): OWN_STORE_SOCKET,
+    # the staging of a person's move into llmcf-store
+    ("orchestrator/store_service/move.py", "_prepare_begin.begin"): MOVE_STAGING,
+    ("orchestrator/store_service/move.py", "_prepare_finish.finish"): MOVE_STAGING,
+    ("orchestrator/store_service/move.py", "_prepare_snapshot.move_snapshot"): MOVE_STAGING,
+    ("orchestrator/store_service/move.py", "_upload"): MOVE_STAGING,
     ("orchestrator/tools/gui_bridge.py", "_remove_stale_endpoint"): OWN_BRIDGE,
     ("orchestrator/tools/gui_bridge.py", "BridgeServer._stop_bridge"): OWN_BRIDGE,
     ("orchestrator/tools/gui_bridge.py", "BridgeServer._remove_temp_folder"): OWN_BRIDGE,

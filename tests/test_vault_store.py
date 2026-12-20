@@ -199,7 +199,7 @@ class TestTheChangeOfStore:
 
         def broken(*args, **kwargs):
             raise store_switch.SwitchFailed("checked: one point missing")
-        monkeypatch.setattr(store_switch, "_verify", broken)
+        monkeypatch.setattr(store_switch, "verify_points", broken)
         with pytest.raises(store_switch.SwitchFailed, match="one point missing"):
             store_switch.switch(rag, "vault", save=lambda: True)
         assert not rag.vault_mode() and rag.get_status()["store_format"] == "qdrant-edge"

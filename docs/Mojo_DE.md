@@ -134,7 +134,7 @@ genutzt: Mojo sagt dann nichts über dessen Engine oder eine Umwandlung dorthin 
 Unter Linux und Windows richtet der Installer das Konto `llmcf` und seinen Dienst `llmcf-store` ein, die besitzen
 werden, was eine KI liest und woraus sie lernt (die Wissensbasis, Dittos Archiv, die Secrets, die Logs; sie ziehen in
 späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest die Antwort (`store.service`,
-`store.account`, `store.identity`, `store.version`, `store.folder`):
+`store.account`, `store.identity`, `store.version`, `store.folder`, `store.move`):
 
 - nicht eingerichtet (macOS, ein Checkout ohne Installer, ein Container) ist eine Information: Alles bleibt wie bisher
   in deinem eigenen Konto;
@@ -147,7 +147,13 @@ späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest d
   starten) und unter Linux ein Datenordner `/var/lib/llmcf`, der nicht allein dem Konto gehört, sind Warnungen;
 - dein eigener Ordner darin (beim ersten Aufruf angelegt, nur für dich lesbar, nur vom Dienst geschrieben), der sich
   nicht lesbar machen lässt oder den dein Konto schreiben kann, ist eine Warnung;
-- sonst sagt eine Zeile, dass der Dienst antwortet, mit seiner Version und deinem Ordner.
+- sonst sagt eine Zeile, dass der Dienst antwortet, mit seiner Version und deinem Ordner;
+- ob deine Wissensbasis in den Dienst umgezogen ist (`store.move`): Solange sie noch in deinem eigenen Konto ist, sagt
+  das eine Information (sie zieht mit dem Update um, das umschaltet; jetzt ist nichts zu tun); ein Umzug, der begann
+  und nicht fertig wurde, ist auch eine Information (er beginnt neu, deine Daten bleiben in deinem eigenen Konto);
+  nach dem Umzug sagt eine Zeile, wann, wie viele Punkte, ob die übergebenen Vektoren nach der Stichprobe des Dienstes
+  behalten oder vom Dienst berechnet wurden, und seinen ersten Schnappschuss dort, und sie nennt die alten
+  Schnappschüsse, die unverändert umgezogen sind.
 
 ### Die Boards, denen du vertraust
 

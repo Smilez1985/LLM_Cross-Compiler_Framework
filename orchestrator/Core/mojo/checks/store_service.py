@@ -4,9 +4,10 @@ LLM Cross-Compiler Framework - Mojo check: the account llmcf and the store servi
 (orchestrator/store_service; docs/DESIGN.md, Secrets, sign-in and accounts)
 
 Whether the installer set the account and the service up on this computer, whether the service answers and whom it
-takes the caller for, whether its version is the framework's, and the rights of the person's folder: readable for the
-person, written only by the service. Reads only; the one call to the service is `hello`, which creates the person's
-folder at the first call (the service's own data, never the person's files).
+takes the caller for, whether its version is the framework's, the rights of the person's folder (readable for the
+person, written only by the service), and whether the person's knowledge base moved into the service
+(store_service/move.py). Reads only; the calls to the service are `hello`, which creates the person's folder at the
+first call (the service's own data, never the person's files), and `knowledge.move_state`, which reads the marker.
 """
 
 import os
@@ -120,4 +121,52 @@ def check_store_service(framework) -> List[Finding]:
         findings.append(_ok("security", "store.service",
                             f"llmcf-store {version} answers; your folder {folder} is readable for you and written "
                             "only by the service."))
+    findings += _move_findings()
     return findings
+
+
+def move_lines(state: dict) -> List[str]:
+    """What the service's marker of the move says (store_service/move.py), line by line; nothing while it did not
+    happen."""
+    marker = state.get("moved") if isinstance(state, dict) else None
+    if not isinstance(marker, dict):
+        return []
+    points = marker.get("points") if isinstance(marker.get("points"), dict) else {}
+    sample = marker.get("sample") if isinstance(marker.get("sample"), dict) else {}
+    vectors = {"kept": f"the vectors handed over were kept ({sample.get('matched', 0)} of {sample.get('points', 0)} "
+                       "computed again by the service matched)",
+               "computed": f"every vector was computed by the service (only {sample.get('matched', 0)} of "
+                           f"{sample.get('points', 0)} drawn matched the ones handed over)",
+               "none": "the Markdown vault keeps no vectors"}.get(str(marker.get("vectors")), "")
+    when = str(marker.get("moved_at") or "")[:16].replace("T", " ")
+    lines = [f"Your knowledge base moved into {SERVICE_NAME} on {when}: "
+             f"{sum(int(v) for v in points.values() if isinstance(v, int))} point(s); {vectors}; its first snapshot "
+             f"there is {marker.get('snapshot') or 'none (it was empty)'}."]
+    moved = marker.get("snapshots") if isinstance(marker.get("snapshots"), dict) else {}
+    if moved:
+        as_is = sorted(name for name, how in moved.items() if isinstance(how, dict) and how.get("way") == "as_is")
+        lines.append(f"{len(moved)} old snapshot(s) moved with it" + (
+            f"; moved as they were (their vectors from your own account): {', '.join(as_is)}." if as_is else "."))
+    return lines
+
+
+def _move_findings() -> List[Finding]:
+    """Whether the person's knowledge base moved into the service: its marker, or that it is still in the person's
+    own account (the move comes with the part that switches over). A service that cannot say is not reported."""
+    from orchestrator.store_service import client
+    try:
+        state = client.call("knowledge.move_state")
+    except (client.StoreUnavailable, client.ChannelError, client.StoreRefused):
+        return []
+    lines = move_lines(state)
+    if lines:
+        return [_ok("security", "store.move", " ".join(lines))]
+    staged = state.get("staged") if isinstance(state.get("staged"), dict) else None
+    if staged:
+        return [Finding("security", "store.move", Severity.INFO,
+                        f"A move of your knowledge base into {SERVICE_NAME} began on "
+                        f"{str(staged.get('started') or '')[:16].replace('T', ' ')} and did not finish; it starts "
+                        "afresh next time, and your data stay in your own account until it is done.")]
+    return [Finding("security", "store.move", Severity.INFO,
+                    "Your knowledge base, Ditto's archive and their records are still in your own account; they move "
+                    f"into {SERVICE_NAME} with the update that switches over to it. Nothing to do now.")]

@@ -129,7 +129,7 @@ not used: Mojo then says nothing about its engine or a conversion to it, and che
 On Linux and Windows the installer sets up the account `llmcf` and its service `llmcf-store`, which will own what an AI
 reads and learns from (the knowledge base, Ditto's archive, the secrets, the logs; they move into it in later versions).
 Mojo asks the service who you are and reads the answer (`store.service`, `store.account`, `store.identity`,
-`store.version`, `store.folder`):
+`store.version`, `store.folder`, `store.move`):
 
 - not set up (macOS, a checkout without the installer, a container) is an information: everything stays in your own
   account, as before;
@@ -142,7 +142,12 @@ Mojo asks the service who you are and reads the answer (`store.service`, `store.
   data folder `/var/lib/llmcf` that is not the account's alone are warnings;
 - your own folder in it (made at the first call, readable only for you, written only by the service) that cannot be
   made readable, or that your account can write, is a warning;
-- otherwise one line says that the service answers, with its version and your folder.
+- otherwise one line says that the service answers, with its version and your folder;
+- whether your knowledge base moved into the service (`store.move`): while it is still in your own account, an
+  information says so (it moves with the update that switches over; nothing to do now); a move that began and did not
+  finish is an information too (it starts afresh, your data stay in your own account); once it moved, one line says
+  when, how many points, whether the vectors handed over were kept after the service's sample or computed by the
+  service, and its first snapshot there, and names the old snapshots that moved as they were.
 
 ### The boards you trusted
 

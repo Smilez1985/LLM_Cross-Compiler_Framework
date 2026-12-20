@@ -282,8 +282,9 @@ def _write(rag: Any, target: str, points: Dict[str, List[Tuple[str, Dict[str, An
         rag.with_collection(alias, fill)
 
 
-def _verify(rag: Any, target: str, points: Dict[str, List[Tuple[str, Dict[str, Any]]]]) -> Dict[str, Any]:
-    """Every point is there with its fields, and a sample is found again by its own text."""
+def verify_points(rag: Any, target: str, points: Dict[str, List[Tuple[str, Dict[str, Any]]]]) -> Dict[str, Any]:
+    """Every point is there with its fields, and a sample is found again by its own text (the change of store, and the
+    move of a person's data into the store service, store_service/move.py). SwitchFailed with what is missing."""
     checked: Dict[str, Any] = {"points": 0, "searched": 0}
     rng = random.Random(0x5EED)
     for alias, items in points.items():
@@ -335,7 +336,7 @@ def switch(rag: Any, target: str, *, progress: Progress = None,
             rag._close_client()
         try:
             checked = _with_setting(rag, target, lambda: (_write(rag, target, points, progress),
-                                                          _verify(rag, target, points))[1])
+                                                          verify_points(rag, target, points))[1])
         except SwitchFailed:
             raise
         except KnowledgeBaseError as e:
@@ -595,4 +596,5 @@ __all__ = ["CHOICE_NAME", "PENDING_NAME", "RECORD_NAME", "SETTING", "STORES", "S
            "SwitchFailed", "SwitchPlan", "UNREADABLE_SHOWN", "UNUSED_STORE_NAME", "choice_path", "chosen",
            "confirm_pending", "current_store", "delete_unused_store", "has_data", "passage_of", "pending_path", "plan",
            "read_choice", "read_record", "record_choice", "set_without_data", "store_folder", "store_name", "summary",
-           "summary_lines", "summary_of", "switch", "unused_folder_of", "unused_store_plan", "write_pending"]
+           "summary_lines", "summary_of", "switch", "unused_folder_of", "unused_store_plan", "verify_points",
+           "write_pending"]
