@@ -736,14 +736,24 @@ class TestTheFileNameRepairIsNamed:
                                                              tool_registry=env.registry), caller="mcp")
         opened = threading.Event()
 
-        async def hang(context, params):
-            opened.set()
-            await anyio.sleep(30)
-
         async def go():
+            # The client abandons the call once the question is open, not after a fixed time: on a slow runner the
+            # question can come later than any fixed window. fail_after keeps a server that never asks from hanging.
+            asked = anyio.Event()
+
+            async def hang(context, params):
+                opened.set()
+                asked.set()
+                await anyio.sleep(30)
+
             async with Client(server, elicitation_callback=hang, mode="legacy") as client:
-                with anyio.move_on_after(0.5):
+                async def call():
                     await client.call_tool("download_hf_file", self.WRITTEN)
+                with anyio.fail_after(20):
+                    async with anyio.create_task_group() as group:
+                        group.start_soon(call)
+                        await asked.wait()
+                        group.cancel_scope.cancel()
         asyncio.run(go())
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and not [e for e in env.registry.audit.entries(50)
