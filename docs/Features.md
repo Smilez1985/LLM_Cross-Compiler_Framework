@@ -2374,7 +2374,9 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   other words than the page's finds less than with Qdrant Edge. Deep Ingest, packs, holders, snapshots and the
   archive keep their rules. A file the framework did not write or cannot read is left out of searches and never
   written over: Mojo Oracle warns with its name, and `llm-cli knowledge storage show` and **Tools > Knowledge
-  Snapshots...** list it; Obsidian's own folder `.obsidian/` is never read. AI apps reach the knowledge base over MCP
+  Snapshots...** list it; Obsidian's own folder `.obsidian/` is never read. Once your data moved into `llmcf-store`,
+  the vault lies in your folder there: you read it, and `.obsidian/` is the one folder there you write, so Obsidian
+  keeps its settings; the move takes those of your own vault along ([decision](DESIGN.md#decision-round-156)). AI apps reach the knowledge base over MCP
   with the same tools in both stores; `get_status` names the vault and shows no embedding model for it. With the vault the archive's Markdown export is not
   offered: the vault is Markdown already. Only you change the store: **Tools > Knowledge Snapshots... > Change
   store...** or `llm-cli knowledge storage switch vault|qdrant-edge` show the plan first (what is taken over, whether

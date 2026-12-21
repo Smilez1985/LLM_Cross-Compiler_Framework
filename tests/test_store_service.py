@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -113,6 +114,88 @@ def test_a_link_in_place_of_the_folder_is_refused(tmp_path):
         pytest.skip("this account may not make links here")
     reply = StoreService(tmp_path).hello(Caller("alice", "4242", "uid"))
     assert reply["error"] == protocol.E_REFUSED and "something else" in reply["message"]
+
+
+# --- the vault's .obsidian/, the one folder the person writes (part 2d-3b) -------------------------------------------
+
+def test_the_settings_acl_gives_the_person_and_the_service_everything_and_the_group_and_others_nothing():
+    full = folders.READ | folders.WRITE | folders.EXECUTE
+    access = folders.decode_acl(folders.encode_acl(folders.settings_acl(1000, 999, False)))
+    assert access == [(folders.USER_OBJ, full, 0xFFFFFFFF), (folders.USER, full, 1000),
+                      (folders.GROUP_OBJ, 0, 0xFFFFFFFF), (folders.MASK, full, 0xFFFFFFFF),
+                      (folders.OTHER, 0, 0xFFFFFFFF)]
+    default = folders.decode_acl(folders.encode_acl(folders.settings_acl(1000, 999, True)))
+    assert (folders.USER, full, 999) in default and (folders.USER, full, 1000) in default
+    assert [e for e in default if e[0] == folders.USER] == [(folders.USER, full, 999), (folders.USER, full, 1000)]
+    # A service that runs as the person (a test, a checkout) names that account once: the kernel takes no twin.
+    assert [e for e in folders.settings_acl(1000, 1000, True) if e[0] == folders.USER] == [(folders.USER, full, 1000)]
+
+
+def test_on_windows_the_person_may_change_the_vaults_settings_folder_beside_what_it_inherits():
+    argv = folders.windows_settings_argv(Path("C:/ProgramData/llmcf/alice/vault/.obsidian"), "S-1-5-21-9-9-9-1001")
+    assert argv[0].lower().endswith("icacls.exe") and argv[1].endswith(".obsidian")
+    assert argv[2:] == ["/grant:r", "*S-1-5-21-9-9-9-1001:(OI)(CI)M"]
+    assert "/inheritance:r" not in argv   # the service, SYSTEM and the administrators keep full control
+
+
+@linux_only
+def test_the_vaults_settings_folder_is_made_for_the_person_once_there_is_a_vault(tmp_path):
+    service = StoreService(tmp_path)
+    caller = Caller("alice", "4242", "uid")
+    first = service.hello(caller)
+    if not first["folder_readable"]:
+        pytest.skip(f"this file system keeps no ACLs: {first['problem']}")
+    settings = tmp_path / "alice" / "vault" / ".obsidian"
+    assert first["vault_settings_problem"] == "" and not settings.exists()   # no vault, no settings folder
+    (tmp_path / "alice" / "vault").mkdir()
+    assert service.hello(caller)["vault_settings_problem"] == ""
+    full = folders.READ | folders.WRITE | folders.EXECUTE
+    access = folders.decode_acl(os.getxattr(settings, folders.ACL_ACCESS))
+    assert (folders.USER, full, 4242) in access and (folders.GROUP_OBJ, 0, 0xFFFFFFFF) in access
+    assert (folders.OTHER, 0, 0xFFFFFFFF) in access
+    default = folders.decode_acl(os.getxattr(settings, folders.ACL_DEFAULT))
+    assert (folders.USER, full, 4242) in default
+    assert os.geteuid() == 4242 or (folders.USER, full, os.geteuid()) in default
+    # The person's folder above stays readable only: the settings folder is the one place they write.
+    assert (folders.USER, 5, 4242) in folders.decode_acl(os.getxattr(tmp_path / "alice", folders.ACL_ACCESS))
+
+
+@linux_only
+def test_a_request_that_made_the_vault_has_its_settings_folder_made_before_the_answer(tmp_path):
+    service = StoreService(tmp_path)
+    caller = Caller("alice", str(os.geteuid()), "uid") if os.geteuid() else Caller("alice", "4242", "uid")
+    state = service._folder(caller)
+    assert isinstance(state, folders.FolderState)
+    (state.path / "vault").mkdir()   # as a move or a change of store into the vault makes it
+    service._own_settings(caller, state.path)
+    assert (state.path / "vault" / ".obsidian").is_dir()
+    marker = state.path / "vault" / ".obsidian" / "kept.json"
+    marker.write_text("{}", encoding="utf-8")
+    service._own_settings(caller, state.path)   # made already: left as it is
+    assert marker.is_file()
+
+
+def test_something_else_in_place_of_the_settings_folder_is_left_and_named(tmp_path):
+    caller = Caller("alice", "4242", "uid")
+    (tmp_path / "vault").mkdir()
+    (tmp_path / "vault" / ".obsidian").write_text("not a folder", encoding="utf-8")
+    problem = folders.ensure_own_settings(tmp_path, caller)
+    assert "holds something else" in problem
+    assert (tmp_path / "vault" / ".obsidian").read_text(encoding="utf-8") == "not a folder"
+    assert folders.ensure_own_settings(tmp_path / "nobody", caller) == ""   # no vault: nothing to make
+
+
+def test_the_settings_folder_is_made_on_windows_with_icacls(tmp_path, monkeypatch):
+    ran = []
+    monkeypatch.setattr(folders, "_on_windows", lambda: True)
+    monkeypatch.setattr(folders.subprocess, "run", lambda argv, **kw: ran.append(argv) or
+                        SimpleNamespace(returncode=0 if len(ran) == 1 else 5))
+    (tmp_path / "vault").mkdir()
+    caller = Caller("PC\\Alice", "S-1-5-21-9-9-9-1001", "sid")
+    assert folders.ensure_own_settings(tmp_path, caller) == ""
+    assert ran[0][-1] == "*S-1-5-21-9-9-9-1001:(OI)(CI)M" and (tmp_path / "vault" / ".obsidian").is_dir()
+    assert "icacls" in folders.ensure_own_settings(tmp_path, caller)
+    assert folders.ensure_own_settings(tmp_path, caller, only_missing=True) == "" and len(ran) == 2
 
 
 # --- the channel ------------------------------------------------------------------------------------------------------
@@ -275,6 +358,10 @@ def test_mojo_checks_the_version_the_identity_and_the_folder(monkeypatch, tmp_pa
     codes = {f.code for f in findings_with(monkeypatch, client.ServiceState(
         True, True, True, dict(hello, person="bob", service_version="0.1", folder_readable=False, problem="no ACL")))}
     assert codes == {"store.identity", "store.version", "store.folder"}
+    [f] = findings_with(monkeypatch, client.ServiceState(True, True, True, dict(
+        hello, vault_settings_problem="the file system did not take the ACL (Operation not supported)")))
+    assert f.code == "store.folder" and f.severity == Severity.WARN and "Obsidian" in f.message
+    assert f.cannot == "admin" and "ACLs" in f.fix_hint
     [f] = findings_with(monkeypatch, client.ServiceState(True, True, True, {}, "root is no person here"))
     assert f.severity == Severity.WARN and f.cannot == "person"
     # A service of another version (updated framework, service not restarted) is the administrator's to restart.

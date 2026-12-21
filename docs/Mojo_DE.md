@@ -146,7 +146,9 @@ späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest d
   Dienst einer anderen Version als das Framework oder einer, der ein anderes Protokoll spricht (nach einem Update neu
   starten) und unter Linux ein Datenordner `/var/lib/llmcf`, der nicht allein dem Konto gehört, sind Warnungen;
 - dein eigener Ordner darin (beim ersten Aufruf angelegt, nur für dich lesbar, nur vom Dienst geschrieben), der sich
-  nicht lesbar machen lässt oder den dein Konto schreiben kann, ist eine Warnung;
+  nicht lesbar machen lässt oder den dein Konto schreiben kann, ist eine Warnung; ebenso ein Vault dort, dessen Ordner
+  `.obsidian/` (der einzige Ort, an dem du schreibst, für die Einstellungen von Obsidian) sich für dich nicht
+  beschreibbar machen lässt;
 - sonst sagt eine Zeile, dass der Dienst antwortet, mit seiner Version und deinem Ordner;
 - ob deine Wissensbasis in den Dienst umgezogen ist (`store.move`): Solange sie noch in deinem eigenen Konto ist, sagt
   das eine Information (sie zieht mit dem Update um, das umschaltet; jetzt ist nichts zu tun); ein Umzug, der begann

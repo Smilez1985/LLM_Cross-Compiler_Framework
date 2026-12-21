@@ -110,6 +110,7 @@ TEXTS = {
         "move.done": "Moved: your knowledge base and Ditto's archive are kept in llmcf-store now ({points} point(s) "
                      "checked; first snapshot {snapshot}).",
         "move.failed": "Nothing was moved: {reason}",
+        "move.settings": "Obsidian's settings of your own vault were taken along ({files} file(s)).",
         "move.snapshot.done": "Moved into llmcf-store: {name} as {moved_as}; it stays in your own folder until you "
                               "delete it.",
         "move.snapshot.failed": "Not moved: {name}: {reason}",
@@ -521,6 +522,7 @@ TEXTS = {
         "move.done": "Umgezogen: Deine Wissensdatenbank und Dittos Archiv liegen jetzt in llmcf-store ({points} "
                      "Punkt(e) geprüft; erster Snapshot {snapshot}).",
         "move.failed": "Es wurde nichts umgezogen: {reason}",
+        "move.settings": "Die Obsidian-Einstellungen deines eigenen Vaults wurden mitgenommen ({files} Datei(en)).",
         "move.snapshot.done": "In llmcf-store umgezogen: {name} als {moved_as}; er bleibt in deinem eigenen Ordner, "
                               "bis du ihn löschst.",
         "move.snapshot.failed": "Nicht umgezogen: {name}: {reason}",

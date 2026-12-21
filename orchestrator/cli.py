@@ -8618,6 +8618,9 @@ def _run_move_cli(ctx: FrameworkContext) -> bool:
     points = sum(int(n) for n in dict(marker.get("points") or {}).values())
     console.print(f"[green]Moved: your knowledge base and Ditto's archive are kept in llmcf-store now ({points} "
                   f"point(s) checked; first snapshot {escape(str(marker.get('snapshot') or ''))}).[/green]")
+    if marker.get("settings_carried"):
+        console.print(f"Obsidian's settings of your own vault were taken along ({marker['settings_carried']} "
+                      "file(s)).")
     ways = {"k": "keep", "r": "recompute", "a": "as_is"}
     for snap in move_flow.old_snapshots(fm):
         answer = click.prompt(f"Old snapshot {snap.name} ({size_text(snap.size_bytes)}, taken {snap.taken}): [k]eep "

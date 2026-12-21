@@ -13,7 +13,8 @@ The folder (`<state>/vault`, setting knowledge_store: vault):
     knowledge/<topic or target>/<site>/<page>.md one file per page of the knowledge base, with its excerpts
     knowledge/private/<topic>/<site>/<page>.md   the pages that are private (rag/private.py)
     archive/<kind>/<subject>.md                  one file per topic of Ditto's archive, one section per entry
-    .obsidian/                                   Obsidian's own settings: never read or written by llmcf
+    .obsidian/                                   Obsidian's own settings: never read by llmcf (in llmcf-store's
+                                                 data the service makes it for the person to write)
 
 A file holds, in order, one section per stored point: a heading, a fenced block ``llmcf-point`` with the point's id
 and fields as JSON, and a fenced block ``text`` with its text. A text is written as plain text in its fence (the fence

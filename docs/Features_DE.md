@@ -2614,7 +2614,9 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   Halter, Schnappschüsse und das Archiv behalten ihre Regeln. Eine Datei, die das Framework nicht geschrieben hat oder
   nicht lesen kann, fehlt in Suchen und wird nie überschrieben: Mojo Oracle warnt mit ihrem Namen, und `llm-cli
   knowledge storage show` und **Tools > Knowledge Snapshots...** listen sie; Obsidians eigener Ordner `.obsidian/`
-  wird nie gelesen. KI-Apps erreichen die Wissensbasis über MCP in beiden Speichern mit denselben Tools; `get_status`
+  wird nie gelesen. Sobald deine Daten in `llmcf-store` umgezogen sind, liegt das Vault in deinem Ordner dort: Du
+  liest es, und `.obsidian/` ist dort der einzige Ordner, den du schreibst, sodass Obsidian seine Einstellungen
+  behält; der Umzug nimmt die deines eigenen Vaults mit ([Entscheidung](DESIGN_DE.md#decision-round-156)). KI-Apps erreichen die Wissensbasis über MCP in beiden Speichern mit denselben Tools; `get_status`
   nennt das Vault und zeigt dafür kein Embedding-Modell. Mit dem Vault wird der Markdown-Export des Archivs nicht angeboten: Das Vault ist schon Markdown. Nur du
   wechselst den Speicher: **Tools > Knowledge Snapshots... > Speicher wechseln...** oder `llm-cli knowledge storage
   switch vault|qdrant-edge` zeigen zuerst den Plan (was übernommen wird, ob das Embedding-Modell geholt wird, wie das

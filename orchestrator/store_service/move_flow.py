@@ -11,6 +11,9 @@ move dialog and `llm-cli knowledge move` show and do, without a window of its ow
   under its lock and with its storage open, so a write of another program waits or is refused and never lands in the
   old copy unseen; once the marker is written, this process follows the move (Core/framework.FrameworkManager) and
   every other one refuses the old copy (Core/rag_manager.py);
+- `carry_own_settings`: after a move into the Markdown vault, Obsidian's settings of the person's own vault
+  (`.obsidian/`) are copied into the vault's `.obsidian/` in the service, the one folder there the person may write
+  (part 2d-3b; the service never reads it). This process copies them, as the person;
 - `old_snapshots` and `move_old_snapshot`: an old snapshot kept at the move stays in the person's own folder, is
   listed as still there and can be moved later, one by one (or deleted with the snapshots' own deletion plan);
 - `old_copy_plan` and `delete_old_copy`: the deletion plan of the old copy in the person's own folder (the Qdrant Edge
@@ -20,12 +23,17 @@ move dialog and `llm-cli knowledge move` show and do, without a window of its ow
 Nothing here starts the move by itself (part 2d-3c); the MCP server, Ditto and scripts never call it.
 """
 
+import logging
+import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from orchestrator.store_service import client
-from orchestrator.store_service.marker import NOT_MOVED, OWN, SERVICE, where
+from orchestrator.store_service.marker import NOT_MOVED, OWN, SERVICE, own_folder, where
+
+logger = logging.getLogger(__name__)
 
 Progress = Optional[Callable[[str, int, int], None]]
 
@@ -172,11 +180,52 @@ def _own_rag(framework: Any) -> Any:
     return RAGManager(framework)
 
 
+def carry_own_settings(framework: Any, *, service_folder: Optional[Path] = None) -> int:
+    """Copies Obsidian's settings of the person's own vault into the vault's .obsidian/ in the service (module text);
+    the files copied. Only into an empty .obsidian/ the person can write (settings made there already stay); links
+    are neither followed nor copied; nothing when either side has no vault. A file that cannot be copied is skipped
+    and logged: the move stands, and the person's own copy keeps the settings until they delete it."""
+    from orchestrator.rag.vault_store import OWN_SETTINGS, vault_dir
+    source = OwnCopy.of(framework).vault_dir / OWN_SETTINGS
+    folder = service_folder if service_folder is not None else own_folder()
+    if folder is None or source.is_symlink() or not source.is_dir():
+        return 0
+    target = vault_dir(folder) / OWN_SETTINGS
+    try:
+        if target.is_symlink() or not target.is_dir() or any(target.iterdir()) or not os.access(target, os.W_OK):
+            return 0
+    except OSError:
+        return 0
+    copied = 0
+    for here, dirs, files in os.walk(source, followlinks=False):
+        rel = Path(here).relative_to(source)
+        for name in list(dirs):
+            if (Path(here) / name).is_symlink():
+                dirs.remove(name)
+                continue
+            try:
+                (target / rel / name).mkdir(exist_ok=True)
+            except OSError as e:
+                logger.warning(f"Obsidian's settings folder {rel / name} was not carried over: {e}")
+                dirs.remove(name)
+        for name in files:
+            path = Path(here) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                shutil.copyfile(path, target / rel / name)
+                copied += 1
+            except OSError as e:
+                logger.warning(f"Obsidian's settings file {rel / name} was not carried over: {e}")
+    return copied
+
+
 def run_move(framework: Any, progress: Progress = None) -> Dict[str, Any]:
     """Moves the person's knowledge base, Ditto's archive and their records into the service (module text) and lets
-    this process follow the move; the service's marker. NoMove when it is not offered here, MoveFailed when it did not
-    happen, EmbeddingModelNotCached when the service's model is not on this computer yet (its download is the
-    person's yes first)."""
+    this process follow the move; the service's marker, with `settings_carried`: how many files of Obsidian's
+    settings were copied into the vault in the service (carry_own_settings). NoMove when it is not offered here,
+    MoveFailed when it did not happen, EmbeddingModelNotCached when the service's model is not on this computer yet
+    (its download is the person's yes first)."""
     reason = why_not(framework)
     if reason:
         raise NoMove(reason)
@@ -189,7 +238,7 @@ def run_move(framework: Any, progress: Progress = None) -> Dict[str, Any]:
     follow = getattr(framework, "_follow_move", None)
     if callable(follow):
         follow()
-    return marker
+    return dict(marker, settings_carried=carry_own_settings(framework))
 
 
 def moved(framework: Any) -> bool:
@@ -325,6 +374,6 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
             lock.release()
 
 
-__all__ = ["KIND", "MoveOffer", "NoMove", "OLD_COPY_NAME", "OldCopyDeletion", "OwnCopy", "PHASES", "delete_old_copy",
-           "move_old_snapshot", "moved", "offer", "old_copy_plan", "old_snapshots", "phase_text", "prepare_model",
-           "run_move", "why_not"]
+__all__ = ["KIND", "MoveOffer", "NoMove", "OLD_COPY_NAME", "OldCopyDeletion", "OwnCopy", "PHASES",
+           "carry_own_settings", "delete_old_copy", "move_old_snapshot", "moved", "offer", "old_copy_plan",
+           "old_snapshots", "phase_text", "prepare_model", "run_move", "why_not"]

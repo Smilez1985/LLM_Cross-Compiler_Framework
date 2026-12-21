@@ -14,11 +14,15 @@ Requests (protocol.py):
 - `ping`: whether the service answers.
 - `hello`: who the service takes the caller for, its version and protocol, and the caller's folder (created at the
   first call, its rights set again on every call): {"person", "service_version", "protocol", "folder",
-  "folder_created", "folder_readable", "problem"}.
+  "folder_created", "folder_readable", "problem", "vault_settings_problem"} (the last: why the person cannot write
+  the vault's `.obsidian/` folder, folders.py; "" when they can or there is no vault).
 - `knowledge.*`: the person's knowledge base (knowledge.py), in the caller's folder.
 - `archive.*`: Ditto's archive in the person's knowledge base (archive.py), served by the same knowledge host.
 - `knowledge.move_*`: the move of the person's data from their own account into the service (move.py), served by the
   same knowledge host.
+
+A request that made the person's vault (a move or a change of store into the Markdown vault) has the vault's
+`.obsidian/` folder made for the person before it answers, so Obsidian can open the vault at once.
 
     python -m orchestrator.store_service [--address ADDRESS] [--data FOLDER]
 
@@ -36,7 +40,7 @@ from typing import Any, Dict, List, Optional
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller, ChannelServer, Progress
-from orchestrator.store_service.folders import FolderRefused, FolderState, ensure_person_folder
+from orchestrator.store_service.folders import FolderRefused, FolderState, ensure_own_settings, ensure_person_folder
 from orchestrator.store_service.archive import OPS as ARCHIVE_OPS
 from orchestrator.store_service.knowledge import OPS as KNOWLEDGE_OPS, KnowledgeHost, prepare_models_folder
 from orchestrator.store_service.move import OPS as MOVE_OPS
@@ -70,7 +74,9 @@ class StoreService:
             state = self._folder(caller)
             if isinstance(state, dict):
                 return state
-            return self.knowledge.handle(caller, state.path, request, progress or (lambda **_fields: True))
+            reply = self.knowledge.handle(caller, state.path, request, progress or (lambda **_fields: True))
+            self._own_settings(caller, state.path)
+            return reply
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {str(op)[:40]!r}")
 
     def _folder(self, caller: Caller) -> Any:
@@ -85,7 +91,20 @@ class StoreService:
             logger.info(f"The folder of {caller.name} was created.")
         if state.problem:
             logger.warning(f"The folder of {caller.name} is not readable for that person: {state.problem}.")
+        if state.settings_problem:
+            logger.warning(f"The vault of {caller.name} keeps no settings folder writable for that person: "
+                           f"{state.settings_problem}.")
         return state
+
+    def _own_settings(self, caller: Caller, folder: Path) -> None:
+        """The vault's .obsidian/ for the person when the request made the vault (module text)."""
+        try:
+            with self._folders:
+                problem = ensure_own_settings(folder, caller, only_missing=True)
+        except OSError as e:   # the answer stands; the next call sets the rights again
+            problem = str(e)
+        if problem:
+            logger.warning(f"The vault of {caller.name} keeps no settings folder writable for that person: {problem}.")
 
     def hello(self, caller: Caller) -> Dict[str, Any]:
         state = self._folder(caller)
@@ -93,7 +112,7 @@ class StoreService:
             return state
         return protocol.answer(person=caller.name, service_version=service_version(), folder=str(state.path),
                                folder_created=state.created, folder_readable=state.readable_by_person,
-                               problem=state.problem)
+                               problem=state.problem, vault_settings_problem=state.settings_problem)
 
 
 def main(argv: Optional[List[str]] = None) -> int:

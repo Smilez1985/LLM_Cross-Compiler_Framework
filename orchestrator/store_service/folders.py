@@ -16,6 +16,20 @@ person first calls. The person may read their own folder, never write it, and ne
 - Windows: icacls removes the inherited entries and grants full control to the service's account, SYSTEM and the
   administrators, and read and execute to the person (for the folder and everything in it).
 
+The vault's own settings: a knowledge base kept in the Markdown vault in the service has a folder `.obsidian/` there,
+where Obsidian keeps its settings. That one folder stays the person's (decision of round 146): the service makes it as
+soon as the vault is there and sets its rights again on every call, and never reads or writes what is in it (the vault
+ignores it, rag/vault_store.py):
+
+- Linux: the folder is owned by llmcf; its ACL gives the owner and the person everything, the owning group and others
+  nothing. Its default ACL adds the service's account with everything, so a folder the person makes there still lets
+  the service clear it when the vault is deleted (a file the person makes there is the person's; its rights are
+  theirs to change).
+- Windows: icacls adds modify for the person (for the folder and everything in it) to the rights it inherits from the
+  person's folder (full control for the service's account, SYSTEM and the administrators).
+
+A place of `.obsidian/` that holds something else (a file, a link) is left as it is and named as the problem.
+
 The folder's name is the person's account name; a name with other characters than letters, digits, ".", "_", "-" and
 "@" (or "." and ".." themselves) is refused. On Windows the name is the account without its domain, and the person's
 SID is kept in the folder (`.owner`): another account with the same name is refused there.
@@ -55,6 +69,7 @@ class FolderState:
     created: bool = False
     readable_by_person: bool = True
     problem: str = ""
+    settings_problem: str = ""   # why the person cannot write the vault's .obsidian/ ("" also when there is no vault)
 
 
 def folder_name(caller: Caller) -> str:
@@ -104,6 +119,30 @@ def _set_linux_acl(path: Path, uid: int) -> str:
     return ""
 
 
+def settings_acl(person_uid: int, service_uid: int, default: bool) -> List[Tuple[int, int, int]]:
+    """The ACL of the vault's .obsidian/: the owner (the service) and the person everything, the owning group and
+    others nothing; the default ACL also names the service (module text), unless it runs as the person."""
+    full = READ | WRITE | EXECUTE
+    entries = [(USER_OBJ, full, 0), (USER, full, person_uid), (GROUP_OBJ, 0, 0), (MASK, full, 0), (OTHER, 0, 0)]
+    if default and service_uid != person_uid:
+        entries.append((USER, full, service_uid))
+    return entries
+
+
+def _set_settings_acl(path: Path, uid: int) -> str:
+    """Writes the ACL of the vault's .obsidian/ (access and default); "" or why it could not be written."""
+    setxattr = getattr(os, "setxattr", None)
+    if setxattr is None:
+        return "this system keeps no ACLs"
+    service_uid = os.geteuid()
+    try:
+        setxattr(path, ACL_ACCESS, encode_acl(settings_acl(uid, service_uid, False)))
+        setxattr(path, ACL_DEFAULT, encode_acl(settings_acl(uid, service_uid, True)))
+    except OSError as e:
+        return f"the file system did not take the ACL ({e.strerror or type(e).__name__})"
+    return ""
+
+
 def _icacls() -> str:
     return str(Path(os.environ.get("SystemRoot") or "C:\\Windows") / "System32" / "icacls.exe")
 
@@ -116,6 +155,43 @@ def windows_grant_argv(path: Path, service_sid: str, person_sid: str) -> List[st
             "/grant:r", "*S-1-5-18:(OI)(CI)F",
             "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
             "/grant:r", f"*{person_sid}:(OI)(CI)RX"]
+
+
+def windows_settings_argv(path: Path, person_sid: str) -> List[str]:
+    """icacls for the vault's .obsidian/: modify for the person, for the folder and everything in it, beside the
+    rights it inherits from the person's folder."""
+    return [_icacls(), str(path), "/grant:r", f"*{person_sid}:(OI)(CI)M"]
+
+
+def _on_windows() -> bool:
+    return os.name == "nt"
+
+
+def ensure_own_settings(person_folder: Path, caller: Caller, *, only_missing: bool = False) -> str:
+    """The vault's .obsidian/ in the person's folder, writable for the person (module text): made when the vault is
+    there and it is missing, its rights set again (with `only_missing`: only when it was missing). "" when it is
+    writable for the person or there is no vault; else why the person cannot write it."""
+    from orchestrator.rag.vault_store import OWN_SETTINGS, vault_dir
+    vault = vault_dir(Path(person_folder))
+    if vault.is_symlink() or not vault.is_dir():
+        return ""
+    path = vault / OWN_SETTINGS
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        if path.is_symlink() or not path.is_dir():
+            return f"the place of the vault's {OWN_SETTINGS}/ folder holds something else"
+        if only_missing:
+            return ""
+    except FileNotFoundError:
+        return ""   # the vault went in the meantime (a change of store deleted it)
+    except OSError as e:
+        return f"the vault's {OWN_SETTINGS}/ folder cannot be made ({e.strerror or type(e).__name__})"
+    if _on_windows():
+        result = subprocess.run(windows_settings_argv(path, caller.id), capture_output=True, text=True, timeout=60,
+                                check=False)
+        return "" if result.returncode == 0 else f"icacls did not set the rights of the vault's {OWN_SETTINGS}/ folder"
+    return _set_settings_acl(path, int(caller.id))
 
 
 def _own_sid() -> str:
@@ -158,14 +234,17 @@ def ensure_person_folder(root: Path, caller: Caller, *, service_sid: Optional[st
         if result.returncode != 0:
             state.readable_by_person = False
             state.problem = "icacls did not set the folder's rights"
+        state.settings_problem = ensure_own_settings(path, caller)
         return state
     os.chmod(path, 0o700)
     problem = _set_linux_acl(path, int(caller.id))
     if problem:
         state.readable_by_person = False
         state.problem = problem
+    state.settings_problem = ensure_own_settings(path, caller)
     return state
 
 
 __all__ = ["ACL_ACCESS", "ACL_DEFAULT", "FolderRefused", "FolderState", "OWNER_FILE", "decode_acl", "encode_acl",
-           "ensure_person_folder", "folder_name", "person_acl", "windows_grant_argv"]
+           "ensure_own_settings", "ensure_person_folder", "folder_name", "person_acl", "settings_acl",
+           "windows_grant_argv", "windows_settings_argv"]

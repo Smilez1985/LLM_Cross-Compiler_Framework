@@ -141,7 +141,8 @@ Mojo asks the service who you are and reads the answer (`store.service`, `store.
   another version than the framework or one that speaks another protocol (restart it after an update) and, on Linux, a
   data folder `/var/lib/llmcf` that is not the account's alone are warnings;
 - your own folder in it (made at the first call, readable only for you, written only by the service) that cannot be
-  made readable, or that your account can write, is a warning;
+  made readable, or that your account can write, is a warning; so is a vault there whose `.obsidian/` folder (the one
+  place you write, for Obsidian's settings) cannot be made writable for you;
 - otherwise one line says that the service answers, with its version and your folder;
 - whether your knowledge base moved into the service (`store.move`): while it is still in your own account, an
   information says so (it moves with the update that switches over; nothing to do now); a move that began and did not

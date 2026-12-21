@@ -680,7 +680,9 @@ model when it is not on this computer yet ("No" is the default for both). While 
 over, the service's check by a sample, writing, indexing the framework's own documents, the service's first snapshot);
 your own knowledge base is held for the whole move, so another framework program of yours waits and nothing is written
 into the old copy meanwhile. After the move every part of the framework uses the service, and the old copy never opens
-again (a program that still had it open says to start it again).
+again (a program that still had it open says to start it again). A knowledge base kept in the Markdown vault takes
+Obsidian's settings of your own vault (`.obsidian/`) along into the vault in the service, where that folder is the one
+you write; the command says how many files it took.
 
 Then it asks for each snapshot in your own folder: **k**eep it there (the default), **r**ecompute it in the service,
 or take it over **a**s it is. One you keep can move later (`knowledge snapshots move-old`) or be deleted

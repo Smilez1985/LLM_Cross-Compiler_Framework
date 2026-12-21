@@ -150,6 +150,13 @@ def _service_findings(framework) -> List[Finding]:
                                 f"Your account can write your folder {folder}: only llmcf-store should.",
                                 "Run install.sh again: it sets the rights anew.", where=str(folder), why=WHY,
                                 cannot="admin"))
+    settings = str(hello.get("vault_settings_problem") or "")
+    if settings:
+        findings.append(Finding("security", "store.folder", Severity.WARN,
+                                f"Obsidian cannot keep its settings in your vault in {folder}: {settings}.",
+                                "Keep the data folder on a file system with ACLs (ext4, XFS, Btrfs; NTFS on "
+                                "Windows), then run the installer again.", where=str(folder), why=WHY,
+                                cannot="admin"))
     if not any(f.severity in (Severity.WARN, Severity.ERROR) for f in findings):
         findings.append(_ok("security", "store.service",
                             f"llmcf-store {version} answers; your folder {folder} is readable for you and written "

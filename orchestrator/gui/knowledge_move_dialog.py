@@ -199,6 +199,8 @@ class KnowledgeMoveDialog(QDialog):
                     marker = move_flow.run_move(framework, report)
                     points = sum(int(n) for n in dict(marker.get("points") or {}).values())
                     lines.append(ui_text("move.done", lang, points=points, snapshot=marker.get("snapshot") or "-"))
+                    if marker.get("settings_carried"):
+                        lines.append(ui_text("move.settings", lang, files=marker["settings_carried"]))
             except Exception as e:  # noqa: BLE001 - the window must hear of every end (MoveFailed, NoMove, ...)
                 reason = str(e) if isinstance(e, (KnowledgeBaseError, move_flow.NoMove)) else type(e).__name__
                 relay.done.emit(token, {"marker": None, "lines": [ui_text("move.failed", lang,

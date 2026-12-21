@@ -2,7 +2,8 @@
 (docs/DESIGN.md, Secrets, sign-in and accounts; decision round 156): the move is offered only where it can happen,
 holds the person's own knowledge base for its whole length, lets the framework follow it, and leaves the old copy in
 the person's own folder, which never opens again and which the person deletes with a deletion plan; an old snapshot
-kept at the move moves later.
+kept at the move moves later; Obsidian's settings of the person's own vault are taken along into the vault in the
+service (part 2d-3b).
 
 A real knowledge base on each side, as tests/test_store_move.py: the person's own RAGManager and a knowledge host
 reached in this process the way client.call reaches the service; where the data are kept is decided by the real
@@ -356,3 +357,44 @@ def test_an_offer_to_dittos_archive_made_during_the_move_reaches_the_service(her
     recorder.current = None   # with nothing to follow, the own archive's answer stands
     lone = ArchiveRecorder(DittoArchive(lambda: own, fw.config))
     assert lone._record(candidate(2)).outcome == "unavailable"
+
+
+def test_obsidians_settings_of_the_own_vault_are_taken_along_into_the_vault_in_the_service(here, monkeypatch):
+    import os
+    from orchestrator.store_service import folders
+    fw = here.framework("vault")
+    own = move_flow.OwnCopy.of(fw).vault_dir / ".obsidian"
+    (own / "plugins" / "one").mkdir(parents=True)
+    (own / "app.json").write_text('{"theme": "dark"}', encoding="utf-8")
+    (own / "plugins" / "one" / "main.js").write_text("// a plugin", encoding="utf-8")
+    try:
+        (own / "elsewhere").symlink_to(Path("/etc"), target_is_directory=True)
+        (own / "secret.json").symlink_to(Path("/etc/hostname"))
+    except OSError:
+        pass
+    from orchestrator.store_service.channel import Caller
+    caller = Caller("alice", str(os.geteuid()), "uid")
+    reached = here.service.call
+
+    def as_the_service(op, **fields):   # the service makes the vault's settings folder before it answers
+        reply = reached(op, **fields)
+        folders.ensure_own_settings(here.service.folder, caller, only_missing=True)
+        return reply
+    monkeypatch.setattr(client, "call", as_the_service)
+    monkeypatch.setattr(here.service, "call", as_the_service)
+    moved = move_flow.run_move(fw)
+    there = here.service.folder / "vault" / ".obsidian"
+    assert moved["settings_carried"] == 2
+    assert (there / "app.json").read_text(encoding="utf-8") == '{"theme": "dark"}'
+    assert (there / "plugins" / "one" / "main.js").is_file()
+    assert not (there / "elsewhere").exists() and not (there / "secret.json").exists()   # links stay behind
+    (own / "app.json").write_text('{"theme": "light"}', encoding="utf-8")
+    assert move_flow.carry_own_settings(fw) == 0   # settings made there already stay
+    assert (there / "app.json").read_text(encoding="utf-8") == '{"theme": "dark"}'
+
+
+def test_nothing_is_taken_along_without_a_vault_on_either_side(here, tmp_path):
+    fw = here.framework()
+    assert move_flow.carry_own_settings(fw, service_folder=tmp_path / "none") == 0
+    (move_flow.OwnCopy.of(fw).vault_dir / ".obsidian").mkdir(parents=True)
+    assert move_flow.carry_own_settings(fw, service_folder=tmp_path / "none") == 0

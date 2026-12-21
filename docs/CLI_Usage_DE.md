@@ -701,7 +701,9 @@ Umzug selbst und nach dem Download des Embedding-Modells des Dienstes, wenn es n
 einer Stichprobe, das Schreiben, das Indexieren der eigenen Dokumente des Frameworks, der erste Snapshot des Dienstes);
 deine eigene Wissensbasis wird für den ganzen Umzug gehalten, damit ein anderes Framework-Programm von dir wartet und
 inzwischen nichts in die alte Kopie geschrieben wird. Nach dem Umzug nutzt jeder Teil des Frameworks den Dienst, und die
-alte Kopie öffnet sich nie mehr (ein Programm, das sie noch offen hatte, sagt, es neu zu starten).
+alte Kopie öffnet sich nie mehr (ein Programm, das sie noch offen hatte, sagt, es neu zu starten). Eine Wissensbasis im
+Markdown-Vault nimmt die Obsidian-Einstellungen deines eigenen Vaults (`.obsidian/`) in das Vault im Dienst mit, wo
+dieser Ordner der einzige ist, den du schreibst; der Befehl sagt, wie viele Dateien mitgenommen wurden.
 
 Dann fragt es für jeden Snapshot in deinem eigenen Ordner: dort behalten (**k**, die Vorgabe), im Dienst neu berechnen
 (**r**) oder so übernehmen, wie er ist (**a**). Einen behaltenen kannst du später umziehen (`knowledge snapshots
