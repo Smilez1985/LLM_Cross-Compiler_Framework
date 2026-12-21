@@ -88,14 +88,11 @@ Not checked: Nebius AI Studio, Cerebras, SambaNova and Alibaba DashScope (Qwen).
 The maintainer's answers of 2026-12-02 to the three questions of this research
 ([decision](../DESIGN.md#decision-round-131)):
 
-1. **Providers without a balance endpoint** (Anthropic, OpenAI, Google, Mistral and the others of section 3): when
-   a provider offers no way, the person is told so openly, with sources, and decides whether to use it
-   anyway without cost control. Read as: the
+1. **Providers without a balance endpoint** (Anthropic, OpenAI, Google, Mistral and the others of section 3): when a provider offers no way, the person is told so openly, with sources, and decides whether to use it anyway without cost control. Read as: the
    dialog says that the provider offers no balance over its API, with the source that shows it, and the person decides
    whether to ask the expert anyway, without a balance check.
 2. **Keys of their own** (OpenRouter's management key, xAI's management key and team id, DeepInfra's `billing:read`,
-   Cloudflare's account): the person decides, and everything technically possible and sensible (for the person and for llmcf)
-   is offered. Read as: every documented way is offered; the person chooses whether to store the
+   Cloudflare's account): the person decides, and everything technically possible and sensible (for the person and for llmcf) is offered. Read as: every documented way is offered; the person chooses whether to store the
    extra key, as a secret of its own.
 3. **Which providers first:** all of them at once, built, finished and wired in one go.
    Read as: every provider of sections 1 and 2 in one step, wired into the dialog and the commands.

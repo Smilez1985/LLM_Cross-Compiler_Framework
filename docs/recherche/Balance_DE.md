@@ -91,14 +91,11 @@ Nicht geprüft: Nebius AI Studio, Cerebras, SambaNova und Alibaba DashScope (Qwe
 Die Antworten des Maintainers vom 2026-12-02 auf die drei Fragen dieser Recherche 
 ([Entscheidung](../DESIGN_DE.md#decision-round-131)):
 
-1. **Anbieter ohne Guthaben-Endpunkt** (Anthropic, OpenAI, Google, Mistral und die anderen aus Abschnitt 3): Bietet
-   ein Anbieter keine Möglichkeit, wird das der Person transparent mit Quellen gesagt, und sie entscheidet, ob sie ihn trotzdem
-   ohne Kostenkontrolle nutzt. Gelesen als: Der
+1. **Anbieter ohne Guthaben-Endpunkt** (Anthropic, OpenAI, Google, Mistral und die anderen aus Abschnitt 3): Bietet ein Anbieter keine Möglichkeit, wird das der Person transparent mit Quellen gesagt, und sie entscheidet, ob sie ihn trotzdem ohne Kostenkontrolle nutzt. Gelesen als: Der
    Dialog sagt, dass der Anbieter kein Guthaben über seine API anbietet, mit der Quelle, die das zeigt, und die Person
    entscheidet, ob sie den Experten trotzdem fragt, ohne Prüfung des Guthabens.
 2. **Eigene Keys** (der Management-Key von OpenRouter, der Management-Key und die Team-ID von xAI, `billing:read` bei
-   DeepInfra, der Account bei Cloudflare): Die Person entscheidet; angeboten wird alles, was technisch möglich und sinnvoll ist
-   (im Sinne der Person und von llmcf). Gelesen als: Jeder dokumentierte Weg wird angeboten; die Person
+   DeepInfra, der Account bei Cloudflare): Die Person entscheidet; angeboten wird alles, was technisch möglich und sinnvoll ist (im Sinne der Person und von llmcf). Gelesen als: Jeder dokumentierte Weg wird angeboten; die Person
    wählt, ob sie den zusätzlichen Key speichert, als eigenes Geheimnis.
 3. **Welche Anbieter zuerst:** alle auf einmal, einmal bauen, fertigstellen und verdrahten.
    Gelesen als: Jeder Anbieter aus den Abschnitten 1 und 2 in einem Schritt, verdrahtet in den Dialog und die Befehle.

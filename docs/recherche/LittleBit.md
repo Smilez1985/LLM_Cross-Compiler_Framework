@@ -8,8 +8,7 @@ Research date: 2026-12-03. All sources were accessed on that date. They are list
 Facts come from the cited source. Text marked **[Inference]** is our own conclusion. Text marked **[Unconfirmed]**
 could not be checked against a primary source.
 
-The maintainer asked to check, assess and plan Samsung Research's LittleBit for llmcf, expecting a great deal
-of value for special applications on single-board computers. The decisions are in section 5.
+The maintainer asked to check, assess and plan Samsung Research's LittleBit for llmcf, expecting a great deal of value for special applications on single-board computers. The decisions are in section 5.
 
 ## Contents
 
@@ -86,16 +85,12 @@ where quality is.
   llmcf is MIT, so LittleBit's code can never be part of llmcf's repository or packages **[Inference]**.
 - The repository has no releases or tags (only the branch `main`, latest commit 8d119d3 of 2026-12-03) [4].
 - The maintainer's decisions of 2026-12-03 ([decision](../DESIGN.md#decision-round-133)):
-  - LittleBit is to be built in as well (checked, assessed and put on the roadmap), for its value on single-board computers;
-    - the installer pulls it from the
-  release (if that is allowed, otherwise it would have to be rebuilt), so the newest release of the original repository
-    is always taken, with no fork and no own build, and it is never taken over one to one
-    into llmcf's code, never copied.
+    - LittleBit is to be built in as well (checked, assessed and put on the roadmap), for its value on single-board computers;
+  - the installer pulls it from the release (if that is allowed, otherwise it would have to be rebuilt), so the newest release of the original repository is always taken, with no fork and no own build, and it is never taken over one to one into llmcf's code, never copied.
   - Read as: llmcf never copies, forks or ships LittleBit; the installer fetches it from Samsung's own repository on the
     person's computer, after the person's yes to its licence (non-commercial use only), into a folder of its own; where
     something has to be built anew (the board's runtime), it is llmcf's own implementation from the paper.
-  - On the version: yes, hybrid, the newest commit of main each time, always current, and from the first
-    official release on the newest release. Read as: the newest commit of `main` until Samsung publishes a release, then the
+  - On the version: yes, hybrid, the newest commit of main each time, always current, and from the first official release on the newest release. Read as: the newest commit of `main` until Samsung publishes a release, then the
     newest release.
 
 ## 6. Assessment for llmcf

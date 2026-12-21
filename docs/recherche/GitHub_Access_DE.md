@@ -65,12 +65,10 @@ die Beschreibung eines Pull Requests [11].
 
 Anfrage und Antworten des Maintainers vom 2026-12-03 ([Entscheidung](../DESIGN_DE.md#decision-round-135)):
 
-- Die Anfrage: wie oben zusammengefasst (Issues und Pull Requests der genutzten Projekte, ein Pull Request nach einer lokalen Lösung, wo
-  die Person ein Token hat und es will, das Token in der Schlüsselverwaltung über die GUI eingetragen).
+- Die Anfrage: wie oben zusammengefasst (Issues und Pull Requests der genutzten Projekte, ein Pull Request nach einer lokalen Lösung, wo die Person ein Token hat und es will, das Token in der Schlüsselverwaltung über die GUI eingetragen).
 - Zu den Regeln der Projekte (Ditto liest sie und hält sich daran; wo KI-PRs verboten sind, zeigt es nur seine lokale
   Lösung): ja, die Empfehlung.
-- Zum Token (zwei freiwillige Geheimnisse, ein Lese-Token und ein klassisches PR-Token, oder eines für beides): alles
-  anbieten, hybrid, die Person entscheidet.
+- Zum Token (zwei freiwillige Geheimnisse, ein Lese-Token und ein klassisches PR-Token, oder eines für beides): alles anbieten, hybrid, die Person entscheidet.
 - Zum Lesen (vor jeder Suche gefragt oder dauerhaft in den Werkzeugrechten erlaubt): hybrid, die Person entscheidet.
 - Später am selben Tag ([Entscheidung](../DESIGN_DE.md#decision-round-136)), wie das Lesen eine eigene Erlaubnis
   bekommt, während die 40 gelisteten Werkzeuge voll sind: die empfohlene Option, das optionale Werkzeug

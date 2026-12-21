@@ -64,13 +64,10 @@ may not write the posts, pull request descriptions included [11].
 
 The maintainer's request and answers of 2026-12-03 ([decision](../DESIGN.md#decision-round-135)):
 
-- The request: as summarised above (issues and pull requests of the projects used, a pull request proposed after a local
-  fix where the person has a token and wants it, the token entered in the key management through the
-  GUI).
+- The request: as summarised above (issues and pull requests of the projects used, a pull request proposed after a local fix where the person has a token and wants it, the token entered in the key management through the GUI).
 - On the projects' rules (Ditto reads them and keeps to them; where AI pull requests are forbidden it only shows its
   local solution): yes, the recommendation.
-- On the token (two optional secrets, a read token and a classic PR token, or one for both): offer everything, hybrid, the
-  person decides.
+- On the token (two optional secrets, a read token and a classic PR token, or one for both): offer everything, hybrid, the person decides.
 - On reading (asked before each search, or allowed for good in the tool permissions): hybrid, the person decides.
 - Later the same day ([decision](../DESIGN.md#decision-round-136)), on how reading gets its own permission while the
   40 listed tools are full: the recommended option, the optional tool `search_upstream`; on how a pull request

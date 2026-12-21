@@ -8,8 +8,7 @@ Recherchedatum: 2026-12-03. Alle Quellen wurden an diesem Tag abgerufen. Sie ste
 zitiert. Fakten stammen aus der zitierten Quelle. Mit **[Schluss]** markierter Text ist unsere eigene Folgerung. Mit
 **[Unbestätigt]** markierter Text ließ sich nicht an einer Primärquelle prüfen.
 
-Der Maintainer bat, LittleBit von Samsung Research für llmcf zu prüfen, zu bewerten und einzuplanen, und erwartet
-einen großen Mehrwert für besondere Anwendungen auf Einplatinenrechnern. Die
+Der Maintainer bat, LittleBit von Samsung Research für llmcf zu prüfen, zu bewerten und einzuplanen, und erwartet einen großen Mehrwert für besondere Anwendungen auf Einplatinenrechnern. Die
 Entscheidungen stehen in Abschnitt 5.
 
 ## Inhalt
@@ -88,16 +87,13 @@ größeres Modell auf einem Board mit wenig RAM), nicht bei der Qualität.
   sein **[Schluss]**.
 - Das Repository hat keine Releases und keine Tags (nur den Zweig `main`, neuester Commit 8d119d3 vom 2026-12-03) [4].
 - Die Entscheidungen des Maintainers vom 2026-12-03 ([Entscheidung](../DESIGN_DE.md#decision-round-133)):
-  - LittleBit soll ebenfalls eingebaut werden (geprüft, bewertet und auf die Roadmap gesetzt), wegen seines Mehrwerts auf Einplatinenrechnern; - der Installer holt
-    es aus dem Release (falls erlaubt, sonst
-  müsste es nachgebaut werden), damit immer das neueste Release des Original-Repositorys genommen wird, ohne Fork und ohne eigenen Build, und
-    nie eins zu eins in den Code von llmcf übernommen, nie kopiert.
+    - LittleBit soll ebenfalls eingebaut werden (geprüft, bewertet und auf die Roadmap gesetzt), wegen seines Mehrwerts auf Einplatinenrechnern;
+  - der Installer holt es aus dem Release (falls erlaubt, sonst müsste es nachgebaut werden), damit immer das neueste Release des Original-Repositorys genommen wird, ohne Fork und ohne eigenen Build, und nie eins zu eins in den Code von llmcf übernommen, nie kopiert.
   - Gelesen als: llmcf kopiert, forkt und liefert LittleBit nie; der Installer holt es aus dem eigenen Repository von
     Samsung auf den Rechner der Person, nach ihrem Ja zur Lizenz (nur nicht-kommerzielle Nutzung), in einen eigenen
     Ordner; wo etwas neu gebaut werden muss (die Laufzeit des Boards), ist es eine eigene Umsetzung von llmcf nach dem
     Paper.
-  - Zur Version: ja, hybrid, jeweils der neueste Commit von main, immer aktuell, und ab dem ersten offiziellen
-    Release das neueste Release. Gelesen als: der neueste Commit von `main`, bis Samsung ein Release veröffentlicht,
+  - Zur Version: ja, hybrid, jeweils der neueste Commit von main, immer aktuell, und ab dem ersten offiziellen Release das neueste Release. Gelesen als: der neueste Commit von `main`, bis Samsung ein Release veröffentlicht,
     danach das neueste Release.
 
 ## 6. Bewertung für llmcf

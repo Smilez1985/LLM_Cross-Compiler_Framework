@@ -2931,8 +2931,7 @@ Steht jetzt in: [Repository, Schichten und Konsolidierung](#repository-schichten
 Die Entscheidungen vor den nummerierten Runden, vom Beginn des Gesprächs (2025-12-13 22:59 UTC) bis zum 2026-10-11
 15:57 UTC: die Arbeit, aus der 3.0.0 wurde, und der Anfang von 3.1.0. Sie wurden als Pläne, Phasen und Rückfragen
 gestellt, nicht als nummerierte Runden. Die sechs Fragen von Runde 1 (2026-10-11, 15:15 bis 15:32 UTC) haben ihren
-eigenen Eintrag, und die zwei Sätze, die ihnen bis 15:57 folgten, stehen darunter. Antworten sind in eigenen Worten
-festgehalten; „nicht widersprochen“ markiert, was der Assistent ankündigte und der Maintainer stehen ließ; was eine spätere
+eigenen Eintrag, und die zwei Sätze, die ihnen bis 15:57 folgten, stehen darunter. Antworten sind in eigenen Worten festgehalten; „nicht widersprochen“ markiert, was der Assistent ankündigte und der Maintainer stehen ließ; was eine spätere
 Entscheidung ersetzte, ist mit dem genannt, was es ersetzte. Wo eine frühe Antwort und das heutige Design noch
 voneinander abweichen und keine spätere Entscheidung es klärte, fragt die Roadmap den Maintainer (ihre offenen Fragen).
 
@@ -2940,15 +2939,12 @@ voneinander abweichen und keine spätere Entscheidung es klärte, fragt die Road
   kurzen Stand, und vor jedem nächsten Teil fragen (weiter nur auf das Wort des Maintainers). Eine Arbeitsregel dieser Analyse.
 - 2026-10-09, die Antworten auf die Prüfung: Geteiltes Wissen wird gefiltert, bevor es den Rechner verlässt, ohne
   API-Schlüssel oder persönliche Daten, und jeder Upload ist ein Opt-in (das Framework hat keinen eigenen Upload mehr:
-  Geteilt wird über einen Pull Request, den die Person öffnet); Ditto verlangt keinen Prompt, die Person wählt in der
-  GUI aus einem Dropdown-Menü; nur öffentlich zugängliche Inhalte kommen in die Wissensbasis, denn was
-  öffentlich zugänglich ist, darf zitiert und verwendet werden (in [Runde 68](#decision-round-68) ersetzt: Lizenz und Opt-out der
+  Geteilt wird über einen Pull Request, den die Person öffnet); Ditto verlangt keinen Prompt, die Person wählt in der GUI aus einem Dropdown-Menü; nur öffentlich zugängliche Inhalte kommen in die Wissensbasis, denn was öffentlich zugänglich ist, darf zitiert und verwendet werden (in [Runde 68](#decision-round-68) ersetzt: Lizenz und Opt-out der
   Seite entscheiden), und gecrawltes
   Wissen kommt in ein Archiv der Community, das das Framework herunterlädt, wenn die Wissensbasis genutzt wird (in
   [Runde 68](#decision-round-68) geklärt: ein Download, den die Person einschaltet, neben den signierten Paketen); Self-Healing wächst, weil die Fehler der Nutzer, bereinigt von
   persönlichen Daten, geteilt werden; Ditto und die Wissensbasis sind jeweils Opt-in; das Deployment über SSH oder WLAN
-  genügt für Edge-Boards. Gebeten, es fertigzustellen, die Lücken zu füllen und die fehlende Verdrahtung zu erledigen: Das
-  Framework wird fertig, indem verdrahtet wird, was da ist; Phase 1 des Plans wurde angenommen. Nicht widersprochen: ein
+  genügt für Edge-Boards. Gebeten, es fertigzustellen, die Lücken zu füllen und die fehlende Verdrahtung zu erledigen: Das Framework wird fertig, indem verdrahtet wird, was da ist; Phase 1 des Plans wurde angenommen. Nicht widersprochen: ein
   Einrichtungsdialog für Ditto mit Anbieter und Modell (ersetzt durch „Ditto einrichten...“ und Anbieter als Daten),
   Startadressen nur http(s), die SSRF-Prüfung des Crawlers bei jedem Weiterleitungsschritt, ein Target ohne
   `metadata.id` nimmt seinen Ordnernamen, das Schwärzen moderner Schlüsselformate, Tests gegen den echten Code. Der Assistent antwortet auf Deutsch.
@@ -2964,20 +2960,16 @@ voneinander abweichen und keine spätere Entscheidung es klärte, fragt die Road
 - 2026-10-10 11:03, die Antworten auf den Plan: die Reihenfolge angenommen (Pipeline, MCP-Server, Ditto, Formate und
   Targets); jeden Fund beheben und jedes lose Ende verdrahten; Python war auf 3.12 festgelegt, weil einer Abhängigkeit
   3.13 fehlte (in [Runde 68](#decision-round-68) geklärt: keine Festlegung, der Host bleibt bei 3.11 bis 3.14); die ersten Targets sind RK3566-Boards, RTX-GPUs der Serien 20 und 30 und der Ryzen
-  Z1 Extreme, dort ROCm über inoffizielle Umwege (ob das brauchbar ist, entscheidet die Person), jedes andere Target aus der
-  Community; erzwungene JSON-Ausgaben brauchen Schemas; Tool-Freigaben bei der ersten
-  Einrichtung von Ditto gefragt und gespeichert; ein winziges oder 2-Bit-Modell soll für Ditto reichen; ein Kontext
-  von einer Million Token und automatisches Prompt-Caching als Standard (in [Runde 68](#decision-round-68)
+  Z1 Extreme, dort ROCm über inoffizielle Umwege (ob das brauchbar ist, entscheidet die Person), jedes andere Target aus der Community; erzwungene JSON-Ausgaben brauchen Schemas; Tool-Freigaben bei der ersten
+  Einrichtung von Ditto gefragt und gespeichert; ein winziges oder 2-Bit-Modell soll für Ditto reichen; ein Kontext von einer Million Token und automatisches Prompt-Caching als Standard (in [Runde 68](#decision-round-68)
   geklärt: das Kontextfenster je Modell mit Verdichtung); lokale Embeddings und ein fester Gesundheitscheck (heute Mojo) nach dem Vorbild eines anderen Projekts des
   Maintainers; reparieren, was neuere Modelle kaputt machten; MCP, ja; Sicherheit nach bewährter Praxis; erst
   schauen, planen, rückfragen, dann bauen; airllm für große Gewichte vorgeschlagen (in [Runde 68](#decision-round-68) geklärt: eine Option nach einer
   Evaluation), Ideen von
   Unsloth ohne Abschreiben, LoRA-Adapter. Nicht widersprochen: Fremder Code wird nur gelesen, nie ausgeführt.
-- 2026-10-10 14:14 bis 15:03, die Rückfragen: Dittos Grundlage: keins von beiden ließ sich nutzen, also etwas
-  Leichteres oder etwas Eigenes (heute die eigene Anbieter-Schicht auf den offiziellen SDKs); das lokale
+- 2026-10-10 14:14 bis 15:03, die Rückfragen: Dittos Grundlage: keins von beiden ließ sich nutzen, also etwas Leichteres oder etwas Eigenes (heute die eigene Anbieter-Schicht auf den offiziellen SDKs); das lokale
   Modell auch auf schwacher Hardware, eine optionale Cloud-API, eine Modellwahl, die wechselt, wenn bessere Modelle
-  erscheinen, und ein Test, ob 2 Bit überhaupt schlau genug ist; der Ryzen Z1 Extreme: beides (Windows und
-  Linux); die Extras: alles, was machbar ist (vLLM AWQ und GPTQ, EXL3, ein natives Windows-Deployment für
+  erscheinen, und ein Test, ob 2 Bit überhaupt schlau genug ist; der Ryzen Z1 Extreme: beides (Windows und Linux); die Extras: alles, was machbar ist (vLLM AWQ und GPTQ, EXL3, ein natives Windows-Deployment für
   NVIDIA); LoRA-Training als eigener, schlanker Trainer, Unsloth nie installiert, Ideen nur im Rahmen seiner Lizenz.
   Eine Anmeldung mit einem Claude-Abo, wie eine andere App sie anbietet, war gewünscht; diese App gibt sich als Claude
   Code aus, darum bietet das Framework keine an (nicht widersprochen), und ein Abo wirkt über den MCP-Server. Nicht
@@ -2987,8 +2979,7 @@ voneinander abweichen und keine spätere Entscheidung es klärte, fragt die Road
 - 2026-10-10 16:40 bis 23:52, Dokumentation, Anmeldung und der Container: Die Dokumentation geht mit der Arbeit mit
   (README, Design, Roadmap und Changelog mit Zeitstempeln und Versionen, Keep a Changelog 1.1.0), Englisch zuerst und
   Deutsch als zweite Sprache, die Roadmap sagt, was kommt, der Changelog, was war; ein Schnitt mit einer Übergabe, dann
-  eine Pause, bis der Maintainer sagt, dass es weitergeht; die eigenen Zugangsdaten des Maintainers dürfen nie
-  ins öffentliche Repository gelangen; eine Anmeldung je Zugangsart für jeden gängigen Anbieter und jede gängige lokale Engine (ein
+  eine Pause, bis der Maintainer sagt, dass es weitergeht; die eigenen Zugangsdaten des Maintainers dürfen nie ins öffentliche Repository gelangen; eine Anmeldung je Zugangsart für jeden gängigen Anbieter und jede gängige lokale Engine (ein
   Gerätecode eingeschlossen, Unsloth Studio nur als Client); nach einem Token fragen, statt eine Sperre zu umgehen;
   der eigene Container des Frameworks: repariert (die Empfehlung). Nicht widersprochen: die Sandbox für Umwandlungen,
   Vertrauen beim ersten Kontakt mit dem Framework-Schlüssel, kuratierte Kalibrierdaten, eine Versionsquelle, nur
@@ -2997,8 +2988,7 @@ voneinander abweichen und keine spätere Entscheidung es klärte, fragt die Road
   Ansage, Reranking und Embedding aus einem anderen Projekt des Maintainers übernommen, der Teil des Frameworks bleibt
   schlank; keine rechtliche Bestätigung, der Crawler prüft die Vorbehalte selbst; Cloud-Builds nur als API-Anbindungen
   (später ersetzt: keine Builds in der Cloud oder auf gemieteten Maschinen); der Modell-Zoo aus den Vorlagen der
-  Community; der Swarm-Upload: jetzt entfernt und durch echte Verschlüsselung ersetzt; alles jetzt in 3.1; echtes
-  age über pyrage (die Empfehlung); der mMARCO-Reranker als Standard; gezielt gekürzt (die Empfehlung);
+  Community; der Swarm-Upload: jetzt entfernt und durch echte Verschlüsselung ersetzt; alles jetzt in 3.1; echtes age über pyrage (die Empfehlung); der mMARCO-Reranker als Standard; gezielt gekürzt (die Empfehlung);
   nummerierte Fragen in normalem Text statt Multiple-Choice-Feldern; der eigene MCP-Server des Frameworks mit Tools für
   seine Funktionen, für KI-Clients und Ditto gleichermaßen.
 
@@ -3030,10 +3020,8 @@ eingeben oder auslesen, die eigenen Freigaben der KI, den Tresor-Schutz oder das
 - Q4 Einstellungen über MCP ändern, mit Rückfrage, Freigaben, Geheimnisse und Tresor ausgenommen? Empfohlen ja.
   Antwort: ja.
 - Q5 Ditto als Tool, das ein externer Client befragen kann? Empfohlen nein, der Client ist selbst eine KI. Antwort:
-  nein, der externe Client übernimmt Dittos Aufgabe, muss aber dieselbe Wissensbasis nutzen können wie Ditto lokal, dazu sein
-  eigenes Cloud-Wissen.
-- Q6 MCP Apps (eine eigene Oberfläche im Client) jetzt oder später? Empfohlen später. Antwort: später; erst der Server,
-  dann die Tools, dann die Apps.
+  nein, der externe Client übernimmt Dittos Aufgabe, muss aber dieselbe Wissensbasis nutzen können wie Ditto lokal, dazu sein eigenes Cloud-Wissen.
+- Q6 MCP Apps (eine eigene Oberfläche im Client) jetzt oder später? Empfohlen später. Antwort: später; erst der Server, dann die Tools, dann die Apps.
 
 Gebaut am 2026-10-12: Deep Ingest erreicht KI-Aufrufer nur über das Tool `crawl_docs_site`, als Job, jedes Mal mit
 jeder Startadresse gefragt und abgelehnt, solange der Crawl-Hinweis ungelesen ist (Q1, Punkt 1); eine KI liefert nur
@@ -3054,8 +3042,7 @@ Steht jetzt in: [MCP-Server, Tools und Berechtigungen](#mcp-server-tools-und-ber
 
 - 15:37 bis 15:42, nach der Frage, was das Aufräumen entfernt hatte: ja: das Benchmark-Fenster, der Updater und
   elf ungelesene Einstellungen unverändert wiederhergestellt, jedes mit seiner Roadmap-Zeile und einem Test, der sie
-  hält; nein, denn der verwaltete llama-Server wird ja über die Hardware-Probe selbst gebaut, und es wird kein
-  fertiges Docker-Image gezogen: `preferred_tiny_model` bleibt entfernt, und nichts Fertiges wird gezogen; ja: die
+  hält; nein, denn der verwaltete llama-Server wird ja über die Hardware-Probe selbst gebaut, und es wird kein fertiges Docker-Image gezogen: `preferred_tiny_model` bleibt entfernt, und nichts Fertiges wird gezogen; ja: die
   Prüfung vor dem Build bleibt und kommt auf die Roadmap. Nicht widersprochen: Nichts wird ohne Zustimmung des
   Maintainers aus dem Code entfernt.
 - 15:56, die selbst gebaute Laufzeit: ja: auf jeder Zielhardware ein für sie aus der Hardware-Probe gebauter
@@ -3089,8 +3076,7 @@ Steht jetzt in: [Repository, Schichten und Konsolidierung](#repository-schichten
 - Q3 Eigene Freigaben für Ditto, die lokalen Clients und jedes benannte HTTP-Token; ein neues Token startet nur lesend;
   Tokens nur in GUI oder CLI verwaltet? Empfohlen ja. Antwort: ja.
 - Q4 Target- und Rezept-Pakete aus dem signierten Index über MCP, jedes Mal mit Rückfrage; Pakete aus Dateien nie über
-  MCP? Empfohlen ja. Antwort: ja, optional mit einer einmaligen Rückfrage, die für immer bestätigt (ja und nie wieder
-  fragen, mit Warnung). Entschieden: dazu ein optionales „Ja, und nicht mehr fragen“ mit Warnung, das nur ein Mensch im eigenen
+  MCP? Empfohlen ja. Antwort: ja, optional mit einer einmaligen Rückfrage, die für immer bestätigt (ja und nie wieder fragen, mit Warnung). Entschieden: dazu ein optionales „Ja, und nicht mehr fragen“ mit Warnung, das nur ein Mensch im eigenen
   Freigabe-Fenster des Frameworks gibt, je Aufrufer und Paketart, nie für zurückgezogene oder lokale Pakete, Deployment
   oder Einstellungen.
 - Q5 Ein kleinerer Tool-Satz (etwa 15 von 34) für Dittos kleine lokale Modelle, entschieden per `ditto eval`? Empfohlen
@@ -3143,8 +3129,7 @@ Beantwortet um 17:41 UTC, zum Plan für einen selbst gebauten, auf die Hardware 
 
 - R1 Das offizielle fertige llama.cpp nur als ausdrückliches `--prebuilt`, beschriftet „nicht selbst gebaut“?
   Antwort: ja.
-- R2 CUDA aus NVIDIAs festgelegten Einzelarchiven statt `nvidia/cuda`-Images? Antwort: ja, aber fertige Images als
-  Option (Opt-in). NVIDIAs fertige Images sind nur ein Opt-in.
+- R2 CUDA aus NVIDIAs festgelegten Einzelarchiven statt `nvidia/cuda`-Images? Antwort: ja, aber fertige Images als Option (Opt-in). NVIDIAs fertige Images sind nur ein Opt-in.
 - R3 Die Board-Laufzeit standardmäßig im Home-Ordner mit Startskript, ein systemd-Dienst nur nach bestätigtem sudo?
   Antwort: ja, optional, aber von der Person vor dem Deploy festgelegt, nie erst zur Laufzeit gefragt.
 - R4 Die Lesart des Assistenten zum Konvertieren beim Cross-Compiling. Antwort: Die Hardware-Probe läuft auf dem
@@ -3193,8 +3178,7 @@ Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-loka
   Framework umsetzen können; aus Sicherheitssicht ja, aber als Soft-Cap, das bewusst mit Warnhinweis ausgehebelt werden
   darf. Entschieden: Soft-Caps; https, sha256, Größe, feste Versionen und alles in der Rückfrage zeigen bleiben Pflicht.
 - Q5 „Nicht mehr fragen“ für die lokalen stdio-Clients, die sich einen Aufrufer teilen: mit Warnung oder nur für
-  Token-Clients und Ditto? Empfohlen mit Warnung. Antwort: mit Warnung anbieten, aber dann nur mit eingeschränktem Zugriff
-  auf das Nötigste. Entschieden: mit einer Warnung, die jeden betroffenen Client nennt, nur im engsten
+  Token-Clients und Ditto? Empfohlen mit Warnung. Antwort: mit Warnung anbieten, aber dann nur mit eingeschränktem Zugriff auf das Nötigste. Entschieden: mit einer Warnung, die jeden betroffenen Client nennt, nur im engsten
   Umfang.
 
 Steht jetzt in: [MCP-Server, Tools und Berechtigungen](#mcp-server-tools-und-berechtigungen),
@@ -3233,8 +3217,7 @@ des Arbeitsprotokolls).
 - Q3 Wie die Person erfährt, was die KI entschied: ein sammelnder Hinweis? Antwort: ja, über Nachrichten in der GUI,
   am besten ein Chatfenster rechts mit Bubbles, in dem man auch fragen, Aufträge geben und Entscheidungen hinterfragen
   kann. Entschieden: das Chat-Panel rechts im Hauptfenster; der alte Tab „KI-Chat“ zieht hinein.
-- (11:21) Eine Cache-Datei, die eine Bibliothek in den echten Home-Ordner geschrieben hatte: Die Datei wird aus dem
-  Repo gelöscht. Sie wurde gelöscht, und der Rauchtest schottet den ganzen Home-Ordner ab.
+- (11:21) Eine Cache-Datei, die eine Bibliothek in den echten Home-Ordner geschrieben hatte: Die Datei wird aus dem Repo gelöscht. Sie wurde gelöscht, und der Rauchtest schottet den ganzen Home-Ordner ab.
 - Q4 Dittos Fernmodus gegen ein anderes Framework lehnt ein Modul ab, das es nur lokal gibt. Antwort: Der Maintainer
   fragte, wieso Ditto überhaupt mit einem anderen Framework und mit Docker arbeitet; die lokale Arbeit darf nie
   abreißen. Damals entschieden (nicht widersprochen): Docker nur zum Cross-Compiling, lokale Dateien immer erreichbar.
@@ -3275,8 +3258,7 @@ des Arbeitsprotokolls).
   sein eigenes Weckruf-Projekt und den Bus von rag4ll als Vorbilder an (in Runde 6 Q6 geklärt). Q6 die eigene
   Buchführung des Frameworks (abgelaufene Einträge, Teil-Downloads, Quarantäne-Kopien, Sperrdateien) ohne Rückfrage
   entfernt: ja. Q7 den anderen Rechner wie ein Board koppeln: ja (hinfällig, seit Runde 8 den Fernmodus
-  entfernte). Q8 die restliche echte Arbeit als Tools, Doctor-Reparaturen wie Mojo bei rag4ll: ja, Doctor-Reparaturen
-  wie Mojo bei rag4ll.
+  entfernte). Q8 die restliche echte Arbeit als Tools, Doctor-Reparaturen wie Mojo bei rag4ll: ja, Doctor-Reparaturen wie Mojo bei rag4ll.
 - Nicht widersprochen (14:48): Der Doctor fasst nur die eigenen Objekte des Frameworks an und listet sie vorher; eine
   KI bekommt Platzhalter statt echter Pfade und „Gerätekonto“ statt Benutzernamen.
 
@@ -3293,8 +3275,7 @@ Steht jetzt in: [Löschen und der Papierkorb](#löschen-und-der-papierkorb),
 2026-10-12, beantwortet 18:15 UTC; Entscheidung 14 um 18:29 UTC.
 
 - Laufzeiten einer Vollmacht: a) fest, nur „bis zum Widerruf“ verfällt bei Nichtnutzung, oder b) ein Leerlauf-Fenster?
-  Antwort: ja, ein Denkfehler; nur „bis zum Widerruf“ verfällt bei Nichtnutzung, nach etwa 90 Tagen, einem Quartal; und Option
-  a. Feste Laufzeiten von 8 Stunden, 24 Stunden oder 30 Tagen; „bis zum Widerruf“
+  Antwort: ja, ein Denkfehler; nur „bis zum Widerruf“ verfällt bei Nichtnutzung, nach etwa 90 Tagen, einem Quartal; und Option a. Feste Laufzeiten von 8 Stunden, 24 Stunden oder 30 Tagen; „bis zum Widerruf“
   verfällt nach 90 Tagen ohne Nutzung.
 - Für welche Rechner das Konto `llmcf` gilt und wie ein Gerät vorbereitet wird. Antwort, zusammengefasst: Der Installer
   legt den Benutzer mit den nötigen Ordnerrechten an und nutzt ihn für alles ohne Admin-Rechte, unter Windows und
@@ -3304,10 +3285,8 @@ Steht jetzt in: [Löschen und der Papierkorb](#löschen-und-der-papierkorb),
 - Q2 Wo `llmcf` mit dem nächsten Installer liegt. Antwort: ein fester Benutzer `llmcf`, unter Windows die Ordner
   source, logs, Data und Modules im Profil dieses Benutzers (in Runde 7 Q1 durch den Programmordner ersetzt; der eine
   Ordner `Data` blieb).
-- Q4 Inhalte nur im Postfach des Frameworks, eine gemeinsame Türklingel-Schnittstelle? Antwort: ja, MQTT soll von
-  externen Anwendungen abonnierbar und ansprechbar sein, damit der Broker weitere Feeds bekommen kann.
-- Q5 Die Türklingel trägt nur feste Wörter? Antwort: ja, nur feste Schlagwörter; die KI muss nur wissen: „Build ready“, „Error
-  while building“ oder „success“.
+- Q4 Inhalte nur im Postfach des Frameworks, eine gemeinsame Türklingel-Schnittstelle? Antwort: ja, MQTT soll von externen Anwendungen abonnierbar und ansprechbar sein, damit der Broker weitere Feeds bekommen kann.
+- Q5 Die Türklingel trägt nur feste Wörter? Antwort: ja, nur feste Schlagwörter; die KI muss nur wissen: „Build ready“, „Error while building“ oder „success“.
 - Q6 Das Weckruf-Projekt des Maintainers ändern, damit das Framework es nutzen kann? Antwort: Das Projekt kommt nicht
   ins Framework; übernehmen, was brauchbar ist, und einen eigenen Mechanismus bauen.
 - Q7 Ein Handy erreicht das Framework über SSH? Antwort: direkt über eine MCP-Server-Anbindung, mit OAuth, Token oder PSK.
@@ -3317,8 +3296,7 @@ Steht jetzt in: [Löschen und der Papierkorb](#löschen-und-der-papierkorb),
 - Q9 Harmlose Probleme automatisch reparieren, als Option standardmäßig aus? Antwort: Standard ist Mojo Oracle, das
   nur schaut; findet es einen Fehler, fragt es, ob Miracle laufen soll, und die Person sagt ja oder nein. Der Doctor
   wird Mojo, wie bei rag4ll, mit ähnlichen Funktionen (Entscheidung 9).
-- Q10 Builder-Tags und ungenutzte Images in die Buchführung, die ohne Rückfrage aufgeräumt wird? Antwort: nein, nicht
-  ohne Rückfrage.
+- Q10 Builder-Tags und ungenutzte Images in die Buchführung, die ohne Rückfrage aufgeräumt wird? Antwort: nein, nicht ohne Rückfrage.
 - Q11 Rezepte als Build-Vorschläge behalten? Antwort: immer behalten, aber nur aus einem erfolgreichen Build; ein
   fehlgeschlagener wird analysiert und ein Fix vorgeschlagen; die Maske leert sich nie selbst, Leeren ist ein eigener
   Knopf mit „Sind Sie sicher“.
@@ -3362,8 +3340,7 @@ Steht jetzt in: [Mojo, der Gesundheitscheck](#mojo-der-gesundheitscheck),
   (nicht widersprochen).
 - Q3 Das Betriebssystem fragt bei Löschen und harten Regeln jedes Mal nach Passwort, PIN oder Windows Hello? Antwort:
   jedes Mal nervt unnötig; ein Klick muss reichen, PIN, Passwort oder Fingerabdruck als Opt-in.
-- Q4 Geräteschlüssel: Windows-Anmeldeinformationsverwaltung, unter Linux der Tresor des Frameworks? Antwort: unter Linux
-  bringt das Framework einen Dienst als Keyring mit, unter Windows wird die Windows-eigene Verwaltung genommen. Auf
+- Q4 Geräteschlüssel: Windows-Anmeldeinformationsverwaltung, unter Linux der Tresor des Frameworks? Antwort: unter Linux bringt das Framework einen Dienst als Keyring mit, unter Windows wird die Windows-eigene Verwaltung genommen. Auf
   der Roadmap.
 - Q5 Nur registrierte Personen dürfen es nutzen? Antwort: jeder, der das Programm starten kann; es wird für alle
   installiert und braucht keinen Schutz; Zugriffskontrolle und Kontenverwaltung als Opt-in.
@@ -3386,8 +3363,7 @@ Steht jetzt in: [Mojo, der Gesundheitscheck](#mojo-der-gesundheitscheck),
   Oracle etwas, wird Miracle vorgeschlagen, und ein Ja führt es aus, ohne den Befehl neu einzugeben; Oracle sagt, was es
   fand, Miracle, was es reparieren konnte, was nicht und warum. Entschieden: `llmcf` ist der neue Name der
   Kommandozeile, `llm-cli` bleibt.
-- Q12 Ein Tag `last-build` je Target, ältere Images markiert, Mojo listet sie? Antwort: die Person kann den
-  Speicherpfad wählen, aber Images werden NIE gelöscht, außer die Person tut es selbst. Wo Docker Images ablegt, wird
+- Q12 Ein Tag `last-build` je Target, ältere Images markiert, Mojo listet sie? Antwort: die Person kann den Speicherpfad wählen, aber Images werden NIE gelöscht, außer die Person tut es selbst. Wo Docker Images ablegt, wird
   gezeigt.
 - Q13 „Rezept“ heißt Template mit Code; reine Werte-Pakete heißen „getestete Einstellungen“, und das „nicht mehr
   fragen“ aus Runde 4 für Rezept-Pakete gilt nur für sie? Antwort: ja.
@@ -3425,27 +3401,23 @@ Q-1 bis Q-5); W1 bis W4 am 2026-10-16 um 13:34 UTC, die das Arbeitsprotokoll unt
   SSH bleibt. Die GUI-Tools lassen Ditto die Eingaben der Person sichtbar lesen und füllen (nicht widersprochen).
 - Ein entfernter MCP-Client erreicht den Server direkt unter seiner Adresse, per OAuth, Token oder PSK, ohne SSH-Tunnel.
 - N1 Rotation (SpinQuant) vor der Quantisierung: ein festes externes Tool im Target-Image, nur wo das Format es
-  mitmacht; Llama, ONNX und weitere Formate folgen. N2 Ein generisches ARM64-Target mit Raspberry-Pi-Vorgaben auf die
-  Roadmap: Vorschlag angenommen. N3 Targets entstehen aus der Hardware-Probe (air-gapped oder Ditto per SSH), der
+  mitmacht; Llama, ONNX und weitere Formate folgen. N2 Ein generisches ARM64-Target mit Raspberry-Pi-Vorgaben auf die Roadmap: Vorschlag angenommen. N3 Targets entstehen aus der Hardware-Probe (air-gapped oder Ditto per SSH), der
   Benchmark ist der Beweis. N4 ja, aber beides unterstützt, Hostname oder IP, die Person gibt an, was sie weiß. N5
-  ja, eine Ping-Schleife. N6 ja (SSH-Grundcodes). N7 immer als Opt-in anbieten, wo nötig als Standard (mit Opt-out) (KV-Cache-Quantisierung).
-  N8 genau, bitte anzeigen (Build-Fortschritt). N9 ja (kein passendes Target: der Assistent oder Ditto). N10 ja (Doku-Links für Assistenten, Ditto und Deep
-  Ingest). N11 identisch heißt zu 100 % dieselben Optionen; ein anderes Gewicht oder eine andere Quantisierung
-  ist NICHT identisch. N12 bitte verdrahten: Der Code- und Doku-Index des Frameworks wird für
-  Ditto verdrahtet (dass er auf Anfrage läuft, war der Entwurf des Assistenten, nicht widersprochen). N13 ja (ein Snapshot
-  vor jedem Paket-Import). N14 „Später, brauchbar“ kommt auf die Roadmap. N15 Reste: entfernt, wenn wirklich unnötig,
+  ja, eine Ping-Schleife. N6 ja (SSH-Grundcodes). N7 immer als Opt-in anbieten, wo nötig als Standard (mit Opt-out) (KV-Cache-Quantisierung). N8 genau, bitte anzeigen (Build-Fortschritt). N9 ja (kein passendes Target: der Assistent oder Ditto). N10 ja (Doku-Links für Assistenten, Ditto und Deep
+  Ingest). N11 identisch heißt zu 100 % dieselben Optionen; ein anderes Gewicht oder eine andere Quantisierung ist NICHT identisch. N12 bitte verdrahten: Der Code- und Doku-Index des Frameworks wird für
+  Ditto verdrahtet (dass er auf Anfrage läuft, war der Entwurf des Assistenten, nicht widersprochen). N13 ja (ein
+  Snapshot vor jedem Paket-Import). N14 „Später, brauchbar“ kommt auf die Roadmap. N15 Reste: entfernt, wenn wirklich unnötig,
   genutzt, wenn brauchbar.
 - Q-1 Wissens-Pakete und Urheberrecht: nur öffentlich zugängliches Wissen, robots.txt beachtet, die Gesetze
   eingehalten. Q-1' (22:57): erkennbares Urheberrecht wird gewahrt und Lizenzen beachtet, auch bei Code von GitHub. Q-2
   ja, mit dem Hinweis auf eigene Gefahr und Verantwortung; der Ersteller von llmcf haftet nicht (Ditto optional und
-  experimentell). Q-3 gestrichen; wenn, dann baut das Framework es selbst, AWS und Azure waren nur Vorlagen
-  (keine Cloud-Builds). Q-5 ja, einverstanden (Rotation und das ARM64-Target gleich nach den Rezepten).
+  experimentell). Q-3 gestrichen; wenn, dann baut das Framework es selbst, AWS und Azure waren nur Vorlagen (keine
+  Cloud-Builds). Q-5 ja, einverstanden (Rotation und das ARM64-Target gleich nach den Rezepten).
 - N9' und N9'' (22:57, 23:14): Die Board-Vorauswahl kommt aus der Probe; wenn unsicher, fragen statt raten; sie ist nur
   eine Empfehlung, die die Person ändern kann.
 - W1 Warum verbindet sich Mojo mit Boards? Nur wo es dort ein Problem zu finden gibt: standardmäßig kein Kontakt zu
   Boards, ein Board nur auf Wunsch oder wenn ein festgehaltenes Problem darauf zeigt. W2 Dittos Modus wechseln: A wird
-  erst restlos entfernt, nachdem geprüft ist, dass B einwandfrei läuft, mit dem Platz für beide vorher geprüft. W3 Lizenztexte
-  in Wissens-Packs: ja. W4 ja, auf dieselbe Weise wie Ditto, mit demselben Harness: externe
+  erst restlos entfernt, nachdem geprüft ist, dass B einwandfrei läuft, mit dem Platz für beide vorher geprüft. W3 Lizenztexte in Wissens-Packs: ja. W4 ja, auf dieselbe Weise wie Ditto, mit demselben Harness: externe
   KI-Apps bekommen dieselben GUI-Tools wie Ditto. W1' (13:43): Was eine Person in der CLI starten kann, muss auch per
   Maus in der GUI startbar sein.
 - Nicht widersprochen: die GUI-Tools zu einem Tool `gui` über eine private lokale Brücke zusammengefasst (2026-10-16
@@ -3468,8 +3440,8 @@ nicht gebaute eigenständige Teile empfohlen hatte.
 - RG2 Das Netzwerk-Gateway für MCP, der MQTT-Broker und der Root-Helfer auf dem Board in Rust (Roadmap): ja.
   Rust-Teile kommen fertig gebaut als signierte Binärdateien, Selbstbau als Opt-in; keine fertigen Docker-Images für
   Targets.
-- RG3 ja, rumqttd im Rust-Gateway, anstelle von amqtt im Python-Prozess. - RG4
-Go bleibt also draußen und ja: kein Go; die GUI bleibt Qt.
+- RG3 ja, rumqttd im Rust-Gateway, anstelle von amqtt im Python-Prozess.
+- RG4 Go bleibt also draußen und ja: kein Go; die GUI bleibt Qt.
 - RG5 Warum ist der Qdrant-Client Python, wenn Qdrant Rust ist? Nicht widersprochen: Die lokale Wissensbasis zieht auf
   Qdrant Edge um; der alte Speicher wird ohne neue Embeddings übernommen und bleibt, bis die Person ihn löscht.
 
@@ -3503,8 +3475,7 @@ Steht jetzt in: [GUI und der Weg der Person](#gui-und-der-weg-der-person),
 2026-10-17, beantwortet 10:18 UTC (Welle 6: Befunde V1 bis V6 und Fragen Q1 bis Q7); 10b um 10:25 UTC.
 
 - V1 Der Chat zeigt Befehle, die für die KI gedacht sind: Die KI muss sie an die Person durchreichen, sodass der Befehl
-  im Hintergrund schon bereitsteht und „zulassen ...?“ mit kurzer Erklärung ihn bei Ja ausführt; dasselbe gilt für das
-  Mojo-Fenster. Nicht widersprochen: nur aus einem geschlossenen Katalog, Löschungen listen weiter alles, Passwörter in
+  im Hintergrund schon bereitsteht und „zulassen ...?“ mit kurzer Erklärung ihn bei Ja ausführt; dasselbe gilt für das Mojo-Fenster. Nicht widersprochen: nur aus einem geschlossenen Katalog, Löschungen listen weiter alles, Passwörter in
   einem verdeckten Feld, nein vorausgewählt.
 - V2 die 52 von Hand geschriebenen Menüpfade nach Best Practice umsetzen: Pfade kommen aus den echten
   Menübeschriftungen.
@@ -3512,11 +3483,9 @@ Steht jetzt in: [GUI und der Weg der Person](#gui-und-der-weg-der-person),
 - V4 Was externe KI-Apps tun, erscheint in einem eigenen Bereich desselben Fensters: der Chat und eine eigene
   Ditto-Konsole, jeder Bereich ein- und ausblendbar und mit der Maus in der Größe veränderbar; der vorhandene Weg wird
   angeschlossen.
-- V5 Alles Vorhandene, das nicht verdrahtet ist, wird verdrahtet und geprüft, ob es funktioniert, vollständig ist oder
-  verbessert werden muss.
+- V5 Alles Vorhandene, das nicht verdrahtet ist, wird verdrahtet und geprüft, ob es funktioniert, vollständig ist oder verbessert werden muss.
 - V6 Fachbegriffe bekommen beim Darüberfahren einen Tooltip mit Erklärung und einem Link zur besten Quelle.
-- Q1 „du“ oder „Sie“? Empfohlen „du“. Antwort: „du“ oder „Sie“ wird beim ersten Start der Software abgefragt (in
-  den Optionen änderbar).
+- Q1 „du“ oder „Sie“? Empfohlen „du“. Antwort: „du“ oder „Sie“ wird beim ersten Start der Software abgefragt (in den Optionen änderbar).
 - Q2 Die KI-Verwaltung ins Ditto-Menü mit „Ditto einrichten...“ zuerst, Werkzeuge mit Untermenüs? Empfohlen ja.
   Antwort: ja.
 - Q3 Der Dialog für Tool-Freigaben in „Ditto einrichten...“ und bei der ersten Verbindung einer KI-App, nicht beim
@@ -3555,8 +3524,7 @@ beantwortet.
 - A5 Der System-SSH-Rückfall ein voller zweiter Transport (warten, fortsetzen, losgelöste Installation)? ja.
 - A6 Die Hugging-Face-Downloads der GUI über den geprüften Fetcher, der alte Cache mit optionaler Übernahme nutzbar?
   ja.
-- Im selben Austausch, außerhalb der A-Fragen: Punkt 7 (U7) der nie eingeschaltete Enterprise-Modus: geplant; Punkt 9 (U9) die Vier-Modul-Pipeline, die niemand mehr ausführt: Die Vier-Modul-Architektur war gut, warum soll sie
-  jetzt weg, und build.sh MUSS die vier Templates nutzen, build.sh ist ein Orchestrator. Entschieden: Die
+- Im selben Austausch, außerhalb der A-Fragen: Punkt 7 (U7) der nie eingeschaltete Enterprise-Modus: geplant; Punkt 9 (U9) die Vier-Modul-Pipeline, die niemand mehr ausführt: Die Vier-Modul-Architektur war gut, warum soll sie jetzt weg, und build.sh MUSS die vier Templates nutzen, build.sh ist ein Orchestrator. Entschieden: Die
   vier Stufenmodule sind der Build und tragen seine Anweisungen; der Runner orchestriert sie nur, je Stufe
   fortsetzbar, mit einem Platz für die Rotation; Benchmarks laufen auf dem Board.
 - Nicht widersprochen: Jeder Umbau behält das Verhalten und wird vorher durch Charakterisierungstests festgehalten.
@@ -3572,11 +3540,9 @@ Steht jetzt in: [Repository, Schichten und Konsolidierung](#repository-schichten
 
 <a id="decision-round-12"></a>
 2026-10-17, 15:11 bis 15:18 UTC: die Liste der Entfernungen. Das Gespräch nummeriert diese Runde nicht; das Repository
-gibt ihr die 12. Die Bitte, „1–6, 8, 10–13“ nur nach Nummer zu löschen, wurde abgelehnt: Freigeben geht nicht, ohne zu
-sehen, was gelöscht werden soll; also zeigt jede Löschanfrage die genaue Liste.
+gibt ihr die 12. Die Bitte, „1–6, 8, 10–13“ nur nach Nummer zu löschen, wurde abgelehnt: Freigeben geht nicht, ohne zu sehen, was gelöscht werden soll; also zeigt jede Löschanfrage die genaue Liste.
 
-- Punkt 1 der eigene Probe-Worker der GUI: löschen. Punkt 2 die doppelte Link-Rückfrage: nicht doppeln, löschen, wenn
-  nicht verdrahtbar. Punkt 3 alte Textschlüssel: löschen.
+- Punkt 1 der eigene Probe-Worker der GUI: löschen. Punkt 2 die doppelte Link-Rückfrage: nicht doppeln, löschen, wenn nicht verdrahtbar. Punkt 3 alte Textschlüssel: löschen.
 - Punkt 4 und die Regel R0: Warum wurde etwas neu gebaut, das es schon gab? Immer erst Recon, was schon da ist, bevor
   das Gleiche daneben gebaut wird, schauen, was eine Änderung berührt und was verdrahtet werden muss; fertig heißt
   verdrahtet und funktional (getestet). Die älteren Schlüssel gewinnen.
@@ -3584,11 +3550,10 @@ sehen, was gelöscht werden soll; also zeigt jede Löschanfrage die genaue Liste
   BuildEngine), und der Builder zeigt CPU und Speicher des laufenden Containers; das Enterprise-Gerüst bleibt als
   geplant; eine Prüfung der Zugangsdaten; neuer Code nutzt die ursprünglichen Prüf-Helfer, nur echte Dubletten gehen.
 - Punkt 9: nicht als eigener Punkt in der Aufzählung (die vier Module wurden als U9 entschieden).
-- Punkt 11 `NetworkGuard`: verdrahten, falls brauchbar; wenn nicht, muss etwas Neueres seine Aufgabe schon erledigen,
-  ersatzlos streichen geht gar nicht; entfernt mit dem Nachweis, dass der festgelegte Downloader seine Aufgabe
+- Punkt 11 `NetworkGuard`: verdrahten, falls brauchbar; wenn nicht, muss etwas Neueres seine Aufgabe schon erledigen, ersatzlos streichen geht gar nicht; entfernt mit dem Nachweis, dass der festgelegte Downloader seine Aufgabe
   übernimmt.
-- Punkt 12 das Rauchtest-Skript: mit dem aktuellen Plan (der Blaupause) abgleichen, dann löschen. Punkt 13
-  kleine Helfer: anpassen und verdrahten, was brauchbar ist, den Rest löschen.
+- Punkt 12 das Rauchtest-Skript: mit dem aktuellen Plan (der Blaupause) abgleichen, dann löschen. Punkt 13 kleine
+  Helfer: anpassen und verdrahten, was brauchbar ist, den Rest löschen.
 
 Steht jetzt in: [Repository, Schichten und Konsolidierung](#repository-schichten-und-konsolidierung),
 [Build-Pipeline und Target-Module](#build-pipeline-und-target-module)
@@ -3623,15 +3588,13 @@ vorgeschlagen ein eigener Build-Worker mit GUI, CLI und MCP als Clients, keine M
   SSH und SCP (Celery bleibt ganz draußen); Secrets: was fehlt, wird umgesetzt, der Vorschlag ist angenommen
   (Vault und CyberArk als Quellen im Enterprise-Modus, Werte nur im Speicher, jeder Abruf protokolliert).
 - Q1 Eine Person und ein PC als Hauptfall mit Enterprise als zusätzlichem Modus, oder Enterprise als gleichwertiges
-  Ziel? Antwort: ja, Standard ist der private Modus, Enterprise ein optionaler Modus, in den Optionen umstellbar und schon
-  im Installer vorab wählbar.
+  Ziel? Antwort: ja, Standard ist der private Modus, Enterprise ein optionaler Modus, in den Optionen umstellbar und schon im Installer vorab wählbar.
 - Q2 Der Build-Worker gleich nach Stufe C, nach Welle 6 oder nur auf die Roadmap? Antwort: direkt nach Stufe C.
 - Q3 Eine Warteschlange mit Zulassung nach RAM, CPU und Platz im Worker, ohne Celery, Kubernetes oder Nomad als
   optionale Ausführer auf der Roadmap? Antwort: ja.
 - Q4 Eine Firma baut die Cluster-Images selbst aus den Dockerfiles in ihre eigene Registry, fest per Digest; das
   Projekt veröffentlicht keine Images? Antwort: ja (Runde 15 engte ein, was „keine Images“ heißt).
-- Q5 Zuerst Vault, CyberArk danach; CyberArk über die Conjur-API oder den vorhandenen Helfer-Weg? Antwort: CyberArk über
-  die Conjur-API als Enterprise-Lösung (für Privat als Opt-in angeboten), die Keyring-Lösung des Frameworks für Privat.
+- Q5 Zuerst Vault, CyberArk danach; CyberArk über die Conjur-API oder den vorhandenen Helfer-Weg? Antwort: CyberArk über die Conjur-API als Enterprise-Lösung (für Privat als Opt-in angeboten), die Keyring-Lösung des Frameworks für Privat.
 - Q6 Ein nur lesender Recon- und Entwurfslauf vor dem Bau? Antwort: ja, immer erst ein Recon.
 - Die täglichen Mails über fehlgeschlagene CI: behoben (der nächtliche Lauf hält Secrets nur im Speicher, ein
   Wächtertest).
@@ -3651,8 +3614,7 @@ Build-Hosts und Secrets.
 - Images: „veröffentlichen“ hieß, dass keine Images in den gemeinsamen Hub kommen, in den Leute ihre Targets laden; wer
   sein eigenes Artefakt in ein Image packt, veröffentlicht es nicht, und das ist nicht verboten, sondern soll einfacher
   werden. 17:48: Zu den Images bestätigte der Maintainer, dass es so stimmt.
-- Q1 `development` nach main mergen, sobald die CI grün ist? Antwort: ja; der Maintainer schließt keinen PR selbst, das übernimmt
-  der Assistent. Die Merge-Art wurde später durch Fast-Forward auf das Wort des Maintainers ersetzt.
+- Q1 `development` nach main mergen, sobald die CI grün ist? Antwort: ja; der Maintainer schließt keinen PR selbst, das übernimmt der Assistent. Die Merge-Art wurde später durch Fast-Forward auf das Wort des Maintainers ersetzt.
 - Q2 Das umbenannte Repository zur Sitzung hinzufügen: Der Maintainer wollte es prüfen.
 - Q3 „MVP ist SSH und SCP“ gelesen als Bauen auf einem anderen Rechner über SSH? Antwort: nein: Das Artefakt,
   das die Person im Docker-Build erzeugt hat, der das Target nachbildet, geht per SCP auf das Board und wird per SSH
@@ -3686,9 +3648,7 @@ Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-mo
   starten, wird der Build mit Grund abgelehnt, ohne Rückfall; eine laufende Konvertierung übersteht Stopp oder Update;
   künftig die Heimat des lokalen API-Servers? ja.
 - Q4 Ctrl+C beendet nur das Zuschauen; das Schließen der GUI lässt Builds weiterlaufen; die Builds einer KI-App werden
-  abgebrochen, wenn sie sich trennt; Dittos Builds laufen weiter? Empfohlen ja. Antwort: ja, aber kein Abbruch bei
-  einer Trennung; stattdessen wird das erneute Verbinden ermöglicht, denn die Zeit der Person ist kostbar, und ein Lauf,
-  der kurz vor dem Ende abbricht, ist ärgerlich. Entschieden: Der Build einer KI-App läuft weiter, wenn sie sich trennt oder abstürzt,
+  abgebrochen, wenn sie sich trennt; Dittos Builds laufen weiter? Empfohlen ja. Antwort: ja, aber kein Abbruch bei einer Trennung; stattdessen wird das erneute Verbinden ermöglicht, denn die Zeit der Person ist kostbar, und ein Lauf, der kurz vor dem Ende abbricht, ist ärgerlich. Entschieden: Der Build einer KI-App läuft weiter, wenn sie sich trennt oder abstürzt,
   und die App oder die Person verbindet sich neu und verfolgt ihn (das ersetzte den Abbruch beim Trennen aus Runde 2;
   das Kürzel G4 des Arbeitsprotokolls).
 - Q5 Ein gesperrter Tresor wartet auf die Person, eine KI entsperrt nie; GUI und CLI geben ihre Einstellungen weiter,
@@ -3696,15 +3656,13 @@ Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-mo
 - Q6 Zuerst nur Modell-Builds in der Warteschlange; eigene Builds warten bei knappen Mitteln, werden nie abgelehnt;
   bei gleicher Priorität die Person vor der KI? ja.
 - Q7 Jede Person darf den Modus umstellen; eine Auswahl im Installer, `--mode=` headless; die Sprache zuerst gefragt;
-  Enterprise legt die alten „Advanced“-Ordner nicht mehr an? Antwort: ja, zwischen Privat und Enterprise muss man umstellen
-  können (vielleicht später mit einem Lizenzschlüssel, der Enterprise aktiviert, aber das kommt später).
+  Enterprise legt die alten „Advanced“-Ordner nicht mehr an? Antwort: ja, zwischen Privat und Enterprise muss man umstellen können (vielleicht später mit einem Lizenzschlüssel, der Enterprise aktiviert, aber das kommt später).
 - Q8 Das Community-Repository einrichten (README in beiden Sprachen, `contributions/`, ein Prüf-Workflow; der
   Index-Schlüssel auf dem PC des Maintainers erzeugt)? ja.
 - 9 (der eigene Punkt des Maintainers): Ein Model-Zoo für Targets war geplant, der die Liste fertiger Templates aus dem
   Repository holt; die meisten Targets müssen aus der Community kommen, da Module nur für Hardware gebaut werden, die
   sich testen lässt.
-- U9-Nachtrag (18:00): Die alte Datei aus der alten Version wird ganz gelesen; so war es gedacht und angeblich auch
-  schon einmal umgesetzt. Entschieden: Der ursprüngliche Entwurf ist bindend: Jedes der vier Module läuft wieder
+- U9-Nachtrag (18:00): Die alte Datei aus der alten Version wird ganz gelesen; so war es gedacht und angeblich auch schon einmal umgesetzt. Entschieden: Der ursprüngliche Entwurf ist bindend: Jedes der vier Module läuft wieder
   allein mit seinen Optionen; das Konvertier-Modul bekommt, was Version 1.x versprach (Formaterkennung,
   Integritätsprüfungen, Statistik, ein Funktionstest); was es gab, wird aus der git-Historie zurückgeholt, nicht neu
   gebaut.
@@ -3830,15 +3788,13 @@ Steht jetzt in: [Updates, Sicherungen und Board-Images (geplant)](#updates-siche
   Framework, c) beides? Empfohlen c. Antwort: Option c. Die Liste ist der Standard, die Datei auf der Boot-Partition für
   Boards, die beim ersten Start eine feste Adresse brauchen.
 - P2 Betriebssystem-Updates ohne geprüfte Sicherung: a) mit Warnung laufen, b) warten, c) warten, außer die Person setzt
-  je Board einen Haken; höchstes Alter der Sicherung 8 Tage? Empfohlen c. Antwort: c, und x Tage (von der Person einstellbar,
-  Standard 14 Tage). Nur die Person setzt den Haken.
+  je Board einen Haken; höchstes Alter der Sicherung 8 Tage? Empfohlen c. Antwort: c, und x Tage (von der Person einstellbar, Standard 14 Tage). Nur die Person setzt den Haken.
 - P3 Welcher eigene Code des Maintainers gehen darf: der git-Update-Weg, das geordnete Herunterfahren, die Kurzbefehle,
   PiShrink? Antwort: a, b und c behalten; PiShrink kann raus, wenn es keinen Nutzen mehr hat. Nicht widersprochen:
   Die Kurzbefehle sind ein Opt-in bei der Einrichtung.
 - P4 Aus dieser Antwort entschieden: Die eigenen Images des Frameworks entstehen in einem Bauer ohne Rechte; das
   festgelegte PiShrink bleibt nur für rohe Kartenabbilder, die von außen kommen.
-- P5 `DeploymentManager.trust_host` entfernen, das Vertrauen ohne Audit-Eintrag schreibt? Empfohlen ja. Antwort: nur entfernen,
-  wenn komplett unbrauchbar, sonst verdrahten. Es ist ein Delegat nur für die Person an den
+- P5 `DeploymentManager.trust_host` entfernen, das Vertrauen ohne Audit-Eintrag schreibt? Empfohlen ja. Antwort: nur entfernen, wenn komplett unbrauchbar, sonst verdrahten. Es ist ein Delegat nur für die Person an den
   protokollierenden Schreiber.
 - P6 Nach einem bestätigten neuen Host-Schlüssel ziehen die Daten des Boards zu seiner neuen Geräte-ID um? Antwort:
   ja.
@@ -3857,29 +3813,24 @@ bis Q4); Punkt 15 um 09:05 UTC geklärt.
   nutzen ebenfalls Gewichte (Bildmodelle, in `.hef` umgewandelt und wo nötig quantisiert), die Probe liest die
   Hailo-Architektur, damit ein Server für den Chip gebaut wird, und Hailo-10 wird auch unterstützt. Poetry wurde schon
   durch uv ersetzt.
-- 1 Lose Wissensdateien soll es nicht geben; sie werden thematisch in Ordner sortiert, denn Wissen gehört immer
-  zu einem Thema oder Target. 2 Veraltetes Wissen wird per Upsert ersetzt; gecrawlte Dokumente landen direkt im
+- 1 Lose Wissensdateien soll es nicht geben; sie werden thematisch in Ordner sortiert, denn Wissen gehört immer zu einem Thema oder Target. 2 Veraltetes Wissen wird per Upsert ersetzt; gecrawlte Dokumente landen direkt im
   lokalen RAG.
 - 3 Docker per Skript aus dem Internet ohne Prüfsumme installiert: mit Prüfsumme (Dockers Paketquelle mit
   geprüftem Schlüssel). 4 Ein Fehlschlag von hadolint als übersprungen gemeldet: wird behoben.
-- 5 llama.cpp ohne festen Stand geklont: llama.cpp klonen, ja, aber vor dem Bau auf die Hardware-Flags anpassen (das
-  soll builder.py anhand der Ergebnisdatei der Hardware-Probe tun). Die Probe des Boards geht in jeden Build.
+- 5 llama.cpp ohne festen Stand geklont: llama.cpp klonen, ja, aber vor dem Bau auf die Hardware-Flags anpassen (das soll builder.py anhand der Ergebnisdatei der Hardware-Probe tun). Die Probe des Boards geht in jeden Build.
 - 6 bis 9 werden behoben: Das Deployment-Fenster liest die Container-Tabelle; ein Build bietet die Formate an, die sein
   Target erklärt; das Board-Wissen eines Target-Pakets erreicht den Empfänger; „Verwenden“ kopiert einen gleichen
   früheren Build.
 - 10 und Q2 Ungelesene Optimierungsprofile und Benchmark-Zeilen und eine veraltete Modellliste: entfernen (empfohlen)
   oder behalten? Antwort: nicht entfernen, sondern brauchbar machen und verdrahten, die Modellliste aktualisieren und in
   die Vorschläge des Builders einbauen; b) ja. Ungemessene Werte werden markiert.
-- 11 weitere Probe-Werte (Level-2-Cache, Vulkan, OpenCL): werden behoben; 12 die Prozentanzeige beim
-  Download: Prozentangabe einfügen; 13 ruff und ShellCheck auf Warnstufe: werden behoben; 14 das Rockchip-Image:
-  das bessere nehmen; der mehrstufige Build hatte einen Grund (und einen Namen: Multi-Stage-Build).
+- 11 weitere Probe-Werte (Level-2-Cache, Vulkan, OpenCL): werden behoben; 12 die Prozentanzeige beim Download:
+  Prozentangabe einfügen; 13 ruff und ShellCheck auf Warnstufe: werden behoben; 14 das Rockchip-Image: das bessere nehmen; der mehrstufige Build hatte einen Grund (und einen Namen: Multi-Stage-Build).
 - 15 Ein ARM-Bau-Rechner kann das Rockchip-Image nicht bauen. Erste Antwort: Ein Radxa-Target mit NPU und ARM-CPU
-  braucht ein eigenes Modul. 09:05: Auf einem ARM-Bau-Rechner läuft der GGUF-Weg nativ, RKLLM und RKNN werden nur
-  verwendet, wenn sie gebraucht werden, also eine NPU vorhanden ist. Ein NPU-Format nur mit dieser NPU in der Probe; RKLLM nur auf
+  braucht ein eigenes Modul. 09:05: Auf einem ARM-Bau-Rechner läuft der GGUF-Weg nativ, RKLLM und RKNN werden nur verwendet, wenn sie gebraucht werden, also eine NPU vorhanden ist. Ein NPU-Format nur mit dieser NPU in der Probe; RKLLM nur auf
   einem x86_64-Bau-Rechner (nicht widersprochen).
 - 16 Ein teilbarer Eintrag „Problem und Lösung“ je Board? Antwort: Was hat das mit llmcf zu tun; aber wo das Board
-  messbar zu heiß wird, warnen mit einer Empfehlung. 17 und Q4 Ein Bot, der neue Modelle vorschlägt: bei 17 ja, aber
-  nur als Bot, als getesteter Pull Request.
+  messbar zu heiß wird, warnen mit einer Empfehlung. 17 und Q4 Ein Bot, der neue Modelle vorschlägt: bei 17 ja, aber nur als Bot, als getesteter Pull Request.
 - Q1 und Q3 Die Befunde in eigenen Ketten: ja, siehe oben.
 - Nicht widersprochen (10:10): die Probe-Version 3.1.0, ein lokaler Hailo-Modellserver nur erkannt, zwei Targets
   `Hailo8` und `Hailo10`.
@@ -3898,9 +3849,7 @@ Steht jetzt in: [Wissensbasis und Deep Ingest](#wissensbasis-und-deep-ingest),
 - Hailo: Der Dataflow Compiler ist gated und wird nie eingebaut; llmcf sucht nur nach einem installierten, fragt nach
   seinem Pfad, wenn keiner gefunden wird, und sperrt mit Grund, was ihn braucht, bis er da ist. Q1 Welche
   Hailo-Hardware zuerst: das Target `Hailo8` zuerst, wo es sich testen lässt, `Hailo10` experimentell. Q2 Das
-  Bau-Image des Compilers: a) die Datei der Person im eigenen Image von llmcf, b) Hailos Suite-Image? Antwort: b (nur
-  weil es einfacher ist; am liebsten würde der Maintainer nur verwenden und kompilieren, was im Einzelfall gebraucht wird). Q3 Jetzt
-  keine GPU für die Optimierung: Vorschlag angenommen, jetzt nein, später ja. Q4
+  Bau-Image des Compilers: a) die Datei der Person im eigenen Image von llmcf, b) Hailos Suite-Image? Antwort: b (nur weil es einfacher ist; am liebsten würde der Maintainer nur verwenden und kompilieren, was im Einzelfall gebraucht wird). Q3 Jetzt keine GPU für die Optimierung: Vorschlag angenommen, jetzt nein, später ja. Q4
   Hailo-Messungen bleiben lokal, Pakete sagen nur „getestet auf“: ja, angenommen.
 - L-NET Namen im Heimnetz im Offline-Modus: a) auflösen und nach der Adresse beurteilen, Tailscale bleibt nicht lokal
   (empfohlen), b) wie a mit Tailscale lokal, c) so lassen? Antwort: b, aber Headscale läuft lokal im Heimnetz, während
@@ -3927,8 +3876,7 @@ Steht jetzt in: [Offline-Modus und das eigene Netz](#offline-modus-und-das-eigen
   niemand von Hugging Face laden, also muss ein Öffnen-Dialog die Person eine lokale Datei nehmen lassen (vorab geladen,
   nachgeladen oder aus einem früheren Build). Die CLI zeigt dieselbe Liste; eine KI wählt nur unter Modellen, die schon
   da sind.
-- Q2 Tokens dürfen das Gerät nie verlassen; will Hugging Face ein Token, geht es den offiziellen (verschlüsselten) Weg,
-  den HF als Standard nutzt, und es wird nichts mitgesendet, was nicht unbedingt sein muss. Kein impliziter Token und keine
+- Q2 Tokens dürfen das Gerät nie verlassen; will Hugging Face ein Token, geht es den offiziellen (verschlüsselten) Weg, den HF als Standard nutzt, und es wird nichts mitgesendet, was nicht unbedingt sein muss. Kein impliziter Token und keine
   Telemetrie für irgendeine Bibliothek.
 - Q3 alle schreiben in die Registry und/oder in audit.db, damit es eine SSOT-Basis gibt: eine Audit-Senke für
   Board-Entscheidungen.
@@ -3963,8 +3911,7 @@ Steht jetzt in: [Offline-Modus und das eigene Netz](#offline-modus-und-das-eigen
   ja.
 - Q3 Die „lokal“-Ausnahme einer Person: a) überall gleich, Datenschutz-Filter für diesen Server aus (empfohlen), b) nur
   für den Offline-Modus, der Filter bleibt an? Option b.
-- Q4 Ein Name mit privater IPv4 und öffentlicher IPv6 zählt als lokal, verbunden nur über die lokalen Adressen? ja, Vorschlag
-  angenommen.
+- Q4 Ein Name mit privater IPv4 und öffentlicher IPv6 zählt als lokal, verbunden nur über die lokalen Adressen? ja, Vorschlag angenommen.
 - Q5 Ein Crawl, den die Person startet, darf offline das eigene Netz erreichen, außer Link-Local- und
   Cloud-Metadaten-Adressen? ja.
 - Nicht widersprochen (um 20:11 angekündigt): Die Umleitung des llama.cpp-Repositorys folgt der Offline-Regel, muss also
@@ -4012,16 +3959,14 @@ Steht jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattfor
 <a id="decision-round-29"></a>
 2026-10-29, beantwortet 15:33 UTC, zum Bericht über die Dokumente des Maintainers zur Kontext-Kompression.
 
-- Q1 Das Hauptziel: weniger Cloud-Kosten, oder ein kleines lokales Modell, das nicht überläuft? Antwort: weniger Kosten
-  bei Cloud-Anbietern, und Dittos lokaler KV-Cache (bei einem lokalen Modell) soll nicht so schnell überlaufen.
+- Q1 Das Hauptziel: weniger Cloud-Kosten, oder ein kleines lokales Modell, das nicht überläuft? Antwort: weniger Kosten bei Cloud-Anbietern, und Dittos lokaler KV-Cache (bei einem lokalen Modell) soll nicht so schnell überlaufen.
 - Q2 Soll Ditto alte Gespräche als Archiv behalten, wie lange, wer darf lesen? Antwort: Jeder, der den Ditto-Harness
   nutzt, darf darin lesen; behalten wird nur, was llmcf und das Erstellen von Projekten, Templates und den Assistenten
   betrifft, nie private Gespräche der Person; durchsuchbar, behalten, bis die Person es löscht oder neueres Wissen es
   ersetzt.
-- Q3 Kontextgrenze und Kompaktierung je Modell? ja, je nach Modell. -
-Q4 Die Cache-Lebensdauer eine Einstellung? ja, einstellbar, aber nach den verfügbaren Hardware-Ressourcen ausgerichtet und mit einer
-  weichen Obergrenze. - Q5 LLMLingua-2? ja, wenn
-möglich, aber nicht im Repo, sondern bei Bedarf aus der Originalquelle nachgeladen (idempotent, nur wenn nicht vorhanden).
+- Q3 Kontextgrenze und Kompaktierung je Modell? ja, je nach Modell.
+- Q4 Die Cache-Lebensdauer eine Einstellung? ja, einstellbar, aber nach den verfügbaren Hardware-Ressourcen ausgerichtet und mit einer weichen Obergrenze.
+- Q5 LLMLingua-2? ja, wenn möglich, aber nicht im Repo, sondern bei Bedarf aus der Originalquelle nachgeladen (idempotent, nur wenn nicht vorhanden).
 - Q6 Die Idee token-shield verfolgen? Antwort: übernehmen, was dem Framework hilft, und vielleicht etwas nach dem
   Deploy auf dem Target nutzen: eine tokensparende Middleware für das Modell, das llmcf gebaut hat, angeboten als
   fertiges Deployment mit einem Harness (Chimera als Beispiel), Sprache und vielleicht Bild.
@@ -4035,8 +3980,7 @@ Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-loka
 2026-10-29, beantwortet 15:43 UTC (die erste Antwort um 15:41 war als Antwort zu Chimera gelesen und wurde wiederholt).
 
 - Mojos Notiz zu einem offenen Oracle-Lauf: (1) sie verfällt nach einer Stunde, (2) `--miracle --json` und `doctor
-  --fix` löschen sie ohne Logo, (3) ebenso ein Miracle in der GUI, (4) ihre Funktionen werfen nie. Antwort: ja, Ablauf
-  nach einer Stunde; 2. ja; 3. ja; 4. ja.
+  --fix` löschen sie ohne Logo, (3) ebenso ein Miracle in der GUI, (4) ihre Funktionen werfen nie. Antwort: ja, Ablauf nach einer Stunde; 2. ja; 3. ja; 4. ja.
 
 Steht jetzt in: [Mojo, der Gesundheitscheck](#mojo-der-gesundheitscheck)
 
@@ -4075,8 +4019,7 @@ Steht jetzt in: [Auf dem Board: Gateway, Sprache und MCP (geplant)](#auf-dem-boa
 - Board Q5 Ob das LLM auf dem Board läuft? zuerst entscheidet die Person, dann die Grenzen der Hardware.
 - Board Q6 Ein Pull Request mit dem Fix für einen in Chimera gefundenen Fehler: Die Sitzung konnte dort nicht pushen,
   also spielte der Maintainer den Patch selbst ein (außerhalb von llmcf).
-- Kontext Q1 Rund 150 Zeilen von LLMLingua-2 portieren: LLMLingua-2: 150 Zeilen sind kein fertiges LLM, das ins Repo gelegt
-  wird; das ist in Ordnung so. Kontext Q2 Archiv: es gibt ein RAG (Qdrant Edge): das
+- Kontext Q1 Rund 150 Zeilen von LLMLingua-2 portieren: LLMLingua-2: 150 Zeilen sind kein fertiges LLM, das ins Repo gelegt wird; das ist in Ordnung so. Kontext Q2 Archiv: es gibt ein RAG (Qdrant Edge): das
   Archiv im Speicher der Wissensbasis. Kontext Q3 Neueres Wissen: echtes Upsert. Kontext Q4 das Kontextfenster:
   lokal aus der gemessenen Hardware, API-Modelle je Modell, wo möglich beim Server abgefragt. Kontext Q5 Cloud-Caching
   folgt dem eigenen Caching jedes Anbieters und seinen veröffentlichten Vorlagen. Kontext Q6 Rust wenn möglich immer bevorzugen (nicht widersprochen: alles auf dem Board ist Rust, llmcf auf dem PC bleibt Python).
@@ -4108,8 +4051,7 @@ Steht jetzt in: [Auf dem Board: Gateway, Sprache und MCP (geplant)](#auf-dem-boa
   laufen; das Paket geht per SSH mit einem Installer, der alles nachlädt und einrichtet, idempotent; jedes Modell (LLM,
   whisper, Sprache, Bild) wird in einem eigenen Schritt cross-kompiliert und zusammen mit dem Harness und der Middleware
   von einem Installer auf dem Gerät ausgerollt. 19:41, zur Lesart des Assistenten (offline ist das Paket vollständig,
-  online nur, was das Manifest festlegt, der Harness mit eigenem Installer unter eigenem Benutzer): ja, so war es
-  gemeint, als neue Funktion oder Erweiterung des Bestehenden; zuerst Recon, nie ein Duplikat, und immer gegen den Bauplan
+  online nur, was das Manifest festlegt, der Harness mit eigenem Installer unter eigenem Benutzer): ja, so war es gemeint, als neue Funktion oder Erweiterung des Bestehenden; zuerst Recon, nie ein Duplikat, und immer gegen den Bauplan
   gebaut.
 
 Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-lokale-laufzeit-und-die-llm-schicht),
@@ -4124,9 +4066,7 @@ Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-loka
 - Die Blaupause ist eine Sammlung aus drei Dateien: DESIGN beschreibt das Projekt, jedes Bauteil und jede Entscheidung mit
   Begründung (was, wie, warum); ROADMAP, was kommt; CHANGELOG, was war, nach keepachangelog.com, mit Zeitstempel und
   Version bei jedem Eintrag. Alle drei haben deutsche Zwillinge; `docs/BLUEPRINT.md` ist ihr kurzer Index.
-- Zu den vorgeschlagenen `3.1.0-dev`-Einträgen unter „Unreleased“: Unreleased gehört nicht in den Changelog, sondern in
-  die Roadmap; in den Changelog kommt nur, was fertig ist, also verdrahtet, getestet und committet (Changelog und Code werden
-  zusammen committet). Ein fertiger Punkt verlässt die Roadmap im Commit, der seinen Changelog-Eintrag
+- Zu den vorgeschlagenen `3.1.0-dev`-Einträgen unter „Unreleased“: Unreleased gehört nicht in den Changelog, sondern in die Roadmap; in den Changelog kommt nur, was fertig ist, also verdrahtet, getestet und committet (Changelog und Code werden zusammen committet). Ein fertiger Punkt verlässt die Roadmap im Commit, der seinen Changelog-Eintrag
   schreibt.
 - Nicht widersprochen: Das neu aufgebaute Changelog beginnt bei 3.1.0, mit der Version im selben Commit angehoben.
 
@@ -4191,9 +4131,7 @@ Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
 <a id="decision-round-38"></a>
 2026-10-30, 06:15 UTC.
 
-- Zu den Flags: Alle bestehenden Flags müssen erkannt und das passende verwendet werden können; würden
-  llama.cpp fürs Board wichtige Beschleunigungen (wie dotprod und fp16) fehlen, wäre das ein Fehler by Design. Dank
-  für das Finden und Beheben. Jede CPU-Eigenschaft, die das festgelegte llama.cpp nutzen kann, wird von allen drei
+- Zu den Flags: Alle bestehenden Flags müssen erkannt und das passende verwendet werden können; würden llama.cpp fürs Board wichtige Beschleunigungen (wie dotprod und fp16) fehlen, wäre das ein Fehler by Design. Dank für das Finden und Beheben. Jede CPU-Eigenschaft, die das festgelegte llama.cpp nutzen kann, wird von allen drei
   Probes erkannt und von einem Planer geplant; ein Abdeckungstest schlägt bei einer unbekannten neuen Option fehl; Plan
   und Manifest nennen die genutzten Eigenschaften und die, die das Board hat, der Build aber nicht nutzen kann, mit
   Grund.
@@ -4215,10 +4153,7 @@ Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-mo
 <a id="decision-round-40"></a>
 2026-10-30, 09:51 UTC.
 
-- Über einen Marker oder ein Flag muss sich erkennen lassen, wenn ein Build abgeschlossen ist (er muss dann enden,
-  wenn er fertig ist, nicht wegen eines Timeouts oder Leerlauf-Timeouts), und es muss sich über MQTT melden lassen, damit das LLM
-  und die Person, die darauf warten, die Benachrichtigung bekommen (und beim LLM ein Turn ausgelöst wird, etwa
-  eine Prüfung oder der nächste Schritt wie Verpacken oder Deployen).
+- Über einen Marker oder ein Flag muss sich erkennen lassen, wenn ein Build abgeschlossen ist (er muss dann enden, wenn er fertig ist, nicht wegen eines Timeouts oder Leerlauf-Timeouts), und es muss sich über MQTT melden lassen, damit das LLM und die Person, die darauf warten, die Benachrichtigung bekommen (und beim LLM ein Turn ausgelöst wird, etwa eine Prüfung oder der nächste Schritt wie Verpacken oder Deployen).
   Entschieden: Der Stufen-Runner schreibt als letzten Schritt einen Abschlussdatensatz mit einem Endgrund (done,
   failed, cancelled, soft_cap, idle); ein fertiger Build wird nie von einer Uhr gestoppt; eine Chat-Feed-Zeile je Build;
   eine MQTT-Türklingel an den Broker der Person, nur von der Person eingestellt; Ditto bekommt einen Turn, um das
@@ -4255,14 +4190,11 @@ Steht jetzt in: [Tests, CI und die Windows-Fallen](#tests-ci-und-die-windows-fal
 
 - Q1 `build start --follow` endet mit Code 2, wenn jemand anderes den Build abbricht? ja, richtig.
 - Q2 Nur der Stufen-Runner schreibt den Abschlussdatensatz, geprüft gegen den echten Exit-Code? ja, bitte absichern. Zuerst als versiegelter Datensatz gebaut; Runde 46 ersetzte das Siegel (kein Schlüssel im Container).
-- Q3 Mojos Türklingel-Zeile ohne die Broker-Adresse für eine KI? mit Adresse, denn Transparenz hilft hier dem Menschen,
-  Fehler zu beheben (nie Benutzername oder Passwort, nicht widersprochen).
+- Q3 Mojos Türklingel-Zeile ohne die Broker-Adresse für eine KI? mit Adresse, denn Transparenz hilft hier dem Menschen, Fehler zu beheben (nie Benutzername oder Passwort, nicht widersprochen).
 - Q4 Jetzt 3.3.0, 3.4.0 LoRA und große Modelle, 3.5.0 Lieferkette? passt (3.3.0 wurde später eingefroren, und
   neue Arbeit kam unter 3.4.0).
-- Q5 GitHubs Cache-Kontingent war erschöpft: den pip-Cache abschalten oder das Kontingent erhöhen? den pip-Cache
-  vorübergehend abschalten.
-- Q6, Q7 Eine Löschung meldet „erledigt“, obwohl etwas übrig blieb? Q6 war keine Frage; zu Q7: „erledigt“ wird nur gemeldet,
-  wenn es stimmt, mit einer transparenten und ehrlichen Meldung samt dem Pfad zum Löschen von Hand.
+- Q5 GitHubs Cache-Kontingent war erschöpft: den pip-Cache abschalten oder das Kontingent erhöhen? den pip-Cache vorübergehend abschalten.
+- Q6, Q7 Eine Löschung meldet „erledigt“, obwohl etwas übrig blieb? Q6 war keine Frage; zu Q7: „erledigt“ wird nur gemeldet, wenn es stimmt, mit einer transparenten und ehrlichen Meldung samt dem Pfad zum Löschen von Hand.
 
 Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-module),
 [MCP-Server, Tools und Berechtigungen](#mcp-server-tools-und-berechtigungen),
@@ -4276,8 +4208,7 @@ Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-mo
 
 - Q1 Ein Modul konnte den Schlüssel des Siegels aus dem Speicher des Runners lesen: die Modul-Skripte unter einem
   eigenen Benutzer ausführen (braucht das Recht zum Benutzerwechsel im Container), oder die dokumentierte Grenze
-  behalten? Antwort: ja, ein eigener Benutzer für den Runner, nur mit den Rechten, die er wirklich braucht, aber es
-  muss sichergestellt sein, dass er sie auch hat; dasselbe gilt für den Container. Der Runner behält nur die zwei
+  behalten? Antwort: ja, ein eigener Benutzer für den Runner, nur mit den Rechten, die er wirklich braucht, aber es muss sichergestellt sein, dass er sie auch hat; dasselbe gilt für den Container. Der Runner behält nur die zwei
   Wechselrechte und prüft sie beim Start, ohne stillen Rückfall; der Host prüft den Container, bevor er „fertig“
   vertraut.
 
@@ -4317,8 +4248,7 @@ Steht jetzt in: [Zweck und Grundsätze](#zweck-und-grundsätze),
 <a id="decision-round-46"></a>
 2026-10-31, beantwortet 12:55 UTC; Nachträge um 13:03, 13:04 und 13:09 UTC.
 
-- Q1 Ein Target kann den Benutzerwechsel weiter über sein eigenes Dockerfile oder `build.sh` umgehen: ein Target,
-  das den Benutzerwechsel gezielt umgehen will, schafft das weiterhin, das soll unmöglich werden. Nicht
+- Q1 Ein Target kann den Benutzerwechsel weiter über sein eigenes Dockerfile oder `build.sh` umgehen: ein Target, das den Benutzerwechsel gezielt umgehen will, schafft das weiterhin, das soll unmöglich werden. Nicht
   widersprochen: eine nur lesbare Laufzeitschicht des Frameworks, vom Host eingehängt, Einstiegspunkt und Benutzer vom
   Host gesetzt, das `build.sh` eines Targets nie ausgeführt, die Reihenfolge der Stufen aus `target.yml`, kein
   Schlüssel im Container (der Abschlussdatensatz in einem Ordner, den nur der Runner schreiben kann).
@@ -4330,8 +4260,7 @@ Steht jetzt in: [Zweck und Grundsätze](#zweck-und-grundsätze),
 - 13:03: Ditto darf nicht ausgesperrt werden, Mojo erst recht nicht, aber es muss sicher und transparent sein. Nicht
   widersprochen: Ditto schreibt Targets weiter über den Assistenten mit denselben Prüfungen, nie die
   Laufzeitschicht; jede Ablehnung und Prüfung wird gezeigt und protokolliert.
-- 13:09: Mojo stellt eine veränderte Laufzeitschicht wieder her: Mojo ja, im Modus „miracle“ und dafür sind die Modi
-  oracle und miracle gedacht.
+- 13:09: Mojo stellt eine veränderte Laufzeitschicht wieder her: Mojo ja, im Modus „miracle“ und dafür sind die Modi oracle und miracle gedacht.
 
 Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-module),
 [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen),
@@ -4394,12 +4323,9 @@ Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-mo
 - Q1 Was auf dem Board läuft: a) zuerst ein erzeugter POSIX-sh-Installer, später das Rust-Programm `llmcf-install`
   (empfohlen), b) gleich Rust? der POSIX-sh-Installer, falls er sicher und Enterprise-konform ist, sonst muss es Rust sein. Nicht widersprochen: Jeder Root-Schritt ist eine typisierte Aktion, die nur `llmcf-install` in Rust ausführt;
   die Schritte ohne Rechte sind ein erzeugtes, signiertes, idempotentes sh-Programm.
-- Q2 Bausteine mit dem Assistenten erstellt und wie Target-Module als Pakete veröffentlicht? ja, als Paket mit einer
-  Anleitung, welche LLMs usw. genau gebraucht werden (ein STT-Modell mit besonderen Anforderungen, ein Vision-Modell, ein TTS-Modell
-  mit besonderem Format wie Sherpa oder anderem).
-- Q3 Nach den laufenden Ketten oder gleich parallel? Beantwortet mit a, da SSH und SCP schon zum Übertragen des Installers
-  gebraucht werden: danach. -
-Dropbear kann kein SCP, dafür muss OpenSSH genommen werden. Nicht widersprochen: llmcf nutzt kein scp,
+- Q2 Bausteine mit dem Assistenten erstellt und wie Target-Module als Pakete veröffentlicht? ja, als Paket mit einer Anleitung, welche LLMs usw. genau gebraucht werden (ein STT-Modell mit besonderen Anforderungen, ein Vision-Modell, ein TTS-Modell mit besonderem Format wie Sherpa oder anderem).
+- Q3 Nach den laufenden Ketten oder gleich parallel? Beantwortet mit a, da SSH und SCP schon zum Übertragen des Installers gebraucht werden: danach.
+- Dropbear kann kein SCP, dafür muss OpenSSH genommen werden. Nicht widersprochen: llmcf nutzt kein scp,
   Dateien gehen über die eigenen Dateioperationen des Tors; Dropbear bleibt im privaten Modus mit Warnung erlaubt, der
   Enterprise-Modus braucht OpenSSH.
 - Nicht widersprochen (2026-10-31 21:11 bis 2026-11-01 07:17): kein `prune` über die ganze Engine und ein eigener
@@ -4415,8 +4341,7 @@ Steht jetzt in: [Deployment auf Boards](#deployment-auf-boards),
 Beantwortet um 09:20 UTC; das Gespräch nummeriert diesen Satz nicht.
 
 - Q1 Enter bei der Modus-Frage des Installers behält den aktuellen Modus? Die Frage war für den Maintainer unklar (in Runde 51 neu gefragt).
-- Q2 Das fertige `setpriv` aus einem Release dieses Repositorys, von der CI gebaut? ja, wenn es ein Rust-Programm und damit kompiliert
-  und sicher ist. Das Framework schreibt `llmcf-setpriv` in Rust; das setpriv in C wird nur lokal
+- Q2 Das fertige `setpriv` aus einem Release dieses Repositorys, von der CI gebaut? ja, wenn es ein Rust-Programm und damit kompiliert und sicher ist. Das Framework schreibt `llmcf-setpriv` in Rust; das setpriv in C wird nur lokal
   gebaut.
 - Q3 Hat Dropbear im Software-Store von DietPi die Kennung 104? keine DietPi-Store-Kennungen; es kommt aus dem Paketmanager (apt, pacman usw.). Nicht widersprochen: `dropbear-initramfs` bleibt immer.
 - Q4 Ein fortgesetzter Build zeigt den Fortschritt wie `build start`? ja, wann immer möglich.
@@ -4434,8 +4359,7 @@ Steht jetzt in: [Build-Pipeline und Target-Module](#build-pipeline-und-target-mo
 - Q2 Unter Alpine entfernt `apk del` auch Bibliotheken, die nur Dropbear mitbrachte: a) nur stoppen und abschalten
   (empfohlen), b) mit den gelisteten Bibliotheken entfernen? Option a.
 - Q3 `bundle deploy` endet mit 1, wenn ein Board die Root-Schritte nicht ausführen kann: 1 behalten oder 0 mit Hinweis?
-  Antwort: Das Board muss die Root-Schritte ausführen können; was dafür nötig ist, muss llmcf oder der On-Target-Installer herstellen, wie
-  die Abhängigkeiten.. Die Root-Bereitschaft wird wie eine Abhängigkeit nach dem Ja der
+  Antwort: Das Board muss die Root-Schritte ausführen können; was dafür nötig ist, muss llmcf oder der On-Target-Installer herstellen, wie die Abhängigkeiten.. Die Root-Bereitschaft wird wie eine Abhängigkeit nach dem Ja der
   Person eingerichtet, mit gezeigtem Plan (Standard nein).
 - 15:57: Keine Mails über fehlgeschlagene CI mehr: Fehler werden gefunden und behoben oder ein nicht behebbarer Test
   abgeschaltet; Ketten folgen vor jedem Push einer festen Windows-Regel (nicht widersprochen).
@@ -4451,8 +4375,7 @@ Steht jetzt in: [Build-Dienst, Warteschlange und Modi (geplant)](#build-dienst-w
 
 - Q1 Wann die Portierung auf Windows: gleich nach der Root-Bereitschaft (empfohlen)? Q2 Welche Geräte zuerst: a) x64
   mit RTX-GPU (empfohlen), b) ein Ryzen-Z1-Handheld, c) Windows on ARM, d) alle drei? Q3 Soll das Befehlstor in Rust
-  später auch unter Linux das sh-Tor ersetzen? Antwort: erst die übrigen Linux-Punkte fertig machen, dann ist es
-  später nur noch eine Portierung; 2. d, aber später, siehe 1; 3. später einmal ja. Nicht widersprochen: Jetson bleibt bei
+  später auch unter Linux das sh-Tor ersetzen? Antwort: erst die übrigen Linux-Punkte fertig machen, dann ist es später nur noch eine Portierung; 2. d, aber später, siehe 1; 3. später einmal ja. Nicht widersprochen: Jetson bleibt bei
   Linux.
 - Nicht widersprochen (16:36): zuerst die übrigen Linux-Punkte: `llmcf-gateway` in Rust, whisper.cpp vom Framework
   gebaut, Bild als echter Baustein, die Grenzen auf dem Board gemessen.
@@ -4481,14 +4404,12 @@ Steht jetzt in: [Deployment auf Boards](#deployment-auf-boards),
 ### Runde 54
 
 <a id="decision-round-54"></a>
-2026-11-02, beantwortet 07:17 UTC, nach dem Auftrag von 06:31: Der MCP-Server von llmcf soll jetzt auch ACP
-(Agent Client Protocol) können, mit Recherche zu ACP und einem Vergleich mit MCP (gelesen als Agent Client Protocol,
+2026-11-02, beantwortet 07:17 UTC, nach dem Auftrag von 06:31: Der MCP-Server von llmcf soll jetzt auch ACP (Agent Client Protocol) können, mit Recherche zu ACP und einem Vergleich mit MCP (gelesen als Agent Client Protocol,
 bestätigt durch die Links des Maintainers).
 
 - Q1 Soll llmcf ACP als Agent sprechen (`llm-cli acp`, dieselben Freigaben, kein „immer erlauben“, keine Pfade oder
   Konten zur KI)? ja, zusätzlich als Option zu dem, was Ditto heute tut; ein neues Feature, kein kompletter Umbau.
-- Q2 Eine getestete Anleitung, um den MCP-Server von llmcf aus Editoren zu nutzen? Ja, aber erst NACHDEM das Feature
-  gebaut ist; es knüpft an Bestehendes an, neu gebaut wird nur, was nicht da ist.
+- Q2 Eine getestete Anleitung, um den MCP-Server von llmcf aus Editoren zu nutzen? Ja, aber erst NACHDEM das Feature gebaut ist; es knüpft an Bestehendes an, neu gebaut wird nur, was nicht da ist.
 - Q3 Die umgekehrte Rolle widerspricht „llmcf startet keine Client-Programme“; weglassen (empfohlen)? Antwort: Es geht
   darum, llmcf von anderen Agenten steuern zu lassen, oder Ditto für andere Agenten, wie ein Editor es zulässt; die
   Funktion in llmcf übernehmen, keine 1-zu-1-Kopie (Lizenzen), wo sinnvoll und so, dass es sicher bleibt (OAuth, zwei
@@ -4751,8 +4672,7 @@ Steht jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattfor
 ### Runde 67
 
 <a id="decision-round-67"></a>
-Entschieden am 2026-11-09. F1 Dependabot und das Ubuntu der GPU-Vorlage: kein LTS mehr, ob LTS oder neueste Version ist
-jetzt egal – Dependabot darf jede Ubuntu-Version vorschlagen; ein Vorschlag, der die Paarung mit CUDA bricht, macht die
+Entschieden am 2026-11-09. F1 Dependabot und das Ubuntu der GPU-Vorlage: kein LTS mehr, ob LTS oder neueste Version ist jetzt egal – Dependabot darf jede Ubuntu-Version vorschlagen; ein Vorschlag, der die Paarung mit CUDA bricht, macht die
 CI rot und wird auf seinem Zweig korrigiert, bevor er gemergt wird. F2 Darf eine KI-App unter einer Delegation mit
 Deep Ingest crawlen, ohne jedes Mal zu fragen? ja – nur für die Startadressen, die die Delegation nennt (Vorschlag
 des Assistenten); jeder andere Crawl fragt. Jede neue Entscheidung kommt sofort an ihre Komponente ins Design (geplant,
@@ -4771,14 +4691,11 @@ Entschieden am 2026-11-09. Der Maintainer beantwortete die sechs offenen Fragen,
 Entscheidungen in die Roadmap gestellt hatte. F1 Öffentliche Inhalte: zitiert und verwendet, oder entscheidet die
 Lizenz? Lizenz und Opt-out der Seite entscheiden – wie gebaut: Lizenz und Vorbehalt der Seite entscheiden, was
 behalten und geteilt wird; die frühe Aussage, alles Öffentliche dürfe zitiert und verwendet werden, ist ersetzt. F2 Ein
-Community-Archiv, das das Framework selbst herunterlädt? Herunterladen als Opt-in; signierte Pakete bleiben aber
-vorerst, mit der Möglichkeit, das von der Maintainer-Seite jederzeit ohne Aufwand zu ändern – das Herunterladen
+Community-Archiv, das das Framework selbst herunterlädt? Herunterladen als Opt-in; signierte Pakete bleiben aber vorerst, mit der Möglichkeit, das von der Maintainer-Seite jederzeit ohne Aufwand zu ändern – das Herunterladen
 wird ein Opt-in, das die Person einschaltet, die signierten Pakete bleiben vorerst, und ein signiertes Feld des
 Community-Index, von der Seite des Maintainers gesetzt, sagt, welcher Weg angeboten wird (geplant; das Feld und der
-Ablauf sind der Entwurf des Assistenten). F3 Python und die alte 3.12-Festlegung: 3.12 hat heute keinen Grund mehr,
-damals gab es 3.13 und 3.14 noch gar nicht – keine Festlegung; der Host bleibt bei 3.11 bis 3.14 und wandert nach
-der Regel für Abhängigkeiten mit neuen Versionen mit; die Frage ist geschlossen. F4 airllm für große Gewichte? gern
-mitnehmen, wenn es sinnvoll ist und llmcf dadurch einen Mehrwert hat – eine Option nach einer Evaluation, die
+Ablauf sind der Entwurf des Assistenten). F3 Python und die alte 3.12-Festlegung: 3.12 hat heute keinen Grund mehr, damals gab es 3.13 und 3.14 noch gar nicht – keine Festlegung; der Host bleibt bei 3.11 bis 3.14 und wandert nach
+der Regel für Abhängigkeiten mit neuen Versionen mit; die Frage ist geschlossen. F4 airllm für große Gewichte? gern mitnehmen, wenn es sinnvoll ist und llmcf dadurch einen Mehrwert hat – eine Option nach einer Evaluation, die
 entscheidet, wo es Mehrwert bringt, etwa große Modelle Schicht für Schicht mit wenig Speicher laufen lassen oder
 umwandeln (geplant). F5 1M Kontext als fester Standard? „das Kontextfenster je Modell mit Verdichtung, wie heute“ –
 kein fester 1M-Standard; Prompt-Caching, wo der Anbieter es bietet, bleibt wie entschieden. F6 Das 2B-Modell mit 2 Bit
@@ -4803,26 +4720,17 @@ Entschieden am 2026-11-09. Der Maintainer beantwortete die offenen Fragen der Ro
 hinzu und korrigierte dann mehrere seiner ersten Antworten; es gelten die korrigierten. F1 Der Platz des Updaters im
 Menü, ein Optionen-Menü oder Extras > Wartung? Die GUI bekommt ein Menü mit Einstellungen und Optionen, in dem die
 Person auch die Sprache (Deutsch oder Englisch), Dittos Optionen und das verwendete Sprachmodell (lokal, API-Keys und
-das Übrige) einstellt: die Person gibt ihre Daten nicht über die CLI ein oder ändert sie dort, sicher nicht, und danach
-der Updater natürlich AUCH über die CLI; die Regel war, dass alles über die GUI und die CLI möglich ist – ein Einstellungsfenster, Datei > Einstellungen..., nimmt die Sprache, Dittos Optionen, das
+das Übrige) einstellt: die Person gibt ihre Daten nicht über die CLI ein oder ändert sie dort, sicher nicht, und danach der Updater natürlich AUCH über die CLI; die Regel war, dass alles über die GUI und die CLI möglich ist – ein Einstellungsfenster, Datei > Einstellungen..., nimmt die Sprache, Dittos Optionen, das
 Sprachmodell mit der lokalen Laufzeit, den Cloud-Anbietern mit ihren Schlüsseln und der Anmeldung und das Update
 („Framework aktualisieren“) auf, und jedes davon bleibt über die CLI möglich (`llm-cli update`, `llmcf config set`,
 `llm-cli ditto login`); die Regel, dass alles sowohl über die GUI als auch über die CLI geht, ist bekräftigt (geplant;
 wie die Seiten geschnitten sind, ist der Entwurf des Assistenten). F2 Sprache zu Text in Teilen an Sprechpausen?
-Zuerst ja, dann korrigiert: llmcf unterstützt keine Spracherkennung; die Rust-Middleware auf den Target-Boards reicht
-nur durch, das Verhalten bestimmt ohnehin der Programmierer oder der verwendete Harness (wie Chimera es selbst verwaltet);
-sie muss nur die Schnittstelle (die Rust-Middleware als Adapter) erreichen und sich daran anbinden können – llmcf entwirft kein Verhalten für Sprache; das Gateway reicht weiter, was
+Zuerst ja, dann korrigiert: llmcf unterstützt keine Spracherkennung; die Rust-Middleware auf den Target-Boards reicht nur durch, das Verhalten bestimmt ohnehin der Programmierer oder der verwendete Harness (wie Chimera es selbst verwaltet); sie muss nur die Schnittstelle (die Rust-Middleware als Adapter) erreichen und sich daran anbinden können – llmcf entwirft kein Verhalten für Sprache; das Gateway reicht weiter, was
 Programm und Harness tun, eine gestreamte Antwort als Strom auf ihrer Route (gebaut für Routen, die einen Strom
 erklären, und für `http-sse`-Routen); der Vorschlag entfällt, und die Frage ist geschlossen. F3 Das Modell des Boards
-als dritte Modellquelle für Ditto? nein, Ditto gehört nicht aufs Target; Ditto ist rein für llmcf zuständig und lebt
-darin, und danach Ditto und Mojo dürfen das Board per SSH prüfen und Probleme lösen, werden aber nicht aufs Board
-eingespielt, übertragen oder dort ausgeführt – Ditto und Mojo leben nur in llmcf; sie dürfen ein Board per SSH
+als dritte Modellquelle für Ditto? nein, Ditto gehört nicht aufs Target; Ditto ist rein für llmcf zuständig und lebt darin, und danach Ditto und Mojo dürfen das Board per SSH prüfen und Probleme lösen, werden aber nicht aufs Board eingespielt, übertragen oder dort ausgeführt – Ditto und Mojo leben nur in llmcf; sie dürfen ein Board per SSH
 überprüfen und Probleme lösen, werden aber nie darauf eingespielt, übertragen oder ausgeführt; die Frage ist
-geschlossen. F4 Disk-Images, die drei Grenzen des Lesers? eigentlich müssen Images in dieser Form gar nicht unterstützt
-werden; gedacht war, aus einem Docker-Image, etwa von OpenClaw (nur ein Beispiel), den Harness herauszunehmen und ohne Docker bare metal
-aufs Board zu bringen, und danach gemeint waren auch .bin- und .img-Dateien oder andere Standard-Image-Formate, aber dafür gibt
-es eigentlich keinen Anwendungsfall, denn einen Harness aus einem defekten System zu exportieren ergibt keinen Sinn; er wird
-lieber sauber neu aus dem Repo aufgesetzt – Disk-Images und andere Standard-Image-Formate haben keinen Anwendungsfall, ein Harness wird immer sauber aus
+geschlossen. F4 Disk-Images, die drei Grenzen des Lesers? eigentlich müssen Images in dieser Form gar nicht unterstützt werden; gedacht war, aus einem Docker-Image, etwa von OpenClaw (nur ein Beispiel), den Harness herauszunehmen und ohne Docker bare metal aufs Board zu bringen, und danach gemeint waren auch .bin- und .img-Dateien oder andere Standard-Image-Formate, aber dafür gibt es eigentlich keinen Anwendungsfall, denn einen Harness aus einem defekten System zu exportieren ergibt keinen Sinn; er wird lieber sauber neu aus dem Repo aufgesetzt – Disk-Images und andere Standard-Image-Formate haben keinen Anwendungsfall, ein Harness wird immer sauber aus
 seinem Repository aufgesetzt; der gebaute Leser bleibt, wie er ist, mit seinen drei Grenzen, wird nicht erweitert und
 nicht ohne die Zustimmung des Maintainers entfernt (neue offene Frage: entfernen?); geplant aus der ersten Antwort:
 ein Harness aus einem Container-Image genommen (aus einer Registry oder einer gespeicherten Image-Datei), seine
@@ -4864,8 +4772,7 @@ Steht jetzt in: [GUI und der Weg der Person](#gui-und-der-weg-der-person),
 
 <a id="decision-round-70"></a>
 Entschieden am 2026-11-09. F1 Den Leser für Disk-Images der Harness-Übernahme entfernen, der keinen Anwendungsfall
-mehr hat? als ungenutztes Feature für künftige Anwendungsfälle liegen lassen, falls er funktioniert, und dokumentieren, dass
-er heute keinen Einsatzzweck hat und wie er funktionieren würde, wenn man ihn bräuchte – er funktioniert (seine Tests
+mehr hat? als ungenutztes Feature für künftige Anwendungsfälle liegen lassen, falls er funktioniert, und dokumentieren, dass er heute keinen Einsatzzweck hat und wie er funktionieren würde, wenn man ihn bräuchte – er funktioniert (seine Tests
 bestehen), also bleibt er als ungenutztes Feature; das Design sagt, dass er heute keinen Zweck hat und wie er arbeiten
 würde, wenn man ihn bräuchte. Die Roadmap hat keine offene Frage mehr.
 
@@ -4884,12 +4791,7 @@ Steht jetzt in: [Tests, CI und die Windows-Fallen](#tests-ci-und-die-windows-fal
 ### Runde 72
 
 <a id="decision-round-72"></a>
-Entschieden am 2026-11-09. Der Maintainer: Alles, was echte Hardware braucht, muss warten; zuerst kommt alles, was
-der Assistent hier allein machen kann. Vor dem Neubau wird geschaut, was schon da ist, was es berührt oder
-berühren soll und wo angeknüpft werden kann, damit keine parallelen Strukturen entstehen. Was jetzt das Wichtigste oder Sinnvollste ist,
-weiß der Assistent besser. Die Roadmap wird abgearbeitet (fertig heißt verdrahtet und grün getestet), mit einem
-sehr guten Ergebnis: Es muss nicht nur funktionieren, sondern perfekt, und die KI muss brauchbar und genau auf die
-Target-Hardware abgestimmt sein. Hardware-Arbeit wartet; die Reihenfolge wählt
+Entschieden am 2026-11-09. Der Maintainer: Alles, was echte Hardware braucht, muss warten; zuerst kommt alles, was der Assistent hier allein machen kann. Vor dem Neubau wird geschaut, was schon da ist, was es berührt oder berühren soll und wo angeknüpft werden kann, damit keine parallelen Strukturen entstehen. Was jetzt das Wichtigste oder Sinnvollste ist, weiß der Assistent besser. Die Roadmap wird abgearbeitet (fertig heißt verdrahtet und grün getestet), mit einem sehr guten Ergebnis: Es muss nicht nur funktionieren, sondern perfekt, und die KI muss brauchbar und genau auf die Target-Hardware abgestimmt sein. Hardware-Arbeit wartet; die Reihenfolge wählt
 der Assistent.
 
 Steht jetzt in: [Repository, Schichten und Konsolidierung](#repository-schichten-und-konsolidierung)
@@ -4926,9 +4828,7 @@ Steht jetzt in: [Auf dem Board: Gateway, Sprache und MCP (geplant)](#auf-dem-boa
 ### Runde 74
 
 <a id="decision-round-74"></a>
-Entschieden am 2026-11-09. Der Testumgebung fehlte die Option für parallele Tests (`-n`). Die Option für parallele
-Tests (-n) in dieser Umgebung nachinstallieren, dann, gefragt, ob sie fest in die Dev-Gruppe gehört: ja, fest
-in die Dev-Gruppe aufnehmen. pytest-xdist kommt zu den Dev-Werkzeugen in `pyproject.toml`, `uv.lock` und
+Entschieden am 2026-11-09. Der Testumgebung fehlte die Option für parallele Tests (`-n`). Die Option für parallele Tests (-n) in dieser Umgebung nachinstallieren, dann, gefragt, ob sie fest in die Dev-Gruppe gehört: ja, fest in die Dev-Gruppe aufnehmen. pytest-xdist kommt zu den Dev-Werkzeugen in `pyproject.toml`, `uv.lock` und
 `requirements-dev.txt`; die CI führt die Suite weiter nacheinander aus.
 
 Steht jetzt in: [Tests, CI und die Windows-Fallen](#tests-ci-und-die-windows-fallen)
@@ -4937,8 +4837,7 @@ Steht jetzt in: [Tests, CI und die Windows-Fallen](#tests-ci-und-die-windows-fal
 
 <a id="decision-round-75"></a>
 Entschieden am 2026-11-10. Rezepte hielten die Optimierungsstufe nicht fest, und sie aufzunehmen ändert das
-Rezeptformat (ältere Versionen lehnen unbekannte Felder ab). Gefragt, ob sie rein soll: ja, die Optimierungsstufe
-ins Rezeptformat aufnehmen, als eigenes Modul, dann, gefragt, was „eigenes Modul“ heißt (eine eigene Datei im Pack, ein
+Rezeptformat (ältere Versionen lehnen unbekannte Felder ab). Gefragt, ob sie rein soll: ja, die Optimierungsstufe ins Rezeptformat aufnehmen, als eigenes Modul, dann, gefragt, was „eigenes Modul“ heißt (eine eigene Datei im Pack, ein
 eigener Abschnitt in recipe.yml oder ein eigenes Code-Modul): ein eigenes Code-Modul. Die Stufe wird ein optionales Feld
 der Optionen eines Rezepts, ihre ganze Regel liegt in einem eigenen Code-Modul; ein Rezept, das sie nutzt, wird als
 Formatversion 2 geschrieben, eines ohne bleibt Version 1.
@@ -4948,10 +4847,7 @@ Steht jetzt in: [Community, Rezepte und Pakete](#community-rezepte-und-pakete)
 ### Runde 76
 
 <a id="decision-round-76"></a>
-Entschieden am 2026-11-10. Der Maintainer: Es braucht auch ein Board-Profil für den Raspberry Pi Zero 2 W (und, wenn
-die im Linux-Kernel durchgesickerten Angaben reichen, für den wohl bald erscheinenden Zero 3 W) und dasselbe für Orange Pi und Banana Pi
-(auf die Roadmap); der Zero 2 W hat keine NPU und nur 512 MB RAM, aber ein 1B-Modell läuft für kleine Aufgaben trotzdem auf der
-CPU. Board-Profile für den Raspberry Pi Zero 2 W,
+Entschieden am 2026-11-10. Der Maintainer: Es braucht auch ein Board-Profil für den Raspberry Pi Zero 2 W (und, wenn die im Linux-Kernel durchgesickerten Angaben reichen, für den wohl bald erscheinenden Zero 3 W) und dasselbe für Orange Pi und Banana Pi (auf die Roadmap); der Zero 2 W hat keine NPU und nur 512 MB RAM, aber ein 1B-Modell läuft für kleine Aufgaben trotzdem auf der CPU. Board-Profile für den Raspberry Pi Zero 2 W,
 den Zero 3 W und die Boards von Orange Pi und Banana Pi, jedes im Target seines SoC; das Profil des Zero 3 W wartet auf
 die veröffentlichten Angaben von Raspberry Pi (sein Device Tree in Raspberry Pis Kernel-Fork nennt den BCM2711, nicht
 seinen RAM).
@@ -4977,11 +4873,8 @@ Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
 ### Runde 78
 
 <a id="decision-round-78"></a>
-Entschieden am 2026-11-10. Der Maintainer zum RK3582, der das Profil des RK3588 nutzt: das muss auch erklärt werden, etwa
-als Tooltip, denn wer den RK3582 besitzt und kein Profil dafür findet, will eins erstellen und zum Raspberry Pi
-Zero 2 W: natürlich sollen auch Modelle im M-Bereich (135M usw.) problemlos angenommen werden; sie funktionieren dort sicher besser
-als ein 1B-Modell, taugen aber nur für kleine, spezielle Aufgaben, nicht für Chats oder Code (um im Smart Home
-das Licht oder die Bewässerung per MQTT-Trigger ein- und auszuschalten, reicht ein 135M-Modell). Ein Chip, den das Profil eines anderen bedient, wird mit dem Grund genannt;
+Entschieden am 2026-11-10. Der Maintainer zum RK3582, der das Profil des RK3588 nutzt: das muss auch erklärt werden, etwa als Tooltip, denn wer den RK3582 besitzt und kein Profil dafür findet, will eins erstellen und zum
+Raspberry Pi Zero 2 W: natürlich sollen auch Modelle im M-Bereich (135M usw.) problemlos angenommen werden; sie funktionieren dort sicher besser als ein 1B-Modell, taugen aber nur für kleine, spezielle Aufgaben, nicht für Chats oder Code (um im Smart Home das Licht oder die Bewässerung per MQTT-Trigger ein- und auszuschalten, reicht ein 135M-Modell). Ein Chip, den das Profil eines anderen bedient, wird mit dem Grund genannt;
 ein Board-Profil sagt, welche Modellgrößen zu welchen Aufgaben passen, und lehnt keine ab.
 
 Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
@@ -4989,8 +4882,7 @@ Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
 ### Runde 79
 
 <a id="decision-round-79"></a>
-Entschieden am 2026-11-10. Zu den fehlenden Vorlagen für NPUs und GPUs mit eigener Konvertierung: dafür ist der Wizard
-da; er soll diese fehlenden Vorlagen anhand der Hardware-Probe und des Gecrawlten erstellen können, und
+Entschieden am 2026-11-10. Zu den fehlenden Vorlagen für NPUs und GPUs mit eigener Konvertierung: dafür ist der Wizard da; er soll diese fehlenden Vorlagen anhand der Hardware-Probe und des Gecrawlten erstellen können, und
 zur vorgeschlagenen Reihenfolge (zuerst eine Prüfung von Anfang bis Ende, dann der Schritt „alle Dateien bearbeiten“,
 dann Vorlagen für NPU- und GPU-Targets): ja. Der Modul-Assistent erzeugt die Vorlagen, die llmcf fehlen, aus der
 Hardware-Probe und der gecrawlten Doku des Herstellers, nach einer Prüfung von Anfang bis Ende und dem
@@ -5001,9 +4893,7 @@ Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
 ### Runde 80
 
 <a id="decision-round-80"></a>
-Entschieden am 2026-11-10. Dazu, wer den Code der Stufen der NPU- und GPU-Vorlagen schreibt: Nicht von Hand vom Maintainer
-geschrieben; anhand der Vorlage werden nur Variablen abgefragt. Die leere Vorlage enthält das Muster und soll allgemein gültig
-sein, das Board- und SoC-Abhängige sind die Variablen, sodass die Person oder Ditto nur die Lücken füllt. Eine allgemeine Vorlage enthält das Muster; die board- und SoC-abhängigen Teile sind ihre
+Entschieden am 2026-11-10. Dazu, wer den Code der Stufen der NPU- und GPU-Vorlagen schreibt: Nicht von Hand vom Maintainer geschrieben; anhand der Vorlage werden nur Variablen abgefragt. Die leere Vorlage enthält das Muster und soll allgemein gültig sein, das Board- und SoC-Abhängige sind die Variablen, sodass die Person oder Ditto nur die Lücken füllt. Eine allgemeine Vorlage enthält das Muster; die board- und SoC-abhängigen Teile sind ihre
 Variablen, die der Assistent abfragt und die Person oder Ditto ausfüllt; kein Code der Stufen wird von Hand geschrieben.
 
 Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
@@ -5011,9 +4901,7 @@ Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
 ### Runde 81
 
 <a id="decision-round-81"></a>
-Entschieden am 2026-11-10. Der Maintainer: Ein von der Person erzeugtes Modul muss nach dem ersten erfolgreichen
-Target-Build als getestet markiert werden oder bei einem Fehlschlag überarbeitet und repariert werden können (von Hand oder automatisch
-anhand des Fehlerlogs). Ein erzeugtes Modul wird nach seinem ersten bestandenen Target-Build als getestet markiert; ein
+Entschieden am 2026-11-10. Der Maintainer: Ein von der Person erzeugtes Modul muss nach dem ersten erfolgreichen Target-Build als getestet markiert werden oder bei einem Fehlschlag überarbeitet und repariert werden können (von Hand oder automatisch anhand des Fehlerlogs). Ein erzeugtes Modul wird nach seinem ersten bestandenen Target-Build als getestet markiert; ein
 gescheitertes wird zur Nacharbeit markiert und von Hand im Bearbeitungsschritt oder aus seinem Fehlerlog über den
 Vorschlag der Selbstheilung repariert, dem die Person zustimmt.
 
@@ -5037,14 +4925,7 @@ Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
 <a id="decision-round-83"></a>
 Entschieden am 2026-11-10. Der Maintainer brachte drei Befunde zum Installer (eine falsche Uhr auf einem Rechner mit
 zwei Systemen als „Proxy?“ gemeldet, der ganze Installationsordner dem Konto gegeben, das installierte, und der
-Offline-Modus, der den Paketindex doch brauchte). Gefragt nach mehreren Personen auf einem Rechner: Einfacher wäre es,
-wenn der Installer erkennt, dass eine andere Person auf diesem PC llmcf schon installiert hat, und die neue Person nur
-ihre Berechtigungen und Ordner bekommt und die bestehende Installation mitbenutzen darf; der Installer müsste also
-(idempotent) nur installieren, was im Ordner der Person liegt, und ihre Berechtigungen setzen. Gefragt nach einem Offline-Paket: ja,
-ein Preload auf einem Gerät mit Netz ermöglichen (vielleicht mit eigener preload.sh oder .ps1) und
-das Paket als tar.gz ablegen, damit die Person es per USB auf den Offline-Ziel-PC bringen kann; im Offline-Modus müsste auch der Docker-Build
-selbst eine preload.sh oder .ps1 erzeugen, damit die Person die Abhängigkeiten des Containers (SDK, RKNN-Python usw.) vorab laden und
-air-gapped (als .tgz) auf den Offline-PC bringen und bereitstellen kann. Eine gemeinsame,
+Offline-Modus, der den Paketindex doch brauchte). Gefragt nach mehreren Personen auf einem Rechner: Einfacher wäre es, wenn der Installer erkennt, dass eine andere Person auf diesem PC llmcf schon installiert hat, und die neue Person nur ihre Berechtigungen und Ordner bekommt und die bestehende Installation mitbenutzen darf; der Installer müsste also (idempotent) nur installieren, was im Ordner der Person liegt, und ihre Berechtigungen setzen. Gefragt nach einem Offline-Paket: ja, ein Preload auf einem Gerät mit Netz ermöglichen (vielleicht mit eigener preload.sh oder .ps1) und das Paket als tar.gz ablegen, damit die Person es per USB auf den Offline-Ziel-PC bringen kann; im Offline-Modus müsste auch der Docker-Build selbst eine preload.sh oder .ps1 erzeugen, damit die Person die Abhängigkeiten des Containers (SDK, RKNN-Python usw.) vorab laden und air-gapped (als .tgz) auf den Offline-PC bringen und bereitstellen kann. Eine gemeinsame,
 nur lesbare Installation und Ordner je Person; der Installer nennt eine falsche Uhr; ein Preload-Archiv für den Installer
 und eines, das der Offline-Build für seine eigenen Quellen schreibt.
 
@@ -5053,12 +4934,8 @@ Steht jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattfor
 ### Runde 84
 
 <a id="decision-round-84"></a>
-Entschieden am 2026-11-10. Der Maintainer zu den Preloads: preload.sh und preload.ps1 müssen individuell erstellt werden
-(für den Installer immer gleich, aber bei einer Offline-Installation muss der Installer das erkennen, sie ausgeben und warten,
-bis der Pfad zum preload.tgz angegeben ist); je nach Target braucht der Container andere Abhängigkeiten (RKNN, CUDA, das
-Hailo-SDK usw.); vom Image eines Herstellers oder einem fertigen Community-Container für Rockchip wird nur übernommen, was gebraucht wird, in den
-eigenen Container oder das eigene preload.tgz, der Rest verworfen, denn gebaut wird selbst, und zur Uhr: ließe sich die Uhrzeit nicht
-einfach richtig einstellen, etwa über einen Zeitserver? Und ohne RTC und offline KANN ein Board keine richtige Uhrzeit haben. Das Preload eines Builds entsteht für
+Entschieden am 2026-11-10. Der Maintainer zu den Preloads: preload.sh und preload.ps1 müssen individuell erstellt werden (für den Installer immer gleich, aber bei einer Offline-Installation muss der Installer das erkennen, sie ausgeben und warten, bis der Pfad zum preload.tgz angegeben ist); je nach Target braucht der Container andere Abhängigkeiten (RKNN, CUDA, das Hailo-SDK usw.); vom Image eines Herstellers oder einem fertigen Community-Container für Rockchip wird nur übernommen, was gebraucht wird, in den eigenen Container oder das eigene preload.tgz, der Rest verworfen, denn gebaut wird selbst, und zur Uhr:
+ließe sich die Uhrzeit nicht einfach richtig einstellen, etwa über einen Zeitserver? Und ohne RTC und offline KANN ein Board keine richtige Uhrzeit haben. Das Preload eines Builds entsteht für
 sein Target, und Installer und Build warten auf seinen Pfad; aus Images von Herstellern und der Community werden nur die
 genannten Dateien genommen; der Installer bietet an, die Uhr mit dem Ja der Person zu stellen; ein Board ohne Uhr
 bekommt die Zeit des PCs über SSH.
@@ -5068,9 +4945,7 @@ Steht jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattfor
 ### Runde 85
 
 <a id="decision-round-85"></a>
-Entschieden am 2026-11-10. Dazu, dass `llmcf-install` kein Paket installiert, weil es kein Netz hat: ohne Netz
-auf dem Board ein Preload; im Regelfall hat das Board aber Netz (WLAN) im Heimnetz; air-gapped soll in beiden Modi verfügbar sein,
-ist im Enterprise-Modus aber wohl wichtiger. Ein Board
+Entschieden am 2026-11-10. Dazu, dass `llmcf-install` kein Paket installiert, weil es kein Netz hat: ohne Netz auf dem Board ein Preload; im Regelfall hat das Board aber Netz (WLAN) im Heimnetz; air-gapped soll in beiden Modi verfügbar sein, ist im Enterprise-Modus aber wohl wichtiger. Ein Board
 installiert die Systempakete, die seine Komponenten brauchen, über eine typisierte Root-Aktion in der Regel aus seinen
 eigenen Paketquellen und aus einem Board-Preload, wenn es kein Netz hat, im privaten wie im Enterprise-Modus.
 
@@ -5081,8 +4956,7 @@ Steht jetzt in: [Deployment auf Boards](#deployment-auf-boards)
 <a id="decision-round-86"></a>
 Entschieden am 2026-11-10. Gefragt, ob die zwei Lücken des Build-Preloads (die Distributionspakete des Build-Images, die
 offline noch einen Spiegel brauchen, und ein Hersteller-Image, das nur als Datei veröffentlicht ist) auf die Roadmap
-kommen: ja, beide Lücken auf die Roadmap; sobald alle angefangenen Aufgaben abgeschlossen sind (verdrahtet, getestet und
-committet), wird die Roadmap abgearbeitet. Beide Lücken sind geplant; sobald jede
+kommen: ja, beide Lücken auf die Roadmap; sobald alle angefangenen Aufgaben abgeschlossen sind (verdrahtet, getestet und committet), wird die Roadmap abgearbeitet. Beide Lücken sind geplant; sobald jede
 angefangene Aufgabe verdrahtet, getestet und committet ist, wird die Roadmap abgearbeitet.
 
 Steht jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattformen-und-abhängigkeiten)
@@ -5090,8 +4964,7 @@ Steht jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattfor
 ### Runde 87
 
 <a id="decision-round-87"></a>
-Entschieden am 2026-11-10. Gefragt, wie die Roadmap abgearbeitet wird: eins nach dem anderen, priorisiert nach Wichtigkeit und
-danach, was worauf aufbaut. Ein Punkt nach dem anderen, geordnet nach Wichtigkeit und danach,
+Entschieden am 2026-11-10. Gefragt, wie die Roadmap abgearbeitet wird: eins nach dem anderen, priorisiert nach Wichtigkeit und danach, was worauf aufbaut. Ein Punkt nach dem anderen, geordnet nach Wichtigkeit und danach,
 was worauf aufbaut; jeder ist fertig, verdrahtet und getestet, bevor der nächste beginnt.
 
 Steht jetzt in: [Dokumentation und der Bauplan](#dokumentation-und-der-bauplan)
@@ -5110,9 +4983,7 @@ Steht jetzt in: [Tests, CI und die Windows-Fallen](#tests-ci-und-die-windows-fal
 ### Runde 89
 
 <a id="decision-round-89"></a>
-Entschieden am 2026-11-13. Gefragt, ob main auf `development` vorrückt und die Zweige aufgeräumt werden: ja, und dann
-alle Branches prüfen und zusammenführen, sodass nur main und knowledge bleiben, und einen neuen development-Branch anlegen, nach einer Prüfung,
-ob das passt, und nach der Prüfung: gate kann als Backup bleiben (der Zweig
+Entschieden am 2026-11-13. Gefragt, ob main auf `development` vorrückt und die Zweige aufgeräumt werden: ja, und dann alle Branches prüfen und zusammenführen, sodass nur main und knowledge bleiben, und einen neuen development-Branch anlegen, nach einer Prüfung, ob das passt, und nach der Prüfung: gate kann als Backup bleiben (der Zweig
 knowledge gehört zu einem anderen Repository). Main ist per Fast-Forward auf `development` vorgerückt, das vom selben Commit
 aus weitergeht; `gate` bleibt dauerhaft als Sicherungszweig; die gemergten Zweige von Dependabot fallen weg.
 
@@ -5131,10 +5002,9 @@ Steht jetzt in: [Sicherheitsmodell](#sicherheitsmodell)
 ### Runde 91
 
 <a id="decision-round-91"></a>
-Entschieden am 2026-11-13. Zur Reihenfolge der Commits und zur Sicherung: muss vor dem Bau etwas am Design geändert werden,
-wird das auch vor dem Bau committet, denn DESIGN.md ist die Vorlage, gegen die der Code verglichen wird, nur der
-Changelog im selben Commit wie der Code, um den es im Eintrag geht, keine Modellkennungen in Commits und ein development-Branch
-und gate als Backup des Assistenten, da seine Sandbox flüchtig ist. Das Design (und ein Roadmap-Status, der sich
+Entschieden am 2026-11-13. Zur Reihenfolge der Commits und zur Sicherung: muss vor dem Bau etwas am Design geändert werden, wird das auch vor dem Bau committet, denn DESIGN.md ist die Vorlage, gegen die der Code verglichen wird,
+nur der Changelog im selben Commit wie der Code, um den es im Eintrag geht, keine Modellkennungen in Commits und
+ein development-Branch und gate als Backup des Assistenten, da seine Sandbox flüchtig ist. Das Design (und ein Roadmap-Status, der sich
 ändert) wird vor dem Code committet, eine Design-Änderung, die sich beim Bauen zeigt, zuerst; der Changelog-Eintrag und das
 Entfernen der fertigen Roadmap-Zeile gehören nur in den Commit des Codes, den sie beschreiben; die Commits der
 Arbeitsumgebung gehen nach jedem Commit, der die lokalen Prüfungen bestanden hat, auf den Sicherungszweig `gate`; kein
@@ -5145,11 +5015,7 @@ Steht jetzt in: [Dokumentation und der Bauplan](#dokumentation-und-der-bauplan)
 ### Runde 92
 
 <a id="decision-round-92"></a>
-Entschieden am 2026-11-13. Zu Dittos Archiv, Phase 1, dem nächsten Roadmap-Punkt: als Fakt zählt, was mehrere Quellen bestätigen,
-was von der Website eines Herstellers kommt (für den RK3588 etwa von Radxa) und was nachweislich funktioniert
-hat, Einträge bestätigt der Mensch in der Schleife, Ditto nur, wenn genug Quellen dasselbe sagen, um den Wahrheitsgehalt
-zu validieren, Mindestzahl: niedrige Stufe 3, mittlere 5, hohe 7, ja, die GUI schon in Phase 1 und, gefragt, ob die Stufen die vorhandene Einstellung sind: es gibt noch keine
-vorhandenen Einstellungen, dies ist der erste Schritt dahin. Das Archiv nimmt einen Eintrag nur mit einer der drei
+Entschieden am 2026-11-13. Zu Dittos Archiv, Phase 1, dem nächsten Roadmap-Punkt: als Fakt zählt, was mehrere Quellen bestätigen, was von der Website eines Herstellers kommt (für den RK3588 etwa von Radxa) und was nachweislich funktioniert hat, Einträge bestätigt der Mensch in der Schleife, Ditto nur, wenn genug Quellen dasselbe sagen, um den Wahrheitsgehalt zu validieren, Mindestzahl: niedrige Stufe 3, mittlere 5, hohe 7, ja, die GUI schon in Phase 1 und, gefragt, ob die Stufen die vorhandene Einstellung sind: es gibt noch keine vorhandenen Einstellungen, dies ist der erste Schritt dahin. Das Archiv nimmt einen Eintrag nur mit einer der drei
 Grundlagen auf; die Person bestätigt nach Belieben, und Ditto nur mit 3, 5 oder 7 unabhängigen Quellen nach der neuen,
 nur der Person gehörenden Stufe `ditto_archive_security`; das Fenster gehört zu Phase 1.
 
@@ -5158,9 +5024,7 @@ Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-loka
 ### Runde 93
 
 <a id="decision-round-93"></a>
-Entschieden am 2026-11-13. Korrekturen zu Runde 92, als Antwort auf vier Punkte: Standard ist die mittlere Stufe, nur eine
-Person kann sie ändern, doch, Tool-Aufrufe haben denselben Zweck; bei Erfolg (einem grün getesteten Build) lehrt er das Archiv,
-vorerst nicht zusammenführen, Änderungen vorbehalten und genau, verschiedene Domains. Die Stufe des Archivs
+Entschieden am 2026-11-13. Korrekturen zu Runde 92, als Antwort auf vier Punkte: Standard ist die mittlere Stufe, nur eine Person kann sie ändern, doch, Tool-Aufrufe haben denselben Zweck; bei Erfolg (einem grün getesteten Build) lehrt er das Archiv, vorerst nicht zusammenführen, Änderungen vorbehalten und genau, verschiedene Domains. Die Stufe des Archivs
 steht standardmäßig auf mittel, und nur eine Person ändert sie; Tool-Aufrufe jedes Aufrufers lehren das Archiv, bei Erfolg,
 und ein grün getesteter Artefakt-Build ist die stärkste Grundlage; unabhängige Quellen sind die mit verschiedenen Domains;
 vorerst wird nichts nach `development` zusammengeführt, die Arbeit bleibt auf `gate`, Änderungen vorbehalten.
@@ -5172,10 +5036,8 @@ Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-loka
 
 <a id="decision-round-94"></a>
 Entschieden am 2026-11-13. Gefragt, wie das Archiv gelesen wird, wenn ein neues Tool die Grenze von 40 gelisteten Tools
-sprengt, und nach den Herstellern: in search_knowledge einbauen, mit einem Parameter scope (knowledge, archive,
-both), auch die Quellenzahl der Phase 2 muss noch erledigt werden (Aussagen aus mehreren Domains vergleichbar machen) und
-Hersteller: Hailo, Axelera, SunFounder, NVIDIA (RTX), AMD ROCm, Apple Silicon, Banana Pi, dazu eine Websuche, welche
-SoCs sie verwenden und welche NPUs es noch gibt. Das Archiv wird über das Argument `scope` von `search_knowledge` gelesen, sodass
+sprengt, und nach den Herstellern: in search_knowledge einbauen, mit einem Parameter scope (knowledge, archive, both), auch die Quellenzahl der Phase 2 muss noch erledigt werden (Aussagen aus mehreren Domains vergleichbar machen) und
+Hersteller: Hailo, Axelera, SunFounder, NVIDIA (RTX), AMD ROCm, Apple Silicon, Banana Pi, dazu eine Websuche, welche SoCs sie verwenden und welche NPUs es noch gibt. Das Archiv wird über das Argument `scope` von `search_knowledge` gelesen, sodass
 der Katalog bei seinen 40 gelisteten Tools bleibt; Aussagen mehrerer Domains vergleichbar zu machen gehört zu Phase 2 und
 steht auf der Roadmap; die Hersteller-Tabelle bekommt die genannten Hersteller mit den Chips, die sie nutzen, gefunden per
 Websuche (Alexera wird als Axelera AI gelesen), und CIX aus dem beigefügten Leitfaden.
@@ -5187,11 +5049,7 @@ Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-loka
 <a id="decision-round-95"></a>
 Entschieden am 2026-11-14. Antworten auf die offenen Punkte des Archivs und eine Forderung zu den Tests: die Website von
 SunFounder („https://www.sunfounder.com/“, seine Robotik-Sammlung für Raspberry Pi 5 und 4), die weiteren Hersteller
-(Qualcomm (Hexagon, Dragonwing), Intel (Core Ultra NPU), NXP (Neutron), Google Coral, Kneron, DeepX, MemryX, Amlogic, SpacemiT
-K1 und alle Modelle von Orange Pi, mit der Hardware-Seite von Orange Pi), Phase 2 (Ditto muss bei der
-Websuche mehr als eine Quelle finden; oft stehen in Foren oder GitHub-Repos dieselben Angaben wie in der ersten Quelle, leicht abgewandelt oder
-besser als die Beispiele des Herstellers), genau dafür ist development da und zu den zwei Tests, die hier ohne die Änderungen des Archivs fehlschlugen: dann muss es darin einen Bug geben;
-also noch einmal ein Recon und eine Behebung an der Wurzel. Die Hersteller kommen mit den Chips dazu, die ihre eigenen Seiten nennen; Dittos
+(Qualcomm (Hexagon, Dragonwing), Intel (Core Ultra NPU), NXP (Neutron), Google Coral, Kneron, DeepX, MemryX, Amlogic, SpacemiT K1 und alle Modelle von Orange Pi, mit der Hardware-Seite von Orange Pi), Phase 2 (Ditto muss bei der Websuche mehr als eine Quelle finden; oft stehen in Foren oder GitHub-Repos dieselben Angaben wie in der ersten Quelle, leicht abgewandelt oder besser als die Beispiele des Herstellers), genau dafür ist development da und zu den zwei Tests, die hier ohne die Änderungen des Archivs fehlschlugen: dann muss es darin einen Bug geben; also noch einmal ein Recon und eine Behebung an der Wurzel. Die Hersteller kommen mit den Chips dazu, die ihre eigenen Seiten nennen; Dittos
 Web-Recherche mit mehr als einer Quelle, abgewandelte und verbesserte Beispiele mit ihrer Herkunft erhalten, steht auf der
 ROADMAP-Zeile der Phase 2; fertige, geprüfte Arbeit geht wieder hinter der CI nach `development` (die Pause aus Runde 93
 endet); die Wurzel der zwei Tests war, dass sie auf dem Computer, auf dem sie liefen, nach 7-Zip und nach einem sshd
@@ -5231,10 +5089,7 @@ Steht jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-loka
 ### Runde 98
 
 <a id="decision-round-98"></a>
-Entschieden am 2026-11-14. Zu Seiten, die sich nicht crawlen lassen: Seiten, die sich nicht crawlen lassen, bekommt die Person als
-Links; sie kann die Seite dann als PDF oder HTML speichern und den Pfad angeben oder die Datei per Drag &
-Drop übergeben, aber solche Seiten bleiben immer lokal und privat, sind als privat markiert und werden nie geteilt
-oder ins globale Wissens-Wiki aufgenommen. Eine Seite, die sich nicht crawlen lässt, wird als Link
+Entschieden am 2026-11-14. Zu Seiten, die sich nicht crawlen lassen: Seiten, die sich nicht crawlen lassen, bekommt die Person als Links; sie kann die Seite dann als PDF oder HTML speichern und den Pfad angeben oder die Datei per Drag & Drop übergeben, aber solche Seiten bleiben immer lokal und privat, sind als privat markiert und werden nie geteilt oder ins globale Wissens-Wiki aufgenommen. Eine Seite, die sich nicht crawlen lässt, wird als Link
 gegeben; die eigene gespeicherte Kopie der Person ist privat, so markiert, und kein Weg hinaus nimmt sie: kein Paket, kein
 Export, kein mitgenommener Schnappschuss, kein Wissens-Wiki, kein Archiv. Ob sie an ein Cloud-Modell gehen darf, wurde in Runde 99 entschieden: Sie darf gelesen, nie geteilt werden.
 
@@ -5243,11 +5098,8 @@ Steht jetzt in: [Wissensbasis und Deep Ingest](#wissensbasis-und-deep-ingest)
 ### Runde 99
 
 <a id="decision-round-99"></a>
-Entschieden am 2026-11-14. Zu privaten Seiten und zur Reihenfolge der Arbeit: „lokal und privat“ heißt, dass solche Seiten auch
-an ein Cloud-Modell gehen dürfen, aber nicht auf GitHub oder mit anderen geteilt und nicht ins Netz hochgeladen werden;
-respektiert wird, dass der Herausgeber der Website das nicht will (was die robots.txt sagt), aber Cloud-Modelle dürfen
-private Seiten lokal lesen, erst alles in Design und Roadmap eintragen (upserten), dann alle offenen Fäden fertigstellen und dann weiter
-mit dem wichtigsten Punkt der Roadmap. Eine private Seite darf vom eigenen KI-Modell der Person gelesen werden, lokal oder Cloud;
+Entschieden am 2026-11-14. Zu privaten Seiten und zur Reihenfolge der Arbeit: „lokal und privat“ heißt, dass solche Seiten auch an ein Cloud-Modell gehen dürfen, aber nicht auf GitHub oder mit anderen geteilt und nicht ins Netz hochgeladen werden; respektiert wird, dass der Herausgeber der Website das nicht will (was die robots.txt sagt), aber Cloud-Modelle dürfen private Seiten lokal lesen,
+erst alles in Design und Roadmap eintragen (upserten), dann alle offenen Fäden fertigstellen und dann weiter mit dem wichtigsten Punkt der Roadmap. Eine private Seite darf vom eigenen KI-Modell der Person gelesen werden, lokal oder Cloud;
 sie wird nie mit Nutzern geteilt, nie auf GitHub gelegt, nie als Datei hochgeladen; der Cloud-Ausschluss der Runde 98 ist
 zurückgenommen. Alles Offene wird zuerst in Design und ROADMAP geschrieben (mit dieser Runde geschehen: die Tests, die den
 Host nicht verändern können, mehr Tools, die das Archiv lehren), dann werden die offenen Fäden fertiggestellt, dann wird
@@ -5661,13 +5513,10 @@ jedem Lauf das Konto und Passwort bekommt, so behält er nie ein veraltetes. Die
 `knowledge storage choose`, den die Installer als die Person ausführen: Ohne Daten setzt er die Einstellung, mit Daten
 ist er der vorhandene Wechsel des Speichers, so wurde kein zweiter Weg zum Wechseln gebaut. Der Dienst beantwortet in
 diesem Schritt `ping` und `hello`; die Speicher ziehen in Schritt 2 in ihn um. Gefragt, ob der Uninstaller den Dienst
-entfernen soll, den er zuerst nur anhielt und eingetragen ließ, entschied der Maintainer: Der Uninstaller entfernt den
-Dienst immer; der Installer hat ihn mitgebracht, er gehört ins Manifest, und eine Neuinstallation bringt ihn wieder
-mit, also geht nichts verloren (2026-12-15). So schreiben beide
+entfernen soll, den er zuerst nur anhielt und eingetragen ließ, entschied der Maintainer: Der Uninstaller entfernt den Dienst immer; der Installer hat ihn mitgebracht, er gehört ins Manifest, und eine Neuinstallation bringt ihn wieder mit, also geht nichts verloren (2026-12-15). So schreiben beide
 Installer ihn als `service` in das Manifest der Installation, und der Uninstaller entfernt ihn zuerst, ohne Frage; die
 Daten der Personen bleiben, weil ihr Verlust mit einer neuen Installation nicht zurückkäme. Gefragt, ob der Uninstaller
-nach einem Ja auch das Konto `llmcf` entfernen soll, die Daten nie, antwortete der Maintainer: ja, der Uninstaller entfernt
-auch das Konto `llmcf` (2026-12-15). So schreiben die Installer das Konto als `account` auf, wenn es ihr eigenes
+nach einem Ja auch das Konto `llmcf` entfernen soll, die Daten nie, antwortete der Maintainer: ja, der Uninstaller entfernt auch das Konto `llmcf` (2026-12-15). So schreiben die Installer das Konto als `account` auf, wenn es ihr eigenes
 ist (unter Linux an seinem Kommentar erkannt, unter Windows an seiner Beschreibung), und der Uninstaller fragt eigens
 danach, nach dem Dienst, mit Nein als Vorgabe; solange der Dienst noch da ist, bleibt das Konto. Beim Bauen gefunden:
 Unter Linux nimmt `userdel` eine Gruppe mit dem Namen des Kontos mit, wenn niemand sonst in ihr ist, und die Gruppe
@@ -5688,8 +5537,9 @@ Release, nur Ubuntu 26.04; die Einrichtung braucht root, Secure Boot aus, GRUB- 
 Kernelmodul. Der eigene llama.cpp-Build des Frameworks setzt `GGML_CUDA_NCCL=OFF`, und Dittos Server verteilt ein Modell
 schon auf jede Karte (`-ngl auto`). Der Maintainer wählte: Das Framework erkennt, erklärt und nutzt es, die Person richtet
 es ein (erkennen, anleiten, nutzen); für Ditto, die Benchmarks und die Target-Builds, genannt mit einer RTX 3090 neben
-einer RTX 2080 Ti (35 GB Grafikspeicher für das Quantisieren eines 35B-Modells); Windows bräuchte einen Wrapper oder eine eigene Portierung;
-gebaut nach dem Konto `llmcf` (S5 zuerst, VRAM Share auf die Roadmap). Dem Maintainer mit dem Design gesagt: llama.cpp nutzt den
+einer RTX 2080 Ti (35 GB Grafikspeicher für das Quantisieren eines 35B-Modells); Windows bräuchte einen Wrapper oder eine
+eigene Portierung; gebaut
+nach dem Konto `llmcf` (S5 zuerst, VRAM Share auf die Roadmap). Dem Maintainer mit dem Design gesagt: llama.cpp nutzt den
 Speicher beider Karten schon ohne es, Quantisieren braucht eher RAM und Platte als VRAM, und ein Windows-Wrapper kann es
 nicht dorthin bringen (kein dma-buf, kein `nvidia-drm`). Danach nannte der Maintainer eine zweite Variante, die
 llama.cpp-Version des Autors (github.com/Cinderella-Man/llama.cpp-vramshare) als weitere Variante. Vorgefunden
@@ -5706,16 +5556,13 @@ Jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen) (die 
 <a id="decision-round-149"></a>
 Entschieden am 2026-12-15, zu Schritt 2 des Kontos `llmcf` (die Wissensbasis, Dittos Archiv, die Schnappschüsse und die
 Korrekturen in `llmcf-store`), gefragt, bevor er gebaut wurde. Wo die Vektoren gerechnet werden und
-woher die Embedding-Modelle kommen: im Dienst, der seine Modelle selbst hält und herunterlädt,
-statt sie im `models/embeddings` der Installation zu halten, das die Prozesse der Person schreiben, oder die Vektoren im
+woher die Embedding-Modelle kommen: im Dienst, der seine Modelle selbst hält und herunterlädt, statt sie im `models/embeddings` der Installation zu halten, das die Prozesse der Person schreiben, oder die Vektoren im
 Prozess der Person zu rechnen, die der Dienst nicht prüfen könnte. Eine Wissensbasis auf einem Qdrant-Server (die
-Einstellung `qdrant_url`): Gefragt, fragte der Maintainer zuerst, welcher Server das sein solle und woher er käme,
-wenn llmcf ihn nicht mitbringt, denn niemand hat einfach so einen Qdrant-Server zu Hause;
+Einstellung `qdrant_url`): Gefragt, fragte der Maintainer zuerst, welcher Server das sein solle und woher er käme, wenn llmcf ihn nicht mitbringt, denn niemand hat einfach so einen Qdrant-Server zu Hause;
 nachdem er erfuhr, dass die Einstellung ein älterer, freiwilliger Weg für einen selbst betriebenen Server ist und ohne
 sie nie benutzt wird, wählte er, sie außerhalb des Dienstes zu behalten. Der Crawler
 von Deep Ingest: in einem eigenen Prozess (dediziert oder als Kind), gefragt, unter welchem Konto: als
-Kind des Prozesses der Person, so braucht der Dienst dafür keinen Webzugriff. Die Lieferung: in
-Teilschritten, jeder mit Design, Tests, Doku und Commit, und das Umschalten auf den Dienst erst im
+Kind des Prozesses der Person, so braucht der Dienst dafür keinen Webzugriff. Die Lieferung: in Teilschritten, jeder mit Design, Tests, Doku und Commit, und das Umschalten auf den Dienst erst im
 letzten Teil.
 
 Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos `llmcf`, Schritt (2)) und
@@ -5724,8 +5571,7 @@ der [Roadmap](ROADMAP_DE.md)
 ### Runde 150
 
 <a id="decision-round-150"></a>
-Entschieden am 2026-12-17, zu einem Text über lokale und Cloud-Prompt-Caches, den der Maintainer mitbrachte, mit der
-Frage, was er für llmcf bedeutet. Verglichen mit dem, was da ist: Der Prompt-Cache im RAM
+Entschieden am 2026-12-17, zu einem Text über lokale und Cloud-Prompt-Caches, den der Maintainer mitbrachte, mit der Frage, was er für llmcf bedeutet. Verglichen mit dem, was da ist: Der Prompt-Cache im RAM
 (`--cache-ram`, ein Slot) und `cache_prompt` im Gateway sind gebaut, der Cache in Slot-Dateien auf der Platte ist geplant
 ([Entscheidung](#decision-round-121)), und der stabile Präfix für die Anbieter, die von selbst cachen, ist gebaut
 (`llm/cloud_cache.py`). Ein Antwort-Cache vor einer Cloud-API (derselbe oder ein ähnlicher Prompt von der Platte
@@ -5790,12 +5636,9 @@ ty-Zeile)
 Entschieden am 2026-12-20, zu Teil (2d) aus Schritt 2 des Kontos `llmcf` (der Umzug der Daten einer Person in den Dienst
 und das Umschalten), gefragt, bevor er im Einzelnen entworfen wurde. Das Design vom 2026-12-15 übergab die Wissensbasis
 „mit ihren Vektoren“, während der Dienst seit Teil (2a) jeden Vektor selbst berechnet. Gefragt, ob der Dienst sie alle
-neu berechnet oder die übergebenen nimmt, wählte der Maintainer einen Hybrid (aus beiden, und vorrangig die GPU statt nur der CPU,
-wo möglich, machbar und sinnvoll); von den zwei dann angebotenen Hybriden, sie
-sofort nehmen und jeden im Hintergrund prüfen oder eine Stichprobe entscheiden lassen, wählte der Maintainer die
-Stichprobe: Der Dienst berechnet etwa 2 % selbst, behält die übergebenen Vektoren, wenn jeder
-stimmt, und berechnet alle, wenn einer abweicht. Die GPU kommt als eigener Schritt nach 2d:
-Der Dienst hat heute keine GPU (seine Linux-Unit hat `PrivateDevices=true`, und das Framework installiert ONNX Runtime
+neu berechnet oder die übergebenen nimmt, wählte der Maintainer einen Hybrid (aus beiden, und vorrangig die GPU statt nur der CPU, wo möglich, machbar und sinnvoll); von den zwei dann angebotenen Hybriden, sie
+sofort nehmen und jeden im Hintergrund prüfen oder eine Stichprobe entscheiden lassen, wählte der Maintainer die Stichprobe: Der Dienst berechnet etwa 2 % selbst, behält die übergebenen Vektoren, wenn jeder
+stimmt, und berechnet alle, wenn einer abweicht. Die GPU kommt als eigener Schritt nach 2d: Der Dienst hat heute keine GPU (seine Linux-Unit hat `PrivateDevices=true`, und das Framework installiert ONNX Runtime
 nur für die CPU), und ihm eine zu geben braucht ein eigenes Design. Die alten Schnappschüsse der Person: Der Maintainer
 wollte jeden Weg angeboten und jede Person selbst wählen lassen: im Ordner der Person behalten, mit neuen Vektoren umgezogen oder so umgezogen, wie sie sind.
 Wenn der Dienst nach dem Umzug nicht antwortet, wollte der Maintainer ihn neu gestartet und erneut versucht, dann
@@ -5805,9 +5648,7 @@ realistisch das bei einem lokalen Dienst ist: Das System startet ihn schon nach 
 ein Absturz, die Person oder ein Administrator stoppt ihn, ein Rechner, der vor dem Dienst gestartet ist); der Prozess
 einer Person kann einen Systemdienst ohne Administratorrechte nicht neu starten, darum wartet das Framework bis zu 30
 Sekunden und versucht es erneut. Was behalten und später nachgereicht wird: nur die Schreibvorgänge im Hintergrund, Dittos Angebote ans Archiv und das Indexieren; eigene Aktionen der Person und Suchen sagen,
-dass sie nicht liefen. Die Lieferung: in Teilen, der automatische Umzug im letzten eingeschaltet.
-
-Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos `llmcf`, Schritt (2d)) und
+dass sie nicht liefen. Die Lieferung: in Teilen, der automatische Umzug im letzten eingeschaltet. Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos `llmcf`, Schritt (2d)) und
 die [Roadmap](ROADMAP_DE.md) (die Zeile „Der Speicherdienst auf der GPU“)
 
 ### Runde 154
@@ -5827,8 +5668,7 @@ keine Gewährleistung; sein GPUI-Fork steht unter Apache-2.0. Seine eigenen Mess
 seinen Gewinn bei 10.000 kleinen Dateien (1,0 s gegen 17,0 s beim Explorer, dieselben 1,0 s wie `robocopy /MT:16`) und
 wenig bei einer Datei von 4,3 GB (1,53 s gegen 1,92 s; FastCopy war schneller), während die Daten des Frameworks meist
 einzelne große Dateien sind (Gewichte, `docker save`-Archive, Artefakte), deren Kopie auf die Platte oder das Netz
-wartet. Angeboten wurde eine geplante Zeile mit einer Messung zuerst, und der Maintainer wählte die geplante
-Zeile: RustyFiles wird nicht übernommen, seine Ideen dürfen im eigenen Code des Frameworks gebaut werden.
+wartet. Angeboten wurde eine geplante Zeile mit einer Messung zuerst, und der Maintainer wählte die geplante Zeile: RustyFiles wird nicht übernommen, seine Ideen dürfen im eigenen Code des Frameworks gebaut werden.
 
 Gefragt wurde danach, ob nur die Kopier-Engine herausgenommen und angepasst in Rust für die Zwecke des Frameworks
 nachgebaut werden soll; ihre Engine wurde am 2026-12-20 gelesen, nichts ausgeführt: Der Windows-Teil
@@ -5839,10 +5679,7 @@ zurück. Der Linux-Teil (`crates/rf-linux/src/ops.rs`) kopiert mit einfachem `st
 `copy_file_range` und nichts parallel. Den Code herauszunehmen wurde nicht vorgeschlagen, weil er an Windows und an die
 eigenen Typen und Dialoge der App gebunden ist; vorgeschlagen wurde ein Nachbau als eigenes Rust-Programm des Frameworks
 `llmcf-copy`, nach der Messung, mit den schnellen Wegen der Betriebssysteme dazu (ein Reflink und `copy_file_range`
-unter Linux, Block-Cloning auf ReFS) und der Python-Kopie als Rückfall. Der Maintainer nahm ihn als `llmcf-copy` in die
-Zeile auf.
-
-Jetzt in: die [Roadmap](ROADMAP_DE.md) (die Zeile „Schnellere Kopien großer Daten, zuerst gemessen“)
+unter Linux, Block-Cloning auf ReFS) und der Python-Kopie als Rückfall. Der Maintainer nahm ihn als `llmcf-copy` in die Zeile auf. Jetzt in: die [Roadmap](ROADMAP_DE.md) (die Zeile „Schnellere Kopien großer Daten, zuerst gemessen“)
 
 ### Runde 155
 
@@ -5854,8 +5691,7 @@ an ihrer ID (`read_knowledge_source` des MCP-Servers), die Datensätze der Wisse
 (`export_records`), die Wiederherstellung des MCP-Servers, die den Schnappschuss-Ordner selbst liest, und der
 Speicherwechsel der GUI, der `store_switch` selbst auf der Wissensbasis ausführt. Den Marker des Umzugs kann der eigene
 Prozess der Person ohne den Dienst lesen: Der Datenordner hat unter Linux `0711`, und der Ordner der Person ist für sie
-lesbar (ACL, unter Windows Lesen und Ausführen). Gefragt, wie das Umschalten geliefert wird, wählte der Maintainer zwei
-Teile: (2d-2a) das Umschalten über den Marker, die Lücken geschlossen, und die 30 Sekunden Warten und neu
+lesbar (ACL, unter Windows Lesen und Ausführen). Gefragt, wie das Umschalten geliefert wird, wählte der Maintainer zwei Teile: (2d-2a) das Umschalten über den Marker, die Lücken geschlossen, und die 30 Sekunden Warten und neu
 Versuchen; (2d-2b) Dittos Schreiben im Hintergrund aufgehoben und später nachgereicht. Gefragt, wo es aufgehoben wird,
 solange der Dienst nicht antwortet, wählte der Maintainer die Platte: im eigenen Zustandsordner der
 Person, damit es einen Neustart übersteht, und der Dienst prüft beim Nachreichen jedes Stück erneut, wie er jede Anfrage
@@ -5926,7 +5762,10 @@ die [Roadmap](ROADMAP_DE.md) (die Zeile „Ein eigenes Konto `llmcf` auf dem Hos
   Wort-für-Wort-Übersetzung.
 - **Versionszeile.** Jedes Dokument beginnt mit Version und Datum, zum Beispiel „Version 3.1.0 · Stand
   2026-10-29“ (Englisch: „Version 3.1.0 · Last updated 2026-10-29“).
-- **Entscheidungen in eigenen Worten.** Eine Entscheidung des Maintainers wird mit dem festgehalten, was entschieden wurde, nie mit dem Wortlaut, in dem sie gegeben wurde: kein Zitat seiner Worte in einem Dokument dieses öffentlichen Repositorys. - **Das Design ist der Bauplan.** Es beschreibt das Zielsystem so, dass man es danach bauen kann, auch mit dem, was
+- **Entscheidungen in eigenen Worten.** Eine Entscheidung des Maintainers wird mit dem festgehalten, was entschieden
+  wurde, nie mit dem Wortlaut, in dem sie gegeben wurde: kein Zitat seiner Worte in einem Dokument dieses öffentlichen
+  Repositorys.
+- **Das Design ist der Bauplan.** Es beschreibt das Zielsystem so, dass man es danach bauen kann, auch mit dem, was
   entschieden, aber noch nicht gebaut ist, als „geplant:“ markiert mit seiner Roadmap-Zeile; was nicht darin steht,
   wurde nie entschieden. Die Dokumente für Nutzer (README, Anleitungen) beschreiben den Code ihres Zweigs, geprüft am
   Code und an der Ausgabe von `--help`, und der Changelog nur fertige Arbeit.
