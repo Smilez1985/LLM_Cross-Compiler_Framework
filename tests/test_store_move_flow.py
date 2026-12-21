@@ -360,7 +360,6 @@ def test_an_offer_to_dittos_archive_made_during_the_move_reaches_the_service(her
 
 
 def test_obsidians_settings_of_the_own_vault_are_taken_along_into_the_vault_in_the_service(here, monkeypatch):
-    import os
     from orchestrator.store_service import folders
     fw = here.framework("vault")
     own = move_flow.OwnCopy.of(fw).vault_dir / ".obsidian"
@@ -373,7 +372,10 @@ def test_obsidians_settings_of_the_own_vault_are_taken_along_into_the_vault_in_t
     except OSError:
         pass
     from orchestrator.store_service.channel import Caller
-    caller = Caller("alice", str(os.geteuid()), "uid")
+    caller = Caller("alice", "1000", "uid")
+    # The folder's rights per system are tested in tests/test_store_service.py; here only that it is made, on any system.
+    monkeypatch.setattr(folders, "_on_windows", lambda: False)
+    monkeypatch.setattr(folders, "_set_settings_acl", lambda path, uid: "")
     reached = here.service.call
 
     def as_the_service(op, **fields):   # the service makes the vault's settings folder before it answers
