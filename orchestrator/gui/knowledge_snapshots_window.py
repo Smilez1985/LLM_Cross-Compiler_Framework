@@ -36,8 +36,16 @@ behind ("No" is the default), as `llm-cli knowledge storage delete-unused`.
 Once the person's data moved into the store service llmcf-store (store_service/switch_over.py, DESIGN round 155), the
 window lists, deletes (into the service's own trash) and exports the snapshots there through the service, shows the
 service's disk, and changes the store there (ServiceKnowledge.store_plan and store_switch); the old storage of the
-person's own folder is not converted and no store not in use is deleted any more: a notice says that the old copy stays
-until part (2d-3) offers its removal with a deletion plan.
+person's own folder is not converted and no store not in use is deleted any more. The old copy in the person's own
+folder stays until they delete it: [Delete the old copy...] opens its deletion plan (store_service/move_flow.py, DESIGN
+round 156; "No" is the default), as `llm-cli knowledge storage delete-old`. The snapshots still in the person's own
+folder (kept at the move) are listed below the service's, each with a check box: [Move ticked into llmcf-store...]
+moves them one by one as the person chooses (gui/knowledge_move_dialog.py, as `llm-cli knowledge snapshots
+move-old`), [Delete ticked old snapshots...] deletes them with their deletion plan (as `llm-cli knowledge snapshots
+delete-old`).
+
+Before the move, where it is offered (move_flow.why_not), [Move into llmcf-store...] opens the move's window
+(gui/knowledge_move_dialog.py, as `llm-cli knowledge move`).
 
 Every text is plain text.
 """
@@ -98,6 +106,15 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(self.table)
+        self.old_intro = _plain("")
+        layout.addWidget(self.old_intro)
+        self.old_table = QTableWidget(0, len(COLUMNS), self)   # after the move: the snapshots still in own folder
+        self.old_table.setObjectName("tbl_knowledge_snapshots_old")
+        self.old_table.setHorizontalHeaderLabels([self._t(c) for c in COLUMNS])
+        self.old_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.old_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        self.old_table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.old_table)
         self.note = _plain(self._t("snapshots.note"))
         layout.addWidget(self.note)
         self.storage = _plain("")
@@ -112,7 +129,14 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.btn_clear = QPushButton(self._t("knowledge.clear").replace("&", "&&"), self)
         self.btn_switch = QPushButton(self._t("store.switch").replace("&", "&&"), self)
         self.btn_unused = QPushButton(self._t("store.unused.delete").replace("&", "&&"), self)
-        for button, slot, name in ((self.btn_delete, self._delete, "btn_knowledge_snapshots_delete"),
+        self.btn_move = QPushButton(self._t("move.button").replace("&", "&&"), self)
+        self.btn_old_move = QPushButton(self._t("old.snapshots.move").replace("&", "&&"), self)
+        self.btn_old_snapshots = QPushButton(self._t("old.snapshots.delete").replace("&", "&&"), self)
+        for button, slot, name in ((self.btn_move, self._move, "btn_knowledge_move"),
+                                   (self.btn_old_move, self._move_old_snapshots, "btn_knowledge_snapshots_move_old"),
+                                   (self.btn_old_snapshots, self._delete_old_snapshots,
+                                    "btn_knowledge_snapshots_delete_old"),
+                                   (self.btn_delete, self._delete, "btn_knowledge_snapshots_delete"),
                                    (self.btn_export, self._export, "btn_knowledge_snapshots_export"),
                                    (self.open_folder, self._open_folder, "btn_knowledge_snapshots_open"),
                                    (self.btn_old, self._delete_old_store, "btn_knowledge_storage_delete_old"),
@@ -128,6 +152,7 @@ class KnowledgeSnapshotsDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.snapshots = []
+        self.old_snapshots: List[Any] = []   # after the move: the snapshots still in the person's own folder
         self.snapshot_disk = None   # the last disk line's facts (knowledge_snapshots.SnapshotDisk)
         self.storage_status = None  # the last storage line's facts (migration.StorageStatus)
         self._convert_token: Optional[object] = None  # the running conversion's (one at a time)
@@ -183,7 +208,30 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.btn_delete.setEnabled(has and self.framework is not None)
         self.btn_export.setEnabled(has)
         self.open_folder.setEnabled(Path(folder).is_dir())
+        self._old_snapshots(service is not None)
         self._storage_line()
+
+    def _old_snapshots(self, moved: bool) -> None:
+        """After the move into llmcf-store: the snapshots still in the person's own folder, each with a check box
+        (nothing is ticked), to move into the service or to delete (DESIGN round 156)."""
+        self.old_snapshots = list_snapshots(self.folder) if moved else []
+        shown = bool(self.old_snapshots)
+        total = sum(s.size_bytes for s in self.old_snapshots)
+        self.old_intro.setText(self._t("old.snapshots.intro", n=len(self.old_snapshots), size=self._size(total))
+                               if shown else "")
+        self.old_table.setRowCount(len(self.old_snapshots))
+        for row, snap in enumerate(self.old_snapshots):
+            for column, value in enumerate((snap.name, snap.taken, self._size(snap.size_bytes), snap.what,
+                                            str(snap.path))):
+                cell = QTableWidgetItem(value)
+                if column == 0:
+                    cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    cell.setCheckState(Qt.CheckState.Unchecked)
+                self.old_table.setItem(row, column, cell)
+        for widget in (self.old_intro, self.old_table, self.btn_old_move, self.btn_old_snapshots):
+            widget.setVisible(shown)
+        for button in (self.btn_old_move, self.btn_old_snapshots):
+            button.setEnabled(shown and self.framework is not None)
 
     def _service_folder(self) -> Path:
         """The folder of the snapshots in llmcf-store (in the person's folder there, which they read)."""
@@ -238,10 +286,15 @@ class KnowledgeSnapshotsDialog(QDialog):
                       and store_switch.summary_of(self.state_dir, config, files=False)["unused_kept"])
         self.btn_unused.setVisible(can_act and unused)
         self.btn_unused.setEnabled(can_act and unused and not busy)
+        from orchestrator.store_service import move_flow
+        offered = can_act and not move_flow.why_not(self.framework)   # one try at the service, no waiting
+        self.btn_move.setVisible(offered)
+        self.btn_move.setEnabled(offered and not busy)
 
     def _service_storage_line(self) -> None:
         """After the move into llmcf-store: where the knowledge base is kept, and that the old copy in the person's
-        folder stays until part (2d-3) offers its removal (DESIGN round 155); only the change of store is offered."""
+        folder stays until they delete it ([Delete the old copy...], DESIGN round 156); the change of store is
+        offered, converting the old storage and deleting a store not in use are not."""
         from orchestrator.Core import store_switch
         from orchestrator.store_service.switch_over import where
         config = getattr(self.framework, "config", None)
@@ -254,9 +307,14 @@ class KnowledgeSnapshotsDialog(QDialog):
                                        when=when), self._t("store.service.old")))
         self.storage.setText(text)
         self.storage.setVisible(True)
-        for button in (self.btn_old, self.btn_convert, self.btn_unused):
+        for button in (self.btn_convert, self.btn_unused, self.btn_move):
             button.setVisible(False)
             button.setEnabled(False)
+        from orchestrator.store_service import move_flow
+        old_copy = move_flow.old_copy_plan(self.framework) is not None
+        self.btn_old.setText(self._t("old.copy.delete" if old_copy else "storage.old.delete").replace("&", "&&"))
+        self.btn_old.setVisible(old_copy)
+        self.btn_old.setEnabled(old_copy)
         self.btn_switch.setVisible(True)
         self.btn_switch.setEnabled(self._store_token is None)
 
@@ -381,7 +439,7 @@ class KnowledgeSnapshotsDialog(QDialog):
         from orchestrator.gui.deletion_dialog import ask_deletion
         from orchestrator.gui.plain import one_line
         from orchestrator.Core import store_switch
-        if self._service() is not None:   # after the move: the old copy stays until (2d-3)
+        if self._service() is not None:   # after the move: no store not in use is deleted
             self._box("information", self._t("store.service.old"))
             return
         ensure = getattr(self.framework, "ensure_rag_manager", None)
@@ -578,8 +636,10 @@ class KnowledgeSnapshotsDialog(QDialog):
         from orchestrator.gui.deletion_dialog import ask_deletion
         from orchestrator.gui.plain import one_line
         from orchestrator.rag import migration
-        if self._service() is not None:   # after the move: the old copy stays until (2d-3)
-            self._box("information", self._t("store.service.old"))
+        if self._service() is not None:   # after the move: the old copy in the person's own folder
+            from orchestrator.gui.knowledge_move_dialog import delete_old_copy
+            delete_old_copy(self, self.framework, self.lang)
+            self.reload()
             return
         plan = migration.old_store_plan(self.state_dir) if self.framework is not None else None
         if plan is None:
@@ -611,6 +671,66 @@ class KnowledgeSnapshotsDialog(QDialog):
             lines += [self._t("deletion.remaining", name=self._t("storage.old.title"), path=path)
                       for path in result.remaining]   # what stayed, to delete by hand
             self._box("warning", "\n".join(lines))
+        self.reload()
+
+    def _move(self) -> None:
+        """The move into llmcf-store in its own window (as `llm-cli knowledge move`); the list follows it."""
+        from orchestrator.gui.knowledge_move_dialog import run_move_dialog
+        run_move_dialog(self, self.framework, self.lang)
+        self.reload()
+
+    def ticked_old(self) -> List[str]:
+        return [self.old_snapshots[r].name for r in range(self.old_table.rowCount())
+                if (item := self.old_table.item(r, 0)) is not None and item.checkState() == Qt.CheckState.Checked]
+
+    def _move_old_snapshots(self) -> None:
+        """The ticked old snapshots into llmcf-store, each as the person chooses (as `llm-cli knowledge snapshots
+        move-old`); they stay in the person's folder until deleted."""
+        names = self.ticked_old()
+        if not names:
+            self._box("information", self._t("trash.nothing_ticked"))
+            return
+        from orchestrator.gui.knowledge_move_dialog import run_move_dialog
+        run_move_dialog(self, self.framework, self.lang, snapshots=names)
+        self.reload()
+
+    def _delete_old_snapshots(self) -> None:
+        """The ticked old snapshots in the person's own folder: their deletion plan, then delete_snapshots (the
+        person's own trash or for good, audited) only on the person's yes (as `llm-cli knowledge snapshots
+        delete-old`)."""
+        from orchestrator.Core.deletion import PlanChanged, kept_lines
+        from orchestrator.Core.trash import Trash
+        from orchestrator.gui.deletion_dialog import ask_deletion
+        from orchestrator.gui.plain import one_line
+        names = self.ticked_old()
+        if not names:
+            self._box("information", self._t("trash.nothing_ticked"))
+            return
+        try:
+            plan = snapshot_plan(self.folder, names)
+        except ValueError:
+            plan = None
+        if plan is None:
+            self._box("warning", self._t("deletion.changed"))
+            self.reload()
+            return
+        accepted = ask_deletion(self, plan, title=self._t("snapshots.title"), lang=self.lang)
+        if accepted is None:
+            return
+        audit = getattr(getattr(self.framework, "tool_registry", None), "audit", None)
+        try:
+            result = delete_snapshots(self.folder, accepted, trash=Trash.for_framework(self.framework), audit=audit)
+        except PlanChanged:
+            self._box("warning", self._t("deletion.changed"))
+            self.reload()
+            return
+        except (PermissionError, RuntimeError) as e:
+            self._box("warning", self._t("deletion.failed", reason=one_line(str(e))))
+            return
+        done = "deletion.done.trash" if accepted.mode == "trash" else "deletion.done.permanent"
+        lines = [self._t(done, name=one_line(n)) for n in result.done]
+        lines += [one_line(line) for line in kept_lines(result, self.lang)]
+        self._box("information", "\n".join(lines))
         self.reload()
 
     def _clear(self) -> Optional[Any]:

@@ -134,7 +134,8 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `jobs list` / `jobs delete` | The records of ended jobs with their size / delete the ones you pick |
 | `update` | Update the framework: the checkout you installed from moves forward, then its installer runs again with the newest compatible dependencies |
 | `launcher status` / `install` / `remove` | The start entry that opens the GUI without a terminal (the Linux application-menu entry, the Windows Start-menu shortcut): show it, create or repair it, remove your own |
-| `knowledge snapshots` | List the knowledge base's snapshots with full path, name, size and what each is; delete the ones you pick, or export them |
+| `knowledge snapshots` | List the knowledge base's snapshots with full path, name, size and what each is; delete the ones you pick, or export them; after the move into `llmcf-store`, move or delete the ones still in your own folder: `move-old`, `delete-old` |
+| `knowledge move` | Move your knowledge base and Ditto's archive into the store service `llmcf-store`, with your answers at a terminal |
 | `knowledge index-docs` | Add the framework's own documentation (and with `--with-code` its code) to the knowledge base |
 | `knowledge storage` | Where the knowledge base is stored (Qdrant Edge or the Markdown vault), the change of store, the conversion of an older one, and the folders left behind: `switch`, `delete-unused`, `convert`, `delete-old` |
 | `knowledge loose` / `knowledge sort` | List the loose knowledge files / sort one into a topic or target folder after the pack checks and your confirmation, then import it |
@@ -472,6 +473,8 @@ llm-cli knowledge snapshots [list]
 llm-cli knowledge snapshots prune
 llm-cli knowledge snapshots delete NAME...
 llm-cli knowledge snapshots export NAME... --to FOLDER
+llm-cli knowledge snapshots move-old NAME... [--way recompute|as-is]
+llm-cli knowledge snapshots delete-old [NAME...]
 ```
 
 Before every Deep Ingest, every index of the framework's own documents (`knowledge index-docs`), every
@@ -505,7 +508,13 @@ whether the next snapshot fits; **Delete ticked…** for `prune` and `delete` (t
 
 Once your knowledge base moved into the store service `llmcf-store`, the list, the disk line, deleting and exporting are
 those of the service: its snapshots in your folder there, its disk as it measures it, and the snapshots you delete go
-to its trash ([`trash`](#trash)) ([decision](DESIGN.md#decision-round-155)).
+to its trash ([`trash`](#trash)) ([decision](DESIGN.md#decision-round-155)). The snapshots you kept in your own folder
+at the move are listed below them as still there ([decision](DESIGN.md#decision-round-156)): `move-old NAME...` moves
+them into the service one by one (`--way recompute`, the default, computes their vectors again with the service's
+model; `--way as-is` takes them over as they are; a name taken there already gets a number), and they stay in your
+folder until you delete them; `delete-old` deletes them with their deletion plan (into your own trash or for good,
+"No" is the default; without NAME you pick from the list). Both need a terminal. In the GUI: the list **Still in your
+own folder** with **Move ticked into llmcf-store...** and **Delete ticked old snapshots...**.
 
 ```bash
 llm-cli knowledge snapshots
@@ -657,6 +666,35 @@ llm-cli knowledge sort notes.json --topic llama.cpp
 llm-cli knowledge sort board/knowledge.json --target Rockchip
 ```
 
+### knowledge move
+
+```
+llm-cli knowledge move
+```
+
+Moves your knowledge base, Ditto's archive and their records into the store service `llmcf-store`
+([decision](DESIGN.md#decision-round-156)). It is offered where the service is set up and answers, your data did not
+move yet, and no Qdrant server is set (`qdrant_url`, which stays in your own process); otherwise it says why not. It
+says what moves and how large your copy is, then asks: the move itself, and the download of the service's embedding
+model when it is not on this computer yet ("No" is the default for both). While it runs it shows each phase (handing
+over, the service's check by a sample, writing, indexing the framework's own documents, the service's first snapshot);
+your own knowledge base is held for the whole move, so another framework program of yours waits and nothing is written
+into the old copy meanwhile. After the move every part of the framework uses the service, and the old copy never opens
+again (a program that still had it open says to start it again).
+
+Then it asks for each snapshot in your own folder: **k**eep it there (the default), **r**ecompute it in the service,
+or take it over **a**s it is. One you keep can move later (`knowledge snapshots move-old`) or be deleted
+(`knowledge snapshots delete-old`). Last it offers the deletion plan of the old copy ("No" is the default; later with
+`knowledge storage delete-old`). Without a terminal nothing is asked and nothing moves. Exit code 1 when the move
+failed; it then says why, and nothing changed in the service.
+
+In the GUI: **Tools > Knowledge Snapshots... > Move into llmcf-store...**: the same, with a tick box for the model's
+download, a choice per old snapshot, the progress, and **Delete the old copy...** after the move.
+
+```bash
+llm-cli knowledge move
+```
+
 ### knowledge storage
 
 ```
@@ -707,9 +745,13 @@ conversion again** (after a failure) for `convert`, offered on the same conditio
 background); **Delete the store not in use...** for `delete-unused`, shown only after a change of store.
 
 Once your knowledge base moved into the store service `llmcf-store`, `show` names the service and when the data moved,
-`switch` and `choose` change the store there, and `convert`, `delete-old` and `delete-unused` only say that the old copy
-in your own folder stays as it is until a later version offers its removal with a deletion plan; the GUI hides those
-buttons ([decision](DESIGN.md#decision-round-155)).
+`switch` and `choose` change the store there, and `convert` and `delete-unused` only say that they are not offered
+after the move; the GUI hides those buttons ([decision](DESIGN.md#decision-round-155)). `delete-old` then lists the
+old copy in your own folder (the Qdrant Edge storage, the vault, the storage of earlier versions and the records that
+moved with them, each with its full path and size) and deletes it only after your answer at a terminal (trash by
+default, or for good; "No" is the default); while another framework program still holds it, nothing is deleted. The
+snapshots you kept are not part of it (`knowledge snapshots delete-old`). In the GUI: **Delete the old copy...**
+([decision](DESIGN.md#decision-round-156)).
 
 ```bash
 llm-cli knowledge storage

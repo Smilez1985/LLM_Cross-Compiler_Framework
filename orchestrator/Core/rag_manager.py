@@ -699,6 +699,23 @@ class RAGManager:
             f"server). It is released after {int(self.IDLE_CLOSE_SECONDS)} s without use: try again shortly, or set "
             "qdrant_url to share a Qdrant server.")
 
+    def _refuse_moved(self, folder: Path) -> None:
+        """Once the person's data moved into the store service llmcf-store (store_service/marker.py; DESIGN round
+        156), their old copy is never opened again: what a program that still held it would write there would never
+        reach the service. The framework then uses the service's knowledge base (Core/framework.ensure_rag_manager);
+        a RAGManager kept by an older program says to start it again."""
+        if getattr(self.config, "in_service", False):   # the service's own knowledge base of the person
+            return
+        from orchestrator.store_service.marker import SERVICE, where
+        place = where(self.config)
+        if place.place != SERVICE:
+            return
+        when = str(place.marker.get("moved_at") or "")[:16].replace("T", " ")
+        raise KnowledgeBaseError(
+            "Your knowledge base moved into the store service llmcf-store" + (f" on {when}" if when else "") +
+            f"; your old copy in {folder} is not opened any more. Start this program again to use the knowledge base "
+            "there.")
+
     def _wait_for(self, folder: Path):
         """The cross-process lock of the local storage folder `folder`, taken: another framework process releases it
         after its idle time; after LOCK_WAIT_SECONDS the busy error."""
@@ -714,6 +731,7 @@ class RAGManager:
     def _open_vault(self) -> Tuple[Any, bool, type]:
         """The Markdown vault under its storage lock (the same rule as the local storage)."""
         from orchestrator.rag.vault_store import VaultKnowledgeStore, VaultStorage
+        self._refuse_moved(self.vault_dir)
         lock = self._wait_for(self.vault_dir)
         self.storage_reason = ""
         self._file_lock = lock
@@ -723,6 +741,7 @@ class RAGManager:
         """The local knowledge base under the storage lock: the Qdrant Edge storage, after converting the old storage
         the first time (migration.run); the old storage itself while its conversion failed."""
         from orchestrator.rag import migration
+        self._refuse_moved(self.storage_dir)
         lock = self._wait_for(self.storage_dir)
         try:
             force, self._convert_now = self._convert_now, False

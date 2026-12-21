@@ -315,7 +315,9 @@ class FrameworkManager:
         """Creates the RAG manager on demand once RAG is enabled (also at runtime via GUI). Once the person's data
         moved into the store service llmcf-store, it is the service's knowledge base (store_service/switch_over.py,
         DESIGN round 155), with RAGManager's methods and results; when it cannot be told whether they moved, the
-        service's is used for this call only (never the person's old copy) and the next call decides again."""
+        service's is used for this call only (never the person's old copy) and the next call decides again. When the
+        data moved while this process held the person's own knowledge base (DESIGN round 156), it follows them."""
+        follow_move(self)
         if self.rag_manager is None and self.config.get("enable_rag_knowledge", False):
             from orchestrator.store_service import switch_over
             place = switch_over.where(self.config)
@@ -329,6 +331,10 @@ class FrameworkManager:
             if self.community_manager is not None:  # knowledge packs installed while it was off
                 self.community_manager.sync_knowledge_base(self.rag_manager)
         return self.rag_manager
+
+    def _follow_move(self) -> None:
+        """follow_move for this framework (store_service/move_flow.run_move calls it once the move is done)."""
+        follow_move(self)
 
     def resolve_path(self, value) -> Path:
         """A configured path; relative ones are relative to the installation path, not the working directory."""
@@ -379,3 +385,28 @@ class FrameworkManager:
             self.chat_feed.close()
         self._stop_loop()
         self.logger.info("Shutdown complete.")
+
+
+def follow_move(framework: Any) -> None:
+    """When the person's data moved into llmcf-store while `framework` held their own knowledge base (another program
+    moved them, or this one did), the own one is let go and the service's is used from here on, with Ditto's archive
+    and its recorder over it; the old copy is never written again (RAGManager refuses to open it). One small file read
+    while the own knowledge base is held; nothing otherwise. Reads only what it finds on `framework`."""
+    from orchestrator.store_service import switch_over
+    rag = getattr(framework, "rag_manager", None)
+    if rag is None or switch_over.in_service(rag) or not switch_over.where(getattr(framework, "config", None)).service:
+        return
+    logger = getattr(framework, "logger", None)
+    try:
+        rag.close()
+    except Exception as e:  # noqa: BLE001 - the old copy is let go either way
+        if logger is not None:
+            logger.warning(f"The old knowledge base did not close cleanly: {e.__class__.__name__}")
+    framework.rag_manager = None
+    if logger is not None:
+        logger.info("The knowledge base moved into llmcf-store; this process uses it there from now on.")
+    recorder = getattr(framework, "archive_recorder", None)
+    if recorder is not None:
+        from orchestrator.Core.archive_recorder import attach_archive
+        recorder.close()
+        framework.archive_recorder = attach_archive(framework)

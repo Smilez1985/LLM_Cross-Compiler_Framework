@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
-from orchestrator.store_service import client, switch_over
+from orchestrator.store_service import client, marker, switch_over
 from orchestrator.store_service.archive_client import ServiceArchive
 from orchestrator.store_service.knowledge_client import (RESTART_WAIT_SECONDS, ServiceCorrections, ServiceKnowledge,
                                                          ServiceTrash, StoreNotAnswering)
-from orchestrator.store_service.move import MARKER
+from orchestrator.store_service.marker import MARKER
 from tests.test_build_tools import env  # noqa: F401 - the fixture
 from tests.test_store_crawl import ALICE, records, service  # noqa: F401 - the fixture
 
@@ -39,10 +39,10 @@ def here(tmp_path, monkeypatch):
     tmp/data (as the service names it: the account's name)."""
     monkeypatch.setattr(client, "supported_here", lambda: True)
     monkeypatch.setattr(client, "account_present", lambda: True)
-    monkeypatch.setattr(switch_over, "_is_root", lambda: False)
-    monkeypatch.setattr(switch_over, "own_name", lambda: "alice")
+    monkeypatch.setattr(marker, "_is_root", lambda: False)
+    monkeypatch.setattr(marker, "own_name", lambda: "alice")
     root = tmp_path / "data"
-    monkeypatch.setattr(switch_over.protocol, "default_data_root", lambda: root)
+    monkeypatch.setattr(marker.protocol, "default_data_root", lambda: root)
     return root
 
 
@@ -75,9 +75,9 @@ def test_the_marker_in_the_persons_folder_decides_and_nothing_else(here):
 def test_no_service_here_root_or_no_account_keeps_the_persons_own_account(here, monkeypatch):
     moved(here)
     assert switch_over.where(Config(), set_up=lambda: False).place == switch_over.OWN
-    monkeypatch.setattr(switch_over, "_is_root", lambda: True)
+    monkeypatch.setattr(marker, "_is_root", lambda: True)
     assert "root" in switch_over.where(Config()).reason
-    monkeypatch.setattr(switch_over, "_is_root", lambda: False)
+    monkeypatch.setattr(marker, "_is_root", lambda: False)
     monkeypatch.setattr(client, "supported_here", lambda: False)
     assert switch_over.where(Config()).place == switch_over.OWN
 
@@ -336,10 +336,13 @@ def test_the_command_line_lists_the_services_snapshots_and_offers_no_old_storage
     assert name in out and str(service.folder) in out and "snapshot" in out.lower()
     _, out = run_cli(framework, monkeypatch, "knowledge", "storage")
     assert "kept in the store service llmcf-store" in out and "moved there on 2026-12-20 15:00" in out
-    for command in (("knowledge", "storage", "convert"), ("knowledge", "storage", "delete-old"),
-                    ("knowledge", "storage", "delete-unused")):
+    for command in (("knowledge", "storage", "convert"), ("knowledge", "storage", "delete-unused")):
         _, out = run_cli(framework, monkeypatch, *command)
         assert "kept in the store service llmcf-store" in out
+    from orchestrator.store_service import move_flow
+    monkeypatch.setattr(move_flow, "where", lambda config: switch_over.Where(switch_over.SERVICE, "moved", MOVED))
+    _, out = run_cli(framework, monkeypatch, "knowledge", "storage", "delete-old")   # the old copy's own plan
+    assert "no old copy of your knowledge base" in out
     assert not (tmp_path / "state" / "knowledge_snapshots").exists()   # the person's own folder is not used
 
 

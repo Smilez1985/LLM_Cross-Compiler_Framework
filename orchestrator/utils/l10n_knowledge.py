@@ -88,10 +88,42 @@ TEXTS = {
         "store.switch.failed": "The store was not changed: {reason}",
         "store.service": "The knowledge base and Ditto's archive are kept in the store service llmcf-store, in "
                          "{store}; your data moved there on {when}. Its snapshots are listed here from the service.",
-        "store.service.old": "The old copy in your own folder stays as it is until a later version offers its removal "
-                             "with a deletion plan; converting the old storage and deleting a store not in use are "
-                             "not offered after the move.",
+        "store.service.old": "The old copy in your own folder stays as it is until you delete it ([Delete the old "
+                             "copy...]); converting the old storage and deleting a store not in use are not offered "
+                             "after the move.",
         "store.service.problem": "The snapshots in llmcf-store cannot be listed: {reason}",
+        "move.button": "Move into llmcf-store...",
+        "move.title": "Move into llmcf-store",
+        "move.intro": "Your knowledge base and Ditto's archive ({store}, {size} in your own folder) move into the "
+                      "store service llmcf-store: everything is handed over, counted and checked there, and the "
+                      "service takes its first snapshot. Your old copy stays as it is until you delete it.",
+        "move.model": "Download the service's embedding model first (about {gb} GB)",
+        "move.model_needed": "The move needs the service's embedding model: tick its download first.",
+        "move.model.preparing": "The service downloads its embedding model...",
+        "move.snapshots": "Snapshots in your own folder: choose for each whether it moves too. One you keep stays in "
+                          "your folder; you can move or delete it later.",
+        "move.way.keep": "Keep in my folder",
+        "move.way.recompute": "Recompute in the service",
+        "move.way.as_is": "Take over as it is",
+        "move.start": "Start the move",
+        "move.start.snapshots": "Move the snapshots",
+        "move.done": "Moved: your knowledge base and Ditto's archive are kept in llmcf-store now ({points} point(s) "
+                     "checked; first snapshot {snapshot}).",
+        "move.failed": "Nothing was moved: {reason}",
+        "move.snapshot.done": "Moved into llmcf-store: {name} as {moved_as}; it stays in your own folder until you "
+                              "delete it.",
+        "move.snapshot.failed": "Not moved: {name}: {reason}",
+        "move.old_copy.offer": "Your old copy stays in your own folder. [Delete the old copy...] shows its deletion "
+                               "plan, now or later in {path:btn_knowledge_storage_delete_old}.",
+        "old.copy.delete": "Delete the old copy...",
+        "old.copy.title": "The old copy of your knowledge base",
+        "old.copy.none": "There is no old copy of your knowledge base in your own folder (it is deleted already).",
+        "old.copy.kept": "Kept: {name} ({reason})",
+        "old.snapshots.intro": "Still in your own folder ({n}, {size}), kept at the move: tick them to move them into "
+                               "llmcf-store or to delete them.",
+        "old.snapshots.move": "Move ticked into llmcf-store...",
+        "old.snapshots.delete": "Delete ticked old snapshots...",
+        "old.snapshots.way": "How should the ticked snapshots move into llmcf-store?",
         "store.plan.from_to": "From {source} to {target}.",
         "store.plan.taken": "Taken over: {excerpts} excerpt(s) of the knowledge base and {entries} archive "
                             "entr(y/ies).",
@@ -466,10 +498,44 @@ TEXTS = {
         "store.service": "Die Wissensdatenbank und Dittos Archiv liegen im Speicherdienst llmcf-store, in {store}; "
                          "deine Daten sind am {when} dorthin umgezogen. Ihre Snapshots werden hier vom Dienst "
                          "aufgelistet.",
-        "store.service.old": "Die alte Kopie in deinem eigenen Ordner bleibt, wie sie ist, bis eine spätere Version "
-                             "ihr Entfernen mit einem Löschplan anbietet; das Umwandeln des alten Speichers und das "
-                             "Löschen eines ungenutzten Speichers werden nach dem Umzug nicht angeboten.",
+        "store.service.old": "Die alte Kopie in deinem eigenen Ordner bleibt, wie sie ist, bis du sie löschst "
+                             "([Alte Kopie löschen...]); das Umwandeln des alten Speichers und das Löschen eines "
+                             "ungenutzten Speichers werden nach dem Umzug nicht angeboten.",
         "store.service.problem": "Die Snapshots in llmcf-store können nicht aufgelistet werden: {reason}",
+        "move.button": "In llmcf-store umziehen...",
+        "move.title": "Umzug in llmcf-store",
+        "move.intro": "Deine Wissensdatenbank und Dittos Archiv ({store}, {size} in deinem eigenen Ordner) ziehen in "
+                      "den Speicherdienst llmcf-store um: Alles wird übergeben, dort gezählt und geprüft, und der "
+                      "Dienst legt seinen ersten Snapshot an. Deine alte Kopie bleibt, wie sie ist, bis du sie "
+                      "löschst.",
+        "move.model": "Zuerst das Embedding-Modell des Dienstes herunterladen (etwa {gb} GB)",
+        "move.model_needed": "Der Umzug braucht das Embedding-Modell des Dienstes: Hake zuerst seinen Download an.",
+        "move.model.preparing": "Der Dienst lädt sein Embedding-Modell herunter...",
+        "move.snapshots": "Snapshots in deinem eigenen Ordner: Wähle für jeden, ob er mit umzieht. Einer, den du "
+                          "behältst, bleibt in deinem Ordner; du kannst ihn später umziehen oder löschen.",
+        "move.way.keep": "In meinem Ordner behalten",
+        "move.way.recompute": "Im Dienst neu berechnen",
+        "move.way.as_is": "So übernehmen, wie er ist",
+        "move.start": "Umzug starten",
+        "move.start.snapshots": "Snapshots umziehen",
+        "move.done": "Umgezogen: Deine Wissensdatenbank und Dittos Archiv liegen jetzt in llmcf-store ({points} "
+                     "Punkt(e) geprüft; erster Snapshot {snapshot}).",
+        "move.failed": "Es wurde nichts umgezogen: {reason}",
+        "move.snapshot.done": "In llmcf-store umgezogen: {name} als {moved_as}; er bleibt in deinem eigenen Ordner, "
+                              "bis du ihn löschst.",
+        "move.snapshot.failed": "Nicht umgezogen: {name}: {reason}",
+        "move.old_copy.offer": "Deine alte Kopie bleibt in deinem eigenen Ordner. [Alte Kopie löschen...] zeigt ihren "
+                               "Löschplan, jetzt oder später unter {path:btn_knowledge_storage_delete_old}.",
+        "old.copy.delete": "Alte Kopie löschen...",
+        "old.copy.title": "Die alte Kopie deiner Wissensdatenbank",
+        "old.copy.none": "Es gibt keine alte Kopie deiner Wissensdatenbank in deinem eigenen Ordner (sie ist schon "
+                         "gelöscht).",
+        "old.copy.kept": "Behalten: {name} ({reason})",
+        "old.snapshots.intro": "Noch in deinem eigenen Ordner ({n}, {size}), beim Umzug behalten: Hake sie an, um sie "
+                               "in llmcf-store umzuziehen oder zu löschen.",
+        "old.snapshots.move": "Angehakte in llmcf-store umziehen...",
+        "old.snapshots.delete": "Angehakte alte Snapshots löschen...",
+        "old.snapshots.way": "Wie sollen die angehakten Snapshots in llmcf-store umziehen?",
         "store.plan.from_to": "Von {source} zu {target}.",
         "store.plan.taken": "Übernommen werden: {excerpts} Auszug/Auszüge der Wissensdatenbank und {entries} "
                             "Archiveintrag/-einträge.",

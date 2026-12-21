@@ -16,9 +16,10 @@ The person's old snapshots move one by one, as the person chooses for each (move
 person's folder and nothing is sent); only after the knowledge base moved, and only the person chooses (actor gui or
 cli).
 
-Until 2d-2 switches over, no part of the framework uses the moved data, and nothing starts the move by itself
-(2d-3). A service whose embedding model is not on this computer yet answers `model_missing`
-(EmbeddingModelNotCached): its download is the person's yes, as everywhere (ServiceKnowledge.prepare_models).
+Once the marker is written, every part of the framework uses the moved data (switch_over.py); the person's way through
+the move (the offer, the model's yes, the old snapshots and the deletion plan of the old copy) is move_flow.py. A
+service whose embedding model is not on this computer yet answers `model_missing` (EmbeddingModelNotCached): its
+download is the person's yes, as everywhere (ServiceKnowledge.prepare_models).
 """
 
 import base64
@@ -60,9 +61,10 @@ class MoveData:
             sum(len(data) for data in self.files.values())
 
 
-def collect(rag: Any) -> MoveData:
-    """Reads the person's knowledge base and Ditto's archive with their vectors (under its lock; closed again after)
-    and the records that move with them. Changes nothing."""
+def collect(rag: Any, close: bool = True) -> MoveData:
+    """Reads the person's knowledge base and Ditto's archive with their vectors (under its lock; closed again after,
+    unless `close` is False: the move keeps it open until it is done) and the records that move with them. Changes
+    nothing."""
     from orchestrator.Core.rag_manager import COLLECTION_NAME
     from orchestrator.Core.store_switch import current_store
     state = Path(rag._state_dir())
@@ -73,7 +75,8 @@ def collect(rag: Any) -> MoveData:
             for alias in aliases():
                 found[alias] = rag.with_collection(alias, lambda store: list(store.records(True)))
         finally:
-            rag._close_client()
+            if close:
+                rag._close_client()
     data = MoveData(store=current_store(rag.config), model=model if dim else "")
     for alias, records in found.items():
         lines = []
@@ -142,9 +145,20 @@ class ServiceMove:
 
     def move(self, rag: Any, progress: Progress = None) -> Dict[str, Any]:
         """Moves the person's knowledge base, Ditto's archive and their records into the service (the module text);
-        the service's marker. MoveFailed when it did not happen (`already_moved` when it had happened before)."""
+        the service's marker. MoveFailed when it did not happen (`already_moved` when it had happened before).
+
+        The person's knowledge base is held for the whole move (its lock, and its storage open with the cross-process
+        lock): a write of this process waits, another program's is refused while the storage is held, so nothing is
+        written into the old copy between reading it and the marker (DESIGN round 156)."""
+        with rag._lock:
+            try:
+                return self._move(rag, progress)
+            finally:
+                rag._close_client()
+
+    def _move(self, rag: Any, progress: Progress) -> Dict[str, Any]:
         report = progress or (lambda _phase, _done, _total: None)
-        data = collect(rag)
+        data = collect(rag, close=False)
         counts = data.counts()
         total = sum(c["points"] for c in counts.values())
         token = str(self.knowledge._request(

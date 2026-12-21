@@ -39,6 +39,11 @@ CLI_PATHS: Dict[str, str] = {
     "knowledge snapshots prune": "btn_knowledge_snapshots_delete",   # nothing ticked: the person ticks any of them
     "knowledge snapshots export": "btn_knowledge_snapshots_export",
     "knowledge snapshots export --to": "btn_knowledge_snapshots_export",
+    # after the move into llmcf-store: the snapshots still in the person's own folder (DESIGN round 156)
+    "knowledge snapshots move-old": "btn_knowledge_snapshots_move_old",
+    "knowledge snapshots move-old --way": "btn_knowledge_snapshots_move_old",   # the choice per snapshot
+    "knowledge snapshots delete-old": "btn_knowledge_snapshots_delete_old",
+    "knowledge move": "btn_knowledge_move",          # Move into llmcf-store... (the move's window)
     "knowledge storage": ACT_SNAPSHOTS,              # the storage line, in every state
     "knowledge storage show": ACT_SNAPSHOTS,
     "knowledge storage convert": "btn_knowledge_storage_convert",
@@ -123,6 +128,10 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "btn_knowledge_storage_switch": ACT_SNAPSHOTS,
     "btn_knowledge_storage_delete_unused": ACT_SNAPSHOTS,
     "btn_knowledge_clear": ACT_SNAPSHOTS,
+    "btn_knowledge_move": ACT_SNAPSHOTS,
+    "btn_knowledge_snapshots_move_old": ACT_SNAPSHOTS,
+    "btn_knowledge_snapshots_delete_old": ACT_SNAPSHOTS,
+    "tbl_knowledge_snapshots_old": ACT_SNAPSHOTS,
     "lbl_knowledge_snapshots_disk": ACT_SNAPSHOTS,
     "lbl_knowledge_storage": ACT_SNAPSHOTS,
     "cmb_knowledge_sources_kind": ACT_SOURCES,

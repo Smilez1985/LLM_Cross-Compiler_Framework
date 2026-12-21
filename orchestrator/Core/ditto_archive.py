@@ -214,6 +214,9 @@ class DittoArchive:
         if rag is None:
             raise KnowledgeBaseError("The knowledge base is switched off (setting enable_rag_knowledge), so the "
                                      "archive cannot be opened.")
+        if not callable(getattr(rag, "with_collection", None)):   # the framework followed the move into llmcf-store
+            raise KnowledgeBaseError("The knowledge base moved into the store service llmcf-store; Ditto's archive is "
+                                     "kept there now.")
         return rag
 
     def _run(self, operation: Callable[[Any], Any]) -> Any:

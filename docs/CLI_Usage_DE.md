@@ -135,7 +135,8 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `jobs list` / `jobs delete` | Die Datensätze beendeter Jobs mit ihrer Größe / die gewählten löschen |
 | `update` | Das Framework aktualisieren: Der Checkout, aus dem du installiert hast, wird vorgespult, dann läuft sein Installer erneut mit den neuesten passenden Abhängigkeiten |
 | `launcher status` / `install` / `remove` | Der Starteintrag, der die GUI ohne Terminal öffnet (der Eintrag im Linux-Anwendungsmenü, die Windows-Verknüpfung im Startmenü): zeigen, anlegen oder reparieren, den eigenen entfernen |
-| `knowledge snapshots` | Die Snapshots der Wissensbasis mit vollem Pfad, Namen, Größe und was jeder ist auflisten; die ausgewählten löschen oder exportieren |
+| `knowledge snapshots` | Die Snapshots der Wissensbasis mit vollem Pfad, Namen, Größe und was jeder ist auflisten; die ausgewählten löschen oder exportieren; nach dem Umzug in `llmcf-store` die noch in deinem eigenen Ordner umziehen oder löschen: `move-old`, `delete-old` |
+| `knowledge move` | Deine Wissensbasis und Dittos Archiv in den Speicherdienst `llmcf-store` umziehen, mit deinen Antworten an einem Terminal |
 | `knowledge index-docs` | Die eigene Dokumentation des Frameworks (und mit `--with-code` seinen Code) in die Wissensbasis aufnehmen |
 | `knowledge storage` | Wo die Wissensbasis liegt (Qdrant Edge oder das Markdown-Vault), der Wechsel des Speichers, die Umwandlung einer älteren und die zurückgelassenen Ordner: `switch`, `delete-unused`, `convert`, `delete-old` |
 | `knowledge loose` / `knowledge sort` | Die losen Wissensdateien auflisten / eine nach den Paketprüfungen und deiner Bestätigung in einen Themen- oder Target-Ordner einsortieren und importieren |
@@ -480,6 +481,8 @@ llm-cli knowledge snapshots [list]
 llm-cli knowledge snapshots prune
 llm-cli knowledge snapshots delete NAME...
 llm-cli knowledge snapshots export NAME... --to ORDNER
+llm-cli knowledge snapshots move-old NAME... [--way recompute|as-is]
+llm-cli knowledge snapshots delete-old [NAME...]
 ```
 
 Vor jedem Deep Ingest, jeder Aufnahme der eigenen Dokumente des Frameworks (`knowledge index-docs`),
@@ -515,7 +518,14 @@ Vorgabe), **Angehakte exportieren…** für `export --to`.
 Sobald deine Wissensbasis in den Speicherdienst `llmcf-store` umgezogen ist, sind die Liste, die Zeile zur Festplatte,
 das Löschen und das Exportieren die des Dienstes: seine Schnappschüsse in deinem Ordner dort, seine Platte, wie er sie
 misst, und die Schnappschüsse, die du löschst, gehen in seinen Papierkorb ([`trash`](#trash))
-([Entscheidung](DESIGN_DE.md#decision-round-155)).
+([Entscheidung](DESIGN_DE.md#decision-round-155)). Die Snapshots, die du beim Umzug in deinem eigenen Ordner behalten
+hast, stehen darunter als noch dort ([Entscheidung](DESIGN_DE.md#decision-round-156)): `move-old NAME...` zieht sie
+einzeln in den Dienst um (`--way recompute`, die Vorgabe, berechnet ihre Vektoren mit dem Modell des Dienstes neu;
+`--way as-is` übernimmt sie, wie sie sind; ein dort schon vergebener Name bekommt eine Nummer), und sie bleiben in
+deinem Ordner, bis du sie löschst; `delete-old` löscht sie mit ihrem Löschplan (in deinen eigenen Papierkorb oder
+endgültig, „Nein“ ist die Vorgabe; ohne NAME wählst du aus der Liste). Beides braucht ein Terminal. In der GUI: die
+Liste **Noch in deinem eigenen Ordner** mit **Angehakte in llmcf-store umziehen...** und **Angehakte alte Snapshots
+löschen...**.
 
 ```bash
 llm-cli knowledge snapshots
@@ -676,6 +686,36 @@ llm-cli knowledge sort notes.json --topic llama.cpp
 llm-cli knowledge sort board/knowledge.json --target Rockchip
 ```
 
+### knowledge move
+
+```
+llm-cli knowledge move
+```
+
+Zieht deine Wissensbasis, Dittos Archiv und ihre Aufzeichnungen in den Speicherdienst `llmcf-store` um
+([Entscheidung](DESIGN_DE.md#decision-round-156)). Angeboten wird es, wo der Dienst eingerichtet ist und antwortet,
+deine Daten noch nicht umgezogen sind und kein Qdrant-Server eingestellt ist (`qdrant_url`, der in deinem eigenen
+Prozess bleibt); sonst sagt es, warum nicht. Es sagt, was umzieht und wie groß deine Kopie ist, dann fragt es: nach dem
+Umzug selbst und nach dem Download des Embedding-Modells des Dienstes, wenn es noch nicht auf diesem Computer ist
+(„Nein“ ist bei beidem die Vorgabe). Während er läuft, zeigt es jede Phase (das Übergeben, die Prüfung des Dienstes an
+einer Stichprobe, das Schreiben, das Indexieren der eigenen Dokumente des Frameworks, der erste Snapshot des Dienstes);
+deine eigene Wissensbasis wird für den ganzen Umzug gehalten, damit ein anderes Framework-Programm von dir wartet und
+inzwischen nichts in die alte Kopie geschrieben wird. Nach dem Umzug nutzt jeder Teil des Frameworks den Dienst, und die
+alte Kopie öffnet sich nie mehr (ein Programm, das sie noch offen hatte, sagt, es neu zu starten).
+
+Dann fragt es für jeden Snapshot in deinem eigenen Ordner: dort behalten (**k**, die Vorgabe), im Dienst neu berechnen
+(**r**) oder so übernehmen, wie er ist (**a**). Einen behaltenen kannst du später umziehen (`knowledge snapshots
+move-old`) oder löschen (`knowledge snapshots delete-old`). Zuletzt bietet es den Löschplan der alten Kopie an („Nein“
+ist die Vorgabe; später mit `knowledge storage delete-old`). Ohne Terminal wird nichts gefragt und nichts zieht um.
+Exit-Code 1, wenn der Umzug misslang; es sagt dann warum, und im Dienst hat sich nichts geändert.
+
+In der GUI: **Tools > Knowledge Snapshots... > In llmcf-store umziehen...**: dasselbe, mit einem Haken für den Download
+des Modells, einer Wahl je altem Snapshot, dem Fortschritt und **Alte Kopie löschen...** nach dem Umzug.
+
+```bash
+llm-cli knowledge move
+```
+
 ### knowledge storage
 
 ```
@@ -728,9 +768,14 @@ angeboten (nicht, solange ein Qdrant-Server eingestellt ist); **Alten Speicher l
 Hintergrund); **Ungenutzten Speicher löschen...** für `delete-unused`, erst nach einem Wechsel des Speichers gezeigt.
 
 Sobald deine Wissensbasis in den Speicherdienst `llmcf-store` umgezogen ist, nennt `show` den Dienst und wann die
-Daten umzogen, `switch` und `choose` wechseln den Speicher dort, und `convert`, `delete-old` und `delete-unused` sagen
-nur, dass die alte Kopie in deinem eigenen Ordner bleibt, wie sie ist, bis eine spätere Version ihr Entfernen mit einem
-Löschplan anbietet; die GUI blendet diese Knöpfe aus ([Entscheidung](DESIGN_DE.md#decision-round-155)).
+Daten umzogen, `switch` und `choose` wechseln den Speicher dort, und `convert` und `delete-unused` sagen nur, dass sie
+nach dem Umzug nicht angeboten werden; die GUI blendet diese Knöpfe aus
+([Entscheidung](DESIGN_DE.md#decision-round-155)). `delete-old` listet dann die alte Kopie in deinem eigenen Ordner
+auf (den Qdrant-Edge-Speicher, den Vault, die Speicherform früherer Versionen und die Aufzeichnungen, die mit ihnen
+umgezogen sind, jedes mit vollem Pfad und Größe) und löscht sie erst nach deiner Antwort an einem Terminal (standardmäßig
+in den Papierkorb, oder endgültig; „Nein“ ist die Vorgabe); solange ein anderes Framework-Programm sie noch hält, wird
+nichts gelöscht. Die behaltenen Snapshots gehören nicht dazu (`knowledge snapshots delete-old`). In der GUI: **Alte
+Kopie löschen...** ([Entscheidung](DESIGN_DE.md#decision-round-156)).
 
 ```bash
 llm-cli knowledge storage

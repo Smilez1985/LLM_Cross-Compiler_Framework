@@ -8016,8 +8016,9 @@ def _service_kb(ctx: FrameworkContext) -> Any:
 
 
 SERVICE_OLD_COPY = ("Your knowledge base is kept in the store service llmcf-store. The old copy in your own folder stays "
-                    "as it is until a later version offers its removal with a deletion plan; converting the old storage "
-                    "and deleting a store not in use are not offered after the move.")
+                    "as it is until you delete it ('llm-cli knowledge storage delete-old', or Tools > Knowledge "
+                    "Snapshots... > Delete the old copy...); converting the old storage and deleting a store not in "
+                    "use are not offered after the move.")
 
 
 @knowledge_snapshots.command('list')
@@ -8041,6 +8042,8 @@ def knowledge_snapshots_list(ctx: FrameworkContext):
         snapshots = list_snapshots(folder)
     if not snapshots:
         console.print(f"No knowledge snapshots in {escape(str(folder))}.")
+        if service is not None:
+            _print_old_snapshots(ctx)
         return
     total = sum(s.size_bytes for s in snapshots)
     table = Table(title=f"Knowledge snapshots ({len(snapshots)}, {size_text(total)}), oldest first")
@@ -8051,6 +8054,27 @@ def knowledge_snapshots_list(ctx: FrameworkContext):
     console.print(table)
     _print_snapshot_disk(ctx, total, service, snapshots[-1].size_bytes)
     console.print(escape(KEEPING_NOTE))
+    if service is not None:
+        _print_old_snapshots(ctx)
+
+
+def _print_old_snapshots(ctx: FrameworkContext) -> None:
+    """The snapshots still in the person's own folder after the move into llmcf-store (DESIGN round 156): kept at
+    the move, they can move one by one or be deleted at any time."""
+    from orchestrator.Core.deletion import size_text
+    from orchestrator.store_service import move_flow
+    old = move_flow.old_snapshots(ctx.framework_manager)
+    if not old:
+        return
+    table = Table(title=f"Still in your own folder ({len(old)}, {size_text(sum(s.size_bytes for s in old))}), "
+                        "kept at the move")
+    for column in ("Snapshot", "Taken", "Size", "Full path"):
+        table.add_column(column, overflow="fold")
+    for s in old:
+        table.add_row(escape(s.name), s.taken, size_text(s.size_bytes), escape(str(s.path)))
+    console.print(table)
+    console.print("Move one into llmcf-store with 'llm-cli knowledge snapshots move-old NAME --way recompute' (or "
+                  "--way as-is), or delete them with 'llm-cli knowledge snapshots delete-old'.")
 
 
 def _print_snapshot_disk(ctx: FrameworkContext, total: int, service: Any = None, newest: int = 0) -> None:
@@ -8075,14 +8099,15 @@ def _print_snapshot_disk(ctx: FrameworkContext, total: int, service: Any = None,
         console.print(f"[yellow]{escape(warning)}[/yellow]")
 
 
-def _delete_snapshots_cli(ctx: FrameworkContext, names: Optional[Tuple[str, ...]]) -> None:
+def _delete_snapshots_cli(ctx: FrameworkContext, names: Optional[Tuple[str, ...]], own: bool = False) -> None:
     """Lists the snapshots (`names`, or every one for the multiple choice) and deletes exactly what the person
-    confirms at a terminal: into the trash by default, or for good."""
+    confirms at a terminal: into the trash by default, or for good. `own`: the snapshots still in the person's own
+    folder after the move into llmcf-store."""
     from orchestrator.Core.deletion import PlanChanged, size_text
     from orchestrator.Core.knowledge_snapshots import delete_snapshots, snapshot_folder, snapshot_plan
     ctx.require_framework()
     folder = snapshot_folder(ctx.manager.config.user_state_dir)
-    service = _service_kb(ctx)
+    service = None if own else _service_kb(ctx)
     try:
         plan = (service.snapshot_plan(list(names or ()) or None) if service is not None else
                 snapshot_plan(folder, names or None))
@@ -8092,7 +8117,8 @@ def _delete_snapshots_cli(ctx: FrameworkContext, names: Optional[Tuple[str, ...]
     if plan is None:
         console.print(f"No knowledge snapshots in {escape(str(folder))}.")
         return
-    again = "llm-cli knowledge snapshots " + ("delete " + " ".join(names) if names else "prune")
+    again = "llm-cli knowledge snapshots " + ("delete-old" if own else "delete") + (" " + " ".join(names) if names else
+                                                                                  "" if own else "prune")
     accepted = confirm_deletion(plan, title=f"Knowledge snapshots ({len(plan.items)}, {size_text(plan.total_bytes)}), "
                                             "oldest first", multiple=not names, again=again)
     if accepted is None:
@@ -8127,6 +8153,54 @@ def knowledge_snapshots_delete(ctx: FrameworkContext, names: Tuple[str, ...]):
 def knowledge_snapshots_prune(ctx: FrameworkContext):
     """List every snapshot and delete the ones you pick, after you confirm them in a terminal (nothing preselected)"""
     _delete_snapshots_cli(ctx, None)
+
+
+@knowledge_snapshots.command('delete-old')
+@click.argument('names', nargs=-1)
+@pass_context
+def knowledge_snapshots_delete_old(ctx: FrameworkContext, names: Tuple[str, ...]):
+    """Delete snapshots still in your own folder after the move into llmcf-store (NAMES, or pick from the list),
+    after you confirm them in a terminal (trash first)"""
+    _delete_snapshots_cli(ctx, names or None, own=True)
+
+
+@knowledge_snapshots.command('move-old')
+@click.argument('names', nargs=-1, required=True)
+@click.option('--way', type=click.Choice(['recompute', 'as-is']), default='recompute', show_default=True,
+              help="recompute: the service computes the vectors again with its model; as-is: taken over as it is")
+@pass_context
+def knowledge_snapshots_move_old(ctx: FrameworkContext, names: Tuple[str, ...], way: str):
+    """Move snapshots still in your own folder into llmcf-store, one by one (after the move of the knowledge base);
+    they stay in your folder until you delete them"""
+    ctx.require_framework()
+    if not _interactive():
+        console.print("[yellow]Nothing was moved: moving an old snapshot is your choice at a terminal ('llm-cli "
+                      "knowledge snapshots move-old NAME').[/yellow]")
+        sys.exit(1)
+    failed = 0
+    for name in names:
+        if not _move_old_snapshot_cli(ctx, name, way.replace("-", "_")):
+            failed += 1
+    if failed:
+        sys.exit(1)
+
+
+def _move_old_snapshot_cli(ctx: FrameworkContext, name: str, way: str) -> bool:
+    """One old snapshot into llmcf-store as the person chose (actor cli); False when it did not move (it says why)."""
+    from orchestrator.rag.errors import KnowledgeBaseError
+    from orchestrator.store_service import move_flow
+    try:
+        with console.status(f"Moving the snapshot {name}...") as status:
+            moved = move_flow.move_old_snapshot(
+                ctx.framework_manager, name, way, "cli",
+                lambda phase, done, total: status.update(escape(move_flow.phase_text(phase, done, total))))
+    except (KnowledgeBaseError, ValueError, PermissionError, move_flow.NoMove) as e:
+        console.print(f"[red]Not moved: {escape(name)}: {escape(str(e))}[/red]")
+        return False
+    console.print(f"[green]Moved into llmcf-store: {escape(name)} as {escape(str(moved.get('moved_as') or name))} "
+                  f"({int(moved.get('points') or 0)} excerpt(s)). It stays in your own folder until you delete it "
+                  "('llm-cli knowledge snapshots delete-old').[/green]")
+    return True
 
 
 @knowledge_snapshots.command('export')
@@ -8408,7 +8482,7 @@ def knowledge_storage_delete_old(ctx: FrameworkContext):
     from orchestrator.rag import migration
     ctx.require_framework()
     if _service_kb(ctx) is not None:
-        console.print(escape(SERVICE_OLD_COPY))
+        _delete_old_copy_cli(ctx)
         return
     state_dir = Path(ctx.manager.config.user_state_dir)
     plan = migration.old_store_plan(state_dir)
@@ -8440,6 +8514,125 @@ def knowledge_storage_delete_old(ctx: FrameworkContext):
                       "trash restore ID'; its space stays used until you empty the trash).")
     else:
         console.print("[green]Deleted: the old knowledge base storage[/green]")
+
+
+def _delete_old_copy_cli(ctx: FrameworkContext) -> bool:
+    """The old copy in the person's own folder after the move into llmcf-store (DESIGN round 156): its deletion plan,
+    and exactly what the person confirms at a terminal is deleted (trash first). False when nothing could be deleted
+    because of a problem (it says why)."""
+    from orchestrator.Core.deletion import PlanChanged
+    from orchestrator.store_service import move_flow
+    plan = move_flow.old_copy_plan(ctx.framework_manager)
+    if plan is None:
+        console.print("There is no old copy of your knowledge base in your own folder (it is deleted already).")
+        return True
+    accepted = confirm_deletion(plan, title="The old copy of your knowledge base, before the move into llmcf-store",
+                                again="llm-cli knowledge storage delete-old")
+    if accepted is None:
+        return True
+    try:
+        result = move_flow.delete_old_copy(ctx.framework_manager, accepted, trash=_cli_trash(ctx),
+                                           audit=_cli_audit(ctx))
+    except (PlanChanged, PermissionError, RuntimeError) as e:
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        return False
+    verb = "Moved to the trash" if accepted.mode == "trash" else "Deleted"
+    for name in result.deleted:
+        console.print(f"[green]{verb}: {escape(name)}[/green]")
+    from orchestrator.utils.localization import ui_text
+    for name, problem in result.problems.items():
+        console.print(f"[yellow]Kept: {escape(name)} ({escape(problem)})[/yellow]")
+    for path in result.remaining:   # what stayed, to delete by hand (the person's own text only)
+        console.print(f"[yellow]{escape(ui_text('deletion.remaining', name=move_flow.OLD_COPY_NAME, path=path))}"
+                      "[/yellow]")
+    if accepted.mode == "trash" and result.deleted:
+        console.print("Restore it with 'llm-cli trash restore ID' ('llm-cli trash' lists it); its space stays used "
+                      "until you empty the trash.")
+    return result.done
+
+
+@knowledge.command('move')
+@pass_context
+def knowledge_move(ctx: FrameworkContext):
+    """Move your knowledge base, Ditto's archive and their records into the store service llmcf-store, once you
+    confirm it in a terminal; your old copy stays until you delete it"""
+    ctx.require_framework()
+    if not _run_move_cli(ctx):
+        sys.exit(1)
+
+
+def _run_move_cli(ctx: FrameworkContext) -> bool:
+    """The move into llmcf-store with the person's answers at a terminal (DESIGN round 156): the yes to the move and
+    to the service's embedding model, progress, the choice per old snapshot, and the deletion plan of the old copy
+    (the default is no). False when it did not happen because of a problem (it says why)."""
+    from orchestrator.Core.deletion import size_text
+    from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
+    from orchestrator.store_service import move_flow
+    fm = ctx.framework_manager
+    reason = move_flow.why_not(fm)
+    if reason:
+        console.print(escape(reason))
+        return move_flow.moved(fm)
+    offer = move_flow.offer(fm)
+    if offer is None:
+        console.print(escape(move_flow.why_not(fm) or "The move is not offered here now."))
+        return False
+    console.print(f"Your knowledge base and Ditto's archive ({escape(offer.store)}, {size_text(offer.own_bytes)} in "
+                  "your own folder) move into the store service llmcf-store: everything is handed over, counted and "
+                  "checked there, and the service takes its first snapshot. Your old copy stays as it is until you "
+                  "delete it.")
+    if offer.old_snapshots:
+        console.print(f"{len(offer.old_snapshots)} snapshot(s) in your own folder: you choose for each after the move "
+                      "whether it moves too.")
+    if not _interactive():
+        console.print("[yellow]Nothing was moved: the move needs your answer at a terminal ('llm-cli knowledge "
+                      "move').[/yellow]")
+        return True
+    if not click.confirm("Move your knowledge base into llmcf-store now?", default=False):
+        console.print("Nothing was moved. 'llm-cli knowledge move' offers it again.")
+        return True
+    if offer.download_needed:
+        if not click.confirm(f"The service needs its embedding model first (about {offer.download_gb:.1f} GB to "
+                             "download). Download it now?", default=False):
+            console.print("Nothing was moved: the move needs the service's embedding model.")
+            return True
+        try:
+            with console.status("The service downloads its embedding model..."):
+                ready = move_flow.prepare_model(fm)
+        except KnowledgeBaseError as e:
+            console.print(f"[red]{escape(str(e))}[/red]")
+            return False
+        if not ready:
+            console.print("[red]The service's embedding model is not ready; nothing was moved.[/red]")
+            return False
+    try:
+        with console.status("Moving your knowledge base...") as status:
+            marker = move_flow.run_move(
+                fm, lambda phase, done, total: status.update(escape(move_flow.phase_text(phase, done, total))))
+    except EmbeddingModelNotCached as e:
+        console.print(f"[red]{escape(str(e))} Nothing was moved; 'llm-cli knowledge move' asks again.[/red]")
+        return False
+    except (KnowledgeBaseError, move_flow.NoMove) as e:
+        console.print(f"[red]Nothing was moved: {escape(str(e))}[/red]")
+        return False
+    points = sum(int(n) for n in dict(marker.get("points") or {}).values())
+    console.print(f"[green]Moved: your knowledge base and Ditto's archive are kept in llmcf-store now ({points} "
+                  f"point(s) checked; first snapshot {escape(str(marker.get('snapshot') or ''))}).[/green]")
+    ways = {"k": "keep", "r": "recompute", "a": "as_is"}
+    for snap in move_flow.old_snapshots(fm):
+        answer = click.prompt(f"Old snapshot {snap.name} ({size_text(snap.size_bytes)}, taken {snap.taken}): [k]eep "
+                              "in your folder, [r]ecompute in the service, or take over [a]s it is",
+                              type=click.Choice(list(ways)), default="k")
+        if ways[answer] != "keep":
+            _move_old_snapshot_cli(ctx, snap.name, ways[answer])
+    if move_flow.old_copy_plan(fm) is not None:
+        if click.confirm("Look at the deletion plan of your old copy now? (Later: 'llm-cli knowledge storage "
+                         "delete-old')", default=False):
+            _delete_old_copy_cli(ctx)
+        else:
+            console.print("Your old copy stays in your own folder; 'llm-cli knowledge storage delete-old' offers "
+                          "its deletion at any time.")
+    return True
 
 
 @knowledge.command('index-docs')

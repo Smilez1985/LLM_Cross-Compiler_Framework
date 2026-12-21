@@ -2632,14 +2632,18 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   ([Entscheidung](DESIGN_DE.md#decision-round-146)). Der Dienst erfährt vom Betriebssystem, wer ruft (die Gegenseite
   des Sockets unter Linux, das Token des Pipe-Clients unter Windows), und gibt jeder Person einen Ordner, den nur sie
   lesen kann. Er kann schon eine dort gehaltene Wissensbasis lesen, mit eigenen Embedding-Modellen in seinem
-  Datenordner, die er nach deinem Ja selbst herunterlädt und mit denen er jeden Vektor rechnet. Sobald deine Daten dorthin umgezogen sind (eine
-  spätere Version startet den Umzug), nutzen GUI, CLI, MCP-Server und Ditto dort die Wissensbasis, Dittos Archiv, die
+  Datenordner, die er nach deinem Ja selbst herunterlädt und mit denen er jeden Vektor rechnet. Sobald deine Daten dorthin umgezogen sind (Tools >
+  Knowledge Snapshots... > In llmcf-store umziehen... oder `llm-cli knowledge move`, mit deinem Ja zum Modell des
+  Dienstes und deiner Wahl je altem Snapshot; eine spätere Version startet ihn von selbst,
+  [Entscheidung](DESIGN_DE.md#decision-round-156)), nutzen GUI, CLI, MCP-Server und Ditto dort die Wissensbasis, Dittos Archiv, die
   Korrekturen, die Schnappschüsse und ihren Papierkorb; antwortet der Dienst nicht, wartet eine Anfrage bis zu 30
   Sekunden, während das System ihn neu startet, und sagt dann klar, dass sie nicht lief, während Dittos Angebote ans
   Archiv aus dieser Zeit in deinem Zustandsordner behalten und nachgereicht werden, sobald er wieder antwortet
   ([Entscheidung](DESIGN_DE.md#decision-round-155)). Vor dem Umzug, und wo der Dienst nicht eingerichtet ist (macOS,
   ein Container, ein Checkout ohne Installer), bleibt alles in deinem eigenen Konto, und Mojo Oracle sagt, welches
-  gilt. Der Uninstaller entfernt den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
+  gilt. Nach dem Umzug öffnet sich die alte Kopie in deinem eigenen Ordner nie mehr und bleibt, bis du sie mit ihrem
+  Löschplan löschst (nach dem Umzug angeboten, und später von Alte Kopie löschen... und `llm-cli knowledge storage
+  delete-old`); ein dort behaltener Snapshot kann später umziehen. Der Uninstaller entfernt den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
   noch da ist; die Daten bleiben, und eine neue Installation legt das Konto wieder an und gibt sie ihm.
 - **Embeddings:** lokal mit FastEmbed auf ONNX Runtime berechnet; das Modell wird einmal nach `models/embeddings/`
   geladen. Mit `rag_embedding_model: auto` (Standard) behält eine vorhandene Wissensbasis das Modell, mit dem sie

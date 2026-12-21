@@ -70,6 +70,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.store_service.knowledge import (MAX_CONTENT, BadRequest, _flag, _number, _text,
                                                   plain)
+from orchestrator.store_service.marker import MARKER
 from orchestrator.utils.atomic import remove_tree, write_file
 
 READ_OPS = ("knowledge.move_state",)
@@ -79,7 +80,6 @@ OPS = READ_OPS + STAGE_OPS + WRITE_OPS
 
 E_MOVE = "move_failed"        # the move did not happen (what did not match, or why it cannot be made now)
 E_MOVED = "already_moved"     # the person's data moved already (the marker is there)
-MARKER = "knowledge_moved.json"
 MOVE_FOLDER = "knowledge_move"   # the staging of a move under way, in the person's folder in the service
 BEGIN_FILE = "begin.json"
 SAMPLE_SHARE = 0.02

@@ -261,7 +261,10 @@ def plain(value: Any) -> Any:
 class PersonConfig(dict):
     """The settings of one person's knowledge base inside the service: the person's choices from the last request,
     the service's own models folder, and the person's folder as the state folder. `revision(key)` counts the changes
-    of a setting, as ConfigManager does, so RAGManager notices a change of the reranker."""
+    of a setting, as ConfigManager does, so RAGManager notices a change of the reranker. `in_service`: this knowledge
+    base IS the moved one (RAGManager refuses only the person's own old copy once their data moved)."""
+
+    in_service = True
 
     def __init__(self, folder: Path, models_dir: Path):
         super().__init__(models_dir=str(models_dir))

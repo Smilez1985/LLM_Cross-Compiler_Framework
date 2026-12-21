@@ -53,6 +53,9 @@ class ArchiveRecorder:
         self.status_of: Optional[Callable[[str], Any]] = None   # a request's get_build_status (attach_archive)
         self._closed = False
         self.check_seconds = CHECK_SECONDS
+        # The framework's archive now (attach_archive): after the person's data moved into llmcf-store while this
+        # recorder offered to their own archive, the service's, which keeps what it cannot hand in (DESIGN round 156).
+        self.current: Optional[Callable[[], Any]] = None
 
     def attach(self, registry: Any) -> "ArchiveRecorder":
         """Subscribes to the registry's result observers (nothing happens for a registry without them)."""
@@ -136,13 +139,38 @@ class ArchiveRecorder:
         if callable(result):   # a build end: its status, read here
             result = result()
         candidates = extract(tool, result, self.context)
-        keeps = callable(getattr(type(self.archive), "record_or_keep", None))
         with local_models_only():
             for candidate in candidates:
                 self.offered += 1
-                outcome = self.archive.record_or_keep(candidate) if keeps else self.archive.record(candidate)
+                outcome = self._record(candidate)
                 if outcome.outcome in ("created", "merged", "replaced"):
                     self.stored += 1
+
+    def _record(self, candidate: Any) -> Any:
+        """One offer. When the person's own archive could not take it because their data moved into llmcf-store
+        meanwhile (a move holds the old copy and then never opens it again), it goes to the framework's archive
+        there, which keeps it while the service does not answer; so an offer made during a move is not lost."""
+        keeps = callable(getattr(type(self.archive), "record_or_keep", None))
+        outcome = self.archive.record_or_keep(candidate) if keeps else self.archive.record(candidate)
+        if keeps or outcome.outcome != "unavailable":
+            return outcome
+        moved = self._followed()
+        if moved is None:
+            return outcome
+        self.archive = moved   # the rest of this recorder's queue goes there too
+        return moved.record_or_keep(candidate)
+
+    def _followed(self) -> Any:
+        """The framework's archive in llmcf-store once it followed the move, else None."""
+        if self.current is None:
+            return None
+        try:
+            archive = self.current()
+        except Exception:  # noqa: BLE001 - no archive to follow: the offer stays as it was answered
+            return None
+        if archive is None or archive is self.archive or not callable(getattr(type(archive), "record_or_keep", None)):
+            return None
+        return archive
 
     def flush(self, timeout: float = 30.0) -> bool:
         """Waits until everything queued is done (tests, and the process's end); False when the time ran out."""
@@ -159,7 +187,8 @@ class ArchiveRecorder:
         if self._unsubscribe is not None:
             self._unsubscribe()
             self._unsubscribe = None
-        self.flush(5.0)
+        if threading.current_thread() is not self._worker:   # never waits for the item its own worker runs
+            self.flush(5.0)
 
 
 def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
@@ -187,6 +216,13 @@ def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
         except Exception:  # noqa: BLE001 - an unknown target declares nothing
             return None
     recorder = ArchiveRecorder(archive, capabilities).attach(registry)
+
+    def current() -> Any:
+        ensure = getattr(framework, "ensure_rag_manager", None)
+        if callable(ensure):
+            ensure()   # follows a move that happened meanwhile (FrameworkManager._follow_move: a new archive)
+        return getattr(framework, "ditto_archive", None)
+    recorder.current = current
     recorder.hand_in_soon()   # offers kept while llmcf-store did not answer, from this or an earlier run
     add_end_listener = getattr(getattr(framework, "orchestrator", None), "add_end_listener", None)
     if service is not None and callable(add_end_listener):

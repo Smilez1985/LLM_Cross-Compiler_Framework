@@ -13,7 +13,11 @@ _EXPORT = {"kind": Param("choice", ("target", "recipe", "knowledge")), "source":
 MOUSE_LABELS = {
     "btn_knowledge_snapshots_delete": (_SNAP, "snapshots.delete"),
     "btn_knowledge_snapshots_export": (_SNAP, "snapshots.export"),
-    "btn_knowledge_storage_delete_old": (_SNAP, "storage.old.delete"),
+    "btn_knowledge_storage_delete_old": (_SNAP, ("storage.old.delete", "old.copy.delete")),
+    # the move into llmcf-store and the snapshots still in the person's own folder after it (DESIGN round 156)
+    "btn_knowledge_move": (_SNAP, "move.button"),
+    "btn_knowledge_snapshots_move_old": (_SNAP, "old.snapshots.move"),
+    "btn_knowledge_snapshots_delete_old": (_SNAP, "old.snapshots.delete"),
     "btn_knowledge_storage_convert": (_SNAP, ("storage.convert", "storage.convert.now")),
     "btn_knowledge_storage_switch": (_SNAP, "store.switch"),
     "btn_knowledge_storage_delete_unused": (_SNAP, "store.unused.delete"),

@@ -133,6 +133,8 @@ DELETION_SITES = {
     ("orchestrator/utils/input_history.py", "InputHistory.clear"): PERSON_LIST,
     # the old knowledge base storage after its conversion to Qdrant Edge (DESIGN RG5): the person's list only
     ("orchestrator/rag/migration.py", "delete_old_store"): PERSON,
+    # the old copy in the person's folder after the move into llmcf-store (round 156; tests/test_store_move_flow.py)
+    ("orchestrator/store_service/move_flow.py", "delete_old_copy"): PERSON,
     ("orchestrator/Core/store_switch.py", "delete_unused_store"): PERSON,   # tests/test_vault_store.py: person only
     # the old Hugging Face download cache after its Take over (A6): the person's list only (tests/test_hf_takeover.py)
     ("orchestrator/Core/hf_takeover.py", "delete_old_copies"): PERSON,
