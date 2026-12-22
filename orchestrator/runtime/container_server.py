@@ -45,6 +45,7 @@ from orchestrator.runtime.server_policy import (CONTAINER_PORT, LOOPBACK, SERVER
                                                 check_command, check_container_server_command, check_publish,
                                                 tools_check_args)
 from orchestrator.utils.sandbox import container_sandbox, hand_over, sandbox_user
+from orchestrator.utils.modes import SHARED_RUN
 
 RUNTIME_DOCKERFILE = Path(__file__).resolve().parent / "build" / "ditto-runtime.Dockerfile"
 LABEL = "org.llm-framework.ditto-runtime"
@@ -414,8 +415,8 @@ def _readable(folder: Path) -> None:
         for name in [*dirs, *files]:
             path = Path(root) / name
             if not path.is_symlink():
-                path.chmod(0o755)  # copies in a build context: everyone may run them, nobody else may change them
-    folder.chmod(0o755)
+                path.chmod(SHARED_RUN)  # copies in a build context: everyone may run them, nobody else may change them
+    folder.chmod(SHARED_RUN)
 
 
 def build_runtime_image(docker: DittoDocker, build: Any, base: Any, made_by: str, log: Path,

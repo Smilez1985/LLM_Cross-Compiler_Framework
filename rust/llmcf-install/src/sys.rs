@@ -138,27 +138,33 @@ pub fn trusted_signer_text(env: &Env, abs: &str) -> Result<Option<String>, Strin
 }
 
 /// The bytes of the regular file `path` (no link, owner `uid`, at most `max` bytes); the open file is the one that
-/// was checked (device and inode compared after the open).
+/// was checked (device and inode compared after the open). A refusal names the file by its path.
 pub fn read_checked(path: &Path, uid: u32, max: u64) -> Result<Vec<u8>, String> {
-    let before = fs::symlink_metadata(path).map_err(|_| format!("{} is missing", path.display()))?;
+    read_checked_as(path, &path.display().to_string(), uid, max)
+}
+
+/// read_checked for a file inside an account's home: a refusal names it as `shown` (the path below the home, "~/..."),
+/// so the report line the framework reads carries no account's folder.
+pub fn read_checked_as(path: &Path, shown: &str, uid: u32, max: u64) -> Result<Vec<u8>, String> {
+    let before = fs::symlink_metadata(path).map_err(|_| format!("{shown} is missing"))?;
     if !before.file_type().is_file() {
-        return Err(format!("{} is not a plain file", path.display()));
+        return Err(format!("{shown} is not a plain file"));
     }
     if before.uid() != uid {
-        return Err(format!("{} has another owner", path.display()));
+        return Err(format!("{shown} has another owner"));
     }
     if before.len() > max {
-        return Err(format!("{} is larger than it may be", path.display()));
+        return Err(format!("{shown} is larger than it may be"));
     }
-    let mut file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut file = File::open(path).map_err(|e| format!("{shown}: {e}"))?;
     let after = file.metadata().map_err(|e| e.to_string())?;
     if after.dev() != before.dev() || after.ino() != before.ino() {
-        return Err(format!("{} changed while it was read", path.display()));
+        return Err(format!("{shown} changed while it was read"));
     }
     let mut data = Vec::new();
     file.by_ref().take(max + 1).read_to_end(&mut data).map_err(|e| e.to_string())?;
     if data.len() as u64 > max {
-        return Err(format!("{} is larger than it may be", path.display()));
+        return Err(format!("{shown} is larger than it may be"));
     }
     Ok(data)
 }

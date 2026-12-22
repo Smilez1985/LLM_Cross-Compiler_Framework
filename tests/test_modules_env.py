@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from orchestrator.Core import modules_env as me
+from tests.file_modes import MODE_644
 
 ALNUM = string.ascii_letters + string.digits
 
@@ -169,7 +170,7 @@ def test_a_stage_module_gets_the_values_as_variables_and_nothing_in_them_runs(bo
     env_file = box.root / "local.env"   # a folder the runner's account can enter (pytest's own is private to root)
     env_file.write_text(f"# comment\nLOCAL_SDK_DIR={tricky}\nLOCAL_PW={secret}\nPATH=/evil\nlocal_lower=1\n"
                         "LOCAL_BAD;touch=1\nLOCAL_EMPTY=\n", encoding="utf-8")
-    os.chmod(env_file, 0o644)
+    os.chmod(env_file, MODE_644)
     box.module("source", '#!/bin/bash\n{ printf "SDK=%s\\n" "$LOCAL_SDK_DIR"; printf "PW=%s\\n" "$LOCAL_PW";\n'
                '  printf "EMPTY=[%s]\\n" "${LOCAL_EMPTY-unset}"; printf "LOWER=[%s]\\n" "${local_lower-unset}";\n'
                '  printf "PATH_KEPT=%s\\n" "$([ "$PATH" != /evil ] && echo yes)"; } > "$BUILD_SCRATCH_DIR/seen"\n')

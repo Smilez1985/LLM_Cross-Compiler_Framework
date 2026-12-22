@@ -45,6 +45,7 @@ import yaml
 from orchestrator.utils.next_steps import NextStep, WithSteps
 from orchestrator.utils.script_modules import SCRIPTS as SCRIPTS_FOLDER, script_module
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
 
 STORE = "build-preload"
 SCRIPTS = "llmcf-preload-scripts"
@@ -325,7 +326,7 @@ def image_files(state_dir: Any, target_dir: Path, context: Path, *, online: bool
         for item in image.files:
             dest = Path(context) / "sources" / CONTEXT_IMAGE_FILES / item.dest.lstrip("/")
             images_reader.copy_file(cache / item.sha256, dest)
-            os.chmod(dest, 0o755 if item.executable else 0o644)  # nosec B103 - a program of the image, no secret
+            os.chmod(dest, SHARED_RUN if item.executable else SHARED_READ)  # nosec B103 - a program of the image, no secret
     return missing
 
 

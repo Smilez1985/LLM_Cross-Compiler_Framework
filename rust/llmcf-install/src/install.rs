@@ -342,7 +342,12 @@ pub fn load_manifest(env: &Env, bid: &str, account: &Account) -> Result<(Manifes
     let kept = sys::account_folder(env, &account.home, &[sys::BUNDLE_REL, bid, ".kept"], account.uid);
     let (data, signature) = match kept {
         Ok(folder) => (
-            sys::read_checked(&folder.join("manifest.json"), account.uid, manifest::MAX_MANIFEST_BYTES as u64)?,
+            sys::read_checked_as(
+                &folder.join("manifest.json"),
+                &format!("~/{}/{bid}/.kept/manifest.json", sys::BUNDLE_REL),
+                account.uid,
+                manifest::MAX_MANIFEST_BYTES as u64,
+            )?,
             sys::read_checked(&folder.join("manifest.json.sig"), account.uid, 16 * 1024)
                 .map_err(|_| "the bundle's manifest carries no signature of the framework".to_string())?,
         ),

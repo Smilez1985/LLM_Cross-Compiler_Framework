@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
 from orchestrator.utils import atomic
-from orchestrator.utils.modes import SHARED_READ
+from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
 
 FOLDER = "modules_env"
 FILE_SUFFIX = ".env"
@@ -139,5 +139,5 @@ def stage(state_dir: Any, target: str, build_temp: Any) -> Optional[Path]:
     shutil.copyfile(source, copy)
     if os.name != "nt":
         os.chmod(copy, SHARED_READ)
-        os.chmod(destination, 0o755)
+        os.chmod(destination, SHARED_RUN)
     return copy

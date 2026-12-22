@@ -17,6 +17,7 @@ from orchestrator.Core.ditto_archive import ArchiveError, Candidate, DittoArchiv
 from orchestrator.llm.types import ChatResult, Message, ToolCall, Usage
 from test_ditto_archive import PAGES, TABLE, Clock
 from test_rag import FakeEmbedder, make_rag  # noqa: F401 - the fixture and the fake
+from tests.hosts import names_host
 
 KEY = "target:rk3588/npu"
 EXPERT = "anthropic:claude-opus-5-5"
@@ -204,7 +205,7 @@ class TestThePlan:
         def asked(*args):   # the person's confirm, handed on as it is
             return True
         search = call.framework_searcher(fw, asked)
-        assert "example5.org" in search("web_search", {"query": "RK3588"})
+        assert names_host(search("web_search", {"query": "RK3588"}), "example5.org")
         (name, arguments, actor, confirm), = registry.calls
         assert (name, actor, confirm) == ("web_search", "expert", asked)
         with pytest.raises(call.SearchLimitReached, match="only call web_search"):

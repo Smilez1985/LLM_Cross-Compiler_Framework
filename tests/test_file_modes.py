@@ -12,5 +12,5 @@ def test_every_named_mode_is_its_octal_value():
 
 def test_the_framework_modes_are_the_octal_modes_they_describe():
     from orchestrator.utils import modes
-    assert (modes.READ_ONLY, modes.READ_RUN_ONLY, modes.SHARED_READ, modes.SHARED_RUN, modes.NEW_FILE) == \
-        (0o444, 0o555, 0o644, 0o755, 0o666)
+    assert (modes.READ_ONLY, modes.READ_RUN_ONLY, modes.SHARED_READ, modes.SHARED_RUN, modes.NEW_FILE,
+            modes.GROUP_CONNECT) == (0o444, 0o555, 0o644, 0o755, 0o666, 0o660)

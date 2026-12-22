@@ -27,6 +27,7 @@ import urllib.request
 from datetime import date
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -57,12 +58,20 @@ def _get_json(url: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+def on_github(url: str) -> bool:
+    """Whether an address points to github.com itself, by its parsed host (not a substring of the address)."""
+    try:
+        return (urlsplit(url).hostname or "").lower() in ("github.com", "www.github.com")
+    except ValueError:
+        return False
+
+
 def pypi_facts(name: str, version: str, get: Callable[[str], Optional[Dict[str, Any]]] = _get_json) -> Dict[str, str]:
     data = get(f"https://pypi.org/pypi/{name}/{version}/json") if version != "unpinned" else \
         get(f"https://pypi.org/pypi/{name}/json")
     info = (data or {}).get("info") or {}
     urls = info.get("project_urls") or {}
-    repository = next((str(urls[k]) for k in REPO_KEYS if urls.get(k) and "github.com" in str(urls[k])), "") or \
+    repository = next((str(urls[k]) for k in REPO_KEYS if urls.get(k) and on_github(str(urls[k]))), "") or \
         next((str(urls[k]) for k in REPO_KEYS if urls.get(k)), "") or str(info.get("home_page") or "")
     licence = str(info.get("license_expression") or "")
     if not licence:

@@ -28,6 +28,7 @@ from test_review_capabilities_paths import (
 
 from orchestrator.Core import board_profiles as bp
 from orchestrator.schemas.targets import TargetCapabilities
+from tests.hosts import names_host
 
 CHIPS = ("rk3582", "rk3588s", "rk3588j")
 
@@ -51,7 +52,7 @@ def test_the_rockchip_target_names_its_chips_with_the_board_the_reason_and_the_s
         assert entry.reason and entry.source and chip.upper() in entry.label
     assert "rk3588 platform for RKNN and RKLLM" in caps.variants["rk3582"].reason
     source = caps.variants["rk3582"].source
-    assert source is not None and "docs.radxa.com" in source
+    assert source is not None and names_host(source, "docs.radxa.com")
     assert "industrial-grade" in caps.variants["rk3588j"].reason
     assert "smaller package" in caps.variants["rk3588s"].reason
 
@@ -178,7 +179,7 @@ def test_the_builder_lists_the_chips_with_their_reason_and_builds_them_as_their_
         index = chips["rk3582"]
         assert combo.itemData(index) == "rk3588"
         tip = combo.itemData(index, Qt.ItemDataRole.ToolTipRole)
-        assert "rk3582" in tip and "rk3588" in tip and "Radxa" in tip and "docs.radxa.com" in tip
+        assert "rk3582" in tip and "rk3588" in tip and "Radxa" in tip and names_host(tip, "docs.radxa.com")
         combo.setCurrentIndex(index)
         assert tab._selected_board() == "rk3588" and tab._selected_chip() == "rk3582"
         req = submit(tab)

@@ -26,6 +26,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Literal, Optional, Set, Tuple, TypedDict, get_args
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -87,6 +88,16 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def on_github(url: str) -> bool:
+    """Whether an address points to github.com itself: its parsed host, never a part of the text (a longer host name or
+    a path that only contains "github.com/" is another site)."""
+    try:
+        host = (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in ("github.com", "www.github.com")
+
+
 def _is_address(value: Any) -> bool:
     return isinstance(value, str) and value.strip().startswith(("https://", "http://"))
 
@@ -103,8 +114,8 @@ def load_catalogue(path: Path = CATALOGUE, prefix: str = "") -> List[Project]:
     def walk(section: str, name: str, entry: Any) -> None:
         if not isinstance(entry, dict):
             return
-        repository = _text(entry.get("repo_url")) or (_text(entry.get("url")) if "github.com/" in _text(
-            entry.get("url")) else "")
+        repository = _text(entry.get("repo_url")) or (_text(entry.get("url")) if on_github(_text(entry.get("url")))
+                                                       else "")
         links = {str(k): _text(v) for k, v in entry.items()
                  if k not in ("repo_url", "ai_pull_requests_source") and _is_address(v) and _text(v) != repository}
         if repository or links:
@@ -288,5 +299,5 @@ def text_of(projects: Iterable[Project]) -> str:
 
 __all__ = ["CATALOGUE", "DEPENDENCIES", "PARTS", "Part", "REFERENCE", "Project", "all_projects",
            "catalogue_repositories", "entry", "expected", "github_actions", "inventory", "listed", "load_catalogue",
-           "load_dependencies", "load_reference", "python_lock", "repo_key", "rust_lock", "search",
+           "load_dependencies", "load_reference", "on_github", "python_lock", "repo_key", "rust_lock", "search",
            "target_image_packages", "text_of"]

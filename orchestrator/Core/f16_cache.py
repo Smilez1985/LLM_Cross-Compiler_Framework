@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, List, Optional
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.modes import SHARED_READ
 
 CACHE_FOLDER = "f16"
 FILE_NAME = "model-F16.gguf"
@@ -147,7 +148,7 @@ class F16Cache:
         except OSError:
             shutil.copyfile(source, part)   # another file system: a copy (the build's cleanup removes the source)
         size = part.stat().st_size
-        os.chmod(part, 0o644)
+        os.chmod(part, SHARED_READ)
         os.replace(part, target)
         self._write_meta(folder, {"repo": repo, "commit": commit, "pin": pin, "bytes": size, "kept": _now(),
                                   "last_used": _now()})

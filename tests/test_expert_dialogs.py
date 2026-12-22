@@ -18,6 +18,7 @@ from orchestrator.tools.policy import (CALLER_EXPERT, PERSON_CALLERS, Decision, 
 from test_pilot_claims import answer_of, entry, without
 from test_template_values import DOC, PROBE, value
 from test_web_search_tool import env, yes  # noqa: F401 - the fixture and its helper
+from tests.hosts import names_host
 
 pytest.importorskip("anthropic")
 pytest.importorskip("openai")
@@ -47,7 +48,7 @@ class TestTheExpertsOwnPermissions:
         registry.policy_store.replace(with_section(shared, "expert", overrides={"web_search": Decision.ASK}))
         asked = []
         output = expert_call.framework_searcher(framework, yes(asked))("web_search", {"query": "RK3588 NPU TOPS"})
-        assert "docs.radxa.com" in output and len(asked) == 1 and "RK3588 NPU TOPS" in asked[0]
+        assert names_host(output, "docs.radxa.com") and len(asked) == 1 and "RK3588 NPU TOPS" in asked[0]
         newest = registry.audit.entries(limit=1)[0]
         assert newest["actor"] == "expert" and newest["tool"] == "web_search"
 

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from orchestrator.Core import f16_cache, imatrix_source, tensor_types
+from orchestrator.utils.modes import SHARED_READ
 
 HF_REPO = re.compile(r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*$")
 # The GGUF types the converter writes itself: no F16 intermediate (the convert stage's GGUF_CONVERT_TYPES)
@@ -147,7 +148,7 @@ def stage_imatrix(config: Any, progress: Any, build_temp: Path, *, download: Opt
         raise
     finally:
         os.close(fd)
-    os.chmod(target, 0o644)
+    os.chmod(target, SHARED_READ)
     opts["imatrix_source"] = imatrix_source.record(source, digest, commit=commit, fmt=str(info.get("format") or ""))
     progress.add_log(f"Importance matrix: {source.label()} ({info.get('format')} format, sha256 {digest[:16]}...), "
                      "used instead of computing one.")

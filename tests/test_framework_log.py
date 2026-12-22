@@ -11,6 +11,7 @@ import stat
 import pytest
 
 from orchestrator.utils import crash_report
+from tests.file_modes import MODE_755
 
 TOKEN = "hf_" + "Q7x" * 12   # the shape of a Hugging Face token, made up
 
@@ -103,8 +104,8 @@ def test_an_existing_log_folder_keeps_its_modes(framework_log, tmp_path):
     if os.name != "posix":
         pytest.skip("POSIX modes")
     folder = tmp_path / "chosen"
-    folder.mkdir(mode=0o755)
-    os.chmod(folder, 0o755)
+    folder.mkdir(mode=MODE_755)
+    os.chmod(folder, MODE_755)
     framework_log(folder)
     assert stat.S_IMODE(folder.stat().st_mode) == 0o755
     new = tmp_path / "new" / "logs"

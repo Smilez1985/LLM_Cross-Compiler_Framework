@@ -24,8 +24,8 @@ def filtered(text, place="input", level="STRICT", report=None):
 
 
 def test_a_report_counts_by_place_and_kind_and_names_a_secret_by_a_label():
-    password = value("pw")
-    _, _, report = filtered(f"tool login --password {password} to 10.1.2.3 and 10.1.2.4")
+    given = value("pw")
+    _, _, report = filtered(f"tool login --password {given} to 10.1.2.3 and 10.1.2.4")
     lines = report.lines()
     assert lines == ["your input: 2 IP addresses; 1 password flag (SECRET_1)"]
     assert report.total == 3 and not report.empty
@@ -45,12 +45,12 @@ def test_the_places_are_listed_in_the_order_of_the_request():
 
 
 def test_nothing_in_what_the_report_says_holds_a_value():
-    password, other = value("a"), value("b")
-    text = f"login dev@host.invalid --password {password} token: {other} from /home/alice/x at 192.168.9.9"
+    given, other = value("a"), value("b")
+    text = f"login dev@host.invalid --password {given} token: {other} from /home/alice/x at 192.168.9.9"
     clean, mapping, report = filtered(text)
     report.note_restored(clean, mapping)
     said = json.dumps([report.lines(), report.restored_lines(), report.as_data(), report.summary(), repr(report)])
-    for secret in (password, other, "alice", "192.168.9.9", "host.invalid", "<SECRET_"):
+    for secret in (given, other, "alice", "192.168.9.9", "host.invalid", "<SECRET_"):
         assert secret not in said, secret
 
 
@@ -62,20 +62,20 @@ def test_a_secret_label_follows_the_first_meeting_and_the_same_secret_keeps_it()
 
 
 def test_what_was_put_back_in_the_answer_is_reported():
-    password = value("back")
-    clean, mapping, report = filtered(f"tool login --password {password} on 10.1.2.3")
+    given = value("back")
+    clean, mapping, report = filtered(f"tool login --password {given} on 10.1.2.3")
     answer = f"Use {next(t for t in mapping if t.startswith('<SECRET_'))} on {next(t for t in mapping if t.startswith('<IP_'))}"
     report.note_restored(answer, mapping)
     assert report.restored_lines() == ["put back in this answer: 1 IP address; 1 password flag (SECRET_1)"]
-    assert restore(answer, mapping) == f"Use {password} on 10.1.2.3"
+    assert restore(answer, mapping) == f"Use {given} on 10.1.2.3"
 
 
 def test_the_stretches_are_found_in_the_persons_own_text_and_nowhere_else():
-    password = value("st")
-    text = f"please run tool login --password {password} now, then ping 10.1.2.3"
+    given = value("st")
+    text = f"please run tool login --password {given} now, then ping 10.1.2.3"
     clean, mapping, report = filtered(text)
     marks = report.stretches(text)
-    assert [text[a:b] for a, b, _ in marks] == [password, "10.1.2.3"] and [k for _, _, k in marks] == [
+    assert [text[a:b] for a, b, _ in marks] == [given, "10.1.2.3"] and [k for _, _, k in marks] == [
         "password flag", "IP"]
     assert report.stretches("a text without any of them") == []
     assert report.stretches(clean) == [], "the placeholders are no stretches of the person's text"
@@ -104,8 +104,8 @@ def test_an_unknown_place_is_refused():
 
 
 def test_the_summary_is_one_line_with_both_parts():
-    password = value("sum")
-    clean, mapping, report = filtered(f"tool login --password {password}")
+    given = value("sum")
+    clean, mapping, report = filtered(f"tool login --password {given}")
     report.note_restored(next(t for t in mapping), mapping)
     line = report.summary()
     assert "\n" not in line and line.startswith("Filtered before this left your computer: your input: 1 password flag")
@@ -118,15 +118,15 @@ def test_the_cli_prints_the_dim_line_on_standard_error_and_the_answer_on_standar
     from click.testing import CliRunner
 
     from orchestrator import cli as cli_module
-    password = value("cli")
-    clean, mapping, report = filtered(f"tool login --password {password}")
+    given = value("cli")
+    clean, mapping, report = filtered(f"tool login --password {given}")
     token = next(t for t in mapping)
     report.note_restored(f"use {token}", mapping)
-    ditto = SimpleNamespace(chat=lambda *a, **k: SimpleNamespace(text=f"use {password}", cache_lines=[], cache_cap=False,
+    ditto = SimpleNamespace(chat=lambda *a, **k: SimpleNamespace(text=f"use {given}", cache_lines=[], cache_cap=False,
                                                                   filter=report))
     monkeypatch.setattr(cli_module.FrameworkContext, "require_framework", lambda self: None)
     monkeypatch.setattr(cli_module, "_ai_override", lambda ctx, provider, model: ditto)
     result = CliRunner().invoke(cli_module.cli, ["-q", "ditto", "ask", "q"])
     assert result.exit_code == 0, result.output
-    assert f"use {password}" in result.stdout and "Filtered before this left your computer" in result.stderr
-    assert password not in result.stderr
+    assert f"use {given}" in result.stdout and "Filtered before this left your computer" in result.stderr
+    assert given not in result.stderr

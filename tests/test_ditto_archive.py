@@ -85,7 +85,7 @@ class TestRules:
         assert "get_artifact_details" in archive_sources.listened_tools(table)
         vendor = archive_sources.vendor_of("https://docs.radxa.com/en/rock5/", table)
         assert vendor is not None and vendor["vendor"] == "Radxa"
-        assert "co.uk" in archive_sources.suffixes_of(table)
+        assert any(suffix == "co.uk" for suffix in archive_sources.suffixes_of(table))
 
 
 class TestGrounds:

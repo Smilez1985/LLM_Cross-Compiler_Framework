@@ -21,8 +21,8 @@ from orchestrator.llm.privacy import PrivacyFilter
 from orchestrator.llm.types import Message
 
 KEY = b"k" * 32
-PASSWORD = value("notice")
-TYPED = f"please run tool login --password {PASSWORD} on 10.1.2.3 today"
+GIVEN = value("notice")
+TYPED = f"please run tool login --password {GIVEN} on 10.1.2.3 today"
 
 
 def report_of(text, place="input"):
@@ -56,21 +56,21 @@ def test_typing_marks_exactly_the_stretches_that_will_be_replaced_and_lists_them
     box._preview()
     assert box.btn_filter.isVisibleTo(box)
     marked = [TYPED[s.cursor.selectionStart():s.cursor.selectionEnd()] for s in box.input.extraSelections()]
-    assert marked == [PASSWORD, "10.1.2.3"]
+    assert marked == [GIVEN, "10.1.2.3"]
     assert all(s.format.underlineStyle() != s.format.UnderlineStyle.NoUnderline for s in box.input.extraSelections())
     tip = box.btn_filter.toolTip()
     assert "Before this leaves your computer, the filter replaces" in tip
     assert "your input: 1 IP address; 1 password flag (SECRET_1)" in tip.replace("\n  ", "")
-    assert PASSWORD not in tip and "10.1.2.3" not in tip and "<SECRET_" not in tip
+    assert GIVEN not in tip and "10.1.2.3" not in tip and "<SECRET_" not in tip
 
 
 def test_marks_sit_right_after_a_character_outside_the_basic_plane(qapp):
     box = composer(qapp)
-    text = f"😀 tool login --password {PASSWORD}"
+    text = f"😀 tool login --password {GIVEN}"
     box.input.setPlainText(text)
     box._preview()
     [selection] = box.input.extraSelections()
-    assert selection.cursor.selectedText() == PASSWORD
+    assert selection.cursor.selectedText() == GIVEN
 
 
 def test_an_empty_field_a_click_and_the_next_question_take_symbol_and_marks_away(qapp):
@@ -89,7 +89,7 @@ def test_after_the_answer_the_list_is_by_place_and_says_what_was_put_back(qapp):
     box = composer(qapp)
     report = FilterReport()
     filt = PrivacyFilter("STRICT", KEY)
-    _, mapping = filt.sanitize(f"tool login --password {PASSWORD}", "input", report)
+    _, mapping = filt.sanitize(f"tool login --password {GIVEN}", "input", report)
     filt.sanitize("mail a@b.invalid", "history", report)
     filt.sanitize("see /home/alice/notes.md", "knowledge", report)
     report.note_restored(next(iter(mapping)), mapping)
@@ -99,7 +99,7 @@ def test_after_the_answer_the_list_is_by_place_and_says_what_was_put_back(qapp):
     for line in ("your input: 1 password flag (SECRET_1)", "history: 1 e-mail address", "knowledge excerpts: 1 path"):
         assert line in tip.replace("\n  ", ""), line
     assert "Put back in the answer: 1 password flag." in tip
-    assert PASSWORD not in tip and "alice" not in tip and "a@b.invalid" not in tip
+    assert GIVEN not in tip and "alice" not in tip and "a@b.invalid" not in tip
     box.show_sent(None)
     assert not box.btn_filter.isVisibleTo(box)
 
@@ -177,30 +177,30 @@ def _editors(bubble):
 def test_the_sent_question_and_the_answer_carry_the_marks_of_what_was_replaced(make_panel, feed, qapp):  # noqa: F811
     panel = make_panel(feed)
     report = report_of(TYPED)
-    answer = f"Done: I logged in with {PASSWORD} at 10.1.2.3."
+    answer = f"Done: I logged in with {GIVEN} at 10.1.2.3."
     _turn(panel, TYPED, answer, report)
     question_bubble = panel.feed_view.bubble_of(panel._turn_person_id)
     [editor] = _editors(question_bubble)
     # the chat's own protection already shows a password as REDACTED in the person's bubble; the stretch that is
     # still readable there, the address, is the one that gets a mark
     assert editor.marked() == ["10.1.2.3"] and editor.isReadOnly()
-    assert PASSWORD not in editor.toPlainText()
+    assert GIVEN not in editor.toPlainText()
     assert all(s.format.underlineStyle() != s.format.UnderlineStyle.NoUnderline for s in editor.extraSelections())
     answer_bubble = panel.feed_view.bubble_of(panel._marked_ids[1])
-    assert [m for e in _editors(answer_bubble) for m in e.marked()] == [PASSWORD, "10.1.2.3"]
-    shown = TYPED.replace(PASSWORD, "REDACTED")
+    assert [m for e in _editors(answer_bubble) for m in e.marked()] == [GIVEN, "10.1.2.3"]
+    shown = TYPED.replace(GIVEN, "REDACTED")
     assert editor.toPlainText() == shown, "the marks change no character"
     assert question_bubble.plain_text().count(shown) == 1 and answer in answer_bubble.plain_text()
 
 
 def test_the_marks_go_with_a_click_on_the_symbol_and_with_the_next_question(make_panel, feed, qapp):  # noqa: F811
     panel = make_panel(feed)
-    _turn(panel, TYPED, f"Use {PASSWORD}.", report_of(TYPED))
+    _turn(panel, TYPED, f"Use {GIVEN}.", report_of(TYPED))
     question = panel.feed_view.bubble_of(panel._turn_person_id)
     assert [m for e in _editors(question) for m in e.marked()]
     panel.composer.btn_filter.click()
     assert [m for e in _editors(question) for m in e.marked()] == [] and panel._marked_ids == []
-    _turn(panel, TYPED, f"Use {PASSWORD}.", report_of(TYPED))
+    _turn(panel, TYPED, f"Use {GIVEN}.", report_of(TYPED))
     first = panel.feed_view.bubble_of(panel._turn_person_id)
     panel.txt_input.setPlainText("and now something else")
     panel.send_message()

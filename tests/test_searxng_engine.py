@@ -11,6 +11,7 @@ from orchestrator.Core import searxng_engine as eng
 from orchestrator.Core import searxng_setup
 from orchestrator.Core import searxng_native as native
 from orchestrator.Core.searxng_native import NativeError
+from tests.hosts import url_host
 
 
 class Config(dict):
@@ -145,7 +146,7 @@ class TestUpdating:
         plan = eng.update_plan(tmp_path, Config(web_search_engine="own"), info_fn=lambda folder: info())
         text = " ".join(plan.lines)
         assert plan.needs_update and plan.current == "1" * 12 and plan.pinned == native.COMMIT[:12]
-        assert "1" * 12 in text and native.COMMIT[:12] in text and plan.link in text and "github.com" in text
+        assert "1" * 12 in text and native.COMMIT[:12] in text and plan.link in text and url_host(plan.link) == "github.com"
         assert "old copy is removed only after" in text and "settings file and secret stay" in text
 
     def test_the_plan_asks_the_folder_of_the_own_way(self, tmp_path):

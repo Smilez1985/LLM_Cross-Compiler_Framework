@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from orchestrator.store_service import protocol
+from orchestrator.utils.modes import GROUP_CONNECT
 
 REQUEST_SECONDS = 10.0
 ANSWER_SECONDS = 30.0
@@ -579,7 +580,7 @@ class ChannelServer:
     returns the answer (protocol.answer or protocol.failure); progress(**fields) sends a progress frame first.
     start() opens the address, serve_forever() serves until stop()."""
 
-    def __init__(self, address: str, handler: Handler, *, socket_mode: int = 0o660):
+    def __init__(self, address: str, handler: Handler, *, socket_mode: int = GROUP_CONNECT):
         self._impl: Any = (_PipeServer(address, handler) if os.name == "nt"
                            else _UnixServer(address, handler, socket_mode))
 

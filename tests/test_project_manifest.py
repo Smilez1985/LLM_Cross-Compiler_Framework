@@ -123,6 +123,18 @@ class TestReading:
         assert projects["rkllm_toolkit"].section == "hardware_targets.rockchip"
         assert projects["uv"].repository == "https://github.com/astral-sh/uv"
 
+    def test_a_url_counts_as_the_repository_only_on_github_itself(self, tmp_path):
+        catalogue = tmp_path / "sources.yml"
+        catalogue.write_text(yaml.safe_dump({"tools": {
+            "real": {"url": "https://github.com/a/real"},
+            "mirror": {"url": "https://mirror.example/github.com/a/mirror"},
+            "lookalike": {"url": "https://github.com.example/a/lookalike"}}}), encoding="utf-8")
+        projects = {p.name: p for p in pm.load_catalogue(catalogue)}
+        assert projects["real"].repository == "https://github.com/a/real"
+        assert projects["mirror"].repository == "" and projects["lookalike"].repository == ""
+        assert projects["mirror"].links == {"url": "https://mirror.example/github.com/a/mirror"}, "kept as a link"
+        assert pm.on_github("https://www.github.com/x/y") and not pm.on_github("https://[broken")
+
     def test_the_reference_adds_only_what_the_catalogue_lacks(self, files):
         catalogue, reference, _deps = files
         added = pm.load_reference(reference, pm.load_catalogue(catalogue))
@@ -284,6 +296,13 @@ class TestTheScript:
         assert script.pypi_facts("c", "unpinned", lambda url: classic) == {
             "repository": "https://example.org", "license": "BSD License"}
         assert script.pypi_facts("d", "1", lambda url: None) == {"repository": "", "license": ""}
+        # github.com only as the address's host: a path or a longer host name that contains it is another site
+        posing = {"info": {"project_urls": {"Source": "https://mirror.example/github.com/a/b",
+                                            "Repository": "https://github.com.example/a/b",
+                                            "Code": "https://www.github.com/a/b"}}}
+        assert script.pypi_facts("e", "1", lambda url: posing)["repository"] == "https://www.github.com/a/b"
+        assert script.on_github("https://github.com/a/b") and not script.on_github("https://x.example/github.com/a")
+        assert not script.on_github("http://[broken") and not script.on_github("")
 
     def test_crates_facts_take_the_licence_of_the_locked_version_and_pause(self, script):
         data = {"crate": {"repository": "https://github.com/RustCrypto/hashes"},

@@ -17,6 +17,7 @@ pytest.importorskip("PySide6")
 from test_board_packages import archive, keys, made  # noqa: E402,F401 - the fake archive and its preload
 from test_boards_window import Audit, Boxes, stored, wait  # noqa: E402
 from test_device_runtime import FakeHostKey  # noqa: E402
+from tests.hosts import names_host
 
 DEVICE = "0123456789abcdef"
 ROOT = "/home/dietpi/.local/share/llm-framework/llama.cpp"
@@ -140,7 +141,7 @@ def test_enterprise_mode_refuses_the_online_way_and_offers_the_board_preload(qap
     wait(qapp, window)
     assert board.verbs("package-root") == [], "nothing runs as root"
     offer, = boxes.questions()
-    assert offer.default_is_no and "internal mirror" in offer.text and "https://deb.debian.org" in offer.text
+    assert offer.default_is_no and "internal mirror" in offer.text and names_host(offer.text, "https://deb.debian.org")
     assert "Write a board preload for these packages now?" in offer.text and folders == []
     # yes: the preload for exactly these packages, from the facts just read
     boxes.answer = "yes"

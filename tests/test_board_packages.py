@@ -24,6 +24,8 @@ from orchestrator.remote import gate
 from orchestrator.runtime.device import board_ops  # noqa: F401 - defines the board operations
 from orchestrator.runtime.device import board_clock, board_packages
 from orchestrator.runtime.profile import ProfileStore
+from tests.hosts import url_host
+from orchestrator.utils.helpers import safe_extract_tar
 
 POSIX = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None or shutil.which("tar") is None
                            or shutil.which("sha256sum") is None, reason="needs a POSIX sh, tar and sha256sum")
@@ -184,8 +186,8 @@ def test_the_pinned_keys_are_full_fingerprints_with_their_distributions_own_addr
         assert source.keys and all(k in dp.PINNED_KEYS for k in source.keys)
     assert [s.suite for s in dp.sources_for("debian", "bookworm", "arm64")] == \
         ["bookworm", "bookworm-updates", "bookworm-security"]
-    assert "ports.ubuntu.com" in dp.sources_for("ubuntu", "noble", "arm64")[0].url
-    assert "archive.ubuntu.com" in dp.sources_for("ubuntu", "noble", "amd64")[0].url
+    assert url_host(dp.sources_for("ubuntu", "noble", "arm64")[0].url) == "ports.ubuntu.com"
+    assert url_host(dp.sources_for("ubuntu", "noble", "amd64")[0].url) == "archive.ubuntu.com"
 
 
 def test_a_suite_is_taken_only_signed_of_its_release_and_with_lists_that_match(keys, archive, monkeypatch):
@@ -303,7 +305,7 @@ def test_the_board_preload_holds_the_signed_lists_the_packages_and_the_keys(tmp_
 def _repack(path: Path, out: Path, change) -> Path:
     work = out / "work"
     with tarfile.open(path, "r:gz") as tar:
-        tar.extractall(work, filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(work)
+        safe_extract_tar(tar, work)
     top = work / "llmcf-preload"
     change(top)
     sums = [f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.relative_to(top).as_posix()}"

@@ -18,7 +18,7 @@ blocked) and shown instead of a 0, an old state is shown as old with its time. I
 
 from __future__ import annotations
 
-import hashlib
+import hmac
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -312,11 +312,26 @@ def balance_file(state_dir: Path) -> Path:
 
 
 def _load(state_dir: Path) -> Dict[str, Any]:
+    """The kept states, one per way and address. An entry an earlier version named by a short hash of the key is
+    dropped here, and so off the disk at the next save: nothing derived from a key is kept."""
     try:
         data = json.loads(balance_file(state_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    return {slot: kept for slot, kept in data.items() if "://" in str(slot)}
+
+
+# The key each state of this process was read with, compared in constant time and never written anywhere: another key
+# for the same way and address (the person stored a new one) reads the balance again at once instead of showing the
+# one read with the old key. Another process learns of a new key only when the kept balance is due (FRESH).
+_READ_WITH: Dict[Tuple[str, str], str] = {}
+
+
+def _same_key(where: Tuple[str, str], key: str) -> bool:
+    known = _READ_WITH.get(where)
+    return known is None or hmac.compare_digest(known.encode("utf-8"), key.encode("utf-8"))
 
 
 def _save(state_dir: Path, data: Dict[str, Any]) -> None:
@@ -382,15 +397,20 @@ def read_way(state_dir: Path, way: Way, key: str, *, account: str = "", team: st
         missing = f"the secret {way.key}" if way.key else "the call's API key"
         return Balance("needs_key", way.provider, source=source, docs=way.docs,
                        reason=f"Not read: {missing} is not stored among the framework's secrets.")
-    slot = f"{way.id}:{hashlib.sha256((url + chr(0) + key).encode()).hexdigest()[:16]}"   # never the key itself
+    slot = f"{way.id}:{url}"   # the way and its address; nothing of the key (DESIGN, Secrets)
     data = _load(state_dir)
     kept = dict_field(data, slot)
+    where = (str(Path(state_dir).resolve()), slot)
+    other_key = not _same_key(where, key)
+    if other_key:
+        kept = {}   # neither the balance nor the waiting time of the earlier key
     fetched, retry_at = _when(kept.get("fetched")), _when(kept.get("retry_at"))
     amounts = _amounts_of(kept.get("amounts"))
-    due = fetched is None or refresh or now - fetched >= FRESH
+    due = fetched is None or refresh or other_key or now - fetched >= FRESH
     problem = str(kept.get("problem") or "")
     if due and (retry_at is None or now >= retry_at):
         kept["tried"] = now.isoformat(timespec="seconds")
+        _READ_WITH[where] = key
         try:
             amounts = way.parse((get or _download)(url, key))
         except Exception as e:  # noqa: BLE001 - a download error or a refused answer: named, never a 0

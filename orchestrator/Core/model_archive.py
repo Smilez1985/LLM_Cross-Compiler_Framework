@@ -48,6 +48,7 @@ from orchestrator.Core.hf_kinds import GatingFact, LicenceClass
 from orchestrator.utils.atomic import remove_tree, replace_file
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.modes import SHARED_READ
 
 FORMAT = "llmcf-model/1"
 KIND = "model"
@@ -655,7 +656,7 @@ def _extract(zf: zipfile.ZipFile, manifest: ModelManifest, dest: Path, stop: thr
         target.parent.mkdir(parents=True, exist_ok=True)
         from orchestrator.utils.helpers import sha256_fileobj
         try:
-            with zf.open(f.path) as src, os.fdopen(os.open(target, flags, 0o644), "wb") as out:
+            with zf.open(f.path) as src, os.fdopen(os.open(target, flags, SHARED_READ), "wb") as out:
                 # at most one byte more than listed: a larger member is found without reading all of it
                 digest = sha256_fileobj(_Tee(src, out), limit=f.size + 1, cancel=_stopped(stop), chunk=CHUNK)
                 out.flush()

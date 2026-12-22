@@ -36,6 +36,7 @@ import yaml
 
 from orchestrator.utils.next_steps import NextStep, WithSteps
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
 
 STORE = "vendor-files"
 ACCEPTANCES = "acceptances.json"
@@ -409,7 +410,7 @@ def stage(state_dir: Optional[Any], folder: Path, context: Path, log: Optional[C
         dest = Path(context) / "sources" / "image-files" / entry.file.dest.lstrip("/")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
-        os.chmod(dest, 0o755 if entry.file.executable else 0o644)  # nosec B103 - a vendor program, no secret
+        os.chmod(dest, SHARED_RUN if entry.file.executable else SHARED_READ)  # nosec B103 - a vendor program, no secret
         count += 1
         if log:
             log(f"Vendor file {entry.file.name} staged from your vendor store into the build image at "

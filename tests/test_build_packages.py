@@ -27,6 +27,7 @@ from tests.test_board_packages import PgpKey, _packet, fake_archive
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import preload_lock  # noqa: E402
+from orchestrator.utils.helpers import safe_extract_tar
 
 dp = build_preload.deb_preload()   # the one loaded copy the framework's take-in uses
 images = build_preload.reader()
@@ -448,7 +449,7 @@ def repacked(archive: Path, out: Path, change) -> Path:
     work = out / "repack"
     shutil.rmtree(work, ignore_errors=True)
     with tarfile.open(archive) as tar:
-        tar.extractall(work, filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(work)
+        safe_extract_tar(tar, work)
     top = work / "llmcf-preload"
     change(top)
     files = sorted(p.relative_to(top).as_posix() for p in top.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
@@ -490,8 +491,7 @@ def test_packages_the_recipe_does_not_name_are_refused(tmp_path, pack, monkeypat
                                                "size": 3, "sha256": hashlib.sha256(b"sdk").hexdigest()}]))
     source = tmp_path / "kept" / with_packages.archive.name
     with tarfile.open(source) as tar:
-        tar.extractall(tmp_path / "x", filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(
-            tmp_path / "x")
+        safe_extract_tar(tar, tmp_path / "x")
     bad = repacked(plain.archive, tmp_path, lambda top: shutil.copytree(tmp_path / "x" / "llmcf-preload" / "packages",
                                                                         top / "packages"))
     with pytest.raises(build_preload.PreloadProblem, match="does not name"):
@@ -505,8 +505,7 @@ def test_gpgv_runs_in_its_home_folder_and_gets_every_file_by_its_bare_name(tmp_p
     verify."""
     made = pack(recipe_with(apt_section()))
     with tarfile.open(made.archive) as tar:
-        tar.extractall(tmp_path / "x", filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(
-            tmp_path / "x")
+        safe_extract_tar(tar, tmp_path / "x")
     folder = tmp_path / "x" / "llmcf-preload" / "packages"
     seen = []
 
@@ -527,8 +526,7 @@ def test_gpgv_runs_in_its_home_folder_and_gets_every_file_by_its_bare_name(tmp_p
 def test_gpgv_takes_only_the_pinned_keys_signatures(tmp_path, pack, distribution):
     made = pack(recipe_with(apt_section()))
     with tarfile.open(made.archive) as tar:
-        tar.extractall(tmp_path / "x", filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(
-            tmp_path / "x")
+        safe_extract_tar(tar, tmp_path / "x")
     folder = tmp_path / "x" / "llmcf-preload" / "packages"
     assert dp.gpgv_check(folder) is True
     # the stranger's key is in the key file but never in the pinned keyring, and its signature is left out

@@ -18,6 +18,7 @@ import pytest
 
 from orchestrator.Core import account_balance as ab
 from orchestrator.Core.ecb_rates import Rate, Rates
+from tests.hosts import names_host, url_host
 
 NOW = datetime(2026, 12, 2, 18, 0, tzinfo=timezone.utc)
 RATES = Rates({"USD": Rate("USD", Decimal("1.0856"), "2026-12-02"),
@@ -147,6 +148,22 @@ def test_fresh_for_600_seconds_a_refresh_on_request_and_no_key_in_the_file(tmp_p
         assert oct(ab.balance_file(tmp_path).stat().st_mode & 0o777) == "0o600"
 
 
+def test_nothing_derived_from_the_key_is_kept_and_another_key_reads_again(tmp_path):
+    """The state is named by the way and its address only; a state an earlier version named by a short hash of the
+    key is dropped from the file; another key in the same process reads the balance again at once."""
+    path = ab.balance_file(tmp_path)
+    path.write_text(json.dumps({"deepseek:0123456789abcdef": {"fetched": NOW.isoformat(), "amounts": []}}))
+    get = Get(DEEPSEEK, {"balance_infos": [{"currency": "USD", "total_balance": "9.00"}]})
+    ab.read_way(tmp_path, WAY["deepseek"], "first-key", now=NOW, get=get)
+    kept = json.loads(path.read_text())
+    assert list(kept) == ["deepseek:https://api.deepseek.com/user/balance"], "no slot named after the key"
+    assert "first-key" not in path.read_text()
+    other = ab.read_way(tmp_path, WAY["deepseek"], "second-key", now=NOW + timedelta(seconds=60), get=get)
+    assert len(get.calls) == 2 and get.calls[1][1] == "second-key" and other.amounts[0].value == Decimal("9.00")
+    ab.read_way(tmp_path, WAY["deepseek"], "second-key", now=NOW + timedelta(seconds=120), get=get)
+    assert len(get.calls) == 2, "the same key keeps the fresh balance"
+
+
 def test_a_failure_is_named_the_old_state_stays_old_and_the_next_try_waits(tmp_path):
     get = Get(DEEPSEEK, refused(401), refused(429, "300"))
     ab.read_way(tmp_path, WAY["deepseek"], "k", now=NOW, get=get)
@@ -243,9 +260,9 @@ def test_a_custom_provider_by_its_host_with_the_call_s_own_key(monkeypatch, tmp_
 def test_no_endpoint_unknown_and_local(monkeypatch, tmp_path):
     (anthropic,) = ab.balances_for(expert(monkeypatch, tmp_path, "anthropic", "https://api.anthropic.com"), "cli")
     assert anthropic.state == "no_endpoint" and "offers no balance over its API" in anthropic.reason
-    assert anthropic.docs.startswith("https://platform.claude.com")
+    assert url_host(anthropic.docs) == "platform.claude.com" and anthropic.docs.startswith("https://")
     (unknown,) = ab.balances_for(expert(monkeypatch, tmp_path, "custom", "https://llm.example.com/v1"), "cli")
-    assert unknown.state == "unknown" and "llm.example.com" in unknown.reason
+    assert unknown.state == "unknown" and names_host(unknown.reason, "llm.example.com")
     (local,) = ab.balances_for(expert(monkeypatch, tmp_path, "ollama", "http://localhost:11434/v1", local=True), "cli")
     assert local.state == "local"
 

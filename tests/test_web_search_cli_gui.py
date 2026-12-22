@@ -8,6 +8,7 @@ import pytest
 
 from orchestrator.Core import web_search as ws
 from orchestrator.Core.web_search import Response, WebSearch
+from tests.hosts import names_host
 
 pytest.importorskip("PySide6")
 
@@ -312,7 +313,7 @@ class TestWindow:
         assert window.table.rowCount() == 2
         row = [window.table.item(0, c).text() for c in range(window.table.columnCount())]
         assert row[0] == "ROCK 5B" and row[1] == "Manufacturer" or row[1] in ("Manufacturer", "Other")
-        assert "https://docs.radxa.com" in row[2] and "2 hits" in window.lbl_result.text()
+        assert names_host(row[2], "https://docs.radxa.com") and "2 hits" in window.lbl_result.text()
 
     def test_a_search_with_no_way_on_is_told_in_plain_words(self, qapp, window, monkeypatch):
         from orchestrator.gui import ditto_web_window as module
