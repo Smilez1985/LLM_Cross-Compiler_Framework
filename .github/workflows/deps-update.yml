@@ -124,9 +124,11 @@ jobs:
     needs: lock
     if: needs.lock.outputs.changed == 'true'
     runs-on: ${{ matrix.os }}
+    # As ci.yml runs the suite: on every core with pytest-xdist, and one failing job does not cancel the others, so a
+    # run shows every failure the update brings. Serially the suite outgrew both limits and the jobs were cancelled.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 90 || 60 }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13", "3.14"]
@@ -160,7 +162,7 @@ jobs:
         run: python -m pip install --no-deps -r requirements-gui.txt -r requirements-dev.txt
 
       - name: Run tests
-        run: python -m pytest -ra
+        run: python -m pytest -ra -n auto
 
   propose:
     name: Push deps/update and open a pull request to development

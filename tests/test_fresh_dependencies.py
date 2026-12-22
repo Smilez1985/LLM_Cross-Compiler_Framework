@@ -485,7 +485,16 @@ def test_the_scheduled_update_run_lands_only_when_green():
     assert manifest in upload["with"]["path"] and manifest in lock.split("Nothing newer")[0]
     ci = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
     assert jobs["test"]["strategy"]["matrix"] == ci["jobs"]["test"]["strategy"]["matrix"], "the full test matrix"
-    assert "python -m pytest -ra" in [s.get("run") for s in jobs["test"]["steps"]]
+    # the suite runs as in ci.yml: on every core, under the same limits, and no failure cancels the other jobs
+    # (serially it outgrew the limits, and every update run was cancelled before its tests could pass)
+    for key in ("timeout-minutes", "env"):
+        assert jobs["test"][key] == ci["jobs"]["test"][key], key
+    assert jobs["test"]["strategy"]["fail-fast"] is False is ci["jobs"]["test"]["strategy"]["fail-fast"]
+
+    def pytest_args(job):
+        step = next(s for s in job["steps"] if s.get("name") == "Run tests")
+        return [arg for arg in step["run"].split() if not arg.startswith("--junitxml=")]
+    assert pytest_args(jobs["test"]) == pytest_args(ci["jobs"]["test"]) == ["python", "-m", "pytest", "-ra", "-n", "auto"]
     audit = "\n".join(step.get("run", "") for step in jobs["audit"]["steps"])
     assert "fresh_deps.py audit --requirements requirements-gui.txt" in audit
     # the pull request only after the update, the audit and every test job passed; to development, never merged
