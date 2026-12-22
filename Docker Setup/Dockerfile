@@ -118,8 +118,11 @@ ENV LLM_FRAMEWORK_HOME=/data/home \
     XDG_CACHE_HOME=/data/xdg-cache
 
 VOLUME ["/data"]
-# Numeric, so a runtime that checks "not root" (Kubernetes runAsNonRoot, Podman) can verify it.
-USER ${LCF_UID}:${LCF_GID}
+# Numeric, so a runtime that checks "not root" (Kubernetes runAsNonRoot, Podman) can verify it. The user id alone: the
+# primary group comes from the user's entry (LCF_GID) and the runtime adds the user's groups from /etc/group, among
+# them llmcf, which install.sh made the only group that may read and run /opt/llm-cross-compiler-framework. With an
+# explicit group (uid:gid) Docker sets no further groups, and llm-cli would stop with "Permission denied".
+USER ${LCF_UID}
 WORKDIR /data
 
 ENTRYPOINT ["/usr/bin/tini", "--"]

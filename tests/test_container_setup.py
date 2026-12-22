@@ -221,7 +221,11 @@ def test_the_dockerfile_is_pinned_runs_install_sh_as_non_root_and_keeps_secrets_
     assert "SUDO_USER=lcf" in run and "LCF_CONTAINER_BUILD=1" in run and "bash /src/install.sh" in run
     assert run.index(".lcf-container-context") < run.index("install.sh"), "the marker is checked first"
     users = [line.split(None, 1)[1].strip() for line in lines if re.match(r"^\s*USER\s", line, re.I)]
-    assert users and users[-1] == "${LCF_UID}:${LCF_GID}", "the last USER is the numeric non-root user"
+    # The user id alone (no ":gid"): with an explicit group Docker sets no supplementary groups, so the container user
+    # would lose llmcf, the only group that may read and run the shared installation (the image's llm-cli stopped with
+    # "Permission denied").
+    assert users and users[-1] == "${LCF_UID}", "the last USER is the numeric non-root user, without a group"
+    assert re.search(r"useradd --uid \"\$LCF_UID\" --gid \"\$LCF_GID\"", text), "the primary group from the user's entry"
     assert re.search(r"^ARG LCF_UID=1000$", text, re.M) and re.search(r"^ARG LCF_GID=1000$", text, re.M)
     assert re.search(r'"\$LCF_UID" = "0"', text), "a uid of 0 is refused"
     names = re.findall(r"^\s*(?:ARG|ENV)\s+([^\n]+)", text, re.M)

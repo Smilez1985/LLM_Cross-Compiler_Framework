@@ -48,7 +48,9 @@ What happens:
 3. Docker builds [`Docker Setup/Dockerfile`](../Docker%20Setup/Dockerfile) from that folder:
    - base: Debian 13 slim, pinned by digest;
    - a user `lcf` with your user and group id (never 0, root), so files in a bind-mounted data folder belong to you;
-     when your group id exists in Debian already (for example 100, `users`), that group is used;
+     when your group id exists in Debian already (for example 100, `users`), that group is used. The container starts
+     as this user by number only (`USER` without a group), so its groups from the image apply too, among them
+     `llmcf`, the group `install.sh` lets read and run the shared installation;
    - `install.sh` runs as on a Debian computer, as if started with `sudo` by `lcf`: it installs Python with `apt`,
      copies the program to `/opt/llm-cross-compiler-framework`, creates `.venv` there with the pinned
      `requirements.txt` (with `--gui`: `requirements-gui.txt`, which adds the GUI's PySide6) and writes the
