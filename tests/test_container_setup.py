@@ -716,8 +716,10 @@ def _run_builder(repo: Path, tmp_path: Path, *args: str, docker: bool = True, **
     if docker:
         (bin_dir / "docker").write_text(FAKE_DOCKER)
         (bin_dir / "docker").chmod(0o755)
-    for tool in ("git", "tar", "find", "sort", "mktemp", "rm", "id", "tr", "wc", "sed", "dirname", "cat", "bash"):
-        found = shutil.which(tool)
+    # Every tool the builder calls (grep too: it tells Podman from Docker). The system's own binary comes first: a
+    # wrapper earlier on the caller's PATH (a guard around rm, a shim) may call tools this PATH does not hold.
+    for tool in ("git", "tar", "find", "sort", "mktemp", "rm", "id", "tr", "wc", "sed", "grep", "dirname", "cat", "bash"):
+        found = shutil.which(tool, path="/usr/bin:/bin") or shutil.which(tool)
         if found and not (bin_dir / tool).exists():
             (bin_dir / tool).symlink_to(found)
     log = tmp_path / "docker.log"

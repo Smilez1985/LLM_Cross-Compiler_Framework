@@ -20,10 +20,20 @@ Commands (standard library only; run with the Python the installer found, Python
       no resolution); 4 pip-audit found a known vulnerability; 5 pip-audit could not run. The installers install the
       shipped tested export on any code but 0 and say why.
 
-  audit --requirements FILE --pip-audit PATH [--cache-dir DIR]
+  audit --requirements FILE --pip-audit PATH [--cache-dir DIR] [--project DIR]
       pip-audit over an exported requirements file the way .github/workflows/security.yml does it (markers dropped so
-      every platform's pin is audited; a name pinned twice goes to a second file). Exit 0 clean, 4 finding, 5 could
-      not run.
+      every platform's pin is audited; a name pinned twice goes to a second file), passing over only the findings of
+      [[tool.llmcf.audit-exception]] in DIR/pyproject.toml that still apply. Exit 0 clean, 4 finding, 5 could not run.
+
+  ignore-args --requirements FILE [--project DIR]
+      pip-audit's --ignore-vuln arguments for FILE, one per line, for security.yml: each entry of
+      [[tool.llmcf.audit-exception]] applies only while every pin of its package in FILE is below its `fixed-in`
+      (DESIGN round 157). Says on stderr what it passes over.
+
+  expired-exceptions [--project DIR]
+      Exit 2 and name each entry of [[tool.llmcf.audit-exception]] whose `fixed-in` (or a newer final release) is on
+      PyPI: then the newest version is taken and the entry removed. 0 when none is, or when PyPI cannot be reached
+      (said; the weekly run checks again).
 
   selfcheck --root DIR [--gui]
       Run with the new environment's Python: pip check, every direct dependency imports, the framework's core modules
@@ -34,6 +44,7 @@ Commands (standard library only; run with the Python the installer found, Python
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import platform
 import re
@@ -41,10 +52,16 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import urllib.request
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 OK, ERROR, NO_FRESH_SET, AUDIT_FINDING, AUDIT_UNAVAILABLE = 0, 2, 3, 4, 5
+
+# The repository this script ships in: its pyproject.toml holds the audit's exceptions when no --project is given.
+PROJECT = Path(__file__).resolve().parent.parent
+PYPI_JSON = "https://pypi.org/pypi/{name}/json"
 
 # The import names of the direct dependencies (pyproject.toml [project] dependencies) and the framework's core modules
 # the self-check imports. qdrant_edge has no wheel for Windows on ARM (pyproject marker).
@@ -116,7 +133,8 @@ def prune_exceptions(project: Path) -> list[str]:
     limit = cutoff(tomllib.loads(text))
     lines, out, dropped, inside = text.splitlines(keepends=True), [], [], False
     for line in lines:
-        header = re.match(r"\s*\[([^\]]+)\]\s*$", line)
+        # a table or an array of tables ([[...]]) ends the section alike
+        header = re.match(r"\s*\[\[?([^\[\]]+)\]\]?\s*(#.*)?$", line)
         if header:
             inside = header.group(1).strip() == "tool.uv.exclude-newer-package"
         entry = re.match(r'\s*([A-Za-z0-9._-]+)\s*=\s*"([^"]+)"\s*$', line) if inside else None
@@ -160,9 +178,98 @@ def pins(requirements: Path) -> dict:
     return found
 
 
-def audit(requirements: Path, pip_audit: Path, cache_dir: Path | None = None) -> int:
+# --- the audit's exceptions (DESIGN round 157) ---------------------------------------------------------------------
+
+def normalized(name: str) -> str:
+    """A distribution name as pins() keys it (PEP 503)."""
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def version_key(text: str) -> tuple:
+    """A version's release number as ints without trailing zeros (13.1 == 13.1.0); a pre-release or dev suffix is cut
+    off, so 13.1.0.dev0 compares as 13.1.0 (the callers count only final releases as a fix)."""
+    match = re.match(r"\s*v?(\d+(?:\.\d+)*)", text)
+    parts = [int(part) for part in match.group(1).split(".")] if match else []
+    while parts and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def final_release(version: str) -> bool:
+    """Only a plain release number counts as a released fix (no a/b/rc, dev or post suffix)."""
+    return re.fullmatch(r"\d+(\.\d+)*", version.strip()) is not None
+
+
+def audit_exceptions(project: Path) -> list[dict]:
+    """The entries of [[tool.llmcf.audit-exception]] in project/pyproject.toml; each names its finding (`id`, optional
+    `aliases`), the package, the first fixed version (`fixed-in`), the date it was decided and the reason."""
+    data = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    entries = data.get("tool", {}).get("llmcf", {}).get("audit-exception", [])
+    for entry in entries:
+        for key in ("id", "package", "fixed-in", "decided", "reason"):
+            if not isinstance(entry.get(key), str) or not entry[key].strip():
+                raise ValueError(f"[[tool.llmcf.audit-exception]] {entry.get('id', '?')}: '{key}' is missing")
+        if not final_release(entry["fixed-in"]):
+            raise ValueError(f"[[tool.llmcf.audit-exception]] {entry['id']}: fixed-in must be a release number")
+    return entries
+
+
+def applying_exceptions(requirements: Path, project: Path) -> list[dict]:
+    """The exceptions that still apply to this export: its package is pinned, and every pin is below `fixed-in`."""
+    pinned = pins(requirements)
+    found = []
+    for entry in audit_exceptions(project):
+        versions = pinned.get(normalized(entry["package"]), [])
+        if versions and all(version_key(v) < version_key(entry["fixed-in"]) for v in versions):
+            found.append(entry)
+    return found
+
+
+def ignore_arguments(entries: list[dict]) -> list[str]:
+    """pip-audit's --ignore-vuln for each entry's id and aliases (pip-audit reports either, by its source)."""
+    args: list[str] = []
+    for entry in entries:
+        for finding in [entry["id"], *entry.get("aliases", [])]:
+            args += ["--ignore-vuln", finding]
+    return args
+
+
+def passed_over(entry: dict) -> str:
+    return (f"passed over until {entry['package']} {entry['fixed-in']} is released: {entry['id']} "
+            f"(decided {entry['decided']}; pyproject.toml [[tool.llmcf.audit-exception]])")
+
+
+def pypi_releases(name: str) -> list[str]:
+    """The versions on PyPI with at least one file that is not yanked."""
+    with urllib.request.urlopen(PYPI_JSON.format(name=name), timeout=30) as response:  # nosec B310 - fixed https URL
+        data = json.load(response)
+    return [version for version, files in data.get("releases", {}).items()
+            if any(not item.get("yanked") for item in files)]
+
+
+def expired_exceptions(project: Path, releases: Callable[[str], list[str]] = pypi_releases) -> list[str]:
+    """The exceptions whose fix is released: a final release at or above `fixed-in` is on the index."""
+    expired = []
+    for entry in audit_exceptions(project):
+        fixed = sorted((v for v in releases(entry["package"])
+                        if final_release(v) and version_key(v) >= version_key(entry["fixed-in"])), key=version_key)
+        if fixed:
+            expired.append(f"{entry['package']} {fixed[-1]} is released: take it and remove the exception {entry['id']} "
+                           "from pyproject.toml [[tool.llmcf.audit-exception]]")
+    return expired
+
+
+def audit(requirements: Path, pip_audit: Path, cache_dir: Path | None = None, project: Path = PROJECT) -> int:
     """pip-audit as .github/workflows/security.yml runs it over the export."""
     work = requirements.parent
+    try:
+        exceptions = applying_exceptions(requirements, project)
+    except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
+        say(f"pip-audit could not run: the audit's exceptions: {error}")
+        return AUDIT_UNAVAILABLE
+    for entry in exceptions:
+        say(passed_over(entry))
+    ignore = ignore_arguments(exceptions)
     main, dups, seen = [], [], set()
     for line in requirements.read_text(encoding="utf-8").splitlines():
         if not re.match(r"^[A-Za-z0-9]", line):
@@ -180,7 +287,7 @@ def audit(requirements: Path, pip_audit: Path, cache_dir: Path | None = None) ->
     for path in files:
         try:
             result = run([pip_audit, "--requirement", path, "--no-deps", "--disable-pip", "--desc", "on",
-                          "--progress-spinner", "off", *extra])
+                          "--progress-spinner", "off", *ignore, *extra])
         except (OSError, subprocess.SubprocessError) as error:
             say(f"pip-audit could not run: {error}")
             return AUDIT_UNAVAILABLE
@@ -248,7 +355,7 @@ def resolve(project: Path, work: Path, out: Path, extra: str | None, python: str
         return NO_FRESH_SET
     say(f"resolved with the cooldown up to {rfc3339(cutoff(tomllib.loads((copy / 'pyproject.toml').read_text('utf-8'))))}")
     # 3. pip-audit, as in CI
-    code = audit(out, tool_path(tools, "pip-audit"), work / "audit-cache")
+    code = audit(out, tool_path(tools, "pip-audit"), work / "audit-cache", project)
     if code != OK:
         return code
     tested = pins(project / ("requirements-gui.txt" if extra == "gui" else "requirements.txt"))
@@ -310,6 +417,12 @@ def main(argv=None) -> int:
     p.add_argument("--requirements", type=Path, required=True)
     p.add_argument("--pip-audit", type=Path, default=Path("pip-audit"))
     p.add_argument("--cache-dir", type=Path)
+    p.add_argument("--project", type=Path, default=PROJECT)
+    p = sub.add_parser("ignore-args")
+    p.add_argument("--requirements", type=Path, required=True)
+    p.add_argument("--project", type=Path, default=PROJECT)
+    p = sub.add_parser("expired-exceptions")
+    p.add_argument("--project", type=Path, default=PROJECT)
     p = sub.add_parser("selfcheck")
     p.add_argument("--root", type=Path, default=Path("."))
     p.add_argument("--gui", action="store_true")
@@ -322,7 +435,24 @@ def main(argv=None) -> int:
         if args.command == "resolve":
             return resolve(args.project.resolve(), args.work.resolve(), args.out, args.extra, args.python)
         if args.command == "audit":
-            return audit(args.requirements.resolve(), args.pip_audit, args.cache_dir)
+            return audit(args.requirements.resolve(), args.pip_audit, args.cache_dir, args.project.resolve())
+        if args.command == "ignore-args":
+            exceptions = applying_exceptions(args.requirements, args.project)
+            for entry in exceptions:
+                print(passed_over(entry), file=sys.stderr, flush=True)
+            for argument in ignore_arguments(exceptions):
+                say(argument)
+            return OK
+        if args.command == "expired-exceptions":
+            audit_exceptions(args.project)   # a broken table is an error of its own (below), not PyPI's
+            try:
+                expired = expired_exceptions(args.project, pypi_releases)
+            except (OSError, json.JSONDecodeError) as error:   # URLError is an OSError
+                say(f"PyPI could not be asked whether a fix is released ({error}); the weekly run asks again")
+                return OK
+            for line in expired:
+                say(line)
+            return ERROR if expired else OK
         return selfcheck(args.root.resolve(), args.gui)
     except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
         say(f"{args.command}: {error}")

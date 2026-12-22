@@ -503,6 +503,18 @@ pip-audit --requirement requirements-dev.txt
 Die CI prüft außerdem jede Festlegung in `requirements-gui.txt` (alles aus `requirements.txt` plus PySide6), auch
 die nur für Windows oder bestimmte Versionen; das genaue Skript steht in `security.yml`.
 
+Ein Fund wird nur übergangen, solange keine behobene Version veröffentlicht ist, und nur als Eintrag von
+`[[tool.llmcf.audit-exception]]` in `pyproject.toml` (Kennung und Aliasse, Paket, `fixed-in`, Datum, Grund; siehe das
+[Sicherheitsmodell](docs/DESIGN_DE.md#sicherheitsmodell)). Er gilt nur, solange jede Festlegung des Pakets unter
+`fixed-in` liegt, und er endet mit der Behebung: `security.yml` schlägt fehl, sobald `fixed-in` veröffentlicht ist, und
+die Tests schlagen fehl, sobald der Lock sie festlegt. Dann nimmst du die neueste Version und entfernst den Eintrag.
+Lokal siehst du, was übergangen wird und ob eine Behebung erschienen ist:
+
+```bash
+python scripts/fresh_deps.py ignore-args --requirements requirements-gui.txt
+python scripts/fresh_deps.py expired-exceptions
+```
+
 **Tests ohne das GUI-Extra** (`ci.yml`, Job `test-headless`): installiert `requirements.txt` ohne PySide6 und führt
 die Qt-freien Prüfungen aus (`tests/test_qt_free_core.py`: die Texte des Kerns, `llmcf --help`, `llmcf mcp serve` und
 die schlichte Meldung von `llm-gui`) und die ganze Testsuite, deren GUI-Tests sich selbst überspringen

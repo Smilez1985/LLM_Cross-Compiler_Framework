@@ -66,6 +66,14 @@ def test_an_exception_the_cooldown_has_passed_is_dropped_and_nothing_else_change
     assert fresh_deps.prune_exceptions(tmp_path) == []
 
 
+def test_an_array_of_tables_after_the_exceptions_is_left_alone(tmp_path, monkeypatch):
+    text = PYPROJECT.replace("[build-system]", EXCEPTION.split("\n\n", 1)[1] + "\n[build-system]")
+    (tmp_path / "pyproject.toml").write_text(text)
+    monkeypatch.setenv("LCF_DEPS_NOW", "2026-12-30T00:00:00Z")
+    assert fresh_deps.prune_exceptions(tmp_path) == ["pypdf", "filelock", "openai"]
+    assert 'decided = "2026-12-22"' in (tmp_path / "pyproject.toml").read_text()
+
+
 def test_the_shipped_exceptions_are_dated_and_the_cli_prunes_a_copy(tmp_path):
     (tmp_path / "pyproject.toml").write_bytes((REPO_ROOT / "pyproject.toml").read_bytes())
     code = fresh_deps.main(["prune-exceptions", "--project", str(tmp_path)])
@@ -104,6 +112,146 @@ def test_the_audit_tells_a_finding_from_an_audit_that_could_not_run(tmp_path, an
         assert (work / "audit-main.txt").read_text() == "pypdf==7.0.0\nsoupsieve==2.10\n"
         assert (work / "audit-dups.txt").read_text() == "soupsieve==4.0\n"
         assert len(calls) == 2
+
+
+# --- the audit's exceptions: only listed, only below the fix, ending with it (DESIGN round 157) ----------------------
+
+EXCEPTION = textwrap.dedent('''\
+    [project]
+    name = "demo"
+
+    [[tool.llmcf.audit-exception]]
+    id = "GHSA-aaaa-bbbb-cccc"
+    aliases = ["CVE-2026-1"]
+    package = "Pillow"
+    fixed-in = "13.1.0"
+    decided = "2026-12-22"
+    reason = "a crash in a part llmcf does not call; the fix is not released yet"
+    ''')
+
+
+def _project(tmp_path, text=EXCEPTION):
+    project = tmp_path / "project"
+    project.mkdir(exist_ok=True)
+    (project / "pyproject.toml").write_text(text)
+    return project
+
+
+def _export(tmp_path, *pillow):
+    path = tmp_path / "req.txt"
+    path.write_text(EXPORT + "".join(f"pillow=={v} \\\n    --hash=sha256:dddd\n" for v in pillow))
+    return path
+
+
+def test_a_version_compares_by_its_release_number():
+    assert fresh_deps.version_key("13.1") == fresh_deps.version_key("13.1.0") == (13, 1)
+    assert fresh_deps.version_key("13.0.0") < fresh_deps.version_key("13.1.0") < fresh_deps.version_key("13.10.0")
+    assert fresh_deps.final_release("13.1.0") and not fresh_deps.final_release("13.1.0rc1")
+    assert not fresh_deps.final_release("13.1.0.dev0") and not fresh_deps.final_release("13.1.0.post1")
+
+
+@pytest.mark.parametrize("pinned,applies", [
+    (("13.0.0",), True),                 # below the fix: passed over
+    (("13.1.0",), False),                # the fix: audited again
+    (("14.0.0",), False),
+    (("13.0.0", "13.1.0"), False),       # one pin already fixed: no exception for the other either
+    ((), False),                         # not pinned: nothing to pass over
+])
+def test_an_exception_applies_only_while_every_pin_is_below_its_fix(tmp_path, pinned, applies):
+    entries = fresh_deps.applying_exceptions(_export(tmp_path, *pinned), _project(tmp_path))
+    assert [e["id"] for e in entries] == (["GHSA-aaaa-bbbb-cccc"] if applies else [])
+    assert fresh_deps.ignore_arguments(entries) == (
+        ["--ignore-vuln", "GHSA-aaaa-bbbb-cccc", "--ignore-vuln", "CVE-2026-1"] if applies else [])
+
+
+@pytest.mark.parametrize("broken", ['reason = "x"\n', 'fixed-in = "13.1.0rc1"\n'])
+def test_an_incomplete_exception_is_refused(tmp_path, broken):
+    text = EXCEPTION.replace('reason = "a crash in a part llmcf does not call; the fix is not released yet"\n', "")
+    if broken.startswith("fixed-in"):
+        text = EXCEPTION.replace('fixed-in = "13.1.0"\n', broken)
+    with pytest.raises(ValueError):
+        fresh_deps.audit_exceptions(_project(tmp_path, text))
+
+
+@posix_only
+def test_the_audit_passes_the_exception_to_pip_audit_and_says_so(tmp_path, capsys):
+    tool = executable(tmp_path / "pip-audit", f'#!/bin/sh\necho "$*" >> "{tmp_path}/audit.log"\necho ok\n')
+    work = tmp_path / "work"
+    work.mkdir()
+    requirements = _export(tmp_path, "13.0.0")
+    (work / "req.txt").write_text(requirements.read_text())
+    assert fresh_deps.audit(work / "req.txt", tool, project=_project(tmp_path)) == 0
+    calls = (tmp_path / "audit.log").read_text().splitlines()
+    assert calls and all("--ignore-vuln GHSA-aaaa-bbbb-cccc --ignore-vuln CVE-2026-1" in call for call in calls)
+    assert "passed over until Pillow 13.1.0 is released: GHSA-aaaa-bbbb-cccc" in capsys.readouterr().out
+    # a broken table: no audit at all (5), never an audit without its rules
+    (tmp_path / "project" / "pyproject.toml").write_text(EXCEPTION.replace('package = "Pillow"\n', ""))
+    assert fresh_deps.audit(work / "req.txt", tool, project=tmp_path / "project") == fresh_deps.AUDIT_UNAVAILABLE
+
+
+def test_the_cli_prints_the_arguments_and_says_what_it_passes_over(tmp_path, capsys):
+    code = fresh_deps.main(["ignore-args", "--requirements", str(_export(tmp_path, "13.0.0")),
+                            "--project", str(_project(tmp_path))])
+    out, err = capsys.readouterr()
+    assert code == 0 and out.split() == ["--ignore-vuln", "GHSA-aaaa-bbbb-cccc", "--ignore-vuln", "CVE-2026-1"]
+    assert "passed over until Pillow 13.1.0" in err
+    assert fresh_deps.main(["ignore-args", "--requirements", str(_export(tmp_path, "13.1.0")),
+                            "--project", str(_project(tmp_path))]) == 0
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("released,expired", [
+    (["12.3.0", "13.0.0"], False),
+    (["13.0.0", "13.1.0rc1", "13.1.0.dev0"], False),    # a pre-release is not the fix
+    (["13.0.0", "13.1.0"], True),
+    (["13.0.0", "14.0.0"], True),
+])
+def test_an_exception_ends_once_its_fix_is_released(tmp_path, monkeypatch, capsys, released, expired):
+    project = _project(tmp_path)
+    found = fresh_deps.expired_exceptions(project, lambda name: released)
+    assert bool(found) == expired
+    if expired:
+        assert "remove the exception GHSA-aaaa-bbbb-cccc" in found[0]
+    monkeypatch.setattr(fresh_deps, "pypi_releases", lambda name: released)
+    assert fresh_deps.main(["expired-exceptions", "--project", str(project)]) == (2 if expired else 0)
+
+
+def test_an_unreachable_index_does_not_fail_the_expiry_check(tmp_path, monkeypatch, capsys):
+    def offline(name):
+        raise OSError("no route to host")
+    monkeypatch.setattr(fresh_deps, "pypi_releases", offline)
+    assert fresh_deps.main(["expired-exceptions", "--project", str(_project(tmp_path))]) == 0
+    assert "PyPI could not be asked" in capsys.readouterr().out
+
+
+def test_the_shipped_exceptions_are_complete_below_their_fix_and_in_the_design():
+    entries = fresh_deps.audit_exceptions(REPO_ROOT)
+    design = (REPO_ROOT / "docs" / "DESIGN.md").read_text(encoding="utf-8")
+    design_de = (REPO_ROOT / "docs" / "DESIGN_DE.md").read_text(encoding="utf-8")
+    lock = (REPO_ROOT / "uv.lock").read_text(encoding="utf-8")
+    for entry in entries:
+        assert re.fullmatch(r"GHSA(-[23456789cfghjmpqrvwx]{4}){3}", entry["id"]), entry["id"]
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry["decided"])
+        assert entry["id"] in design and entry["id"] in design_de, "each exception is in the security model"
+        name = fresh_deps.normalized(entry["package"])
+        locked = re.findall(rf'^name = "{re.escape(name)}"\nversion = "([^"]+)"', lock, flags=re.MULTILINE)
+        exported = fresh_deps.pins(REPO_ROOT / "requirements-gui.txt").get(name, [])
+        assert locked and exported, f"{name} is in no lock or export any more: remove the exception {entry['id']}"
+        for version in locked + exported:
+            assert fresh_deps.version_key(version) < fresh_deps.version_key(entry["fixed-in"]), \
+                f"{name} {version} has the fix: remove the exception {entry['id']} from pyproject.toml"
+
+
+def test_security_yml_takes_the_exceptions_from_pyproject_and_checks_their_end():
+    jobs = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8"))["jobs"]
+    steps = {step.get("name"): step.get("run", "") for step in jobs["pip-audit"]["steps"]}
+    audit = steps["Audit pinned runtime dependencies"]
+    assert "fresh_deps.py ignore-args --requirements requirements-gui.txt" in audit
+    assert audit.count('pip-audit --requirement') == 2 and audit.count('"${ignore[@]}"') == 2
+    assert "< <(" not in audit, "the arguments' exit code must stop the step"
+    assert steps["The audit's exceptions end with their fix"].strip() == "python scripts/fresh_deps.py expired-exceptions"
+    for workflow in (REPO_ROOT / ".github" / "workflows").glob("*.yml"):
+        assert "--ignore-vuln" not in workflow.read_text(encoding="utf-8"), f"{workflow.name} names a finding itself"
 
 
 # --- the fresh resolve ------------------------------------------------------------------------------------------------

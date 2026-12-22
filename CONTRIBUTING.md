@@ -473,6 +473,17 @@ pip-audit --requirement requirements-dev.txt
 The CI also audits every pin in `requirements-gui.txt` (all of `requirements.txt` plus PySide6), including
 Windows-only and version-specific ones; the exact script is in `security.yml`.
 
+A finding is passed over only while no fixed version is released, and only as an entry of
+`[[tool.llmcf.audit-exception]]` in `pyproject.toml` (id and aliases, package, `fixed-in`, date, reason; see the
+[security model](docs/DESIGN.md#security-model)). It applies only while every pin of the package is below `fixed-in`,
+and it ends with the fix: `security.yml` fails once `fixed-in` is released, and the tests fail once the lock pins it.
+Then take the newest version and remove the entry. Locally, see what is passed over and whether a fix is out:
+
+```bash
+python scripts/fresh_deps.py ignore-args --requirements requirements-gui.txt
+python scripts/fresh_deps.py expired-exceptions
+```
+
 **Tests without the GUI extra** (`ci.yml`, job `test-headless`): installs `requirements.txt` without PySide6 and runs
 the Qt-free checks (`tests/test_qt_free_core.py`: the core's texts, `llmcf --help`, `llmcf mcp serve` and the plain
 message of `llm-gui`) and the whole suite, whose GUI tests skip themselves (`pytest.importorskip("PySide6")` or the

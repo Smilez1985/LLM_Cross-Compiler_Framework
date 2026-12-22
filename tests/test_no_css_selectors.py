@@ -3,12 +3,14 @@ nested untrusted page (CVE-2026-126190), and the fixed Soup Sieve 4.0 needs Pyth
 Raspberry Pi OS bring 3.11.2. The one place that looked up elements on fetched pages (a licence file's view,
 rag/licences.py) uses Beautiful Soup's find() and finds exactly what the selectors found. On Python before 3.11.5 Soup
 Sieve is not installed at all (pyproject.toml override-dependencies), so no lock entry or export pins one before 4.0
-and pip-audit ignores no finding."""
+and pip-audit passes over no finding of Soup Sieve (the audit's only exceptions are those of pyproject.toml with an
+end, docs/DESIGN.md decision round 157, and none is for Soup Sieve)."""
 
 import os
 import re
 import subprocess
 import sys
+import tomllib
 
 import pytest
 
@@ -66,11 +68,15 @@ def test_no_framework_code_runs_a_css_selector():
     assert not found, "a CSS selector (Soup Sieve) in framework code:\n" + "\n".join(found)
 
 
-def test_the_audit_ignores_no_finding():
+def test_the_audit_passes_over_no_soupsieve_finding():
     text = (REPO_ROOT / ".github/workflows/security.yml").read_text(encoding="utf-8")
     ignores = re.findall(r"--ignore-vuln\s+(\S+)", text)
     assert ignores == [], ignores
-    assert "pip-audit" in text and "--ignore-vuln" not in text
+    assert "pip-audit" in text and "--ignore-vuln" not in text, "no finding is passed over by name in the workflow"
+    data = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    entries = data.get("tool", {}).get("llmcf", {}).get("audit-exception", [])
+    assert not [e for e in entries if str(e.get("package", "")).lower() == "soupsieve"], \
+        "Soup Sieve is left out on old Pythons, never passed over"
 
 
 def _version(text: str) -> tuple:

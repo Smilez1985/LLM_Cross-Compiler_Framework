@@ -146,6 +146,22 @@ override-dependencies = ["soupsieve>=4.0 ; python_full_version >= '3.11.5'"]
 # ty 1.5.0, the newest type checker, which the CI job "Types (ty)" runs (maintainer, 2026-12-19); ends on 2026-12-22.
 ty = "2026-12-17T10:20:31Z"
 
+# pip-audit findings passed over until the fixed version is released (docs/DESIGN.md, Security model, decision round
+# 157). An entry applies only while every pin of its package in the audited export is below `fixed-in`:
+# scripts/fresh_deps.py builds pip-audit's --ignore-vuln arguments from this table for security.yml, the scheduled update
+# run and the installers' fresh resolve. Once `fixed-in` is released, security.yml fails ("fresh_deps.py
+# expired-exceptions"); once a lock or export pins it, tests/test_fresh_dependencies.py fails: take the newest version
+# (inside the cooldown if need be, [tool.uv.exclude-newer-package]) and remove the entry.
+[[tool.llmcf.audit-exception]]
+id = "GHSA-rr9w-vmjp-9cg9"
+aliases = ["CVE-2026-137940"]
+package = "pillow"
+fixed-in = "13.1.0"
+decided = "2026-12-22"
+reason = """A crash in ImageMath's integer division or modulo of INT32_MIN by -1 (a mode-I image from a crafted TIFF). \
+Every pillow up to 13.0.0 is affected and 13.1.0 is not released yet; pillow comes only through fastembed, which \
+imports it, and llmcf never calls ImageMath."""
+
 [tool.ty.src]
 # The whole Python code: no file is left out (docs/DESIGN.md, decision round 140).
 include = ["orchestrator", "scripts", "tests", "targets"]
