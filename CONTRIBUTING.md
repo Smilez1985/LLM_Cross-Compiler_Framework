@@ -110,8 +110,10 @@ separate quick-check script.
 - The cooldown: `[tool.uv] exclude-newer = "5 days"` lets uv take only versions uploaded at least 5 days ago (uv
   computes now minus 5 days in UTC at every lock), for every `uv lock` and for `uv lock --check`. A version taken
   inside its cooldown on purpose goes into `[tool.uv.exclude-newer-package]` with the second after its upload; the
-  scheduled update run and the installers drop such an entry once the cooldown has passed it. Needs a uv that reads such a relative value (0.13.15, the version CI uses, does). CI, the dev container and the
-  resolve group in `uv.lock` use the same uv, so the lock has one format wherever it is written or checked.
+  scheduled update run and the installers drop such an entry once the cooldown has passed it. Needs a uv that reads such a relative value (0.13.15 and newer do). CI and the dev container take the uv that
+  `uv.lock` pins in its resolve group (CI reads it from the lock, the dev container installs it hash-checked from
+  `requirements-resolve.txt`), so the lock has one format wherever it is written or checked, and the scheduled update
+  run can take uv forward like any other dependency.
 - `[tool.uv] override-dependencies` holds one entry: Soup Sieve only from Python 3.11.5 on, and only 4.0 or newer
   (CVE-2026-126190 is in every older version, and 4.0 needs 3.11.5). Beautiful Soup imports it only for CSS
   selectors, which llmcf never runs; on Python before 3.11.5 it is not installed, and pip check reports only that.

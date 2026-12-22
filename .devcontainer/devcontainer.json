@@ -6,7 +6,7 @@
     "ghcr.io/devcontainers/features/docker-in-docker:2": { "moby": false },  // Debian trixie has no moby packages: Docker CE instead
     "ghcr.io/devcontainers/features/rust:1": {}
   },
-  "postCreateCommand": "pip install --user uv==0.13.15 && uv sync --frozen --extra gui --group dev",
+  "postCreateCommand": "pip install --user --require-hashes --no-deps -r requirements-resolve.txt && uv sync --frozen --extra gui --group dev",  // uv as uv.lock pins it, hash-checked
   "containerEnv": { "QT_QPA_PLATFORM": "offscreen" },
   "customizations": {
     "vscode": {
