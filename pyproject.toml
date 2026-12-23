@@ -143,7 +143,6 @@ override-dependencies = ["soupsieve>=4.0 ; python_full_version >= '3.11.5'"]
 # Versions taken inside their cooldown on purpose, each up to the second after its upload. An entry ends once the
 # cooldown has passed its date (then it would only hold the package back): scripts/fresh_deps.py drops it in the
 # scheduled update run and in every installer run.
-# ty 1.5.0, the newest type checker, which the CI job "Types (ty)" runs (maintainer, 2026-12-19); ends on 2026-12-22.
 
 # pip-audit findings passed over until the fixed version is released (docs/DESIGN.md, Security model, decision round
 # 157). An entry applies only while every pin of its package in the audited export is below `fixed-in`:

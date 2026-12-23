@@ -148,10 +148,11 @@ schlägt fehl, wenn eine Datei abweicht.
 Der geplante Update-Lauf (`.github/workflows/deps-update.yml`, dienstags und von Hand) bringt das ganze Lock voran:
 `uv lock --upgrade` mit der Wartezeit, die vier Exporte, das erzeugte Manifest der Abhängigkeiten
 (`configs/project_dependencies.yml`, `scripts/dependency_manifest.py`), pip-audit und die ganze Testmatrix; nur wenn
-alles grün ist, pusht er `deps/update` und öffnet einen Pull-Request nach `development`. Nichts wird automatisch
-gemergt: Prüfe und merge ihn wie jeden anderen Pull-Request. Ein Pull-Request, den der Token des Workflows öffnet,
-startet keinen anderen Workflow; die CI darauf läuft, wenn du sie von Hand startest (oder auf den Branch pushst); der
-Lauf, der ihn geöffnet hat, hat dieselben Tests bestanden.
+alles grün ist, setzt er `development` per Fast-Forward um einen Commit vor, genau auf den Commit, den jeder Job
+ausgecheckt hat; kein Branch, kein Pull-Request ([Entscheidung](docs/DESIGN_DE.md#decision-round-158)). Hat sich
+`development` inzwischen bewegt, wird der Push abgelehnt und nichts landet; der nächste Lauf aktualisiert das neue
+`development`. Ein Push mit dem Token des Workflows startet keinen Workflow, also startet der Lauf CI, CodeQL und
+Security auf `development` selbst.
 
 Dependabot öffnet wöchentlich Pull-Requests für Python-Pakete (`pyproject.toml` und `uv.lock`, mit derselben Wartezeit
 von 5 Tagen), GitHub Actions und die Dockerfiles der Targets. Es ändert nur `uv.lock`: Führe die vier Export-Befehle
@@ -1156,8 +1157,8 @@ Befehl oder ein von Hand geschriebener Menüpfad in einem Text:
   andere Zweige brechen den älteren Lauf weiter ab), aber GitHub hält je Gruppe einen laufenden und einen wartenden
   Lauf, und ein weiterer Push ersetzt den wartenden, sodass dessen Commit nie für sich geprüft wird. Fasse
   zusammengehörige lokale Commits vor dem Push zu einem zusammen, damit eine Korrektur an schon gepushter Arbeit kein
-  eigener Commit wird. Pushe nie auf einen neuen Zweig für das Stück Arbeit: Das Remote hält nur `main`,
-  `development` und `deps/update`.
+  eigener Commit wird. Pushe nie auf einen neuen Zweig für das Stück Arbeit: Das Remote hält nur `main` und
+  `development`.
 - Commit-Nachrichten: eine Zusammenfassungszeile auf Englisch, im Imperativ, nur der erste Buchstabe groß, ohne
   Typ-Präfix, möglichst nicht länger als etwa 72 Zeichen. Beispiele aus der Historie: `Add a secret scan:
   pre-commit and pre-push hooks and a CI job` und `Pin the provider SDKs and local embeddings, drop LiteLLM and

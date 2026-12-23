@@ -140,10 +140,10 @@ and the four requirements files together. The CI job "Lock files" runs the same 
 The scheduled update run (`.github/workflows/deps-update.yml`, Tuesdays and by hand) takes the whole lock forward:
 `uv lock --upgrade` with the cooldown, the four exports, the generated manifest of the dependencies
 (`configs/project_dependencies.yml`, `scripts/dependency_manifest.py`), pip-audit and the whole test matrix; only when
-all are green does it push `deps/update` and open a pull request to `development`. Nothing is merged automatically:
-review and merge it like any other pull request. A pull request opened with the workflow's token starts no other
-workflow, so CI on it runs when you start it by hand (or push to the branch); the run that opened it has passed the same
-tests.
+all are green does it fast-forward `development` by one commit, on exactly the commit every job checked out; no
+branch, no pull request ([decision](docs/DESIGN.md#decision-round-158)). Has `development` moved in the meantime, the
+push is refused and nothing lands; the next run updates the new `development`. A push with the workflow's token starts
+no workflow, so the run starts CI, CodeQL and Security on `development` itself.
 
 Dependabot opens weekly pull requests for Python packages (`pyproject.toml` and `uv.lock`, with the same 5-day
 cooldown), GitHub Actions and the target Dockerfiles. It changes only `uv.lock`: run the four export commands on its
@@ -1080,7 +1080,7 @@ text:
   older run), but GitHub keeps one running and one pending run per group, and a further push replaces the pending
   one, so its commit is never checked on its own. Combine related local commits into one before the push, so that a
   fix for work that was already pushed does not become a commit of its own. Never push to a new branch for the piece
-  of work: the remote holds only `main`, `development` and `deps/update`.
+  of work: the remote holds only `main` and `development`.
 - Commit messages: a summary line in English, in the imperative, sentence case, no type prefix, ideally no longer
   than about 72 characters. Examples from the history: `Add a secret scan: pre-commit and pre-push hooks and a CI
   job` and `Pin the provider SDKs and local embeddings, drop LiteLLM and tiktoken`. The body explains why.

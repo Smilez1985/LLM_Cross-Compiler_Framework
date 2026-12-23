@@ -66,6 +66,20 @@ def test_an_exception_the_cooldown_has_passed_is_dropped_and_nothing_else_change
     assert fresh_deps.prune_exceptions(tmp_path) == []
 
 
+def test_an_exception_takes_its_own_note_and_leaves_the_table_comment(tmp_path, monkeypatch):
+    text = PYPROJECT.replace('filelock = "2026-11-04T18:37:11Z"\n',
+                             '# filelock 4.4.2, wanted at once (maintainer); ends on 2026-11-09.\n'
+                             '# a second line of its note\n'
+                             'filelock = "2026-11-04T18:37:11Z"\n')
+    assert "a second line of its note" in text
+    (tmp_path / "pyproject.toml").write_text(text)
+    monkeypatch.setenv("LCF_DEPS_NOW", "2026-11-10T00:00:00Z")
+    assert fresh_deps.prune_exceptions(tmp_path) == ["filelock"]
+    after = (tmp_path / "pyproject.toml").read_text()
+    assert "filelock" not in after and "a second line of its note" not in after
+    assert "# taken inside the cooldown on purpose\npypdf = " in after and 'openai = "2026-11-10T00:00:00Z"' in after
+
+
 def test_an_array_of_tables_after_the_exceptions_is_left_alone(tmp_path, monkeypatch):
     text = PYPROJECT.replace("[build-system]", EXCEPTION.split("\n\n", 1)[1] + "\n[build-system]")
     (tmp_path / "pyproject.toml").write_text(text)
@@ -497,14 +511,22 @@ def test_the_scheduled_update_run_lands_only_when_green():
     assert pytest_args(jobs["test"]) == pytest_args(ci["jobs"]["test"]) == ["python", "-m", "pytest", "-ra", "-n", "auto"]
     audit = "\n".join(step.get("run", "") for step in jobs["audit"]["steps"])
     assert "fresh_deps.py audit --requirements requirements-gui.txt" in audit
-    # the pull request only after the update, the audit and every test job passed; to development, never merged
-    propose = jobs["propose"]
-    assert propose["needs"] == ["lock", "audit", "test"] and "always()" not in str(propose.get("if"))
-    assert propose["permissions"] == {"contents": "write", "pull-requests": "write"}
-    run = propose["steps"][-1]["run"]
-    assert "gh pr create --base development" in run and "push --force origin HEAD:refs/heads/deps/update" in run
+    # development moves only after the update, the audit and every test job passed, and only as a fast-forward onto
+    # the very commit every job checked out: no branch, no pull request, never forced (decision round 158)
+    assert set(jobs) == {"lock", "audit", "test", "land"}
+    assert jobs["lock"]["outputs"]["base"] == "${{ steps.base.outputs.sha }}"
+    for name in ("audit", "test", "land"):
+        checkout = next(s for s in jobs[name]["steps"] if s.get("uses", "").startswith("actions/checkout@"))
+        assert checkout["with"]["ref"] == "${{ needs.lock.outputs.base }}", name
+    land = jobs["land"]
+    assert land["needs"] == ["lock", "audit", "test"] and "always()" not in str(land.get("if"))
+    assert land["permissions"] == {"contents": "write", "actions": "write"}
+    run = land["steps"][-1]["run"]
+    assert "push origin HEAD:refs/heads/development" in run and "--force" not in run.replace("Without --force", "")
     assert "requirements-resolve.txt configs/project_dependencies.yml" in run.split("git commit")[0]
-    assert "merge" not in run.replace("merged automatically", "").replace("Review and merge by hand", "")
+    assert "gh pr" not in run and "deps/update" not in text and "merge" not in run
+    # a push with the workflow's token starts no workflow, so the run starts CI, CodeQL and Security on development
+    assert "for workflow in ci.yml codeql.yml security.yml; do" in run and "-f ref=development" in run
     assert re.findall(r"\$\{\{ secrets\.(\w+)", text) == []
     for job in jobs.values():
         for step in job["steps"]:

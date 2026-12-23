@@ -127,7 +127,8 @@ def rfc3339(moment: datetime) -> str:
 
 def prune_exceptions(project: Path) -> list[str]:
     """Drops the [tool.uv.exclude-newer-package] entries whose date is at or before the cutoff. The table is edited
-    line by line (it holds only `name = "date"` lines and comments), so every other line stays as it is."""
+    line by line (it holds only `name = "date"` lines and comments), so every other line stays as it is. An entry's
+    note goes with it: the comment lines right above it, from the one that starts with its name ("# ty 1.5.0, ...")."""
     path = project / "pyproject.toml"
     text = path.read_text(encoding="utf-8")
     limit = cutoff(tomllib.loads(text))
@@ -145,11 +146,25 @@ def prune_exceptions(project: Path) -> list[str]:
                 stamp = None
             if stamp is not None and stamp <= limit:
                 dropped.append(entry.group(1))
+                del out[_note_start(out, entry.group(1)):]
                 continue
         out.append(line)
     if dropped:
         path.write_text("".join(out), encoding="utf-8")
     return dropped
+
+
+def _note_start(out: list[str], name: str) -> int:
+    """Where the note of entry `name` starts in the lines kept so far: the last comment line, among the comment lines
+    that end `out`, that names the package first; len(out) when there is none (the table's own comment stays)."""
+    start = len(out)
+    for index in range(len(out) - 1, -1, -1):
+        line = out[index].strip()
+        if not line.startswith("#"):
+            break
+        if re.match(rf"#\s*{re.escape(name)}\b", line, re.IGNORECASE):
+            return index
+    return start
 
 
 def tool_path(venv: Path, name: str) -> Path:

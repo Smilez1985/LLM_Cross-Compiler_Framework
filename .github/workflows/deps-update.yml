@@ -2,9 +2,9 @@ name: Dependency update
 
 # DESIGN round 65: the newest compatible versions, inside the ranges of pyproject.toml and after the 5-day cooldown
 # ([tool.uv] exclude-newer), go through the same gates as every change: `uv lock --upgrade`, the exports with hashes,
-# the whole test matrix of ci.yml and pip-audit as security.yml runs it. Only when every job is green is the branch
-# deps/update pushed and a pull request to development opened (or the open one updated). Nothing is merged
-# automatically; main only receives development as a whole.
+# the whole test matrix of ci.yml and pip-audit as security.yml runs it. Only when every job is green does the run
+# fast-forward development by one commit on exactly the commit every job checked; no branch, no pull request (decided
+# by the maintainer on 2026-12-23, docs/DESIGN.md decision round 158). main only receives development as a whole.
 # Weekly, on Tuesday night: after Monday's security run and Dependabot's weekly pass, so this run takes the whole lock
 # forward once a week (the installers resolve fresh on every run anyway, scripts/fresh_deps.py); a manual run any time.
 on:
@@ -26,11 +26,17 @@ jobs:
     timeout-minutes: 15
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
+      # every later job checks out this commit, so what the tests passed is exactly what lands on development
+      base: ${{ steps.base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: development
           persist-credentials: false
+
+      - name: The commit of development this run updates
+        id: base
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -99,7 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: development
+          ref: ${{ needs.lock.outputs.base }}
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -141,7 +147,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: development
+          ref: ${{ needs.lock.outputs.base }}
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -164,41 +170,44 @@ jobs:
       - name: Run tests
         run: python -m pytest -ra -n auto
 
-  propose:
-    name: Push deps/update and open a pull request to development
+  land:
+    name: Fast-forward development to the update
     needs: [lock, audit, test]
     if: needs.lock.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write   # the one push to development
+      actions: write    # start CI, CodeQL and Security on it: a push with the workflow's token starts no workflow
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: development
+          ref: ${{ needs.lock.outputs.base }}
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: deps-update
 
-      - name: Commit and push deps/update, open or update the pull request
+      - name: Commit on the checked commit and fast-forward development
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git switch -c deps/update
           git add pyproject.toml uv.lock requirements.txt requirements-gui.txt requirements-dev.txt \
             requirements-resolve.txt configs/project_dependencies.yml
-          git commit -m "Dependencies: the newest compatible versions (5-day cooldown, tests and pip-audit green)"
+          git commit -m "Dependencies: the newest compatible versions (5-day cooldown, tests and pip-audit green)" \
+            -m "Checked in ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}."
+          # Without --force: git takes it only as a fast-forward. Has development moved since the lock job, the push
+          # is refused and nothing lands; the next run updates the new development.
           # The token only for this push, never stored in the checkout (persist-credentials: false).
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            push --force origin HEAD:refs/heads/deps/update
-          if [ -z "$(gh pr list --head deps/update --base development --state open --json number --jq '.[].number')" ]; then
-            gh pr create --base development --head deps/update \
-              --title "Dependencies: the newest compatible versions" \
-              --body "The scheduled update run (.github/workflows/deps-update.yml): \`uv lock --upgrade\` inside the ranges of pyproject.toml with the 5-day cooldown, the exports again; the whole test matrix and pip-audit passed in run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Review and merge by hand; nothing is merged automatically."
+          if ! git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+              push origin HEAD:refs/heads/development; then
+            echo "::error::development moved since this run began; nothing landed, the next run updates it"
+            exit 1
           fi
+          for workflow in ci.yml codeql.yml security.yml; do
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/dispatches" -f ref=development
+          done
