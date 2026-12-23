@@ -6,7 +6,7 @@
 # repository and its licence as the registry states them ("" where it gives none). The hand-written catalogue of
 # projects is configs/project_sources.yml. tests/test_project_manifest.py fails when this file does not list exactly
 # what the lock files, the Dockerfiles and the workflows hold.
-generated: '2026-12-22'
+generated: '2026-12-23'
 python:
 - name: actionlint-py
   version: 1.7.12.25
@@ -159,9 +159,9 @@ python:
   repository: https://github.com/qdrant/fastembed
   license: Apache-2.0
 - name: filelock
-  version: 4.6.1
+  version: 4.6.2
   source: uv.lock
-  registry: https://pypi.org/project/filelock/4.6.1/
+  registry: https://pypi.org/project/filelock/4.6.2/
   repository: https://github.com/tox-dev/filelock
   license: MIT
 - name: flatbuffers
@@ -405,9 +405,9 @@ python:
   repository: https://onnxruntime.ai
   license: MIT License
 - name: openai
-  version: 3.72.0
+  version: 3.73.0
   source: uv.lock
-  registry: https://pypi.org/project/openai/3.72.0/
+  registry: https://pypi.org/project/openai/3.73.0/
   repository: https://github.com/openai/openai-python
   license: Apache-2.0
 - name: opentelemetry-api
@@ -471,9 +471,9 @@ python:
   repository: https://github.com/nexB/pip-requirements-parser
   license: MIT
 - name: platformdirs
-  version: 4.15.1
+  version: 4.16.0
   source: uv.lock
-  registry: https://pypi.org/project/platformdirs/4.15.1/
+  registry: https://pypi.org/project/platformdirs/4.16.0/
   repository: https://github.com/tox-dev/platformdirs
   license: MIT
 - name: pluggy
