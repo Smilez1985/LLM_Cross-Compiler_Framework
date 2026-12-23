@@ -6,7 +6,7 @@
 # repository and its licence as the registry states them ("" where it gives none). The hand-written catalogue of
 # projects is configs/project_sources.yml. tests/test_project_manifest.py fails when this file does not list exactly
 # what the lock files, the Dockerfiles and the workflows hold.
-generated: '2026-12-19'
+generated: '2026-12-22'
 python:
 - name: actionlint-py
   version: 1.7.12.25
@@ -33,9 +33,9 @@ python:
   repository: https://github.com/annotated-types/annotated-types
   license: MIT
 - name: anthropic
-  version: 2.21.0
+  version: 2.22.0
   source: uv.lock
-  registry: https://pypi.org/project/anthropic/2.21.0/
+  registry: https://pypi.org/project/anthropic/2.22.0/
   repository: https://github.com/anthropics/anthropic-sdk-python
   license: Apache-2.0
 - name: anyio
@@ -159,9 +159,9 @@ python:
   repository: https://github.com/qdrant/fastembed
   license: Apache-2.0
 - name: filelock
-  version: 4.6.0
+  version: 4.6.1
   source: uv.lock
-  registry: https://pypi.org/project/filelock/4.6.0/
+  registry: https://pypi.org/project/filelock/4.6.1/
   repository: https://github.com/tox-dev/filelock
   license: MIT
 - name: flatbuffers
@@ -237,9 +237,9 @@ python:
   repository: ''
   license: BSD-3-Clause
 - name: huggingface-hub
-  version: 2.7.0
+  version: 2.8.0
   source: uv.lock
-  registry: https://pypi.org/project/huggingface-hub/2.7.0/
+  registry: https://pypi.org/project/huggingface-hub/2.8.0/
   repository: https://github.com/huggingface/huggingface_hub
   license: Apache-2.0
 - name: hyperframe
@@ -297,10 +297,10 @@ python:
   repository: https://gitlab.com/takluyver/jeepney
   license: MIT
 - name: jiter
-  version: 0.19.0
+  version: 0.21.0
   source: uv.lock
-  registry: https://pypi.org/project/jiter/0.19.0/
-  repository: https://github.com/pydantic/jiter/
+  registry: https://pypi.org/project/jiter/0.21.0/
+  repository: https://github.com/pydantic/jiter
   license: MIT
 - name: jsonschema
   version: 4.26.0
@@ -345,9 +345,9 @@ python:
   repository: https://github.com/Delgan/loguru
   license: MIT License
 - name: markdown-it-py
-  version: 4.3.0
+  version: 4.4.0
   source: uv.lock
-  registry: https://pypi.org/project/markdown-it-py/4.3.0/
+  registry: https://pypi.org/project/markdown-it-py/4.4.0/
   repository: https://github.com/executablebooks/markdown-it-py
   license: MIT License
 - name: mcp
@@ -405,15 +405,15 @@ python:
   repository: https://onnxruntime.ai
   license: MIT License
 - name: openai
-  version: 3.69.0
+  version: 3.72.0
   source: uv.lock
-  registry: https://pypi.org/project/openai/3.69.0/
+  registry: https://pypi.org/project/openai/3.72.0/
   repository: https://github.com/openai/openai-python
   license: Apache-2.0
 - name: opentelemetry-api
-  version: 1.46.1
+  version: 1.46.2
   source: uv.lock
-  registry: https://pypi.org/project/opentelemetry-api/1.46.1/
+  registry: https://pypi.org/project/opentelemetry-api/1.46.2/
   repository: https://github.com/open-telemetry/opentelemetry-python
   license: Apache-2.0
 - name: packageurl-python
@@ -471,9 +471,9 @@ python:
   repository: https://github.com/nexB/pip-requirements-parser
   license: MIT
 - name: platformdirs
-  version: 4.15.0
+  version: 4.15.1
   source: uv.lock
-  registry: https://pypi.org/project/platformdirs/4.15.0/
+  registry: https://pypi.org/project/platformdirs/4.15.1/
   repository: https://github.com/tox-dev/platformdirs
   license: MIT
 - name: pluggy
@@ -483,9 +483,9 @@ python:
   repository: https://github.com/pytest-dev/pluggy
   license: MIT
 - name: portalocker
-  version: 4.4.2
+  version: 4.5.0
   source: uv.lock
-  registry: https://pypi.org/project/portalocker/4.4.2/
+  registry: https://pypi.org/project/portalocker/4.5.0/
   repository: ''
   license: BSD-3-Clause
 - name: protobuf
@@ -549,15 +549,15 @@ python:
   repository: https://github.com/pyca/pynacl
   license: Apache-2.0
 - name: pyparsing
-  version: 3.3.3
+  version: 3.3.4
   source: uv.lock
-  registry: https://pypi.org/project/pyparsing/3.3.3/
+  registry: https://pypi.org/project/pyparsing/3.3.4/
   repository: https://github.com/pyparsing/pyparsing.git
   license: MIT
 - name: pypdf
-  version: 7.4.0
+  version: 7.4.1
   source: uv.lock
-  registry: https://pypi.org/project/pypdf/7.4.0/
+  registry: https://pypi.org/project/pypdf/7.4.1/
   repository: https://github.com/py-pdf/pypdf
   license: BSD-3-Clause
 - name: pyrage
@@ -591,9 +591,9 @@ python:
   repository: https://github.com/pytest-dev/pytest-xdist
   license: MIT
 - name: python-multipart
-  version: 0.0.34
+  version: 0.0.36
   source: uv.lock
-  registry: https://pypi.org/project/python-multipart/0.0.34/
+  registry: https://pypi.org/project/python-multipart/0.0.36/
   repository: https://github.com/Kludex/python-multipart
   license: Apache-2.0
 - name: pywin32
@@ -609,9 +609,9 @@ python:
   repository: https://github.com/enthought/pywin32-ctypes
   license: BSD-3-Clause
 - name: pyyaml
-  version: 6.0.4
+  version: 6.0.5
   source: uv.lock
-  registry: https://pypi.org/project/pyyaml/6.0.4/
+  registry: https://pypi.org/project/pyyaml/6.0.5/
   repository: https://github.com/yaml/pyyaml
   license: MIT
 - name: qdrant-client
@@ -651,9 +651,9 @@ python:
   repository: https://github.com/crate-py/rpds
   license: MIT
 - name: ruff
-  version: 0.17.7
+  version: 0.17.8
   source: uv.lock
-  registry: https://pypi.org/project/ruff/0.17.7/
+  registry: https://pypi.org/project/ruff/0.17.8/
   repository: https://github.com/astral-sh/ruff
   license: MIT
 - name: secretstorage
@@ -699,9 +699,9 @@ python:
   repository: https://github.com/facelessuser/soupsieve
   license: MIT
 - name: sse-starlette
-  version: 3.8.0
+  version: 4.0.1
   source: uv.lock
-  registry: https://pypi.org/project/sse-starlette/3.8.0/
+  registry: https://pypi.org/project/sse-starlette/4.0.1/
   repository: https://github.com/sysid/sse-starlette
   license: BSD-3-Clause
 - name: starlette
@@ -735,9 +735,9 @@ python:
   repository: https://github.com/hukkin/tomli-w
   license: MIT License
 - name: tqdm
-  version: 4.70.1
+  version: 4.70.2
   source: uv.lock
-  registry: https://pypi.org/project/tqdm/4.70.1/
+  registry: https://pypi.org/project/tqdm/4.70.2/
   repository: ''
   license: MPL-2.0 AND MIT
 - name: truststore
@@ -765,21 +765,21 @@ python:
   repository: https://github.com/pydantic/typing-inspection
   license: MIT
 - name: urllib3
-  version: 2.8.0
+  version: 2.8.1
   source: uv.lock
-  registry: https://pypi.org/project/urllib3/2.8.0/
+  registry: https://pypi.org/project/urllib3/2.8.1/
   repository: https://github.com/urllib3/urllib3
   license: MIT
 - name: uv
-  version: 0.13.15
+  version: 0.13.17
   source: uv.lock
-  registry: https://pypi.org/project/uv/0.13.15/
+  registry: https://pypi.org/project/uv/0.13.17/
   repository: https://github.com/astral-sh/uv
   license: MIT OR Apache-2.0
 - name: uvicorn
-  version: 0.57.0
+  version: 0.58.0
   source: uv.lock
-  registry: https://pypi.org/project/uvicorn/0.57.0/
+  registry: https://pypi.org/project/uvicorn/0.58.0/
   repository: https://github.com/Kludex/uvicorn
   license: BSD-3-Clause
 - name: vulture
