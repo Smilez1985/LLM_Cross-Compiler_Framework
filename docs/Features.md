@@ -2394,7 +2394,8 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   peer on Linux, the pipe client's token on Windows) and gives each person a folder only they can read. It can already
   read a knowledge base kept there, with embedding models of its own in its data folder, which it downloads itself
   after your yes and with which it computes every vector. Once your data moved into it (Tools > Knowledge Snapshots... > Move into llmcf-store... or `llm-cli knowledge
-  move`, with your yes to the service's model and your choice per old snapshot; a later version starts it by itself,
+  move`, with your yes to the service's model and your choice per old snapshot; it begins by itself at the start of
+  the GUI, or the first `llm-cli` command at a terminal, until you answer no, never in the MCP server, Ditto or a script,
   [decision](DESIGN.md#decision-round-156)), the GUI, the
   CLI, the MCP server and Ditto use the knowledge base, Ditto's archive, the corrections, the snapshots and their trash
   there; when the service does not answer, a request waits up to 30 seconds while the system restarts it and then says

@@ -163,6 +163,8 @@ class FrameworkContext:
         except Exception as e:
             self.init_error = e
             Console(stderr=True).print(f"[red]Failed to initialize framework: {escape(str(e))}[/red]")
+            return
+        _offer_move_at_start(self)   # outside the boot: Ctrl+C at its questions stops the command, not the boot
 
     @property
     def manager(self) -> "FrameworkManager":
@@ -217,6 +219,43 @@ def _offer_installation_take_over(config: Any) -> None:
                 "own folders.[/yellow]")
     except Exception as e:  # noqa: BLE001 - the offer never stops a command
         get_logger(__name__).debug(f"Installation take-over not checked: {e}")
+
+
+# Commands that never begin the move by themselves: the MCP server and the editors' agent (they serve AIs and editors,
+# never a person at a terminal) and the move itself.
+_NO_MOVE_AT_START = (("mcp",), ("acp",), ("knowledge", "move"))
+
+
+def _output_at_terminal() -> bool:
+    """Whether standard output is a terminal too (not piped into another program or a file, e.g. `--json | jq`)."""
+    try:
+        return sys.stdout is not None and bool(sys.stdout.isatty())
+    except (AttributeError, ValueError):
+        return False
+
+
+def _offer_move_at_start(ctx: "FrameworkContext") -> None:
+    """Part (2d-3c) of the account llmcf (DESIGN round 156): at the first command at a terminal after the update, the
+    move into llmcf-store begins by itself, with the same questions as `llm-cli knowledge move`, before the command
+    runs. Never without a terminal (scripts, Ditto, the MCP server), never once the person answered no
+    (store_service/move_flow.due_at_start); a problem never stops the command."""
+    try:
+        if not (_interactive() and _output_at_terminal()):
+            return
+        current = click.get_current_context(silent=True)
+        words = tuple(current.command_path.split()[1:]) if current is not None else ()
+        if any(words[:len(prefix)] == prefix for prefix in _NO_MOVE_AT_START):
+            return
+        from orchestrator.store_service import move_flow
+        if not move_flow.due_at_start(ctx.framework_manager):
+            return
+        console.print("[bold]Your knowledge base can move into the store service llmcf-store now[/bold] (offered at "
+                      "start until you answer no; 'llm-cli knowledge move' offers it at any time).")
+        _run_move_cli(ctx)
+    except click.exceptions.Abort:
+        raise   # Ctrl+C or the end of input at its questions: the command stops, as at any question
+    except Exception as e:  # noqa: BLE001 - the move at start never stops a command
+        get_logger(__name__).debug(f"The move at start was not offered: {e}")
 
 
 def _target_folders(ctx: "FrameworkContext") -> Tuple[Path, List[Path]]:
@@ -8589,12 +8628,15 @@ def _run_move_cli(ctx: FrameworkContext) -> bool:
                       "move').[/yellow]")
         return True
     if not click.confirm("Move your knowledge base into llmcf-store now?", default=False):
+        move_flow.decline_at_start()   # not begun at start again (DESIGN round 156, part 2d-3c)
         console.print("Nothing was moved. 'llm-cli knowledge move' offers it again.")
         return True
     if offer.download_needed:
         if not click.confirm(f"The service needs its embedding model first (about {offer.download_gb:.1f} GB to "
                              "download). Download it now?", default=False):
-            console.print("Nothing was moved: the move needs the service's embedding model.")
+            move_flow.decline_at_start()
+            console.print("Nothing was moved: the move needs the service's embedding model. 'llm-cli knowledge "
+                          "move' offers it again.")
             return True
         try:
             with console.status("The service downloads its embedding model..."):

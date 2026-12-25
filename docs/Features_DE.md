@@ -2636,7 +2636,8 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   lesen kann. Er kann schon eine dort gehaltene Wissensbasis lesen, mit eigenen Embedding-Modellen in seinem
   Datenordner, die er nach deinem Ja selbst herunterlädt und mit denen er jeden Vektor rechnet. Sobald deine Daten dorthin umgezogen sind (Tools >
   Knowledge Snapshots... > In llmcf-store umziehen... oder `llm-cli knowledge move`, mit deinem Ja zum Modell des
-  Dienstes und deiner Wahl je altem Snapshot; eine spätere Version startet ihn von selbst,
+  Dienstes und deiner Wahl je altem Snapshot; er beginnt von selbst beim Start der GUI
+  oder dem ersten `llm-cli`-Befehl an einem Terminal, bis du Nein sagst, nie im MCP-Server, in Ditto oder einem Skript,
   [Entscheidung](DESIGN_DE.md#decision-round-156)), nutzen GUI, CLI, MCP-Server und Ditto dort die Wissensbasis, Dittos Archiv, die
   Korrekturen, die Schnappschüsse und ihren Papierkorb; antwortet der Dienst nicht, wartet eine Anfrage bis zu 30
   Sekunden, während das System ihn neu startet, und sagt dann klar, dass sie nicht lief, während Dittos Angebote ans

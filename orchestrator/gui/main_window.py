@@ -164,13 +164,21 @@ class MainOrchestrator(QMainWindow):
         self.update_timer.start(1000) # Every second
 
         # What an earlier version wrote into the installation folder: offered for moving into the person's folders,
-        # once (Core/install_migration.py; an installed copy is shared and no longer written to).
-        QTimer.singleShot(0, lambda: menu_update.offer_take_over(self))
+        # once (Core/install_migration.py; an installed copy is shared and no longer written to). Then the move of the
+        # knowledge base into llmcf-store begins by itself until the person answers no (DESIGN round 156, part
+        # 2d-3c; gui/knowledge_move_dialog.py), one window after the other.
+        QTimer.singleShot(0, self._start_offers)
 
         # Ditto's first setup: ask for the tool permissions once, right after the window is shown.
         registry = getattr(self.framework, "tool_registry", None)
         if registry is not None and not registry.policy().configured:
             QTimer.singleShot(0, lambda: self._open_tool_permissions(first_run=True))
+
+    def _start_offers(self) -> None:
+        """The offers at start, one after the other: the take-over from the installation folder, then the move."""
+        from orchestrator.gui.knowledge_move_dialog import offer_move_at_start
+        menu_update.offer_take_over(self)
+        offer_move_at_start(self)
 
     def _menu(self, menubar, name: str, key: str):
         """A menu of the menu bar with its object name and its translated title (MENU_LAYOUT names its place)."""

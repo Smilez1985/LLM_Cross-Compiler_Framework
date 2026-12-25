@@ -20,13 +20,22 @@ move dialog and `llm-cli knowledge move` show and do, without a window of its ow
   storage, the Markdown vault, the storage of earlier versions and the records that moved with them), offered only
   after the move: to the trash or for good as the person chooses, audited first, nothing without the person's yes.
 
-Nothing here starts the move by itself (part 2d-3c); the MCP server, Ditto and scripts never call it.
+- `due_at_start` and `declined_at_start`: part (2d-3c), the move started by itself. At the first start of the GUI, or
+  the first `llm-cli` command at a terminal, after the update, the move begins by itself in its dialog with progress,
+  the yes to the model's download and the choice per old snapshot in it. It begins whenever it is offered there until
+  the person answers no (closes the dialog without starting it, or says no at the terminal); that no is kept in the
+  person's state folder (`knowledge_move_offer.json`), so it is not asked at start again, and the move stays in Tools >
+  Knowledge Snapshots... and `llm-cli knowledge move`. A move that began and failed is no answer: it begins again at
+  the next start. The MCP server, Ditto and scripts without a terminal never start it and use the person's own account
+  until it is done.
 """
 
+import json
 import logging
 import os
 import shutil
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
@@ -45,6 +54,7 @@ PHASES = {"send": "Handing your knowledge base over", "read": "The service reads
           "snapshot": "Taking the service's first snapshot"}
 KIND = "knowledge_store"   # the trash's kind of the old copy's folders and records
 LOCK_WAIT = 5.0            # how long a deletion waits for a program that still holds the old copy
+START_RECORD = "knowledge_move_offer.json"   # the person's no to the move begun at start (part 2d-3c)
 
 
 @dataclass(frozen=True)
@@ -241,6 +251,44 @@ def run_move(framework: Any, progress: Progress = None) -> Dict[str, Any]:
     return dict(marker, settings_carried=carry_own_settings(framework))
 
 
+def _start_record() -> Path:
+    from orchestrator.Core.config_manager import ConfigManager
+    return ConfigManager.user_state_path() / START_RECORD
+
+
+def declined_at_start() -> bool:
+    """Whether the person answered no to the move begun at start (it is then not begun at start again)."""
+    try:
+        data = json.loads(_start_record().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(data, dict) and bool(data.get("declined"))
+
+
+def decline_at_start() -> None:
+    """Keeps the person's no (closed without starting, or no at the terminal): the move is not begun at start again;
+    Tools > Knowledge Snapshots... and `llm-cli knowledge move` still offer it. A record that cannot be written only
+    means it is asked again at the next start."""
+    from orchestrator.utils.atomic import write_private
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    try:
+        write_private(_start_record(), json.dumps({"declined": stamp}, indent=2) + "\n")
+    except OSError as e:
+        logger.debug(f"The no to the move at start was not kept ({e.__class__.__name__}); it is asked again.")
+
+
+def due_at_start(framework: Any) -> bool:
+    """Whether the move begins by itself now, at the first start of the GUI or the first command at a terminal (the
+    caller checks the terminal): the person has not answered no, and the move is offered here (why_not)."""
+    if declined_at_start():
+        return False
+    try:
+        return not why_not(framework)
+    except Exception as e:  # noqa: BLE001 - the offer never stops a start
+        logger.debug(f"The move at start was not checked: {e}")
+        return False
+
+
 def moved(framework: Any) -> bool:
     """Whether the person's data moved into the service (the marker is in their folder there)."""
     return where(getattr(framework, "config", None)).place == SERVICE
@@ -375,5 +423,6 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
 
 
 __all__ = ["KIND", "MoveOffer", "NoMove", "OLD_COPY_NAME", "OldCopyDeletion", "OwnCopy", "PHASES",
-           "carry_own_settings", "delete_old_copy", "move_old_snapshot", "moved", "offer", "old_copy_plan",
-           "old_snapshots", "phase_text", "prepare_model", "run_move", "why_not"]
+           "START_RECORD", "carry_own_settings", "decline_at_start", "declined_at_start", "delete_old_copy",
+           "due_at_start", "move_old_snapshot", "moved", "offer", "old_copy_plan", "old_snapshots", "phase_text",
+           "prepare_model", "run_move", "why_not"]

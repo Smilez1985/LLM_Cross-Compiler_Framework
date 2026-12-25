@@ -714,6 +714,14 @@ Exit-Code 1, wenn der Umzug misslang; es sagt dann warum, und im Dienst hat sich
 In der GUI: **Tools > Knowledge Snapshots... > In llmcf-store umziehen...**: dasselbe, mit einem Haken für den Download
 des Modells, einer Wahl je altem Snapshot, dem Fortschritt und **Alte Kopie löschen...** nach dem Umzug.
 
+**Beim Start, von selbst:** Solange der Umzug angeboten wird, stellt der erste `llm-cli`-Befehl an einem Terminal
+(Standardeingabe und -ausgabe beide Terminals) diese Fragen, bevor er läuft, und die GUI öffnet dieses Fenster, wenn
+sie startet. Dein Nein (Nein zum Umzug oder zum Download des Modells, oder das Fenster geschlossen, ohne den Umzug zu
+starten) wird in deinem Zustandsordner festgehalten (`knowledge_move_offer.json`), sodass beim Start nicht mehr gefragt
+wird; dieser Befehl und das Fenster bieten ihn weiter an. Ein misslungener Umzug oder Strg+C bei einer Frage ist keine
+Antwort: Beim nächsten Start wird wieder gefragt. `mcp`, `acp`, Ditto, Skripte und eine in ein anderes Programm
+geleitete Ausgabe beginnen ihn nie.
+
 ```bash
 llm-cli knowledge move
 ```

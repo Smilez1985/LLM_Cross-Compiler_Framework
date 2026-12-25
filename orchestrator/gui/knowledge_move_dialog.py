@@ -12,6 +12,11 @@ knowledge move` (store_service/move_flow.py does the work, this window only asks
 - after a move that succeeded, [Delete the old copy...]: the deletion plan of the old copy in the person's own folder
   ("No" is the default), now or later in Tools > Knowledge Snapshots...
 
+Part (2d-3c), the move started by itself: at the first start of the GUI after the update, `offer_move_at_start` opens
+this window by itself (with one line saying so) whenever the move is offered here and the person has not answered no.
+Closing it without starting the move is that no (kept by store_service/move_flow.decline_at_start, so it is not asked
+at start again); a move that began and failed is no answer and the window opens again at the next start.
+
 With `snapshots` the window moves only those old snapshots (after the move: Tools > Knowledge Snapshots... > Move
 ticked into llmcf-store...), as `llm-cli knowledge snapshots move-old`.
 
@@ -80,7 +85,7 @@ class KnowledgeMoveDialog(QDialog):
     """The move into llmcf-store (module text); with `snapshots` only those old snapshots move."""
 
     def __init__(self, framework: Any, parent=None, lang: Optional[str] = None,
-                 snapshots: Optional[Sequence[str]] = None):
+                 snapshots: Optional[Sequence[str]] = None, at_start: bool = False):
         super().__init__(parent)
         from orchestrator.store_service import move_flow
         self.framework = framework
@@ -100,6 +105,10 @@ class KnowledgeMoveDialog(QDialog):
         else:
             self.old = list(self.offer.old_snapshots)
             intro = self._t("move.intro", store=self.offer.store, size=size_text(self.offer.own_bytes, self.lang))
+        if at_start and self.offer is not None:
+            self.at_start = _plain(self._t("move.at_start"))
+            self.at_start.setObjectName("lbl_knowledge_move_at_start")
+            layout.addWidget(self.at_start)
         self.intro = _plain(intro)
         layout.addWidget(self.intro)
         self.model = QCheckBox(self._t("move.model", gb=f"{getattr(self.offer, 'download_gb', 0.0):.1f}"), self)
@@ -150,6 +159,7 @@ class KnowledgeMoveDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.moved: Optional[dict] = None
+        self.started = False                      # the move itself began (not only old snapshots)
         self._token: Optional[object] = None      # the running move (one at a time)
         self._step: Optional[object] = None       # its progress lines
         from orchestrator.gui.worker_relay import worker_relay
@@ -175,6 +185,7 @@ class KnowledgeMoveDialog(QDialog):
         from orchestrator.store_service import move_flow
         token, step = object(), object()
         self._token, self._step = token, step
+        self.started = self.started or not self.only_snapshots
         self.btn_start.setEnabled(False)
         self.result_label.setText("")
         relay, framework = worker_relay(), self.framework
@@ -241,6 +252,29 @@ class KnowledgeMoveDialog(QDialog):
             self.btn_old.setVisible(False)
 
 
+def offer_move_at_start(window, lang: Optional[str] = None) -> Optional[dict]:
+    """At the start of the GUI (part 2d-3c): the move's window opens by itself when the move is offered here and the
+    person has not answered no (move_flow.due_at_start). Closed without starting the move, that no is kept and it is
+    not opened at start again. The service's marker when the knowledge base moved, else None; never raises."""
+    from orchestrator.store_service import move_flow
+    framework = getattr(window, "framework", None)
+    try:
+        if framework is None or not move_flow.due_at_start(framework):
+            return None
+        dialog = KnowledgeMoveDialog(framework, window, lang=lang, at_start=True)
+        if dialog.offer is None:   # no longer offered (the service stopped answering): asked at the next start
+            dialog.deleteLater()
+            return None
+        dialog.exec()
+        if not dialog.started:
+            move_flow.decline_at_start()
+        return dialog.moved
+    except Exception:  # noqa: BLE001 - the move at start never stops the GUI's start
+        import logging
+        logging.getLogger(__name__).debug("The move at start was not offered.", exc_info=True)
+        return None
+
+
 def run_move_dialog(parent, framework: Any, lang: Optional[str] = None,
                     snapshots: Optional[Sequence[str]] = None) -> Optional[dict]:
     """Opens the move's window (module text); the service's marker when the knowledge base moved, else None."""
@@ -249,4 +283,4 @@ def run_move_dialog(parent, framework: Any, lang: Optional[str] = None,
     return dialog.moved
 
 
-__all__ = ["KnowledgeMoveDialog", "delete_old_copy", "run_move_dialog"]
+__all__ = ["KnowledgeMoveDialog", "delete_old_copy", "offer_move_at_start", "run_move_dialog"]

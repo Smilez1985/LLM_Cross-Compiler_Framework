@@ -9,6 +9,7 @@ A real knowledge base on each side, as tests/test_store_move.py: the person's ow
 reached in this process the way client.call reaches the service; where the data are kept is decided by the real
 marker in the person's folder at that host."""
 
+import io
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -335,6 +336,130 @@ def test_the_snapshot_window_offers_the_move_and_after_it_the_old_snapshots_and_
         assert not (state / "qdrant_edge").exists() and dialog.btn_old.isHidden()
     finally:
         dialog.close()
+
+
+def _cli_at_start(framework, monkeypatch, *args, terminal=False, answer=None):
+    """A command as at a terminal (or not): the framework booted, then the move at start offered, as
+    FrameworkContext.initialize does after the boot."""
+    from click.testing import CliRunner
+    from rich.console import Console
+
+    from orchestrator import cli as cli_module
+
+    class Ctx(cli_module.FrameworkContext):
+        def require_framework(self):
+            if self.framework_manager is None:
+                self.framework_manager = framework
+                cli_module._offer_move_at_start(self)
+            return self
+
+    printed = io.StringIO()
+    monkeypatch.setattr(cli_module, "console", Console(file=printed, width=500, color_system=None))
+    monkeypatch.setattr(cli_module, "_interactive", lambda: terminal)
+    monkeypatch.setattr(cli_module, "_output_at_terminal", lambda: terminal)
+    result = CliRunner().invoke(cli_module.cli, list(args), obj=Ctx(), input=answer)
+    return result, printed.getvalue() + result.output
+
+
+AT_START = "Your knowledge base can move into the store service llmcf-store now"
+
+
+def test_the_move_begins_by_itself_at_a_terminal_until_the_person_answers_no(here, monkeypatch, tmp_path):
+    """Part (2d-3c): the first command at a terminal begins the move with the move's own questions; never without a
+    terminal; Ctrl+C (the end of input) stops the command and is no answer; a no is kept and not asked at start
+    again, while `llm-cli knowledge move` still offers it."""
+    monkeypatch.setenv("LLM_FRAMEWORK_HOME", str(tmp_path / "state-home"))
+    fw = here.framework()
+    _, out = _cli_at_start(fw, monkeypatch, "knowledge", "snapshots", "list")
+    assert AT_START not in out and not move_flow.moved(fw), "a script, Ditto or a pipe is never asked"
+    result, out = _cli_at_start(fw, monkeypatch, "knowledge", "snapshots", "list", terminal=True, answer="")
+    assert AT_START in out and result.exit_code == 1 and not move_flow.declined_at_start()
+    assert not move_flow.moved(fw)
+    result, out = _cli_at_start(fw, monkeypatch, "knowledge", "snapshots", "list", terminal=True, answer="n\n")
+    assert AT_START in out and "Nothing was moved" in out and result.exit_code == 0
+    assert move_flow.declined_at_start() and not move_flow.moved(fw)
+    assert (tmp_path / "state-home" / move_flow.START_RECORD).is_file()   # in the person's own state folder
+    _, out = _cli_at_start(fw, monkeypatch, "knowledge", "snapshots", "list", terminal=True)
+    assert AT_START not in out, "a no is not asked at start again"
+    _, out = _cli_at_start(fw, monkeypatch, "knowledge", "move", terminal=True, answer="n\n")
+    assert "Move your knowledge base into llmcf-store now?" in out and AT_START not in out
+    (tmp_path / "state-home" / move_flow.START_RECORD).unlink()
+    # yes at start; the old copy's plan is not looked at now
+    _, out = _cli_at_start(fw, monkeypatch, "knowledge", "snapshots", "list", terminal=True, answer="y\nn\n")
+    assert AT_START in out and "Moved: your knowledge base and Ditto's archive are kept in llmcf-store now" in out
+    assert move_flow.moved(fw) and not move_flow.declined_at_start()
+    _, out = _cli_at_start(fw, monkeypatch, "knowledge", "snapshots", "list", terminal=True)
+    assert AT_START not in out, "after the move nothing is begun at start"
+
+
+def test_the_mcp_server_and_the_editors_agent_never_begin_the_move(here, monkeypatch, tmp_path):
+    import click
+
+    from orchestrator import cli as cli_module
+    monkeypatch.setenv("LLM_FRAMEWORK_HOME", str(tmp_path / "state-home"))
+    fw = here.framework()
+    monkeypatch.setattr(cli_module, "_interactive", lambda: True)
+    monkeypatch.setattr(cli_module, "_output_at_terminal", lambda: True)
+    began = []
+    monkeypatch.setattr(cli_module, "_run_move_cli", lambda ctx: began.append(ctx) or True)
+    ctx = cli_module.FrameworkContext()
+    ctx.framework_manager = fw  # type: ignore[assignment] - the test's framework
+    root = click.Context(cli_module.cli, info_name="llm-cli")
+    for group, command in (("mcp", "serve"), ("acp", "acp"), ("knowledge", "move")):
+        parent = click.Context(click.Group(group), parent=root, info_name=group)
+        with click.Context(click.Command(command), parent=parent, info_name=command):
+            cli_module._offer_move_at_start(ctx)
+    assert began == [] and move_flow.due_at_start(fw)
+    parent = click.Context(click.Group("knowledge"), parent=root, info_name="knowledge")
+    with click.Context(click.Command("status"), parent=parent, info_name="status"):
+        cli_module._offer_move_at_start(ctx)
+    assert began == [ctx]
+    monkeypatch.setattr(cli_module, "_output_at_terminal", lambda: False)   # e.g. `--json | jq`
+    with click.Context(click.Command("status"), parent=parent, info_name="status"):
+        cli_module._offer_move_at_start(ctx)
+    assert began == [ctx]
+
+
+def test_the_move_window_opens_by_itself_at_the_first_start_of_the_gui(qapp, here, monkeypatch, tmp_path):
+    """Part (2d-3c): at the start of the GUI the move's window opens by itself with one line saying so; closed
+    without starting the move, that no is kept and the window is not opened at start again; a move started there
+    is no no."""
+    from PySide6.QtWidgets import QWidget
+
+    from orchestrator.gui import knowledge_move_dialog
+    from orchestrator.gui.knowledge_move_dialog import KnowledgeMoveDialog, offer_move_at_start
+    monkeypatch.setenv("LLM_FRAMEWORK_HOME", str(tmp_path / "state-home"))
+    fw = here.framework()
+    class Window(QWidget):   # the main window: a widget with its framework
+        framework = fw
+    window = Window()
+    shown = []
+
+    def close_at_once(self):
+        shown.append(self.at_start.text())
+        return 0
+    monkeypatch.setattr(KnowledgeMoveDialog, "exec", close_at_once)
+    assert offer_move_at_start(window, lang="en") is None
+    assert shown and "Offered at start after the update" in shown[0] and "Move into llmcf-store..." in shown[0]
+    assert move_flow.declined_at_start() and not move_flow.moved(fw)
+    assert offer_move_at_start(window, lang="en") is None and len(shown) == 1, "a no is not asked at start again"
+    (tmp_path / "state-home" / move_flow.START_RECORD).unlink()
+
+    def start_and_wait(self):
+        self.btn_start.click()
+        _until(qapp, lambda: self._token is None and bool(self.result_label.text()))
+        return 0
+    monkeypatch.setattr(KnowledgeMoveDialog, "exec", start_and_wait)
+    assert offer_move_at_start(window, lang="en") is not None
+    assert move_flow.moved(fw) and not move_flow.declined_at_start()
+    opened = []
+    monkeypatch.setattr(knowledge_move_dialog, "KnowledgeMoveDialog", lambda *a, **k: opened.append(1))
+    assert offer_move_at_start(window, lang="en") is None and opened == [], "after the move nothing opens at start"
+    plain = KnowledgeMoveDialog(fw, lang="en")
+    try:
+        assert not hasattr(plain, "at_start"), "opened by the person, the window does not say it opened by itself"
+    finally:
+        plain.close()
 
 
 def test_an_offer_to_dittos_archive_made_during_the_move_reaches_the_service(here):

@@ -693,6 +693,13 @@ failed; it then says why, and nothing changed in the service.
 In the GUI: **Tools > Knowledge Snapshots... > Move into llmcf-store...**: the same, with a tick box for the model's
 download, a choice per old snapshot, the progress, and **Delete the old copy...** after the move.
 
+**At start, by itself:** while the move is offered, the first `llm-cli` command at a terminal (standard input and
+output both terminals) asks these questions before it runs, and the GUI opens this window when it starts. Your no
+(no to the move or to the model's download, or the window closed without starting the move) is kept in your state
+folder (`knowledge_move_offer.json`), so it is not asked at start again; this command and the window still offer it.
+A move that failed, or Ctrl+C at a question, is no answer: it is asked again at the next start. `mcp`, `acp`, Ditto,
+scripts and output piped into another program never begin it.
+
 ```bash
 llm-cli knowledge move
 ```

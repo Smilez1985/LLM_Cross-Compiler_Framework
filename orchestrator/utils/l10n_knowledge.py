@@ -94,6 +94,9 @@ TEXTS = {
         "store.service.problem": "The snapshots in llmcf-store cannot be listed: {reason}",
         "move.button": "Move into llmcf-store...",
         "move.title": "Move into llmcf-store",
+        "move.at_start": "Offered at start after the update: your knowledge base can move into the store service "
+                         "llmcf-store now. If you close this window without starting the move, it is not asked at "
+                         "start again; {path:btn_knowledge_move} offers it at any time.",
         "move.intro": "Your knowledge base and Ditto's archive ({store}, {size} in your own folder) move into the "
                       "store service llmcf-store: everything is handed over, counted and checked there, and the "
                       "service takes its first snapshot. Your old copy stays as it is until you delete it.",
@@ -505,6 +508,10 @@ TEXTS = {
         "store.service.problem": "Die Snapshots in llmcf-store können nicht aufgelistet werden: {reason}",
         "move.button": "In llmcf-store umziehen...",
         "move.title": "Umzug in llmcf-store",
+        "move.at_start": "Nach dem Update beim Start angeboten: Deine Wissensdatenbank kann jetzt in den Speicherdienst "
+                         "llmcf-store umziehen. Schließt du dieses Fenster, ohne den Umzug zu starten, wird beim Start "
+                         "nicht mehr gefragt; {path:btn_knowledge_move} bietet ihn jederzeit "
+                         "an.",
         "move.intro": "Deine Wissensdatenbank und Dittos Archiv ({store}, {size} in deinem eigenen Ordner) ziehen in "
                       "den Speicherdienst llmcf-store um: Alles wird übergeben, dort gezählt und geprüft, und der "
                       "Dienst legt seinen ersten Snapshot an. Deine alte Kopie bleibt, wie sie ist, bis du sie "
