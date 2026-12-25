@@ -64,6 +64,7 @@ ALLOWED = {
     "orchestrator/rag/html_text.py::unknown_decl": PROTOCOL,
     "orchestrator/rag/html_text.py::handle_pi": PROTOCOL,
     "orchestrator/security/http.py::connect_unix_socket": PROTOCOL,
+    "orchestrator/store_service/forward_client.py::handle_request": PROTOCOL,
     "orchestrator/utils/ssh_trust.py::missing_host_key": PROTOCOL,
     # BY_NAME
     "orchestrator/gui/boards_window.py::_on_pair_code": BY_NAME,

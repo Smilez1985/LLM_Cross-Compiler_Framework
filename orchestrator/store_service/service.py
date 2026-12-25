@@ -22,7 +22,8 @@ Requests (protocol.py):
 - `archive.*`: Ditto's archive in the person's knowledge base (archive.py), served by the same knowledge host.
 - `knowledge.move_*`: the move of the person's data from their own account into the service (move.py), served by the
   same knowledge host.
-- `secrets.*`: the person's vault of secrets (secret_store.py), in the caller's folder; no request returns a value.
+- `secrets.*`: the person's vault of secrets (secret_store.py), in the caller's folder; no request returns a value;
+  `secrets.http` sends a call with a secret to the host it was stored for (forwarder.py, part 3b).
 
 A request that made the person's vault (a move or a change of store into the Markdown vault) has the vault's
 `.obsidian/` folder made for the person before it answers, so Obsidian can open the vault at once.
@@ -87,7 +88,7 @@ class StoreService:
             state = self._folder(caller)
             if isinstance(state, dict):
                 return state
-            return self.secrets.handle(caller, state.path, request)
+            return self.secrets.handle(caller, state.path, request, progress)
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {str(op)[:40]!r}")
 
     def _folder(self, caller: Caller) -> Any:
@@ -169,6 +170,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     except KeyboardInterrupt:
         server.stop()
     service.knowledge.close()
+    service.secrets.close()
     logger.info(f"{protocol.SERVICE_NAME} stopped.")
     return 0
 

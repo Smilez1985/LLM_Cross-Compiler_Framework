@@ -237,7 +237,8 @@ def test_the_system_names_the_caller_and_the_socket_is_for_the_group_only(runnin
     assert oct(os.stat(run.address).st_mode & 0o777) == "0o660"
     assert client.call("anything", address=run.address) == {"protocol": 2, "ok": True, "op": "anything"}
     import pwd
-    assert seen == [Caller(pwd.getpwuid(os.geteuid()).pw_name, str(os.geteuid()), "uid")]
+    # the calling process too (part 3b: the audit of a secret's uses is kept per process)
+    assert seen == [Caller(pwd.getpwuid(os.geteuid()).pw_name, str(os.geteuid()), "uid", pid=os.getpid())]
 
 
 @linux_only

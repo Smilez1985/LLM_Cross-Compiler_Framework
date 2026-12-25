@@ -46,6 +46,7 @@ class Caller:
     name: str    # the account's name (Linux: the user name; Windows: DOMAIN\\user)
     id: str      # the user id (Linux) or the SID (Windows)
     kind: str    # "uid" or "sid"
+    pid: int = 0  # the calling process, as the system names it (SO_PEERCRED; GetNamedPipeClientProcessId); 0: unknown
 
 
 class StoreUnavailable(Exception):
@@ -147,13 +148,13 @@ def _peer_caller(conn: socket.socket) -> Optional[Caller]:
     option = getattr(socket, "SO_PEERCRED", None)
     if option is None:
         return None
-    _pid, uid, _gid = _UCRED.unpack(conn.getsockopt(socket.SOL_SOCKET, option, _UCRED.size))
+    pid, uid, _gid = _UCRED.unpack(conn.getsockopt(socket.SOL_SOCKET, option, _UCRED.size))
     import pwd
     try:
         name = pwd.getpwuid(uid).pw_name
     except KeyError:
         name = ""
-    return Caller(name=name, id=str(uid), kind="uid")
+    return Caller(name=name, id=str(uid), kind="uid", pid=int(pid))
 
 
 def _socket_reader(conn: socket.socket) -> Callable[[int], bytes]:
@@ -336,6 +337,7 @@ class _Win:
             (k.CreateFileW, H, [wintypes.LPCWSTR, D, D, P, D, D, H]),
             (k.WaitNamedPipeW, B, [wintypes.LPCWSTR, D]),
             (k.CancelIoEx, B, [H, P]),
+            (k.GetNamedPipeClientProcessId, B, [H, ctypes.POINTER(wintypes.ULONG)]),
             (k.GetCurrentThread, H, []),
             (k.LocalFree, P, [P]),
             (a.ImpersonateNamedPipeClient, B, [H]),
@@ -444,7 +446,10 @@ class _Win:
                 account = f"{domain.value}\\{name.value}" if domain.value else name.value
             else:
                 account = ""
-            return Caller(name=account, id=sid_text, kind="sid")
+            process = wintypes.ULONG(0)
+            if not self.k.GetNamedPipeClientProcessId(handle, ctypes.byref(process)):
+                process = wintypes.ULONG(0)   # the account is known; the process stays unknown (0)
+            return Caller(name=account, id=sid_text, kind="sid", pid=int(process.value))
         finally:
             self.k.CloseHandle(token)
 

@@ -188,6 +188,26 @@ def pinned_transport(settings: Any, what: str, *, httpx: Any, httpcore: Any, off
     return transport
 
 
+def vetted_session(vet: Vet):
+    """A requests session whose every connection goes only to the addresses `vet` hands out for its host and port
+    (checked when the socket is opened, so a DNS answer that changes after a check cannot move it; TLS is still
+    checked against the host name), with no proxy from the environment. The store service's forwarder (store_service/
+    forwarder.py) sends a person's secret this way, only to the host the secret was stored for."""
+    import requests
+
+    class Adapter(HTTPAdapter):
+        def init_poolmanager(self, *args, **kwargs):
+            super().init_poolmanager(*args, **kwargs)
+            self.poolmanager.pool_classes_by_scheme = _pools(vet)
+
+    session = requests.Session()
+    session.trust_env = False
+    adapter = Adapter()
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+
+
 def local_only_session(settings: Any = None, what: str = "the download", *, crawl: bool = False):
     """A requests session for offline mode: LocalOnlyAdapter for http and https, no proxy from the environment."""
     import requests
@@ -199,4 +219,4 @@ def local_only_session(settings: Any = None, what: str = "the download", *, craw
     return session
 
 
-__all__ = ["LocalOnlyAdapter", "PublicOnlyAdapter", "local_only_session", "pinned_transport"]
+__all__ = ["LocalOnlyAdapter", "PublicOnlyAdapter", "local_only_session", "pinned_transport", "vetted_session"]

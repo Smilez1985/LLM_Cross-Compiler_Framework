@@ -20,8 +20,8 @@ key (vault_key.SERVICE_MODE; the key in store_service/service_key.py, outside ev
   (SecretsManager.set_record's rules), with the same binding.
 - `secrets.delete` {name, actor}: removes a secret and its binding; {deleted}: whether it was there.
 
-No request returns a value: the forwarder for calls over HTTP (part 3b), the service's own cryptography (3c) and the
-two handouts (3d) are the only uses, and they come after this part. Each change is recorded in the person's
+No request returns a value: the forwarder for calls over HTTP (`secrets.http`, forwarder.py, part 3b), the service's
+own cryptography (3c) and the two handouts (3d) are the only uses. Each change is recorded in the person's
 AUDIT_FILE (tools/audit.AuditLog, a hash chain) with the caller, the request's actor, the name and the hosts, and how
 it ended; a value never.
 
@@ -34,7 +34,7 @@ import logging
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller
@@ -42,7 +42,7 @@ from orchestrator.store_service.folders import folder_name
 
 logger = logging.getLogger("llmcf-store")
 
-OPS = ("secrets.status", "secrets.list", "secrets.set", "secrets.set_record", "secrets.delete")
+OPS = ("secrets.status", "secrets.list", "secrets.set", "secrets.set_record", "secrets.delete", "secrets.http")
 CHANGE_OPS = ("secrets.set", "secrets.set_record", "secrets.delete")
 VAULT_FILE = "secrets.store"
 HOSTS_FILE = "secret-hosts.json"
@@ -133,9 +133,10 @@ class SecretHost:
     """The vaults of the persons the service serves (module text). `key_wrap` (protect, unprotect) is for the tests;
     the service uses its own (service_key.ServiceKeyHolder)."""
 
-    def __init__(self, data_root: Path, *, key_wrap: Optional[Dict[str, Any]] = None):
+    def __init__(self, data_root: Path, *, key_wrap: Optional[Dict[str, Any]] = None, forwarder: Any = None):
         self.data_root = Path(data_root)
         self._key_wrap = dict(key_wrap or {})
+        self._forwarder = forwarder   # forwarder.Forwarder, made at the first `secrets.http` (part 3b)
         self._vaults: Dict[str, _Vault] = {}
         self._lock = threading.Lock()
 
@@ -154,10 +155,25 @@ class SecretHost:
                 known = self._vaults[key] = _Vault(Path(folder), manager)
             return known
 
-    def handle(self, caller: Caller, folder: Path, request: Dict[str, Any]) -> Dict[str, Any]:
+    def forwarder(self) -> Any:
+        with self._lock:
+            if self._forwarder is None:
+                from orchestrator.store_service.forwarder import Forwarder
+                self._forwarder = Forwarder()
+            return self._forwarder
+
+    def close(self) -> None:
+        """Writes the audit's open counts of uses (the service stops)."""
+        if self._forwarder is not None:
+            self._forwarder.close()
+
+    def handle(self, caller: Caller, folder: Path, request: Dict[str, Any],
+               progress: Optional[Callable[..., bool]] = None) -> Dict[str, Any]:
         op = str(request.get("op"))
         try:
             vault = self._vault(caller, folder)
+            if op == "secrets.http":
+                return self.forwarder().forward(caller, vault, request, progress)
             if op == "secrets.status":
                 return protocol.answer(protection="service", count=len(vault.manager.list_secrets()), problem="")
             if op == "secrets.list":
