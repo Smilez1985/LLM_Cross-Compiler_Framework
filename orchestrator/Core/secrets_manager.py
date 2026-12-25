@@ -177,9 +177,13 @@ class SecretsManager:
     SERVICE_ID = vault_key.KEYRING_SERVICE
     KEY_ID = vault_key.KEY_ENTRY
 
-    def __init__(self, framework_manager, *, storage: Optional[str] = None, helper: Optional[str] = None):
+    def __init__(self, framework_manager, *, storage: Optional[str] = None, helper: Optional[str] = None,
+                 key_holder: Any = None):
         """`framework_manager`: the FrameworkManager (settings secret_storage/secret_helper, per-user folder),
-        or a folder (tests, tools) whose secrets.store is used. `storage`/`helper` override the settings."""
+        or a folder (tests, tools) whose secrets.store is used. `storage`/`helper` override the settings.
+        `key_holder`: only the store service gives one (vault_key.SERVICE_MODE, store_service/service_key.py): the
+        vault's key is then kept there, no setting applies, the protection cannot be changed, and the service keeps
+        the record of changes itself (no secrets-audit.log beside the vault)."""
         self.logger = get_logger("SecretsManager")
         self.framework = framework_manager
         self._config = None
@@ -219,6 +223,7 @@ class SecretsManager:
         self._key_file = self.secrets_file.with_name("secrets.store.insecure-key")
 
         self._storage_arg, self._helper_arg = storage, helper
+        self._key_holder = key_holder
         self._mode: Optional[str] = None
         self._helper: Optional[str] = None
         self._provider: Optional[vault_key.KeyProvider] = None
@@ -293,6 +298,18 @@ class SecretsManager:
         return False
 
     def _open(self) -> None:
+        if self._key_holder is not None:
+            self._mode, self._helper = vault_key.SERVICE_MODE, None
+            self._provider = vault_key.service_provider(self._key_holder)
+            self._keys, self._key_header = [], {}
+            with self._vault_lock():
+                self._load_store(strict=True)
+                if self._load_failed:
+                    return
+                if self._created_key and not self._save_store():
+                    raise StorageUnavailable("storage.unavailable",
+                                             f"The credential vault {self.secrets_file} cannot be written.")
+            return
         mode = str(self._storage_arg or self._setting("secret_storage") or "keyring").strip().lower()
         helper = self._helper_arg if self._helper_arg is not None else self._setting("secret_helper")
         if mode not in STORAGE_MODES:
@@ -381,8 +398,11 @@ class SecretsManager:
     # ------------------------------------------------------------------------------------------------------
 
     def _audit_log(self, action: str, key_name: str, status: str):
-        """Names only, never values; nothing is written in ephemeral mode."""
+        """Names only, never values; nothing is written in ephemeral mode, nor for the store service's vaults (the
+        service records each change itself, with the person who made it)."""
         if self._provider is not None and not self._key_provider().persistent:
+            return
+        if self._mode == vault_key.SERVICE_MODE:
             return
         timestamp = datetime.now().isoformat()
         try:
@@ -584,6 +604,9 @@ class SecretsManager:
         other stores may need) and remembers the choice in the user config. Raises StorageError when the new
         protection cannot be used (the vault is then unchanged)."""
         mode = (mode or "").strip().lower()
+        if self._key_holder is not None:
+            raise StorageError("storage.invalid_mode",
+                               "The store service protects this vault itself; its protection is not chosen.")
         if mode not in STORAGE_MODES or "ephemeral" in (mode, self._mode):
             raise StorageError("storage.invalid_mode",
                                "Choose keyring, helper, passphrase or insecure; ephemeral is chosen per run "

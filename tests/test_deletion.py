@@ -52,6 +52,8 @@ START_ENTRY = ("the framework's own start entry: only the person's own desktop e
                "carries the framework's mark, removed on the person's own command (llm-cli launcher remove, Remove "
                "under File > Settings..., Update); a file of that name without the mark stays")
 UNUSED = "OPEN (reported): no caller; must get a plan before it is wired"
+SECRET_HOSTS = ("bookkeeping: the service's record of the hosts each secret is bound to (secret-hosts.json in the "
+                "person's folder in llmcf-store), removed when it names no secret any more; never a secret itself")
 BOARD_FILES = ("the person's yes to the exact list (deploy devices remove's second half, the Boards window's Remove "
                "Trust...): a board's stored probe, deploy settings and measurement, after its trust went, for good "
                "(person_steps.remove_board_files) or to the trash")
@@ -190,6 +192,9 @@ DELETION_SITES = {
     ("orchestrator/Core/trash.py", "Trash.move"): TEMP,      # the empty entry folder of a move that failed
     ("orchestrator/Core/trash.py", "Trash.restore"): TEMP,   # the empty entry folder after a restore
     ("orchestrator/Core/vault_key.py", "KeyFileHolder._write"): TEMP,
+    # the key file of a person's vault in llmcf-store, removed only when it holds no key any more (as KeyFileHolder)
+    ("orchestrator/store_service/service_key.py", "ServiceKeyHolder._write"): TEMP,
+    ("orchestrator/store_service/secret_store.py", "_Vault.save_hosts"): SECRET_HOSTS,
     ("orchestrator/utils/atomic.py", "write_private"): TEMP,
     # the helper that deletes the local runtime's state and key files and the lock files (with the Windows retry);
     # its callers are listed (FileLock, LocalLLMRuntime._stop_locked and _cleanup_stale_locked, and the downloaded

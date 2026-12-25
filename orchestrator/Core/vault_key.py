@@ -11,6 +11,11 @@ needs protection. The user picks how (setting `secret_storage`), and nothing fal
               read from an environment variable or a config file
   insecure    the key in a 0600 file next to the vault: not encrypted at rest
   ephemeral   memory only, nothing is written (CI; credentials come from environment variables per run)
+
+One more protection is never a setting: `service`, the vault a person keeps in the store service llmcf-store (step 3
+of the account llmcf, DESIGN decision round 159). Its key is held by the service (store_service/service_key.py: a
+file only the account llmcf reads on Linux, DPAPI of that account on Windows) and handed to SecretsManager as its
+`key_holder`; a person's setting can never choose it.
 """
 
 import base64
@@ -73,6 +78,7 @@ PROBE_TIMEOUT = 3.0
 HELPER_TIMEOUT = 30.0
 
 STORAGE_MODES = ("keyring", "helper", "passphrase", "insecure", "ephemeral")
+SERVICE_MODE = "service"   # the store service's own protection (module text); never in STORAGE_MODES
 STORAGE_CHOICES = {
     "keyring": "the OS keyring (default)",
     "helper": "a credential helper command, e.g. secret_helper: \"pass show llmcc/vault-key\"",
@@ -748,6 +754,12 @@ def run_helper(command: str) -> str:
     if not output:
         raise StorageUnavailable("storage.helper_failed", f"The credential helper '{name}' printed nothing.")
     return output
+
+
+def service_provider(holder: Any) -> KeyProvider:
+    """The provider of the store service's vaults: a random key kept by the service's own holder (get, set, delete
+    like KeyFileHolder), rotated the same way as the keyring's."""
+    return StoredKeyProvider(SERVICE_MODE, lambda vault_id: holder)
 
 
 def make_provider(mode: str, *, helper: Optional[str], key_file: Path, cache_id: str) -> KeyProvider:

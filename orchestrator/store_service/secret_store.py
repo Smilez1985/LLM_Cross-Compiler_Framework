@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""
+Each person's vault in the store service `llmcf-store`, part (3a) of step 3 of the account llmcf (docs/DESIGN.md,
+Secrets, sign-in and accounts; decision round 159): the secrets are kept in the service and never leave it over the
+protocol.
+
+The vault is the framework's one credential vault (Core/secrets_manager.SecretsManager, format v2), in the person's
+folder in the service's data (`secrets.store`, written 0600 by the service), with the service's own protection of its
+key (vault_key.SERVICE_MODE; the key in store_service/service_key.py, outside every person's folder). Requests:
+
+- `secrets.status`: {protection, count, problem}: the protection ("service"), how many secrets are stored, and why
+  the vault cannot be used ("" when it can). Never a name's value.
+- `secrets.list`: {secrets: [{name, hosts}]}: the stored names, each with the hosts it was stored for (empty when none
+  were given). Never a value.
+- `secrets.set` {name, value, hosts?, actor}: stores a value under a name. `hosts` binds the secret to the hosts it
+  may be sent to (decision round 159: the host at the time of storing; a changed host needs the secret again), each
+  a lowercase host name with an optional port, at most MAX_HOSTS; without `hosts` an earlier binding of the name is
+  dropped.
+- `secrets.set_record` {name, record, hosts?, actor}: a sign-in record under `cred/<provider>/<method>[@<origin>]`
+  (SecretsManager.set_record's rules), with the same binding.
+- `secrets.delete` {name, actor}: removes a secret and its binding; {deleted}: whether it was there.
+
+No request returns a value: the forwarder for calls over HTTP (part 3b), the service's own cryptography (3c) and the
+two handouts (3d) are the only uses, and they come after this part. Each change is recorded in the person's
+AUDIT_FILE (tools/audit.AuditLog, a hash chain) with the caller, the request's actor, the name and the hosts, and how
+it ended; a value never.
+
+Until the move of the person's vault (part 3e), the framework keeps its vault in the person's own account; this part
+serves the requests only.
+"""
+
+import json
+import logging
+import re
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from orchestrator.store_service import protocol
+from orchestrator.store_service.channel import Caller
+from orchestrator.store_service.folders import folder_name
+
+logger = logging.getLogger("llmcf-store")
+
+OPS = ("secrets.status", "secrets.list", "secrets.set", "secrets.set_record", "secrets.delete")
+CHANGE_OPS = ("secrets.set", "secrets.set_record", "secrets.delete")
+VAULT_FILE = "secrets.store"
+HOSTS_FILE = "secret-hosts.json"
+AUDIT_FILE = "secrets-audit.sqlite"
+MAX_HOSTS = 8
+MAX_VALUE = 64 * 1024     # as a sign-in record (secrets_manager.MAX_RECORD_BYTES)
+E_SECRETS = "secrets"     # the vault cannot be used or refused the change (its reason)
+_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+HOST = re.compile(rf"{_LABEL}(?:\.{_LABEL})*(?::[0-9]{{1,5}})?")
+
+
+class BadRequest(Exception):
+    """A request whose fields the service does not take (answered as refused, with the reason)."""
+
+
+class VaultFailed(Exception):
+    """The vault cannot be used or did not take the change (its reason; never a value)."""
+
+
+def check_hosts(value: Any) -> List[str]:
+    """The hosts a secret is bound to, checked (BadRequest names what is wrong): lowercase host names with an optional
+    port, at most MAX_HOSTS, each once, in the given order."""
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > MAX_HOSTS:
+        raise BadRequest(f"hosts must be a list of at most {MAX_HOSTS} host names")
+    hosts: List[str] = []
+    for host in value:
+        if not isinstance(host, str) or len(host) > 260 or not HOST.fullmatch(host):
+            raise BadRequest("a host is a lowercase host name with an optional port (example.org or example.org:8443)")
+        port = host.rpartition(":")[2] if ":" in host else ""
+        if port and not 0 < int(port) < 65536:
+            raise BadRequest("a host's port lies between 1 and 65535")
+        if host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
+def _text(request: Dict[str, Any], key: str, limit: int) -> str:
+    value = request.get(key)
+    if not isinstance(value, str) or not value or len(value) > limit:
+        raise BadRequest(f"{key} must be a text of 1 to {limit} characters")
+    return value
+
+
+class _Vault:
+    """One person's vault, its bindings and its record of changes."""
+
+    def __init__(self, folder: Path, manager: Any):
+        self.folder = Path(folder)
+        self.manager = manager
+        self.lock = threading.Lock()
+        self._audit: Any = None
+
+    def audit(self) -> Any:
+        if self._audit is None:
+            from orchestrator.tools.audit import AuditLog
+            self._audit = AuditLog(self.folder / AUDIT_FILE)
+        return self._audit
+
+    def hosts(self) -> Dict[str, List[str]]:
+        try:
+            data = json.loads((self.folder / HOSTS_FILE).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            raise VaultFailed(f"the record of the secrets' hosts cannot be read ({type(e).__name__})") from None
+        if not isinstance(data, dict):
+            return {}
+        return {str(k): [str(h) for h in v] for k, v in data.items() if isinstance(v, list)}
+
+    def save_hosts(self, hosts: Dict[str, List[str]]) -> None:
+        from orchestrator.utils.atomic import write_private
+        path = self.folder / HOSTS_FILE
+        if not hosts:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            return
+        try:
+            write_private(path, json.dumps(hosts, indent=2, sort_keys=True) + "\n")
+        except OSError as e:
+            raise VaultFailed(f"the record of the secrets' hosts cannot be written ({type(e).__name__})") from None
+
+
+class SecretHost:
+    """The vaults of the persons the service serves (module text). `key_wrap` (protect, unprotect) is for the tests;
+    the service uses its own (service_key.ServiceKeyHolder)."""
+
+    def __init__(self, data_root: Path, *, key_wrap: Optional[Dict[str, Any]] = None):
+        self.data_root = Path(data_root)
+        self._key_wrap = dict(key_wrap or {})
+        self._vaults: Dict[str, _Vault] = {}
+        self._lock = threading.Lock()
+
+    def _vault(self, caller: Caller, folder: Path) -> _Vault:
+        from orchestrator.Core.secrets_manager import SecretsManager
+        from orchestrator.store_service.service_key import ServiceKeyHolder
+        key = str(folder)
+        with self._lock:
+            known = self._vaults.get(key)
+            if known is None:
+                holder = ServiceKeyHolder.for_person(self.data_root, folder_name(caller), **self._key_wrap)
+                manager = SecretsManager(Path(folder), key_holder=holder)
+                if not manager.initialize():
+                    error = manager.storage_error
+                    raise VaultFailed(error.message if error is not None else "the vault cannot be opened")
+                known = self._vaults[key] = _Vault(Path(folder), manager)
+            return known
+
+    def handle(self, caller: Caller, folder: Path, request: Dict[str, Any]) -> Dict[str, Any]:
+        op = str(request.get("op"))
+        try:
+            vault = self._vault(caller, folder)
+            if op == "secrets.status":
+                return protocol.answer(protection="service", count=len(vault.manager.list_secrets()), problem="")
+            if op == "secrets.list":
+                hosts = vault.hosts()
+                return protocol.answer(secrets=[{"name": name, "hosts": hosts.get(name, [])}
+                                                for name in vault.manager.list_secrets()])
+            if op in CHANGE_OPS:
+                return self._change(caller, vault, op, request)
+        except BadRequest as e:
+            return protocol.failure(protocol.E_REFUSED, str(e))
+        except VaultFailed as e:
+            if op == "secrets.status":
+                return protocol.answer(protection="service", count=0, problem=str(e))
+            return protocol.failure(E_SECRETS, str(e))
+        return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
+
+    def _change(self, caller: Caller, vault: _Vault, op: str, request: Dict[str, Any]) -> Dict[str, Any]:
+        """A change of the person's vault, checked before anything changes and recorded however it ended."""
+        name = _text(request, "name", 256)
+        actor = _text(request, "actor", 32)
+        hosts = [] if op == "secrets.delete" else check_hosts(request.get("hosts"))
+        arguments = {"name": name, "hosts": hosts, "actor": actor}
+        with vault.lock:
+            try:
+                reply = self._apply(vault, op, name, hosts, request)
+            except (BadRequest, VaultFailed) as e:
+                self._record(caller, vault, op, arguments, "error", str(e))
+                raise
+            self._record(caller, vault, op, arguments, "ok", "")
+            return reply
+
+    @staticmethod
+    def _apply(vault: _Vault, op: str, name: str, hosts: List[str], request: Dict[str, Any]) -> Dict[str, Any]:
+        bindings = vault.hosts()
+        if op == "secrets.delete":
+            known = name in vault.manager.list_secrets()
+            if known and not vault.manager.delete_secret(name):
+                raise VaultFailed("the vault did not take the change")
+            if bindings.pop(name, None) is not None:
+                vault.save_hosts(bindings)
+            return protocol.answer(deleted=known)
+        if op == "secrets.set":
+            value = request.get("value")
+            if not isinstance(value, str) or not value or len(value) > MAX_VALUE:
+                raise BadRequest(f"value must be a text of 1 to {MAX_VALUE} characters")
+            stored = vault.manager.set_secret(name, value)
+        else:
+            record = request.get("record")
+            if not isinstance(record, dict):
+                raise BadRequest("record must be an object")
+            stored = vault.manager.set_record(name, record)
+        if not stored:
+            raise VaultFailed("the vault refused the name or the value, or could not be written")
+        if hosts:
+            bindings[name] = hosts
+        else:
+            bindings.pop(name, None)
+        vault.save_hosts(bindings)
+        return protocol.answer(stored=True, hosts=hosts)
+
+    @staticmethod
+    def _record(caller: Caller, vault: _Vault, op: str, arguments: Dict[str, Any], outcome: str, detail: str) -> None:
+        try:
+            vault.audit().record(caller.name, op, "secrets", "person", outcome, arguments=arguments, detail=detail)
+        except Exception as e:  # noqa: BLE001 - the change stands; a record that cannot be written is logged
+            logger.warning(f"The record of {op} for {caller.name} could not be written ({type(e).__name__}).")
+
+
+__all__ = ["AUDIT_FILE", "BadRequest", "CHANGE_OPS", "E_SECRETS", "HOSTS_FILE", "MAX_HOSTS", "MAX_VALUE", "OPS",
+           "SecretHost", "VAULT_FILE", "VaultFailed", "check_hosts"]
