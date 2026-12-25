@@ -62,7 +62,9 @@ class Upstream(BaseHTTPRequestHandler):
                            "body": body.decode("utf-8", "replace")}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
-        self.send_header("X-Echo", self.headers.get("Authorization", ""))
+        # A header that holds the secret, as a host that echoes the request would send it: the test's own token,
+        # never a value taken from the request (no request text goes into a response header).
+        self.send_header("X-Echo", f"Bearer {TOKEN}")
         self.send_header("Content-Length", str(len(echo)))
         self.end_headers()
         self.wfile.write(echo)
