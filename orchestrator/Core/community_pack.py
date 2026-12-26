@@ -354,6 +354,14 @@ def public_key_text(key: Ed25519PublicKey) -> str:
     return f"ed25519:{_b64e(key.public_bytes_raw())}"
 
 
+def public_keys_export(signing: Ed25519PublicKey, age_recipient: str) -> str:
+    """The person's public keys as text to give to others (UserKeys.export_public, and the same for the keys kept in
+    the store service: store_service/keys_client.ServiceKeys.export_public)."""
+    return (f"# LCF public keys, key id {key_id(signing)}. Not secret: give them to people who send you\n"
+            f"# encrypted packs (llm-cli zoo export --to) or check your signed packs.\n"
+            f"{age_recipient}\n{public_key_text(signing)}\n")
+
+
 # Signing keys as public_key_text() writes them, and age recipients (bech32: no 1, b, i or o after "age1").
 _PUBLIC_KEY_TOKEN = re.compile(r"\bed25519:([A-Za-z0-9+/]{43}=)|\b(age1[02-9ac-hj-np-z]{58})\b")
 
@@ -892,11 +900,14 @@ def encrypt_pack(data: bytes, *, sender: Ed25519PrivateKey, recipients: Sequence
 def decrypt_pack(blob: bytes, *, identity: Optional["pyrage.x25519.Identity"] = None,
                  passphrase: Optional[str] = None,
                  trusted_senders: Optional[Iterable[Union[TrustedKey, Ed25519PublicKey]]] = None,
-                 identity_loader: Optional[Callable[[], "pyrage.x25519.Identity"]] = None) -> Tuple[bytes, str]:
+                 identity_loader: Optional[Callable[[], "pyrage.x25519.Identity"]] = None,
+                 opener: Optional[Callable[[bytes], bytes]] = None) -> Tuple[bytes, str]:
     """Checks and decrypts an encrypted pack: (pack bytes, the sender's key id). With trusted_senders, a pack from
     any other sender is refused; without, the caller must show the sender's key id (never silently trusted).
     identity_loader gives the identity when none is passed; it is called only for a pack encrypted to keys whose
-    checks passed."""
+    checks passed. `opener` instead decrypts the age payload where the identity is kept (the store service
+    llmcf-store, store_service/keys_client.ServiceKeys.decrypt: the identity never leaves it); it too is called only
+    after the checks passed."""
     if blob.startswith(_OLD_ENCRYPTED_MAGIC):
         raise PackError("This encrypted pack was made by a development version in a format that is no longer read; "
                         "ask the sender to export it again.")
@@ -924,6 +935,8 @@ def decrypt_pack(blob: bytes, *, identity: Optional["pyrage.x25519.Identity"] = 
             raise PackError("This pack is protected with a passphrase (llm-cli zoo install --file FILE --passphrase).")
         secret = passphrase
         return _opened(lambda: pyrage.passphrase.decrypt(age, secret)), signature.key_id
+    if identity is None and opener is not None:
+        return opener(age), signature.key_id
     if identity is None and identity_loader is not None:
         identity = identity_loader()
     if identity is None:
@@ -966,10 +979,7 @@ class UserKeys:
 
     def export_public(self) -> str:
         """The public keys as text to give to others (they are not secret)."""
-        signing = self.signing_key().public_key()
-        return (f"# LCF public keys, key id {key_id(signing)}. Not secret: give them to people who send you\n"
-                f"# encrypted packs (llm-cli zoo export --to) or check your signed packs.\n"
-                f"{self.age_identity().to_public()}\n{public_key_text(signing)}\n")
+        return public_keys_export(self.signing_key().public_key(), str(self.age_identity().to_public()))
 
     def _key(self, name: str, new, parse, by_hand: str):
         """The stored key `name`, created with new() on first use; by_hand is Python code that prints a new one."""

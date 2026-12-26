@@ -307,7 +307,7 @@ def test_a_sign_in_without_its_renewal_or_one_that_needs_signing_is_not_sent(tmp
                                             "secret_access_key": "s" * 40}, hosts=[upstream])
     with pytest.raises(ForwardFailed, match="renewal of the sign-in acme/oauth_login is not built"):
         forward("cred/acme/oauth_login", "GET", f"http://{upstream}/", call=call)
-    with pytest.raises(ForwardFailed, match="part 3c"):
+    with pytest.raises(ForwardFailed, match="no provider of the framework does yet"):
         forward("cred/bedrock/aws", "GET", f"http://{upstream}/", call=call)
     assert Upstream.seen == []
 

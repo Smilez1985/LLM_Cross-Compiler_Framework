@@ -21,7 +21,8 @@ key (vault_key.SERVICE_MODE; the key in store_service/service_key.py, outside ev
 - `secrets.delete` {name, actor}: removes a secret and its binding; {deleted}: whether it was there.
 
 No request returns a value: the forwarder for calls over HTTP (`secrets.http`, forwarder.py, part 3b), the service's
-own cryptography (3c) and the two handouts (3d) are the only uses. Each change is recorded in the person's
+own cryptography (`secrets.public_keys`, `sign`, `decrypt`, `upload`; crypto.py, part 3c) and the two handouts (3d)
+are the only uses. Each change is recorded in the person's
 AUDIT_FILE (tools/audit.AuditLog, a hash chain) with the caller, the request's actor, the name and the hosts, and how
 it ended; a value never.
 
@@ -42,7 +43,9 @@ from orchestrator.store_service.folders import folder_name
 
 logger = logging.getLogger("llmcf-store")
 
-OPS = ("secrets.status", "secrets.list", "secrets.set", "secrets.set_record", "secrets.delete", "secrets.http")
+OPS = ("secrets.status", "secrets.list", "secrets.set", "secrets.set_record", "secrets.delete", "secrets.http",
+       "secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload")
+CRYPTO_OPS = ("secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload")   # crypto.py, part 3c
 CHANGE_OPS = ("secrets.set", "secrets.set_record", "secrets.delete")
 VAULT_FILE = "secrets.store"
 HOSTS_FILE = "secret-hosts.json"
@@ -137,6 +140,7 @@ class SecretHost:
         self.data_root = Path(data_root)
         self._key_wrap = dict(key_wrap or {})
         self._forwarder = forwarder   # forwarder.Forwarder, made at the first `secrets.http` (part 3b)
+        self._key_room: Any = None    # crypto.KeyRoom, made at the first use of the person's keys (part 3c)
         self._vaults: Dict[str, _Vault] = {}
         self._lock = threading.Lock()
 
@@ -154,6 +158,16 @@ class SecretHost:
                     raise VaultFailed(error.message if error is not None else "the vault cannot be opened")
                 known = self._vaults[key] = _Vault(Path(folder), manager)
             return known
+
+    def key_room(self) -> Any:
+        with self._lock:
+            if self._key_room is None:
+                from orchestrator.store_service.crypto import KeyRoom
+                from orchestrator.store_service.service_key import keys_folder
+                self._key_room = KeyRoom(keys_folder(self.data_root), None)
+        room = self._key_room
+        room.uses = self.forwarder().uses   # one summary of the uses for every kind of use
+        return room
 
     def forwarder(self) -> Any:
         with self._lock:
@@ -174,6 +188,8 @@ class SecretHost:
             vault = self._vault(caller, folder)
             if op == "secrets.http":
                 return self.forwarder().forward(caller, vault, request, progress)
+            if op in CRYPTO_OPS:
+                return self._crypto(caller, vault, op, request, progress)
             if op == "secrets.status":
                 return protocol.answer(protection="service", count=len(vault.manager.list_secrets()), problem="")
             if op == "secrets.list":
@@ -189,6 +205,17 @@ class SecretHost:
                 return protocol.answer(protection="service", count=0, problem=str(e))
             return protocol.failure(E_SECRETS, str(e))
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
+
+    def _crypto(self, caller: Caller, vault: _Vault, op: str, request: Dict[str, Any],
+                progress: Optional[Callable[..., bool]]) -> Dict[str, Any]:
+        room, person = self.key_room(), folder_name(caller)
+        if op == "secrets.public_keys":
+            return room.public_keys(caller, vault)
+        if op == "secrets.upload":
+            return room.upload(person, request)
+        if op == "secrets.sign":
+            return room.sign(caller, vault, person, request)
+        return room.decrypt(caller, vault, person, request, progress)
 
     def _change(self, caller: Caller, vault: _Vault, op: str, request: Dict[str, Any]) -> Dict[str, Any]:
         """A change of the person's vault, checked before anything changes and recorded however it ended."""

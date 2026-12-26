@@ -9,7 +9,8 @@ docs/DESIGN.md, Secrets, sign-in and accounts; decision round 159).
 - `secret`: the name in the person's vault (secret_store.py); a sign-in record `cred/<provider>/<method>` gives its
   key (`api_key`) or its access token (`oauth`, renewed here before it runs out, through the vendor's refresher of
   llm/auth: TokenProvider, with the same cross-process lock and the new record stored before it is used). Records that
-  need signing (`aws_static`, `google_sa`) are signed in the service by part (3c); until then they are refused.
+  need each request signed (`aws_static`, `google_sa`) are refused: no provider of the framework signs in with them
+  yet, and their signing comes into the service with the provider that needs it (decided in part 3c).
 - `url`: http or https, without user or fragment. Its host and port must be one the secret was bound to when it was
   stored (decision round 159: the host at the time of storing); a binding without a port stands for the scheme's own
   port. A secret stored without hosts is never sent.
@@ -278,8 +279,8 @@ class Forwarder:
         if kind == "oauth":
             return self._token(vault, name, record, who)
         if kind in SIGNED_KINDS:
-            raise VaultFailed(f"a sign-in of the kind {kind} is signed in the service, which comes with its "
-                              "cryptography (part 3c)")
+            raise VaultFailed(f"a sign-in of the kind {kind} needs each request signed, which no provider of the "
+                              "framework does yet; its signing comes into the service with the provider that needs it")
         raise VaultFailed(f"the sign-in '{name}' holds no key the service can send")
 
     def _token(self, vault: Any, name: str, record: Dict[str, Any], who: str) -> str:

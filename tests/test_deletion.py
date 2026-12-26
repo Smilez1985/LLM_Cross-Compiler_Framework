@@ -195,6 +195,11 @@ DELETION_SITES = {
     # the key file of a person's vault in llmcf-store, removed only when it holds no key any more (as KeyFileHolder)
     ("orchestrator/store_service/service_key.py", "ServiceKeyHolder._write"): TEMP,
     ("orchestrator/store_service/secret_store.py", "_Vault.save_hosts"): SECRET_HOSTS,
+    # the service's staging of what it signs or decrypts for a person (.secrets/staging), and the decrypted copy it
+    # streams back, removed once used or when an upload starts again
+    ("orchestrator/store_service/crypto.py", "KeyRoom.upload"): STAGING,
+    ("orchestrator/store_service/crypto.py", "KeyRoom.decrypt"): STAGING,
+    ("orchestrator/store_service/crypto.py", "KeyRoom._drop"): STAGING,
     ("orchestrator/utils/atomic.py", "write_private"): TEMP,
     # the helper that deletes the local runtime's state and key files and the lock files (with the Windows retry);
     # its callers are listed (FileLock, LocalLLMRuntime._stop_locked and _cleanup_stale_locked, and the downloaded
