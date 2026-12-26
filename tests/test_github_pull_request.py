@@ -120,8 +120,10 @@ def framework(github):
     config = Config(offline_mode=False, ai_security_level="STRICT", ai_model="gpt-test")
     fw = SimpleNamespace(config=config, secrets=secrets,
                          secrets_manager=SimpleNamespace(get_secret=lambda name: secrets.get(name)))
-    fw.github_reader_factory = lambda: gh.GitHubReader(gh.read_token(fw), http=github)
-    fw.github_writer_factory = lambda: pr.GitHubWriter(pr.pr_token(fw), http=github)
+    fw.github_reader_factory = lambda: gh.GitHubReader(secrets=fw.secrets_manager, secret=gh.read_secret(fw),
+                                                       http=github)
+    fw.github_writer_factory = lambda: pr.GitHubWriter(secrets=fw.secrets_manager, secret=pr.pr_secret(fw),
+                                                       http=github)
     return fw
 
 
@@ -186,9 +188,9 @@ class TestChecks:
     def test_only_a_token_that_may_write_is_used(self):
         def fw(secrets):
             return SimpleNamespace(config=Config(), secrets_manager=SimpleNamespace(get_secret=secrets.get))
-        assert pr.pr_token(fw({"github_pr_token": "x", "github_token": TOKEN})) == "x"
-        assert pr.pr_token(fw({"github_token": TOKEN})) == TOKEN
-        assert pr.pr_token(fw({"github_token": FINE})) == ""
+        assert pr.pr_secret(fw({"github_pr_token": "x", "github_token": TOKEN})) == "github_pr_token"
+        assert pr.pr_secret(fw({"github_token": TOKEN})) == "github_token"
+        assert pr.pr_secret(fw({"github_token": FINE})) == ""
         with pytest.raises(pr.PullRequestRefused) as e:
             pr.writer_for(fw({"github_token": FINE}))
         assert e.value.code == "no_token" and "public_repo" in str(e.value)

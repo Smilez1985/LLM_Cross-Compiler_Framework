@@ -144,7 +144,7 @@ def register_upstream_tools(registry: ToolRegistry, framework: Any) -> ToolRegis
             raise ToolError(str(e), code="invalid_value",
                             next="Name a GitHub repository of the manifest (search_knowledge with scope projects "
                                  "lists them); a question holds no path or secret.") from None
-        token = ("with the person's GitHub token" if gh.read_token(framework)
+        token = ("with the person's GitHub token" if gh.read_secret(framework)
                  else "without a token (GitHub's lower limits)")
         what = {"search": "searches the issues and pull requests",
                 "issue": f"reads issue or pull request #{inp.number}",

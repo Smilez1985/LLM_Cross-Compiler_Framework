@@ -128,7 +128,7 @@ class MainOrchestrator(QMainWindow):
         self._healing_prompted = set()  # (request_id, proposal id) already shown to the user
         
         # Init Framework
-        self.framework = FrameworkManager()
+        self.framework = FrameworkManager(interface="gui")
         before_choice = None  # the user config before a storage choice here; put back if no choice works
         while not self.framework.initialize():
             # The cause (e.g. no usable keyring, with the storage choices), not only "failed".
@@ -138,7 +138,7 @@ class MainOrchestrator(QMainWindow):
                     and config is not None:
                 before_choice = before_choice or UserConfigSnapshot(config)
                 if choose_storage_at_start(self, config, cause):
-                    self.framework = FrameworkManager()  # starts again with the protection the user chose
+                    self.framework = FrameworkManager(interface="gui")  # starts again with the protection the user chose
                     continue
             if before_choice is not None:
                 before_choice.restore()

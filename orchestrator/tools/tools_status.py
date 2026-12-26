@@ -614,10 +614,8 @@ def knowledge_section(framework) -> KnowledgeSection:
 
 def ai_access_section(framework, sign_in_factory: Callable[[], Any]) -> AiAccessSection:
     sm = getattr(framework, "secrets_manager", None)
-    try:
-        hf = bool(sm.get_secret("hf_token")) if sm is not None else False
-    except Exception:  # noqa: BLE001 - a locked vault: unknown, shown as not stored
-        hf = False
+    from orchestrator.Core.secret_send import stored
+    hf = stored(sm, "hf_token")   # a locked vault: unknown, shown as not stored
     section = AiAccessSection(hf_token_stored=hf)
     ditto = getattr(framework, "ditto_manager", None)
     try:

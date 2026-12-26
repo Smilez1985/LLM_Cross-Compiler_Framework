@@ -200,7 +200,7 @@ class DittoUpstreamWindow(QDialog):
             self.cb_repo.addItem(name, name)
         index = self.cb_repo.findData(chosen) if chosen else -1
         self.cb_repo.setCurrentIndex(max(0, index))
-        text = self._t("upstream.token.saved" if gh.read_token(self.framework) else "upstream.token.none")
+        text = self._t("upstream.token.saved" if gh.read_secret(self.framework) else "upstream.token.none")
         if offline_mode(getattr(self.framework, "config", None)):
             text += " " + self._t("upstream.offline")
         self.lbl_token.setText(text)

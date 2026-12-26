@@ -10,8 +10,11 @@ key (vault_key.SERVICE_MODE; the key in store_service/service_key.py, outside ev
 
 - `secrets.status`: {protection, count, problem}: the protection ("service"), how many secrets are stored, and why
   the vault cannot be used ("" when it can). Never a name's value.
-- `secrets.list`: {secrets: [{name, hosts}]}: the stored names, each with the hosts it was stored for (empty when none
-  were given). Never a value.
+- `secrets.list`: {secrets: [{name, hosts, tag}]}: the stored names, each with the hosts it was stored for (empty when
+  none were given) and a tag that changes with the value (part 3e-2: HMAC-SHA256 of the name and the value under a key
+  the service draws at its start and never gives out, so a changed key is noticed without the value, e.g. by the
+  balance check of Core/account_balance.py; it says nothing of the value and is new after each start of the service).
+  Never a value.
 - `secrets.set` {name, value, hosts?, actor}: stores a value under a name. `hosts` binds the secret to the hosts it
   may be sent to (decision round 159: the host at the time of storing; a changed host needs the secret again), each
   a lowercase host name with an optional port, at most MAX_HOSTS; without `hosts` an earlier binding of the name is
@@ -38,9 +41,12 @@ Until the move of the person's vault (part 3e), the framework keeps its vault in
 serves the requests only.
 """
 
+import hashlib
+import hmac
 import json
 import logging
 import re
+import secrets
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -155,6 +161,7 @@ class SecretHost:
         self.moves = VaultMoves()     # the moves of the persons' own vaults into the service (part 3e-1)
         self._vaults: Dict[str, _Vault] = {}
         self._lock = threading.Lock()
+        self._tag_key = secrets.token_bytes(32)   # the tags of `secrets.list`; never leaves the service
 
     def _vault(self, caller: Caller, folder: Path) -> _Vault:
         from orchestrator.Core.secrets_manager import SecretsManager
@@ -206,7 +213,8 @@ class SecretHost:
                 return protocol.answer(protection="service", count=len(vault.manager.list_secrets()), problem="")
             if op == "secrets.list":
                 hosts = vault.hosts()
-                return protocol.answer(secrets=[{"name": name, "hosts": hosts.get(name, [])}
+                return protocol.answer(secrets=[{"name": name, "hosts": hosts.get(name, []),
+                                                 "tag": self._tag(vault, name)}
                                                 for name in vault.manager.list_secrets()])
             if op in CHANGE_OPS:
                 return self._change(caller, vault, op, request)
@@ -221,6 +229,18 @@ class SecretHost:
                 return protocol.answer(protection="service", count=0, problem=str(e))
             return protocol.failure(E_SECRETS, str(e))
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
+
+    def _tag(self, vault: _Vault, name: str) -> str:
+        """The tag of `secrets.list` (module text): "" when the value cannot be read."""
+        try:
+            record = vault.manager.get_record(name)   # a sign-in record: all of it (its renewals included)
+            value = json.dumps(record, sort_keys=True) if record is not None else vault.manager.get_secret(name)
+        except Exception:  # noqa: BLE001 - an entry that cannot be read has no tag
+            return ""
+        if value is None:
+            return ""
+        return hmac.new(self._tag_key, name.encode("utf-8") + b"\0" + str(value).encode("utf-8"),
+                        hashlib.sha256).hexdigest()[:32]
 
     def _crypto(self, caller: Caller, vault: _Vault, op: str, request: Dict[str, Any],
                 progress: Optional[Callable[..., bool]]) -> Dict[str, Any]:

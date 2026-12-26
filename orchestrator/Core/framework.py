@@ -55,7 +55,6 @@ if TYPE_CHECKING:  # annotations only
     from orchestrator.Core.model_manager import ModelManager
     from orchestrator.Core.orchestrator import LLMOrchestrator
     from orchestrator.Core.rag_manager import RAGManager
-    from orchestrator.Core.secrets_manager import SecretsManager
     from orchestrator.Core.self_healing_manager import SelfHealingManager
     from orchestrator.Core.target_manager import TargetManager
     from orchestrator.store_service.knowledge_client import ServiceKnowledge
@@ -89,7 +88,9 @@ class FrameworkManager:
     Zentrale Instanz, die den Lebenszyklus aller Sub-Systeme steuert.
     """
     
-    def __init__(self, config_file: Optional[str] = None, log_level: Optional[str] = None):
+    def __init__(self, config_file: Optional[str] = None, log_level: Optional[str] = None, interface: str = "cli"):
+        # `interface`: "gui" or "cli", the actor the vault in the store service records each change with (part 3e-2)
+        self.interface = interface
         # 0. Basic Setup (Pfade)
         self.app_root = APP_ROOT
         self.info = FrameworkInfo(installation_path=self.app_root)
@@ -109,7 +110,7 @@ class FrameworkManager:
         self.logger.info(f"Booting {self.info.name} v{self.info.version} ({self.info.edition})...")
 
         # Manager Placeholders (the annotations name the classes of _LAZY; they are not evaluated here)
-        self.secrets_manager: Optional[SecretsManager] = None
+        self.secrets_manager: Any = None   # SecretsManager, or ServiceSecrets once the vault moved (part 3e-2)
         self.docker_manager: Optional[DockerManager] = None
         self.target_manager: Optional[TargetManager] = None
         self.model_manager: Optional[ModelManager] = None
@@ -158,7 +159,11 @@ class FrameworkManager:
             self.logger.info("[Boot Phase 1] Security & Infrastructure")
             
             # 1. Secrets (Keyring) - MUSS ZUERST KOMMEN
-            self.secrets_manager = SecretsManager(self)
+            # The person's own vault, or the vault in the store service once it moved there (part 3e-2).
+            from orchestrator.Core.secret_hosts import hosts_for
+            from orchestrator.store_service.vault_switch import framework_vault
+            self.secrets_manager = framework_vault(self, actor=self.interface,
+                                                   hosts_of=lambda name: hosts_for(name, config=self.config))
             if not self.secrets_manager.initialize():
                 self.init_error = self.secrets_manager.storage_error
                 self.logger.critical("Failed to initialize SecretsManager. Aborting for security reasons.")

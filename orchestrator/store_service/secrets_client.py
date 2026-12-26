@@ -11,8 +11,8 @@ forwarder for calls over HTTP, part 3b; the service's own cryptography, 3c). The
 for the named exceptions (part 3d; Core/secret_entries.HANDOUTS: an ACP agent's keys, the doorbell's MQTT password),
 each handout recorded by the service as an entry of its own; Core/secret_entries.handed_out uses it.
 
-Until the move of the person's vault (part 3e) the framework uses its vault in the person's own account; nothing
-switches to this class before that.
+Once the person's vault moved into the service (part 3e-1), the framework's vault object is this class
+(vault_switch.framework_vault, part 3e-2); before that the framework uses its vault in the person's own account.
 """
 
 from typing import Any, Callable, Dict, List, Optional, Sequence
@@ -37,11 +37,20 @@ class ServiceSecrets:
     service's record; `call` is client.call (the tests give their own)."""
 
     storage_mode = "service"
+    storage_error = None   # SecretsManager's: the service is reached per call, `problem` says why one failed
 
-    def __init__(self, *, actor: str = "cli", call: Optional[Call] = None):
+    def __init__(self, *, actor: str = "cli", call: Optional[Call] = None,
+                 hosts_of: Optional[Callable[[str], List[str]]] = None):
         self.actor = actor
         self._call: Call = call or client.call
+        # The hosts of a secret stored without them (set_secret): the framework gives Core/secret_hosts.hosts_for with
+        # its settings (store_service/vault_switch.framework_vault); without it such a secret keeps none.
+        self.hosts_of = hosts_of
         self.problem = ""   # why the last call did not reach the vault ("" when it did)
+
+    def initialize(self) -> bool:
+        """SecretsManager's start: nothing to open here (the vault is the service's)."""
+        return True
 
     def _try(self, op: str, **fields: Any) -> Optional[Dict[str, Any]]:
         """The service's answer, or None with the reason in `problem` (never a value in it)."""
@@ -54,8 +63,13 @@ class ServiceSecrets:
         return reply
 
     def set_secret(self, key: str, value: str, hosts: Optional[Sequence[str]] = None) -> bool:
-        """Stores `value` under `key` in the service, bound to `hosts` when given (the hosts it may be sent to)."""
-        return self._try("secrets.set", name=key, value=value, hosts=list(hosts or []), actor=self.actor) is not None
+        """Stores `value` under `key` in the service, bound to `hosts` (the hosts it may be sent to). Without `hosts`
+        (the framework's callers: the Secrets window, `llm-cli secrets set`, the Hugging Face dialog) the hosts its use
+        sends it to now are taken (`hosts_of`: Core/secret_hosts.hosts_for, the rule of the move; part 3e-2), so a
+        key stored after the move is sent like one that moved; a name nothing sends keeps none."""
+        if hosts is None:
+            hosts = self.hosts_of(key) if self.hosts_of is not None else []
+        return self._try("secrets.set", name=key, value=value, hosts=list(hosts), actor=self.actor) is not None
 
     def set_record(self, name: str, record: Dict[str, Any], hosts: Optional[Sequence[str]] = None) -> bool:
         return self._try("secrets.set_record", name=name, record=record, hosts=list(hosts or []),
@@ -66,7 +80,8 @@ class ServiceSecrets:
         return self._try("secrets.delete", name=key, actor=self.actor) is not None
 
     def entries(self) -> List[Dict[str, Any]]:
-        """[{name, hosts}] of the stored secrets; [] when the service cannot be reached (`problem` says why)."""
+        """[{name, hosts, tag}] of the stored secrets (`tag` changes with the value, secret_store.py); [] when the
+        service cannot be reached (`problem` says why)."""
         reply = self._try("secrets.list")
         return [dict(e) for e in (reply or {}).get("secrets") or [] if isinstance(e, dict)]
 
@@ -79,6 +94,13 @@ class ServiceSecrets:
             if entry.get("name") == name:
                 return [str(h) for h in entry.get("hosts") or []]
         return []
+
+    def tag(self, name: str) -> str:
+        """The tag of `name` (changes with its value; never the value), "" when it is not stored."""
+        for entry in self.entries():
+            if entry.get("name") == name:
+                return str(entry.get("tag") or "")
+        return ""
 
     def status(self) -> Dict[str, Any]:
         """{protection, count, problem} as the service tells it, or the reason it cannot be reached."""

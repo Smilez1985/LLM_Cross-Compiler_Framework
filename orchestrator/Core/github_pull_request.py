@@ -228,13 +228,23 @@ def pull_body(body: str, assistant: str) -> str:
 
 # --- the token --------------------------------------------------------------------------------------------------------
 
-def pr_token(framework: Any) -> str:
-    """The token that writes: github_pr_token, else a classic token in github_token, else ""."""
-    token = gh.secret_of(framework, gh.PR_SECRET)
-    if token:
-        return token
-    read = gh.secret_of(framework, gh.READ_SECRET)
-    return read if read.startswith(CLASSIC_PREFIX) else ""
+def pr_secret(framework: Any) -> str:
+    """The name of the token that writes: github_pr_token, else a classic token in github_token, else "". With the
+    vault in the store service (part 3e-2) a token's kind cannot be read here: github_token is taken as it is, and
+    GitHub refuses a token that may not write (said as its refusal)."""
+    from orchestrator.Core.secret_send import in_service, stored
+    secrets = getattr(framework, "secrets_manager", None)
+    if stored(secrets, gh.PR_SECRET):
+        return gh.PR_SECRET
+    if secrets is None or not stored(secrets, gh.READ_SECRET):
+        return ""
+    if in_service(secrets):
+        return gh.READ_SECRET
+    try:
+        read = str(secrets.get_secret(gh.READ_SECRET) or "")
+    except Exception:  # noqa: BLE001 - a vault that cannot be read: no token
+        return ""
+    return gh.READ_SECRET if read.startswith(CLASSIC_PREFIX) else ""
 
 
 def writer_for(framework: Any) -> "GitHubWriter":
@@ -245,12 +255,12 @@ def writer_for(framework: Any) -> "GitHubWriter":
     factory = getattr(framework, "github_writer_factory", None)      # tests give a stand-in with a fake network
     if callable(factory):
         return factory()
-    token = pr_token(framework)
-    if not token:
+    secret = pr_secret(framework)
+    if not secret:
         raise PullRequestRefused("No token that may write is stored: a pull request needs a classic GitHub token with "
                                  f"public_repo under the name {gh.PR_SECRET} (or a classic token in "
                                  f"{gh.READ_SECRET}) in the framework's key management.", code="no_token")
-    return GitHubWriter(token)
+    return GitHubWriter(secrets=getattr(framework, "secrets_manager", None), secret=secret)
 
 
 def assistant_of(framework: Any) -> str:
@@ -489,5 +499,5 @@ class GitHubWriter(gh.GitHubReader):
 __all__ = ["ALLOWED", "CLASSIC_PREFIX", "DIFF_CAP", "Forked", "GitHubWriter", "MAX_FILES", "NOT_STATED",
            "OPEN_AT_ONCE", "OpenPull", "Opened", "PlannedFile", "PullRequestRefused", "Pushed", "REFUSED", "STANCES",
            "Stance", "assistant_of", "check_assistant", "check_branch", "check_not_community", "check_path",
-           "check_sha", "check_text", "commit_message", "plan_diff", "pr_token", "pull_body", "require_stance",
+           "check_sha", "check_text", "commit_message", "plan_diff", "pr_secret", "pull_body", "require_stance",
            "stance", "writer_for"]

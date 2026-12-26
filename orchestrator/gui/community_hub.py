@@ -484,8 +484,8 @@ class CommunityHubWindow(QMainWindow):
         self._run(self._public_keys, self._show_keys)
 
     def _public_keys(self) -> str:
-        from orchestrator.Core.community_pack import UserKeys
-        return UserKeys(getattr(self.framework_manager, "secrets_manager", None)).export_public()
+        from orchestrator.Core.person_keys import user_keys
+        return user_keys(getattr(self.framework_manager, "secrets_manager", None)).export_public()
 
     def _show_keys(self, text: str):
         from orchestrator.gui.community_dialogs import PublicKeysDialog

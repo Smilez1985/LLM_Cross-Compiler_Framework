@@ -63,10 +63,10 @@ def test_secrets_are_stored_bound_listed_and_deleted_and_no_answer_carries_a_val
     assert secrets.status() == {"protection": "service", "count": 0, "problem": ""}
     assert secrets.set_secret("hf_token", TOKEN, hosts=["huggingface.co"])
     assert secrets.set_secret("qdrant_api_key", OTHER, hosts=["qdrant.example.org:6333", "qdrant.example.org:6333"])
-    assert secrets.entries() == [{"name": "hf_token", "hosts": ["huggingface.co"]},
-                                 {"name": "qdrant_api_key", "hosts": ["qdrant.example.org:6333"]}]
+    assert [{k: e[k] for k in ("name", "hosts")} for e in secrets.entries()] == [
+        {"name": "hf_token", "hosts": ["huggingface.co"]}, {"name": "qdrant_api_key", "hosts": ["qdrant.example.org:6333"]}]
     assert secrets.hosts("hf_token") == ["huggingface.co"] and secrets.status()["count"] == 2
-    assert secrets.set_secret("hf_token", TOKEN)   # stored again without hosts: the earlier binding is dropped
+    assert secrets.set_secret("hf_token", TOKEN, hosts=[])   # stored again without hosts: the binding is dropped
     assert secrets.hosts("hf_token") == []
     assert secrets.delete_secret("qdrant_api_key") and secrets.list_secrets() == ["hf_token"]
     assert not (folder / HOSTS_FILE).exists(), "no binding left: the record of hosts goes"
@@ -74,6 +74,20 @@ def test_secrets_are_stored_bound_listed_and_deleted_and_no_answer_carries_a_val
     assert reply["deleted"] is False
     every_answer = answers(folder)
     assert TOKEN not in every_answer and OTHER not in every_answer
+
+
+def test_the_tag_changes_with_the_value_and_says_nothing_of_it(vaults):
+    _, _, _, secrets = vaults
+    assert secrets.tag("hf_token") == ""
+    secrets.set_secret("hf_token", TOKEN)
+    first = secrets.tag("hf_token")
+    assert len(first) == 32 and TOKEN not in first
+    secrets.set_secret("hf_token", TOKEN, hosts=["huggingface.co"])
+    assert secrets.tag("hf_token") == first, "the same value, the same tag"
+    secrets.set_secret("hf_token", OTHER)
+    assert secrets.tag("hf_token") not in ("", first)
+    secrets.set_secret("other_name", OTHER)
+    assert secrets.tag("other_name") != secrets.tag("hf_token"), "the name is part of the tag"
 
 
 def test_a_value_is_never_read_back_into_the_persons_process(vaults):
@@ -117,7 +131,8 @@ def test_the_vault_opens_again_in_a_new_service_with_the_same_key(vaults, tmp_pa
     _, folder, _, secrets = vaults
     secrets.set_secret("hf_token", TOKEN, hosts=["huggingface.co"])
     again = ServiceSecrets(call=call_for(SecretHost(tmp_path / "data"), folder))
-    assert again.entries() == [{"name": "hf_token", "hosts": ["huggingface.co"]}]
+    assert [{k: e[k] for k in ("name", "hosts")} for e in again.entries()] == [
+        {"name": "hf_token", "hosts": ["huggingface.co"]}]
     holder = ServiceKeyHolder.for_person(tmp_path / "data", "alice")
     manager = SecretsManager(folder, key_holder=holder)
     assert manager.initialize() and manager.get_secret("hf_token") == TOKEN   # inside the service only
@@ -261,7 +276,8 @@ def test_the_service_routes_the_requests_to_the_callers_folder(tmp_path, monkeyp
     reply = service.handle(ALICE, protocol.request("secrets.set", name="hf_token", value=TOKEN, actor="cli"))
     assert reply == {"protocol": protocol.PROTOCOL, "ok": True, "stored": True, "hosts": []}
     assert service.handle(BOB, protocol.request("secrets.list"))["secrets"] == []
-    assert service.handle(ALICE, protocol.request("secrets.list"))["secrets"] == [{"name": "hf_token", "hosts": []}]
+    listed = service.handle(ALICE, protocol.request("secrets.list"))["secrets"]
+    assert [{k: e[k] for k in ("name", "hosts")} for e in listed] == [{"name": "hf_token", "hosts": []}]
     assert service.handle(ALICE, protocol.request("secrets.read", name="hf_token"))["error"] == protocol.E_UNKNOWN_OP
     assert "secrets.*" in (service_module.__doc__ or "")
 

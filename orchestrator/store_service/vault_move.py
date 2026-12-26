@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional
 
 from orchestrator.store_service import protocol
 
-MARKER = "secrets_moved.json"   # in the person's folder at the service, written once the vault moved
+from orchestrator.store_service.marker import VAULT_MARKER as MARKER   # in the person's folder at the service
 MAX_ENTRIES = 4096
 E_MOVE = "move_failed"          # the move did not happen (what did not match, or why it cannot be made now)
 E_MOVED = "already_moved"       # the person's vault moved already (the marker is there)

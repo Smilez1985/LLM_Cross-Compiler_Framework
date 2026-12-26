@@ -1045,6 +1045,9 @@ class TestReviewFindings:
         class FailingFramework:
             init_error = vault_key.keyring_unavailable("it did not answer within 3 s")
 
+            def __init__(self, interface="cli"):
+                assert interface == "gui"   # the vault in the store service records the GUI as the actor
+
             def initialize(self):
                 return False
 

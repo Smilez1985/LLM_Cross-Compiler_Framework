@@ -433,12 +433,48 @@ def read_way(state_dir: Path, way: Way, key: str, *, account: str = "", team: st
                    fetched.isoformat(timespec="seconds") if fetched else "", old)
 
 
+SERVICE_KEY = "service-tag:"   # a key kept in the store service: this, then the tag of `secrets.list` (part 3e-2)
+
+
 def _secret(framework: Any, name: str) -> str:
+    """The key `name` as read_way takes it: its value from the own vault, or SERVICE_KEY with the service's tag for a
+    key kept in the store service (the tag changes with the key, so a new key is noticed; the value stays there)."""
+    from orchestrator.Core.secret_send import in_service
     secrets = getattr(framework, "secrets_manager", None)
     try:
+        if secrets is not None and in_service(secrets):
+            tag = secrets.tag(name)
+            return SERVICE_KEY + tag if tag else ""
         return str(secrets.get_secret(name) or "") if secrets is not None else ""
     except Exception:  # noqa: BLE001 - a vault that cannot be read: the secret counts as not stored
         return ""
+
+
+def _service_get(secrets: Any, name: str) -> Callable[[str, str], bytes]:
+    """read_way's `get` for a key kept in the store service: the call goes through its forwarder, which puts the key
+    in as Bearer (Core/secret_send.py); a refusal of the provider as the download's would be."""
+    from orchestrator.Core.ecb_rates import user_agent
+    from orchestrator.Core.secret_send import SendFailed, send
+    from orchestrator.utils.download import DownloadError
+
+    def never(*_args: Any) -> Any:
+        raise DownloadError("the key is kept in the store service")
+
+    def get(url: str, _key: str) -> bytes:
+        try:
+            sent = send(secrets, name, "GET", url, request=never,
+                        headers={"User-Agent": user_agent(), "Accept": "application/json"}, limit=MAX_BYTES)
+        except SendFailed as e:
+            raise DownloadError(f"the call through the store service failed: {e}") from None
+        if sent is None:
+            raise DownloadError(f"the secret {name} is not stored")
+        if sent.status != 200:
+            failure = DownloadError(f"the balance: HTTP {sent.status}")
+            failure.status = sent.status
+            failure.retry_after = sent.headers.get("retry-after")   # the server's wait, as it sent it
+            raise failure
+        return sent.body
+    return get
 
 
 def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Optional[datetime] = None,
@@ -495,8 +531,11 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
             out.append(Balance("needs_key", way.provider, docs=way.docs,
                                reason=f"Not read: the setting {XAI_TEAM_SETTING} (xAI's team id) is not set."))
             continue
+        way_get = get
+        if get is None and key.startswith(SERVICE_KEY):
+            way_get = _service_get(getattr(framework, "secrets_manager", None), way.key)
         out.append(read_way(state_dir, way, key, account=account[0] if account else "", team=team,
-                            refresh=refresh, now=now, get=get))
+                            refresh=refresh, now=now, get=way_get))
     return out
 
 

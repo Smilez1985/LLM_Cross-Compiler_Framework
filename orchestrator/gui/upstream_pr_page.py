@@ -166,7 +166,7 @@ class UpstreamPullRequestPage(QWidget):
         self.cb_repo.blockSignals(False)
         if not self.edt_assistant.text():
             self.edt_assistant.setText(pr.assistant_of(self.framework))
-        self.lbl_token.setText(self._t("upstream.pr.token.saved" if pr.pr_token(self.framework)
+        self.lbl_token.setText(self._t("upstream.pr.token.saved" if pr.pr_secret(self.framework)
                                        else "upstream.pr.token.none"))
         self.show_stance()
 

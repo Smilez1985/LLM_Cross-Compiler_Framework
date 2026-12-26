@@ -234,8 +234,8 @@ def _secrets(framework: Any):
 
 def signing_key(framework: Any):
     """The person's own Ed25519 key (community_pack.UserKeys, the key packs are signed with; made on first use)."""
-    from orchestrator.Core.community_pack import UserKeys
-    return UserKeys(_secrets(framework)).signing_key()
+    from orchestrator.Core.person_keys import user_keys
+    return user_keys(_secrets(framework)).signing_key()
 
 
 def own_public_key(framework: Any):
@@ -246,6 +246,13 @@ def own_public_key(framework: Any):
     sm = _secrets(framework)
     if sm is None:
         return None
+    from orchestrator.Core.person_keys import user_keys
+    from orchestrator.Core.secret_send import in_service, stored as is_stored
+    if in_service(sm):   # the key in the store service: its public half, never one made here
+        try:
+            return user_keys(sm).signing_key().public_key() if is_stored(sm, UserKeys.SIGNING_SECRET) else None
+        except Exception:  # noqa: BLE001 - the service cannot be asked: not known as this computer's
+            return None
     try:
         stored = sm.get_secret(UserKeys.SIGNING_SECRET)
         if not stored:

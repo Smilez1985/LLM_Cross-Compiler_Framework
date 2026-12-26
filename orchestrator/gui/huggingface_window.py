@@ -224,7 +224,8 @@ class AskTokenDialog(QDialog):
         # Try to pre-fill from secrets if available
         # Accessing secrets via parent's framework reference if possible, else skip
         self.framework = getattr(parent, 'framework_manager', None) if parent else None
-        if self.framework and self.framework.secrets_manager:
+        from orchestrator.Core.secret_send import in_service
+        if self.framework and self.framework.secrets_manager and not in_service(self.framework.secrets_manager):
             stored = self.framework.secrets_manager.get_secret("hf_token")
             if stored:
                 self.token_input.setText(stored)

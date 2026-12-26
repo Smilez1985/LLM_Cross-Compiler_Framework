@@ -228,9 +228,17 @@ _LIMITS_LOCK = threading.Lock()
 
 @dataclass
 class GitHubReader:
+    """GitHub's REST API. The token is `token` itself (the tests), or the secret named `secret` in the vault `secrets`,
+    sent through Core/secret_send.py: read here from the person's own vault, sent by the store service from the vault
+    there (part 3e-2), so its value never comes into this process."""
     token: str = ""
     http: Http = field(default=_requests_http)
     clock: Callable[[], float] = field(default=time.time)
+    secrets: Any = None
+    secret: str = ""
+
+    def has_token(self) -> bool:
+        return bool(self.token or self.secret)
 
     def _headers(self, accept: str = "application/vnd.github+json") -> Dict[str, str]:
         from orchestrator.Core.ecb_rates import user_agent
@@ -238,6 +246,30 @@ class GitHubReader:
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
+
+    def _send_http(self, method: str, url: str, headers: Dict[str, str], data: Optional[bytes]) -> Answer:
+        """The call, with the stored secret when the reader names one (module text of the class)."""
+        if self.token or not self.secret:
+            return self.http(method, url, headers, data)
+        from orchestrator.Core.secret_send import SendFailed, Sent, send
+
+        def own(m: str, u: str, h: Dict[str, str], b: Optional[bytes]) -> Sent:
+            answer = self.http(m, u, h, b)
+            return Sent(answer.status, answer.headers, answer.body)
+        for _ in range(3):
+            try:
+                sent = send(self.secrets, self.secret, method, url, request=own, headers=headers, body=data,
+                            limit=READ_CAP)
+            except SendFailed as e:
+                raise UpstreamError(f"The call through the store service failed: {e}") from None
+            if sent is None:   # the secret went away: GitHub's anonymous limits
+                return self.http(method, url, headers, data)
+            location = sent.headers.get("location", "")
+            if sent.status in (301, 302, 307, 308) and location.startswith(API + "/"):
+                url = location   # a renamed repository: GitHub moves the call within its API
+                continue
+            return Answer(sent.status, sent.headers, sent.body)
+        raise UpstreamError("GitHub moved the call more than twice.")
 
     def _call(self, kind: str, method: str, path: str, *, accept: str = "application/vnd.github+json",
               body: Optional[Dict[str, Any]] = None, ok: Tuple[int, ...] = (200,)) -> Answer:
@@ -253,7 +285,7 @@ class GitHubReader:
         if data is not None:
             headers["Content-Type"] = "application/json"
         try:
-            answer = self.http(method, API + path, headers, data)
+            answer = self._send_http(method, API + path, headers, data)
         except UpstreamError:
             raise
         except Exception as e:  # noqa: BLE001 - the network: said plainly, never retried by itself
@@ -263,7 +295,7 @@ class GitHubReader:
             if wait is not None:
                 with _LIMITS_LOCK:
                     _LIMITS[kind] = self.clock() + wait
-                hint = "" if self.token else " A GitHub token in the key management raises the limit."
+                hint = "" if self.has_token() else " A GitHub token in the key management raises the limit."
                 raise UpstreamError(f"GitHub's limit is reached; it allows the next call in {wait} seconds.{hint}",
                                     code="rate_limited", wait=wait, status=answer.status)
         if answer.status not in ok:
@@ -387,17 +419,11 @@ class GitHubReader:
 
 # --- the framework's side ---------------------------------------------------------------------------------------------
 
-def secret_of(framework: Any, name: str) -> str:
+def read_secret(framework: Any) -> str:
+    """The name of the token for reading: github_token, else github_pr_token, else "" (GitHub's anonymous limits)."""
+    from orchestrator.Core.secret_send import stored
     secrets = getattr(framework, "secrets_manager", None)
-    try:
-        return str(secrets.get_secret(name) or "") if secrets is not None else ""
-    except Exception:  # noqa: BLE001 - a vault that cannot be read: the secret counts as not stored
-        return ""
-
-
-def read_token(framework: Any) -> str:
-    """The token for reading: github_token, else github_pr_token, else none (GitHub's anonymous limits)."""
-    return secret_of(framework, READ_SECRET) or secret_of(framework, PR_SECRET)
+    return next((name for name in (READ_SECRET, PR_SECRET) if stored(secrets, name)), "")
 
 
 def reader_for(framework: Any) -> GitHubReader:
@@ -406,7 +432,9 @@ def reader_for(framework: Any) -> GitHubReader:
     if offline_mode(getattr(framework, "config", None)):
         raise UpstreamError("Offline mode: GitHub is not asked.", code="offline")
     factory = getattr(framework, "github_reader_factory", None)      # tests give a stand-in with a fake network
-    return factory() if callable(factory) else GitHubReader(read_token(framework))
+    if callable(factory):
+        return factory()
+    return GitHubReader(secrets=getattr(framework, "secrets_manager", None), secret=read_secret(framework))
 
 
 def prepare_question(question: str, framework: Any) -> str:
@@ -434,5 +462,5 @@ def target(framework: Any, repository: str = "", question: str = "") -> Tuple[st
 
 __all__ = ["API", "Answer", "ChangedFile", "Comment", "GitHubReader", "Hit", "Issue", "ItemKind", "KINDS", "PR_SECRET",
            "Pull", "READ_SECRET", "RULE_FILES", "Rules", "RuleFile", "STATES", "SearchResult", "UpstreamError",
-           "manifest_repositories", "prepare_question", "read_token", "reader_for", "repositories_for", "resolve",
-           "secret_of", "target"]
+           "manifest_repositories", "prepare_question", "read_secret", "reader_for", "repositories_for", "resolve",
+           "target"]

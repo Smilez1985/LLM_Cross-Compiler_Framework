@@ -6678,9 +6678,10 @@ def _auth_service(ctx: FrameworkContext):
     else:
         from types import SimpleNamespace
         from orchestrator.Core.config_manager import ConfigManager
-        from orchestrator.Core.secrets_manager import SecretsManager
+        from orchestrator.store_service.vault_switch import framework_vault
         config = ConfigManager(ctx.config_path)
-        secrets = SecretsManager(SimpleNamespace(config=config))
+        from orchestrator.Core.secret_hosts import hosts_for
+        secrets = framework_vault(SimpleNamespace(config=config), hosts_of=lambda name: hosts_for(name, config=config))
         secrets.initialize()  # a failure stays in secrets.storage_error and is reported where a secret is needed
     try:
         return SignIn(config, secrets, http_client=ctx.http_client)
@@ -14304,10 +14305,11 @@ def zoo_export(ctx: FrameworkContext, kind: str, source: Optional[str], author: 
 @pass_context
 def zoo_keys(ctx: FrameworkContext):
     """Show your public keys: give them to people who send you encrypted packs or check your signed packs"""
-    from orchestrator.Core.community_pack import PackError, UserKeys
+    from orchestrator.Core.community_pack import PackError
     ctx.require_framework()
     try:
-        click.echo(UserKeys(ctx.manager.secrets_manager).export_public(), nl=False)
+        from orchestrator.Core.person_keys import user_keys
+        click.echo(user_keys(ctx.manager.secrets_manager).export_public(), nl=False)
     except PackError as e:
         _zoo_fail(e)
 

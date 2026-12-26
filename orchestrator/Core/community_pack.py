@@ -659,7 +659,8 @@ class BoardSigner:
 
 def board_signer(secrets_manager: Any) -> BoardSigner:
     """The framework's board signer: the person's Ed25519 signing key from the encrypted secrets store (UserKeys,
-    created on first use as for packs). PackError with the reason when the store is not available."""
+    created on first use as for packs). PackError with the reason when the store is not available. The framework asks
+    Core/person_keys.board_signer, which takes the key in the store service once the vault moved (part 3e-2)."""
     return BoardSigner(UserKeys(secrets_manager).signing_key())
 
 

@@ -1224,9 +1224,19 @@ class CommunityManager:
         if is_encrypted_pack(data):
             # Your own age identity is read (and made on first use) only for a pack encrypted to keys, after its
             # signature was checked: a passphrase pack opened without the passphrase asks for it.
-            own_identity = UserKeys(self._secrets()).age_identity if passphrase is None and identity is None else None
-            data, sender = decrypt_pack(data, identity=identity, passphrase=passphrase,
-                                        trusted_senders=trusted_senders, identity_loader=own_identity)
+            # With the vault in the store service the pack's payload is opened there (part 3e-2): the identity
+            # never comes into this process.
+            from orchestrator.Core.person_keys import user_keys
+            from orchestrator.Core.secret_send import in_service
+            own = passphrase is None and identity is None
+            secrets = self._secrets() if own else None
+            if own and in_service(secrets):
+                data, sender = decrypt_pack(data, passphrase=passphrase, trusted_senders=trusted_senders,
+                                            opener=user_keys(secrets).decrypt)
+            else:
+                own_identity = UserKeys(secrets).age_identity if own else None
+                data, sender = decrypt_pack(data, identity=identity, passphrase=passphrase,
+                                            trusted_senders=trusted_senders, identity_loader=own_identity)
         elif trusted_senders is not None:
             raise PackError("Trusted senders apply only to encrypted packs; this pack is not encrypted (its author "
                             "signature is shown in the summary).")
@@ -1820,7 +1830,8 @@ class CommunityManager:
             problems = self._validate(manifest, root, notes, exporting=True)
             if problems:
                 raise PackError("The pack would be rejected:\n- " + "\n- ".join(problems[:20]))
-            key = UserKeys(self._secrets()).signing_key()
+            from orchestrator.Core.person_keys import user_keys
+            key = user_keys(self._secrets()).signing_key()   # the vault's, or the one in the store service
             signature = sign_manifest(manifest, key)
             data = write_pack(root, manifest, signature)
             encrypted = bool(recipients) or passphrase is not None

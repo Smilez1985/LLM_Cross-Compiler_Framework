@@ -1105,7 +1105,8 @@ class TestGuiHelpers:
         class FailingFramework:
             init_error = vault_key.keyring_unavailable("it did not answer within 3 s")
 
-            def __init__(self):
+            def __init__(self, interface="cli"):
+                assert interface == "gui"   # the GUI is the actor of the vault in the store service
                 self.config = ConfigManager(tmp_path / "cfg")
 
             def initialize(self):
@@ -1131,7 +1132,8 @@ class TestGuiHelpers:
                   vault_key.StorageUnavailable("storage.mode_mismatch", "The vault is protected with 'keyring'.")]
 
         class FailingFramework:
-            def __init__(self):
+            def __init__(self, interface="cli"):
+                assert interface == "gui"
                 self.config = ConfigManager(tmp_path / "cfg")
                 self.init_error = errors.pop(0)
 

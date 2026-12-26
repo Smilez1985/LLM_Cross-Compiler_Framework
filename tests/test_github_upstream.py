@@ -100,7 +100,7 @@ def framework(github):
     config = Config(offline_mode=False, ai_security_level="STRICT")
     fw = SimpleNamespace(config=config, secrets=secrets,
                          secrets_manager=SimpleNamespace(get_secret=lambda name: secrets.get(name)))
-    fw.github_reader_factory = lambda: GitHubReader(gh.read_token(fw), http=github)
+    fw.github_reader_factory = lambda: GitHubReader(secrets=fw.secrets_manager, secret=gh.read_secret(fw), http=github)
     return fw
 
 
@@ -217,11 +217,11 @@ class TestFrameworkSide:
         assert e.value.code == "offline" and github.calls == []
 
     def test_the_read_token_falls_back_to_the_pull_request_token(self, framework):
-        assert gh.read_token(framework) == ""
+        assert gh.read_secret(framework) == ""
         framework.secrets["github_pr_token"] = "b"
-        assert gh.read_token(framework) == "b"
+        assert gh.read_secret(framework) == "github_pr_token"
         framework.secrets["github_token"] = "a"
-        assert gh.read_token(framework) == "a"
+        assert gh.read_secret(framework) == "github_token"
 
     def test_the_token_is_a_known_secret_with_texts_in_both_languages(self):
         from orchestrator.Core.secret_entries import KNOWN_SECRETS

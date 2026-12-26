@@ -720,8 +720,14 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
     def signer_id(cm) -> str:
         """The key id of the person's existing signing key; a key is never created here."""
         from orchestrator.Core.community_pack import UserKeys, key_id
+        from orchestrator.Core.person_keys import user_keys
+        from orchestrator.Core.secret_send import in_service, stored as is_stored
         secrets = cm._secrets()
         stored = None
+        if in_service(secrets):   # the key in the store service: only its public half comes here
+            if is_stored(secrets, UserKeys.SIGNING_SECRET):
+                return key_id(user_keys(secrets).signing_key().public_key())
+            secrets = None
         try:
             stored = secrets.get_secret(UserKeys.SIGNING_SECRET) if secrets is not None else None
         except Exception:  # noqa: BLE001 - an unreadable store is no key

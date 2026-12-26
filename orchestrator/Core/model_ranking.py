@@ -362,13 +362,47 @@ def fetch_for_person(framework: Any, source: str, actor: str) -> Ranking:
     """`llm-cli ditto archive ranking --fetch SOURCE` and the archive window's Fetch: the person's key from the
     framework's secrets where the source needs one, the offline rule from its settings; kept on this computer."""
     require_person(actor)
+    from orchestrator.Core.secret_send import in_service, stored
     key = None
+    get: Optional[Callable[[str, Dict[str, str]], bytes]] = None
     if source in SOURCES and SOURCES[source].needs_key:
         secrets = getattr(framework, "secrets_manager", None)
-        key = secrets.get_secret(SECRET) if secrets is not None else None
-    ranking = fetch(source, actor, key=key, config=getattr(framework, "config", None))
+        if in_service(secrets):   # the vault in the store service sends the key itself (part 3e-2)
+            if stored(secrets, SECRET):
+                key = IN_SERVICE
+                get = _service_get(secrets, SOURCES[source].label)
+        else:
+            key = secrets.get_secret(SECRET) if secrets is not None else None
+    ranking = fetch(source, actor, key=key, config=getattr(framework, "config", None), get=get)
     save(state_dir_of(framework), ranking)
     return ranking
+
+
+IN_SERVICE = "(kept in the store service)"   # the key's stand-in where the service sends it
+
+
+def _service_get(secrets: Any, label: str) -> Callable[[str, Dict[str, str]], bytes]:
+    """`get` of fetch() for a key kept in the store service: the request goes through its forwarder, which puts the
+    key into x-api-key (Core/secret_send.py)."""
+    from orchestrator.Core.secret_send import SendFailed, send
+
+    def never(*_args: Any) -> Any:
+        raise RankingError("The key is kept in the store service.")
+
+    def get(url: str, headers: Dict[str, str]) -> bytes:
+        rest = {k: v for k, v in headers.items() if k.lower() != "x-api-key"}
+        try:
+            sent = send(secrets, SECRET, "GET", url, request=never, headers=rest,
+                        put={"header": "x-api-key", "prefix": ""}, limit=MAX_BYTES)
+        except SendFailed as e:
+            raise RankingError(f"The {label} could not be fetched: {e}") from None
+        if sent is None:
+            raise RankingError(f"The {label} needs your own key from Artificial Analysis (stored as the secret "
+                               f"{SECRET}).")
+        if sent.status != 200:
+            raise RankingError(f"The {label} could not be fetched: HTTP {sent.status}")
+        return sent.body
+    return get
 
 
 def summary_lines(ranking: Optional[Ranking], top: int = 5) -> List[str]:

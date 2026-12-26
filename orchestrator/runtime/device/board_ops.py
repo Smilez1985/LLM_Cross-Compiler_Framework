@@ -581,12 +581,12 @@ def framework_signer(framework=None, state_dir=None):
     so: NO_FRAMEWORK_STORE). None when no store can give it; a board whose root step installed the framework's
     signing key then refuses what this framework sends, with the reason."""
     try:
-        from orchestrator.Core.community_pack import board_signer
+        from orchestrator.Core.person_keys import board_signer   # either vault's key (part 3e-2)
         if framework is not None:
             secrets = getattr(framework, "secrets_manager", None)
         elif state_dir is not None:
-            from orchestrator.Core.secrets_manager import SecretsManager
-            secrets = SecretsManager(Path(state_dir))
+            from orchestrator.store_service.vault_switch import framework_vault
+            secrets = framework_vault(Path(state_dir))
             init = getattr(secrets, "initialize", None)
             if callable(init):
                 init()

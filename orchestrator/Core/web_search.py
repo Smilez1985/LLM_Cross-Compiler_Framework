@@ -136,6 +136,7 @@ class Provider:
     build: Callable[[str, int, str, Dict[str, Any]], Request]
     parse: Callable[[Any], List[Tuple[str, str, str]]]
     needs: Tuple[str, ...] = ()     # extra settings it needs (Bright Data's zone)
+    put: Tuple[str, str] = ("Authorization", "Bearer ")   # the header the key goes into, and its prefix
 
     @property
     def secret(self) -> str:
@@ -189,16 +190,19 @@ PROVIDERS: Dict[str, Provider] = {p.name: p for p in (
     Provider("tavily", "Tavily", _tavily,
              lambda d: _rows(d.get("results") if isinstance(d, dict) else None, "url", "title", "content")),
     Provider("exa", "Exa", _exa,
-             lambda d: _rows(d.get("results") if isinstance(d, dict) else None, "url", "title", "text")),
+             lambda d: _rows(d.get("results") if isinstance(d, dict) else None, "url", "title", "text"),
+             put=("x-api-key", "")),
     Provider("brightdata", "Bright Data SERP API", _brightdata, _parse_brightdata,
              needs=("web_search_brightdata_zone",)),
     Provider("serper", "Serper", _serper,
-             lambda d: _rows(d.get("organic") if isinstance(d, dict) else None, "link", "title", "snippet")),
+             lambda d: _rows(d.get("organic") if isinstance(d, dict) else None, "link", "title", "snippet"),
+             put=("X-API-KEY", "")),
     Provider("searchapi", "SearchApi", _searchapi,
              lambda d: _rows(d.get("organic_results") if isinstance(d, dict) else None, "link", "title", "snippet")),
     Provider("brave", "Brave Search", _brave,
              lambda d: _rows(((d.get("web") or {}).get("results")) if isinstance(d, dict) else None, "url", "title",
-                             "description")),
+                             "description"),
+             put=("X-Subscription-Token", "")),
 )}
 
 
@@ -365,15 +369,22 @@ def _http_problem(status: int, searxng: bool = False) -> str:
 
 class WebSearch:
     """The search. `config`: the framework's settings (get(key, default)); `secret_of(name)`: the person's key or None;
-    `fetch(request) -> Response`: the network; `reach(url, config)`: offline mode's check (check_reach)."""
+    `fetch(request) -> Response`: the network; `reach(url, config)`: offline mode's check (check_reach).
+    `send_secret(provider, request) -> Response` sends an API's request whose key the framework never reads (the vault
+    in the store service, Core/secret_send.py, part 3e-2): the request is built without the key, and `has_secret(name)`
+    says whether one is stored."""
 
     def __init__(self, config: Any, secret_of: Callable[[str], Optional[str]], fetch: Optional[Callable] = None,
                  reach: Optional[Callable] = None, table: Optional[Dict[str, Any]] = None,
-                 time_limit: float = TIME_LIMIT, engine: Optional[Callable[[], Any]] = None):
+                 time_limit: float = TIME_LIMIT, engine: Optional[Callable[[], Any]] = None,
+                 send_secret: Optional[Callable[["Provider", Request], Response]] = None,
+                 has_secret: Optional[Callable[[str], bool]] = None):
         """`engine()`: a context manager that has the search engine running inside it (Running of Core/searxng_native.py or
         ContainerRunning of Core/searxng_setup.py): used around the SearXNG way when the address is of this computer."""
         self.config, self.secret_of, self.table, self.time_limit = config, secret_of, table, time_limit
         self.engine = engine
+        self.send_secret = send_secret
+        self.has_secret = has_secret or (lambda name: bool((secret_of(name) or "").strip()))
         self.fetch = fetch or (lambda request: default_fetch(request, config, time_limit))
         self._reach = reach
 
@@ -474,7 +485,7 @@ class WebSearch:
     def _provider_problem(self, provider: Provider) -> str:
         if self.offline():
             return "offline mode reaches no search API"
-        if not (self.secret_of(provider.secret) or "").strip():
+        if not self.has_secret(provider.secret):
             return NO_KEY.format(name=provider.secret)
         for key in provider.needs:
             if not str(self._setting(key, "") or "").strip():
@@ -523,9 +534,14 @@ class WebSearch:
 
     def _api(self, name: str, query: str, count: int) -> List[Tuple[str, str, str]]:
         provider = PROVIDERS[name]
-        key = (self.secret_of(provider.secret) or "").strip()
         extra = {k: self._setting(k, "") for k in provider.needs}
-        response = self.fetch(provider.build(query, count, key, extra))
+        if self.send_secret is not None:
+            request = provider.build(query, count, "", extra)
+            request.headers = {k: v for k, v in request.headers.items() if k.lower() != provider.put[0].lower()}
+            response = self.send_secret(provider, request)
+        else:
+            key = (self.secret_of(provider.secret) or "").strip()
+            response = self.fetch(provider.build(query, count, key, extra))
         if response.status != 200:
             raise WayError(f"{provider.label}: {_http_problem(response.status)}")
         data = response.json()
@@ -594,14 +610,44 @@ def engine_for(framework: Any) -> Optional[Callable[[], Any]]:
 def for_framework(framework: Any, fetch: Optional[Callable] = None) -> WebSearch:
     """The search of `framework`: its settings, and the person's keys from its secrets store (a store that is not there
     or cannot be read has no keys)."""
+    from orchestrator.Core.secret_send import in_service, stored
     manager = getattr(framework, "secrets_manager", None)
+    config = getattr(framework, "config", None)
+    if in_service(manager):   # the vault in the store service: it sends the key itself (part 3e-2)
+        return WebSearch(config, lambda name: None, fetch=fetch, engine=engine_for(framework),
+                         send_secret=lambda provider, request: send_through_service(manager, provider, request),
+                         has_secret=lambda name: stored(manager, name))
 
     def secret_of(name: str) -> Optional[str]:
         try:
             return manager.get_secret(name) if manager is not None else None
         except Exception:  # noqa: BLE001 - an unreadable store has no key
             return None
-    return WebSearch(getattr(framework, "config", None), secret_of, fetch=fetch, engine=engine_for(framework))
+    return WebSearch(config, secret_of, fetch=fetch, engine=engine_for(framework))
+
+
+def send_through_service(manager: Any, provider: Provider, request: Request) -> Response:
+    """A search API's request sent by the store service with the key stored for it (never read here)."""
+    import json
+    from orchestrator.Core.secret_send import SendFailed, send
+    url = request.url + ("?" + urlencode(request.params) if request.params else "")
+    headers = {"User-Agent": "llmcf-web-search", **request.headers}
+    body = None
+    if request.body is not None:
+        body = json.dumps(request.body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+
+    def never(*_args: Any) -> Any:   # the own vault's path is not this one
+        raise WayError("the key is kept in the store service")
+    try:
+        sent = send(manager, provider.secret, request.method, url, request=never, headers=headers, body=body,
+                    put={"header": provider.put[0], "prefix": provider.put[1]}, seconds=TIME_LIMIT,
+                    limit=MAX_BODY + 1)
+    except SendFailed as e:
+        raise WayError(f"the request through the store service failed ({e})") from None
+    if sent is None:
+        raise WayError(NO_KEY.format(name=provider.secret))
+    return Response(sent.status, sent.body[:MAX_BODY].decode("utf-8", errors="replace"))
 
 
 def _names(value: Any, allowed: Sequence[str], what: str) -> List[str]:
@@ -654,7 +700,7 @@ def status(search: WebSearch) -> Dict[str, Any]:
     return {"ways": search.ways(), "address": search.address(), "offline": search.offline(),
             "engine": str(search._setting("web_search_engine", "") or ""),
             "apis": [{"name": p.name, "label": p.label, "listed": p.name in search.providers(),
-                      "key_saved": bool((search.secret_of(p.secret) or "").strip()), "secret": p.secret,
+                      "key_saved": search.has_secret(p.secret), "secret": p.secret,
                       "needs": list(p.needs)} for p in PROVIDERS.values()]}
 
 
