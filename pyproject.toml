@@ -176,7 +176,7 @@ extra-paths = ["scripts", "targets/_template/scripts"]
 allowed-unresolved-imports = ["jinja2", "jinja2.**", "onnx", "rknn.**", "rkllm.**"]
 
 [build-system]
-requires = ["uv_build>=0.11.32,<0.14"]
+requires = ["uv_build>=0.11.32,<0.15"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
