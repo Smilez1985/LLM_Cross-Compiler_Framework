@@ -82,6 +82,9 @@ class KnowledgeCleared:
 
 STORE_EDGE = "qdrant-edge"   # the setting knowledge_store: Qdrant Edge, the standard
 STORE_VAULT = "vault"         # or the Markdown vault (rag/vault_store.py)
+QDRANT_SECRET = "qdrant_api_key"   # the Qdrant server's API key in the credential vault
+QDRANT_SERVICE_KEY = "llmcf-store:" + QDRANT_SECRET   # its stand-in once it is kept in the store service (no secret)
+QDRANT_TIMEOUT = 10   # seconds, qdrant-client's requests (and the forwarder's when the key is kept in the service)
 COLLECTION_NAME = "framework_knowledge"  # alias of the active collection (one collection per embedding model)
 MIN_SPARSE_QUERY_TOKENS = 3  # shorter queries use the dense ranking only, unless they hold an identifier
 _IDENTIFIER = re.compile(r"\d|_|[A-Z]{2,}|\w[.-]\w")  # E2041, GGML_CUDA, RKNN, librkllmrt.so
@@ -637,8 +640,12 @@ class RAGManager:
         key = None
         secrets_manager = getattr(self.framework, "secrets_manager", None)
         if secrets_manager is not None:
+            from orchestrator.Core.secret_send import in_service, stored
             try:
-                key = secrets_manager.get_secret("qdrant_api_key")
+                if in_service(secrets_manager):   # kept in the store service: its stand-in (_server_options)
+                    key = QDRANT_SERVICE_KEY if stored(secrets_manager, QDRANT_SECRET) else None
+                else:
+                    key = secrets_manager.get_secret(QDRANT_SECRET)
             except Exception:
                 key = None
         if not (host == "localhost" or (ip is not None and ip.is_loopback)):
@@ -649,6 +656,21 @@ class RAGManager:
                 raise KnowledgeBaseError(f"Use https for the Qdrant server at {host}, so the API key is not "
                                          "sent in clear text.")
         return key or None
+
+    def _server_options(self, url: str, key: Optional[str]) -> Dict[str, Any]:
+        """qdrant-client's connection options for `url`: offline mode's (_offline_server_options); with the API key
+        kept in the store service llmcf-store (part 3e-2c), every request goes through its forwarder, which puts the
+        key in as `api-key` and sends it only to the host it was stored for, at the addresses it checks when it
+        connects (the stand-in qdrant-client sends is not sent on)."""
+        options = self._offline_server_options(url)   # offline mode: only a Qdrant server in the own network
+        if key != QDRANT_SERVICE_KEY:
+            return options
+        import httpx
+
+        from orchestrator.store_service.forward_client import service_transport
+        return {**options, "check_compatibility": False, "trust_env": False,
+                "transport": service_transport(httpx, QDRANT_SECRET, put={"header": "api-key", "prefix": ""},
+                                               timeout=QDRANT_TIMEOUT)}
 
     def _offline_now(self) -> bool:
         """Offline mode (the setting offline_mode) as a Qdrant server client is opened under it."""
@@ -686,8 +708,8 @@ class RAGManager:
             from qdrant_client import QdrantClient
 
             from orchestrator.rag.client_store import ClientKnowledgeStore
-            pinned = self._offline_server_options(url)   # offline mode: only a Qdrant server in the own network
-            client = QdrantClient(url=url, api_key=self._server_api_key(url), timeout=10, **pinned)
+            key = self._server_api_key(url)
+            client = QdrantClient(url=url, api_key=key, timeout=QDRANT_TIMEOUT, **self._server_options(url, key))
             client.get_collections()  # fail now, not on the first search
             return client, True, ClientKnowledgeStore
         return self._open_local()

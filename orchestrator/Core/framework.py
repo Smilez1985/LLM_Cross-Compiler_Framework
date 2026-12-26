@@ -160,10 +160,9 @@ class FrameworkManager:
             
             # 1. Secrets (Keyring) - MUSS ZUERST KOMMEN
             # The person's own vault, or the vault in the store service once it moved there (part 3e-2).
-            from orchestrator.Core.secret_hosts import hosts_for
+            from orchestrator.Core.secret_hosts import framework_hosts
             from orchestrator.store_service.vault_switch import framework_vault
-            self.secrets_manager = framework_vault(self, actor=self.interface,
-                                                   hosts_of=lambda name: hosts_for(name, config=self.config))
+            self.secrets_manager = framework_vault(self, actor=self.interface, hosts_of=framework_hosts(self.config))
             if not self.secrets_manager.initialize():
                 self.init_error = self.secrets_manager.storage_error
                 self.logger.critical("Failed to initialize SecretsManager. Aborting for security reasons.")

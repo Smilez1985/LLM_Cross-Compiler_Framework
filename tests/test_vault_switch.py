@@ -388,7 +388,9 @@ class TestStoringAfterTheMove:
         from pathlib import Path
         source = (Path(__file__).resolve().parents[1] / "orchestrator" / "Core" / "framework.py").read_text(
             encoding="utf-8")
-        assert "hosts_of=lambda name: hosts_for(name, config=self.config)" in source
+        assert "hosts_of=framework_hosts(self.config)" in source
+        cli = (Path(__file__).resolve().parents[1] / "orchestrator" / "cli.py").read_text(encoding="utf-8")
+        assert "hosts_of=framework_hosts(config)" in cli
 
     def test_the_gui_starts_the_framework_as_the_gui(self):
         from pathlib import Path

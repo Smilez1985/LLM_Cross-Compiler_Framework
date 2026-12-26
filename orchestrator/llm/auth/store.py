@@ -15,6 +15,15 @@ CredentialStore: the providers' credentials on top of the credential vault (Secr
   and the vault can be read (a variable never stands in for a key the vault cannot show), for a method that binds
   keys only at the preset's own address, and always reported as their source (R8). Nothing here writes them to
   the vault.
+- With the vault in the store service llmcf-store (part 3e-2c of step 3 of the account llmcf, docs/DESIGN.md, Secrets,
+  sign-in and accounts; decision round 160) no key or record is read here: a stored one is found by the service's
+  list and given as its stand-in (service_key: "llmcf-store:" and its name, no secret), which the client of the call
+  sends through the service's forwarder (llm/client.py); the service puts the key in, renews an OAuth sign-in, and
+  sends it only to the hosts it was stored for. A key or record stored from here gets those hosts with it: the
+  vault's client takes them by the rule of the move (Core/secret_hosts.framework_hosts: the origin it is stored for,
+  which is passed with it, else the preset's address, and the balance ways that take the call's key). A key stored
+  without an origin is not bound to another one there (its value stays in the service): it goes
+  only to the hosts it was stored for.
 """
 
 import json
@@ -36,6 +45,8 @@ from orchestrator.utils.file_lock import LockTimeout, file_lock
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 
+SERVICE_PREFIX = "llmcf-store:"   # the stand-in of a credential kept in the store service: this, then its name
+SERVICE_RECORD = "service"        # get_record's kind for a record kept there (its content stays in the service)
 METADATA_FILE = "auth.json"
 METADATA_VERSION = 1
 SIGNED_OUT = "signed_out"
@@ -63,6 +74,19 @@ def vault_name(provider: str, method: str, origin: Optional[str] = None) -> str:
         raise auth_error("auth.field_invalid", provider=provider,
                          message=f"The provider id '{provider}' cannot name a stored credential: use lower-case "
                                  "letters, digits, '.', '_' or '-' (at most 64) in your llm_providers.yml.") from None
+
+
+def service_key(name: str) -> str:
+    """The stand-in for the credential `name` kept in the store service (module text); no secret."""
+    return SERVICE_PREFIX + name
+
+
+def service_name(value: Any) -> Optional[str]:
+    """The name in the store service a stand-in (service_key) names, else None."""
+    text = value.get_secret_value() if isinstance(value, SecretStr) else value
+    if not isinstance(text, str) or not text.startswith(SERVICE_PREFIX):
+        return None
+    return text[len(SERVICE_PREFIX):] or None
 
 
 def display_origin(url: Optional[str]) -> str:
@@ -123,12 +147,35 @@ class CredentialStore:
         return all(callable(getattr(self.secrets, name, None)) for name in ("get_record", "set_record",
                                                                             "delete_secret"))
 
+    @property
+    def in_service(self) -> bool:
+        """The vault is the store service's client (store_service/secrets_client.ServiceSecrets; module text):
+        nothing is read, a stored credential is its stand-in. Never the service's own vault, which reads its values
+        (the forwarder's renewal)."""
+        return getattr(self.secrets, "values_stay_in_service", False) is True
+
+    def _service_stored(self, name: str) -> bool:
+        return name in self.secrets.list_secrets()
+
+    def _set_record(self, name: str, record: Dict[str, Any], origin: Optional[str]) -> bool:
+        """set_record; in the store service with the origin it is stored for, from which its client takes the hosts
+        it is sent to (module text)."""
+        if self.in_service:
+            return bool(self.secrets.set_record(name, record, origin=origin))
+        return bool(self.secrets.set_record(name, record))
+
     def _warn_once(self, key: str, message: str) -> None:
         if key not in self._warned:
             self._warned.add(key)
             self.logger.warning(message)
 
     def _read_secret(self, name: str) -> Optional[str]:
+        if self.in_service:   # its stand-in when one is stored (module text)
+            try:
+                return service_key(name) if self._service_stored(name) else None
+            except Exception as e:  # noqa: BLE001 - the service cannot be asked: the credential counts as not stored
+                self._warn_once(f"read:{name}", f"Could not ask the store service for {name}: {type(e).__name__}")
+                return None
         getter = getattr(self.secrets, "get_secret", None)
         if not callable(getter):
             return None
@@ -267,6 +314,8 @@ class CredentialStore:
     # --- records --------------------------------------------------------------------------------------------
     def get_record(self, provider: str, method: str, origin: Optional[str] = None) -> Optional[Dict[str, Any]]:
         name = vault_name(provider, method, origin)
+        if self.in_service:   # its content stays in the service: only that one is stored there
+            return {"kind": SERVICE_RECORD} if self._read_secret(name) else None
         if self.records_supported:
             try:
                 record = self.secrets.get_record(name)
@@ -284,7 +333,7 @@ class CredentialStore:
         if not self.records_supported:
             raise auth_error("storage.write_failed", provider=provider,
                              message="This credential store cannot hold sign-in records.")
-        if not self.secrets.set_record(vault_name(provider, method, origin), record):
+        if not self._set_record(vault_name(provider, method, origin), record, origin):
             raise self._failure(provider)
         cleared = {"state": None, "signed_out_at": None, "signed_out_reason": None}
         self.update_metadata(provider, method, {**cleared, **(metadata or {})}, origin, replace=replace_metadata)
@@ -344,11 +393,11 @@ class CredentialStore:
 
     def _adopt(self, preset: Any, spec: AuthMethodSpec, value: str, origin: str) -> bool:
         """Binds a key stored without an origin to `origin` (moves it to the bound name)."""
-        if not self.records_supported:
+        if not self.records_supported or self.in_service:   # a value in the service stays there (module text)
             return False
         try:
-            if not self.secrets.set_record(vault_name(preset.id, spec.id, origin),
-                                           {"kind": "api_key", "secret": value}):
+            if not self._set_record(vault_name(preset.id, spec.id, origin), {"kind": "api_key", "secret": value},
+                                    origin):
                 return False
             for name in self._unbound_names(preset, spec):
                 self.secrets.delete_secret(name)
@@ -396,6 +445,8 @@ class CredentialStore:
 
     def _stored(self, preset: Any, spec: AuthMethodSpec, base_url: Optional[str],
                 adopt: bool = True) -> Optional[FoundSecret]:
+        if self.in_service:
+            return self._in_service(preset, spec, base_url)
         if spec.binds_origin(preset):
             origin = self._origin(preset, base_url)
             if origin:
@@ -421,6 +472,22 @@ class CredentialStore:
                 value = self._read_secret(name)
                 if value:
                     return FoundSecret(SecretStr(value), "vault", name)
+        return None
+
+    def _in_service(self, preset: Any, spec: AuthMethodSpec, base_url: Optional[str]) -> Optional[FoundSecret]:
+        """The stand-in of the key kept in the store service (module text): the one stored for the origin of
+        `base_url` first where keys are bound, then one stored without an origin, which the service sends only to the
+        hosts it was stored for."""
+        names = self._unbound_names(preset, spec)
+        if spec.binds_origin(preset):
+            origin = self._origin(preset, base_url)
+            if not origin:
+                return None
+            names = [vault_name(preset.id, spec.id, origin), *names]
+        for name in names:
+            stand_in = self._read_secret(name)
+            if stand_in:
+                return FoundSecret(SecretStr(stand_in), "vault", name)
         return None
 
     def field_error(self, preset: Any, field: FieldSpec) -> AuthError:
@@ -464,7 +531,7 @@ class CredentialStore:
                                  field="server address (the key is stored for one address)")
         name = vault_name(preset.id, spec.id, origin)
         if self.records_supported:
-            if not self.secrets.set_record(name, {"kind": "api_key", "secret": key}):
+            if not self._set_record(name, {"kind": "api_key", "secret": key}, origin):
                 raise self._failure(preset.id)
             if origin:  # a key left without an origin would otherwise replace this one when it is next used
                 for legacy in self._unbound_names(preset, spec):

@@ -18,6 +18,9 @@ secret, so a changed address there changes the binding of the next move too:
 - a sign-in record `cred/<provider>/<method>[@<origin>]`: the origin it was stored for (CredentialStore's metadata),
   else its preset's address (llm/catalog), with the hosts of the provider's balance ways that take the call's key.
 
+After the move, a secret stored without hosts gets them by the same rule (framework_hosts, the vault client's
+`hosts_of`; part 3e-2): a sign-in record for the origin it is stored for, else for its preset's address.
+
 Every other name gets no hosts: the names handed out (secret_entries.HANDOUTS), the community pack keys (used inside
 the service, crypto.py) and the person's own names, which the service keeps and nothing sends.
 """
@@ -111,4 +114,26 @@ def origins_of(credentials: Any) -> Origins:
     return origin
 
 
-__all__ = ["binding", "hosts_for", "origins_of"]
+def framework_hosts(config: Any) -> Callable[..., List[str]]:
+    """The vault client's `hosts_of` (store_service/secrets_client.ServiceSecrets) for the framework with `config`:
+    hosts_for with its settings, the provider catalog of its config folder (read once, when a sign-in record is first
+    stored) and the origin a record is stored for."""
+    catalogs: List[Any] = []
+
+    def catalog() -> Any:
+        if not catalogs:
+            from orchestrator.llm.catalog import load_catalog
+            try:
+                catalogs.append(load_catalog(user_dir=getattr(config, "config_dir", None)))
+            except Exception:  # noqa: BLE001 - a catalog that cannot be read: a record without an origin gets none
+                catalogs.append(None)
+        return catalogs[0]
+
+    def hosts_of(name: str, origin: Optional[str] = None) -> List[str]:
+        if not name.startswith(CRED_PREFIX):
+            return hosts_for(name, config=config)
+        return hosts_for(name, config=config, origins=lambda _name: origin, catalog=catalog())
+    return hosts_of
+
+
+__all__ = ["binding", "framework_hosts", "hosts_for", "origins_of"]

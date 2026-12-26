@@ -106,6 +106,24 @@ class Target:
         return self.preset.id
 
 
+# Where the store service puts a provider's key (store_service/forwarder.placement), per adapter family: the header its
+# SDK sends the key in; every other family sends it as Authorization: Bearer (the forwarder's default).
+SERVICE_PUT: Dict[str, Dict[str, str]] = {"anthropic": {"header": "x-api-key", "prefix": ""}}
+SERVICE_MAX_SECONDS = 600.0   # the forwarder's own limit (forwarder.MAX_TIMEOUT)
+
+
+def service_http_client(secret: str, adapter: str, seconds: float):
+    """The SDK client of a call whose credential is kept in the store service llmcf-store (part 3e-2c): every request
+    goes through its forwarder, which puts the key `secret` in (SERVICE_PUT) and sends it only to the hosts it was
+    stored for, at the addresses it checks when it connects; the SDK's own placeholder header is not sent on."""
+    import httpx2
+
+    from orchestrator.store_service.forward_client import service_transport
+    transport = service_transport(httpx2, secret, put=SERVICE_PUT.get(adapter),
+                                  timeout=min(float(seconds), SERVICE_MAX_SECONDS))
+    return httpx2.Client(transport=transport, follow_redirects=False, trust_env=False)
+
+
 class LLMClient:
     def __init__(self, config_manager: Any, secrets_manager: Any = None, *, catalog: Optional[Catalog] = None,
                  state_dir: Optional[Path] = None, http_client: Any = None,
@@ -125,6 +143,7 @@ class LLMClient:
         self._loopback_http = None
         self._offline_http = None
         self._located_http = None   # online: the pinned client of a server labelled local by its address
+        self._service_http: Dict[Tuple[str, str], Any] = {}   # (secret, adapter) -> service_http_client
         self._adapters: Dict[tuple, Tuple[Any, Any]] = {}   # cache key -> (adapter, the credential it was made for)
         self._state_cache: Dict[str, SecretStr] = {}
         self._lock = threading.Lock()
@@ -356,19 +375,27 @@ class LLMClient:
             if adapter is None:
                 cls = adapter_class(preset.adapter)
                 adapter = cls(preset, base_url=base_url, api_key=credential.api_key, credential=credential,
-                              http_client=self._http_client_for(target),
+                              http_client=self._http_client_for(target, credential),
                               timeout=float(self._setting("ai_timeout", 600)), **options)
                 self._adapters[key] = (adapter, credential)
         return adapter
 
-    def _http_client_for(self, target: Target):
+    def _http_client_for(self, target: Target, credential: Optional[ResolvedCredential] = None):
         """Loopback servers are reached directly: an HTTP(S)_PROXY from the environment would otherwise receive
         the prompts and the local server's key (the SDKs' default clients honour those variables). In offline mode
         every server is reached directly and only at the addresses the locality rule checked, with the person's
         opt-outs (offline_http_client: a DNS answer that changes between the check and the connection cannot reach a
         public host). Online, a server labelled local by its address (a custom server; its prompts go without the
         privacy filter) is reached the same way without the opt-outs, so the label holds for the connection: a name
-        with local and public addresses only at its local ones (round 26 Q3, Q4)."""
+        with local and public addresses only at its local ones (round 26 Q3, Q4). A credential kept in the store service
+        (its stand-in) is always sent through the service (service_http_client), which checks the addresses itself."""
+        secret = credential.service_secret if credential is not None else None
+        if secret:   # adapter_for holds self._lock while it asks
+            key = (secret, target.preset.adapter)
+            if key not in self._service_http:
+                self._service_http[key] = service_http_client(secret, target.preset.adapter,
+                                                              float(self._setting("ai_timeout", 600)))
+            return self._service_http[key]
         if self.http_client is not None or target.preset.adapter != "openai_compat":
             return self.http_client
         if offline_mode(self.config) and target.base_url:

@@ -37,14 +37,19 @@ class ServiceSecrets:
     service's record; `call` is client.call (the tests give their own)."""
 
     storage_mode = "service"
+    # The values stay in the service: what a reader gets is a stand-in or a list entry (llm/auth CredentialStore asks
+    # this, as the service's own vault, Core/secrets_manager.SecretsManager, has the storage_mode "service" too).
+    values_stay_in_service = True
     storage_error = None   # SecretsManager's: the service is reached per call, `problem` says why one failed
 
     def __init__(self, *, actor: str = "cli", call: Optional[Call] = None,
-                 hosts_of: Optional[Callable[[str], List[str]]] = None):
+                 hosts_of: Optional[Callable[..., List[str]]] = None):
         self.actor = actor
         self._call: Call = call or client.call
-        # The hosts of a secret stored without them (set_secret): the framework gives Core/secret_hosts.hosts_for with
-        # its settings (store_service/vault_switch.framework_vault); without it such a secret keeps none.
+        # The hosts of a secret stored without them (set_secret, set_record): the framework gives
+        # Core/secret_hosts.framework_hosts with its settings and its provider catalog, called with the name and the
+        # origin a sign-in record is stored for (store_service/vault_switch.framework_vault); without it such a secret
+        # keeps none.
         self.hosts_of = hosts_of
         self.problem = ""   # why the last call did not reach the vault ("" when it did)
 
@@ -71,8 +76,14 @@ class ServiceSecrets:
             hosts = self.hosts_of(key) if self.hosts_of is not None else []
         return self._try("secrets.set", name=key, value=value, hosts=list(hosts), actor=self.actor) is not None
 
-    def set_record(self, name: str, record: Dict[str, Any], hosts: Optional[Sequence[str]] = None) -> bool:
-        return self._try("secrets.set_record", name=name, record=record, hosts=list(hosts or []),
+    def set_record(self, name: str, record: Dict[str, Any], hosts: Optional[Sequence[str]] = None, *,
+                   origin: Optional[str] = None) -> bool:
+        """Stores the sign-in record `record` under `name`, bound to `hosts`. Without them (llm/auth CredentialStore)
+        the hosts its use sends it to are taken as set_secret takes them, for the `origin` it is stored for (part
+        3e-2c)."""
+        if hosts is None:
+            hosts = self.hosts_of(name, origin) if self.hosts_of is not None else []
+        return self._try("secrets.set_record", name=name, record=record, hosts=list(hosts),
                          actor=self.actor) is not None
 
     def delete_secret(self, key: str) -> bool:

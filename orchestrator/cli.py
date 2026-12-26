@@ -6680,8 +6680,8 @@ def _auth_service(ctx: FrameworkContext):
         from orchestrator.Core.config_manager import ConfigManager
         from orchestrator.store_service.vault_switch import framework_vault
         config = ConfigManager(ctx.config_path)
-        from orchestrator.Core.secret_hosts import hosts_for
-        secrets = framework_vault(SimpleNamespace(config=config), hosts_of=lambda name: hosts_for(name, config=config))
+        from orchestrator.Core.secret_hosts import framework_hosts
+        secrets = framework_vault(SimpleNamespace(config=config), hosts_of=framework_hosts(config))
         secrets.initialize()  # a failure stays in secrets.storage_error and is reported where a secret is needed
     try:
         return SignIn(config, secrets, http_client=ctx.http_client)

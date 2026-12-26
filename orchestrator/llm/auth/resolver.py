@@ -10,6 +10,10 @@ never pick an opt-in method), else the first method in the catalog's preferred o
   cli_session, cloud_*, short_lived_token   only when chosen (and a handler is registered for the type)
 Opt-in methods (an `ant` profile) are never picked automatically.
 
+With the vault in the store service llmcf-store (part 3e-2c) a stored key or sign-in record is given as its stand-in
+(llm/auth/store.service_key, no secret; ResolvedCredential.service_secret names it), and the client of the call sends
+it through the service, which puts the key in and renews a sign-in there.
+
 resolve() returns a ResolvedCredential: frozen, its repr shows no value. Later packages add types with
 register_type() and token refreshers with register_refresher().
 """
@@ -22,7 +26,8 @@ from typing import Any, Callable, Dict, Literal, Mapping, Optional, Tuple, Union
 
 from orchestrator.llm.auth.errors import AuthError, auth_error
 from orchestrator.llm.auth.spec import KEY_TYPES, OAUTH_TYPES, AuthMethodSpec
-from orchestrator.llm.auth.store import CredentialStore, display_origin
+from orchestrator.llm.auth.store import (SERVICE_RECORD, CredentialStore, display_origin, service_key, service_name,
+                                         vault_name)
 from orchestrator.llm.auth.tokens import Refresher, TokenProvider
 from orchestrator.llm.errors import NotConfigured, rejected_key_error
 from orchestrator.security.redaction import SecretStr, reveal
@@ -62,6 +67,11 @@ class ResolvedCredential:
 
     def __reduce_ex__(self, protocol):
         raise TypeError("a ResolvedCredential is not pickled: it holds a credential")
+
+    @property
+    def service_secret(self) -> Optional[str]:
+        """The name of the credential in the store service when this one is its stand-in (module text), else None."""
+        return service_name(self.api_key)
 
     @property
     def fingerprint(self) -> str:
@@ -134,7 +144,8 @@ class CredentialResolver:
             if self.store.is_signed_out(preset.id, spec.id):
                 return False
             record = self.store.get_record(preset.id, spec.id)
-            return bool(record) and (record.get("kind") == "api_key" or (preset.id, spec.id) in self.refreshers)
+            return bool(record) and (record.get("kind") in ("api_key", SERVICE_RECORD)
+                                     or (preset.id, spec.id) in self.refreshers)
         handler = self.handlers.get(spec.type)
         return bool(handler and handler[1](self, preset, spec, base_url))
 
@@ -247,6 +258,10 @@ class CredentialResolver:
         if not record:
             raise self.store.storage_problem(preset.id) or auth_error(
                 "auth.not_signed_in", provider=preset.id, provider_label=preset.label, key_page=spec.key_page)
+        if record.get("kind") == SERVICE_RECORD:
+            # Kept in the store service: its stand-in, which the service replaces by the key or the renewed token.
+            return ResolvedCredential(kind="api_key", method=spec.id, type=spec.type, source="vault",
+                                      api_key=SecretStr(service_key(vault_name(preset.id, spec.id))))
         if record.get("kind") == "api_key" and isinstance(record.get("secret"), str):
             # A flow whose result is an API key (OpenRouter): used like a stored key, nothing to refresh.
             return ResolvedCredential(kind="api_key", method=spec.id, type=spec.type, source="vault",

@@ -512,8 +512,11 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
         return [Balance("unknown", target.preset.label,
                         reason=f"The framework knows no balance endpoint of {host_of(target.base_url) or provider}.")]
     from orchestrator.security.redaction import reveal
+    call_secret = ""   # the name in the store service of the call's own key when it is kept there (part 3e-2c)
     try:
-        call_key = reveal(client.credential(target).api_key) or ""
+        credential = client.credential(target)
+        call_secret = getattr(credential, "service_secret", None) or ""
+        call_key = _secret(framework, call_secret) if call_secret else (reveal(credential.api_key) or "")
     except Exception:  # noqa: BLE001 - no key stored: the way says so
         call_key = ""
     state_dir = state_dir_of(framework)
@@ -522,9 +525,9 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
     team = str(getter(XAI_TEAM_SETTING, "") or "") if callable(getter) else ""
     out = []
     for way in ways:
-        key = _secret(framework, way.key) if way.key else call_key
+        key, name = (_secret(framework, way.key), way.key) if way.key else (call_key, call_secret)
         if way.key and not key and way.optional_key:
-            key = call_key
+            key, name = call_key, call_secret
         if way.id == "openrouter_account" and not key:
             continue   # optional: only with the person's management key
         if "{team}" in way.url and not team:
@@ -533,7 +536,7 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
             continue
         way_get = get
         if get is None and key.startswith(SERVICE_KEY):
-            way_get = _service_get(getattr(framework, "secrets_manager", None), way.key)
+            way_get = _service_get(getattr(framework, "secrets_manager", None), name)
         out.append(read_way(state_dir, way, key, account=account[0] if account else "", team=team,
                             refresh=refresh, now=now, get=way_get))
     return out
