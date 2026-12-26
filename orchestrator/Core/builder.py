@@ -1855,11 +1855,9 @@ class BuildEngine:
         return folder, archive
 
     def _hf_token(self) -> Optional[str]:
+        from orchestrator.Core.hf_hub import stored_token   # the stand-in once the vault moved (part 3e-2b)
         sm = self.secrets_manager or (getattr(self.framework, "secrets_manager", None) if self.framework else None)
-        try:
-            return sm.get_secret("hf_token") if sm else None
-        except Exception:
-            return None
+        return stored_token(sm) if sm else None
 
     @log_performance("BuildEngine", BUILD_STEP_MS, step="build step model")
     def _stage_model(self, config: BuildConfiguration, progress: BuildProgress) -> Tuple[str, Dict[str, Dict[str, str]]]:

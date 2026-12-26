@@ -901,12 +901,8 @@ class BuildService:
 
     def hf_token(self) -> Optional[str]:
         """The Hugging Face token stored in the framework (read inside the framework only), or None."""
-        sm = getattr(self.framework, "secrets_manager", None)
-        try:
-            token = sm.get_secret("hf_token") if sm is not None else None
-        except Exception:  # noqa: BLE001 - a locked vault: no token
-            return None
-        return token or None
+        from orchestrator.Core.hf_hub import stored_token   # the stand-in once the vault moved (part 3e-2b)
+        return stored_token(getattr(self.framework, "secrets_manager", None))
 
     def hub_facts(self, repo: str, revision: Optional[str]):
         from orchestrator.Core.hf_lookup import look_up

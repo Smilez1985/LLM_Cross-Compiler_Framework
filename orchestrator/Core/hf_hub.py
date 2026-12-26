@@ -24,6 +24,10 @@ Rules that hold for every call here:
   never an empty list.
 - A licence is "permissive" only on a fixed allowlist; `other`, custom, list-valued and unknown licences are
   "unknown", and the base model's licence and gating are reported too (a GGUF re-upload of a gated model shows as such).
+- Once the person's vault moved into the store service llmcf-store (part 3e-2b), the framework never holds the token:
+  stored_token gives the stand-in hf_service.SERVICE_TOKEN instead, which every caller passes on as before, and the
+  requests that carry it go through the service's forwarder (hub_api installs huggingface_hub's routed client,
+  HubFetcher mounts the forwarding adapter); a redirect to the Hub's file storage goes out without it.
 - The person's own download (download_for_person) sends the token the person typed in the browser's token question
   or stored in the framework, never an implicit one either; in offline mode the browser refuses it before any request
   (ModelManager), like its search, licence check and file list.
@@ -289,6 +293,23 @@ def _error_name(e: BaseException) -> str:
     return e.__class__.__name__
 
 
+def stored_token(secrets: Any) -> Optional[str]:
+    """The `hf_token` the person stored in the framework's vault `secrets`, or None (none stored, or a vault that
+    cannot be read). With the vault in the store service, hf_service.SERVICE_TOKEN when one is stored there: the
+    stand-in every caller passes on, never the token itself (part 3e-2b)."""
+    from orchestrator.Core.secret_send import in_service, stored
+    if secrets is None:
+        return None
+    if in_service(secrets):
+        from orchestrator.Core.hf_service import SECRET, SERVICE_TOKEN
+        return SERVICE_TOKEN if stored(secrets, SECRET) else None
+    try:
+        value = secrets.get_secret("hf_token")
+    except Exception:  # noqa: BLE001 - a locked vault is "no token"
+        return None
+    return value if isinstance(value, str) and value.strip() else None
+
+
 def hub_api(token: Any = False):
     """huggingface_hub's HfApi with `token` (False: none at all) and pinned to huggingface.co: without the pin
     huggingface_hub sends every call, with the token, to the host in HF_ENDPOINT, and an HfApi made without a token
@@ -297,7 +318,28 @@ def hub_api(token: Any = False):
     plan's look-up (hf_lookup.look_up), the GUI's commit check of an identical build (BuildService.model_commit) and
     the Builder's staging all come through here; tests/test_hf_online.py fails on an HfApi made anywhere else."""
     from huggingface_hub import HfApi
+    from orchestrator.Core.hf_service import SERVICE_TOKEN
+    if token == SERVICE_TOKEN:   # the token kept in the store service: its requests go through the forwarder
+        install_hub_client()
     return HfApi(endpoint=HUB_URL, token=token or False)
+
+
+_HUB_CLIENT = {"installed": False}
+_HUB_CLIENT_LOCK = threading.Lock()
+
+
+def install_hub_client() -> None:
+    """huggingface_hub's client factory with hf_service.hub_client, once per process (part 3e-2b): requests that
+    carry the stand-in for the token in the store service go through its forwarder, every other one through the
+    library's own client unchanged."""
+    with _HUB_CLIENT_LOCK:
+        if _HUB_CLIENT["installed"]:
+            return
+        from huggingface_hub import utils as hub_utils
+        from huggingface_hub.utils import _http as hub_http
+        from orchestrator.Core.hf_service import hub_client
+        hub_utils.set_client_factory(hub_client(hub_http.default_client_factory))
+        _HUB_CLIENT["installed"] = True
 
 
 T = TypeVar("T")
@@ -395,12 +437,8 @@ class HubClient:
     # --- the stored token, never an implicit one ---------------------------------------------------------------
 
     def token(self) -> Optional[str]:
-        sm = getattr(self.framework, "secrets_manager", None)
-        try:
-            value = sm.get_secret("hf_token") if sm is not None else None
-        except Exception:  # noqa: BLE001 - a locked vault is "no token"
-            value = None
-        return value if isinstance(value, str) and value.strip() else None
+        """The stored token (stored_token: the stand-in once the vault moved into the store service), or None."""
+        return stored_token(getattr(self.framework, "secrets_manager", None))
 
     def token_arg(self):
         """The stored token, or False: huggingface_hub then sends no token at all (never one from HF_TOKEN or the
@@ -549,6 +587,9 @@ class HubFetcher(PinnedDownloader):
         self._token = token
         self._send_token = bool(token) and token_needed
         self.stop = stop or threading.Event()
+        from orchestrator.Core.hf_service import SERVICE_TOKEN, mount_fetcher
+        if token == SERVICE_TOKEN:   # the token kept in the store service: its requests go through the forwarder
+            mount_fetcher(self.session)
 
     @staticmethod
     def url(repo: str, commit: str, filename: str) -> str:

@@ -10,7 +10,7 @@ itself and are not listed.
 
 Reasons:
 - PROTOCOL: a method a library or a protocol calls by its name (ACP, Qt, Click, pydantic, MCP, html.parser, paramiko,
-  urllib3), never this code.
+  urllib3, requests), never this code.
 - BY_NAME: a window's button handler, connected by its name in the window's button table (getattr).
 - PREPARATION: a preparation kept for its roadmap row (decision A: the delegations, the enterprise mode's groundwork).
 - TEST_API: a reading or test API only tests call (decision E).
@@ -36,6 +36,7 @@ ALLOWED = {
     "orchestrator/acp_agent.py::_drain_helper": PROTOCOL,
     "orchestrator/cli.py::shell_complete": PROTOCOL,
     "orchestrator/Core/acp_client.py::create_elicitation": PROTOCOL,
+    "orchestrator/Core/hf_service.py::release_conn": PROTOCOL,   # requests' Response.close calls it on its raw body
     "orchestrator/Core/acp_client.py::complete_elicitation": PROTOCOL,
     "orchestrator/Core/acp_client.py::auth_status_update": PROTOCOL,
     "orchestrator/Core/acp_client.py::read_text_file": PROTOCOL,
