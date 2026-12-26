@@ -26,7 +26,7 @@ dependencies = [
     "rich>=15.0.0,<16",
 
     # --- 4. Security ---
-    "cryptography>=50.0.2,<51",
+    "cryptography>=50.0.2,<52",
     "keyring>=25.7.0,<26",
     # Cross-process lock of the credential vault (GUI, CLI and MCP server write it); already installed through
     # huggingface-hub, now a direct dependency.
