@@ -49,7 +49,7 @@ dependencies = [
     # 0.x: fastembed and Qdrant Edge change models, API or the storage format in a minor release, so the range ends
     # before the next minor (Qdrant Edge holds the person's knowledge base: a new minor is a deliberate step).
     "fastembed>=0.10.0,<0.11",
-    "qdrant-edge-py>=0.9.0,<0.10; sys_platform != 'win32' or platform_machine != 'ARM64'",
+    "qdrant-edge-py>=0.9.0,<0.11; sys_platform != 'win32' or platform_machine != 'ARM64'",
     "qdrant-client>=1.20.0,<2",
     "huggingface-hub>=1.33.0,<3",
 
@@ -109,7 +109,7 @@ dev = [
     "bandit>=1.9.4,<2",
     "pip-audit>=2.10.1,<3",
     # shellcheck-py follows ShellCheck, whose 0.x minor releases add checks that can fail the lint
-    "shellcheck-py>=0.11.0.1,<0.12",
+    "shellcheck-py>=0.11.0.1,<0.13",
     "actionlint-py>=1.7.12,<2",
     # the CI's dead-code step (configs/vulture_allowlist.py): a new function nothing calls fails the build
     "vulture>=2.16,<3",
@@ -123,7 +123,7 @@ dev = [
 # requirements-resolve.txt into a temporary tool environment, never into the framework's own.
 resolve = [
     # uv treats a minor release as breaking while it is 0.x
-    "uv>=0.13.15,<0.14",
+    "uv>=0.13.15,<0.15",
     "pip-audit>=2.10.1,<3",
 ]
 
