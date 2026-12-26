@@ -19,6 +19,8 @@ key (vault_key.SERVICE_MODE; the key in store_service/service_key.py, outside ev
 - `secrets.set_record` {name, record, hosts?, actor}: a sign-in record under `cred/<provider>/<method>[@<origin>]`
   (SecretsManager.set_record's rules), with the same binding.
 - `secrets.delete` {name, actor}: removes a secret and its binding; {deleted}: whether it was there.
+- `secrets.move_state`, `move_begin`, `move_part`, `move_finish`: the move of the person's own vault into the
+  service (part 3e-1, vault_move.py), with its checks and the marker.
 - `secrets.handout` {name, use, actor}: {value, found}: the one request that returns a value, for the named
   exceptions only (part 3d; Core/secret_entries.HANDOUTS: an ACP agent's keys `acp/<agent>/<VARIABLE>` for its
   environment, the doorbell's `mqtt_password` for its broker). A name outside its use's rule is refused, and so is a
@@ -50,7 +52,9 @@ from orchestrator.store_service.folders import folder_name
 logger = logging.getLogger("llmcf-store")
 
 OPS = ("secrets.status", "secrets.list", "secrets.set", "secrets.set_record", "secrets.delete", "secrets.http",
-       "secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload", "secrets.handout")
+       "secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload", "secrets.handout",
+       "secrets.move_state", "secrets.move_begin", "secrets.move_part", "secrets.move_finish")
+MOVE_OPS = ("secrets.move_state", "secrets.move_begin", "secrets.move_part", "secrets.move_finish")   # vault_move.py
 CRYPTO_OPS = ("secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload")   # crypto.py, part 3c
 CHANGE_OPS = ("secrets.set", "secrets.set_record", "secrets.delete")
 VAULT_FILE = "secrets.store"
@@ -147,6 +151,8 @@ class SecretHost:
         self._key_wrap = dict(key_wrap or {})
         self._forwarder = forwarder   # forwarder.Forwarder, made at the first `secrets.http` (part 3b)
         self._key_room: Any = None    # crypto.KeyRoom, made at the first use of the person's keys (part 3c)
+        from orchestrator.store_service.vault_move import VaultMoves
+        self.moves = VaultMoves()     # the moves of the persons' own vaults into the service (part 3e-1)
         self._vaults: Dict[str, _Vault] = {}
         self._lock = threading.Lock()
 
@@ -206,6 +212,8 @@ class SecretHost:
                 return self._change(caller, vault, op, request)
             if op == "secrets.handout":
                 return self._handout(caller, vault, request)
+            if op in MOVE_OPS:
+                return self._move(caller, vault, op, request, progress)
         except BadRequest as e:
             return protocol.failure(protocol.E_REFUSED, str(e))
         except VaultFailed as e:
@@ -239,6 +247,23 @@ class SecretHost:
                 raise
             self._record(caller, vault, op, arguments, "ok", "")
             return reply
+
+    def _move(self, caller: Caller, vault: _Vault, op: str, request: Dict[str, Any],
+              progress: Optional[Callable[..., bool]]) -> Dict[str, Any]:
+        from orchestrator.store_service.vault_move import MoveFailed
+        person = folder_name(caller)
+        try:
+            if op == "secrets.move_state":
+                return self.moves.state(person, vault.folder)
+            if op == "secrets.move_begin":
+                return self.moves.begin(person, vault.folder, request)
+            if op == "secrets.move_part":
+                return self.moves.part(person, request)
+            return self.moves.finish(person, vault, request,
+                                     lambda o, a, outcome, detail: self._record(caller, vault, o, a, outcome, detail),
+                                     progress)
+        except MoveFailed as e:
+            return protocol.failure(e.code, str(e))
 
     def _handout(self, caller: Caller, vault: _Vault, request: Dict[str, Any]) -> Dict[str, Any]:
         """A secret handed out for one named use (module text), recorded however it ended."""

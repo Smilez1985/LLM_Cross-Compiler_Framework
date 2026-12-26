@@ -128,7 +128,6 @@ ALLOWED = {
     "orchestrator/gui/empty_state.py::is_empty": TEST_API,
     "orchestrator/gui/localization.py::qt_translator": TEST_API,
     "orchestrator/gui/sign_in.py::current_method": TEST_API,
-    "orchestrator/llm/auth/store.py::all_metadata": TEST_API,
     "orchestrator/mcp_server.py::open_count": TEST_API,
     "orchestrator/runtime/bench.py::run_record": TEST_API,
     "orchestrator/runtime/build/recipe.py::arm_arch": TEST_API,

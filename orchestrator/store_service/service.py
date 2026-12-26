@@ -26,6 +26,7 @@ Requests (protocol.py):
   `secrets.http` sends a call with a secret to the host it was stored for (forwarder.py, part 3b).
   `secrets.public_keys`, `sign`, `decrypt` and `upload` use the person's own keys in the service (crypto.py, 3c).
   `secrets.handout` hands out a secret for one named use only, each time recorded (secret_store.py, 3d).
+  `secrets.move_*` takes over the person's own vault with its checks and the marker (vault_move.py, 3e-1).
 
 A request that made the person's vault (a move or a change of store into the Markdown vault) has the vault's
 `.obsidian/` folder made for the person before it answers, so Obsidian can open the vault at once.
