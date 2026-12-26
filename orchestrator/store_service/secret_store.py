@@ -19,10 +19,16 @@ key (vault_key.SERVICE_MODE; the key in store_service/service_key.py, outside ev
 - `secrets.set_record` {name, record, hosts?, actor}: a sign-in record under `cred/<provider>/<method>[@<origin>]`
   (SecretsManager.set_record's rules), with the same binding.
 - `secrets.delete` {name, actor}: removes a secret and its binding; {deleted}: whether it was there.
+- `secrets.handout` {name, use, actor}: {value, found}: the one request that returns a value, for the named
+  exceptions only (part 3d; Core/secret_entries.HANDOUTS: an ACP agent's keys `acp/<agent>/<VARIABLE>` for its
+  environment, the doorbell's `mqtt_password` for its broker). A name outside its use's rule is refused, and so is a
+  secret bound to hosts: it was stored for the forwarder and leaves the service only through it. Every handout is
+  recorded as an entry of its own (the name, the use, the caller's process, how it ended; the value never), also one
+  of a name that is not stored.
 
-No request returns a value: the forwarder for calls over HTTP (`secrets.http`, forwarder.py, part 3b), the service's
-own cryptography (`secrets.public_keys`, `sign`, `decrypt`, `upload`; crypto.py, part 3c) and the two handouts (3d)
-are the only uses. Each change is recorded in the person's
+Apart from the handouts, no request returns a value: the forwarder for calls over HTTP (`secrets.http`,
+forwarder.py, part 3b) and the service's own cryptography (`secrets.public_keys`, `sign`, `decrypt`, `upload`;
+crypto.py, part 3c) are the uses inside the service. Each change is recorded in the person's
 AUDIT_FILE (tools/audit.AuditLog, a hash chain) with the caller, the request's actor, the name and the hosts, and how
 it ended; a value never.
 
@@ -44,7 +50,7 @@ from orchestrator.store_service.folders import folder_name
 logger = logging.getLogger("llmcf-store")
 
 OPS = ("secrets.status", "secrets.list", "secrets.set", "secrets.set_record", "secrets.delete", "secrets.http",
-       "secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload")
+       "secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload", "secrets.handout")
 CRYPTO_OPS = ("secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload")   # crypto.py, part 3c
 CHANGE_OPS = ("secrets.set", "secrets.set_record", "secrets.delete")
 VAULT_FILE = "secrets.store"
@@ -198,6 +204,8 @@ class SecretHost:
                                                 for name in vault.manager.list_secrets()])
             if op in CHANGE_OPS:
                 return self._change(caller, vault, op, request)
+            if op == "secrets.handout":
+                return self._handout(caller, vault, request)
         except BadRequest as e:
             return protocol.failure(protocol.E_REFUSED, str(e))
         except VaultFailed as e:
@@ -231,6 +239,34 @@ class SecretHost:
                 raise
             self._record(caller, vault, op, arguments, "ok", "")
             return reply
+
+    def _handout(self, caller: Caller, vault: _Vault, request: Dict[str, Any]) -> Dict[str, Any]:
+        """A secret handed out for one named use (module text), recorded however it ended."""
+        from orchestrator.Core.secret_entries import HANDOUTS, handout_allowed
+        name = _text(request, "name", 256)
+        use = _text(request, "use", 32)
+        arguments = {"name": name, "use": use, "actor": _text(request, "actor", 32),
+                     "pid": int(getattr(caller, "pid", 0) or 0)}
+        op = "secrets.handout"
+        if use not in HANDOUTS:
+            self._record(caller, vault, op, arguments, "denied", "no such use")
+            raise BadRequest(f"use must be one of {', '.join(sorted(HANDOUTS))}")
+        if not handout_allowed(use, name):
+            self._record(caller, vault, op, arguments, "denied", "the name is not one this use hands out")
+            raise BadRequest(f"the secret {name!r} is not handed out for {use}")
+        with vault.lock:
+            if vault.hosts().get(name):
+                self._record(caller, vault, op, arguments, "denied", "bound to hosts")
+                raise BadRequest(f"the secret {name!r} is bound to hosts and leaves the service only through its "
+                                 "forwarder")
+            try:
+                value = vault.manager.get_secret(name)
+            except Exception as e:  # noqa: BLE001 - a vault that cannot be read: its reason, never a value
+                self._record(caller, vault, op, arguments, "error", type(e).__name__)
+                raise VaultFailed("the secret could not be read") from None
+            found = isinstance(value, str) and bool(value)
+            self._record(caller, vault, op, arguments, "ok", "" if found else "not stored")
+        return protocol.answer(value=value if found else "", found=found)
 
     @staticmethod
     def _apply(vault: _Vault, op: str, name: str, hosts: List[str], request: Dict[str, Any]) -> Dict[str, Any]:

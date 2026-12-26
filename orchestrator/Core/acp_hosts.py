@@ -644,13 +644,12 @@ class AgentStore:
         names = WINDOWS_BASICS if os.name == "nt" else POSIX_BASICS
         env = {k: source[k] for k in names if k in source and not str(source[k]).startswith("()")}
         env.update(entry.env)
+        from orchestrator.Core.secret_entries import USE_ACP_AGENT, handed_out
         for variable in entry.keys:
-            value = None
-            if self.secrets is not None:
-                try:
-                    value = self.secrets.get_secret(entry.secret_name(variable))
-                except Exception:  # noqa: BLE001 - a vault that cannot be read: the key is missing
-                    value = None
+            try:
+                value = handed_out(self.secrets, entry.secret_name(variable), USE_ACP_AGENT)
+            except Exception:  # noqa: BLE001 - a vault that cannot be read: the key is missing
+                value = None
             if value:
                 env[variable] = value
         return env

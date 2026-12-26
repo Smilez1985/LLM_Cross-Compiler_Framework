@@ -292,13 +292,14 @@ def send_now(broker: Broker, password: Optional[str], body: Dict[str, Any],
 
 
 def password_of(framework: Any) -> Optional[str]:
-    """The broker's password from the credential vault (secret mqtt_password), None when none is stored."""
+    """The broker's password from the credential vault (secret mqtt_password), None when none is stored. A vault in
+    the store service llmcf-store hands it out for this use only (secret_entries.handed_out, recorded there)."""
+    from orchestrator.Core.secret_entries import USE_DOORBELL, handed_out
     secrets = getattr(framework, "secrets_manager", None) or getattr(framework, "secrets", None)
-    get = getattr(secrets, "get_secret", None)
-    if not callable(get):
+    if not callable(getattr(secrets, "get_secret", None)) and not callable(getattr(secrets, "handout", None)):
         return None
     try:
-        return get(PASSWORD_SECRET) or None
+        return handed_out(secrets, PASSWORD_SECRET, USE_DOORBELL) or None
     except Exception:  # noqa: BLE001 - a locked vault: no password
         return None
 

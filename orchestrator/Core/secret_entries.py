@@ -8,6 +8,10 @@ Secrets... window (W1' of 2026-10-16: every CLI action also by mouse).
   told that nothing was saved instead of "stored".
 - secret_entries(): the secret names the framework reads (hf_token, qdrant_api_key, the community pack keys) and every
   name stored in the vault, each with "stored" or "not stored" and what it is used for. Never a value.
+- handed_out(): the value of a secret that has to leave the vault for one named use (HANDOUTS: an ACP agent's key in
+  its environment, the doorbell's MQTT password), read from the vault in this process or, for a vault kept in the
+  store service llmcf-store, handed out by the service for that use only and recorded there each time (decision
+  round 159, part 3d; store_service/secret_store.py).
 
 The provider keys of Ditto (`cred/<provider>/<method>...`) are listed by name; they are signed in and out in the
 sign-in panel (`llmcf ditto login`). This module imports nothing heavy: the pack key names are kept here as text
@@ -36,6 +40,14 @@ KNOWN_SECRETS: Dict[str, str] = {
     "github_pr_token": "secrets.what.github_pr_token",
 }
 PROVIDER_PREFIX = "cred/"
+# The named exceptions whose secret leaves the vault (decision round 159): the use, and the names it may take; a
+# name ending in "/" is a prefix (tests/test_store_handouts.py checks them against Core/acp_hosts.SECRET_PREFIX and
+# Core/doorbell.PASSWORD_SECRET).
+USE_ACP_AGENT, USE_DOORBELL = "acp_agent", "doorbell"
+HANDOUTS: Dict[str, str] = {
+    USE_ACP_AGENT: "acp/",          # an ACP agent's keys, put into the environment of the agent it starts
+    USE_DOORBELL: "mqtt_password",  # the broker's password, on a lasting connection that is not HTTP
+}
 KIND_KNOWN, KIND_PROVIDER, KIND_OTHER = "known", "provider", "other"
 
 
@@ -78,6 +90,28 @@ def store_secret(secrets_manager: Any, name: str, value: str) -> StoredSecret:
     if not secrets_manager.set_secret(name, value):
         raise SecretNotStored(name)
     return StoredSecret(name, getattr(secrets_manager, "storage_mode", None) == "ephemeral")
+
+
+def handout_allowed(use: str, name: str) -> bool:
+    """Whether `name` may leave the vault for `use` (HANDOUTS)."""
+    rule = HANDOUTS.get(use)
+    if not rule:
+        return False
+    if rule.endswith("/"):
+        rest = name[len(rule):]
+        return name.startswith(rule) and bool(rest) and ".." not in rest.split("/")
+    return name == rule
+
+
+def handed_out(secrets_manager: Any, name: str, use: str) -> Optional[str]:
+    """The value of `name` for one of the named uses (module text); None when it is not stored or cannot be read.
+    A vault kept in the store service hands it out itself (ServiceSecrets.handout, recorded there)."""
+    if secrets_manager is None or not handout_allowed(use, name):
+        return None
+    handout = getattr(secrets_manager, "handout", None)
+    if callable(handout):
+        return handout(name, use)
+    return secrets_manager.get_secret(name)
 
 
 def stored_names(secrets_manager: Any) -> List[str]:

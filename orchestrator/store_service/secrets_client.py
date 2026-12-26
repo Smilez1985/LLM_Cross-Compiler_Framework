@@ -7,7 +7,9 @@ llmcf, docs/DESIGN.md, Secrets, sign-in and accounts; decision round 159; the se
 set_record, delete_secret, list_secrets) and answers them through the service, so the framework's ways of storing and
 listing secrets (Core/secret_entries.py, the sign-in records of llm/auth) work on it unchanged. A value is never read
 back: get_secret and get_record raise SecretStaysInService, because a secret is used inside the service only (the
-forwarder for calls over HTTP, part 3b; the service's own cryptography, 3c; the two handouts, 3d).
+forwarder for calls over HTTP, part 3b; the service's own cryptography, 3c). The one way out is `handout(name, use)`
+for the named exceptions (part 3d; Core/secret_entries.HANDOUTS: an ACP agent's keys, the doorbell's MQTT password),
+each handout recorded by the service as an entry of its own; Core/secret_entries.handed_out uses it.
 
 Until the move of the person's vault (part 3e) the framework uses its vault in the person's own account; nothing
 switches to this class before that.
@@ -84,6 +86,13 @@ class ServiceSecrets:
         if reply is None:
             return {"protection": "service", "count": 0, "problem": self.problem}
         return {k: reply.get(k) for k in ("protection", "count", "problem")}
+
+    def handout(self, name: str, use: str) -> Optional[str]:
+        """The value of `name` for `use` (one of secret_entries.HANDOUTS), recorded by the service; None when it is
+        not stored or the service refused (`problem` says why, never the value)."""
+        reply = self._try("secrets.handout", name=name, use=use, actor=self.actor)
+        value = (reply or {}).get("value")
+        return value if isinstance(value, str) and value else None
 
     def get_secret(self, key: str) -> Optional[str]:
         raise SecretStaysInService(key)
