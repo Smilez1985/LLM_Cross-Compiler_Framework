@@ -142,6 +142,14 @@ CLI_PATHS: Dict[str, str] = {
     "build interrupted continue": "btn_history_interrupted",
     "build interrupted delete": "btn_history_interrupted",
     "build interrupted continue --ignore-preflight": "btn_history_interrupted",   # its Continue anyway question
+    # Build > Build History... > Logs...: the kept logs of ended builds (Core/build_logs.py)
+    "build logs list": "btn_history_logs",
+    "build logs show": "btn_history_logs",                    # its Show Log, the whole log
+    "build logs show --lines": "btn_history_logs",
+    "build logs show --all": "btn_history_logs",
+    "build logs delete": "btn_history_logs",                  # its Delete Selected..., Older..., All...
+    "build logs delete --older-than": "btn_history_logs",
+    "build logs delete --all-ended": "btn_history_logs",
     # the Builder's progress panel follows a build until its end record and says how it ended
     "build status --wait": "panel_builder_progress",
     # the Auto-Tuning tab (orchestrator/gui/tuning_tab.py): Plan, Start Tuning, the finished runs and their report
@@ -186,6 +194,7 @@ CLI_PATHS: Dict[str, str] = {
 WINDOW_OBJECTS: Dict[str, str] = {"btn_build_deps_fetch": "act_build_deps", "btn_build_deps_delete": "act_build_deps",
                                    "btn_f16_delete": "act_build_f16",
                                    "btn_history_interrupted": "act_build_history",
+                                   "btn_history_logs": "act_build_history",
                                    "btn_targets_edit": "act_build_targets",
                                    "btn_targets_vendor": "act_build_targets",
                                    "btn_targets_delete": "act_build_targets"}

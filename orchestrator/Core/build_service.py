@@ -463,7 +463,8 @@ class BuildService:
         if state is None:
             if self._record_of(request_id) is not None:
                 raise BuildServiceError(f"Build request '{request_id}' was started by another framework process (the "
-                                        "GUI, the CLI or another MCP server); only its status can be read here.",
+                                        "GUI, the CLI or another MCP server); only its status and its log can be "
+                                        "read here.",
                                         code="not_supported", next="Read it with get_build_status; the person "
                                                                    "stops it where it was started.")
             raise BuildServiceError(f"Unknown build request '{request_id}'.", code="unknown_id",
@@ -830,16 +831,7 @@ class BuildService:
         and repeats out; the line numbers stay those of the raw log) and a host path by its label or file name
         (_log_paths); `for_person`: the Builder's live log, the person's own window, keeps the raw lines and the full
         paths (round 5 f)."""
-        state = self._state(request_id)
-        engine = self._orchestrator.build_engine
-        collected: List[str] = []
-        build_ids = list(dict.fromkeys(state.build_ids))  # each attempt once, in order
-        for build_id in build_ids:
-            progress = engine.get_build_status(build_id) if hasattr(engine, "get_build_status") else None
-            if progress is not None:
-                if len(build_ids) > 1:
-                    collected.append(f"===== {build_id} =====")
-                collected.extend(progress.logs)
+        collected = self._log_lines(request_id)
         lines = max(1, min(int(lines), LOG_MAX_LINES))
         total = len(collected)
         end = total if before_line is None else max(0, min(total, int(before_line) - 1))
@@ -873,6 +865,35 @@ class BuildService:
         first = begin + oldest + 1
         return LogTail(request_id=request_id, lines=chosen, first_line=first, total_lines=total,
                        truncated=cut or first > 1)
+
+    def _log_lines(self, request_id: str) -> List[str]:
+        """The raw log lines of a request: from memory for a build of this process, else (another process ran it, or
+        this one started again) from its kept log (Core/build_logs.py)."""
+        from orchestrator.Core import build_logs
+        try:
+            state = self._orchestrator._workflows.get(request_id)
+        except BuildServiceError:   # no build engine in this process: its kept log can still be read
+            state = None
+        if state is None:
+            logs = build_logs.logs_of(build_logs.logs_dir(getattr(self.framework, "config", None)), request_id,
+                                      self._records())
+            if logs:
+                return build_logs.joined_lines(logs)
+            if self._record_of(request_id) is not None:
+                raise BuildServiceError(f"No log of build request '{request_id}' is kept: it has not begun to build, or "
+                                        "the person deleted its log.", code="not_supported",
+                                        next="Read its status with get_build_status.")
+            state = self._state(request_id)
+        engine = self._orchestrator.build_engine
+        collected: List[str] = []
+        build_ids = list(dict.fromkeys(state.build_ids))  # each attempt once, in order
+        for build_id in build_ids:
+            progress = engine.get_build_status(build_id) if hasattr(engine, "get_build_status") else None
+            if progress is not None:
+                if len(build_ids) > 1:
+                    collected.append(build_logs.attempt_line(build_id))
+                collected.extend(progress.logs)
+        return collected
 
     def _log_paths(self):
         """A log line as an AI reads it (every reader but the Builder's live log): a line with a path on this

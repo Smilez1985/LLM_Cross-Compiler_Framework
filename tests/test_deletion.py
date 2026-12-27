@@ -110,6 +110,7 @@ DELETION_SITES = {
     # the kept F16 intermediates of GGUF builds: the person's list (`build f16 delete`, F16 Intermediates...)
     ("orchestrator/Core/f16_cache.py", "F16Cache.delete"): PERSON,
     ("orchestrator/Core/job_records.py", "delete"): PERSON,   # ended jobs' records (round 145)
+    ("orchestrator/Core/build_log_deletion.py", "delete"): PERSON,   # kept build logs (decision round 162)
     # the model archives taken in (Core/model_archive.py): the person's list (Delete... in Model Archives..., the
     # Models tab's Delete..., `models archive delete`); its quarantine of one take-in, its own .part file of one write
     ("orchestrator/Core/model_archive.py", "delete"): PERSON,

@@ -157,6 +157,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `build preload write/take` | Das Preload des Builds für einen Rechner ganz ohne Netz: Skripte für genau das, was einem Offline-Build fehlt, und das Archiv, das sie schreiben, aufgenommen |
 | `build source-image list/take` | Die Quell-Images eines Targets, und die Dateien aus einem Image, das sein Hersteller nur als Datei veröffentlicht |
 | `build deps` | Die Abhängigkeiten von CMake-Optionen der Module, die vor einem Build geholt werden, listen, holen und löschen |
+| `build logs list/show/delete` | Das vollständige Log jedes beendeten Builds, aufbewahrt, bis du es löschst |
 | `build interrupted list/continue/delete` | Ein Build, der mit aufbewahrten fertigen Stufen angehalten hat: fortsetzen oder löschen, was er hinterlassen hat |
 | `deploy list-artifacts` / `deploy package` / `deploy run` | Fertige Builds auflisten / einen Build in eine ZIP-Datei packen / sie auf ein Board laden und installieren |
 | `deploy ssh-config show/edit/import` | Die eigene OpenSSH-Einstellungsdatei des Frameworks (gelesen statt `~/.ssh/config`): zeigen, den Block eines Boards setzen, einen Block aus `~/.ssh/config` übernehmen |
@@ -1200,6 +1201,27 @@ $ echo $?
 ```
 
 In der GUI: Tab „Deployment“ > **Speichern…**.
+
+### build logs
+
+```
+llm-cli build logs list
+llm-cli build logs show REQUEST_ID [--lines N | --all]
+llm-cli build logs delete BUILD_ID... | --older-than DAYS | --all-ended
+```
+
+Das vollständige Log jedes Builds bleibt in deinem Benutzerordner (`build_logs/`), bis du es löschst. Geheimnisse
+werden geschwärzt, bevor eine Zeile geschrieben wird. Ein Log behält höchstens 16 MiB: die ersten 4 und die letzten 12,
+dazwischen eine Zeile, die sagt, wie viele Zeilen ausgelassen sind. Von Builds vor dieser Version gibt es kein Log: Sie
+haben es nie auf die Platte geschrieben.
+
+| Befehl | Was er tut |
+|--------|------------|
+| `list` | Jedes Log eines beendeten Builds: Build, Request, Modell, Quantisierung, wann es zuletzt geschrieben wurde und seine Größe. |
+| `show REQUEST_ID` | Die letzten 200 Zeilen (`--lines N`, `--all` für jede Zeile) eines Requests, jeder Versuch unter seiner Build-ID, oder einer Build-ID; auch von einem Build, der in einem anderen Programm noch läuft. Farbcodes und Steuerzeichen werden weggelassen. |
+| `delete` | Zeigt die gewählten Logs mit vollem Pfad und Größe und löscht sie nach deinem Ja im Terminal, in den Papierkorb oder endgültig. Das Log eines laufenden Builds wird nie angeboten; Datensatz und Dateien des Builds bleiben. |
+
+In der GUI: Build > **Build-Verlauf…** > **Logs...**.
 
 ### build interrupted
 

@@ -23,7 +23,7 @@ from orchestrator.utils.localization import current_language, ui_text
 COLUMNS = ("request", "build", "status", "progress", "target", "format", "quantization", "model", "started", "where")
 
 
-def _settings(framework: Any):
+def framework_settings(framework: Any):
     """The framework's settings and its path rule (relative paths: the installation), as the CLI reads them."""
     from orchestrator.Core.framework import resolve_install_path
     resolve = getattr(framework, "resolve_path", None)
@@ -141,7 +141,11 @@ class BuildHistoryDialog(QDialog):
         # (gui/interrupted_build_dialog.py; `llm-cli build interrupted` at a terminal)
         self.btn_interrupted = QPushButton(button_text(self._t("bld.history.interrupted")), self)
         self.btn_interrupted.setObjectName("btn_history_interrupted")
-        for button, slot in ((self.btn_details, self.show_details), (self.btn_interrupted, self.decide_interrupted),
+        # the full logs of ended builds, kept until the person deletes them (gui/build_logs_window.py)
+        self.btn_logs = QPushButton(button_text(self._t("bld.history.logs")), self)
+        self.btn_logs.setObjectName("btn_history_logs")
+        for button, slot in ((self.btn_details, self.show_details), (self.btn_logs, self.show_logs),
+                             (self.btn_interrupted, self.decide_interrupted),
                              (self.btn_refresh, self.refresh)):
             button.setAutoDefault(False)
             button.clicked.connect(slot)
@@ -156,7 +160,7 @@ class BuildHistoryDialog(QDialog):
     def refresh(self) -> None:
         """Reads the build records and the shared build state again (build_history.read_history, as the CLI)."""
         from orchestrator.Core.build_history import client_proposals, read_history
-        config, resolve = _settings(self.framework)
+        config, resolve = framework_settings(self.framework)
         self.history = read_history(config, resolve)
         self.rows = self.history.rows()   # every build (the CLI's --all)
         folder = one_line(str(self.history.folder))
@@ -205,6 +209,14 @@ class BuildHistoryDialog(QDialog):
         self.refresh()
         return outcome
 
+    def show_logs(self) -> Any:
+        """[Logs...]: the kept build logs, the chosen build's selected (`build logs list | show | delete`)."""
+        from orchestrator.gui.build_logs_window import BuildLogsDialog
+        dialog = BuildLogsDialog(self.framework, self, self.lang)
+        dialog.select(self.selected_build())
+        dialog.exec()
+        return dialog
+
     def details_for(self, request_id: str) -> str:
         return details_text(self.history, request_id, self.framework.config, self.lang)
 
@@ -217,4 +229,4 @@ class BuildHistoryDialog(QDialog):
                            self.details_for(request_id), self).exec()
 
 
-__all__ = ["BuildDetailsDialog", "BuildHistoryDialog", "COLUMNS", "details_text"]
+__all__ = ["BuildDetailsDialog", "BuildHistoryDialog", "COLUMNS", "details_text", "framework_settings"]

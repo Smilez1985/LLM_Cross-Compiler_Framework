@@ -1305,8 +1305,8 @@ class ServerEvents:
             return {}
         state = {}
         for b in builds:
-            try:
-                tail = service.log_tail(b.request_id, 1).lines
+            try:   # another process's log is a file: reading each one at every poll would cost too much
+                tail = service.log_tail(b.request_id, 1).lines if b.process != "other" else []
             except Exception:
                 tail = []
             state[b.request_id] = ((b.status, b.stage, b.progress_percent, b.completed_builds, b.failed_builds,

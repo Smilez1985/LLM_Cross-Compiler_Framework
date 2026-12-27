@@ -200,6 +200,9 @@ Weiteres Verhalten:
   REQUEST_ID`: seine Anfrage mit Fehlern und Hinweisen, jeden Versuch mit seinem Ausgabeordner (voller Pfad) und
   Fehler, und die Korrekturvorschläge, die KI-Clients dafür gemacht haben, als KI-generiert markiert und nie
   ausgeführt. Die Statusleiste nennt dieses Fenster für Builds anderer Programme.
+- **Aufbewahrte Build-Logs:** Das vollständige Log jedes Builds bleibt im Benutzerordner, bis du es löschst, Geheimnisse
+  geschwärzt, je höchstens 16 MiB (die ersten 4 und die letzten 12). **Build-Verlauf… > Logs...** und `llm-cli build
+  logs` listen, zeigen und löschen sie; `read_build_log` liest sie auch, ebenso für einen Build eines anderen Programms.
 - **Optimierung und Priorität (GUI):** Die Liste **Optimization** des Builders bietet jede Stufe von `--optimization`
   (auch `FAST`), und **Priorität** setzt die Build-Priorität von `--priority` (Vorgabe normal; ein fehlgeschlagener
   kritischer Build beendet die Pipeline).

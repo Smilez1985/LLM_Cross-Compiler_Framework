@@ -37,7 +37,7 @@ from docker.models.images import Image
 from docker.types import DeviceRequest
 
 from orchestrator import __version__
-from orchestrator.Core import build_identity, build_large, build_records
+from orchestrator.Core import build_identity, build_large, build_logs, build_records
 from orchestrator.tools import local_files
 from orchestrator.utils.logging import get_logger, log_performance
 from orchestrator.utils.build_context import stage_build_context
@@ -319,6 +319,9 @@ class BuildProgress:
     # cause of the host (module_test.module_failure): a generated module is then marked for rework
     failed_in_module: bool = False
     failed_step: Optional[str] = None   # the step it failed in (current_stage then)
+    # The build's log on the disk (Core/build_logs.py), which every line of `logs` also goes to; None without a
+    # per-user folder
+    log_file: Optional[build_logs.BuildLog] = field(default=None, repr=False, compare=False)
 
     def end_facts(self, reason: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """{'reason', 'exit', 'stage'} of an ended build, with how its stage modules ran, how its end folder guarded
@@ -342,7 +345,10 @@ class BuildProgress:
 
     def add_log(self, message: str, level: str = "INFO"):
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        self.logs.append(f"[{timestamp}] [{level}] {message}")
+        line = f"[{timestamp}] [{level}] {message}"
+        self.logs.append(line)
+        if self.log_file is not None:
+            self.log_file.append(line)
     
     def add_error(self, error: str):
         self.errors.append(error)
@@ -445,6 +451,8 @@ class BuildEngine:
         self.cache_dir = self.base_dir / Path(str(self._get_conf("cache_dir", "cache"))).expanduser()
         # One record per build for `llm-cli build status` in other processes (see build_records).
         self.records_dir = build_records.records_dir(self.cache_dir)
+        # The full log of every build, kept until the person deletes it (see build_logs)
+        self.logs_dir = build_logs.logs_dir(self.config)
         # Nothing is created here: the folders are made when a build needs them (a CLI call or an MCP server
         # start must not leave empty cache/, models/ and output/ folders in the installation; the records
         # folder is made by the first record written).
@@ -520,6 +528,8 @@ class BuildEngine:
             "quantization": config.quantization, "board": config.target_board, "output_dir": config.output_dir,
             "started": started.isoformat(timespec="seconds"),
         }
+        if self.logs_dir is not None:
+            progress.log_file = build_logs.BuildLog(self.logs_dir, self._records[config.build_id])
         self._save_record(config.build_id)
         try:
             build_records.prune(self.records_dir)
@@ -965,6 +975,8 @@ class BuildEngine:
                     self._mark_module(config, prog, outcome)
                 except Exception as e:  # noqa: BLE001 - the outcome stands; only the module's mark is missing
                     self.logger.warning(f"Build {bid}: the module's build test was not recorded: {e}")
+            if prog.log_file is not None:   # whole on the disk before the outcome is visible
+                prog.log_file.finish()
             # The outcome becomes visible together with the free slot, so a poller that sees it can submit
             # its next build right away. A cancel is never undone. The record names the outcome before the slot is
             # free: a poller that sees the build ended reads its record next.

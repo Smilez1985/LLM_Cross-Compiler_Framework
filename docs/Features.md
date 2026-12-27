@@ -190,6 +190,9 @@ Further behaviour:
   **Show details** (or a double click) shows one build as `build status REQUEST_ID` does: its request with errors and
   notes, every attempt with its output folder (full path) and error, and the fix proposals AI clients made for it,
   marked AI-generated and never run. The status bar names this window for builds of other programs.
+- **Build logs kept:** the full log of every build stays in the per-user folder until you delete it, secrets redacted, at
+  most 16 MiB each (the first 4 and the last 12). **Build History... > Logs...** and `llm-cli build logs` list, show and
+  delete them; `read_build_log` reads them too, also for a build another program ran.
 - **Optimization and priority (GUI):** the Builder's **Optimization** list offers every level of `--optimization`
   (also `FAST`), and **Priority** sets the build priority of `--priority` (default normal; a failed critical build
   stops the pipeline).

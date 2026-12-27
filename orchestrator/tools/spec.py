@@ -312,6 +312,7 @@ DeletionKind = Literal["artifact", "model_file", "download", "knowledge_snapshot
                        "f16_intermediate",  # a kept F16 intermediate of GGUF builds (Core/f16_cache.py)
                        "model_archive",  # a model archive taken in (Core/model_archive.py)
                        "board_files",  # a board's stored probe, settings and measurement (deploy devices remove)
+                       "build_log",  # a build's kept log (Core/build_logs.py, llm-cli build logs delete)
                        "job_record",  # an ended job's record (Core/job_service.py, llm-cli jobs delete)
                        "credential_vault",  # the old vault after its move into llmcf-store (store_service/vault_move_flow.py)
                        "knowledge_collection"]  # a collection of the knowledge base, emptied by `knowledge clear`

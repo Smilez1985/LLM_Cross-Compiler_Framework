@@ -156,6 +156,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `build preload write/take` | The build's preload for a computer without any network: scripts for exactly what an offline build lacks, and the archive they write taken in |
 | `build source-image list/take` | A target's source images, and the files taken from an image its vendor publishes only as a file |
 | `build deps` | List, fetch and delete the dependencies of module CMake options that are fetched before a build |
+| `build logs list/show/delete` | The full log of every ended build, kept until you delete it |
 | `build interrupted list/continue/delete` | A build that stopped with finished stages kept: continue it, or delete what it left |
 | `deploy list-artifacts` / `deploy package` / `deploy run` | List finished builds / pack a build into a ZIP / upload and install it on a board |
 | `deploy ssh-config show/edit/import` | The framework's own OpenSSH settings file (read instead of `~/.ssh/config`): show it, set a board's block, copy one block from `~/.ssh/config` |
@@ -1152,6 +1153,26 @@ $ echo $?
 ```
 
 In the GUI: Deployment tab > **Save...**.
+
+### build logs
+
+```
+llm-cli build logs list
+llm-cli build logs show REQUEST_ID [--lines N | --all]
+llm-cli build logs delete BUILD_ID... | --older-than DAYS | --all-ended
+```
+
+The full log of every build stays in your per-user folder (`build_logs/`) until you delete it. Secrets are redacted
+before a line is written. A log keeps at most 16 MiB: its first 4 and its last 12, with a line between them that says
+how many lines were left out. Logs of builds from before this version do not exist: they were never written to the disk.
+
+| Command | What it does |
+|---------|--------------|
+| `list` | Every log of an ended build: its build, request, model, quantization, when it was last written and its size. |
+| `show REQUEST_ID` | The last 200 lines (`--lines N`, `--all` for every line) of a request, each attempt under its build id, or of one build id; also of a build that still runs in another program. Colour codes and control characters are left out. |
+| `delete` | Shows the picked logs with their full paths and sizes and deletes them after your yes at the terminal, into the trash or for good. The log of a running build is never offered; the build's record and files stay. |
+
+In the GUI: Build > **Build History...** > **Logs...**.
 
 ### build interrupted
 

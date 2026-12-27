@@ -2799,6 +2799,94 @@ def build_f16_delete(ctx: FrameworkContext):
     _print_deletion_result(result, accepted)
 
 
+@build.group('logs')
+def build_logs_group():
+    """The full log of every ended build, kept until you delete it (secrets redacted, at most 16 MiB each)"""
+
+
+@build_logs_group.command('list')
+@pass_context
+def build_logs_list(ctx: FrameworkContext):
+    """Every kept build log with its build, request, model, type, when it was last written and its size"""
+    from orchestrator.Core.build_log_deletion import ended_logs
+    from orchestrator.Core.deletion import size_text
+    logs = ended_logs(*_settings(ctx))
+    if not logs:
+        console.print("No log of an ended build is kept.")
+        return
+    table = Table(title=f"Build logs ({len(logs)}, {size_text(sum(log.size_bytes for log in logs))})")
+    for column in ("Build", "Request", "Model", "Quantization", "Last written (UTC)", "Size"):
+        table.add_column(column, overflow="fold")
+    for log in logs:
+        table.add_row(*(escape(v) for v in (log.build_id, log.request_id, log.model, log.quantization,
+                                            f"{log.changed:%Y-%m-%d %H:%M}", size_text(log.size_bytes))))
+    console.print(table)
+
+
+@build_logs_group.command('show')
+@click.argument('request_id')
+@click.option('--lines', 'lines', type=click.IntRange(min=1), default=200, show_default=True,
+              help='Show the last LINES lines')
+@click.option('--all', '-a', 'whole', is_flag=True, help='Show the whole log')
+@pass_context
+def build_logs_show(ctx: FrameworkContext, request_id: str, lines: int, whole: bool):
+    """Show the log of a build, also of one that still runs in another program. REQUEST_ID: a request id (req_..., every
+    attempt) or a build id. Colour codes and control characters are left out"""
+    from orchestrator.Core.build_history import read_history
+    from orchestrator.Core.build_logs import joined_lines, logs_dir, logs_of
+    from orchestrator.utils.logtext import strip_escapes
+    config, resolve = _settings(ctx)
+    logs = logs_of(logs_dir(config), request_id, read_history(config, resolve).records)
+    if not logs:
+        console.print(f"[red]No log of build '{escape(request_id)}' is kept.[/red]")
+        sys.exit(1)
+    found = joined_lines(logs)
+    shown = found if whole else found[-lines:]
+    if len(shown) < len(found):
+        console.print(f"[dim]The last {len(shown)} of {len(found)} lines (--all shows every line):[/dim]")
+    for line in shown:   # a tool's output never moves the terminal's cursor or changes its title
+        click.echo("".join(c for c in strip_escapes(line) if c == "\t" or c.isprintable()))
+
+
+@build_logs_group.command('delete')
+@click.argument('build_ids', nargs=-1)
+@click.option('--older-than', 'older_than', type=click.FloatRange(min=0), default=None,
+              help="Offer the logs last written more than this many days ago")
+@click.option('--all-ended', is_flag=True, help="Offer the logs of all ended builds")
+@pass_context
+def build_logs_delete(ctx: FrameworkContext, build_ids: Tuple[str, ...], older_than: Optional[float],
+                      all_ended: bool):
+    """Delete build logs you pick (by build id, older than N days, or all of ended builds), after you confirm them in a
+    terminal: the full list with their size first, into the trash or for good"""
+    from orchestrator.Core import build_log_deletion
+    from orchestrator.Core.deletion import PlanChanged, size_text
+    if not build_ids and older_than is None and not all_ended:
+        raise click.UsageError("Name the logs: BUILD_ID..., --older-than DAYS or --all-ended.")
+    if all_ended and (build_ids or older_than is not None):
+        raise click.UsageError("--all-ended offers the log of every ended build; leave out the ids and --older-than.")
+    ctx.require_framework()
+    config, resolve = _settings(ctx)
+    try:
+        plan = build_log_deletion.deletion_plan(config, resolve, build_ids, older_than)
+    except build_log_deletion.UnknownBuildLog as e:
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        sys.exit(1)
+    if plan is None:
+        console.print("No log of an ended build matches.")
+        return
+    accepted = confirm_deletion(plan, title=f"Build logs ({len(plan.items)}, {size_text(plan.total_bytes)})",
+                                multiple=True, again="llm-cli build logs delete")
+    if accepted is None:
+        return
+    trash, audit = _person_trash(ctx, Path(config.user_state_dir))
+    try:
+        result = build_log_deletion.delete(config, resolve, accepted, trash=trash, audit=audit)
+    except (PlanChanged, PermissionError, RuntimeError) as e:
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        return
+    _print_deletion_result(result, accepted)
+
+
 @build.group('interrupted')
 def build_interrupted():
     """Builds that stopped with finished stages kept: continue one (its finished stages are not run again) or delete
