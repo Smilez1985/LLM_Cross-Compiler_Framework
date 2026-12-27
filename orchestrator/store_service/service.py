@@ -27,6 +27,8 @@ Requests (protocol.py):
   `secrets.public_keys`, `sign`, `decrypt` and `upload` use the person's own keys in the service (crypto.py, 3c).
   `secrets.handout` hands out a secret for one named use only, each time recorded (secret_store.py, 3d).
   `secrets.move_*` takes over the person's own vault with its checks and the marker (vault_move.py, 3e-1).
+- `records.*`: the records an AI reads and learns from (record_store.py, step 4), in the caller's folder: the audit
+  log of the tool calls (part 4a), which only takes new entries.
 
 A request that made the person's vault (a move or a change of store into the Markdown vault) has the vault's
 `.obsidian/` folder made for the person before it answers, so Obsidian can open the vault at once.
@@ -51,6 +53,7 @@ from orchestrator.store_service.folders import FolderRefused, FolderState, ensur
 from orchestrator.store_service.archive import OPS as ARCHIVE_OPS
 from orchestrator.store_service.knowledge import OPS as KNOWLEDGE_OPS, KnowledgeHost, prepare_models_folder
 from orchestrator.store_service.move import OPS as MOVE_OPS
+from orchestrator.store_service.record_store import OPS as RECORD_OPS, RecordHost
 from orchestrator.store_service.secret_store import OPS as SECRET_OPS, SecretHost
 
 logger = logging.getLogger("llmcf-store")
@@ -65,11 +68,12 @@ class StoreService:
     """The requests of the service, for the caller the channel named."""
 
     def __init__(self, data_root: Path, knowledge: Optional[KnowledgeHost] = None,
-                 secrets: Optional[SecretHost] = None):
+                 secrets: Optional[SecretHost] = None, records: Optional[RecordHost] = None):
         self.data_root = Path(data_root)
         self._folders = threading.Lock()   # two first calls of one person create the folder once
         self.knowledge = knowledge if knowledge is not None else KnowledgeHost(self.data_root)
         self.secrets = secrets if secrets is not None else SecretHost(self.data_root)
+        self.records = records if records is not None else RecordHost(self.data_root)
 
     def handle(self, caller: Caller, request: Dict[str, Any], progress: Optional[Progress] = None) -> Dict[str, Any]:
         if request.get("protocol") != protocol.PROTOCOL:
@@ -92,6 +96,11 @@ class StoreService:
             if isinstance(state, dict):
                 return state
             return self.secrets.handle(caller, state.path, request, progress)
+        if op in RECORD_OPS:
+            state = self._folder(caller)
+            if isinstance(state, dict):
+                return state
+            return self.records.handle(caller, state.path, request)
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {str(op)[:40]!r}")
 
     def _folder(self, caller: Caller) -> Any:

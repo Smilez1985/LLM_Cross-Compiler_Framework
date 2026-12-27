@@ -188,8 +188,8 @@ def test_the_deployment_tab_s_bench_consent_is_written_once_also_without_a_regis
 
 
 @pytest.mark.parametrize("registry", [False, True])
-def test_the_remote_hardware_scan_records_the_board_in_the_one_sink(window_framework, tmp_path, monkeypatch,
-                                                                    registry):
+def test_the_remote_hardware_scan_records_the_board_in_the_one_sink(qapp, window_framework, tmp_path,
+                                                                    monkeypatch, registry):
     """The Builder tab's remote scan wrote the board's trusted record with the registry's log only; `scan --device`
     audits it in the per-user audit.db without one. The scan's worker now gets the one sink's opener (called only when
     the record is written)."""

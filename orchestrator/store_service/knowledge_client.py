@@ -72,8 +72,7 @@ MODELS_SECONDS = 60.0
 WRITE_SECONDS = 120.0
 # How long a request waits for a service that does not run (the system restarts it after 3 seconds: systemd
 # Restart=on-failure, NSSM AppExit Restart) before it says that it did not run (DESIGN round 153).
-RESTART_WAIT_SECONDS = 30.0
-RETRY_STEPS = (0.5, 1.0, 2.0, 3.0)   # the pauses between the tries, the last one repeated
+RESTART_WAIT_SECONDS = client.RESTART_WAIT_SECONDS
 
 
 class StoreNotAnswering(KnowledgeBaseError):
@@ -177,24 +176,15 @@ class ServiceKnowledge:
         self.last_restore_blocker = ""
 
     def _sent(self, op: str, settings: Dict[str, Any], extra: Dict[str, Any], fields: Dict[str, Any]) -> Dict[str, Any]:
-        """The request, tried again while the service does not run (StoreUnavailable: nobody listened, so the request
-        was never sent and trying again cannot run it twice) for up to RESTART_WAIT_SECONDS; then StoreNotAnswering.
-        A call that broke off after it was sent (ChannelError) is never tried again: it may have run."""
-        started = self._clock()
-        tries = 0
-        while True:
-            try:
-                return self._call(op, address=self.address, settings=settings, **extra, **fields)
-            except client.StoreUnavailable as e:
-                waited = self._clock() - started
-                if waited >= RESTART_WAIT_SECONDS:
-                    raise StoreNotAnswering(
-                        f"The store service llmcf-store did not answer for {int(RESTART_WAIT_SECONDS)} seconds "
-                        f"({e}); this did not run. The system starts the service again by itself; try once more "
-                        "in a moment, and Mojo Oracle says what it finds.") from None
-                pause = RETRY_STEPS[min(tries, len(RETRY_STEPS) - 1)]
-                self._sleep(min(pause, max(0.0, RESTART_WAIT_SECONDS - waited)))
-                tries += 1
+        """The request, tried again while the service does not run (client.retried); then StoreNotAnswering."""
+        try:
+            return client.retried(lambda: self._call(op, address=self.address, settings=settings, **extra, **fields),
+                                  clock=self._clock, sleep=self._sleep)
+        except client.StoreUnavailable as e:
+            raise StoreNotAnswering(
+                f"The store service llmcf-store did not answer for {int(RESTART_WAIT_SECONDS)} seconds "
+                f"({e}); this did not run. The system starts the service again by itself; try once more "
+                "in a moment, and Mojo Oracle says what it finds.") from None
 
     def _request(self, op: str, *, timeout: Optional[float] = None,
                  on_progress: Optional[Callable[[Dict[str, Any]], None]] = None, **fields: Any) -> Dict[str, Any]:

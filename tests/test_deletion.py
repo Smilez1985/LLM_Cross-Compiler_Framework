@@ -80,8 +80,8 @@ MOVE_STAGING = ("bookkeeping: the staging folder (knowledge_move) of a person's 
                 "service made itself for that move: let go of when a new move begins or once the move is finished "
                 "and its first snapshot is made, and an upload's own partial file started afresh or taken in "
                 "(DESIGN, the account llmcf: as built of (2d)); never the person's knowledge or snapshots")
-WAITING_OFFER = ("bookkeeping: one of Ditto's offers to the archive kept in the person's state folder while "
-                 "llmcf-store did not answer, let go of once the service took it (DESIGN, the account llmcf: as built "
+WAITING_OFFER = ("bookkeeping: one of Ditto's offers to the archive or the audit entry of a call's end, "
+                 "kept in the person's state folder while llmcf-store did not answer, let go of once the service took it (DESIGN, the account llmcf: as built "
                  "of (2d)); never an entry of the archive, and a file that cannot be read is set aside, not deleted")
 VAULT_FILES = ("the Markdown vault's own files: a page or topic file whose last point was released or replaced (as "
                "Qdrant Edge deletes those points), and the empty folders it leaves")
@@ -249,7 +249,7 @@ DELETION_SITES = {
                                                                                # what an interrupted move left)
     ("orchestrator/tools/approvals.py", "ApprovalStore._write"): TEMP,
     ("orchestrator/tools/audit.py", "AuditLog._write_anchor"): TEMP,
-    ("orchestrator/tools/audit.py", "AuditLog.record"): TEMP,             # an anchor of an entry never committed
+    ("orchestrator/tools/audit.py", "AuditLog.append"): TEMP,             # an anchor of an entry never committed
     ("orchestrator/tools/audit.py", "AuditLog._archive_in_place"): TEMP,  # undoes a failed archive
     ("orchestrator/tools/local_files.py", "_write_private_json"): TEMP,
     ("orchestrator/tools/mcp_tokens.py", "TokenStore._write"): TEMP,
@@ -363,7 +363,7 @@ DELETION_SITES = {
     ("orchestrator/store_service/move.py", "_prepare_finish.finish"): MOVE_STAGING,
     ("orchestrator/store_service/move.py", "_prepare_snapshot.move_snapshot"): MOVE_STAGING,
     ("orchestrator/store_service/move.py", "_upload"): MOVE_STAGING,
-    ("orchestrator/store_service/waiting.py", "WaitingOffers.hand_in"): WAITING_OFFER,
+    ("orchestrator/store_service/waiting.py", "WaitingEntries.hand_in"): WAITING_OFFER,
     ("orchestrator/tools/gui_bridge.py", "_remove_stale_endpoint"): OWN_BRIDGE,
     ("orchestrator/tools/gui_bridge.py", "BridgeServer._stop_bridge"): OWN_BRIDGE,
     ("orchestrator/tools/gui_bridge.py", "BridgeServer._remove_temp_folder"): OWN_BRIDGE,

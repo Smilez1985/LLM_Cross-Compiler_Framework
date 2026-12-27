@@ -18,6 +18,10 @@ leaves the folder only after the service took it, whatever it answered (created,
 nothing is handed in twice by two processes and nothing is lost when the service stops again: the hand-in stops at
 the first offer the service does not answer and the rest wait on. A file that cannot be read is set aside with the
 suffix `.unreadable` (never deleted, never handed in) and counted.
+
+`WaitingEntries` is that folder for any kind of entry; `WaitingOffers` are Ditto's offers, `WaitingAudit` the ends of
+calls for the audit log in the service (records_client.py, step (4a), decision round 162). An entry the service
+refuses for good is set aside the same way, so it never blocks the ones behind it.
 """
 
 import json
@@ -32,6 +36,7 @@ from orchestrator.utils.logging import get_logger
 
 FOLDER = "store_waiting"
 OFFERS = "archive_offers"
+AUDIT = "audit"
 MAX_WAITING = 1000                 # offers kept at most; an outage that long keeps the first ones
 MAX_FILE_BYTES = 1024 * 1024       # an offer is a few KiB; a larger file is no offer of the framework's
 CHECK_SECONDS = 60.0               # how often the recorder asks whether the service answers again while offers wait
@@ -56,14 +61,17 @@ class HandedIn:
     busy: bool = False
 
 
-class WaitingOffers:
-    """The kept offers of one person (module text)."""
+class WaitingEntries:
+    """The entries of one kind one person's programs keep until the service takes them (module text)."""
+
+    kind = ""             # the folder's name
+    what = "The entry"    # what one entry is, for the log
 
     def __init__(self, state_dir: Any):
-        self.folder = offers_folder(state_dir)
+        self.folder = Path(state_dir) / FOLDER / self.kind
 
     def files(self) -> List[Path]:
-        """The kept offers, oldest first."""
+        """The kept entries, oldest first."""
         try:
             return sorted(p for p in self.folder.glob("*.json") if p.is_file())
         except OSError:
@@ -80,12 +88,12 @@ class WaitingOffers:
             return 0
 
     def keep(self, fields: Dict[str, Any]) -> bool:
-        """Keeps one offer (the fields the archive's request carries); False when MAX_WAITING offers wait already or
-        the folder cannot be written (logged once each)."""
+        """Keeps one entry (the fields its request carries); False when MAX_WAITING entries wait already or the folder
+        cannot be written (logged once each)."""
         from orchestrator.utils.atomic import write_private
         waiting = self.count()
         if waiting >= MAX_WAITING:
-            _log.warning(f"Ditto's offer to the archive was not kept: {waiting} offers wait already for llmcf-store.")
+            _log.warning(f"{self.what} was not kept: {waiting} wait already for llmcf-store.")
             return False
         name = f"{time.time_ns():020d}-{secrets.token_hex(4)}.json"
         body = {"format": FORMAT, "kept_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -94,7 +102,7 @@ class WaitingOffers:
             self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
             write_private(self.folder / name, json.dumps(body, sort_keys=True, ensure_ascii=False))
         except (OSError, TypeError, ValueError) as e:
-            _log.warning(f"Ditto's offer to the archive could not be kept in {self.folder}: {type(e).__name__}.")
+            _log.warning(f"{self.what} could not be kept in {self.folder}: {type(e).__name__}.")
             return False
         return True
 
@@ -118,10 +126,12 @@ class WaitingOffers:
             return False
 
     def hand_in(self, send: Callable[[Dict[str, Any]], Any],
-                stop: Tuple[Type[BaseException], ...] = ()) -> HandedIn:
-        """Hands the kept offers in, oldest first, through `send` (one offer's fields; any answer means the service
-        took it). An exception of `stop` (the service does not answer) ends the hand-in and that offer and the rest
-        wait on; any other exception passes through and the offer stays. Only one process at a time (a file lock);
+                stop: Tuple[Type[BaseException], ...] = (),
+                aside: Tuple[Type[BaseException], ...] = ()) -> HandedIn:
+        """Hands the kept entries in, oldest first, through `send` (one entry's fields; any answer means the service
+        took it). An exception of `stop` (the service does not answer) ends the hand-in and that entry and the rest
+        wait on; one of `aside` (the service refuses this entry for good) sets it aside like one that cannot be read;
+        any other exception passes through and the entry stays. Only one process at a time (a file lock);
         another one's hand-in makes this a no-op (busy)."""
         files = self.files()
         if not files:
@@ -139,21 +149,42 @@ class WaitingOffers:
                 if fields is None:
                     if path.exists() and self._set_aside(path):
                         unreadable += 1
-                        _log.warning(f"A kept offer to Ditto's archive could not be read; it was set aside as "
+                        _log.warning(f"{self.what} kept for llmcf-store could not be read; it was set aside as "
                                      f"{path.name}{UNREADABLE}.")
                     continue
                 try:
                     send(fields)
                 except stop:
                     break
+                except aside as e:
+                    if not self._set_aside(path):
+                        break   # it stays in front; the next hand-in tries again
+                    unreadable += 1
+                    _log.warning(f"{self.what} kept for llmcf-store was refused by it ({e}); it was set aside as "
+                                 f"{path.name}{UNREADABLE}.")
+                    continue
                 remove_file(path)   # the service took it: it leaves the folder (bookkeeping, never the archive)
                 handed += 1
         finally:
             lock.release()
         if handed or unreadable:
-            _log.info(f"Handed {handed} kept offer(s) to Ditto's archive in llmcf-store.")
+            _log.info(f"Handed {handed} kept entries of {self.kind} in to llmcf-store.")
         return HandedIn(handed=handed, unreadable=unreadable, waiting=self.count())
 
 
-__all__ = ["CHECK_SECONDS", "FOLDER", "HandedIn", "MAX_WAITING", "OFFERS", "UNREADABLE", "WaitingOffers",
-           "offers_folder"]
+class WaitingOffers(WaitingEntries):
+    """Ditto's offers to the archive."""
+
+    kind = OFFERS
+    what = "Ditto's offer to the archive"
+
+
+class WaitingAudit(WaitingEntries):
+    """The ends of calls for the audit log in the service."""
+
+    kind = AUDIT
+    what = "The audit entry of a call's end"
+
+
+__all__ = ["AUDIT", "CHECK_SECONDS", "FOLDER", "HandedIn", "MAX_WAITING", "OFFERS", "UNREADABLE", "WaitingAudit",
+           "WaitingEntries", "WaitingOffers", "offers_folder"]

@@ -32,6 +32,7 @@ from orchestrator.utils.atomic import write_private
 
 KEYS_FOLDER = ".secrets"
 KEY_SUFFIX = ".key"
+RECORDS_SUFFIX = ".records"   # the key of the person's audit log (record_store.py, part 4a)
 _DPAPI_DESCRIPTION = "llmcf-store vault key"
 
 Protect = Callable[[bytes], bytes]
@@ -90,8 +91,10 @@ class ServiceKeyHolder:
     """The key of one person's vault in the service's keys folder (module text). `protect`/`unprotect` wrap the
     file's content (DPAPI on Windows, nothing on Linux, where the file's rights protect it); tests give their own."""
 
-    def __init__(self, path: Path, *, protect: Optional[Protect] = None, unprotect: Optional[Protect] = None):
+    def __init__(self, path: Path, *, protect: Optional[Protect] = None, unprotect: Optional[Protect] = None,
+                 of: str = "this vault"):
         self.path = Path(path)
+        self.of = of   # what the key belongs to, for the reasons a person reads
         windows = os.name == "nt"
         self._protect: Optional[Protect] = protect or (dpapi_protect if windows else None)
         self._unprotect: Optional[Protect] = unprotect or (dpapi_unprotect if windows else None)
@@ -100,6 +103,12 @@ class ServiceKeyHolder:
     def for_person(cls, data_root: Path, folder_name: str, **wrap: Any) -> "ServiceKeyHolder":
         return cls(keys_folder(data_root) / f"{folder_name}{KEY_SUFFIX}", **wrap)
 
+    @classmethod
+    def for_records(cls, data_root: Path, folder_name: str, **wrap: Any) -> "ServiceKeyHolder":
+        """The key of the person's audit log in the service (record_store.py), in a file of its own beside the
+        vault's: neither key says anything of the other."""
+        return cls(keys_folder(data_root) / f"{folder_name}{RECORDS_SUFFIX}", of="this audit log", **wrap)
+
     def _read(self) -> Dict[str, Any]:
         try:
             raw = self.path.read_bytes()
@@ -107,14 +116,14 @@ class ServiceKeyHolder:
             return {}
         except OSError as e:
             raise StorageError("storage.vault_unreadable",
-                               f"The service's key file of this vault cannot be read ({type(e).__name__}).") from None
+                               f"The service's key file of {self.of} cannot be read ({type(e).__name__}).") from None
         try:
             if self._unprotect is not None:
                 raw = self._unprotect(base64.b64decode(raw, validate=True))
             data = json.loads(raw.decode("utf-8"))
         except (OSError, ValueError) as e:
             raise StorageError("storage.vault_unreadable",
-                               f"The service's key file of this vault cannot be opened ({type(e).__name__}); it was "
+                               f"The service's key file of {self.of} cannot be opened ({type(e).__name__}); it was "
                                "not changed.") from None
         return data if isinstance(data, dict) else {}
 
@@ -132,7 +141,7 @@ class ServiceKeyHolder:
                 raw = base64.b64encode(self._protect(raw))
         except OSError as e:
             raise StorageUnavailable("storage.unavailable",
-                                     f"The service cannot protect the key of this vault ({type(e).__name__}); "
+                                     f"The service cannot protect the key of {self.of} ({type(e).__name__}); "
                                      "nothing was stored.") from None
         write_private(self.path, raw.decode("ascii") if self._protect is not None else raw.decode("utf-8"))
 
@@ -151,4 +160,4 @@ class ServiceKeyHolder:
         self._write(data)
 
 
-__all__ = ["KEYS_FOLDER", "KEY_SUFFIX", "ServiceKeyHolder", "dpapi_protect", "dpapi_unprotect", "keys_folder"]
+__all__ = ["KEYS_FOLDER", "KEY_SUFFIX", "RECORDS_SUFFIX", "ServiceKeyHolder", "dpapi_protect", "dpapi_unprotect", "keys_folder"]

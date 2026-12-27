@@ -98,7 +98,11 @@ EXTRA_FIELDS = frozenset({"client", "session", "confirm_channel", "question_sha2
                           # Mojo Miracle's repairs (round 6 design 7.9): the finding, the repair and its plan's hash
                           "finding_code", "repair_id", "plan_sha256", "repair_class",
                           # a repair that continues after the steps an earlier run of the same plan did
-                          "continued_after"})
+                          "continued_after",
+                          # the log kept by the store service (store_service/record_store.py): the id a program gives
+                          # an entry, so one handed in twice is written once, and, of an entry handed in late, the
+                          # time that program says it happened (the entry's own time is the service's)
+                          "uid", "reported_at"})
 # Who answered a question: the person, or an AI under a delegation.
 ANSWERED_BY = frozenset({"person", "ai"})
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
@@ -106,9 +110,10 @@ _HEX64 = re.compile(r"^[0-9a-f]{64}$")
 # and deletion plan.
 _KEEP = ("reason_code", "answer", "confirm_channel", "question_sha256", "duration_ms", "links", "answered_by",
          "delegation", "reason_sha256", "facts_sha256", "feed_entry", "deletion_sha256", "plan_sha256",
-         "repair_class", "finding_code", "continued_after")
+         "repair_class", "finding_code", "continued_after", "uid", "reported_at")
 # The only forms of Mojo Miracle's repair fields (a finding code, a repair id, a class); never a plan's text or a path.
 _FINDING_CODE = re.compile(r"^[A-Za-z0-9_.+-]{1,120}$")
+_UID = re.compile(r"^[0-9a-f]{32}$")
 _REPAIR_ID = re.compile(r"^[a-z][a-z0-9_.]{1,63}$")
 REPAIR_CLASSES = frozenset({"delegable", "person", "person_deletion", "person_here", "manual"})
 _EXTRA_MAX = 2000
@@ -169,6 +174,13 @@ class AuditCheck:
 def _text(value: str) -> str:
     """Text SQLite can store: lone surrogates (valid in Python's JSON, e.g. from model output) become escapes."""
     return value.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _is_time(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and len(value) <= 40 and datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
 
 
 def extra_fields(row: Dict[str, Any]) -> Dict[str, Any]:
@@ -484,6 +496,10 @@ class AuditLog:
             raise ValueError(f"unknown confirmation channel {fields['confirm_channel']!r}")
         AuditLog._check_delegation_fields(fields)
         AuditLog._check_repair_fields(fields)
+        if "uid" in fields and not (isinstance(fields["uid"], str) and _UID.fullmatch(fields["uid"])):
+            raise ValueError("uid must be 32 hex characters")
+        if "reported_at" in fields and not _is_time(fields["reported_at"]):
+            raise ValueError("reported_at must be an ISO time with its zone")
         text = json.dumps(fields, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
         text = _text(redact_secrets(text))
         if len(text) > _EXTRA_MAX:  # never cut JSON in the middle: keep the fields that fit, say what was cut
@@ -502,18 +518,23 @@ class AuditLog:
         channel, question hash, answer, repaired names and arguments, reason code, duration, result hash, links to
         earlier entries; the fields of delegated answers). `omit`: argument names whose values stay out of the
         preview (a tool's FieldMeta(audit=False), e.g. a data chunk); args_sha256 still covers the full arguments."""
+        return self.append(self.prepared(actor, tool, tier, decision, outcome, arguments, approved, detail, extra, omit))
+
+    @staticmethod
+    def prepared(actor: str, tool: str, tier: str, decision: str, outcome: str, arguments: Any = None,
+                 approved: Optional[bool] = None, detail: str = "", extra: Optional[Dict[str, Any]] = None,
+                 omit: Tuple[str, ...] = ()) -> Dict[str, Any]:
+        """One entry as record() stores it, checked, redacted and cut, without its time: what append() takes, and what
+        a program hands to the store service, so the full arguments never leave the program."""
         text = json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str) if arguments is not None else ""
         preview = text
         if omit and isinstance(arguments, dict) and any(k in arguments for k in omit):
             shown = {k: (f"[not recorded: {len(str(v))} characters]" if k in omit else v) for k, v in arguments.items()}
             preview = json.dumps(shown, ensure_ascii=False, sort_keys=True, default=str)
-        extra_text = self._extra(outcome, extra)
+        extra_text = AuditLog._extra(outcome, extra)
         # Free text (it can quote what a model wrote) never ends like the binding of extra fields.
         detail_text = _text(redact_secrets(detail or ""))[:1000].replace(_EXTRA_TAG, "[extra-sha256:")
-        if extra_text is not None:
-            detail_text += _extra_ref(extra_text)
-        row = {
-            "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+        return {
             "actor": _text(actor), "tool": _text(tool), "tier": _text(tier), "decision": _text(decision),
             "approved": None if approved is None else int(bool(approved)),
             "args_sha256": hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest(),
@@ -522,6 +543,12 @@ class AuditLog:
             "detail": detail_text,
             "extra": extra_text,
         }
+
+    def append(self, entry: Dict[str, Any]) -> int:
+        """Appends an entry of prepared() with the time of now and returns its id."""
+        row = dict(entry, ts=datetime.now(timezone.utc).isoformat(timespec="milliseconds"))
+        if row["extra"] is not None:
+            row["detail"] += _extra_ref(row["extra"])
         with self._lock:
             db = self._connect()
             try:
@@ -594,17 +621,30 @@ class AuditLog:
         from orchestrator.utils.logging import get_logger
         get_logger("AuditLog").warning(message)
 
-    def entries(self, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
-        """The newest entries, newest first, after skipping the `offset` newest (a page of the log). The extra fields
-        are also given as keys of their own (they never replace a column); `detail` is shown without their
-        binding."""
+    def entries(self, limit: int = 100, offset: int = 0, before: Optional[int] = None) -> List[Dict[str, Any]]:
+        """The newest entries, newest first, after skipping the `offset` newest (a page of the log), or only those
+        older than the entry `before` (paging that new entries do not shift). The extra fields are also given as keys
+        of their own (they never replace a column); `detail` is shown without their binding."""
         db = self._connect()
         try:
-            rows = _dicts(db.execute("SELECT * FROM events ORDER BY id DESC LIMIT ? OFFSET ?",
-                                     (int(limit), max(0, int(offset)))))
+            rows = _dicts(db.execute("SELECT * FROM events WHERE id < ? ORDER BY id DESC LIMIT ? OFFSET ?",
+                                     (2 ** 63 - 1 if before is None else int(before), int(limit),
+                                      max(0, int(offset)))))
         finally:
             db.close()
         return _shown(rows)
+
+    def id_of(self, uid: str) -> Optional[int]:
+        """The id of the entry a program gave this `uid` (EXTRA_FIELDS), None when the log holds none."""
+        if not _UID.fullmatch(uid or "") or not os.path.lexists(self.path):
+            return None
+        db = self._connect()
+        try:
+            row = db.execute("SELECT id FROM events WHERE instr(extra, ?) > 0 ORDER BY id DESC LIMIT 1",
+                             (f'"uid":"{uid}"',)).fetchone()
+        finally:
+            db.close()
+        return int(row[0]) if row else None
 
     def count(self) -> int:
         """How many entries the log holds (for paging through it)."""

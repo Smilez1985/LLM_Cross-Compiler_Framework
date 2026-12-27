@@ -9,6 +9,7 @@ the person's own account as before; `state()` says which of the two is in use.
 """
 
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Optional
 
@@ -16,6 +17,8 @@ from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import ANSWER_SECONDS, ChannelError, StoreUnavailable, call as channel_call
 
 HELLO_SECONDS = 5.0
+RESTART_WAIT_SECONDS = 30.0          # how long a request waits while the system restarts the service
+RETRY_STEPS = (0.5, 1.0, 2.0, 3.0)   # the pauses between the tries, the last one repeated
 
 
 class StoreRefused(Exception):
@@ -43,6 +46,24 @@ def call(op: str, *, address: Optional[str] = None, timeout: float = ANSWER_SECO
         raise StoreRefused(str(reply.get("error") or protocol.E_FAILED),
                            str(reply.get("message") or f"{protocol.SERVICE_NAME} did not serve the call"))
     return reply
+
+
+def retried(send: Callable[[], Dict[str, Any]], *, clock: Callable[[], float] = time.monotonic,
+            sleep: Callable[[float], None] = time.sleep) -> Dict[str, Any]:
+    """`send()`, tried again while the service does not run (StoreUnavailable: nobody listened, so the request was
+    never sent and trying again cannot run it twice) for up to RESTART_WAIT_SECONDS; then StoreUnavailable passes
+    through. A call that broke off after it was sent (ChannelError) is never tried again: it may have run."""
+    started = clock()
+    tries = 0
+    while True:
+        try:
+            return send()
+        except StoreUnavailable:
+            waited = clock() - started
+            if waited >= RESTART_WAIT_SECONDS:
+                raise
+            sleep(min(RETRY_STEPS[min(tries, len(RETRY_STEPS) - 1)], max(0.0, RESTART_WAIT_SECONDS - waited)))
+            tries += 1
 
 
 def hello(*, address: Optional[str] = None, timeout: float = HELLO_SECONDS) -> Dict[str, Any]:
@@ -97,5 +118,5 @@ def state(*, address: Optional[str] = None) -> ServiceState:
     return found
 
 
-__all__ = ["ChannelError", "HELLO_SECONDS", "ServiceState", "StoreRefused", "StoreUnavailable", "account_present",
-           "call", "hello", "state", "supported_here"]
+__all__ = ["ChannelError", "HELLO_SECONDS", "RESTART_WAIT_SECONDS", "ServiceState", "StoreRefused", "StoreUnavailable", "account_present",
+           "call", "hello", "retried", "state", "supported_here"]
