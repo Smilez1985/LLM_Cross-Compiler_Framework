@@ -83,8 +83,8 @@ class TestTheSwitch:
         assert isinstance(framework_vault(None, where=lambda: Where(UNKNOWN, "no answer")), ServiceSecrets)
 
     def test_before_the_move_the_vault_stays_the_persons_own(self, tmp_path):
-        from orchestrator.Core.secrets_manager import SecretsManager
-        assert isinstance(framework_vault(tmp_path, where=lambda: Where(OWN, "not moved")), SecretsManager)
+        vault = framework_vault(tmp_path, where=lambda: Where(OWN, "not moved"))
+        assert not in_service(vault) and vault.secrets_file == tmp_path / "secrets.store"
 
     def test_the_gui_names_itself_as_the_actor(self):
         vault = framework_vault(None, actor="gui", where=lambda: Where(SERVICE, "moved"))

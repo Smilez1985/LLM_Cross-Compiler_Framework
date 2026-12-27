@@ -21,15 +21,8 @@ def check_secrets(framework) -> List[Finding]:
     if callable(refresh):
         refresh()  # a long-running GUI or MCP server: another process may have changed the store
     if getattr(sm, "_load_failed", False):
-        failed = getattr(sm, "failed_file", None) or sm.secrets_file
         reason = getattr(sm, "load_error", None)
         reason = f" ({reason})" if isinstance(reason, str) and reason else ""
-        if failed != sm.secrets_file:
-            return [Finding("security", "secrets.store", Severity.ERROR,
-                            f"The old secrets store {failed} cannot be read, so its secrets were not taken over "
-                            f"into {sm.secrets_file}; secrets cannot be changed.{reason}",
-                            "Repair the file (its secrets are then taken over) or move it aside.",
-                            where=str(failed), why=SECRETS_WHY, cannot="person")]
         return [Finding("security", "secrets.store", Severity.ERROR,
                         f"The secrets store {sm.secrets_file} cannot be read; secrets cannot be changed.{reason}",
                         "Repair the file or move it aside and sign in again (llm-cli ditto login <provider>; "

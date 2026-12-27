@@ -12,7 +12,7 @@ cannot be read stops the move before anything is sent: no secret is left behind 
 vault is changed or deleted.
 
 Once the marker is written, the switch (part 3e-2) makes every part of the framework use the vault in the service; the
-person's way through the move (begun at start, the dialog, the old vault's deletion plan) is part 3e-3.
+person's way through the move (begun at start, the dialog, the old vault's deletion plan) is vault_move_flow.py.
 """
 
 from typing import Any, Callable, Dict, List, Optional

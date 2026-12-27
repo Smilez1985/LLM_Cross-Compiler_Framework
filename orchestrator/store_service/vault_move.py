@@ -10,8 +10,8 @@ memory, compares their count and the sha256 of their lines with what the person'
 name, record and binding as `secrets.set` would, writes each into the person's vault in the service with its binding
 (each an entry of its own in the person's audit, never a value), reads each back inside the service and compares its
 line, and only then writes the marker that the vault moved (MARKER in the person's folder at the service). Nothing in
-the person's own vault is changed; until the switch (part 3e-2) no part of the framework uses the moved vault, and the
-move is not begun by itself (3e-3 does that).
+the person's own vault is changed; every part of the framework uses the moved vault from the marker on (part 3e-2,
+vault_switch.py), and vault_move_flow.py begins the move (part 3e-3).
 
 Requests (each for the caller only; SecretHost routes them):
 

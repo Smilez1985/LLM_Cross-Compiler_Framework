@@ -156,8 +156,9 @@ class CredentialStore:
 
     def _set_record(self, name: str, record: Dict[str, Any], origin: Optional[str]) -> bool:
         """set_record; in the store service with the origin it is stored for, from which its client takes the hosts
-        it is sent to (module text)."""
-        if self.in_service:
+        it is sent to (module text); a vault that may move into it while the record is written takes it as well
+        (store_service/vault_switch.FollowingVault)."""
+        if self.in_service or getattr(self.secrets, "takes_origin", False) is True:
             return bool(self.secrets.set_record(name, record, origin=origin))
         return bool(self.secrets.set_record(name, record))
 

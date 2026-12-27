@@ -178,6 +178,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `mcp serve` / `mcp config` | Run the MCP server / show how to connect AI clients |
 | `acp` / `acp config` / `acp servers` | Ditto as an agent of editors that speak ACP (the editor starts it) / show the editor entry / the MCP servers editors passed, with your consent per entry |
 | `secrets set` / `secrets list` | Store a token (Hugging Face, GitHub) / list the stored names |
+| `secrets move` / `secrets delete-old` | Move your vault into the store service `llmcf-store` / delete the old vault after it, with your answers at a terminal |
 | `module create` / `module generate-ai` / `module edit` / `module repair` | Create a new hardware target, by questions or from a probe file with Ditto / edit its files with a diff and the checks / repair it after a failed build, by hand or from its error log |
 | `module fields` / `module propose-values` | The variables of a target format of the general template / Ditto's proposal of their values from a probe and the crawled vendor documentation, each with its source and confidence |
 | `vendor list` / `vendor fetch` / `vendor add` | The vendor files a target names that may not be passed on / show a file's licence and take your own yes / give the file you downloaded, checked by its sha256 |
@@ -698,7 +699,9 @@ output both terminals) asks these questions before it runs, and the GUI opens th
 (no to the move or to the model's download, or the window closed without starting the move) is kept in your state
 folder (`knowledge_move_offer.json`), so it is not asked at start again; this command and the window still offer it.
 A move that failed, or Ctrl+C at a question, is no answer: it is asked again at the next start. `mcp`, `acp`, Ditto,
-scripts and output piped into another program never begin it.
+scripts and output piped into another program never begin it. When the vault's move is due too
+([`secrets move`](#secrets-move)), the command asks for this one first and then for the vault's; the GUI shows both in
+one window, each with its tick box, and runs this one first. A no is kept for each apart.
 
 ```bash
 llm-cli knowledge move
@@ -3111,6 +3114,55 @@ for example `cred/anthropic/api_key`.
 
 In the GUI: **Security > Secrets...** (the known and the stored names, each with "stored" or "not stored" and what
 it is for; never a value).
+
+### secrets move
+
+```
+llm-cli secrets move
+```
+
+Moves your vault (tokens, API keys, sign-ins, your pack keys) into the store service `llmcf-store`
+([decision](DESIGN.md#decision-round-160)). It is offered where the service is set up and answers, your vault did not
+move yet, can be opened and is kept on disk (not `ephemeral`); otherwise it says why not. It says how many secrets move,
+then asks ("No" is the default). Every secret is handed over with the hosts the framework sends it to, and written and
+read back in the service; only then does it count as moved. Meanwhile your own vault is held: a change by another
+framework program waits and is then made in the service. A value that cannot be read, or one that reads back
+differently, stops the move, and your own vault is used as before (exit code 1).
+
+After the move no program of your account reads a value back: the service puts your keys into the requests itself and
+sends each only to its hosts. Programs that were already running (the GUI, the MCP server) use the service from then on
+without a new start. Last the command offers the deletion plan of the old vault ("No" is the default; later with
+[`secrets delete-old`](#secrets-delete-old)). Without a terminal nothing is asked and nothing moves.
+
+**At start, by itself:** as with [`knowledge move`](#knowledge-move): the first `llm-cli` command at a terminal asks,
+and the GUI opens the window when it starts, until you answer no; your no is kept in `secrets_move_offer.json` in your
+state folder. A move that failed, or Ctrl+C at a question, is no answer. `mcp`, `acp`, Ditto, scripts and output piped
+into another program never begin it.
+
+In the GUI: **Security > Secrets... > Move into llmcf-store...** (shown while the move is offered).
+
+```bash
+llm-cli secrets move
+```
+
+### secrets delete-old
+
+```
+llm-cli secrets delete-old
+```
+
+After the move, the deletion plan of the old vault in your own folder: the vault file `secrets.store`, the key file next
+to it (protection `insecure`) and its record of uses `secrets-audit.log`. You choose the items, and the trash or deletion
+for good; exactly that is deleted, and it is written to the audit log first. When the vault file is deleted for good, its
+key in the operating system's keyring goes too; while the file is in the trash the key stays, so a restored vault still
+opens. `auth.json` (which accounts you signed in with, never a secret) stays, because it is still in use. Exit code 1
+when something could not be deleted.
+
+In the GUI: **Security > Secrets... > Delete the old vault...** (shown after the move while an old vault is there).
+
+```bash
+llm-cli secrets delete-old
+```
 
 ---
 

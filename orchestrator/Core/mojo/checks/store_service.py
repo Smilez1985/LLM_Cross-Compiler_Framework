@@ -8,7 +8,8 @@ takes the caller for, whether its version is the framework's, the rights of the 
 person, written only by the service), and whether the person's knowledge base moved into the service
 (store_service/move.py), and Ditto's offers kept in the person's state folder while the service did not answer
 (store_service/waiting.py). Reads only; the calls to the service are `hello`, which creates the person's folder at the
-first call (the service's own data, never the person's files), and `knowledge.move_state`, which reads the marker.
+first call (the service's own data, never the person's files), and `knowledge.move_state`, which
+reads the marker (`secrets.move_state` the same for the vault).
 """
 
 import os
@@ -18,6 +19,7 @@ from typing import List
 
 from orchestrator.Core.mojo.findings import Finding, Severity, _ok
 from orchestrator.store_service.protocol import ACCOUNT, SERVICE_NAME
+from orchestrator.utils.next_steps import command_line, get
 
 WHY = ("Only llmcf-store may write what an AI reads and learns from; without it a program of your own account could "
        "change it.")
@@ -161,7 +163,7 @@ def _service_findings(framework) -> List[Finding]:
         findings.append(_ok("security", "store.service",
                             f"llmcf-store {version} answers; your folder {folder} is readable for you and written "
                             "only by the service."))
-    findings += _move_findings()
+    findings += _move_findings() + _vault_findings()
     return findings
 
 
@@ -208,5 +210,23 @@ def _move_findings() -> List[Finding]:
                         f"{str(staged.get('started') or '')[:16].replace('T', ' ')} and did not finish; it starts "
                         "afresh next time, and your data stay in your own account until it is done.")]
     return [Finding("security", "store.move", Severity.INFO,
-                    "Your knowledge base, Ditto's archive and their records are still in your own account; they move "
-                    f"into {SERVICE_NAME} with the update that switches over to it. Nothing to do now.")]
+                    "Your knowledge base, Ditto's archive and their records are still in your own account; they can "
+                    f"move into {SERVICE_NAME}.", command_line(get("knowledge.move")), steps=("knowledge.move",))]
+
+
+def _vault_findings() -> List[Finding]:
+    """Whether the person's vault moved into the service: its marker, or that it is still in the person's own account.
+    A service that cannot say is not reported."""
+    from orchestrator.store_service import client
+    try:
+        moved = client.call("secrets.move_state").get("moved")
+    except (client.StoreUnavailable, client.ChannelError, client.StoreRefused):
+        return []
+    if isinstance(moved, dict):
+        when = str(moved.get("moved_at") or "")[:16].replace("T", " ")
+        return [_ok("security", "store.vault", f"Your vault moved into {SERVICE_NAME} on {when}: "
+                                               f"{moved.get('count', 0)} secret(s); their values stay there.")]
+    return [Finding("security", "store.vault", Severity.INFO,
+                    f"Your secrets are still in the vault in your own account; they can move into {SERVICE_NAME}, "
+                    "where no program of your account reads their values.", command_line(get("secrets.move")),
+                    steps=("secrets.move",))]

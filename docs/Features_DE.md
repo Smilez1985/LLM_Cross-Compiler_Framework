@@ -2646,7 +2646,14 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   ein Container, ein Checkout ohne Installer), bleibt alles in deinem eigenen Konto, und Mojo Oracle sagt, welches
   gilt. Nach dem Umzug öffnet sich die alte Kopie in deinem eigenen Ordner nie mehr und bleibt, bis du sie mit ihrem
   Löschplan löschst (nach dem Umzug angeboten, und später von Alte Kopie löschen... und `llm-cli knowledge storage
-  delete-old`); ein dort behaltener Snapshot kann später umziehen. Der Uninstaller entfernt den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
+  delete-old`); ein dort behaltener Snapshot kann später umziehen. Dein Tresor für Zugangsdaten zieht genauso um
+  (Security > Geheimnisse... > In llmcf-store umziehen... oder `llm-cli secrets move`; beim Start in einem Fenster mit dem
+  Umzug der Wissensbasis, wenn beide anstehen, jeder mit seinem eigenen Nein,
+  [Entscheidung](DESIGN_DE.md#decision-round-160)): Jedes Geheimnis geht mit den Hosts, an die es gesendet werden darf, und
+  wird zurückgelesen, bevor es als umgezogen gilt; von da an liest kein Programm deines Kontos einen Wert, und der Dienst
+  setzt deine Schlüssel selbst in die Anfragen ein. Programme, die gerade laufen, folgen ohne neuen Start, und der alte
+  Tresor bleibt, bis du ihn löschst (Alten Tresor löschen... oder `llm-cli secrets delete-old`). Der Uninstaller entfernt
+  den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
   noch da ist; die Daten bleiben, und eine neue Installation legt das Konto wieder an und gibt sie ihm.
 - **Embeddings:** lokal mit FastEmbed auf ONNX Runtime berechnet; das Modell wird einmal nach `models/embeddings/`
   geladen. Mit `rag_embedding_model: auto` (Standard) behält eine vorhandene Wissensbasis das Modell, mit dem sie

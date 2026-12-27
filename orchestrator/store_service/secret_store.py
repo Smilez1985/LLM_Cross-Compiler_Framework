@@ -4,7 +4,7 @@ Each person's vault in the store service `llmcf-store`, part (3a) of step 3 of t
 Secrets, sign-in and accounts; decision round 159): the secrets are kept in the service and never leave it over the
 protocol.
 
-The vault is the framework's one credential vault (Core/secrets_manager.SecretsManager, format v2), in the person's
+The vault is the framework's one credential vault (Core/secrets_manager.SecretsManager, format v3), in the person's
 folder in the service's data (`secrets.store`, written 0600 by the service), with the service's own protection of its
 key (vault_key.SERVICE_MODE; the key in store_service/service_key.py, outside every person's folder). Requests:
 

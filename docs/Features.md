@@ -2404,7 +2404,13 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   not set up (macOS, a container, a checkout without the installer), everything stays in your own account, and Mojo
   Oracle says which holds. After the move the old copy in your own folder never opens again and stays until you
   delete it with its deletion plan (offered after the move, and later by Delete the old copy... and `llm-cli
-  knowledge storage delete-old`); a snapshot you kept there can move later. The uninstaller removes the
+  knowledge storage delete-old`); a snapshot you kept there can move later. Your credential vault moves the same way
+  (Security > Secrets... > Move into llmcf-store... or `llm-cli secrets move`; at start in one window with the knowledge
+  base's move when both are due, each with a no of its own, [decision](DESIGN.md#decision-round-160)): every secret goes
+  with the hosts it may be sent to and is read back before it counts as moved, and from then on no program of your
+  account reads a value; the service puts your keys into the requests itself. Programs that were running follow without
+  a new start, and the old vault stays until you delete it (Delete the old vault... or `llm-cli secrets delete-old`).
+  The uninstaller removes the
   service always and the account after a yes of its own, never while the service is still there; the data stay, and a
   new installation makes the account again and gives them to it.
 - **Embeddings:** computed locally with FastEmbed on ONNX Runtime; the model is downloaded once into

@@ -376,6 +376,17 @@ class KeyringHolder:
             pass
 
 
+def forget_keyring_key(vault_id: str) -> bool:
+    """Removes a vault's key from the operating system's keyring (its file is gone); whether it is gone."""
+    try:
+        holder = KeyringHolder(vault_service(vault_id))
+        for previous in (True, False):
+            holder.delete(previous)
+        return not holder.get() and not holder.get(previous=True)
+    except Exception:  # noqa: BLE001 - no usable keyring now, or its backend failed
+        return False
+
+
 class KeyFileHolder:
     """The vault key in a 0600 file next to the vault. Not encrypted at rest; only when chosen explicitly."""
 

@@ -10,6 +10,8 @@ from orchestrator.utils.next_steps import Param, Step
 MOUSE_LABELS = {
     "btn_signin_save": ("act_signin_overview", "signin.button.save"),
     "btn_secrets_store": ("act_signin_secrets", "secrets.store"),
+    "btn_secrets_move": ("act_signin_secrets", "vault.move.button"),          # DESIGN round 160, part 3e-3
+    "btn_secrets_delete_old": ("act_signin_secrets", "old.vault.delete"),
     "btn_storage_use": ("act_signin_key_storage", "signin.button.storage_use"),
 }
 
@@ -29,6 +31,8 @@ STEPS = (
          params={"name": Param("id"), "value": Param("secret")},
          person_only="secret", target="btn_secrets_store", runnable=True),
     Step("secrets.list", cli="secrets list", person_only="secret", target="act_signin_secrets", runnable=True),
+    # the move asks its questions itself (store_service/vault_move_flow.py), so it is never run for the person
+    Step("secrets.move", cli="secrets move", person_only="secret", target="btn_secrets_move"),
     Step("keystore.use", cli="ditto auth storage --use", cli_args=("--use", "{protection}"),
          params={"protection": Param("choice", ("keyring", "helper", "passphrase", "insecure"))},
          person_only="secret", target="btn_storage_use"),
@@ -53,6 +57,7 @@ TEXTS = {
         "step.secrets.list": "Look at the stored secrets",
         "step.secrets.list.what": "Lists the names of the stored secrets with 'stored' or 'not stored'; values are "
                                   "never shown.",
+        "step.secrets.move": "Move the credential vault into the store service llmcf-store",
         "step.keystore.use": "Choose how the key safe is protected",
         "step.signin.anthropic_cli": "Sign in with the Anthropic command-line tool first",
         "step.signin.ollama": "Sign in to Ollama",
@@ -72,6 +77,7 @@ TEXTS = {
         "step.secrets.list": "Die gespeicherten Geheimnisse ansehen",
         "step.secrets.list.what": "Listet die Namen der gespeicherten Geheimnisse mit 'gespeichert' oder 'nicht "
                                   "gespeichert'; Werte werden nie angezeigt.",
+        "step.secrets.move": "Den Schlüsseltresor in den Speicherdienst llmcf-store umziehen",
         "step.keystore.use": "Wählen, wie der Schlüsseltresor geschützt ist",
         "step.signin.anthropic_cli": "Dich zuerst mit dem Kommandozeilenwerkzeug von Anthropic anmelden",
         "step.signin.ollama": "Dich bei Ollama anmelden",

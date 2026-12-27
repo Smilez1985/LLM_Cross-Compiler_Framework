@@ -34,10 +34,11 @@ import json
 import logging
 import os
 import shutil
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, ContextManager, Dict, Generator, List, Optional, Sequence
 
 from orchestrator.store_service import client
 from orchestrator.store_service.marker import NOT_MOVED, OWN, SERVICE, own_folder, where
@@ -124,10 +125,10 @@ class NoMove(RuntimeError):
     """The move is not offered here; the reason says why (for the person)."""
 
 
-def _service_answers() -> bool:
+def service_answers(op: str = "knowledge.move_state") -> bool:
     """Whether the service answers now (one try, no waiting for a restart: the offer is asked again next time)."""
     try:
-        client.call("knowledge.move_state")
+        client.call(op)
     except (client.StoreUnavailable, client.ChannelError, client.StoreRefused):
         return False
     return True
@@ -149,7 +150,7 @@ def why_not(framework: Any) -> str:
         return f"It cannot be told whether your knowledge base moved: {place.reason}."
     if place.reason != NOT_MOVED:
         return f"Your knowledge base stays in your own account: {place.reason}."
-    if not _service_answers():
+    if not service_answers():
         return ("The store service llmcf-store does not answer now; your knowledge base stays in your own account "
                 "until it does.")
     return ""
@@ -251,28 +252,29 @@ def run_move(framework: Any, progress: Progress = None) -> Dict[str, Any]:
     return dict(marker, settings_carried=carry_own_settings(framework))
 
 
-def _start_record() -> Path:
+def _start_record(record: str) -> Path:
     from orchestrator.Core.config_manager import ConfigManager
-    return ConfigManager.user_state_path() / START_RECORD
+    return ConfigManager.user_state_path() / record
 
 
-def declined_at_start() -> bool:
-    """Whether the person answered no to the move begun at start (it is then not begun at start again)."""
+def declined_at_start(record: str = START_RECORD) -> bool:
+    """Whether the person answered no to the move begun at start (it is then not begun at start again). `record`: the
+    file of that no; the vault's move has its own (vault_move_flow.py)."""
     try:
-        data = json.loads(_start_record().read_text(encoding="utf-8"))
+        data = json.loads(_start_record(record).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     return isinstance(data, dict) and bool(data.get("declined"))
 
 
-def decline_at_start() -> None:
+def decline_at_start(record: str = START_RECORD) -> None:
     """Keeps the person's no (closed without starting, or no at the terminal): the move is not begun at start again;
     Tools > Knowledge Snapshots... and `llm-cli knowledge move` still offer it. A record that cannot be written only
     means it is asked again at the next start."""
     from orchestrator.utils.atomic import write_private
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
-        write_private(_start_record(), json.dumps({"declined": stamp}, indent=2) + "\n")
+        write_private(_start_record(record), json.dumps({"declined": stamp}, indent=2) + "\n")
     except OSError as e:
         logger.debug(f"The no to the move at start was not kept ({e.__class__.__name__}); it is asked again.")
 
@@ -280,10 +282,15 @@ def decline_at_start() -> None:
 def due_at_start(framework: Any) -> bool:
     """Whether the move begins by itself now, at the first start of the GUI or the first command at a terminal (the
     caller checks the terminal): the person has not answered no, and the move is offered here (why_not)."""
-    if declined_at_start():
+    return due(START_RECORD, lambda: why_not(framework))
+
+
+def due(record: str, reason_not: Callable[[], str]) -> bool:
+    """due_at_start for either move: no kept no (`record`), and no reason not to offer it. Never raises."""
+    if declined_at_start(record):
         return False
     try:
-        return not why_not(framework)
+        return not reason_not()
     except Exception as e:  # noqa: BLE001 - the offer never stops a start
         logger.debug(f"The move at start was not checked: {e}")
         return False
@@ -330,64 +337,83 @@ def _items(own: OwnCopy) -> List[Any]:
     return items
 
 
-def old_copy_plan(framework: Any, paths: Optional[Sequence[str]] = None):
-    """The deletion plan of the old copy in the person's own folder (module text): offered only after the move, None
-    when there is nothing to list. `paths` narrows it to those items (the person's choice); a path that is not in it
-    is refused (ValueError). The old snapshots are not in it: they keep the snapshots' own plan."""
-    if not moved(framework):
-        return None
+def plan_of_items(items: List[Any], paths: Optional[Sequence[str]], name: str):
+    """The deletion plan of an old copy's `items` (trash or for good), None when there are none. `paths` narrows it to
+    those items (the person's choice); a path that is not in it is refused (ValueError)."""
     from orchestrator.Core.deletion import plan_of
-    items = _items(OwnCopy.of(framework))
     if paths is not None:
         wanted = list(dict.fromkeys(str(p) for p in paths))
         known = {i.full_path for i in items}
         unknown = [p for p in wanted if p not in known]
         if unknown:
-            raise ValueError(f"Not part of {OLD_COPY_NAME}: {len(unknown)} item(s).")
+            raise ValueError(f"Not part of {name}: {len(unknown)} item(s).")
         items = [i for i in items if i.full_path in wanted]
     return plan_of(items, ("trash", "permanent"))
 
 
+def old_copy_plan(framework: Any, paths: Optional[Sequence[str]] = None):
+    """The deletion plan of the old copy in the person's own folder (module text): offered only after the move, None
+    when there is nothing to list (`paths`: plan_of_items). The old snapshots are not in it: they keep the snapshots'
+    own plan."""
+    if not moved(framework):
+        return None
+    return plan_of_items(_items(OwnCopy.of(framework)), paths, OLD_COPY_NAME)
+
+
 def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any = None,
                     lock_wait: float = LOCK_WAIT) -> OldCopyDeletion:
-    """Deletes exactly the items of the old copy the person accepted (Core/deletion.py): into the trash or for good,
-    in the GUI or at a terminal. The plan is built again first and must be the accepted one (PlanChanged otherwise);
-    the deletion is audited before anything goes; the locks of the old storage folders are held, so a program that
-    still holds the old copy keeps it (nothing is deleted then)."""
-    from filelock import Timeout
+    """Deletes exactly the items of the old copy the person accepted (delete_accepted), with the locks of the old
+    storage folders held, so a program that still holds the old copy keeps it (nothing is deleted then)."""
+    own = OwnCopy.of(framework)
 
+    @contextmanager
+    def hold() -> Generator[None, None, None]:
+        from filelock import Timeout
+
+        from orchestrator.rag.storage_lock import storage_lock
+        locks: List[Any] = []
+        try:
+            for folder in own.folders():
+                if not folder.exists():
+                    continue
+                lock = storage_lock(folder)
+                try:
+                    lock.acquire(timeout=lock_wait)
+                except Timeout:
+                    raise RuntimeError("Your old knowledge base is still open in another framework program; nothing "
+                                       "was deleted. Close it, or start it again, and try once more.") from None
+                locks.append(lock)
+            yield
+        finally:
+            for lock in reversed(locks):
+                lock.release()
+    return delete_accepted(accepted, lambda paths: old_copy_plan(framework, paths), hold, name=OLD_COPY_NAME,
+                           tool="knowledge", kind=KIND, state_dir=own.state_dir, trash=trash, audit=audit)
+
+
+def delete_accepted(accepted: Any, plan_again: Callable[[List[str]], Any], hold: Callable[[], ContextManager[None]], *,
+                    name: str, tool: str, kind: str, state_dir: Path, trash: Any, audit: Any) -> OldCopyDeletion:
+    """The deletion of an old copy after a move, of the knowledge base (above) and of the vault (vault_move_flow.py):
+    exactly the items the person accepted (Core/deletion.py), into the trash or for good, in the GUI or at a terminal.
+    The plan is built again first (`plan_again`) and must be the accepted one (PlanChanged otherwise); the deletion is
+    audited before anything goes; `hold` holds the old copy's locks (a RuntimeError of it: nothing is deleted)."""
     from orchestrator.Core.deletion import kept_reason, require_person, require_same
-    from orchestrator.rag.storage_lock import storage_lock
     from orchestrator.utils.actors import is_person
     from orchestrator.utils.atomic import remove_file, remove_tree
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes the old copy of their knowledge base, in the GUI or at a "
-                              "terminal.")
-    require_same(accepted, old_copy_plan(framework, [i.full_path for i in accepted.plan.items]), OLD_COPY_NAME)
+        raise PermissionError(f"Only the person deletes {name}, in the GUI or at a terminal.")
+    require_same(accepted, plan_again([i.full_path for i in accepted.plan.items]), name)
     if accepted.mode == "trash" and trash is None:
         raise RuntimeError("The trash is not available; nothing was deleted.")
     if audit is None or not callable(getattr(audit, "record", None)):
         raise RuntimeError("The audit log is not available, so nothing was deleted.")
-    own = OwnCopy.of(framework)
-    locks = []
-    try:
-        for folder in own.folders():
-            if not folder.exists():
-                continue
-            lock = storage_lock(folder)
-            try:
-                lock.acquire(timeout=lock_wait)
-            except Timeout:
-                raise RuntimeError("Your old knowledge base is still open in another framework program; nothing was "
-                                   "deleted. Close it, or start it again, and try once more.") from None
-            locks.append(lock)
+    with hold():
         total = sum(i.size_bytes for i in accepted.plan.items)
         try:
-            audit.record(accepted.actor, "knowledge", "framework", "person", "old_copy_deleted", approved=True,
+            audit.record(accepted.actor, tool, "framework", "person", "old_copy_deleted", approved=True,
                          arguments={"items": len(accepted.plan.items), "bytes": total, "mode": accepted.mode},
-                         detail=f"{OLD_COPY_NAME} " + ("moved to the trash" if accepted.mode == "trash"
-                                                       else "deleted for good"),
+                         detail=f"{name} " + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
             raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
@@ -396,8 +422,7 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
             path = Path(item.full_path)
             try:
                 if accepted.mode == "trash":
-                    entry = trash.move(KIND, path, own.state_dir, "state", item.speaking_name, accepted,
-                                       accepted.actor)
+                    entry = trash.move(kind, path, state_dir, "state", item.speaking_name, accepted, accepted.actor)
                     result.trash_ids.append(entry.id)
                 elif path.is_dir() and not path.is_symlink():
                     left = remove_tree(path)
@@ -417,12 +442,9 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
             result.deleted.append(item.speaking_name)
         result.done = not result.problems
         return result
-    finally:
-        for lock in reversed(locks):
-            lock.release()
 
 
-__all__ = ["KIND", "MoveOffer", "NoMove", "OLD_COPY_NAME", "OldCopyDeletion", "OwnCopy", "PHASES",
-           "START_RECORD", "carry_own_settings", "decline_at_start", "declined_at_start", "delete_old_copy",
+__all__ = ["KIND", "MoveOffer", "NoMove", "OLD_COPY_NAME", "OldCopyDeletion", "OwnCopy", "PHASES", "START_RECORD",
+           "carry_own_settings", "decline_at_start", "declined_at_start", "delete_accepted", "delete_old_copy", "due",
            "due_at_start", "move_old_snapshot", "moved", "offer", "old_copy_plan", "old_snapshots", "phase_text",
-           "prepare_model", "run_move", "why_not"]
+           "plan_of_items", "prepare_model", "run_move", "service_answers", "why_not"]

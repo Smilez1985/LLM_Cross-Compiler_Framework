@@ -119,6 +119,27 @@ TEXTS = {
         "move.snapshot.failed": "Not moved: {name}: {reason}",
         "move.old_copy.offer": "Your old copy stays in your own folder. [Delete the old copy...] shows its deletion "
                                "plan, now or later in {path:btn_knowledge_storage_delete_old}.",
+        "move.at_start.both": "Offered at start after the update: your knowledge base and your vault can move into the "
+                              "store service llmcf-store now. A move you do not start here is not asked at start "
+                              "again; {path:btn_knowledge_move} and {path:btn_secrets_move} offer them at any time.",
+        "move.tick.knowledge": "Move my knowledge base",
+        "move.tick.vault": "Move my vault",
+        "move.nothing_ticked": "Tick what should move first.",
+        "vault.move.button": "Move into llmcf-store...",
+        "vault.move.at_start": "Offered at start after the update: your vault can move into the store service "
+                               "llmcf-store now. If you close this window without starting the move, it is not asked "
+                               "at start again; {path:btn_secrets_move} offers it at any time.",
+        "vault.move.intro": "Your vault ({n} secret(s) in {file}) moves into the store service llmcf-store: every secret "
+                            "is handed over with the hosts it may be sent to, then written and read back there. After "
+                            "it no program of your account reads a value back; the service uses your keys itself. Your "
+                            "old vault stays as it is until you delete it.",
+        "vault.move.done": "Moved: your vault is kept in llmcf-store now ({n} secret(s) checked).",
+        "vault.move.failed": "Your vault was not moved: {reason}",
+        "vault.move.old.offer": "Your old vault stays in your own folder. [Delete the old vault...] shows its deletion "
+                                "plan, now or later in {path:btn_secrets_delete_old}.",
+        "old.vault.delete": "Delete the old vault...",
+        "old.vault.title": "Your old vault",
+        "old.vault.none": "There is no old vault in your own folder (it is deleted already).",
         "old.copy.delete": "Delete the old copy...",
         "old.copy.title": "The old copy of your knowledge base",
         "old.copy.none": "There is no old copy of your knowledge base in your own folder (it is deleted already).",
@@ -535,6 +556,28 @@ TEXTS = {
         "move.snapshot.failed": "Nicht umgezogen: {name}: {reason}",
         "move.old_copy.offer": "Deine alte Kopie bleibt in deinem eigenen Ordner. [Alte Kopie löschen...] zeigt ihren "
                                "Löschplan, jetzt oder später unter {path:btn_knowledge_storage_delete_old}.",
+        "move.at_start.both": "Nach dem Update beim Start angeboten: Deine Wissensdatenbank und dein Tresor können jetzt "
+                              "in den Speicherdienst llmcf-store umziehen. Nach einem Umzug, den du hier nicht "
+                              "startest, wird beim Start nicht mehr gefragt; {path:btn_knowledge_move} und "
+                              "{path:btn_secrets_move} bieten sie jederzeit an.",
+        "move.tick.knowledge": "Meine Wissensdatenbank umziehen",
+        "move.tick.vault": "Meinen Tresor umziehen",
+        "move.nothing_ticked": "Hake zuerst an, was umziehen soll.",
+        "vault.move.button": "In llmcf-store umziehen...",
+        "vault.move.at_start": "Nach dem Update beim Start angeboten: Dein Tresor kann jetzt in den Speicherdienst "
+                               "llmcf-store umziehen. Schließt du dieses Fenster, ohne den Umzug zu starten, wird beim "
+                               "Start nicht mehr gefragt; {path:btn_secrets_move} bietet ihn jederzeit an.",
+        "vault.move.intro": "Dein Tresor ({n} Geheimnis(se) in {file}) zieht in den Speicherdienst llmcf-store um: Jedes "
+                            "Geheimnis wird mit den Hosts übergeben, an die es gesendet werden darf, dort geschrieben "
+                            "und zurückgelesen. Danach liest kein Programm deines Kontos einen Wert zurück; der Dienst "
+                            "benutzt deine Schlüssel selbst. Dein alter Tresor bleibt, wie er ist, bis du ihn löschst.",
+        "vault.move.done": "Umgezogen: Dein Tresor liegt jetzt in llmcf-store ({n} Geheimnis(se) geprüft).",
+        "vault.move.failed": "Dein Tresor ist nicht umgezogen: {reason}",
+        "vault.move.old.offer": "Dein alter Tresor bleibt in deinem eigenen Ordner. [Alten Tresor löschen...] zeigt "
+                                "seinen Löschplan, jetzt oder später unter {path:btn_secrets_delete_old}.",
+        "old.vault.delete": "Alten Tresor löschen...",
+        "old.vault.title": "Dein alter Tresor",
+        "old.vault.none": "In deinem eigenen Ordner gibt es keinen alten Tresor (er ist schon gelöscht).",
         "old.copy.delete": "Alte Kopie löschen...",
         "old.copy.title": "Die alte Kopie deiner Wissensdatenbank",
         "old.copy.none": "Es gibt keine alte Kopie deiner Wissensdatenbank in deinem eigenen Ordner (sie ist schon "

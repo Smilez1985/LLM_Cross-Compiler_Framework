@@ -46,6 +46,9 @@ STEPS = (
          window="knowledge_snapshots", target="btn_knowledge_storage_delete_old"),
     Step("storage.convert", cli="knowledge storage convert", person_only="permission", window="knowledge_snapshots",
          target="btn_knowledge_storage_convert", runnable=True),
+    # the move into llmcf-store asks its questions itself (store_service/move_flow.py): never run for the person
+    Step("knowledge.move", cli="knowledge move", person_only="permission", window="knowledge_snapshots",
+         target="btn_knowledge_move"),
     Step("knowledge.index_docs", cli="knowledge index-docs", tool="index_framework_docs", window="knowledge_sources",
          target="act_knowledge_index_docs"),
     Step("knowledge.sources", cli="knowledge sources", tool="list_knowledge_sources", window="knowledge_sources",
@@ -94,6 +97,7 @@ TEXTS = {
         "step.storage.convert.what": "Converts the knowledge base's storage of an earlier version to the current "
                                      "one; the old storage stays until you delete it.",
         "step.storage.convert.why": "The last conversion did not finish.",
+        "step.knowledge.move": "Move the knowledge base into the store service llmcf-store",
         "step.knowledge.index_docs": "Index the framework's documentation",
         "step.knowledge.sources": "Look at the knowledge sources",
         "step.knowledge.sources.what": "Lists every source of the knowledge base with its kind, licence and "
@@ -125,6 +129,7 @@ TEXTS = {
         "step.storage.convert.what": "Wandelt den Speicher der Wissensdatenbank einer früheren Version in den "
                                      "jetzigen um; der alte Speicher bleibt, bis du ihn löschst.",
         "step.storage.convert.why": "Die letzte Umwandlung wurde nicht fertig.",
+        "step.knowledge.move": "Die Wissensdatenbank in den Speicherdienst llmcf-store umziehen",
         "step.knowledge.index_docs": "Die Dokumentation des Frameworks indexieren",
         "step.knowledge.sources": "Die Wissensquellen ansehen",
         "step.knowledge.sources.what": "Listet jede Quelle der Wissensdatenbank mit Art, Lizenz und "

@@ -8,7 +8,9 @@ four characters of a key.
 - SecretsWindow (Security > Secrets...): the known names and every stored name with "stored" / "not stored" and what
   it is for (`llmcf secrets list`, Core/secret_entries.secret_entries), and Set a secret: a name from the list or any
   other name, the value twice in masked fields (`llmcf secrets set KEY`, Core/secret_entries.store_secret; in the
-  ephemeral storage it says that nothing was saved).
+  ephemeral storage it says that nothing was saved). Where the vault can move into the store service llmcf-store, Move
+  into llmcf-store... (`llmcf secrets move`, gui/knowledge_move_dialog.py); after the move, Delete the old vault...
+  (`llmcf secrets delete-old`, its deletion plan).
 - SignInOverviewWindow (Security > Sign-in Overview...): every provider with its sign-in at once (`llmcf ditto auth
   status`, SignIn.status_all and SignIn.storage), Check all (`--check`), every provider's sign-in methods with their
   environment variables and notes (`llmcf ditto auth methods`, method_infos), and the selected provider's sign-in
@@ -26,7 +28,7 @@ menu's entries open that page. open_secrets / open_overview / open_key_storage s
 The framework never reads, stores or forwards Claude subscription credentials and never starts the claude command.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox,
@@ -79,6 +81,12 @@ def _button(text: str, name: str, parent=None) -> QPushButton:
 
 def _service(framework: Any) -> SignIn:
     return SignIn(getattr(framework, "config", None), getattr(framework, "secrets_manager", None))
+
+
+def _vault_move_ways(framework: Any) -> Tuple[bool, bool]:
+    """(the vault can move into llmcf-store now, an old vault lies in the person's own folder after the move)."""
+    from orchestrator.store_service import vault_move_flow
+    return not vault_move_flow.why_not(framework), vault_move_flow.old_copy_plan(framework) is not None
 
 
 class _Window(QDialog):
@@ -197,12 +205,19 @@ class SecretsWindow(_Window):
         self.btn_refresh = _button(self._t("secrets.refresh"), "btn_secrets_refresh", self)
         self.btn_refresh.clicked.connect(self.reload)
         actions.addWidget(self.btn_refresh)
+        self.btn_move = _button(self._t("vault.move.button"), "btn_secrets_move", self)
+        self.btn_move.clicked.connect(self._move)
+        self.btn_delete_old = _button(self._t("old.vault.delete"), "btn_secrets_delete_old", self)
+        self.btn_delete_old.clicked.connect(self._delete_old)
+        for button in (self.btn_move, self.btn_delete_old):
+            button.setVisible(False)   # shown by reload() where they apply
+            actions.addWidget(button)
         actions.addStretch(1)
         layout.addLayout(actions)
         self._close_row(layout)
 
     def _action_buttons(self) -> List[QPushButton]:
-        return [self.btn_store, self.btn_refresh]
+        return [self.btn_store, self.btn_refresh, self.btn_move, self.btn_delete_old]
 
     def _secret_fields(self) -> List[QLineEdit]:
         return [self.txt_value, self.txt_repeat]
@@ -212,6 +227,26 @@ class SecretsWindow(_Window):
         sm = getattr(self.framework, "secrets_manager", None)
         self.lbl_count.setText(self._t("secrets.loading"))
         self.worker.run("secrets-list", lambda: secret_entries(sm), self._on_entries)
+        framework = self.framework
+        self.worker.run("secrets-move", lambda: _vault_move_ways(framework), self._on_ways)
+
+    def _on_ways(self, ways, error) -> None:
+        """Whether the vault's move and its old copy's deletion are offered (both off when that cannot be told)."""
+        movable, old = ways if error is None else (False, False)
+        self.btn_move.setVisible(movable)
+        self.btn_delete_old.setVisible(old)
+
+    def _move(self) -> None:
+        """The vault's move into llmcf-store in its own window (as `llmcf secrets move`); the list follows it."""
+        from orchestrator.gui.knowledge_move_dialog import run_vault_move_dialog
+        run_vault_move_dialog(self, self.framework, self.lang)
+        self.reload()
+
+    def _delete_old(self) -> None:
+        """The old vault's deletion plan (as `llmcf secrets delete-old`)."""
+        from orchestrator.gui.knowledge_move_dialog import VAULT, delete_old_copy
+        delete_old_copy(self, self.framework, self.lang, VAULT)
+        self.reload()
 
     def _what(self, entry) -> str:
         if entry.kind == KIND_KNOWN and entry.what_key:

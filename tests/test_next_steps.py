@@ -178,7 +178,7 @@ def test_window_of_names_what_opens_an_objects_window():
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_the_gui_never_shows_a_framework_command(lang):
     for step_id, step in ns.steps().items():
-        text = ns.render([step_id], "gui", lang)
+        text = ns.render([step_id], "gui", lang).replace("llmcf-store", "")   # the service's name is no command
         assert "llmcf" not in text and "llm-cli" not in text, (step_id, text)
         if not step.shown_only:   # a board's or another program's own command may carry its options
             assert " --" not in text, (step_id, text)

@@ -54,7 +54,7 @@ from orchestrator.utils.logging import get_logger
 
 __all__ = ["SecretsManager", "SecurityError", "StorageError", "StorageUnavailable", "STORAGE_MODES",
            "STORAGE_CHOICES", "credential_name", "origin_hash", "normalize_origin",
-           "git_work_tree", "set_passphrase_prompt"]
+           "git_work_tree", "set_passphrase_prompt", "vault_header"]
 
 CRED_NAME = re.compile(r"^cred/[a-z0-9][a-z0-9_.-]{0,63}/[a-z0-9][a-z0-9_.-]{0,63}(@[0-9a-f]{16})?$")
 FORMAT_VERSION = 3   # of the vault file; the only one read
@@ -148,6 +148,14 @@ def _file_signature(path: Path):
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
+def vault_header(path: Path) -> Optional[Dict[str, Any]]:
+    """What a vault file says about its protection (no secret, no key needed); None when it cannot be read."""
+    try:
+        return SecretsManager._read_vault(path)[0]
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
 class SecretsManager:
     SERVICE_ID = vault_key.KEYRING_SERVICE
     KEY_ID = vault_key.KEY_ENTRY
@@ -200,6 +208,9 @@ class SecretsManager:
         self._initialized = False
         self._lock = threading.RLock()
         self._lock_depth = 0  # the cross-process lock is held by this instance (not reentrant itself)
+        # Why this vault takes no change any more, "" while it does (store_service/vault_switch.py gives it): it moved
+        # into the store service and this one is the old copy, also for a change that waited for the lock meanwhile.
+        self.closed_to_changes: Optional[Callable[[], str]] = None
 
         if not SECURITY_AVAILABLE:
             raise SecurityError(
@@ -341,6 +352,13 @@ class SecretsManager:
             finally:
                 self._lock_depth = 0
 
+    @contextmanager
+    def held(self):
+        """Holds the vault for the whole move into the store service (store_service/vault_move_flow.py): every other
+        thread and process waits with its change (LockTimeout when another one holds it now)."""
+        with self._lock, self._vault_lock():
+            yield
+
     def _key_provider(self) -> vault_key.KeyProvider:
         """The vault key provider initialize() made (every use of the vault comes after it)."""
         if self._provider is None:
@@ -473,11 +491,6 @@ class SecretsManager:
         the same time): take it, read the record again with get_record(), refresh, store it, release."""
         digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:16]
         return file_lock(self.secrets_file.with_name("locks") / f"{digest}.lock", timeout=timeout)
-
-    @property
-    def failed_file(self) -> Optional[Path]:
-        """The store file when it could not be read, else None."""
-        return self.secrets_file if self._load_failed else None
 
     @property
     def load_error(self) -> Optional[str]:
@@ -719,6 +732,10 @@ class SecretsManager:
     def _reload_for_write(self) -> bool:
         """Re-reads the store before a change (another process may have written it since) and refuses to
         write when it cannot be read: saving the in-memory copy would erase every other secret."""
+        closed = self.closed_to_changes() if self.closed_to_changes is not None else ""
+        if closed:
+            self.logger.error(closed)
+            return False
         self._load_store()
         if self._load_failed:
             self.logger.error(f"The secrets store {self.secrets_file} cannot be read; it is not changed. Repair or "

@@ -35,6 +35,8 @@ CLI_PATHS: Dict[str, str] = {
     "secrets": ACT_SECRETS,
     "secrets list": ACT_SECRETS,                       # the table: every name with stored / not stored
     "secrets set": "btn_secrets_store",                # name (a known one or any other), the value twice, masked
+    "secrets move": "btn_secrets_move",                # Move into llmcf-store... (the move's window)
+    "secrets delete-old": "btn_secrets_delete_old",    # Delete the old vault... (its deletion plan)
     "ditto login": "btn_signin_save",                  # Sign-in Overview > a provider > its key card > Save
     "ditto login --method": "rb_signin_method",        # the method cards
     "ditto login --from-env": "btn_signin_from_env",   # Store the key from <VARIABLE> in the vault
@@ -62,6 +64,7 @@ CLI_PATHS: Dict[str, str] = {
 WINDOW_OBJECTS: Dict[str, str] = {
     "tbl_secrets": ACT_SECRETS, "btn_secrets_store": ACT_SECRETS, "cb_secrets_name": ACT_SECRETS,
     "txt_secrets_value": ACT_SECRETS, "txt_secrets_repeat": ACT_SECRETS,
+    "btn_secrets_move": ACT_SECRETS, "btn_secrets_delete_old": ACT_SECRETS,
     "tbl_signin_status": ACT_OVERVIEW, "btn_signin_check_all": ACT_OVERVIEW, "tbl_signin_methods": ACT_OVERVIEW,
     "btn_signin_save": ACT_OVERVIEW, "rb_signin_method": ACT_OVERVIEW, "btn_signin_from_env": ACT_OVERVIEW,
     "txt_signin_base_url": ACT_OVERVIEW, "btn_signin_use_profile": ACT_OVERVIEW, "btn_signin_sign_out": ACT_OVERVIEW,

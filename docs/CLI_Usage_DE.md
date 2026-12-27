@@ -179,6 +179,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `mcp serve` / `mcp config` | Den MCP-Server betreiben / zeigen, wie man KI-Clients verbindet |
 | `acp` / `acp config` / `acp servers` | Ditto als Agent von Editoren, die ACP sprechen (der Editor startet es) / den Eintrag für den Editor zeigen / die MCP-Server, die Editoren übergeben haben, mit deiner Zustimmung je Eintrag |
 | `secrets set` / `secrets list` | Ein Token speichern (Hugging Face, GitHub) / die gespeicherten Namen auflisten |
+| `secrets move` / `secrets delete-old` | Deinen Tresor in den Speicherdienst `llmcf-store` umziehen / danach den alten Tresor löschen, mit deinen Antworten an einem Terminal |
 | `module create` / `module generate-ai` / `module edit` / `module repair` | Ein neues Hardware-Target anlegen, per Fragen oder mit Ditto aus einer Probe-Datei / seine Dateien mit Diff und Prüfungen bearbeiten / es nach einem gescheiterten Build reparieren, von Hand oder aus seinem Fehlerlog |
 | `module fields` / `module propose-values` | Die Variablen eines Target-Formats der allgemeinen Vorlage / Dittos Vorschlag ihrer Werte aus einer Probe und der gecrawlten Herstellerdokumentation, jeder mit Quelle und Sicherheit |
 | `vendor list` / `vendor fetch` / `vendor add` | Die Herstellerdateien, die ein Target nennt und die nicht weitergegeben werden dürfen / die Lizenz einer Datei zeigen und dein eigenes Ja nehmen / die heruntergeladene Datei angeben, nach ihrem sha256 geprüft |
@@ -720,7 +721,9 @@ sie startet. Dein Nein (Nein zum Umzug oder zum Download des Modells, oder das F
 starten) wird in deinem Zustandsordner festgehalten (`knowledge_move_offer.json`), sodass beim Start nicht mehr gefragt
 wird; dieser Befehl und das Fenster bieten ihn weiter an. Ein misslungener Umzug oder Strg+C bei einer Frage ist keine
 Antwort: Beim nächsten Start wird wieder gefragt. `mcp`, `acp`, Ditto, Skripte und eine in ein anderes Programm
-geleitete Ausgabe beginnen ihn nie.
+geleitete Ausgabe beginnen ihn nie. Steht auch der Umzug des Tresors an ([`secrets move`](#secrets-move)), fragt der
+Befehl zuerst nach diesem und dann nach dem des Tresors; die GUI zeigt beide in einem Fenster, jeden mit seinem Haken,
+und führt diesen zuerst aus. Ein Nein wird für jeden getrennt festgehalten.
 
 ```bash
 llm-cli knowledge move
@@ -3251,6 +3254,58 @@ Listet die gespeicherten Namen auf, nie die Werte. Die Schlüssel für Dittos An
 
 In der GUI: **Security > Geheimnisse...** (die bekannten und die gespeicherten Namen, jeweils mit „gespeichert“ oder
 „nicht gespeichert“ und wofür; nie ein Wert).
+
+### secrets move
+
+```
+llm-cli secrets move
+```
+
+Zieht deinen Tresor (Tokens, API-Schlüssel, Anmeldungen, deine Schlüssel für Pakete) in den Speicherdienst
+`llmcf-store` um ([Entscheidung](DESIGN_DE.md#decision-round-160)). Angeboten wird es, wo der Dienst eingerichtet ist
+und antwortet und dein Tresor noch nicht umgezogen ist, sich öffnen lässt und auf der Platte liegt (nicht `ephemeral`);
+sonst sagt es, warum nicht. Es sagt, wie viele Geheimnisse umziehen, dann fragt es („Nein“ ist die Vorgabe). Jedes
+Geheimnis wird mit den Hosts übergeben, an die das Framework es schickt, im Dienst geschrieben und zurückgelesen; erst
+dann gilt es als umgezogen. Dein eigener Tresor wird so lange gehalten: Eine Änderung durch ein anderes
+Framework-Programm wartet und geschieht dann im Dienst. Ein Wert, der sich nicht lesen lässt oder anders zurückkommt,
+stoppt den Umzug, und dein eigener Tresor wird genutzt wie bisher (Exit-Code 1).
+
+Nach dem Umzug liest kein Programm deines Kontos einen Wert zurück: Der Dienst setzt deine Schlüssel selbst in die
+Anfragen ein und schickt jede nur an ihre Hosts. Programme, die schon liefen (die GUI, der MCP-Server), nutzen von da an
+den Dienst, ohne neuen Start. Zuletzt bietet der Befehl den Löschplan des alten Tresors an („Nein“ ist die Vorgabe;
+später mit [`secrets delete-old`](#secrets-delete-old)). Ohne Terminal wird nichts gefragt und nichts zieht um.
+
+**Beim Start, von selbst:** wie bei [`knowledge move`](#knowledge-move): Der erste `llm-cli`-Befehl an einem Terminal
+fragt, und die GUI öffnet das Fenster, wenn sie startet, bis du Nein sagst; dein Nein wird in `secrets_move_offer.json`
+in deinem Zustandsordner festgehalten. Ein misslungener Umzug oder Strg+C bei einer Frage ist keine Antwort. `mcp`,
+`acp`, Ditto, Skripte und eine in ein anderes Programm geleitete Ausgabe beginnen ihn nie.
+
+In der GUI: **Security > Geheimnisse... > In llmcf-store umziehen...** (sichtbar, solange der Umzug angeboten wird).
+
+```bash
+llm-cli secrets move
+```
+
+### secrets delete-old
+
+```
+llm-cli secrets delete-old
+```
+
+Nach dem Umzug der Löschplan des alten Tresors in deinem eigenen Ordner: die Tresordatei `secrets.store`, die
+Schlüsseldatei daneben (Schutz `insecure`) und sein Protokoll der Nutzungen `secrets-audit.log`. Du wählst die Einträge
+und den Papierkorb oder das endgültige Löschen; genau das wird gelöscht und vorher ins Audit-Log geschrieben. Wird die
+Tresordatei endgültig gelöscht, geht auch ihr Schlüssel im Schlüsselbund des Betriebssystems; solange die Datei im
+Papierkorb liegt, bleibt der Schlüssel, sodass sich ein wiederhergestellter Tresor noch öffnet. `auth.json` (mit welchen
+Konten du angemeldet bist, nie ein Geheimnis) bleibt, weil es weiter genutzt wird. Exit-Code 1, wenn sich etwas nicht
+löschen ließ.
+
+In der GUI: **Security > Geheimnisse... > Alten Tresor löschen...** (sichtbar nach dem Umzug, solange ein alter Tresor da
+ist).
+
+```bash
+llm-cli secrets delete-old
+```
 
 ---
 
