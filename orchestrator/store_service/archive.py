@@ -37,7 +37,8 @@ sentence only by its length and sha256):
 - `archive.record` {key, text, ground, evidence, value_type, value, origin, passages}: Ditto's offer
   (DittoArchive.record: checked, then created, merged, replaced, contested or dropped with its reason),
   {result: {outcome, reason, entry}}. An archive that cannot be opened is the outcome `unavailable`, never an error, as
-  DittoArchive.record answers it.
+  DittoArchive.record answers it. Once the person's records moved into the service (part 4e), an offer with the ground
+  `tested` is dropped unless the service's own build records teach exactly it (run_store.unproved).
 
 The person's own actions (only actor `gui` or `cli`, the person's own channels, utils/actors.py; anything else is the
 error `not_person`, recorded as refused). Each one is written to the record of changes before anything changes (the
@@ -161,11 +162,14 @@ def candidate(request: Dict[str, Any]) -> Any:
 
 
 def prepare(archive: Any, op: str, request: Dict[str, Any],
-            before: Callable[[Dict[str, Any]], None]) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
+            before: Callable[[Dict[str, Any]], None],
+            unproved: Callable[[Any], str] = lambda _offer: "") -> Tuple[Dict[str, Any],
+                                                                        Callable[[], Dict[str, Any]]]:
     """A change of the archive, checked before anything is changed: (what the record says, the change). The record
     keeps the key only when it is one (a key holds no private data), a sentence only by its length and sha256.
     `before(arguments)` writes a person's action to the record of changes before it changes anything (it raises when
-    it cannot)."""
+    it cannot). `unproved(offer)` says why the service's own build records do not hold what an offer claims, "" when
+    nothing speaks against it (run_store.unproved)."""
     from orchestrator.schemas.archive import valid_key
     if op in PERSON_OPS:
         return _person_action(archive, op, request, before)
@@ -177,6 +181,9 @@ def prepare(archive: Any, op: str, request: Dict[str, Any],
                  **_fingerprint(offer.text)}
 
     def record() -> Dict[str, Any]:
+        reason = unproved(offer)
+        if reason:
+            return {"result": {"outcome": "dropped", "reason": reason, "entry": None}, "note": f"dropped: {reason}"}
         result = archive.record(offer)
         reason = str(result.reason or "")
         reply: Dict[str, Any] = {"result": {"outcome": result.outcome, "reason": reason,

@@ -56,17 +56,23 @@ def logs_dir(config: Any) -> Optional[Path]:
 class BuildLog:
     """The log file of one build, written by the process that runs it (every method from any of its threads)."""
 
-    def __init__(self, folder: Path, record: Dict[str, Any]):
+    def __init__(self, folder: Path, record: Dict[str, Any], name: str = ""):
         """`record`: the build's record; HEADER_FIELDS of it become the header of a new file. A build that is continued
-        under its id goes on in its file."""
-        self.path = Path(folder) / f"{record.get('build_id')}.log"
+        under its id goes on in its file. `name`: the file's name without its suffix (the build id by default)."""
+        name = name or str(record.get("build_id") or "")
+        self.path = Path(folder) / f"{name}.log"
         self._header = {name: record.get(name) for name in HEADER_FIELDS}
         self._lock = threading.Lock()
         self._fd: Optional[int] = None
         self._size = 0
         self._limit = HEAD_BYTES + TAIL_BYTES + SLACK_BYTES   # the size at which the file is cut next
         self._ended = False
-        self._failed = not _BUILD_ID.match(str(record.get("build_id") or ""))
+        self._failed = not _BUILD_ID.match(name)
+
+    @property
+    def failed(self) -> bool:
+        """Whether a line could not be written (the log is not continued by this object)."""
+        return self._failed
 
     def append(self, line: str) -> None:
         """Adds a line (it may hold line breaks). Never raises: a failed log is said once and then left alone."""
@@ -84,13 +90,23 @@ class BuildLog:
             except OSError as e:
                 self._give_up(e)
 
+    def close(self) -> None:
+        """Closes the file without cutting it; the next line opens it again."""
+        with self._lock:
+            try:
+                self._close()
+            except OSError as e:
+                self._give_up(e)
+
     def finish(self) -> None:
         """The build ended: the file is cut to its limit and closed."""
         with self._lock:
             self._ended = True
-            if self._failed or self._fd is None:
+            if self._failed or (self._fd is None and not self.path.is_file()):
                 return
             try:
+                if self._fd is None:
+                    self._open()
                 if self._size > HEAD_BYTES + TAIL_BYTES:
                     self._cut()
                 self._close()
@@ -184,10 +200,15 @@ class KeptLog:
             text = self.path.read_bytes().decode("utf-8", "replace")
         except OSError:
             return []
-        lines = text.split("\n")
-        if lines and lines[-1] == "":
-            lines.pop()
-        return lines[1:] if lines and lines[0].startswith(HEADER) else lines
+        return lines_of(text)
+
+
+def lines_of(text: str) -> List[str]:
+    """The lines of a log file's text without its header."""
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines[1:] if lines and lines[0].startswith(HEADER) else lines
 
 
 def _kept(path: Path) -> Optional[KeptLog]:
@@ -245,4 +266,4 @@ def attempt_line(build_id: str) -> str:
     return f"===== {build_id} ====="
 
 
-__all__ = ["BuildLog", "KeptLog", "attempt_line", "joined_lines", "kept_logs", "logs_dir", "logs_of"]
+__all__ = ["BuildLog", "KeptLog", "attempt_line", "joined_lines", "kept_logs", "lines_of", "logs_dir", "logs_of"]

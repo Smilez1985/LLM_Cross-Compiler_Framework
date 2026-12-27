@@ -28,7 +28,8 @@ Requests (protocol.py):
   `secrets.handout` hands out a secret for one named use only, each time recorded (secret_store.py, 3d).
   `secrets.move_*` takes over the person's own vault with its checks and the marker (vault_move.py, 3e-1).
 - `records.*`: the records an AI reads and learns from (record_store.py, step 4), in the caller's folder: the audit
-  log of the tool calls (part 4a), which only takes new entries.
+  log of the tool calls (part 4a), which only takes new entries, and the build requests and builds with their logs
+  (run_store.py, part 4b-2).
 
 A request that made the person's vault (a move or a change of store into the Markdown vault) has the vault's
 `.obsidian/` folder made for the person before it answers, so Obsidian can open the vault at once.

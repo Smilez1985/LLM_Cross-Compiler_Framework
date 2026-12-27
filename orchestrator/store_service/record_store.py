@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 The records an AI reads and learns from, in the store service `llmcf-store` (step (4) of the account llmcf,
-docs/DESIGN.md, Secrets, sign-in and accounts; decision round 162). Part (4a): the audit log of the tool calls.
+docs/DESIGN.md, Secrets, sign-in and accounts; decision round 162). Part (4a): the audit log of the tool calls. Part
+(4b-2), the records of builds, is run_store.py; its requests come through RecordHost too.
 
 The log is the framework's one audit log (tools/audit.AuditLog, a hash chain with an anchor), in the person's folder
 in the service's data (AUDIT_FILE), so no program of the person's account can write it. Its chain is an HMAC chain
@@ -38,7 +39,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from orchestrator.store_service import protocol
+from orchestrator.store_service import protocol, run_store
 from orchestrator.store_service.channel import Caller
 from orchestrator.store_service.folders import folder_name
 from orchestrator.utils.actors import is_person
@@ -47,7 +48,7 @@ from orchestrator.utils.helpers import redact_secrets
 logger = logging.getLogger("llmcf-store")
 
 OPS = ("records.audit_append", "records.audit_entries", "records.audit_after", "records.audit_count",
-       "records.audit_check", "records.audit_uses", "records.audit_archive")
+       "records.audit_check", "records.audit_uses", "records.audit_archive") + run_store.OPS
 AUDIT_FILE = "tool-audit.sqlite"
 MAX_PAGE = 2000
 E_RECORDS = "records"     # the log cannot be used (its reason)
@@ -132,6 +133,7 @@ class RecordHost:
         self.data_root = Path(data_root)
         self._key_wrap = dict(key_wrap or {})
         self._logs: Dict[str, Any] = {}
+        self._runs: Dict[str, run_store.RunStore] = {}
         self._lock = threading.Lock()
         self._late = threading.Lock()   # the look for a late entry's uid and its writing are one step
 
@@ -160,17 +162,25 @@ class RecordHost:
                 known = self._logs[str(path)] = AuditLog(path, key=key.encode("ascii"))
             return known
 
+    def runs(self, folder: Path) -> run_store.RunStore:
+        """The person's build records."""
+        with self._lock:
+            return self._runs.setdefault(str(folder), run_store.RunStore(folder))
+
     def handle(self, caller: Caller, folder: Path, request: Dict[str, Any]) -> Dict[str, Any]:
         op = str(request.get("op"))
         try:
-            return self._answer(caller, self.audit(caller, folder), op, request)
+            log = self.audit(caller, folder)
+            if op in run_store.OPS:
+                return run_store.answer(self.runs(folder), caller, op, request, log)
+            return self._answer(caller, log, op, request)
         except BadRequest as e:
             return protocol.failure(protocol.E_REFUSED, str(e))
         except RecordsFailed as e:
             return protocol.failure(E_RECORDS, str(e))
         except (sqlite3.Error, OSError, RuntimeError) as e:   # RuntimeError: AuditKeyMismatch
             logger.warning(f"{op} for {caller.name} failed ({type(e).__name__}).")
-            return protocol.failure(E_RECORDS, f"the audit log cannot be used ({type(e).__name__})")
+            return protocol.failure(E_RECORDS, f"the records cannot be used ({type(e).__name__})")
 
     def _answer(self, caller: Caller, log: Any, op: str, request: Dict[str, Any]) -> Dict[str, Any]:
         if op == "records.audit_append":

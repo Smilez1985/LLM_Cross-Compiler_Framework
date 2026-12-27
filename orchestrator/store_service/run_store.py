@@ -1,0 +1,434 @@
+#!/usr/bin/env python3
+"""
+The records of builds in the store service `llmcf-store` (step (4) of the account llmcf, docs/DESIGN.md, Secrets,
+sign-in and accounts; decision round 162). Part (4b-2): the build requests, the build attempts with their full logs, and
+the proof the archive asks for.
+
+A record is one *run* of a kind (KINDS: `request`, `build`) and an id, in the person's folder in the service's data
+(RUNS_FILE; the logs in LOGS_FOLDER), so no program of the person's account can write it. The program that opens a run
+gets a ticket, and only with it is the run continued and ended; an ended run never changes. The same id opened again (an
+interrupted build that is continued) is a new run beside the earlier one. Every time is the service's own; what was
+handed in late says so (`reported_at`: the time its program named). Opening and ending a run are entries of the
+person's audit log. Requests:
+
+- `records.run_open` {kind, id, facts, state}: {run, ticket}. `facts` say what it is and never change; `state` is its
+  progress, with a `status`.
+- `records.run_update` {kind, id, run, ticket, state}: the new state (not an end).
+- `records.run_log` {id, run, ticket, offset, text}: {received}: whole lines of a build's log. `offset` counts the bytes
+  its program sent before; what the service holds already is not written twice, and a gap is refused. The lines are
+  redacted again; the file keeps the first 4 and the last 12 MiB (Core/build_logs.py).
+- `records.run_end` {kind, id, run, ticket, state, reported_at?}: the end; its status is one of ENDED. Asked again
+  after a lost answer, it changes nothing.
+- `records.run_list` {kind, limit, before?}: {runs}, newest first, at most MAX_RUNS; `records.run_get` {kind, id, run?}:
+  {found} (the newest run without `run`). A run says whether its program still runs (`running`).
+- `records.run_log_read` {id, run, offset}: {text, next, size}: a part of a log, from a byte offset.
+- `records.run_delete` {actor, runs}: {deleted, freed}: only the person, only runs that do not run, for good; written to
+  the audit log before anything goes.
+
+What this cannot do: a program of the person's account can open a run of a build that never happened. It is a new,
+visible and audited record; what is there it cannot change.
+
+`unproved` answers the archive (archive.py): an offer with the ground `tested` is taken only when an ended run here
+teaches exactly it. The service makes the lesson again from its own record with the archive's own extractors
+(Core/archive_extractors.py) and compares the key, the sentence and the value, so neither a changed manifest nor a
+changed request file in the person's account teaches anything. It is asked once the person's records moved into the
+service (RECORDS_MARKER, part 4e); until then the framework's records are the person's own.
+"""
+
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import sqlite3
+import threading
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+from orchestrator.store_service import protocol
+from orchestrator.store_service.channel import Caller
+from orchestrator.utils import process_identity
+from orchestrator.utils.actors import is_person
+from orchestrator.utils.helpers import redact_secrets
+
+OPS = ("records.run_open", "records.run_update", "records.run_log", "records.run_end", "records.run_list",
+       "records.run_get", "records.run_log_read", "records.run_delete")
+RUNS_FILE = "builds.sqlite"
+LOGS_FOLDER = "build_logs"
+RECORDS_MARKER = "records_moved.json"   # in the person's folder: written by the records' move (part 4e)
+KINDS = ("request", "build")
+ENDED = ("completed", "failed", "error", "cancelled", "interrupted")
+MAX_FIELDS = 32 * 1024          # bytes of `facts` or `state` as JSON
+MAX_DEPTH = 8
+MAX_LOG_PART = 128 * 1024       # bytes of one part of a log
+MAX_RUNS = 200
+MAX_DELETE = 2000
+_ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
+_STATUS = re.compile(r"[a-z_]{1,40}")
+_ARTIFACT = re.compile(r"a_[0-9a-f]{16}")
+_TABLE = """CREATE TABLE IF NOT EXISTS runs (
+    n INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id TEXT NOT NULL, run INTEGER NOT NULL,
+    ticket TEXT NOT NULL, facts TEXT NOT NULL, state TEXT NOT NULL, opened TEXT NOT NULL, updated TEXT NOT NULL,
+    ended TEXT, reported_at TEXT, moved INTEGER NOT NULL DEFAULT 0, pid INTEGER NOT NULL, process_started REAL,
+    log_bytes INTEGER NOT NULL DEFAULT 0, UNIQUE (kind, id, run))"""
+
+
+def _refuse(reason: str) -> Exception:
+    from orchestrator.store_service.record_store import BadRequest
+    return BadRequest(reason)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def _digest(ticket: str) -> str:
+    return hashlib.sha256(ticket.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def _clean(value: Any, depth: int = 0) -> Any:
+    """A JSON value with the secrets of its texts redacted."""
+    if depth > MAX_DEPTH:
+        raise _refuse(f"the fields are nested deeper than {MAX_DEPTH} levels")
+    if isinstance(value, str):
+        return redact_secrets(value)
+    if isinstance(value, list):
+        return [_clean(item, depth + 1) for item in value]
+    if isinstance(value, dict):
+        return {redact_secrets(str(key)): _clean(item, depth + 1) for key, item in value.items()}
+    return value
+
+
+def _fields(request: Dict[str, Any], key: str) -> Dict[str, Any]:
+    value = request.get(key)
+    if not isinstance(value, dict):
+        raise _refuse(f"{key} must be an object")
+    value = _clean(value)
+    if len(json.dumps(value, ensure_ascii=False).encode("utf-8", "surrogatepass")) > MAX_FIELDS:
+        raise _refuse(f"{key} must be at most {MAX_FIELDS} bytes")
+    return value
+
+
+def _state(request: Dict[str, Any], *, ends: bool) -> Dict[str, Any]:
+    state = _fields(request, "state")
+    status = state.get("status")
+    if not isinstance(status, str) or not _STATUS.fullmatch(status):
+        raise _refuse("state.status must be one word")
+    if (status in ENDED) != ends:
+        raise _refuse(f"state.status must {'be' if ends else 'not be'} an end ({', '.join(ENDED)})")
+    return state
+
+
+def _whole(value: Any, name: str, least: int = 0) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not least <= value < 2 ** 63:
+        raise _refuse(f"{name} must be a whole number from {least}")
+    return value
+
+
+def _named(fields: Dict[str, Any]) -> Tuple[str, str]:
+    kind, name = fields.get("kind"), fields.get("id")
+    if kind not in KINDS:
+        raise _refuse(f"kind must be one of {', '.join(KINDS)}")
+    if not isinstance(name, str) or not _ID.fullmatch(name):
+        raise _refuse("id must be a build or request id")
+    return str(kind), name
+
+
+class RunStore:
+    """The runs of one person: `folder` is their folder in the service's data."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        self._lock = threading.Lock()
+
+    def _db(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.folder / RUNS_FILE, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute(_TABLE)
+        return db
+
+    def _log_path(self, name: str, run: int) -> Path:
+        return self.folder / LOGS_FOLDER / f"{name}.{run}.log"
+
+    # --- writing ----------------------------------------------------------------------------------------------------
+
+    def open(self, caller: Caller, request: Dict[str, Any], audit: Any) -> Dict[str, Any]:
+        kind, name = _named(request)
+        facts, state = _fields(request, "facts"), _state(request, ends=False)
+        ticket = secrets.token_urlsafe(32)
+        with self._lock, closing(self._db()) as db:
+            last = db.execute("SELECT MAX(run) FROM runs WHERE kind = ? AND id = ?", (kind, name)).fetchone()[0]
+            run = int(last or 0) + 1
+            audit.record(caller.name, "run_record", "framework", "person", "ok",
+                         arguments={"kind": kind, "id": name, "run": run}, detail=f"opened {kind} {name}, run {run}")
+            now = _now()
+            with db:
+                db.execute("INSERT INTO runs (kind, id, run, ticket, facts, state, opened, updated, pid, "
+                           "process_started) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (kind, name, run, _digest(ticket), _json(facts), _json(state), now, now, int(caller.pid),
+                            process_identity.started_at(caller.pid) if caller.pid else None))
+        return protocol.answer(run=run, ticket=ticket)
+
+    def _mine(self, db: sqlite3.Connection, request: Dict[str, Any]) -> sqlite3.Row:
+        """The run the request's ticket was given for."""
+        kind, name = _named(request)
+        row = db.execute("SELECT * FROM runs WHERE kind = ? AND id = ? AND run = ?",
+                         (kind, name, _whole(request.get("run"), "run", 1))).fetchone()
+        ticket = request.get("ticket")
+        if row is None or not isinstance(ticket, str) or not hmac.compare_digest(row["ticket"], _digest(ticket)):
+            raise _refuse("no run is kept for this ticket")
+        return row
+
+    def update(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        state = _state(request, ends=False)
+        with self._lock, closing(self._db()) as db:
+            row = self._mine(db, request)
+            if row["ended"]:
+                raise _refuse("this run has ended; an ended run never changes")
+            with db:
+                db.execute("UPDATE runs SET state = ?, updated = ? WHERE n = ?", (_json(state), _now(), row["n"]))
+        return protocol.answer()
+
+    def log(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        from orchestrator.store_service.record_store import RecordsFailed
+        offset, text = _whole(request.get("offset"), "offset"), request.get("text")
+        if not isinstance(text, str) or not text.endswith("\n"):
+            raise _refuse("text must be whole lines")
+        data = text.encode("utf-8", "replace")
+        if len(data) > MAX_LOG_PART:
+            raise _refuse(f"text must be at most {MAX_LOG_PART} bytes")
+        with self._lock, closing(self._db()) as db:
+            row = self._mine(db, request)
+            if row["kind"] != "build":
+                raise _refuse("only a build has a log")
+            received = int(row["log_bytes"])
+            if row["ended"] or offset + len(data) <= received:
+                return protocol.answer(received=received)
+            if offset > received:
+                raise _refuse(f"the log holds {received} bytes; the part starts at {offset}")
+            log = self._log(row)
+            log.append(data[received - offset:].decode("utf-8", "replace")[:-1])
+            log.close()
+            if log.failed:
+                raise RecordsFailed("the build's log cannot be written")
+            received = offset + len(data)
+            with db:
+                db.execute("UPDATE runs SET log_bytes = ?, updated = ? WHERE n = ?", (received, _now(), row["n"]))
+        return protocol.answer(received=received)
+
+    def _log(self, row: sqlite3.Row) -> Any:
+        from orchestrator.Core.build_logs import BuildLog
+        path = self._log_path(row["id"], row["run"])
+        header = dict(json.loads(row["facts"]), build_id=row["id"], started=row["opened"])
+        return BuildLog(path.parent, header, path.name[:-len(".log")])
+
+    def end(self, caller: Caller, request: Dict[str, Any], audit: Any) -> Dict[str, Any]:
+        state, reported_at = _state(request, ends=True), request.get("reported_at")
+        if reported_at is not None and not _is_time(reported_at):
+            raise _refuse("reported_at must be an ISO time with its zone")
+        with self._lock, closing(self._db()) as db:
+            row = self._mine(db, request)
+            if row["ended"]:
+                return protocol.answer(ended=row["ended"])
+            audit.record(caller.name, "run_record", "framework", "person", "ok",
+                         arguments={"kind": row["kind"], "id": row["id"], "run": row["run"]},
+                         detail=f"ended {row['kind']} {row['id']}, run {row['run']}: {state['status']}"
+                                + (" (handed in late)" if reported_at else ""))
+            if row["kind"] == "build":
+                self._log(row).finish()
+            now = _now()
+            with db:
+                db.execute("UPDATE runs SET state = ?, updated = ?, ended = ?, reported_at = ? WHERE n = ?",
+                           (_json(state), now, now, reported_at, row["n"]))
+        return protocol.answer(ended=now)
+
+    # --- reading ----------------------------------------------------------------------------------------------------
+
+    def _told(self, row: sqlite3.Row) -> Dict[str, Any]:
+        """A run as the service answers it: everything but its ticket."""
+        told = {key: row[key] for key in ("n", "kind", "id", "run", "opened", "updated", "ended", "reported_at")}
+        told.update(facts=json.loads(row["facts"]), state=json.loads(row["state"]), moved=bool(row["moved"]),
+                    running=_runs(row), log_size=0)
+        if row["kind"] == "build":
+            try:
+                told["log_size"] = self._log_path(row["id"], row["run"]).stat().st_size
+            except OSError:
+                pass
+        return told
+
+    def list(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        kind = request.get("kind")
+        if kind not in KINDS:
+            raise _refuse(f"kind must be one of {', '.join(KINDS)}")
+        limit = min(_whole(request.get("limit", MAX_RUNS), "limit"), MAX_RUNS)
+        before = _whole(request["before"], "before") if request.get("before") is not None else 2 ** 63 - 1
+        with closing(self._db()) as db:
+            rows = db.execute("SELECT * FROM runs WHERE kind = ? AND n < ? ORDER BY n DESC LIMIT ?",
+                              (kind, before, limit)).fetchall()
+        return protocol.answer(runs=[self._told(row) for row in rows])
+
+    def get(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        kind, name = _named(request)
+        run = _whole(request["run"], "run", 1) if request.get("run") is not None else None
+        with closing(self._db()) as db:
+            row = db.execute("SELECT * FROM runs WHERE kind = ? AND id = ? AND (? IS NULL OR run = ?) "
+                             "ORDER BY run DESC LIMIT 1", (kind, name, run, run)).fetchone()
+        return protocol.answer(found=self._told(row) if row is not None else None)
+
+    def log_read(self, request: Dict[str, Any]) -> Dict[str, Any]:
+        _kind, name = _named(dict(request, kind="build"))
+        path = self._log_path(name, _whole(request.get("run"), "run", 1))
+        offset = _whole(request.get("offset", 0), "offset")
+        try:
+            with open(path, "rb") as f:
+                size = f.seek(0, 2)
+                f.seek(min(offset, size))
+                data = f.read(MAX_LOG_PART)
+        except FileNotFoundError:
+            return protocol.answer(text="", next=0, size=0)
+        if offset + len(data) < size:   # a part ends with a whole character
+            while data and data[-1] & 0xC0 == 0x80:
+                data = data[:-1]
+            if data and data[-1] >= 0xC0:
+                data = data[:-1]
+        return protocol.answer(text=data.decode("utf-8", "replace"), next=min(offset, size) + len(data), size=size)
+
+    # --- deleting (the person's) ------------------------------------------------------------------------------------
+
+    def delete(self, request: Dict[str, Any], audit: Any) -> Dict[str, Any]:
+        """Removes the runs the person chose, with their logs (module text)."""
+        actor, asked = request.get("actor"), request.get("runs")
+        if not is_person(actor):
+            raise _refuse("only the person deletes build records, in the GUI or at a terminal")
+        if not isinstance(asked, list) or not 0 < len(asked) <= MAX_DELETE or not all(
+                isinstance(item, dict) for item in asked):
+            raise _refuse(f"runs must name 1 to {MAX_DELETE} runs")
+        wanted = [(*_named(item), _whole(item.get("run"), "run", 1)) for item in asked]
+        with self._lock, closing(self._db()) as db:
+            rows = [db.execute("SELECT * FROM runs WHERE kind = ? AND id = ? AND run = ?", one).fetchone()
+                    for one in wanted]
+            for (kind, name, run), row in zip(wanted, rows):
+                if row is None:
+                    raise _refuse(f"no run {run} of {kind} {name} is kept; nothing was deleted")
+                if _runs(row):
+                    raise _refuse(f"{kind} {name} still runs; nothing was deleted")
+            audit.record(str(actor), "run_record", "framework", "person", "started", approved=True,
+                         arguments={"runs": [f"{kind}:{name}:{run}" for kind, name, run in wanted]},
+                         detail=f"{len(wanted)} build records deleted for good")
+            deleted, freed = 0, 0
+            for (kind, name, run), row in zip(wanted, rows):
+                if kind == "build":
+                    path = self._log_path(name, run)
+                    size = path.stat().st_size if path.is_file() else 0
+                    path.unlink(missing_ok=True)
+                    freed += size
+                with db:
+                    deleted += db.execute("DELETE FROM runs WHERE n = ?", (row["n"],)).rowcount
+        return protocol.answer(deleted=deleted, freed=freed)
+
+    # --- what an ended run proves -----------------------------------------------------------------------------------
+
+    def ended(self, kind: str, name: Optional[str] = None) -> Iterator[Tuple[Dict[str, Any], Dict[str, Any]]]:
+        """(facts, state) of the ended runs, newest first, without the ones from before the service."""
+        with closing(self._db()) as db:
+            for row in db.execute("SELECT facts, state FROM runs WHERE kind = ? AND (? IS NULL OR id = ?) AND ended "
+                                  "IS NOT NULL AND moved = 0 ORDER BY n DESC", (kind, name, name)):
+                yield json.loads(row["facts"]), json.loads(row["state"])
+
+
+def _json(value: Dict[str, Any]) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _is_time(value: Any) -> bool:
+    try:
+        return isinstance(value, str) and len(value) <= 40 and datetime.fromisoformat(value).tzinfo is not None
+    except ValueError:
+        return False
+
+
+def _runs(row: sqlite3.Row) -> bool:
+    return not row["ended"] and process_identity.is_running(row["pid"], row["process_started"])
+
+
+def answer(store: RunStore, caller: Caller, op: str, request: Dict[str, Any], audit: Any) -> Dict[str, Any]:
+    """The answer to one of OPS; `audit` is the person's audit log."""
+    if op == "records.run_open":
+        return store.open(caller, request, audit)
+    if op == "records.run_update":
+        return store.update(request)
+    if op == "records.run_log":
+        return store.log(request)
+    if op == "records.run_end":
+        return store.end(caller, request, audit)
+    if op == "records.run_list":
+        return store.list(request)
+    if op == "records.run_get":
+        return store.get(request)
+    if op == "records.run_log_read":
+        return store.log_read(request)
+    return store.delete(request, audit)
+
+
+# --- the archive's question -----------------------------------------------------------------------------------------------
+
+class _AnyTarget:
+    """Declares exactly what the service's record says, so the extractors test the record and not a target's file (a
+    target of the person's own is not known to the service)."""
+
+    def __init__(self, facts: Dict[str, Any], quantization: Any):
+        quant = str(quantization or "")
+        self.formats = {str(facts.get("format") or ""): SimpleNamespace(default_quantization=quant,
+                                                                        quantizations=[quant])}
+        self.boards = {str(facts.get("board") or ""): True}
+
+
+def _lessons_of_builds(store: RunStore, label: str) -> Iterator[Any]:
+    """What each completed build of the records teaches; `label` is the offer's name of the built model (its place in
+    the person's folders, which the service cannot know; what counts is the build)."""
+    from orchestrator.Core.archive_extractors import ExtractContext, from_artifact
+    for facts, state in store.ended("build"):
+        result = state.get("result")
+        if state["status"] != "completed" or not isinstance(result, dict):
+            continue
+        quant = result.get("quantization") or facts.get("quantization")
+        manifest = {"target": facts.get("target"), "board": facts.get("board"), "format": facts.get("format"),
+                    "quantization": quant, "conversion": {"functional_test": result.get("functional_test")}}
+        context = ExtractContext({}, lambda _target, f=facts, q=quant: _AnyTarget(f, q))
+        yield from from_artifact(SimpleNamespace(artifact_id=label, manifest=manifest), context)
+
+
+def _lessons_of_request(store: RunStore, name: str) -> Iterator[Any]:
+    from orchestrator.Core.archive_extractors import ExtractContext, from_build_status
+    context = ExtractContext({}, lambda _target: _AnyTarget({}, ""))
+    for _facts, state in store.ended("request", name):
+        yield from from_build_status(SimpleNamespace(
+            request_id=name, end_reason=state.get("end_reason"), healed=state.get("healed"),
+            failed_with=state.get("failed_with")), context)
+
+
+def unproved(folder: Path, offer: Any) -> str:
+    """Why the archive does not take the offer (an archive Candidate), or "": an offer with the ground `tested` needs
+    an ended run of the service's records that teaches exactly it, for each of its labels (module text)."""
+    from orchestrator.Core.ditto_archive import normalized
+    if offer.ground != "tested" or not (Path(folder) / RECORDS_MARKER).is_file():
+        return ""
+    store = RunStore(folder)
+    if not offer.evidence:
+        return "the ground 'tested' needs the label of the build"
+    for label in offer.evidence:
+        kind, _, name = str(label).partition(":")
+        if kind != "build" or not _ID.fullmatch(name):
+            return "the store service keeps no record of this test"
+        lessons = _lessons_of_builds(store, name) if _ARTIFACT.fullmatch(name) else _lessons_of_request(store, name)
+        if not any((lesson.key, normalized(lesson.text), lesson.value_type, lesson.value)
+                   == (offer.key, normalized(offer.text), offer.value_type, offer.value) for lesson in lessons):
+            return "the store service's own build records do not show this"
+    return ""
+
+
+__all__: List[str] = ["ENDED", "KINDS", "LOGS_FOLDER", "MAX_LOG_PART", "MAX_RUNS", "OPS", "RECORDS_MARKER", "RUNS_FILE",
+                      "RunStore", "answer", "unproved"]

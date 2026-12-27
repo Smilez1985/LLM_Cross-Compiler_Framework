@@ -168,8 +168,9 @@ def test_each_person_has_a_log_and_a_key_of_their_own(tmp_path):
 
 
 def test_no_request_changes_or_deletes_an_entry():
-    assert set(OPS) == {"records.audit_append", "records.audit_entries", "records.audit_after", "records.audit_count",
-                        "records.audit_check", "records.audit_uses", "records.audit_archive"}
+    assert {op for op in OPS if op.startswith("records.audit_")} == {
+        "records.audit_append", "records.audit_entries", "records.audit_after", "records.audit_count",
+        "records.audit_check", "records.audit_uses", "records.audit_archive"}
 
 
 # --- what the service takes ----------------------------------------------------------------------------------------------

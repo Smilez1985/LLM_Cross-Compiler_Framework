@@ -614,7 +614,7 @@ class KnowledgeHost:
                  caller: Optional[Caller] = None) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
         """The request's fields, checked before anything is changed: (what the record says, the change)."""
         if op.startswith("archive."):
-            from orchestrator.store_service import archive
+            from orchestrator.store_service import archive, run_store
 
             def before(arguments: Dict[str, Any]) -> None:
                 try:   # the person's record of changes takes the action before anything changes
@@ -623,7 +623,8 @@ class KnowledgeHost:
                 except Exception as e:  # noqa: BLE001 - whatever stops the record stops the action
                     raise NoAudit(f"The record of changes cannot take this action ({type(e).__name__}); nothing "
                                   "was changed.") from None
-            return archive.prepare(person.archive(), op, request, before)
+            return archive.prepare(person.archive(), op, request, before,
+                                   lambda offer: run_store.unproved(person.folder, offer))
         if op.startswith("knowledge.move_"):
             from orchestrator.store_service import move
             return move.prepare(self, person, op, request, progress)
