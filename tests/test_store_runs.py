@@ -224,6 +224,7 @@ def test_an_end_the_service_did_not_hear_is_handed_in_late(runs, service, clock,
     service.down = True
     run.log("the last line")
     assert not done(run) and len(waiting(runs)) == 2 and not found_down(service, runs)
+    assert run._spool._fd is None, "the next program can remove the file, on Windows too"
     other = ServiceRuns(tmp_path / "state", call=service, clock=clock, sleep=clock.sleep)   # the next program
     assert other.hand_in() == 0
     service.down = False
@@ -249,6 +250,7 @@ def test_a_program_that_is_gone_leaves_an_interrupted_build(runs, service):
     assert runs.hand_in() == 0, "its program still runs"
     journal = json.loads(run.path.read_text())
     journal["pid"] = 2 ** 22 + 7
+    run._spool.close()   # the system closes the files of a program that is gone
     run.path.write_text(json.dumps(journal))
     assert runs.hand_in() == 1
     record = found(runs)

@@ -191,6 +191,10 @@ class ServiceRun:
                 return self._over
             self._journal.update(state=state, ended=_utc())
             self._save()
+            try:
+                self._spool.close()   # no line follows; Windows lets no other program remove a file that is open here
+            except OSError as e:
+                self._disk(e)
             return self.flush(late=False)
 
     def _save(self) -> None:
@@ -202,8 +206,8 @@ class ServiceRun:
     def _disk(self, error: OSError) -> None:
         if not self._quiet:
             self._quiet = True
-            _log.warning(f"What {protocol.SERVICE_NAME} did not take yet of {self.kind} {self.id} cannot be kept: "
-                         f"{error.strerror or type(error).__name__}.")
+            _log.warning(f"The files with what {protocol.SERVICE_NAME} did not take yet of {self.kind} {self.id} "
+                         f"cannot be written, read or removed: {error.strerror or type(error).__name__}.")
 
     def answers(self) -> bool:
         """Whether the service answered the last request (or it is time to ask again)."""
