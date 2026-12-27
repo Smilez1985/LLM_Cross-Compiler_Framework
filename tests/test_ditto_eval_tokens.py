@@ -33,7 +33,7 @@ from tests.hosts import url_host
 TARGETS = REPO_ROOT / "targets"
 DOC_NETWORKS = [ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24",
                                                      "2001:db8::/32")]
-OPENAI_KEY = SECRETS["openai_api_key"]
+OPENAI_KEY = SECRETS["cred/openai/api_key"]
 
 
 class FakeConfig:
@@ -258,12 +258,12 @@ def test_no_pause_by_default(tmp_path):
 def _anthropic(http):
     from orchestrator.llm import load_catalog
     preset = load_catalog().get("anthropic")
-    return AnthropicAdapter(preset, api_key=SECRETS["anthropic_api_key"], http_client=http.client())
+    return AnthropicAdapter(preset, api_key=SECRETS["cred/anthropic/api_key"], http_client=http.client())
 
 
 def test_diagnostics_are_sent_only_with_an_evaluation_probe():
     from orchestrator.llm import load_catalog
-    adapter = AnthropicAdapter(load_catalog().get("anthropic"), api_key=SECRETS["anthropic_api_key"])
+    adapter = AnthropicAdapter(load_catalog().get("anthropic"), api_key=SECRETS["cred/anthropic/api_key"])
     plain = adapter.build_params(ChatRequest(messages=[Message.user("Hi")]), "claude-test", None)
     assert "diagnostics" not in plain
     probed = adapter.build_params(ChatRequest(messages=[Message.user("Hi")], cache_probe=CacheProbe(

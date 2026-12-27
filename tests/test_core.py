@@ -200,11 +200,11 @@ class TestFrameworkBoot:
 
     def test_second_boot_reads_secrets_of_the_first(self, make_framework):
         first = make_framework()
-        assert first.secrets_manager.set_secret("openai_api_key", "sk-test-value-1234567890")
+        assert first.secrets_manager.set_secret("cred/openai/api_key", "sk-test-value-1234567890")
 
         second = make_framework()
 
-        assert second.secrets_manager.get_secret("openai_api_key") == "sk-test-value-1234567890"
+        assert second.secrets_manager.get_secret("cred/openai/api_key") == "sk-test-value-1234567890"
 
     def test_boot_survives_unrelated_env_and_bad_log_level(self, make_framework, tmp_path, monkeypatch):
         monkeypatch.setenv("LLM_CONFIG", str(tmp_path / "elsewhere"))
@@ -226,7 +226,7 @@ class TestFrameworkBoot:
         fm = booted_framework
         fm.config.set("ai_provider", "anthropic")
         assert fm.ditto_manager.is_configured() is False  # no key stored yet
-        assert fm.secrets_manager.set_secret("anthropic_api_key", "sk-ant-api03-FAKE0123456789abcdefghij")
+        assert fm.secrets_manager.set_secret("cred/anthropic/api_key", "sk-ant-api03-FAKE0123456789abcdefghij")
         fm.ditto_manager.reload()
         assert fm.ditto_manager.describe()["provider"] == "anthropic"
 
@@ -245,8 +245,8 @@ class TestFrameworkBoot:
 
     def test_secrets_roundtrip_through_keyring(self, booted_framework):
         sm = booted_framework.secrets_manager
-        assert sm.set_secret("openai_api_key", "sk-test-value-1234567890")
-        assert sm.get_secret("openai_api_key") == "sk-test-value-1234567890"
+        assert sm.set_secret("cred/openai/api_key", "sk-test-value-1234567890")
+        assert sm.get_secret("cred/openai/api_key") == "sk-test-value-1234567890"
         assert sm.get_secret("missing") is None
 
     def test_nothing_is_written_to_the_real_home(self, booted_framework, tmp_path):

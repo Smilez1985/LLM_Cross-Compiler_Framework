@@ -9,8 +9,8 @@
 # adapter     anthropic | openai_responses | openai_compat
 # prompt_caching  breakpoints | openrouter | automatic | none: how the provider caches (llm/cloud_cache.py)
 # location    cloud (privacy filter applies) | local (never filtered) | auto (decided from the base_url host)
-# secret      the name earlier versions stored the API key under (the AI settings and `llm-cli secrets set` still
-#             accept it); the vault keeps the key as cred/<provider>/<method>
+# secret      the name the API key is stored under in the credential vault; left out: cred/<provider>/<the id of the
+#             first api_key method>, e.g. cred/openai/api_key (`llm-cli secrets set` and the AI settings use it)
 # models      default model per task profile (chat, tools, json, healing); "default" for the rest
 # efforts     default effort per task when the request does not set one
 # effort_map  our level -> the value this provider understands (missing = sent unchanged)
@@ -49,7 +49,6 @@ providers:
     adapter: anthropic
     base_url: https://api.anthropic.com
     location: cloud
-    secret: anthropic_api_key
     auth:
       - id: api_key
         type: api_key
@@ -105,7 +104,6 @@ providers:
     adapter: openai_responses
     base_url: https://api.openai.com/v1
     location: cloud
-    secret: openai_api_key
     auth:
       - id: api_key
         type: api_key
@@ -141,7 +139,6 @@ providers:
     adapter: openai_compat
     base_url: https://generativelanguage.googleapis.com/v1beta/openai/
     location: cloud
-    secret: gemini_api_key
     auth:
       - id: api_key
         type: api_key
@@ -167,7 +164,6 @@ providers:
     adapter: openai_compat
     base_url: https://openrouter.ai/api/v1
     location: cloud
-    secret: openrouter_api_key
     auth:
       - id: api_key
         type: api_key
@@ -227,7 +223,6 @@ providers:
     adapter: openai_compat
     base_url_configurable: true
     location: auto
-    secret: custom_api_key
     auth:
       # The key belongs to the server address it was stored for (a new address needs its own key).
       - {id: api_key, type: api_key, label: "API key of the server", validate: {path: /models}}

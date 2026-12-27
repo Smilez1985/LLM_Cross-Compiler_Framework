@@ -428,9 +428,7 @@ verändern oder löschen sie nie, sie sagen, dass es sie gibt und wie du sie ent
 - **Linux:** Die neue Installation kommt nach `/opt/llm-cross-compiler-framework`, und `llm-framework` startet die
   neue. Gibt es `/opt/llm-conversion-framework`, kopiert `install.sh` die Dateien von dir aus deren `configs/`, die
   die neue Installation noch nicht hat (nie über eine vorhandene Datei, nie über einen Link): die Einstellungen
-  `config.yml`, eine selbst geschriebene `framework.yml` und `secrets.store`, den Tresor für Zugangsdaten einer
-  Version vor 3.0.0, den das Framework beim ersten Start in deinen persönlichen Ordner übernimmt (ein schon früher
-  übernommener Tresor bringt nichts zurück, was du seitdem gelöscht hast). Es nennt, was es nicht übernimmt: Builds,
+  `config.yml` und eine selbst geschriebene `framework.yml`. Es nennt, was es nicht übernimmt: Builds,
   Cache und Modelle (`output/`, `cache/`, `models/`) sowie Targets oder Packs von dir unter `targets/` und
   `community/`. Kopiere, was du noch brauchst, sieh dir an, was übrig ist (`ls -la /opt/llm-conversion-framework`),
   und entferne den alten Ordner selbst: `sudo rm -rf /opt/llm-conversion-framework`.
@@ -452,10 +450,8 @@ verändern oder löschen sie nie, sie sagen, dass es sie gibt und wie du sie ent
   was es entfernt (den Ordner mit allem darin und seine Verknüpfung), und fragt vorher; ohne Antwort wird nichts
   entfernt.
 - **Dein persönlicher Ordner** `~/.llm-framework` (Windows: `%USERPROFILE%\.llm-framework`) gehört keiner der beiden
-  Installationen und bleibt, wie er ist. Deine API-Schlüssel und Tokens bleiben lesbar: Der Schlüssel des Tresors
-  für Zugangsdaten liegt jetzt unter dem Schlüsselbund-Dienst `llm-cross-compiler-framework`. Ein Schlüssel, der noch
-  unter dem alten Dienst `llm-conversion-framework` liegt, wird gelesen und beim ersten Gebrauch unter den neuen
-  Namen kopiert; der alte Eintrag wird nie entfernt.
+  Installationen und bleibt, wie er ist. Der Schlüssel des Tresors für Zugangsdaten liegt unter dem
+  Schlüsselbund-Dienst `llm-cross-compiler-framework`; Einträge unter `llm-conversion-framework` werden nicht gelesen.
 - **Über MCP verbundene KI-Apps** (Claude Code, Claude Desktop, VS Code) starten das Python der Installation, aus
   der sie eingerichtet wurden. Bevor du die alte Installation entfernst, richte sie aus der neuen ein:
   `llm-cli mcp config` mit dem Python der neuen Installation ([Schnellstart: KI-Clients über
@@ -517,7 +513,7 @@ Befehl `llm-cli`. Die Beispiele in dieser README verwenden `llm-cli`.
 | Deine eigenen Targets und installierten Community-Packs | `targets/` (Modul-Assistent, `llm-cli module create`, Ditto, KI-Apps, Target-Packs; gelesen nach den Targets, die das Framework mitliefert) und `community/` (Packs für Rezepte, Wissen und Bausteine, deine eigenen Bausteine) im persönlichen Ordner unten; die Einstellung `user_targets_dir` legt einen anderen Target-Ordner fest |
 | Einstellungen (`config.yml`) | Der persönliche Ordner unten; `LLM_FRAMEWORK_CONFIG_DIR` legt einen anderen Ordner fest |
 | Persönlicher Zustand: Tool-Berechtigungen, Audit-Log, SSH-Schlüssel und bekannte Geräte, MCP-Token, Chatverlauf, Eingabeverlauf, Wissensbasis, lokaler Modellserver, zwischengespeicherter Community-Index | `~/.llm-framework` (Windows: `%USERPROFILE%\.llm-framework`); `LLM_FRAMEWORK_HOME` legt einen anderen Ordner fest |
-| API-Schlüssel und Tokens | verschlüsselt in `~/.llm-framework/secrets.store`; der Schlüssel dafür liegt im Schlüsselbund deines Betriebssystems oder dort, wo du es mit der Einstellung `secret_storage` festlegst |
+| API-Schlüssel und Tokens | verschlüsselt (AES-256-GCM) in `~/.llm-framework/secrets.store`; der Schlüssel dafür liegt im Schlüsselbund deines Betriebssystems oder dort, wo du es mit der Einstellung `secret_storage` festlegst |
 | Modelle für Dittos Offline-Modus | `ditto/` im Modellordner oben (`LLM_FRAMEWORK_MODELS_DIR` legt einen anderen Ordner fest) |
 
 Den Installationsordner teilen sich alle, die llmcf auf dem Rechner nutzen, und das Framework schreibt im Betrieb nie

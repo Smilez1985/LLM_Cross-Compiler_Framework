@@ -122,7 +122,7 @@ class TestCatalogSchema:
             "version: 1\nproviders:\n"
             "  anthropic:\n    label: Claude\n    adapter: anthropic\n    base_url: https://api.anthropic.com\n"
             "    auth: [api_key, oauth]\n    opt_in_auth: [oauth]\n    reject_key_prefixes: [sk-ant-admin01-]\n"
-            "    secret: anthropic_api_key\n"
+            "    secret: cred/anthropic/api_key\n"
             "  box:\n    label: Box\n    adapter: openai_compat\n    base_url: http://box.local/v1\n"
             "    auth: [api_key, none]\n    secret: box_key\n", encoding="utf-8")
         cat = load_catalog(user_dir=tmp_path)
@@ -202,7 +202,7 @@ class TestCredentialStore:
         assert CLAUDE_KEY not in text and CLAUDE_KEY[:-4] not in text
         if os.name == "posix":
             assert path.stat().st_mode & 0o777 == 0o600
-        assert vault.get_secret("anthropic_api_key") == CLAUDE_KEY  # the name of earlier versions still works
+        assert vault.get_secret("cred/anthropic/api_key") == CLAUDE_KEY
 
     def test_admin_keys_and_malformed_fields_are_refused_before_anything_is_written(self, store, vault, catalog):
         anthropic = catalog.get("anthropic")
@@ -235,7 +235,7 @@ class TestCredentialStore:
     def test_a_key_stored_without_an_origin_is_bound_on_first_use(self, store, vault, catalog):
         custom = catalog.get("custom")
         spec = custom.method("api_key")
-        assert vault.set_secret("custom_api_key", LOCAL_KEY)  # earlier versions, `llm-cli secrets set`
+        assert vault.set_secret("cred/custom/api_key", LOCAL_KEY)  # `llm-cli secrets set`
         found = store.find_secret(custom, spec, "http://127.0.0.1:8080/v1")
         assert found.value.get_secret_value() == LOCAL_KEY and found.source == "vault"
         assert vault.list_secrets() == [credential_name("custom", "api_key", "http://127.0.0.1:8080")]
@@ -245,13 +245,13 @@ class TestCredentialStore:
     def test_a_newly_saved_key_is_not_replaced_by_a_leftover(self, store, vault, catalog):
         custom = catalog.get("custom")
         spec = custom.method("api_key")
-        assert vault.set_secret("custom_api_key", "old-" + "k" * 20)
+        assert vault.set_secret("cred/custom/api_key", "old-" + "k" * 20)
         store.save_api_key(custom, spec, LOCAL_KEY, base_url="http://127.0.0.1:8080/v1")
         assert store.find_secret(custom, spec, "http://127.0.0.1:8080/v1").value.get_secret_value() == LOCAL_KEY
 
     def test_a_key_that_cannot_be_bound_is_not_sent(self, store, vault, catalog, monkeypatch):
         custom = catalog.get("custom")
-        assert vault.set_secret("custom_api_key", LOCAL_KEY)
+        assert vault.set_secret("cred/custom/api_key", LOCAL_KEY)
         monkeypatch.setattr(vault, "set_record", lambda name, record: False)
         assert store.find_secret(custom, custom.method("api_key"), "http://127.0.0.1:8080/v1") is None
 
@@ -264,7 +264,7 @@ class TestCredentialStore:
         assert found.source == "env:ANTHROPIC_API_KEY" and found.value.get_secret_value() == CLAUDE_KEY
         assert store.find_secret(custom, custom.method("api_key"), "http://127.0.0.1:1/v1") is None
         assert vault.list_secrets() == []  # never written to the vault
-        assert vault.set_secret("anthropic_api_key", "sk-ant-" + "api03-" + "S" * 40)
+        assert vault.set_secret("cred/anthropic/api_key", "sk-ant-" + "api03-" + "S" * 40)
         from_vault = store.find_secret(anthropic, anthropic.method("api_key"))
         assert from_vault is not None and from_vault.source == "vault"
         assert CLAUDE_KEY not in repr(found)
@@ -311,7 +311,7 @@ class TestCredentialStore:
     def test_read_only_stand_ins_still_answer(self, catalog):
         # The AI dialog's overlay of an unsaved key and the test fakes have only get_secret.
         custom = catalog.get("custom")
-        store = CredentialStore(FakeSecrets({"custom_api_key": LOCAL_KEY}))
+        store = CredentialStore(FakeSecrets({"cred/custom/api_key": LOCAL_KEY}))
         found = store.find_secret(custom, custom.method("api_key"), "http://127.0.0.1:8080/v1")
         assert found is not None and found.value.get_secret_value() == LOCAL_KEY and not store.records_supported
 
@@ -578,9 +578,9 @@ class TestValidate:
 
 def chat_error(tmp_path, provider, status, body, *, headers=None, secrets=None, **settings):
     http = FakeHTTP().add(body, status=status, headers=headers or {})
-    secrets = FakeSecrets(secrets or {"anthropic_api_key": CLAUDE_KEY, "openai_api_key": OPENAI_KEY,
-                                      "gemini_api_key": "AIza" + "g" * 35,
-                                      "openrouter_api_key": "sk-or-" + "v1-" + "r" * 40})
+    secrets = FakeSecrets(secrets or {"cred/anthropic/api_key": CLAUDE_KEY, "cred/openai/api_key": OPENAI_KEY,
+                                      "cred/google/api_key": "AIza" + "g" * 35,
+                                      "cred/openrouter/api_key": "sk-or-" + "v1-" + "r" * 40})
     with pytest.raises(Exception) as info:
         client_for(tmp_path, http, secrets, ai_provider=provider, **settings).chat(ask())
     return info.value
@@ -616,7 +616,7 @@ class TestErrorTable:
             http.add(anthropic_error(429, "rate_limit_error", "spend cap?")[1], status=429,
                      headers={"retry-after": "1"})
         with pytest.raises(Exception) as info:
-            client_for(tmp_path, http, FakeSecrets({"anthropic_api_key": CLAUDE_KEY}),
+            client_for(tmp_path, http, FakeSecrets({"cred/anthropic/api_key": CLAUDE_KEY}),
                        ai_provider="anthropic").chat(ask())
         assert isinstance(info.value, LLMError)
         assert info.value.code is None and len(http.requests) == 3  # retried as a rate limit
@@ -937,7 +937,7 @@ class TestAttacks:
         # The AI dialog asks for the address typed so far; a key of an earlier version must not be bound to it.
         custom = catalog.get("custom")
         spec = custom.method("api_key")
-        assert vault.set_secret("custom_api_key", LOCAL_KEY)
+        assert vault.set_secret("cred/custom/api_key", LOCAL_KEY)
         assert store.key_source(custom, spec, "http://192.168.1.2/v1") == "vault"
         assert vault.list_secrets() == ["cred/custom/api_key"] and store.all_metadata() == {}
         found = store.find_secret(custom, spec, "http://192.168.1.20:8000/v1")  # the first real use binds it
@@ -1004,7 +1004,7 @@ class TestAttacks:
     def test_signing_out_also_removes_a_key_of_an_earlier_version(self, store, vault, catalog):
         custom = catalog.get("custom")
         spec = custom.method("api_key")
-        assert vault.set_secret("custom_api_key", LOCAL_KEY)
+        assert vault.set_secret("cred/custom/api_key", LOCAL_KEY)
         assert store.delete_key(custom, spec, "http://127.0.0.1:8080/v1") is True
         assert store.find_secret(custom, spec, "http://127.0.0.1:8080/v1") is None and vault.list_secrets() == []
 

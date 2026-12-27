@@ -22,8 +22,8 @@ from test_llm import (FakeConfig, FakeHTTP, FakeSecrets, anthropic_error, ask, c
 from test_secret_scan import REDACT_ONLY_SAMPLES, SAMPLES, body
 
 TOKEN = "tok" + body(37)  # a credential in no known format: only the header and parameter rules can find it
-KEYS = {"anthropic_api_key": SAMPLES["Anthropic key"], "openai_api_key": SAMPLES["OpenAI key"],
-        "openrouter_api_key": SAMPLES["OpenRouter key"]}
+KEYS = {"cred/anthropic/api_key": SAMPLES["Anthropic key"], "cred/openai/api_key": SAMPLES["OpenAI key"],
+        "cred/openrouter/api_key": SAMPLES["OpenRouter key"]}
 
 
 @pytest.fixture
@@ -337,7 +337,7 @@ ANSWER = {"type": "message", "id": "m", "role": "assistant", "status": "complete
 def test_adapters_and_the_client_never_show_the_key(tmp_path, provider, answer, header):
     http = FakeHTTP().add(answer)
     client = _client(tmp_path, http, provider)
-    key = KEYS[f"{provider}_api_key"]
+    key = KEYS[f"cred/{provider}/api_key"]
     assert client.chat(ask()).text == "ok"
     assert key in http.last.headers[header]  # the SDK still gets the key
     adapter = client.adapter(client.resolve())
@@ -353,8 +353,8 @@ def test_the_credential_store_does_not_show_its_secrets(tmp_path, memory_keyring
 
     store = SecretsManager(tmp_path / "configs")
     key = SAMPLES["OpenAI key"]
-    assert store.initialize() and store.set_secret("openai_api_key", key)
-    assert store.get_secret("openai_api_key") == key
+    assert store.initialize() and store.set_secret("cred/openai/api_key", key)
+    assert store.get_secret("cred/openai/api_key") == key
     assert key not in repr(store) and key not in str(store)
 
 
@@ -373,7 +373,7 @@ def test_the_local_server_key_is_held_as_a_secret_str(tmp_path):
     ("anthropic", *anthropic_error(401, "authentication_error", "invalid x-api-key " + SAMPLES["Anthropic key"])[:2]),
 ])
 def test_adapter_errors_never_carry_the_key(tmp_path, caplog, redacted_logging, provider, status, error):
-    key = KEYS[f"{provider}_api_key"]
+    key = KEYS[f"cred/{provider}/api_key"]
     http = FakeHTTP().add(error, status=status)
     with pytest.raises(AuthFailed) as raised:
         _client(tmp_path, http, provider).chat(ask())

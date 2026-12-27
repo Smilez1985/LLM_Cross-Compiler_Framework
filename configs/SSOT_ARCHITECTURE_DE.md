@@ -79,7 +79,7 @@ Felder einer Vorlage:
 | `runtime_endpoint` | `true` für den verwalteten lokalen Server: Adresse, Schlüssel und Modell kommen vom laufenden Server, nicht aus den Einstellungen. |
 | `location` | `cloud` (der Datenschutzfilter greift), `local` (nie gefiltert) oder `auto` (entschieden am Host der Adresse: Loopback, private Netze und `*.local` gelten als lokal). |
 | `auth` | Anmeldeverfahren, das bevorzugte zuerst; das erste nutzbare wird genutzt, außer die Einstellung `ai_auth_<Anbieter>` nennt eines. Felder eines Verfahrens unten. |
-| `secret` | Der Name, unter dem frühere Versionen den API-Schlüssel gespeichert haben, etwa `openai_api_key`; `llm-cli secrets set <Name>` und die KI-Einstellungen nehmen ihn weiterhin an. Der Tresor führt den Schlüssel als `cred/<Anbieter>/<Verfahren>`. |
+| `secret` | Der Name, unter dem der API-Schlüssel im Tresor für Zugangsdaten liegt; die KI-Einstellungen und `llm-cli secrets set <Name>` nutzen ihn. Ohne Angabe (wie in jedem mitgelieferten Preset): `cred/<Anbieter>/<Verfahren>` mit der ID des ersten `api_key`-Verfahrens, etwa `cred/openai/api_key`. |
 | `models` | Vorgabemodell je Aufgabe (`chat`, `tools`, `json`, `healing`), `default` für den Rest. |
 | `suggested_models`, `live_models` | Angebotene Modellnamen; mit `live_models: true` (Vorgabe) wird die Liste beim Anbieter abgefragt. |
 | `efforts`, `effort_map`, `reasoning` | Vorgabe-Aufwand je Aufgabe, Übersetzung der Aufwandsstufen für diesen Anbieter und wie der Aufwand übergeben wird (`none`, `reasoning_effort`, `reasoning_object`). |

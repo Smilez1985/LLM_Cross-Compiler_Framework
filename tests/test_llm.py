@@ -143,8 +143,8 @@ TOOLS = [ToolSpecLLM.from_model("start_build", "Starts a build", BuildIn),
          ToolSpecLLM.from_model("read_log", "Reads a build log", LogIn)]
 
 ANTHROPIC = {"ai_provider": "anthropic"}
-SECRETS = {"anthropic_api_key": KEY, "openai_api_key": "sk-proj-OPENAIKEY0123456789abcdefgh",
-           "gemini_api_key": "AIza" + "x" * 35, "openrouter_api_key": "sk-or-v1-ROUTERKEY0123456789abcdef"}
+SECRETS = {"cred/anthropic/api_key": KEY, "cred/openai/api_key": "sk-proj-OPENAIKEY0123456789abcdefgh",
+           "cred/google/api_key": "AIza" + "x" * 35, "cred/openrouter/api_key": "sk-or-v1-ROUTERKEY0123456789abcdef"}
 
 
 def ask(text="Hello", **kw):
@@ -958,7 +958,7 @@ class TestRemovedProviders:
         (tmp_path / "llm_providers.yml").write_text(
             "providers:\n"
             "  anthropic:\n    label: Claude\n    adapter: anthropic\n    base_url: https://api.anthropic.com\n"
-            "    auth: [oauth, api_key]\n    secret: anthropic_api_key\n    models: {default: model-a}\n"
+            "    auth: [oauth, api_key]\n    secret: cred/anthropic/api_key\n    models: {default: model-a}\n"
             "  claude_code:\n    label: Claude subscription\n    adapter: claude_code\n    auth: [oauth]\n"
             "  my_claude:\n    label: Mine\n    adapter: claude_code\n"
             "aliases:\n  ClaudeCode: claude_code\n", encoding="utf-8")
@@ -1028,7 +1028,7 @@ class TestClaudeWorkspace:
         # An Anthropic-protocol gateway or router is not the Claude API: the organization's workspace stays private.
         (tmp_path / "llm_providers.yml").write_text(
             "providers:\n  gateway:\n    label: Gateway\n    adapter: anthropic\n"
-            "    base_url: https://gateway.example.com\n    secret: anthropic_api_key\n"
+            "    base_url: https://gateway.example.com\n    secret: cred/anthropic/api_key\n"
             "    models: {default: model-a}\n", encoding="utf-8")
         http = FakeHTTP().add(claude_message([text_block("ok")]))
         client = LLMClient(FakeConfig(ai_provider="gateway", ai_anthropic_workspace_id=WORKSPACE),
@@ -1055,13 +1055,13 @@ class TestClaudeWorkspace:
         admin_key = " " + "sk-ant-" + "admin01-" + "Z" * 32 + "\n"  # pasted into `llm-cli secrets set`
         http = FakeHTTP()
         with pytest.raises(NotConfigured) as info:
-            make_client(http, {"anthropic_api_key": admin_key}, **ANTHROPIC).chat(ask())
+            make_client(http, {"cred/anthropic/api_key": admin_key}, **ANTHROPIC).chat(ask())
         assert info.value.code == "anthropic.admin_key" and http.requests == []
 
     def test_admin_key_is_refused_before_any_request(self, make_client):
         admin_key = "sk-ant-" + "admin01-" + "Z" * 32
         http = FakeHTTP()
-        client = make_client(http, {"anthropic_api_key": admin_key}, **ANTHROPIC)
+        client = make_client(http, {"cred/anthropic/api_key": admin_key}, **ANTHROPIC)
         for attempt in (lambda: client.chat(ask()), client.list_models):
             with pytest.raises(NotConfigured) as info:
                 attempt()
@@ -1077,7 +1077,7 @@ class TestEnvironmentHeaders:
         monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer ENV")
         monkeypatch.setenv("OPENAI_ORG_ID", "org-from-env")
         local_key = "local-" + "key-0123456789"
-        for secrets, expected in (({"custom_api_key": local_key}, local_key), ({}, "not-needed")):
+        for secrets, expected in (({"cred/custom/api_key": local_key}, local_key), ({}, "not-needed")):
             http = FakeHTTP().add(completion("ok")).add({"object": "list", "data": []})
             client = make_client(http, secrets, ai_provider="custom", ai_base_url="http://127.0.0.1:8080/v1",
                                  ai_model="m")
@@ -1094,7 +1094,7 @@ class TestEnvironmentHeaders:
                  "content": [{"type": "output_text", "text": "ok", "annotations": []}]}
         http = FakeHTTP().add(responses_body([final]))
         make_client(http, SECRETS, ai_provider="openai").chat(ask())
-        assert http.last.headers["authorization"] == f"Bearer {SECRETS['openai_api_key']}"
+        assert http.last.headers["authorization"] == "Bearer " + SECRETS["cred/openai/api_key"]
 
 
 def test_with_the_real_config_and_secrets_managers(tmp_path, memory_keyring):
@@ -1103,7 +1103,7 @@ def test_with_the_real_config_and_secrets_managers(tmp_path, memory_keyring):
 
     config = ConfigManager(tmp_path / "configs")
     secrets_store = SecretsManager(tmp_path / "configs")
-    assert secrets_store.initialize() and secrets_store.set_secret("anthropic_api_key", KEY)
+    assert secrets_store.initialize() and secrets_store.set_secret("cred/anthropic/api_key", KEY)
     client = LLMClient(config, secrets_store, state_dir=tmp_path / "state")
     assert client.primary_provider().id == "openai"  # the schema default "OpenAI"
     with pytest.raises(NotConfigured):

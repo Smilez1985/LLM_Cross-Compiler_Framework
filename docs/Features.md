@@ -1035,13 +1035,13 @@ its support level is community.
 
 | ID | Kind | Where it runs | Sign-in today |
 |---|---|---|---|
-| `anthropic` | Anthropic Claude API | cloud | API key (`anthropic_api_key`, or `ANTHROPIC_API_KEY`) |
-| `openai` | OpenAI Responses API | cloud | API key (`openai_api_key`, or `OPENAI_API_KEY`) |
-| `google` | Gemini, OpenAI-compatible endpoint | cloud | API key (`gemini_api_key`, or `GEMINI_API_KEY`) |
-| `openrouter` | OpenRouter | cloud | API key (`openrouter_api_key`, or `OPENROUTER_API_KEY`) |
+| `anthropic` | Anthropic Claude API | cloud | API key (`cred/anthropic/api_key`, or `ANTHROPIC_API_KEY`) |
+| `openai` | OpenAI Responses API | cloud | API key (`cred/openai/api_key`, or `OPENAI_API_KEY`) |
+| `google` | Gemini, OpenAI-compatible endpoint | cloud | API key (`cred/google/api_key`, or `GEMINI_API_KEY`) |
+| `openrouter` | OpenRouter | cloud | API key (`cred/openrouter/api_key`, or `OPENROUTER_API_KEY`) |
 | `ollama` | Ollama | local (base URL configurable) | none |
 | `local` | managed llama-server | local | per-start key, handled for you |
-| `custom` | any OpenAI-compatible server | decided from the address: loopback, private and link-local addresses count as local, and a name by every address it resolves to (a `.local` or `.lan` name only when those are local; `localhost` names are this computer) | API key of the server address (`custom_api_key`) or none |
+| `custom` | any OpenAI-compatible server | decided from the address: loopback, private and link-local addresses count as local, and a name by every address it resolves to (a `.local` or `.lan` name only when those are local; `localhost` names are this computer) | API key of the server address (`cred/custom/api_key`) or none |
 
 - Cloud providers have fixed addresses; a base URL left over from Ollama or a custom server never receives their key.
 - A key of a custom server belongs to the address it was saved for (scheme, host and port): after the base URL
@@ -3502,14 +3502,15 @@ everything worked) reaches an AI with the account's name, its home folder and bo
 
 ## Secrets and personal state
 
-- **Secrets** (API keys, tokens): encrypted (Fernet, each entry with a key id) in the vault
-  `~/.llm-framework/secrets.store`. By default its key is kept in your operating system's keyring (Windows
+- **Secrets** (API keys, tokens): encrypted with AES-256-GCM in the vault
+  `~/.llm-framework/secrets.store`, each entry bound to its name and to this vault, so an entry copied under another
+  name or into another vault does not open. By default its key is kept in your operating system's keyring (Windows
   Credential Manager on the local machine, macOS Keychain, Secret Service on Linux), one entry per vault, never in a
   file next to the store. A keyring that does not answer within 3 seconds, keeps nothing or stores in plain text is
   not used; then the framework stops and names the choices (the GUI shows a chooser, the CLI exits with code 5
   and names `llm-cli ditto auth storage --use ...`) for the setting `secret_storage` (or
   `LLM_SECRET_STORAGE` for one run): `helper` (the command in `secret_helper`, run without a shell), `passphrase`
-  (asked once per start), `insecure` (a key file next to the vault, not encrypted at rest) or `ephemeral` (memory
+  (asked once per start; like the helper's output stretched with Argon2id, 64 MiB of memory), `insecure` (a key file next to the vault, not encrypted at rest) or `ephemeral` (memory
   only). The vault is written atomically under a lock shared by the GUI, the CLI and MCP servers, is readable only
   by you, never lies inside a git working copy, and a damaged vault is never overwritten. `llm-cli mojo` warns
   about the key file and about a keyring that does not protect secrets. `llm-cli ditto auth rotate-key` replaces

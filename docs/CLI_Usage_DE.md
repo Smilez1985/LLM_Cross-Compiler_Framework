@@ -3224,7 +3224,7 @@ Namen, die das Framework verwendet:
 
 | Name | Wofür |
 |---|---|
-| `anthropic_api_key`, `openai_api_key`, `gemini_api_key`, `openrouter_api_key`, `custom_api_key` | Dittos Anbieter (besser: `llm-cli ditto login <anbieter>`) |
+| `cred/anthropic/api_key`, `cred/openai/api_key`, `cred/google/api_key`, `cred/openrouter/api_key`, `cred/custom/api_key` | Dittos Anbieter (besser: `llm-cli ditto login <anbieter>`) |
 | `hf_token` | Zugangsbeschränkte Hugging-Face-Modelle in Builds und die Hugging-Face-Tools der KI-Clients (`get_hf_model_info`, `download_hf_file`): nur im Framework gelesen, nie an eine KI weitergegeben; ohne es senden sie gar kein Token (nie eins aus `HF_TOKEN` oder dem Hugging-Face-Home-Ordner) |
 | `qdrant_api_key` | Ein entfernter Qdrant-Server für die Wissensbasis (Einstellung `qdrant_url`) |
 | `community_signing_key`, `community_age_identity` | Deine Schlüssel für Community-Pakete, beim ersten Mal von [`llm-cli zoo`](#zoo-keys) oder vom Community-Export und -Import der GUI angelegt; nicht von Hand setzen |
@@ -3246,8 +3246,8 @@ In der GUI: **Security > Geheimnisse...**, **Ein Geheimnis setzen**: ein Name au
 llm-cli secrets list
 ```
 
-Listet die gespeicherten Namen auf, nie die Werte. Die Schlüssel für Dittos Anbieter erscheinen unter ihren
-Namen im Tresor, z. B. `cred/anthropic/api_key` für `anthropic_api_key`; `secrets set` nimmt beide Formen an.
+Listet die gespeicherten Namen auf, nie die Werte. Die Schlüssel für Dittos Anbieter erscheinen als
+`cred/<Anbieter>/<Verfahren>`, z. B. `cred/anthropic/api_key`.
 
 In der GUI: **Security > Geheimnisse...** (die bekannten und die gespeicherten Namen, jeweils mit „gespeichert“ oder
 „nicht gespeichert“ und wofür; nie ein Wert).

@@ -332,50 +332,6 @@ class TestSecretsStore:
         finally:
             second.shutdown()
 
-    def test_legacy_store_is_copied_over_once(self, memory_keyring, tmp_path):
-        old = SecretsManager(tmp_path / "configs")  # the pre-3.0 layout: <config_dir>/secrets.store
-        assert old.initialize() and old.set_secret("hf_token", HF) and old.set_secret("openai_api_key", SK)
-        legacy = tmp_path / "configs" / "secrets.store"
-        legacy_bytes = legacy.read_bytes()
-
-        sm = secrets_for(tmp_path)
-
-        assert sm.get_secret("hf_token") == HF and sm.get_secret("openai_api_key") == SK
-        assert sm.secrets_file.is_file()
-        if os.name == "posix":
-            assert sm.secrets_file.stat().st_mode & 0o777 == 0o600
-        assert legacy.read_bytes() == legacy_bytes, "the old copy stays untouched"
-
-        # Once copied, the per-user store is authoritative: a deleted secret stays deleted.
-        assert sm.delete_secret("hf_token")
-        again = secrets_for(tmp_path)
-        assert again.get_secret("hf_token") is None
-        assert again.get_secret("openai_api_key") == SK
-
-    def test_secrets_deleted_after_the_migration_never_come_back(self, memory_keyring, tmp_path):
-        old = SecretsManager(tmp_path / "configs")
-        assert old.initialize() and old.set_secret("hf_token", HF)
-        sm = secrets_for(tmp_path)
-        assert sm.get_secret("hf_token") == HF
-        assert sm.delete_secret("hf_token")  # e.g. the token leaked and was revoked
-
-        # Later the store gets damaged; doctor says: move it aside and set the secrets again.
-        sm.secrets_file.rename(sm.secrets_file.with_name("secrets.store.broken"))
-        fresh = secrets_for(tmp_path)
-
-        assert fresh.get_secret("hf_token") is None
-
-    def test_damaged_legacy_store_is_reported_not_silently_skipped(self, memory_keyring, tmp_path):
-        legacy = tmp_path / "configs" / "secrets.store"
-        legacy.parent.mkdir(parents=True)
-        legacy.write_bytes(b'{"hf_token": "gAAAAABk')  # half written by a pre-3.0 process (truncate, then write)
-
-        sm = secrets_for(tmp_path)
-
-        assert legacy.read_bytes() == b'{"hf_token": "gAAAAABk'
-        finding = check_secrets(SimpleNamespace(secrets_manager=sm))[0]
-        assert finding.severity == Severity.ERROR
-
     @pytest.mark.parametrize("content", [b'{"hf_token": "gAAAAABk', b"[1, 2, 3]", b"\x00\xff" * 16, b"",
                                          b'"just a string"'])
     def test_damaged_store_is_never_overwritten(self, memory_keyring, tmp_path, content):
@@ -399,20 +355,20 @@ class TestSecretsStore:
         damaged = b'{"hf_token": "gAAAAABk'
         sm.secrets_file.write_bytes(damaged)  # another (older) process is half-way through writing it
 
-        assert sm.set_secret("openai_api_key", SK) is False
+        assert sm.set_secret("cred/openai/api_key", SK) is False
         assert sm.delete_secret("hf_token") is False
         assert sm.secrets_file.read_bytes() == damaged
 
         # Repaired (or moved aside), writing works again.
         sm.secrets_file.unlink()
-        assert sm.set_secret("openai_api_key", SK)
-        assert secrets_for(tmp_path).get_secret("openai_api_key") == SK
+        assert sm.set_secret("cred/openai/api_key", SK)
+        assert secrets_for(tmp_path).get_secret("cred/openai/api_key") == SK
 
     def test_boot_with_a_damaged_store_leaves_every_byte_in_place(self, make_framework, tmp_path):
         """The original high finding: creating the audit key at boot rewrote a store that failed to load."""
         store = tmp_path / "state" / "secrets.store"
         store.parent.mkdir(parents=True)
-        damaged = b'{"hf_token": "gAAAAABkZ1", "openai_api_key": "gAAAA'
+        damaged = b'{"hf_token": "gAAAAABkZ1", "cred/openai/api_key": "gAAAA'
         store.write_bytes(damaged)
 
         fm = make_framework()
@@ -429,7 +385,7 @@ class TestSecretsStore:
         if os.name == "posix":
             assert store.stat().st_mode & 0o777 == 0o600
             os.chmod(store, MODE_644)
-            assert sm.set_secret("openai_api_key", SK)
+            assert sm.set_secret("cred/openai/api_key", SK)
             assert store.stat().st_mode & 0o777 == 0o600, "a rewrite makes a readable store private again"
         assert leftovers(store.parent) == []
         before = store.read_bytes()
@@ -439,7 +395,7 @@ class TestSecretsStore:
 
         with monkeypatch.context() as m:
             m.setattr(secrets_module.os, "replace", failing_replace)
-            assert sm.set_secret("gemini_api_key", FAKE_GEMINI_KEY) is False
+            assert sm.set_secret("cred/google/api_key", FAKE_GEMINI_KEY) is False
         assert store.read_bytes() == before, "the old store is untouched when the new one cannot be put in place"
         assert leftovers(store.parent) == []
 
@@ -449,7 +405,7 @@ class TestSecretsStore:
 
         with monkeypatch.context() as m:
             m.setattr(secrets_module.json, "dump", dump_half_then_fail)
-            assert sm.set_secret("gemini_api_key", "x") is False
+            assert sm.set_secret("cred/google/api_key", "x") is False
         assert store.read_bytes() == before, "a reader never sees a half-written store"
         assert json.loads(store.read_text())  # still valid JSON
         assert leftovers(store.parent) == []
@@ -459,33 +415,33 @@ class TestSecretsStore:
         mcp = secrets_for(tmp_path)  # loaded before the GUI writes
 
         assert gui.set_secret("hf_token", HF)
-        assert mcp.set_secret("openai_api_key", SK)
+        assert mcp.set_secret("cred/openai/api_key", SK)
 
         fresh = secrets_for(tmp_path)
         assert fresh.get_secret("hf_token") == HF
-        assert fresh.get_secret("openai_api_key") == SK
+        assert fresh.get_secret("cred/openai/api_key") == SK
 
-        assert gui.delete_secret("openai_api_key")  # the GUI never saw this secret in its own cache
+        assert gui.delete_secret("cred/openai/api_key")  # the GUI never saw this secret in its own cache
         fresh = secrets_for(tmp_path)
-        assert fresh.get_secret("openai_api_key") is None
+        assert fresh.get_secret("cred/openai/api_key") is None
         assert fresh.get_secret("hf_token") == HF
 
     def test_reading_secrets_writes_nothing_into_the_working_directory(self, make_framework, tmp_path,
                                                                        monkeypatch):
         first = make_framework()
-        assert first.secrets_manager.set_secret("openai_api_key", SK)
+        assert first.secrets_manager.set_secret("cred/openai/api_key", SK)
         project = tmp_path / "project"
         project.mkdir()
         monkeypatch.chdir(project)
 
         fm = make_framework()  # Ditto (provider OpenAI) reads the stored key while booting
-        assert fm.secrets_manager.get_secret("openai_api_key") == SK
+        assert fm.secrets_manager.get_secret("cred/openai/api_key") == SK
 
         assert not (project / "logs").exists()
 
 
 class TestSecretsFollowUp:
-    """Follow-up checks for the secrets store fixes: audit log, legacy takeover, links, threads, doctor."""
+    """Follow-up checks for the secrets store fixes: audit log, links, threads, doctor."""
 
     def test_secrets_audit_log_is_private_and_in_the_per_user_folder(self, memory_keyring, tmp_path, monkeypatch):
         project = tmp_path / "project"
@@ -511,84 +467,6 @@ class TestSecretsFollowUp:
         assert b"\r\r" not in raw
         assert raw.count(os.linesep.encode()) == 2 and raw.endswith(os.linesep.encode())
 
-    def test_legacy_merge_keeps_per_user_values_and_runs_once(self, memory_keyring, tmp_path):
-        gui_store = SecretsManager(tmp_path / "configs")
-        assert gui_store.initialize()
-        assert gui_store.set_secret("hf_token", "hf_oldTokenFromTheGuiStore0123456789")
-        assert gui_store.set_secret("gemini_api_key", FAKE_GEMINI_KEY)
-        cli_store = SecretsManager(tmp_path / "state")
-        assert cli_store.initialize() and cli_store.set_secret("hf_token", HF)
-
-        sm = secrets_for(tmp_path)
-
-        assert sm.get_secret("hf_token") == HF, "a secret already in the per-user store is never overwritten"
-        assert sm.get_secret("gemini_api_key") == FAKE_GEMINI_KEY
-        assert sm.delete_secret("gemini_api_key")
-        assert secrets_for(tmp_path).get_secret("gemini_api_key") is None, "the takeover ran a second time"
-
-    def test_moved_installation_does_not_bring_deleted_secrets_back(self, memory_keyring, tmp_path):
-        """The old store is recognised by its content too: after the installation folder is moved (or seen
-        under another mount point), its configs/secrets.store is not taken over a second time."""
-        old_configs = tmp_path / "install-a" / "configs"
-        old = SecretsManager(old_configs)
-        assert old.initialize() and old.set_secret("hf_token", HF) and old.set_secret("openai_api_key", SK)
-        sm = secrets_for(tmp_path, old_configs)
-        assert sm.get_secret("hf_token") == HF
-        assert sm.delete_secret("hf_token")  # leaked and revoked
-
-        (tmp_path / "install-a").rename(tmp_path / "install-b")
-        moved = secrets_for(tmp_path, tmp_path / "install-b" / "configs")
-
-        assert moved.get_secret("hf_token") is None, "a secret deleted after the takeover came back"
-        assert moved.get_secret("openai_api_key") == SK
-
-        # Another old store with other content is still taken over once.
-        gemini = FAKE_GEMINI_KEY
-        other = SecretsManager(tmp_path / "other" / "configs")
-        assert other.initialize() and other.set_secret("gemini_api_key", gemini)
-        assert secrets_for(tmp_path, tmp_path / "other" / "configs").get_secret("gemini_api_key") == gemini
-
-    @pytest.mark.parametrize("record", [b"garbage", b"[]", b'{"stores": "/opt/llm/configs/secrets.store"}'])
-    def test_unreadable_takeover_record_never_takes_the_old_store_over_again(self, memory_keyring, tmp_path,
-                                                                            record):
-        old = SecretsManager(tmp_path / "configs")
-        assert old.initialize() and old.set_secret("hf_token", HF)
-        sm = secrets_for(tmp_path)
-        assert sm.get_secret("hf_token") == HF
-        assert sm.delete_secret("hf_token")
-        marker = tmp_path / "state" / "secrets.store.migrated"
-        assert marker.is_file()
-        marker.write_bytes(record)  # damaged or edited by hand
-
-        fresh = secrets_for(tmp_path)
-
-        assert fresh.get_secret("hf_token") is None, "a secret deleted after the takeover came back"
-        assert fresh.set_secret("openai_api_key", SK)
-        assert secrets_for(tmp_path).list_secrets() == ["cred/openai/api_key"]  # the v2 name of the old key
-
-    def test_damaged_legacy_store_is_taken_over_once_repaired(self, memory_keyring, tmp_path):
-        legacy = tmp_path / "configs" / "secrets.store"
-        legacy.parent.mkdir(parents=True)
-        legacy.write_bytes(b'{"hf_token": "gAAAAABk')
-
-        sm = secrets_for(tmp_path)
-
-        finding = check_secrets(SimpleNamespace(secrets_manager=sm))[0]
-        assert finding.severity == Severity.ERROR and str(legacy) in finding.message
-        assert sm.set_secret("openai_api_key", SK) is False, "writing now would make the old secrets unreachable"
-        assert not sm.secrets_file.exists()
-
-        # Repaired (e.g. restored from a backup) while the GUI keeps running.
-        intact = SecretsManager(tmp_path / "backup")
-        assert intact.initialize() and intact.set_secret("hf_token", HF)
-        legacy.write_bytes((tmp_path / "backup" / "secrets.store").read_bytes())
-
-        assert sm.get_secret("hf_token") == HF
-        assert check_secrets(SimpleNamespace(secrets_manager=sm))[0].severity == Severity.OK
-        assert sm.set_secret("openai_api_key", SK)
-        fresh = secrets_for(tmp_path)
-        assert fresh.get_secret("hf_token") == HF and fresh.get_secret("openai_api_key") == SK
-
     @pytest.mark.skipif(os.name != "posix", reason="symlinks need privileges on Windows")
     def test_dangling_store_link_is_not_replaced_by_a_new_store(self, memory_keyring, tmp_path):
         """secrets.store linked by a dotfile manager onto a drive that is not mounted: writing would replace
@@ -600,7 +478,7 @@ class TestSecretsFollowUp:
 
         sm = secrets_for(tmp_path)
 
-        assert sm.set_secret("openai_api_key", SK) is False
+        assert sm.set_secret("cred/openai/api_key", SK) is False
         assert link.is_symlink() and not target.exists()
         finding = check_secrets(SimpleNamespace(secrets_manager=sm))[0]
         assert finding.severity == Severity.ERROR and str(link) in finding.message
@@ -611,11 +489,11 @@ class TestSecretsFollowUp:
         target.parent.mkdir()
         target.write_bytes((tmp_path / "backup" / "secrets.store").read_bytes())
         assert sm.get_secret("hf_token") == HF
-        assert sm.set_secret("openai_api_key", SK)
+        assert sm.set_secret("cred/openai/api_key", SK)
         assert link.is_symlink(), "a write goes through the link instead of replacing it"
         assert leftovers(link.parent) == [] and leftovers(target.parent) == []
         fresh = secrets_for(tmp_path)
-        assert fresh.get_secret("hf_token") == HF and fresh.get_secret("openai_api_key") == SK
+        assert fresh.get_secret("hf_token") == HF and fresh.get_secret("cred/openai/api_key") == SK
 
     def test_concurrent_writes_in_one_process_are_not_lost(self, memory_keyring, tmp_path, monkeypatch):
         """GUI workers and MCP tool calls share one SecretsManager; a write must not drop another thread's."""
@@ -632,8 +510,8 @@ class TestSecretsFollowUp:
 
         monkeypatch.setattr(secrets_module.json, "dump", slow_first_dump)
         results = {}
-        first = threading.Thread(name="first", target=lambda: results.update(a=sm.set_secret("openai_api_key", SK)))
-        second = threading.Thread(name="second", target=lambda: results.update(b=sm.set_secret("gemini_api_key", "g")))
+        first = threading.Thread(name="first", target=lambda: results.update(a=sm.set_secret("cred/openai/api_key", SK)))
+        second = threading.Thread(name="second", target=lambda: results.update(b=sm.set_secret("cred/google/api_key", "g")))
         first.start()
         assert inside.wait(10)
         second.start()
@@ -644,7 +522,7 @@ class TestSecretsFollowUp:
 
         assert results == {"a": True, "b": True}
         fresh = secrets_for(tmp_path)
-        assert fresh.get_secret("openai_api_key") == SK and fresh.get_secret("gemini_api_key") == "g"
+        assert fresh.get_secret("cred/openai/api_key") == SK and fresh.get_secret("cred/google/api_key") == "g"
         assert fresh.get_secret("hf_token") == HF
 
     def test_doctor_in_a_long_running_process_reports_the_current_store(self, memory_keyring, tmp_path):
@@ -697,20 +575,6 @@ class TestAuditKey:
         assert second.tool_registry.audit._key == key.encode()
         result = second.tool_registry.audit.check()
         assert result.intact and result.keyed and result.entries == 2, result.message
-
-    def test_legacy_key_from_the_secrets_store_is_taken_over(self, make_framework, memory_keyring, tmp_path):
-        # 3.0.0 development builds kept the key in the secrets store; their chain must stay verifiable.
-        legacy_log = AuditLog(tmp_path / "state" / "audit.db", key=b"legacy-audit-key-0123456789abcdef")
-        legacy_log.record("mcp", "start_build", "local_write", "ask", "ok", approved=True)
-        sm = secrets_for(tmp_path)
-        assert sm.set_secret("audit_hmac_key", "legacy-audit-key-0123456789abcdef")
-
-        fm = make_framework()
-
-        assert keyring_key(memory_keyring) == "legacy-audit-key-0123456789abcdef"
-        fm.tool_registry.call("list_targets", {}, ToolContext("cli"))
-        result = fm.tool_registry.audit.check()
-        assert result.intact and result.entries == 2, result.message
 
     def test_without_a_keyring_the_chain_is_unkeyed_and_doctor_warns(self, make_framework, memory_keyring,
                                                                      monkeypatch):
@@ -1536,22 +1400,11 @@ class TestAdversarialSecrets:
         assert gui.set_secret("hf_token", HF)
         gui.secrets_file.rename(gui.secrets_file.with_name("secrets.store.moved-aside"))
 
-        assert gui.set_secret("openai_api_key", SK)  # "set the secrets again"
+        assert gui.set_secret("cred/openai/api_key", SK)  # "set the secrets again"
 
         fresh = secrets_for(tmp_path)
-        assert fresh.get_secret("openai_api_key") == SK
+        assert fresh.get_secret("cred/openai/api_key") == SK
         assert fresh.get_secret("hf_token") is None, "a secret from the removed store came back"
-
-    def test_legacy_store_is_taken_over_even_if_a_per_user_store_exists(self, memory_keyring, tmp_path):
-        gui_store = SecretsManager(tmp_path / "configs")  # pre-3.0 GUI, started from the installation
-        assert gui_store.initialize() and gui_store.set_secret("hf_token", HF)
-        cli_store = SecretsManager(tmp_path / "state")  # pre-3.0 llm-cli from $HOME: config dir ~/.llm-framework
-        assert cli_store.initialize() and cli_store.set_secret("openai_api_key", SK)
-
-        sm = secrets_for(tmp_path)
-
-        assert sm.get_secret("openai_api_key") == SK
-        assert sm.get_secret("hf_token") == HF
 
     @pytest.mark.parametrize("value", ["pässwörd-✓-設定-‮evil", "x" * 1_000_000], ids=["unicode", "1MB"])
     def test_unusual_values_round_trip_and_keep_the_store_valid(self, memory_keyring, tmp_path, value):

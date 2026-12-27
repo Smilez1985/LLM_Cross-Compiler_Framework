@@ -100,7 +100,7 @@ def model_lists(monkeypatch):
     def lister(config, secrets, provider):
         calls.append(SimpleNamespace(provider=provider, model=config.get("ai_model"),
                                      base_url=config.get("ai_base_url"), offline=config.get("offline_mode"),
-                                     key=secrets.get_secret("anthropic_api_key"),
+                                     key=secrets.get_secret("cred/anthropic/api_key"),
                                      workspace=config.get("ai_anthropic_workspace_id")))
         result = answers.get(provider, RuntimeError("no network in tests"))
         if isinstance(result, Exception):
@@ -180,7 +180,7 @@ class TestAIConfigurationDialog:
 
         assert message_boxes == []
         assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
-        assert framework.secrets_manager.store["anthropic_api_key"] == "sk-ant-test-key-0123456789abcdef"
+        assert framework.secrets_manager.store["cred/anthropic/api_key"] == "sk-ant-test-key-0123456789abcdef"
         assert framework.rag_requests == 1
         assert framework.ditto_manager.reloads == 1
 
@@ -208,7 +208,7 @@ class TestAIConfigurationDialog:
         assert dlg.txt_fallback.text() == "local"
 
     def test_stored_key_is_reused(self, qapp, tmp_path, message_boxes):
-        fw = FakeFramework(ConfigManager(tmp_path), FakeSecrets({"openai_api_key": "sk-stored-0123456789abcdefghij"}))
+        fw = FakeFramework(ConfigManager(tmp_path), FakeSecrets({"cred/openai/api_key": "sk-stored-0123456789abcdefghij"}))
         dlg = AIConfigurationDialog(fw)
         select_provider(dlg, "openai")
 
@@ -216,7 +216,7 @@ class TestAIConfigurationDialog:
         dlg._save_config()
 
         assert dlg.result() == dialogs.QDialog.DialogCode.Accepted
-        assert fw.secrets_manager.store == {"openai_api_key": "sk-stored-0123456789abcdefghij"}
+        assert fw.secrets_manager.store == {"cred/openai/api_key": "sk-stored-0123456789abcdefghij"}
 
     def test_ollama_needs_no_key(self, qapp, framework, message_boxes):
         dlg = AIConfigurationDialog(framework)
@@ -382,7 +382,7 @@ class TestAIConfigurationDialog:
         assert dlg2.cb_provider.currentData() == "custom"
         dlg2.txt_api_key.setText("custom-secret")
         dlg2._save_config()
-        assert framework.secrets_manager.store == {"custom_api_key": "custom-secret"}
+        assert framework.secrets_manager.store == {"cred/custom/api_key": "custom-secret"}
 
     def test_custom_key_belongs_to_the_address_it_was_saved_for(self, qapp, tmp_path, memory_keyring,
                                                                  message_boxes):
@@ -411,7 +411,7 @@ class TestAIConfigurationDialog:
         from orchestrator.Core.secrets_manager import SecretsManager
         vault = SecretsManager(tmp_path / "state")
         assert vault.initialize(), vault.storage_error
-        assert vault.set_secret("custom_api_key", "custom-" + "secret-0123456789")  # saved by an earlier version
+        assert vault.set_secret("cred/custom/api_key", "custom-" + "secret-0123456789")  # saved by an earlier version
         dlg = AIConfigurationDialog(FakeFramework(ConfigManager(tmp_path), vault))
         select_provider(dlg, "custom")
         dlg.txt_base_url.setText("http://192.168.1.2")  # half typed
@@ -422,7 +422,7 @@ class TestAIConfigurationDialog:
 
     def test_the_unsaved_key_overlay_reports_an_unusable_vault(self):
         broken = SimpleNamespace(storage_error=RuntimeError("locked"), load_error=None, get_secret=lambda key: None)
-        overlay = dialogs._SecretsOverlay(broken, "anthropic_api_key", "")
+        overlay = dialogs._SecretsOverlay(broken, "cred/anthropic/api_key", "")
         assert overlay.storage_error is broken.storage_error and overlay.load_error is None
 
     def test_invalid_base_url_is_rejected(self, qapp, framework, message_boxes):
@@ -539,7 +539,7 @@ class TestAIConfigurationDialog:
         config = ConfigManager(tmp_path)
         config.set("ai_provider", "ollama")
         config.set("ai_base_url", "http://192.168.1.20:11434/v1")
-        fw = FakeFramework(config, FakeSecrets({"custom_api_key": "custom-secret-0123456789"}))
+        fw = FakeFramework(config, FakeSecrets({"cred/custom/api_key": "custom-secret-0123456789"}))
         dlg = AIConfigurationDialog(fw)
         assert wait_for(qapp, lambda: any(s[:2] == ("ollama", "http://192.168.1.20:11434/v1") for s in seen)), seen
 
@@ -686,7 +686,7 @@ class TestAIConfigurationDialog:
     def test_workspace_id_only_for_the_claude_api(self, qapp, framework, tmp_path):
         (tmp_path / "llm_providers.yml").write_text(
             "providers:\n  gateway:\n    label: Gateway\n    adapter: anthropic\n"
-            "    base_url: https://gateway.example.com\n    secret: anthropic_api_key\n", encoding="utf-8")
+            "    base_url: https://gateway.example.com\n    secret: cred/anthropic/api_key\n", encoding="utf-8")
         framework.config.set("ai_anthropic_workspace_id", "wrkspc_" + "01Abc")
         dlg = AIConfigurationDialog(framework)
         select_provider(dlg, "gateway")

@@ -687,7 +687,7 @@ def test_a_run_refuses_a_proposal_whose_shown_words_differ_from_the_catalogue(mo
     was shown. Found by review: only argv was compared."""
     import dataclasses
     fake_child(monkeypatch, "print('ran')")
-    prop = ns.proposal(NextStep("secrets.set", {"name": "openai_api_key"}), lang="en")
+    prop = ns.proposal(NextStep("secrets.set", {"name": "my_service_token"}), lang="en")
     for change in ({"command": "llmcf trash list"}, {"what": "Lists the trash."}, {"why": ""}, {"secrets": ()},
                    {"lang": "de"}, {"target": "act_file_trash"}):
         with pytest.raises(ProposalRefused):

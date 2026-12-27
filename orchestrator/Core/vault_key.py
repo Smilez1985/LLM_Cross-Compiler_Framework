@@ -6,8 +6,8 @@ needs protection. The user picks how (setting `secret_storage`), and nothing fal
 
   keyring     the OS keyring holds the key (default; about 50 bytes, fits every backend), one entry per vault
   helper      the output of a credential helper command (setting `secret_helper`, e.g.
-              `pass show llmcc/vault-key`), run without a shell and stretched with scrypt
-  passphrase  a passphrase asked once per process (terminal or GUI dialog), stretched with scrypt; never
+              `pass show llmcc/vault-key`), run without a shell and stretched with Argon2id
+  passphrase  a passphrase asked once per process (terminal or GUI dialog), stretched with Argon2id; never
               read from an environment variable or a config file
   insecure    the key in a 0600 file next to the vault: not encrypted at rest
   ephemeral   memory only, nothing is written (CI; credentials come from environment variables per run)
@@ -16,14 +16,20 @@ One more protection is never a setting: `service`, the vault a person keeps in t
 of the account llmcf, DESIGN decision round 159). Its key is held by the service (store_service/service_key.py: a
 file only the account llmcf reads on Linux, DPAPI of that account on Windows) and handed to SecretsManager as its
 `key_holder`; a person's setting can never choose it.
+
+Format v3 (DESIGN decision round 161): a value is encrypted with AES-256-GCM (VaultKey.seal), a 256-bit key and a new
+random 96-bit nonce each time, and bound to its vault's id and its entry name (associated data), so an entry copied
+under another name or into another vault does not decrypt.
 """
 
 import base64
+import binascii
 import contextlib
 import getpass
 import hashlib
 import json
 import os
+import re
 import secrets
 import shlex
 import subprocess
@@ -37,38 +43,37 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 if TYPE_CHECKING:   # the type checker reads cryptography's own types
-    from cryptography.fernet import Fernet, InvalidToken
+    from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 else:
     try:
-        from cryptography.fernet import Fernet, InvalidToken
+        from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
     except ImportError:  # SecretsManager reports the missing package (SecurityError) when it is created
 
-        class Fernet:
-            """Stands in for cryptography's Fernet when the package is missing: any use says so (SecurityError),
-            never a bare "'NoneType' object is not callable"."""
+        class AESGCM:
+            """Stands in for cryptography's AESGCM and Argon2id when the package is missing: any use says so
+            (SecurityError), never a bare "'NoneType' object is not callable"."""
 
             def __init__(self, *args: Any, **kwargs: Any):
                 raise SecurityError("CRITICAL: 'cryptography' missing. Install via: pip install cryptography keyring")
 
-            @staticmethod
-            def generate_key() -> bytes:
-                raise SecurityError("CRITICAL: 'cryptography' missing. Install via: pip install cryptography keyring")
+        Argon2id = AESGCM
 
-        class InvalidToken(Exception):
+        class InvalidTag(Exception):
+            pass
+
+        class UnsupportedAlgorithm(Exception):
             pass
 
 # The private atomic writer and the Windows replace retry live in orchestrator/utils/atomic.py (consolidation chain
 # c1-imports); the old names stay importable here.
 from orchestrator.utils.atomic import REPLACE_RETRIES, replace_file, write_private  # noqa: F401
 from orchestrator.utils.helpers import redact_secrets
-from orchestrator.utils.logging import get_logger
 
 KEYRING_SERVICE = "llm-cross-compiler-framework"
-# The service name before the repository was renamed to LLM_Cross-Compiler_Framework. Its entries (the vault keys of
-# every vault, the audit key, the revision anchors) are still read: when the new name holds nothing, the entry under
-# the old name is used and copied to the new name. The old entry is never removed (an installation that is still
-# on the old version reads it there).
-LEGACY_KEYRING_SERVICE = "llm-conversion-framework"
 KEY_ENTRY = "master-encryption-key"
 PREVIOUS_SUFFIX = ".prev"
 # The probe uses its own service, so it never touches the real entries (Windows Credential Manager moves
@@ -87,13 +92,18 @@ STORAGE_CHOICES = {
     "ephemeral": "memory only, nothing is stored (CI; keys from environment variables)",
 }
 
-# scrypt for helper output and passphrases (n=2**17, r=8, p=1: about 128 MiB and a fraction of a second).
-SCRYPT_N, SCRYPT_R, SCRYPT_P = 2 ** 17, 8, 1
-_SCRYPT_LIMITS = {"n": (2 ** 14, 2 ** 18), "r": (8, 16), "p": (1, 4)}
-# A stored format value, frozen: every vault protected by a passphrase or a credential helper holds this text encrypted
-# as its check token, so changing it (also with the product name) would make every existing vault look like a wrong
-# passphrase. It keeps the name from before the rename on purpose.
-CHECK_PLAINTEXT = b"llm-conversion-framework vault v2"
+VAULT_ID = re.compile(r"[0-9a-f]{16}")
+KEY_BYTES, NONCE_BYTES = 32, 12
+_KEY = re.compile(r"v3:([0-9a-f]{8}):([A-Za-z0-9_-]{43}=)")
+# Argon2id for helper output and passphrases, the second recommendation of RFC 9106 (section 4): `t` passes over `m` KiB
+# of memory in `p` lanes. The vault header records them; a header outside the limits is refused.
+ARGON2_T, ARGON2_M, ARGON2_P = 3, 64 * 1024, 4
+_ARGON2_LIMITS = {"t": (3, 16), "m": (64 * 1024, 1024 * 1024), "p": (1, 16)}
+# What an encrypted value is bound to besides its vault's id and name: the format, so it is never taken for another use
+# of the key. The check token has a name no entry can have (a NUL is not printable). Stored format values: frozen.
+_AAD_LABEL = b"llmcf-vault/v3"
+CHECK_NAME = "\0check"
+CHECK_PLAINTEXT = b"llmcf-vault check"
 
 
 class SecurityError(Exception):
@@ -108,6 +118,10 @@ class StorageError(SecurityError):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+class EntryUnreadable(Exception):
+    """An encrypted value does not open: another key, vault or name, a changed or a damaged value."""
 
 
 class StorageUnavailable(StorageError):
@@ -129,54 +143,78 @@ def keyring_unavailable(reason: str) -> StorageUnavailable:
 # Keys
 # ----------------------------------------------------------------------------------------------------------
 
+def _aad(vault_id: str, name: str) -> bytes:
+    """What a value is bound to: the format, the vault's id (fixed length) and the entry's name, unambiguously."""
+    return b"\0".join((_AAD_LABEL, vault_id.encode("ascii"), name.encode("utf-8", "surrogatepass")))
+
+
 @dataclass(frozen=True)
 class VaultKey:
     kid: str
-    key: bytes = field(repr=False)  # urlsafe base64 Fernet key
+    key: bytes = field(repr=False)  # KEY_BYTES, AES-256
 
-    def fernet(self) -> Fernet:
-        return Fernet(self.key)
+    def seal(self, vault_id: str, name: str, plain: bytes) -> Dict[str, str]:
+        """`plain` encrypted for the entry `name` of the vault `vault_id`, with a new random nonce."""
+        nonce = secrets.token_bytes(NONCE_BYTES)
+        sealed = AESGCM(self.key).encrypt(nonce, plain, _aad(vault_id, name))
+        return {"kid": self.kid, "nonce": base64.b64encode(nonce).decode("ascii"),
+                "ct": base64.b64encode(sealed).decode("ascii")}
+
+
+def unseal(keys: List[VaultKey], vault_id: str, name: str, entry: Dict[str, str]) -> bytes:
+    """The value of `entry`, opened with the key it names. Raises EntryUnreadable."""
+    try:
+        nonce = base64.b64decode(entry["nonce"], validate=True)
+        sealed = base64.b64decode(entry["ct"], validate=True)
+    except (KeyError, TypeError, ValueError, binascii.Error):
+        raise EntryUnreadable("damaged") from None
+    if len(nonce) != NONCE_BYTES:
+        raise EntryUnreadable("damaged")
+    for key in keys:
+        if key.kid != entry.get("kid"):
+            continue
+        try:
+            return AESGCM(key.key).decrypt(nonce, sealed, _aad(vault_id, name))
+        except (InvalidTag, ValueError):
+            continue
+    raise EntryUnreadable("no key opens it")
 
 
 @dataclass
 class KeyMaterial:
     """The keys of a vault, current first, then older ones still needed to read entries not yet
-    re-encrypted; `header` holds what the vault must record about the current key (scrypt parameters)."""
+    re-encrypted; `header` holds what the vault must record about the current key (the vault id its
+    entries are bound to, Argon2id parameters)."""
     keys: List[VaultKey]
     header: Dict[str, Any] = field(default_factory=dict)
 
 
 def new_key() -> VaultKey:
-    return VaultKey(secrets.token_hex(4), Fernet.generate_key())
+    return VaultKey(secrets.token_hex(4), secrets.token_bytes(KEY_BYTES))
 
 
 def format_key(key: VaultKey) -> str:
-    return f"v2:{key.kid}:{key.key.decode('ascii')}"
+    return f"v3:{key.kid}:{base64.urlsafe_b64encode(key.key).decode('ascii')}"
 
 
 def parse_key(value: str) -> VaultKey:
-    """`v2:<kid>:<fernet key>`, or the bare Fernet key of stores before v2 (key id "v1")."""
-    value = value.strip()
-    if value.startswith("v2:"):
-        _, kid, key = value.split(":", 2)
-    else:
-        kid, key = "v1", value
-    Fernet(key.encode("ascii"))  # raises ValueError when it is not a key
-    return VaultKey(kid, key.encode("ascii"))
+    """`v3:<kid>:<the key, base64url>`; ValueError for anything else."""
+    match = _KEY.fullmatch(value.strip())
+    if match is None:
+        raise ValueError("not a vault key")
+    return VaultKey(match.group(1), base64.urlsafe_b64decode(match.group(2)))
 
 
-def check_token(key: VaultKey) -> str:
-    return key.fernet().encrypt(CHECK_PLAINTEXT).decode("ascii")
+def check_token(key: VaultKey, vault_id: str) -> Dict[str, str]:
+    """A known text sealed like an entry: whoever opens the vault sees whether the key is the right one."""
+    return key.seal(vault_id, CHECK_NAME, CHECK_PLAINTEXT)
 
 
-def check_matches(keys: List[VaultKey], token: str) -> bool:
-    for key in keys:
-        try:
-            if key.fernet().decrypt(token.encode("ascii")) == CHECK_PLAINTEXT:
-                return True
-        except (InvalidToken, ValueError, TypeError, AttributeError):
-            continue
-    return False
+def check_matches(keys: List[VaultKey], vault_id: str, token: Dict[str, str]) -> bool:
+    try:
+        return unseal(keys, vault_id, CHECK_NAME, token) == CHECK_PLAINTEXT
+    except EntryUnreadable:
+        return False
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -303,48 +341,14 @@ def new_vault_id() -> str:
     return secrets.token_hex(8)
 
 
-def legacy_service(service: str) -> Optional[str]:
-    """The name `service` had before the rename (llm-conversion-framework...): the plain service and every
-    "<service>-..." name (one per vault) were renamed. None for any other name."""
-    if service == KEYRING_SERVICE or service.startswith(KEYRING_SERVICE + "-"):
-        return LEGACY_KEYRING_SERVICE + service[len(KEYRING_SERVICE):]
-    return None
-
-
-def read_entry(backend: Any, service: str, name: str) -> Optional[str]:
-    """`backend.get_password(service, name)` (backend: a keyring backend or the keyring module). When nothing is
-    stored there, the entry under the service's name from before the rename: it is copied to the new name (so the
-    next read finds it there) and returned. The old entry stays where it is; a copy that fails is tried again on the
-    next read, the value is returned anyway."""
-    value = backend.get_password(service, name)
-    old_service = None if value else legacy_service(service)
-    if not old_service:
-        return value
-    old = backend.get_password(old_service, name)
-    if not old:
-        return value
-    try:
-        # The keyring module itself has a 'backends' subpackage, not a chain: the setting goes to its backend.
-        prefer_local_machine(backend.get_keyring() if callable(getattr(backend, "get_keyring", None)) else backend)
-        backend.set_password(service, name, old)
-    except Exception:  # still readable under the old name; copied on a later read
-        pass
-    return old
-
-
-def vault_service(vault_id: Optional[str]) -> str:
-    """The keyring service holding a vault's key. Each vault has its own (a rotation or a change of storage
-    must never remove the key of another vault, e.g. of another LLM_FRAMEWORK_HOME folder); stores of
-    earlier versions (no vault id) share the plain service."""
-    return f"{KEYRING_SERVICE}-vault-{vault_id}" if vault_id else KEYRING_SERVICE
+def vault_service(vault_id: str) -> str:
+    """The keyring service holding a vault's key. Each vault has its own: a rotation or a change of storage must never
+    remove the key of another vault, e.g. of another LLM_FRAMEWORK_HOME folder."""
+    return f"{KEYRING_SERVICE}-vault-{vault_id}"
 
 
 class KeyringHolder:
-    """The vault key (and, during a rotation, the previous one) as entries of the OS keyring.
-
-    A vault whose key is still under the service name from before the rename (LEGACY_KEYRING_SERVICE) opens: the
-    first read copies its key, and the previous key of a rotation not yet finished, to the new name; from then on
-    only the new name is used. The entries under the old name are never removed by the framework."""
+    """The vault key (and, during a rotation, the previous one) as entries of the OS keyring."""
 
     def __init__(self, service: str = KEYRING_SERVICE):
         problem = keyring_problem()
@@ -353,35 +357,13 @@ class KeyringHolder:
         import keyring
         self._backend = keyring.get_keyring()
         self.service = service
-        self.legacy_service = legacy_service(service)
 
     @staticmethod
     def _entry(previous: bool) -> str:
         return KEY_ENTRY + (PREVIOUS_SUFFIX if previous else "")
 
     def get(self, previous: bool = False) -> Optional[str]:
-        value = self._backend.get_password(self.service, self._entry(previous))
-        legacy = self.legacy_service
-        if value or not legacy:
-            return value
-        if previous and self._backend.get_password(self.service, self._entry(False)):
-            return None  # the new name is in use: its previous key was dropped, the old name is not asked again
-        old = self._backend.get_password(legacy, self._entry(previous))
-        if old and not previous:
-            self._copy_from_legacy(legacy, old)
-        return old
-
-    def _copy_from_legacy(self, legacy: str, current: str) -> None:
-        """The first use after the rename: the key (and a previous key still needed) under the new name too. The
-        previous key first, so a reader never sees the new current key without it. A copy that fails is tried
-        again on the next read; the old entries stay either way."""
-        try:
-            previous = self._backend.get_password(legacy, self._entry(True))
-            if previous:
-                self.set(previous, previous=True)
-            self.set(current)
-        except Exception:
-            pass
+        return self._backend.get_password(self.service, self._entry(previous))
 
     def set(self, value: str, previous: bool = False) -> None:
         prefer_local_machine(self._backend)
@@ -392,19 +374,6 @@ class KeyringHolder:
             self._backend.delete_password(self.service, self._entry(previous))
         except Exception:  # not there (keyring raises PasswordDeleteError)
             pass
-        if previous or not self.legacy_service:
-            return
-        try:
-            left = self._backend.get_password(self.legacy_service, self._entry(False))
-        except Exception:
-            left = None
-        if left:
-            # Not removed by the framework: said in plain words, so the person decides.
-            get_logger("SecretsManager").warning(
-                f"A copy of this vault key is still kept under the keyring service name from before the rename, "
-                f"'{self.legacy_service}' (entry '{self._entry(False)}'). The framework does not remove it. If no "
-                f"older installation of the LLM Conversion Framework uses this vault any more, remove it in your "
-                f"keyring manager, e.g. python -m keyring del {self.legacy_service} {self._entry(False)}")
 
 
 class KeyFileHolder:
@@ -479,32 +448,18 @@ class KeyProvider:
 
 
 class StoredKeyProvider(KeyProvider):
-    """keyring and insecure: a random key kept by a holder; a rotation keeps the old key as 'previous'
-    until every entry is re-encrypted, so a crash in between loses nothing.
+    """keyring, insecure and the store service: a random key kept by a holder; a rotation keeps the old key as
+    'previous' until every entry is re-encrypted, so a crash in between loses nothing.
 
-    `holder_for(vault_id)` returns where a vault's key is kept. With `vault_ids` (keyring) every new vault
-    gets its own id, recorded in the vault header; a vault without one (made by an earlier version) uses
-    the shared entry, moves to its own at the first rotation, and leaves the shared entry for the other
-    stores that may still need it (the old configs/secrets.store, other LLM_FRAMEWORK_HOME folders)."""
+    `holder_for(vault_id)` returns where a vault's key is kept: the keyring has an entry per vault, a key file belongs
+    to the vault it lies next to."""
 
-    def __init__(self, mode: str, holder_for: Callable[[Optional[str]], Any], vault_ids: bool = False):
+    def __init__(self, mode: str, holder_for: Callable[[str], Any]):
         self.mode = mode
         self._holder_for = holder_for
-        self._vault_ids = vault_ids
-
-    def _id(self, header: Dict[str, Any]) -> Optional[str]:
-        vault_id = header.get("vault_id") if self._vault_ids else None
-        return vault_id if isinstance(vault_id, str) and vault_id else None
-
-    def _holder(self, header: Dict[str, Any]):
-        return self._holder_for(self._id(header))
-
-    def _id_header(self, header: Dict[str, Any]) -> Dict[str, Any]:
-        vault_id = self._id(header)
-        return {"vault_id": vault_id} if vault_id else {}
 
     def load(self, header):
-        holder = self._holder(header)
+        holder = self._holder_for(header["vault_id"])
         current = holder.get()
         if not current:
             return None
@@ -512,7 +467,7 @@ class StoredKeyProvider(KeyProvider):
         previous = holder.get(previous=True)
         if previous:
             keys.append(self._parse(previous))
-        return KeyMaterial(keys, self._id_header(header))
+        return KeyMaterial(keys, {"vault_id": header["vault_id"]})
 
     def _parse(self, value: str) -> VaultKey:
         try:
@@ -529,42 +484,33 @@ class StoredKeyProvider(KeyProvider):
                                      f"The {self.mode} storage does not keep the vault key.")
 
     def create(self, header, fresh=False):
-        if self._vault_ids:
-            header = {"vault_id": new_vault_id()}  # a new vault never takes over another vault's key
-        elif not fresh:
-            existing = self.load(header)
+        header = {"vault_id": new_vault_id()}   # so a new vault never takes over another vault's keyring entry
+        if not fresh:
+            existing = self.load(header)   # a key file whose vault was moved aside
             if existing:
                 return existing
-        holder = self._holder(header)
+        holder = self._holder_for(header["vault_id"])
         key = new_key()
         self._store(holder, key)
         if fresh:
             holder.delete(previous=True)
-        return KeyMaterial([key], self._id_header(header))
+        return KeyMaterial([key], header)
 
     def rotate(self, header):
-        old_holder = self._holder(header)
-        current = old_holder.get()
+        holder = self._holder_for(header["vault_id"])
+        current = holder.get()
         old = [self._parse(current)] if current else []
-        if self._vault_ids and not self._id(header):
-            # Off the shared entry: the old key stays there for the other stores (and for a crash meanwhile).
-            header = {"vault_id": new_vault_id()}
-            holder = self._holder(header)
-        else:
-            holder = old_holder
-            if current:
-                holder.set(current, previous=True)
+        if current:
+            holder.set(current, previous=True)
         key = new_key()
         self._store(holder, key)
-        return KeyMaterial([key, *old], self._id_header(header))
+        return KeyMaterial([key, *old], {"vault_id": header["vault_id"]})
 
     def drop_previous(self, header):
-        self._holder(header).delete(previous=True)
+        self._holder_for(header["vault_id"]).delete(previous=True)
 
     def forget(self, header):
-        if self._vault_ids and not self._id(header):
-            return  # the shared entry of earlier versions may still protect other stores
-        holder = self._holder(header)
+        holder = self._holder_for(header["vault_id"])
         holder.delete(previous=True)
         holder.delete()
 
@@ -579,35 +525,38 @@ def clear_derived_keys() -> None:
         _derived_cache.clear()
 
 
-def new_scrypt_params() -> Dict[str, Any]:
-    return {"name": "scrypt", "salt": base64.b64encode(secrets.token_bytes(16)).decode("ascii"),
-            "n": SCRYPT_N, "r": SCRYPT_R, "p": SCRYPT_P}
+def new_argon2_params() -> Dict[str, Any]:
+    return {"name": "argon2id", "salt": base64.b64encode(secrets.token_bytes(16)).decode("ascii"),
+            "t": ARGON2_T, "m": ARGON2_M, "p": ARGON2_P}
 
 
 def derive_key(secret: str, params: Dict[str, Any]) -> bytes:
-    """Fernet key = scrypt(secret, salt) with parameters from the vault header, within fixed limits (a
+    """The vault key = Argon2id(secret, salt) with parameters from the vault header, within fixed limits (a
     tampered header can neither weaken nor exhaust the derivation)."""
     try:
-        if params.get("name") != "scrypt":
+        if params.get("name") != "argon2id":
             raise ValueError("unknown key derivation")
         salt = base64.b64decode(params["salt"], validate=True)
-        n, r, p = (int(params[k]) for k in ("n", "r", "p"))
-        for name, value in (("n", n), ("r", r), ("p", p)):
-            low, high = _SCRYPT_LIMITS[name]
-            if not low <= value <= high:
-                raise ValueError(f"scrypt {name}={value} outside {low}..{high}")
-        if n & (n - 1) or len(salt) < 16:
-            raise ValueError("invalid scrypt parameters")
+        if not 16 <= len(salt) <= 64:
+            raise ValueError("invalid salt")
+        for name, (low, high) in _ARGON2_LIMITS.items():
+            value = params[name]
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f"argon2id {name} outside {low}..{high}")
     except (KeyError, TypeError, ValueError) as e:
         raise StorageError("storage.vault_unreadable",
                            f"The key derivation recorded in the vault is invalid ({e}).") from None
-    raw = hashlib.scrypt(secret.encode("utf-8"), salt=salt, n=n, r=r, p=p,
-                         maxmem=128 * r * (n + p + 2) + (1 << 20), dklen=32)
-    return base64.urlsafe_b64encode(raw)
+    try:
+        return Argon2id(salt=salt, length=KEY_BYTES, iterations=params["t"], lanes=params["p"],
+                        memory_cost=params["m"]).derive(secret.encode("utf-8"))
+    except (UnsupportedAlgorithm, MemoryError) as e:
+        raise StorageUnavailable("storage.unavailable",
+                                 f"The vault key cannot be derived on this computer: Argon2id is not available or "
+                                 f"needs {params['m'] // 1024} MiB of memory ({type(e).__name__}).") from None
 
 
 class DerivedKeyProvider(KeyProvider):
-    """helper and passphrase: the key is derived from a secret string; the vault header records the scrypt
+    """helper and passphrase: the key is derived from a secret string; the vault header records the Argon2id
     parameters and a check token, so a wrong secret is detected before anything is written."""
 
     def __init__(self, mode: str, secret_source: Callable[[bool], str], cache_id: str):
@@ -634,19 +583,18 @@ class DerivedKeyProvider(KeyProvider):
         if key is None:
             key = derive_key(self._secret(False), params)
         vault_key = VaultKey(kid, key)
-        check = header.get("check")
-        if not isinstance(check, str) or not check_matches([vault_key], check):
+        if not check_matches([vault_key], header["vault_id"], header["check"]):
             raise self._wrong_secret()
         with _derived_lock:
             _derived_cache[cache_key] = key
-        return KeyMaterial([vault_key], {"kdf": params})
+        return KeyMaterial([vault_key], {"vault_id": header["vault_id"], "kdf": params})
 
     def create(self, header, fresh=False):
-        params = new_scrypt_params()
+        params = new_argon2_params()
         key = VaultKey(secrets.token_hex(4), derive_key(self._secret(True), params))
         with _derived_lock:
             _derived_cache[(self._cache_id, self.mode, json.dumps(params, sort_keys=True))] = key.key
-        return KeyMaterial([key], {"kdf": params})
+        return KeyMaterial([key], {"vault_id": new_vault_id(), "kdf": params})
 
     def rotate(self, header):
         return self.create(header, fresh=True)
@@ -660,10 +608,10 @@ class EphemeralKeyProvider(KeyProvider):
         return None
 
     def create(self, header, fresh=False):
-        return KeyMaterial([new_key()])
+        return KeyMaterial([new_key()], {"vault_id": new_vault_id()})
 
     def rotate(self, header):
-        return KeyMaterial([new_key()])
+        return KeyMaterial([new_key()], {"vault_id": new_vault_id()})
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -766,7 +714,7 @@ def make_provider(mode: str, *, helper: Optional[str], key_file: Path, cache_id:
     """The provider of `mode`. Raises StorageUnavailable when it cannot be used (e.g. no keyring)."""
     if mode == "keyring":
         KeyringHolder()  # probes the keyring: raises when it cannot be used
-        return StoredKeyProvider("keyring", lambda vault_id: KeyringHolder(vault_service(vault_id)), vault_ids=True)
+        return StoredKeyProvider("keyring", lambda vault_id: KeyringHolder(vault_service(vault_id)))
     if mode == "insecure":
         return StoredKeyProvider("insecure", lambda vault_id: KeyFileHolder(key_file))
     if mode == "passphrase":
@@ -827,27 +775,19 @@ def audit_key(framework, state_dir: Optional[Path] = None) -> Optional[bytes]:
     """The audit HMAC key: its own entry in the OS keyring, per user like the audit database itself, and
     never in a file an editor of the database could also read. None (an unkeyed chain, reported by
     `llm-cli doctor`) when no keyring is available. A key is created under a lock, so two first starts at
-    the same time (GUI and MCP server) end up with the same key. A key kept under the keyring service name from
-    before the rename is used and copied to the new name (read_entry), so the existing audit chain stays verifiable."""
+    the same time (GUI and MCP server) end up with the same key."""
     if not keyring_usable():  # probed once per process; a hung keyring must not stop the boot
         return None
     try:
         import keyring
         from orchestrator.Core.secrets_manager import SecretsManager
         service = SecretsManager.SERVICE_ID
-        key = read_entry(keyring, service, AUDIT_KEY_ID)
+        key = keyring.get_password(service, AUDIT_KEY_ID)
         if not key:
             with _key_lock(Path(state_dir) if state_dir else _state_dir(framework)):
-                key = read_entry(keyring, service, AUDIT_KEY_ID)  # another process may have been first
+                key = keyring.get_password(service, AUDIT_KEY_ID)  # another process may have been first
                 if not key:
-                    legacy = None
-                    sm = getattr(framework, "secrets_manager", None)
-                    if sm is not None:  # 3.0.0 development builds kept the key in the secrets store
-                        try:
-                            legacy = sm.get_secret("audit_hmac_key")
-                        except Exception:
-                            legacy = None
-                    keyring.set_password(service, AUDIT_KEY_ID, legacy or secrets.token_hex(32))
+                    keyring.set_password(service, AUDIT_KEY_ID, secrets.token_hex(32))
                     key = keyring.get_password(service, AUDIT_KEY_ID)  # None if the backend keeps nothing
         return key.encode("utf-8") if key else None
     except Exception:
@@ -882,12 +822,11 @@ def revision_anchor_name(kind: str, state_dir: Any = None) -> str:
 def revision_anchor(kind: str, state_dir: Any = None) -> Any:
     """The RevisionAnchor (orchestrator/tools/signing.py) of a signed per-user file of the framework home `state_dir`:
     its entry in the OS keyring next to the audit key (revision_anchor_name), so an older copy put back into the
-    per-user folder (or a removed file) is noticed although its signature is genuine. A revision kept under the keyring
-    service name from before the rename is read (and copied) when the new name has none (read_entry), so the
-    protection carries over. Only for a framework that has a keyring (its audit key came from there)."""
+    per-user folder (or a removed file) is noticed although its signature is genuine. Only for a framework that has a
+    keyring (its audit key came from there)."""
     import keyring
     from orchestrator.Core.secrets_manager import SecretsManager
     from orchestrator.tools.signing import RevisionAnchor
     service, name = SecretsManager.SERVICE_ID, revision_anchor_name(kind, state_dir)
-    return RevisionAnchor(lambda: read_entry(keyring, service, name),
+    return RevisionAnchor(lambda: keyring.get_password(service, name),
                           lambda value: keyring.set_password(service, name, value))

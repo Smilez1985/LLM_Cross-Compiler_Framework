@@ -1131,13 +1131,13 @@ die Annahmen; seine Unterstützungsstufe ist community.
 
 | ID | Art | Wo es läuft | Anmeldung heute |
 |---|---|---|---|
-| `anthropic` | Anthropic-Claude-API | Cloud | API-Schlüssel (`anthropic_api_key` oder `ANTHROPIC_API_KEY`) |
-| `openai` | OpenAI Responses API | Cloud | API-Schlüssel (`openai_api_key` oder `OPENAI_API_KEY`) |
-| `google` | Gemini, OpenAI-kompatibler Endpunkt | Cloud | API-Schlüssel (`gemini_api_key` oder `GEMINI_API_KEY`) |
-| `openrouter` | OpenRouter | Cloud | API-Schlüssel (`openrouter_api_key` oder `OPENROUTER_API_KEY`) |
+| `anthropic` | Anthropic-Claude-API | Cloud | API-Schlüssel (`cred/anthropic/api_key` oder `ANTHROPIC_API_KEY`) |
+| `openai` | OpenAI Responses API | Cloud | API-Schlüssel (`cred/openai/api_key` oder `OPENAI_API_KEY`) |
+| `google` | Gemini, OpenAI-kompatibler Endpunkt | Cloud | API-Schlüssel (`cred/google/api_key` oder `GEMINI_API_KEY`) |
+| `openrouter` | OpenRouter | Cloud | API-Schlüssel (`cred/openrouter/api_key` oder `OPENROUTER_API_KEY`) |
 | `ollama` | Ollama | lokal (Basis-URL einstellbar) | keine |
 | `local` | verwalteter llama-server | lokal | Schlüssel pro Start, wird automatisch verwaltet |
-| `custom` | jeder OpenAI-kompatible Server | ergibt sich aus der Adresse: Loopback-, private und Link-Local-Adressen gelten als lokal, ein Name nach jeder Adresse, zu der er auflöst (ein `.local`- oder `.lan`-Name nur, wenn diese lokal sind; `localhost`-Namen sind dieser Computer) | API-Schlüssel der Serveradresse (`custom_api_key`) oder keine |
+| `custom` | jeder OpenAI-kompatible Server | ergibt sich aus der Adresse: Loopback-, private und Link-Local-Adressen gelten als lokal, ein Name nach jeder Adresse, zu der er auflöst (ein `.local`- oder `.lan`-Name nur, wenn diese lokal sind; `localhost`-Namen sind dieser Computer) | API-Schlüssel der Serveradresse (`cred/custom/api_key`) oder keine |
 
 - Cloud-Anbieter haben feste Adressen; eine von Ollama oder einem eigenen Server übrig gebliebene Basis-URL bekommt
   nie ihren Schlüssel.
@@ -3874,15 +3874,17 @@ Board-Pfade.
 
 ## Geheimnisse und persönlicher Zustand
 
-- **Geheimnisse** (API-Schlüssel, Tokens): verschlüsselt (Fernet, jeder Eintrag mit einer Schlüssel-ID) im Tresor
-  `~/.llm-framework/secrets.store`. Standardmäßig liegt sein Schlüssel im Schlüsselbund deines Betriebssystems
+- **Geheimnisse** (API-Schlüssel, Tokens): mit AES-256-GCM verschlüsselt im Tresor
+  `~/.llm-framework/secrets.store`, jeder Eintrag an seinen Namen und an diesen Tresor gebunden: Unter einen anderen
+  Namen oder in einen anderen Tresor kopiert, lässt er sich nicht öffnen. Standardmäßig liegt sein Schlüssel im Schlüsselbund deines Betriebssystems
   (Windows-Anmeldeinformationsverwaltung auf dem lokalen Rechner, macOS-Schlüsselbund, Secret Service unter Linux),
   ein Eintrag je Tresor, nie in einer Datei neben dem Speicher. Ein Schlüsselbund, der nicht innerhalb von 3 Sekunden
   antwortet, nichts behält oder im Klartext speichert, wird nicht verwendet; dann hält das Framework an und nennt die
   Möglichkeiten (die GUI zeigt eine Auswahl, die CLI endet mit Exit-Code 5 und nennt
   `llm-cli ditto auth storage --use ...`) für die Einstellung `secret_storage` (oder `LLM_SECRET_STORAGE` für einen
   einzelnen Lauf): `helper`
-  (der Befehl in `secret_helper`, ohne Shell ausgeführt), `passphrase` (einmal je Start abgefragt), `insecure` (eine
+  (der Befehl in `secret_helper`, ohne Shell ausgeführt), `passphrase` (einmal je Start abgefragt; wie
+  die Ausgabe des Helpers mit Argon2id gestreckt, 64 MiB Arbeitsspeicher), `insecure` (eine
   Schlüsseldatei neben dem Tresor, im Ruhezustand nicht verschlüsselt) oder `ephemeral` (nur im Arbeitsspeicher).
   Der Tresor wird atomar unter einer Sperre geschrieben, die GUI, CLI und MCP-Server teilen, ist nur für dich lesbar,
   liegt nie in einer Git-Arbeitskopie, und ein beschädigter Tresor wird nie überschrieben. `llm-cli mojo` warnt

@@ -75,7 +75,7 @@ Fields of a preset:
 | `runtime_endpoint` | `true` for the managed local server: address, key and model come from the running server, not from the settings. |
 | `location` | `cloud` (the privacy filter applies), `local` (never filtered) or `auto` (decided from the host of the address: loopback, private networks and `*.local` count as local). |
 | `auth` | Sign-in methods, preferred first; the first usable one is used unless the setting `ai_auth_<provider>` names one. Fields of a method below. |
-| `secret` | The name earlier versions stored the API key under, for example `openai_api_key`; `llm-cli secrets set <name>` and the AI settings still accept it. The vault keeps the key as `cred/<provider>/<method>`. |
+| `secret` | The name the API key is stored under in the credential vault, used by the AI settings and `llm-cli secrets set <name>`. Left out (as in every shipped preset): `cred/<provider>/<method>` with the id of the first `api_key` method, for example `cred/openai/api_key`. |
 | `models` | Default model per task (`chat`, `tools`, `json`, `healing`), `default` for the rest. |
 | `suggested_models`, `live_models` | Offered model names; with `live_models: true` (the default) the list is loaded from the provider. |
 | `efforts`, `effort_map`, `reasoning` | Default effort per task, translation of the effort levels for this provider, and how effort is sent (`none`, `reasoning_effort`, `reasoning_object`). |

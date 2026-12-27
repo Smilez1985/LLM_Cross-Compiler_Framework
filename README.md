@@ -407,9 +407,7 @@ never change or delete it, they say that it is there and how to remove it.
 - **Linux:** the new installation goes to `/opt/llm-cross-compiler-framework`, and `llm-framework` starts the new
   one. If `/opt/llm-conversion-framework` exists, `install.sh` copies the files of yours from its `configs/` that the
   new installation does not have yet (never over an existing file, never through a link): the settings
-  `config.yml`, a `framework.yml` you wrote, and `secrets.store`, the credential vault of a version before 3.0.0,
-  which the framework takes over into your personal folder at the first start (a vault it took over before brings
-  back nothing you deleted since). It names what it does not take over: builds, cache and models (`output/`,
+  `config.yml` and a `framework.yml` you wrote. It names what it does not take over: builds, cache and models (`output/`,
   `cache/`, `models/`) and targets or packs of yours under `targets/` and `community/`. Copy what you still need,
   look at what is left (`ls -la /opt/llm-conversion-framework`) and remove the old folder yourself:
   `sudo rm -rf /opt/llm-conversion-framework`.
@@ -429,9 +427,8 @@ never change or delete it, they say that it is there and how to remove it.
   install is shown by the uninstaller, and each system program is asked about on its own, with a warning and No as the
   answer. The search engine of the web search, in your own folder, is removed with the same question.
 - **Your personal folder** `~/.llm-framework` (Windows: `%USERPROFILE%\.llm-framework`) belongs to neither
-  installation and stays as it is. Your API keys and tokens stay readable: the key of the credential vault is now
-  kept under the keyring service `llm-cross-compiler-framework`. A key still under the old service
-  `llm-conversion-framework` is read and copied to the new name on first use; the old entry is never removed.
+  installation and stays as it is. The key of the credential vault is kept under the keyring service
+  `llm-cross-compiler-framework`; entries under `llm-conversion-framework` are not read.
 - **AI apps connected over MCP** (Claude Code, Claude Desktop, VS Code) start the Python of the installation they
   were set up from. Before you remove the old installation, set them up again from the new one: `llm-cli mcp config`
   run with the new installation's Python ([Quick start: AI clients over
@@ -492,7 +489,7 @@ In a development setup (see [CONTRIBUTING.md](CONTRIBUTING.md)) the command `llm
 | Your own targets and installed community packs | `targets/` (module wizard, `llm-cli module create`, Ditto, AI apps, target packs; read after the targets the framework ships) and `community/` (recipe, knowledge and block packs, your own blocks) in the personal folder below; the setting `user_targets_dir` sets another targets folder |
 | Settings (`config.yml`) | The personal folder below; `LLM_FRAMEWORK_CONFIG_DIR` sets another folder |
 | Personal state: tool permissions, audit log, SSH key and known devices, MCP token, chat history, input history, knowledge base, local model server, community index cache | `~/.llm-framework` (Windows: `%USERPROFILE%\.llm-framework`); `LLM_FRAMEWORK_HOME` sets another folder |
-| API keys and tokens | encrypted in `~/.llm-framework/secrets.store`; the key for it is kept in your operating system's keyring, or as you choose with the setting `secret_storage` |
+| API keys and tokens | encrypted (AES-256-GCM) in `~/.llm-framework/secrets.store`; the key for it is kept in your operating system's keyring, or as you choose with the setting `secret_storage` |
 | Models for Ditto's offline mode | `ditto/` in the models folder above (`LLM_FRAMEWORK_MODELS_DIR` sets another folder) |
 
 The installation folder is shared by everyone who uses llmcf on the computer, and the framework never writes into it

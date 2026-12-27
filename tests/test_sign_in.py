@@ -111,7 +111,7 @@ class TestService:
 
     def test_status_only_looks(self, tmp_path, home):
         vault = open_vault(home)
-        assert vault.set_secret("custom_api_key", CUSTOM_KEY)  # an earlier version's key, not bound yet
+        assert vault.set_secret("cred/custom/api_key", CUSTOM_KEY)  # `llm-cli secrets set`: not bound yet
         service = service_for(tmp_path, vault, ai_provider="custom", ai_base_url="http://127.0.0.1:8000/v1")
         status = service.status(service.catalog.get("custom"))
         assert (status.state, status.source, status.last4) == (SIGNED_IN, "vault", CUSTOM_KEY[-4:])
@@ -626,7 +626,7 @@ class TestReviewFindings:
             service.save_key(openai, spec, OPENAI_KEY + " " + OPENAI_KEY)
         assert info.value.code == "auth.key_malformed" and vault.list_secrets() == []
         assert service.check(openai, spec, key=invisible).error.code == "auth.key_malformed"
-        assert vault.set_secret("openai_api_key", invisible)  # stored by an earlier version
+        assert vault.set_secret("cred/openai/api_key", invisible)  # as `llm-cli secrets set` stores it
         assert service.check(openai, spec).error.code == "auth.key_malformed" and http.requests == []
 
     def test_an_empty_stdin_never_deletes_an_optional_key(self, tmp_path, home):

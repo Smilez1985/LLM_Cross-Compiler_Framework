@@ -734,7 +734,7 @@ class TestErrors:
     def test_key_without_a_workspace_says_where_to_enter_the_id(self, tmp_path, llm):
         llm.script.append(NotConfigured(f"{ANTHROPIC_WORKSPACE_REQUIRED} (anthropic-workspace-id is required)",
                                         provider="anthropic", status=400, code="anthropic.workspace_required"))
-        ditto = make_ditto(tmp_path, ai_provider="anthropic", secrets={"anthropic_api_key": ANTHROPIC_KEY})
+        ditto = make_ditto(tmp_path, ai_provider="anthropic", secrets={"cred/anthropic/api_key": ANTHROPIC_KEY})
         with pytest.raises(DittoError) as info:
             ditto.chat("hi")
         text = str(info.value)
@@ -747,7 +747,7 @@ class TestErrors:
     def test_rejected_claude_keys_get_no_workspace_hint(self, tmp_path, llm, error):
         # A key without a workspace is a 400 with its own message; 401 and 403 have other causes.
         llm.script.append(error)
-        ditto = make_ditto(tmp_path, ai_provider="anthropic", secrets={"anthropic_api_key": ANTHROPIC_KEY})
+        ditto = make_ditto(tmp_path, ai_provider="anthropic", secrets={"cred/anthropic/api_key": ANTHROPIC_KEY})
         with pytest.raises(DittoError) as info:
             ditto.chat("hi")
         assert "workspace" not in str(info.value).lower() and ANTHROPIC_KEY not in str(info.value)
@@ -766,7 +766,7 @@ class TestErrors:
     def test_other_providers_get_no_workspace_hint(self, tmp_path, llm):
         llm.script.append(AuthFailed("invalid key", provider="openrouter", status=401))
         ditto = make_ditto(tmp_path, ai_provider="openrouter", ai_model="some/model",
-                           secrets={"openrouter_api_key": "sk-or-v1-FAKE0123456789abcdef"})
+                           secrets={"cred/openrouter/api_key": "sk-or-v1-FAKE0123456789abcdef"})
         with pytest.raises(DittoError) as info:
             ditto.chat("hi")
         assert "workspace" not in str(info.value)
@@ -780,7 +780,7 @@ class TestErrors:
 
     def test_offline_mode_refuses_cloud_providers(self, tmp_path, llm):
         ditto = make_ditto(tmp_path, ai_provider="anthropic", offline_mode=True,
-                           secrets={"anthropic_api_key": ANTHROPIC_KEY})
+                           secrets={"cred/anthropic/api_key": ANTHROPIC_KEY})
         assert ditto.offline_mode is True
         with pytest.raises(DittoError, match="Offline mode"):
             ditto.analyze_error_log("log", "")

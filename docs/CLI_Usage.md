@@ -3084,7 +3084,7 @@ Names the framework uses:
 
 | Name | Used for |
 |---|---|
-| `anthropic_api_key`, `openai_api_key`, `gemini_api_key`, `openrouter_api_key`, `custom_api_key` | Ditto's providers (better: `llm-cli ditto login <provider>`) |
+| `cred/anthropic/api_key`, `cred/openai/api_key`, `cred/google/api_key`, `cred/openrouter/api_key`, `cred/custom/api_key` | Ditto's providers (better: `llm-cli ditto login <provider>`) |
 | `hf_token` | Gated Hugging Face models in builds, and the Hugging Face tools of AI clients (`get_hf_model_info`, `download_hf_file`): read inside the framework only, never passed to an AI; without it they send no token at all (never one from `HF_TOKEN` or the Hugging Face home folder) |
 | `qdrant_api_key` | A remote Qdrant server for the knowledge base (setting `qdrant_url`) |
 | `community_signing_key`, `community_age_identity` | Your keys for community packs, created on first use by [`llm-cli zoo`](#zoo-keys) or the GUI's community export and import; do not set them by hand |
@@ -3106,8 +3106,8 @@ window says that nothing was saved.
 llm-cli secrets list
 ```
 
-Lists the stored names, never the values. Ditto's provider keys are listed under their vault names, for example
-`cred/anthropic/api_key` for `anthropic_api_key`; `secrets set` accepts both forms.
+Lists the stored names, never the values. Ditto's provider keys are listed as `cred/<provider>/<method>`,
+for example `cred/anthropic/api_key`.
 
 In the GUI: **Security > Secrets...** (the known and the stored names, each with "stored" or "not stored" and what
 it is for; never a value).

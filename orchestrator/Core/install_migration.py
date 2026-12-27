@@ -34,9 +34,9 @@ RECORD = "installation_takeover.json"
 CONFLICTS = "from-installation"
 INSTALLER_MANIFEST = ".lcf-installed-files"   # install.sh: the files it copied (NUL-separated, relative)
 
-# configs/ entries a running framework wrote (the rest of configs/ is shipped): the settings, the old credential vault
-# and per-user files of early versions, and the folders ConfigManager made.
-CONFIG_FILES = ("config.yml", "framework.yml", "secrets.store", "chat_history.json", "known_hosts")
+# configs/ entries a running framework wrote (the rest of configs/ is shipped): the settings and
+# per-user files of early versions, and the folders ConfigManager made.
+CONFIG_FILES = ("config.yml", "framework.yml", "chat_history.json", "known_hosts")
 CONFIG_FOLDERS = ("secrets", "audit", "compliance", "backups", "environments", "templates")
 # data folder in the installation -> the setting that names its new place
 DATA_FOLDERS = (("output", "build_dir"), ("cache", "cache_dir"), ("models", "models_dir"),
@@ -147,7 +147,7 @@ def found(config: Any, root: Optional[Path] = None) -> List[LeftItem]:
     pairs: List[tuple] = []
     configs = root / "configs"
     for name in CONFIG_FILES + CONFIG_FOLDERS:
-        pairs.append((configs / name, (state if name == "secrets.store" else config_dir) / name))
+        pairs.append((configs / name, config_dir / name))
     for name, key in DATA_FOLDERS:
         pairs.append((root / name, setting(key, str(state / name))))
     community = root / "community"

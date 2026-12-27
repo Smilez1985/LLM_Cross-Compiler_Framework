@@ -32,7 +32,7 @@ from orchestrator.llm.providers.anthropic import count_breakpoints  # noqa: E402
 from orchestrator.llm.types import Usage  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-ROUTER_KEY = SECRETS["openrouter_api_key"]
+ROUTER_KEY = SECRETS["cred/openrouter/api_key"]
 
 
 def claude_usage(read=0, written=0, uncached=10, hour=0):

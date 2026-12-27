@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CredentialStore: the providers' credentials on top of the credential vault (SecretsManager v2).
+CredentialStore: the providers' credentials on top of the credential vault (SecretsManager).
 
 - Secret records sit encrypted in the vault as cred/<provider>/<method>[@<origin-hash>]: {"kind": "api_key",
   "secret": ...} or {"kind": "oauth", "access_token": ..., "refresh_token": ..., "expires_at": ...}.
@@ -9,7 +9,7 @@ CredentialStore: the providers' credentials on top of the credential vault (Secr
   Strings pass through redact_secrets, so a secret written there by mistake is masked.
 - A key of a preset whose base URL the user can change, or of a local engine, is bound to the origin it was stored
   for (R6): cred/<provider>/<method>@<origin-hash>. Changing the base URL never carries it over. A key stored
-  without an origin (earlier versions, `llm-cli secrets set custom_api_key`) is bound to the origin it is first
+  without an origin (`llm-cli secrets set cred/custom/api_key`) is bound to the origin it is first
   used with, and is not used when it cannot be bound.
 - Environment variables are a source only as the catalog lists them (method `env`), only when nothing is stored
   and the vault can be read (a variable never stands in for a key the vault cannot show), for a method that binds
@@ -37,7 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Mapping, Optional, Union
 
-from orchestrator.Core.secrets_manager import LEGACY_NAMES, credential_name, git_work_tree, normalize_origin
+from orchestrator.Core.secrets_manager import credential_name, git_work_tree, normalize_origin
 from orchestrator.llm.auth.errors import AuthError, auth_error, storage_error
 from orchestrator.llm.auth.spec import KEY_TYPES, AuthMethodSpec, FieldSpec
 from orchestrator.security.redaction import SecretStr
@@ -50,9 +50,6 @@ SERVICE_RECORD = "service"        # get_record's kind for a record kept there (i
 METADATA_FILE = "auth.json"
 METADATA_VERSION = 1
 SIGNED_OUT = "signed_out"
-_LEGACY_BY_NAME: Dict[str, List[str]] = {}
-for _old, _new in LEGACY_NAMES.items():
-    _LEGACY_BY_NAME.setdefault(_new, []).append(_old)
 
 
 @dataclass(frozen=True, repr=False)
@@ -375,11 +372,11 @@ class CredentialStore:
     # --- keys -----------------------------------------------------------------------------------------------
     def _unbound_names(self, preset: Any, spec: AuthMethodSpec) -> List[str]:
         """Names a key without an origin may have: the preset's `secret` first (the AI dialog's overlay answers
-        to it; it belongs to the preset's first key method), the vault name, the key names of earlier versions."""
+        to it; it belongs to the preset's first key method), the vault name."""
         base = vault_name(preset.id, spec.id)
         first = next((m for m in getattr(preset, "methods", []) if m.type in KEY_TYPES), None)
         secret = getattr(preset, "secret", None) if first is None or first.id == spec.id else None
-        names = [n for n in (secret, base, *_LEGACY_BY_NAME.get(base, ())) if n]
+        names = [n for n in (secret, base) if n]
         return list(dict.fromkeys(names))
 
     def _origin(self, preset: Any, url: Optional[str]) -> Optional[str]:
@@ -534,8 +531,8 @@ class CredentialStore:
             if not self._set_record(name, {"kind": "api_key", "secret": key}, origin):
                 raise self._failure(preset.id)
             if origin:  # a key left without an origin would otherwise replace this one when it is next used
-                for legacy in self._unbound_names(preset, spec):
-                    self.secrets.delete_secret(legacy)
+                for unbound in self._unbound_names(preset, spec):
+                    self.secrets.delete_secret(unbound)
         else:
             setter = getattr(self.secrets, "set_secret", None)
             if not callable(setter) or not setter(getattr(preset, "secret", None) or name, key):
@@ -552,7 +549,7 @@ class CredentialStore:
 
     def delete_key(self, preset: Any, spec: AuthMethodSpec, base_url: Optional[str] = None) -> bool:
         """Signs out locally: deletes the stored key (for the origin of `base_url` where keys are bound, and a key
-        of an earlier version that would be bound to it on its next use) and its metadata. True when something
+        stored without an origin that would be bound to it on its next use) and its metadata. True when something
         was deleted. A key in an environment variable stays where it is."""
         deleter = getattr(self.secrets, "delete_secret", None)
         if not callable(deleter):

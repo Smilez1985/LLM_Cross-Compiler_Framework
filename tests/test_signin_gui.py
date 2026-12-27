@@ -229,7 +229,7 @@ class TestSecretsWindow:
         from orchestrator.gui import signin_windows
         vault = open_vault(home)
         vault.set_secret("hf_token", HF_TOKEN)
-        vault.set_secret("openai_api_key", OPENAI_KEY)
+        vault.set_secret("cred/openai/api_key", OPENAI_KEY)
         real = signin_windows.secret_entries
         threads = []
 
@@ -650,11 +650,11 @@ def test_the_secrets_window_says_when_nothing_was_saved_and_names_the_vault(qapp
         _t=lambda key, **kw: ui_text(key, "en", **kw), _show=lambda label, text, ok: shown.append((text, ok)),
         lbl_result=None, txt_value=SimpleNamespace(clear=lambda: None),
         txt_repeat=SimpleNamespace(clear=lambda: None), reload=lambda: None))
-    SecretsWindow._on_stored(window, SimpleNamespace(name="openai_api_key", memory_only=True), None)
-    SecretsWindow._on_stored(window, SimpleNamespace(name="openai_api_key", memory_only=False), None)
-    assert shown == [("Secret 'openai_api_key' is kept in memory for this run only (secret_storage: ephemeral); "
+    SecretsWindow._on_stored(window, SimpleNamespace(name="cred/openai/api_key", memory_only=True), None)
+    SecretsWindow._on_stored(window, SimpleNamespace(name="cred/openai/api_key", memory_only=False), None)
+    assert shown == [("Secret 'cred/openai/api_key' is kept in memory for this run only (secret_storage: ephemeral); "
                       "nothing was saved.", False),
-                     ("Secret 'openai_api_key' stored in the encrypted credential vault.", True)]
+                     ("Secret 'cred/openai/api_key' stored in the encrypted credential vault.", True)]
 
 
 # --- texts ---------------------------------------------------------------------------------------------------------

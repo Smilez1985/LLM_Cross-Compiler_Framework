@@ -89,7 +89,7 @@ class TestSecretEntries:
     def test_known_names_first_with_stored_or_not_then_every_stored_name(self, home):
         vault = open_vault(home)
         vault.set_secret("hf_token", HF_TOKEN)
-        vault.set_secret("openai_api_key", OPENAI_KEY)  # an old provider key name: listed under its vault name
+        vault.set_secret("cred/openai/api_key", OPENAI_KEY)
         vault.set_secret("my_service_token", "g")   # a name the framework does not read
         entries = secret_entries(vault)
         assert [e.name for e in entries[:len(KNOWN_SECRETS)]] == list(KNOWN_SECRETS)

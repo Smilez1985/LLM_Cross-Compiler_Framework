@@ -184,7 +184,7 @@ class TestDialogChannel:
         dlg.txt_base_url.setText("https://third-party-proxy.example.com/v1")  # disabled for openai, still filled
         dlg._save_config()
         assert boxes.shown == [] and ConfigManager(tmp_path).get("ai_base_url") == ""
-        assert framework.secrets_manager.store == {"openai_api_key": "sk-proj-0123456789abcdefghijkl"}
+        assert framework.secrets_manager.store == {"cred/openai/api_key": "sk-proj-0123456789abcdefghijkl"}
 
     def test_a_key_over_plain_http_to_another_computer_is_asked_first(self, framework, boxes):
         dlg = dialog(framework, "custom", cb_model="m", txt_base_url="http://192.168.1.20:8000/v1",
@@ -312,7 +312,7 @@ class TestRules:
 
     def test_a_key_is_required_unless_one_is_stored_or_another_method_was_chosen(self, catalog, config):
         assert codes(change(catalog, "openai", model="m").problems(config, FakeSecrets())) == ["key_missing"]
-        stored = FakeSecrets({"openai_api_key": "sk-stored-0123456789abcdefghij"})
+        stored = FakeSecrets({"cred/openai/api_key": "sk-stored-0123456789abcdefghij"})
         assert change(catalog, "openai", model="m").problems(config, stored) == []
         config.set("ai_auth_anthropic", "ant_profile")
         assert change(catalog, "anthropic", model="m").problems(config, FakeSecrets()) == []
@@ -429,7 +429,7 @@ class TestOneSettingAtATime:
         config = ConfigManager(tmp_path)
         config.set("ai_provider", "openai")
         config.set("ai_model", "gpt-6.1-sol")
-        secrets = FakeSecrets({"openai_api_key": "sk-stored-0123456789abcdefghij"})
+        secrets = FakeSecrets({"cred/openai/api_key": "sk-stored-0123456789abcdefghij"})
         now = AISettingsChange.current(config, catalog)
         assert now.problems(config, secrets) == []
         assert codes(now.with_setting("offline_mode", True).problems(config, secrets)) == ["offline_cloud"]

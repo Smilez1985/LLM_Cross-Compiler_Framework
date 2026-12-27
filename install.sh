@@ -1955,10 +1955,8 @@ old_installation_exists() {
 # verschoben, und als die Person, die installiert (nicht als root: ein Link dort kann so nichts lesen, was ihr nicht
 # ohnehin gehört). Eine vorhandene Datei wird nie überschrieben, ein Link nie verfolgt. Auf Linux liegen sie im
 # Installationsordner: config.yml (ohne sie passte etwa die gewählte Art, den Tresor zu schützen, secret_storage,
-# nicht mehr), eine selbst geschriebene framework.yml und secrets.store, der Tresor für Zugangsdaten einer Version vor
-# 3.0.0. Ihn übernimmt das Framework beim ersten Start einmal nach ~/.llm-framework; einen schon übernommenen erkennt
-# es am Inhalt wieder und übernimmt nichts davon noch einmal, ein seither gelöschter Eintrag kommt also nicht zurück.
-OLD_CONFIG_FILES=(config.yml framework.yml secrets.store)
+# nicht mehr) und eine selbst geschriebene framework.yml.
+OLD_CONFIG_FILES=(config.yml framework.yml)
 OLD_SETTINGS_COPIED=()
 adopt_old_settings() {
     old_installation_exists || return 0
@@ -1972,8 +1970,6 @@ adopt_old_settings() {
         if [ ! -f "$old" ] || [ -L "$old" ] || [ -e "$new" ] || [ -L "$new" ]; then continue; fi
         if ${as_user[@]+"${as_user[@]}"} mkdir -p "$INSTALL_DIR/configs" \
             && ${as_user[@]+"${as_user[@]}"} cp -P -n -- "$old" "$new"; then
-            # Der Tresor bleibt nur für seine Besitzerin lesbar, auch wenn das Original es nicht war.
-            if [ "$name" = "secrets.store" ]; then ${as_user[@]+"${as_user[@]}"} chmod go-rwx -- "$new"; fi
             OLD_SETTINGS_COPIED+=("configs/$name")
         else
             log_warn "$old ließ sich nicht kopieren; die neue Installation beginnt ohne diese Datei."
@@ -1997,10 +1993,6 @@ old_installation_note() {
     # Nur mit Einträgen ausgewertet: Ein leeres Feld gilt unter 'set -u' in bash vor 4.4 als ungesetzt.
     if [ "${#OLD_SETTINGS_COPIED[@]}" -gt 0 ]; then
         echo "   Diese Dateien wurden in die neue Installation kopiert; die Originale bleiben: ${OLD_SETTINGS_COPIED[*]}"
-        if [[ " ${OLD_SETTINGS_COPIED[*]} " == *" configs/secrets.store "* ]]; then
-            echo "   configs/secrets.store ist der Tresor für Zugangsdaten einer Version vor 3.0.0; das Framework"
-            echo "   übernimmt ihn beim ersten Start nach ~/.llm-framework."
-        fi
     fi
     if [ "${#kept[@]}" -gt 0 ]; then
         echo "   Nicht übernommen, weil groß (bei Bedarf selbst kopieren, z. B. cp -a $OLD_INSTALL_DIR/output $INSTALL_DIR/):"
