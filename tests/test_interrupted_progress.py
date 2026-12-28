@@ -33,6 +33,7 @@ class ResumeEngine:
         self.cache_dir = cache_dir
         self.configs, self.cancelled = [], []
         self.started, self.finish = threading.Event(), threading.Event()
+        self._lock = threading.Lock()
 
     def resolve_target_dir(self, name):
         return Path(".")
@@ -54,8 +55,12 @@ class ResumeEngine:
                                logs=[], published=None, end_reason=None, resources=None)
 
     def cancel_build(self, build_id):
-        self.cancelled.append(build_id)
-        return True
+        """As the engine: only a build that exists and has not ended is cancelled, so a second cancel is refused."""
+        with self._lock:
+            if self.get_build_status(build_id) is None or self._status(build_id) != BuildStatus.BUILDING:
+                return False
+            self.cancelled.append(build_id)
+            return True
 
     def is_active(self, build_id):
         return self._status(build_id) == BuildStatus.BUILDING
@@ -206,6 +211,34 @@ def test_cli_ctrl_c_cancels_the_continued_build_like_a_started_one(resumed, monk
     assert result.exit_code == 130, out
     assert resumed.engine.cancelled == [BUILD_ID], "the continued build's container was not stopped"
     assert "cancelled: its container was stopped" in out
+
+
+def test_a_cancel_while_the_build_is_handed_over_cancels_it_once(resumed, monkeypatch):
+    """Regression (failed now and then: the cancel met a build the engine had begun but not yet handed back, and both
+    the cancel and the hand-over cancelled it): the engine is asked by both, and the build is cancelled once."""
+    real, asked = resumed.engine.build_model, []
+    cancel = resumed.engine.cancel_build
+    both = threading.Event()
+
+    def slow_hand_over(config):
+        build_id = real(config)
+        _until(lambda: asked)          # handed back only after the person's cancel has reached the engine
+        return build_id
+
+    def asked_cancel(build_id):
+        asked.append(cancel(build_id))
+        if len(asked) == 2:
+            both.set()
+        return asked[-1]
+    monkeypatch.setattr(resumed.engine, "build_model", slow_hand_over)
+    monkeypatch.setattr(resumed.engine, "cancel_build", asked_cancel)
+
+    def interrupt(seconds):
+        assert resumed.engine.started.wait(10), "the build never reached the engine"
+        raise KeyboardInterrupt
+    result, out = _cli(resumed, monkeypatch, interrupt)
+    assert result.exit_code == 130, out
+    assert both.wait(10) and asked == [True, False] and resumed.engine.cancelled == [BUILD_ID]
 
 
 def test_build_start_and_continue_share_the_one_follow_loop():

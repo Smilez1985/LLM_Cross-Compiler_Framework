@@ -92,6 +92,8 @@ class TestHuggingFaceBrowser:
             assert len(win.findChildren(HuggingFaceWindow)) == 1
         finally:
             win.close()
+        # Regression: its clock went on after the close and began a thread every few seconds to read the records
+        assert not win.update_timer.isActive()
 
 
 class BlockingSearch(FakeModels):

@@ -1020,6 +1020,7 @@ class MainOrchestrator(QMainWindow):
         """)
 
     def closeEvent(self, event):
+        self.update_timer.stop()   # a closed window reads no records and shows no builds any more
         close_gui(getattr(self, "gui_surface", None))  # the GUI tools are hidden again
         tracker = getattr(self, "open_window_tracker", None)
         if tracker is not None:  # no framework window is open any more (gui_window.json is removed)
