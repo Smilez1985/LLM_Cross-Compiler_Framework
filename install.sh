@@ -466,7 +466,7 @@ PKG_TITLE=""
 # Ist das Paket $1 mit PKG installiert? (Ein Name, den die Paketverwaltung nicht als Paket kennt, gilt als nicht installiert.)
 pkg_present() {
     case "$PKG" in
-        apt) dpkg-query -W -f='${Status}' "$1" 2> /dev/null | grep -q "install ok installed" ;;
+        apt) [[ "$(dpkg-query -W -f='${Status}' "$1" 2> /dev/null)" == *"install ok installed"* ]] ;;
         dnf|zypper) rpm -q "$1" &> /dev/null ;;
         pacman) pacman -Q "$1" &> /dev/null ;;
         apk) apk info -e "$1" &> /dev/null ;;
@@ -1831,7 +1831,7 @@ alpine_stop() {
 alpine_missing_tools() {
     local missing=()
     command -v git &> /dev/null || missing+=(git)
-    tar --version 2> /dev/null | grep -q "GNU tar" || missing+=(tar)
+    [[ "$(tar --version 2> /dev/null)" == *"GNU tar"* ]] || missing+=(tar)
     echo "${missing[*]}"
 }
 
@@ -2312,7 +2312,7 @@ ensure_shared_group() {
         log_info "Gruppe $SHARED_GROUP angelegt: Wer darin ist, darf die gemeinsame Installation in $INSTALL_DIR nutzen."
     fi
     if [ -z "$person" ] || [ "$person" = "root" ]; then return 0; fi
-    if id -nG "$person" 2> /dev/null | tr ' ' '\n' | grep -q -x "$SHARED_GROUP"; then return 0; fi
+    if [[ " $(id -nG "$person" 2> /dev/null) " == *" $SHARED_GROUP "* ]]; then return 0; fi
     if command -v usermod &> /dev/null; then
         usermod -aG "$SHARED_GROUP" "$person" || log_error "'$person' ließ sich nicht in die Gruppe $SHARED_GROUP aufnehmen (Meldungen oben)."
     else

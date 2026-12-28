@@ -34,11 +34,12 @@ if [ "$(id -u)" -ne 0 ]; then
     SUDO="sudo"
 fi
 
+known=$(ldconfig -p)
 missing=()
 for entry in "${LIBRARIES[@]}"; do
     soname="${entry%% *}"
     package="${entry#* }"
-    if ldconfig -p | grep -q "[[:space:]]${soname} "; then
+    if grep -q "[[:space:]]${soname} " <<<"$known"; then
         echo "on the image: ${soname}"
     else
         missing+=("$package")

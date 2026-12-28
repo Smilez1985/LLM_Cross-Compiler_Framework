@@ -48,6 +48,11 @@ jobs:
         # targets/_template holds placeholders that module_generator fills in, so it is not valid shell yet.
         run: git ls-files -z '*.sh' ':!:targets/_template/*' | xargs -0 shellcheck --severity=error
 
+      - name: ShellCheck (no pipe into grep -q)
+        # With pipefail such a pipe can fail although grep found its text: grep ends first, the program before it is
+        # stopped while it still writes. In the template too, whose placeholders do not hide it.
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck --include=SC2337
+
       - name: actionlint
         # The workflows of this repository, and the community repository's check template (not run here).
         run: |
@@ -208,7 +213,8 @@ jobs:
         run: |
           cargo build --release --locked -p llmcf-setpriv --target x86_64-unknown-linux-musl
           bin=target/x86_64-unknown-linux-musl/release/llmcf-setpriv
-          if readelf -lW "$bin" | grep -q 'program interpreter'; then echo "llmcf-setpriv is not static" >&2; exit 1; fi
+          headers=$(readelf -lW "$bin")
+          if grep -q 'program interpreter' <<<"$headers"; then echo "llmcf-setpriv is not static" >&2; exit 1; fi
           cp "$bin" "$RUNNER_TEMP/llmcf-setpriv-amd64"
 
       - name: llmcf-setpriv's switch on the real kernel (its own tests, as root)
@@ -299,8 +305,10 @@ jobs:
             for program in "target/$target/release/llmcf-install" "target/$target/release/llmcf-gateway" \
                 "target/$target/release/llmcf-pair"; do
               file "$program"
-              if readelf -lW "$program" | grep -q INTERP; then echo "$program has a program interpreter" >&2; exit 1; fi
-              if readelf -dW "$program" | grep -q NEEDED; then echo "$program needs shared libraries" >&2; exit 1; fi
+              headers=$(readelf -lW "$program")
+              dynamic=$(readelf -dW "$program")
+              if grep -q INTERP <<<"$headers"; then echo "$program has a program interpreter" >&2; exit 1; fi
+              if grep -q NEEDED <<<"$dynamic"; then echo "$program needs shared libraries" >&2; exit 1; fi
             done
           done
 
@@ -311,13 +319,13 @@ jobs:
           code=$?
           set -e
           echo "$out"
-          [ "$code" -eq 2 ] && echo "$out" | grep -q "no test mode"
+          [ "$code" -eq 2 ] && grep -q "no test mode" <<<"$out"
           set +e
           out="$(./target/x86_64-unknown-linux-musl/release/llmcf-pair announce --out /tmp/x --test-loopback 0 2>&1)"
           code=$?
           set -e
           echo "$out"
-          [ "$code" -eq 2 ] && echo "$out" | grep -q "no test mode"
+          [ "$code" -eq 2 ] && grep -q "no test mode" <<<"$out"
 
       - name: The vision engine for aarch64 with glibc 2.31 (zig and cargo-zigbuild, pinned)
         # Rockchip's NPU runtime exists only for glibc, so llmcf-detect is the one board program that is no static
@@ -339,7 +347,8 @@ jobs:
         run: |
           bin=target/aarch64-unknown-linux-gnu/release/llmcf-detect
           file "$bin"
-          readelf -lW "$bin" | grep -q 'interpreter: /lib/ld-linux-aarch64.so.1' || { echo "not the aarch64 interpreter" >&2; exit 1; }
+          headers=$(readelf -lW "$bin")
+          grep -q 'interpreter: /lib/ld-linux-aarch64.so.1' <<<"$headers" || { echo "not the aarch64 interpreter" >&2; exit 1; }
           for lib in $(readelf -dW "$bin" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
             case "$lib" in libc.so.6|libm.so.6|libdl.so.2|libpthread.so.0|libgcc_s.so.1|librt.so.1|ld-linux-aarch64.so.1) ;;
               *) echo "llmcf-detect needs $lib" >&2; exit 1 ;; esac
@@ -358,7 +367,7 @@ jobs:
           code=$?
           set -e
           echo "$out"
-          [ "$code" -eq 2 ] && echo "$out" | grep -q "no simulated NPU"
+          [ "$code" -eq 2 ] && grep -q "no simulated NPU" <<<"$out"
 
       - name: cargo-deny (pinned version)
         run: |

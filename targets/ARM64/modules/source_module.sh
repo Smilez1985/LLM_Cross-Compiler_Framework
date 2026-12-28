@@ -96,7 +96,7 @@ ensure_repo() {
 
 clone_llama_cpp() {
     local commit="${LLAMA_CPP_COMMIT:-$LLAMA_CPP_PIN_COMMIT}" url="${LLAMA_CPP_REPO_OVERRIDE:-$UPSTREAM_LLAMA_CPP}"
-    if ! printf '%s\n' "$commit" | grep -Eqx '[0-9a-f]{40}'; then
+    if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
         log_error "LLAMA_CPP_COMMIT must be a full commit id (40 hex characters), such as the pin in configs/llama_runtime.yml."
         exit 1
     fi

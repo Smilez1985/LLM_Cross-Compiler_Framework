@@ -92,7 +92,7 @@ engine=""
 if command -v python3 >/dev/null 2>&1; then
     engine=$(python3 -I "$engine_helper" --engine 2>/dev/null || true)
 fi
-if docker --version 2>/dev/null | grep -qi '^podman'; then engine=podman; fi
+if grep -qi '^podman' <<<"$(docker --version 2>/dev/null)"; then engine=podman; fi
 buildkit=1
 if [ "$engine" = podman ]; then
     # Podman builds with its own builder (buildah), which knows the one BuildKit feature the Dockerfile uses: the

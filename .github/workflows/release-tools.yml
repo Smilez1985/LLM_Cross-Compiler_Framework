@@ -41,7 +41,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#tools-v}"
-          if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "The tag $TAG is not tools-v<major>.<minor>.<patch>" >&2
             exit 1
           fi
@@ -63,7 +63,7 @@ jobs:
           # every member of the workspace that is a real tool (a placeholder crate says so in its first line)
           tools=""
           for crate in llmcf-setpriv llmcf-install llmcf-pair; do
-            if [ -f "$crate/Cargo.toml" ] && ! head -n 1 "$crate/Cargo.toml" | grep -q '^# Placeholder'; then
+            if [ -f "$crate/Cargo.toml" ] && ! grep -q '^# Placeholder' <<<"$(head -n 1 "$crate/Cargo.toml")"; then
               tools="$tools $crate"
             fi
           done
@@ -83,8 +83,10 @@ jobs:
           set -eu
           for tool in llmcf-*; do
             file "$tool"
-            if readelf -lW "$tool" | grep -q 'program interpreter'; then echo "$tool is not static" >&2; exit 1; fi
-            if readelf -dW "$tool" | grep -q '(NEEDED)'; then echo "$tool needs shared libraries" >&2; exit 1; fi
+            headers=$(readelf -lW "$tool")
+            dynamic=$(readelf -dW "$tool")
+            if grep -q 'program interpreter' <<<"$headers"; then echo "$tool is not static" >&2; exit 1; fi
+            if grep -q '(NEEDED)' <<<"$dynamic"; then echo "$tool needs shared libraries" >&2; exit 1; fi
           done
           sha256sum llmcf-* > SHA256SUMS
           cat SHA256SUMS
