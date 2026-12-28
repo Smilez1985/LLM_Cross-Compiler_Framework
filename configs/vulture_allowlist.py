@@ -108,6 +108,7 @@ ALLOWED = {
     "orchestrator/Core/config_manager.py::add_change_listener": PREPARATION,
     "orchestrator/Core/config_manager.py::get_all": PREPARATION,
     "orchestrator/store_service/runs_client.py::log_lines": PREPARATION,   # read_build_log uses it from part (4e) on
+    "orchestrator/store_service/entries_client.py::run_record": PREPARATION,   # the benchmark window, from (4e) on
     # TEST_API
     "orchestrator/Core/model_manager.py::_detect_model_format": TEST_API,
     "orchestrator/remote/gate.py::is_restricted_line": TEST_API,

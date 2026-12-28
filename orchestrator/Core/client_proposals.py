@@ -61,6 +61,14 @@ class ClientProposal:
         return caller + (f" ({self.client}, self-reported)" if self.client else "")
 
 
+def proposal_from(item: dict) -> Optional[ClientProposal]:
+    """The proposal of its kept fields; None when a field is missing."""
+    try:
+        return ClientProposal(**{k: item[k] for k in ClientProposal.__dataclass_fields__ if k in item})
+    except (TypeError, KeyError):
+        return None
+
+
 def new_proposal_id() -> str:
     return PROPOSAL_ID_PREFIX + secrets.token_hex(8)
 
@@ -99,13 +107,6 @@ class ClientProposalStore:
                 pass
             raise
 
-    @staticmethod
-    def _load(item: dict) -> Optional[ClientProposal]:
-        try:
-            return ClientProposal(**{k: item[k] for k in ClientProposal.__dataclass_fields__ if k in item})
-        except (TypeError, KeyError):
-            return None
-
     def add(self, proposal: ClientProposal) -> ClientProposal:
         """Keeps a proposal (with its creation time); refuses the eleventh one of a build request."""
         proposal = replace(proposal, created=proposal.created or _now())
@@ -120,7 +121,7 @@ class ClientProposalStore:
 
     def list(self, request_id: Optional[str] = None) -> List[ClientProposal]:
         """The kept proposals, oldest first; with `request_id` only that build request's."""
-        found = [self._load(i) for i in self._read() if request_id is None or i.get("request_id") == request_id]
+        found = [proposal_from(i) for i in self._read() if request_id is None or i.get("request_id") == request_id]
         return [p for p in found if p is not None]
 
     def count(self, request_id: str) -> int:

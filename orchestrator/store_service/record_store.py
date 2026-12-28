@@ -2,7 +2,7 @@
 """
 The records an AI reads and learns from, in the store service `llmcf-store` (step (4) of the account llmcf,
 docs/DESIGN.md, Secrets, sign-in and accounts; decision round 162). Part (4a): the audit log of the tool calls. Part
-(4b-2), the records of builds, is run_store.py; its requests come through RecordHost too.
+(4b-2), the records of builds, and part (4c), the jobs, fix proposals and benchmarks, are run_store.py; its requests come through RecordHost too.
 
 The log is the framework's one audit log (tools/audit.AuditLog, a hash chain with an anchor), in the person's folder
 in the service's data (AUDIT_FILE), so no program of the person's account can write it. Its chain is an HMAC chain
@@ -61,6 +61,10 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 
 class BadRequest(Exception):
     """A request whose fields the service does not take (answered as refused, with the reason)."""
+
+
+class LimitReached(Exception):
+    """There are as many records of this kind as there may be (answered as run_store.E_LIMIT, with the reason)."""
 
 
 class RecordsFailed(Exception):
@@ -163,7 +167,7 @@ class RecordHost:
             return known
 
     def runs(self, folder: Path) -> run_store.RunStore:
-        """The person's build records."""
+        """The person's records of builds, jobs, fix proposals and benchmarks."""
         with self._lock:
             return self._runs.setdefault(str(folder), run_store.RunStore(folder))
 
@@ -176,6 +180,8 @@ class RecordHost:
             return self._answer(caller, log, op, request)
         except BadRequest as e:
             return protocol.failure(protocol.E_REFUSED, str(e))
+        except LimitReached as e:
+            return protocol.failure(run_store.E_LIMIT, str(e))
         except RecordsFailed as e:
             return protocol.failure(E_RECORDS, str(e))
         except (sqlite3.Error, OSError, RuntimeError) as e:   # RuntimeError: AuditKeyMismatch

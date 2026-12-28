@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-The records of builds in the store service `llmcf-store` (step (4) of the account llmcf, docs/DESIGN.md, Secrets,
-sign-in and accounts; decision round 162). Part (4b-2): the build requests, the build attempts with their full logs, and
-the proof the archive asks for.
+The records of builds, jobs, fix proposals and benchmarks in the store service `llmcf-store` (step (4) of the account
+llmcf, docs/DESIGN.md, Secrets, sign-in and accounts; decision round 162). Part (4b-2): the build requests, the build
+attempts with their full logs, and the proof the archive asks for. Part (4c): the jobs, which run like builds, and the
+fix proposals of AI apps and the benchmark results, which are kept whole at once.
 
-A record is one *run* of a kind (KINDS: `request`, `build`) and an id, in the person's folder in the service's data
+A record is one *run* of a kind (KINDS: `request`, `build`, `job`; WHOLE: `proposal`, `benchmark`) and an id, in the person's folder in the service's data
 (RUNS_FILE; the logs in LOGS_FOLDER), so no program of the person's account can write it. The program that opens a run
 gets a ticket, and only with it is the run continued and ended; an ended run never changes. The same id opened again (an
 interrupted build that is continued) is a new run beside the earlier one. Every time is the service's own; what was
@@ -13,19 +14,25 @@ person's audit log. Requests:
 
 - `records.run_open` {kind, id, facts, state}: {run, ticket}. `facts` say what it is and never change; `state` is its
   progress, with a `status`.
+- `records.run_add` {kind, id, facts, reported_at?}: {run}. A record of WHOLE, ended as it is kept. Added again with
+  the same facts (its answer was lost), it changes nothing; an id is never used for other facts. A proposal passes the
+  checks of the framework again (its form, the dangerous-command filter), and a build request has at most
+  client_proposals.MAX_PER_REQUEST of them (E_LIMIT). A benchmark says its `source` (SOURCES).
 - `records.run_update` {kind, id, run, ticket, state}: the new state (not an end).
 - `records.run_log` {id, run, ticket, offset, text}: {received}: whole lines of a build's log. `offset` counts the bytes
   its program sent before; what the service holds already is not written twice, and a gap is refused. The lines are
   redacted again; the file keeps the first 4 and the last 12 MiB (Core/build_logs.py).
-- `records.run_end` {kind, id, run, ticket, state, reported_at?}: the end; its status is one of ENDED. Asked again
+- `records.run_end` {kind, id, run, ticket, state, reported_at?}: the end; its status is one of ENDS of its kind. Asked again
   after a lost answer, it changes nothing.
-- `records.run_list` {kind, limit, before?}: {runs}, newest first, at most MAX_RUNS; `records.run_get` {kind, id, run?}:
-  {found} (the newest run without `run`). A run says whether its program still runs (`running`).
+- `records.run_list` {kind, limit, before?, about?}: {runs}, newest first, at most MAX_RUNS; `about` picks the
+  proposals of a request or the benchmarks of a source. A job is listed without its result. `records.run_get` {kind, id,
+  run?}: {found} (the newest run without `run`), whole. A run says whether its program still runs (`running`) and how
+  many bytes its record has (`size`).
 - `records.run_log_read` {id, run, offset}: {text, next, size}: a part of a log, from a byte offset.
 - `records.run_delete` {actor, runs}: {deleted, freed}: only the person, only runs that do not run, for good; written to
   the audit log before anything goes.
 
-What this cannot do: a program of the person's account can open a run of a build that never happened. It is a new,
+What this cannot do: a program of the person's account can hand in a build, a job or a benchmark that never happened. It is a new,
 visible and audited record; what is there it cannot change.
 
 `unproved` answers the archive (archive.py): an offer with the ground `tested` is taken only when an ended run here
@@ -55,14 +62,22 @@ from orchestrator.utils.actors import is_person
 from orchestrator.utils.helpers import redact_secrets
 
 OPS = ("records.run_open", "records.run_update", "records.run_log", "records.run_end", "records.run_list",
-       "records.run_get", "records.run_log_read", "records.run_delete")
-RUNS_FILE = "builds.sqlite"
+       "records.run_get", "records.run_log_read", "records.run_delete", "records.run_add")
+RUNS_FILE = "runs.sqlite"
 LOGS_FOLDER = "build_logs"
 RECORDS_MARKER = "records_moved.json"   # in the person's folder: written by the records' move (part 4e)
-KINDS = ("request", "build")
-ENDED = ("completed", "failed", "error", "cancelled", "interrupted")
+KINDS = ("request", "build", "job")     # opened, continued with their ticket, ended
+WHOLE = ("proposal", "benchmark")       # kept whole at once
+_BUILD_ENDS = ("completed", "failed", "error", "cancelled", "interrupted")
+ENDS = {"request": _BUILD_ENDS, "build": _BUILD_ENDS,
+        "job": ("done", "failed", "cancelled", "expired", "interrupted")}   # job_service.TERMINAL_STATES and the last
+_ANY_END = frozenset(end for ends in ENDS.values() for end in ends)
+SOURCES = ("computer", "board")         # where a benchmark was measured
+_ABOUT = {"proposal": "request_id", "benchmark": "source"}   # the fact a list can pick by
+E_LIMIT = "limit"                       # a build request has all the proposals it may have
 MAX_FIELDS = 32 * 1024          # bytes of `facts` or `state` as JSON
-MAX_DEPTH = 8
+MAX_JOB_STATE = 512 * 1024      # a job's state holds its result (a tool's answer, at most 256 KiB)
+MAX_DEPTH = 16
 MAX_LOG_PART = 128 * 1024       # bytes of one part of a log
 MAX_RUNS = 200
 MAX_DELETE = 2000
@@ -73,7 +88,7 @@ _TABLE = """CREATE TABLE IF NOT EXISTS runs (
     n INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id TEXT NOT NULL, run INTEGER NOT NULL,
     ticket TEXT NOT NULL, facts TEXT NOT NULL, state TEXT NOT NULL, opened TEXT NOT NULL, updated TEXT NOT NULL,
     ended TEXT, reported_at TEXT, moved INTEGER NOT NULL DEFAULT 0, pid INTEGER NOT NULL, process_started REAL,
-    log_bytes INTEGER NOT NULL DEFAULT 0, UNIQUE (kind, id, run))"""
+    log_bytes INTEGER NOT NULL DEFAULT 0, about TEXT NOT NULL DEFAULT '', UNIQUE (kind, id, run))"""
 
 
 def _refuse(reason: str) -> Exception:
@@ -102,23 +117,29 @@ def _clean(value: Any, depth: int = 0) -> Any:
     return value
 
 
-def _fields(request: Dict[str, Any], key: str) -> Dict[str, Any]:
+def max_state(kind: str) -> int:
+    """The most bytes the state of a run of this kind may have."""
+    return MAX_JOB_STATE if kind == "job" else MAX_FIELDS
+
+
+def _fields(request: Dict[str, Any], key: str, limit: int = MAX_FIELDS) -> Dict[str, Any]:
     value = request.get(key)
     if not isinstance(value, dict):
         raise _refuse(f"{key} must be an object")
     value = _clean(value)
-    if len(json.dumps(value, ensure_ascii=False).encode("utf-8", "surrogatepass")) > MAX_FIELDS:
-        raise _refuse(f"{key} must be at most {MAX_FIELDS} bytes")
+    if len(json.dumps(value, ensure_ascii=False).encode("utf-8", "surrogatepass")) > limit:
+        raise _refuse(f"{key} must be at most {limit} bytes")
     return value
 
 
 def _state(request: Dict[str, Any], *, ends: bool) -> Dict[str, Any]:
-    state = _fields(request, "state")
+    kind = str(request.get("kind"))
+    state, allowed = _fields(request, "state", max_state(kind)), ENDS.get(kind, ())
     status = state.get("status")
     if not isinstance(status, str) or not _STATUS.fullmatch(status):
         raise _refuse("state.status must be one word")
-    if (status in ENDED) != ends:
-        raise _refuse(f"state.status must {'be' if ends else 'not be'} an end ({', '.join(ENDED)})")
+    if (status in allowed) != ends or (not ends and status in _ANY_END):
+        raise _refuse(f"state.status must {'be' if ends else 'not be'} an end ({', '.join(allowed)})")
     return state
 
 
@@ -128,13 +149,38 @@ def _whole(value: Any, name: str, least: int = 0) -> int:
     return value
 
 
-def _named(fields: Dict[str, Any]) -> Tuple[str, str]:
-    kind, name = fields.get("kind"), fields.get("id")
-    if kind not in KINDS:
-        raise _refuse(f"kind must be one of {', '.join(KINDS)}")
+def _kind(fields: Dict[str, Any], kinds: Tuple[str, ...]) -> str:
+    kind = fields.get("kind")
+    if kind not in kinds:
+        raise _refuse(f"kind must be one of {', '.join(kinds)}")
+    return str(kind)
+
+
+def _named(fields: Dict[str, Any], kinds: Tuple[str, ...] = KINDS + WHOLE) -> Tuple[str, str]:
+    kind, name = _kind(fields, kinds), fields.get("id")
     if not isinstance(name, str) or not _ID.fullmatch(name):
-        raise _refuse("id must be a build or request id")
-    return str(kind), name
+        raise _refuse(f"id must be the id of a {kind}")
+    return kind, name
+
+
+def _checked_proposal(facts: Dict[str, Any]) -> None:
+    """The checks BuildService.propose_fix makes, again: a program can hand a proposal in without them."""
+    from orchestrator.Core.client_proposals import ClientProposal
+    from orchestrator.Core.ditto_manager import HealingAnalysis, dangerous_command
+    if set(facts) != set(ClientProposal.__dataclass_fields__):
+        raise _refuse("facts must be a fix proposal with exactly its fields")
+    if any(not isinstance(value, str) for key, value in facts.items() if key != "confidence"):
+        raise _refuse("the fields of a fix proposal must be texts")
+    if not _ID.fullmatch(facts["request_id"]):
+        raise _refuse("facts.request_id must be the id of a request")
+    try:
+        HealingAnalysis.model_validate({"summary": facts["summary"], "root_cause": facts["root_cause"],
+                                        "fix_command": facts["manual_step"], "confidence": facts["confidence"],
+                                        "target": facts["where"]})
+    except ValueError:
+        raise _refuse("the fix proposal is not valid") from None
+    if dangerous_command(facts["manual_step"], facts["root_cause"], facts["summary"]):
+        raise _refuse("the fix proposal contains a dangerous command")
 
 
 class RunStore:
@@ -156,7 +202,7 @@ class RunStore:
     # --- writing ----------------------------------------------------------------------------------------------------
 
     def open(self, caller: Caller, request: Dict[str, Any], audit: Any) -> Dict[str, Any]:
-        kind, name = _named(request)
+        kind, name = _named(request, KINDS)
         facts, state = _fields(request, "facts"), _state(request, ends=False)
         ticket = secrets.token_urlsafe(32)
         with self._lock, closing(self._db()) as db:
@@ -172,9 +218,38 @@ class RunStore:
                             process_identity.started_at(caller.pid) if caller.pid else None))
         return protocol.answer(run=run, ticket=ticket)
 
+    def add(self, caller: Caller, request: Dict[str, Any], audit: Any) -> Dict[str, Any]:
+        """Keeps a record of WHOLE (module text)."""
+        from orchestrator.Core.client_proposals import MAX_PER_REQUEST
+        from orchestrator.store_service.record_store import LimitReached
+        kind, name = _named(request, WHOLE)
+        facts, reported_at = _fields(request, "facts"), _reported(request)
+        if kind == "proposal":
+            _checked_proposal(facts)
+        elif facts.get("source") not in SOURCES:
+            raise _refuse(f"facts.source must be one of {', '.join(SOURCES)}")
+        text, about = _json(facts), str(facts[_ABOUT[kind]])
+        with self._lock, closing(self._db()) as db:
+            known = db.execute("SELECT facts FROM runs WHERE kind = ? AND id = ?", (kind, name)).fetchone()
+            if known is not None:
+                if known["facts"] != text:
+                    raise _refuse(f"{kind} {name} is kept with other facts; a record never changes")
+                return protocol.answer(run=1)
+            if kind == "proposal" and db.execute("SELECT COUNT(*) FROM runs WHERE kind = ? AND about = ?",
+                                                 (kind, about)).fetchone()[0] >= MAX_PER_REQUEST:
+                raise LimitReached(f"build request {about} already has {MAX_PER_REQUEST} proposals from AI clients")
+            audit.record(caller.name, "run_record", "framework", "person", "ok", arguments={"kind": kind, "id": name},
+                         detail=f"kept {kind} {name}" + (" (handed in late)" if reported_at else ""))
+            now = _now()
+            with db:
+                db.execute("INSERT INTO runs (kind, id, run, ticket, facts, state, opened, updated, ended, reported_at, "
+                           "pid, about) VALUES (?, ?, 1, '', ?, '{}', ?, ?, ?, ?, ?, ?)",
+                           (kind, name, text, now, now, now, reported_at, int(caller.pid), about))
+        return protocol.answer(run=1)
+
     def _mine(self, db: sqlite3.Connection, request: Dict[str, Any]) -> sqlite3.Row:
         """The run the request's ticket was given for."""
-        kind, name = _named(request)
+        kind, name = _named(request, KINDS)
         row = db.execute("SELECT * FROM runs WHERE kind = ? AND id = ? AND run = ?",
                          (kind, name, _whole(request.get("run"), "run", 1))).fetchone()
         ticket = request.get("ticket")
@@ -226,9 +301,7 @@ class RunStore:
         return BuildLog(path.parent, header, path.name[:-len(".log")])
 
     def end(self, caller: Caller, request: Dict[str, Any], audit: Any) -> Dict[str, Any]:
-        state, reported_at = _state(request, ends=True), request.get("reported_at")
-        if reported_at is not None and not _is_time(reported_at):
-            raise _refuse("reported_at must be an ISO time with its zone")
+        state, reported_at = _state(request, ends=True), _reported(request)
         with self._lock, closing(self._db()) as db:
             row = self._mine(db, request)
             if row["ended"]:
@@ -251,7 +324,8 @@ class RunStore:
         """A run as the service answers it: everything but its ticket."""
         told = {key: row[key] for key in ("n", "kind", "id", "run", "opened", "updated", "ended", "reported_at")}
         told.update(facts=json.loads(row["facts"]), state=json.loads(row["state"]), moved=bool(row["moved"]),
-                    running=_runs(row), log_size=0)
+                    running=_runs(row), log_size=0,
+                    size=len(row["facts"].encode("utf-8", "replace")) + len(row["state"].encode("utf-8", "replace")))
         if row["kind"] == "build":
             try:
                 told["log_size"] = self._log_path(row["id"], row["run"]).stat().st_size
@@ -260,15 +334,19 @@ class RunStore:
         return told
 
     def list(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        kind = request.get("kind")
-        if kind not in KINDS:
-            raise _refuse(f"kind must be one of {', '.join(KINDS)}")
+        kind, about = _kind(request, KINDS + WHOLE), request.get("about")
+        if about is not None and (kind not in _ABOUT or not isinstance(about, str)):
+            raise _refuse("about picks proposals by their request and benchmarks by their source")
         limit = min(_whole(request.get("limit", MAX_RUNS), "limit"), MAX_RUNS)
         before = _whole(request["before"], "before") if request.get("before") is not None else 2 ** 63 - 1
         with closing(self._db()) as db:
-            rows = db.execute("SELECT * FROM runs WHERE kind = ? AND n < ? ORDER BY n DESC LIMIT ?",
-                              (kind, before, limit)).fetchall()
-        return protocol.answer(runs=[self._told(row) for row in rows])
+            rows = db.execute("SELECT * FROM runs WHERE kind = ? AND n < ? AND (? IS NULL OR about = ?) "
+                              "ORDER BY n DESC LIMIT ?", (kind, before, about, about, limit)).fetchall()
+        runs = [self._told(row) for row in rows]
+        for run in runs:
+            if kind == "job":
+                run["state"].pop("result", None)   # `records.run_get` answers it
+        return protocol.answer(runs=runs)
 
     def get(self, request: Dict[str, Any]) -> Dict[str, Any]:
         kind, name = _named(request)
@@ -302,7 +380,7 @@ class RunStore:
         """Removes the runs the person chose, with their logs (module text)."""
         actor, asked = request.get("actor"), request.get("runs")
         if not is_person(actor):
-            raise _refuse("only the person deletes build records, in the GUI or at a terminal")
+            raise _refuse("only the person deletes records, in the GUI or at a terminal")
         if not isinstance(asked, list) or not 0 < len(asked) <= MAX_DELETE or not all(
                 isinstance(item, dict) for item in asked):
             raise _refuse(f"runs must name 1 to {MAX_DELETE} runs")
@@ -317,7 +395,7 @@ class RunStore:
                     raise _refuse(f"{kind} {name} still runs; nothing was deleted")
             audit.record(str(actor), "run_record", "framework", "person", "started", approved=True,
                          arguments={"runs": [f"{kind}:{name}:{run}" for kind, name, run in wanted]},
-                         detail=f"{len(wanted)} build records deleted for good")
+                         detail=f"{len(wanted)} records deleted for good")
             deleted, freed = 0, 0
             for (kind, name, run), row in zip(wanted, rows):
                 if kind == "build":
@@ -350,6 +428,14 @@ def _is_time(value: Any) -> bool:
         return False
 
 
+def _reported(request: Dict[str, Any]) -> Optional[str]:
+    """When its program says it happened, for what is handed in late."""
+    value = request.get("reported_at")
+    if value is not None and not _is_time(value):
+        raise _refuse("reported_at must be an ISO time with its zone")
+    return value
+
+
 def _runs(row: sqlite3.Row) -> bool:
     return not row["ended"] and process_identity.is_running(row["pid"], row["process_started"])
 
@@ -358,6 +444,8 @@ def answer(store: RunStore, caller: Caller, op: str, request: Dict[str, Any], au
     """The answer to one of OPS; `audit` is the person's audit log."""
     if op == "records.run_open":
         return store.open(caller, request, audit)
+    if op == "records.run_add":
+        return store.add(caller, request, audit)
     if op == "records.run_update":
         return store.update(request)
     if op == "records.run_log":
@@ -430,5 +518,5 @@ def unproved(folder: Path, offer: Any) -> str:
     return ""
 
 
-__all__: List[str] = ["ENDED", "KINDS", "LOGS_FOLDER", "MAX_LOG_PART", "MAX_RUNS", "OPS", "RECORDS_MARKER", "RUNS_FILE",
-                      "RunStore", "answer", "unproved"]
+__all__: List[str] = ["ENDS", "E_LIMIT", "KINDS", "LOGS_FOLDER", "MAX_FIELDS", "MAX_LOG_PART", "MAX_RUNS", "OPS",
+                      "RECORDS_MARKER", "RUNS_FILE", "RunStore", "SOURCES", "WHOLE", "answer", "max_state", "unproved"]

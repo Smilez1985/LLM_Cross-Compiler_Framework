@@ -170,6 +170,28 @@ class Job:
         return summary
 
 
+def outcome_of(job: Job) -> Dict[str, Any]:
+    """A job's whole outcome as its record keeps it: what get_job_status needs to answer the same again."""
+    return {"job_id": job.job_id, "kind": job.kind, "owner": job.owner, "state": job.state, "created": job.created,
+            "updated": job.updated, "done": job.done, "total": job.total, "message": job.message, "result": job.result,
+            "error": job.error, "note": job.note, "end_reason": job.end_reason, "version": job.version}
+
+
+def job_from_outcome(data: Any, job_id: str) -> Optional[Job]:
+    """The ended job of a record outcome_of made; None when it is not one of `job_id`."""
+    if not isinstance(data, dict) or data.get("job_id") != job_id or data.get("state") not in TERMINAL_STATES \
+            or data.get("kind") not in JOB_KINDS:
+        return None
+    job = Job(job_id, data["kind"], str(data.get("owner") or ""), data["state"], str(data.get("created") or ""),
+              str(data.get("updated") or ""), done=data.get("done"), total=data.get("total"),
+              message=str(data.get("message") or ""), result=data.get("result"), error=data.get("error"),
+              note=str(data.get("note") or ""), end_reason=data.get("end_reason"),
+              version=int(data.get("version") or 0), stored=True)
+    if job.state == "cancelled":
+        job.cancel_event.set()
+    return job
+
+
 class JobHandle:
     """What a job's work function gets: its cancel state and a way to report progress."""
 
@@ -491,10 +513,7 @@ class JobService:
         if path is None:
             return
         with self._lock:
-            record = {"job_id": job.job_id, "kind": job.kind, "owner": job.owner, "state": job.state,
-                      "created": job.created, "updated": job.updated, "done": job.done, "total": job.total,
-                      "message": job.message, "result": job.result, "error": job.error, "note": job.note,
-                      "end_reason": job.end_reason, "version": job.version}
+            record = outcome_of(job)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             os.chmod(path.parent, 0o700)
@@ -527,17 +546,7 @@ class JobService:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        if not isinstance(data, dict) or data.get("job_id") != job_id or data.get("state") not in TERMINAL_STATES \
-                or data.get("kind") not in JOB_KINDS:
-            return None
-        job = Job(job_id, data["kind"], str(data.get("owner") or ""), data["state"], str(data.get("created") or ""),
-                  str(data.get("updated") or ""), done=data.get("done"), total=data.get("total"),
-                  message=str(data.get("message") or ""), result=data.get("result"), error=data.get("error"),
-                  note=str(data.get("note") or ""), end_reason=data.get("end_reason"),
-                  version=int(data.get("version") or 0), stored=True)
-        if job.state == "cancelled":
-            job.cancel_event.set()
-        return job
+        return job_from_outcome(data, job_id)
 
     @staticmethod
     def _mtime(path: Path) -> float:

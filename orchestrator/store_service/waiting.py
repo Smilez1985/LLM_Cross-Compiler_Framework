@@ -20,7 +20,8 @@ the first offer the service does not answer and the rest wait on. A file that ca
 suffix `.unreadable` (never deleted, never handed in) and counted.
 
 `WaitingEntries` is that folder for any kind of entry; `WaitingOffers` are Ditto's offers, `WaitingAudit` the ends of
-calls for the audit log in the service (records_client.py, step (4a), decision round 162). An entry the service
+calls for the audit log in the service (records_client.py, step (4a), decision round 162), `WaitingBenchmarks` measured
+results (entries_client.py, step (4c)). An entry the service
 refuses for good is set aside the same way, so it never blocks the ones behind it.
 """
 
@@ -37,6 +38,7 @@ from orchestrator.utils.logging import get_logger
 FOLDER = "store_waiting"
 OFFERS = "archive_offers"
 AUDIT = "audit"
+BENCHMARKS = "benchmarks"
 MAX_WAITING = 1000                 # offers kept at most; an outage that long keeps the first ones
 MAX_FILE_BYTES = 1024 * 1024       # an offer is a few KiB; a larger file is no offer of the framework's
 CHECK_SECONDS = 60.0               # how often the recorder asks whether the service answers again while offers wait
@@ -186,5 +188,12 @@ class WaitingAudit(WaitingEntries):
     what = "The audit entry of a call's end"
 
 
-__all__ = ["AUDIT", "CHECK_SECONDS", "FOLDER", "HandedIn", "MAX_WAITING", "OFFERS", "UNREADABLE", "WaitingAudit",
+class WaitingBenchmarks(WaitingEntries):
+    """Benchmark results for the records in the service."""
+
+    kind = BENCHMARKS
+    what = "The benchmark result"
+
+
+__all__ = ["AUDIT", "BENCHMARKS", "CHECK_SECONDS", "FOLDER", "HandedIn", "MAX_WAITING", "OFFERS", "UNREADABLE", "WaitingAudit", "WaitingBenchmarks",
            "WaitingEntries", "WaitingOffers", "offers_folder"]

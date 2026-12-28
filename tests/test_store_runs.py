@@ -146,9 +146,9 @@ def test_a_continued_build_is_a_new_run_beside_the_old_one(runs):
 
 
 @pytest.mark.parametrize("fields, reason", [
-    ({"kind": "job"}, "kind must be"), ({"id": "../x"}, "id must be"), ({"facts": []}, "facts must be"),
+    ({"kind": "proposal"}, "kind must be"), ({"id": "../x"}, "id must be"), ({"facts": []}, "facts must be"),
     ({"facts": {"a": "x" * 40000}}, "at most"), ({"state": {}}, "one word"), ({"state": {"status": "completed"}}, "not be an end"),
-    ({"facts": {"a": [[[[[[[[[[1]]]]]]]]]]}}, "nested deeper")])
+    ({"facts": {"a": json.loads("[" * 20 + "]" * 20)}}, "nested deeper")])
 def test_a_run_that_is_none_is_refused(service, fields, reason):
     with pytest.raises(client.StoreRefused, match=reason):
         service("records.run_open", **{"kind": "build", "id": "b", "facts": {}, "state": {"status": "queued"}, **fields})

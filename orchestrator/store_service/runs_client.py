@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-The records of builds in the store service, seen from the framework (step (4) of the account llmcf, docs/DESIGN.md,
-Secrets, sign-in and accounts; decision round 162, part (4b-2); the service's side: run_store.py).
+The records of builds and jobs in the store service, seen from the framework (step (4) of the account llmcf, docs/DESIGN.md,
+Secrets, sign-in and accounts; decision round 162, parts (4b-2) and (4c); the service's side: run_store.py). What is
+kept whole at once, the fix proposals and the benchmark results, is entries_client.py.
 
 `ServiceRuns.open` opens a run and gives a `ServiceRun`, which its program continues: `log` adds a line of a build's log,
 `update` gives the new state, `end` the end. A build never waits for the service while it runs:
@@ -13,8 +14,11 @@ Secrets, sign-in and accounts; decision round 162, part (4b-2); the service's si
   ticket, the last state and the end. Lines go out every FLUSH_SECONDS or FLUSH_BYTES; while the service does not answer
   it is asked again every RETRY_SECONDS, and at most MAX_SPOOL bytes wait (further lines are counted, not kept).
 - `hand_in` sends what a run left behind whose program ended before the service took everything: its lines and its end,
-  marked late, or the end `interrupted` when the program was gone before the build's end. A run the service refuses for
+  marked late, or the end `interrupted` when the program was gone before the build's or job's end. A run the service refuses for
   good is set aside (`.unreadable`), never deleted.
+
+A state that is larger than the service takes (run_store.max_state) goes without its largest fields, named in
+`left_out`; the end itself is never lost for it.
 
 Reading (`runs`, `run`, `log_lines`) and the person's `delete` ask the service at once and raise RunsNotReached when it
 does not answer. The framework uses this module once the person's records moved into the service (part 4e).
@@ -32,7 +36,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
-from orchestrator.store_service.run_store import MAX_LOG_PART, MAX_RUNS
+from orchestrator.store_service.run_store import E_LIMIT, MAX_LOG_PART, MAX_RUNS, max_state
 from orchestrator.utils import process_identity
 from orchestrator.utils.atomic import read_text, remove_file, replace_file, write_private
 from orchestrator.utils.helpers import redact_secrets
@@ -54,11 +58,25 @@ _log = get_logger("ServiceRuns")
 
 
 class RunsNotReached(RuntimeError):
-    """The build records in the service could not be read or written (its reason)."""
+    """The records in the service could not be read or written (its reason)."""
 
 
 def _utc() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def fitting(fields: Dict[str, Any], limit: int) -> Dict[str, Any]:
+    """`fields` as plain JSON of clearly less than `limit` bytes: the largest fields are left out until it is, and
+    named in `left_out` (`status` stays)."""
+    kept = json.loads(json.dumps(fields, ensure_ascii=False, default=str))
+    sizes = {key: len(json.dumps(value, ensure_ascii=False).encode("utf-8", "replace")) + len(key) + 4
+             for key, value in kept.items()}
+    left_out: List[str] = []
+    while sum(sizes.values()) > limit - limit // 8 and len(sizes) > 1:   # the service redacts again: room for it
+        key = max((k for k in sizes if k != "status"), key=lambda k: sizes[k])
+        del kept[key], sizes[key]
+        left_out.append(key)
+    return {**kept, "left_out": left_out} if left_out else kept
 
 
 class _Spool:
@@ -176,6 +194,7 @@ class ServiceRun:
 
     def update(self, state: Dict[str, Any]) -> None:
         """The run's new state."""
+        state = fitting(state, max_state(self.kind))
         with self._lock:
             if self._over or "ended" in self._journal or state == self._journal["state"]:
                 return
@@ -186,6 +205,7 @@ class ServiceRun:
 
     def end(self, state: Dict[str, Any]) -> bool:
         """The run's end; whether the service took it (else it waits on the disk for hand_in)."""
+        state = fitting(state, max_state(self.kind))
         with self._lock:
             if self._over or "ended" in self._journal:
                 return self._over
@@ -269,7 +289,7 @@ class ServiceRun:
 
 
 class ServiceRuns:
-    """The build records in the service (module text). `state_dir`: the person's state folder; `actor` names the
+    """The records of runs in the service (module text). `state_dir`: the person's state folder; `actor` names the
     person's channel (gui, cli) for a deletion; `call` is client.call (the tests give their own)."""
 
     def __init__(self, state_dir: Any, *, actor: str = "cli", call: Optional[Call] = None,
@@ -282,6 +302,7 @@ class ServiceRuns:
 
     def open(self, kind: str, name: str, facts: Dict[str, Any], state: Dict[str, Any]) -> ServiceRun:
         """Opens a run (module text)."""
+        state = fitting(state, max_state(kind))
         try:
             reply = client.retried(lambda: self._call("records.run_open", kind=kind, id=name, facts=facts, state=state),
                                    clock=self._clock, sleep=self._sleep)
@@ -295,6 +316,23 @@ class ServiceRuns:
             "pid": pid, "process_started": started}, self._clock)
         run.save()
         return run
+
+    def add(self, kind: str, name: str, facts: Dict[str, Any], *, reported_at: Optional[str] = None,
+            wait: bool = True) -> None:
+        """Keeps a record that is whole at once (run_store.WHOLE). RunsNotReached when the service did not take it,
+        with `wait` only after RESTART_WAIT_SECONDS; client.StoreRefused when it refuses it for good."""
+        def send() -> Dict[str, Any]:
+            late = {"reported_at": reported_at} if reported_at is not None else {}
+            return self._call("records.run_add", kind=kind, id=name, facts=facts, **late)
+
+        try:
+            client.retried(send, clock=self._clock, sleep=self._sleep) if wait else send()
+        except client.StoreRefused as e:
+            if e.code in (protocol.E_REFUSED, E_LIMIT):
+                raise
+            raise RunsNotReached(f"{protocol.SERVICE_NAME} did not keep {kind} {name} ({e})") from None
+        except _AWAY as e:
+            raise RunsNotReached(f"{protocol.SERVICE_NAME} did not keep {kind} {name} ({e})") from None
 
     def hand_in(self) -> int:
         """Sends what ended programs left behind (module text); how many runs the service took. Only one process at a
@@ -348,15 +386,16 @@ class ServiceRuns:
         try:
             return self._call(op, **fields)
         except (*_AWAY, client.StoreRefused) as e:
-            raise RunsNotReached(f"the build records in {protocol.SERVICE_NAME} could not be reached ({e})") from None
+            raise RunsNotReached(f"the records in {protocol.SERVICE_NAME} could not be reached ({e})") from None
 
-    def runs(self, kind: str, limit: int = MAX_RUNS) -> List[Dict[str, Any]]:
-        """The newest runs of a kind, as run_store answers them."""
+    def runs(self, kind: str, limit: int = MAX_RUNS, about: Optional[str] = None) -> List[Dict[str, Any]]:
+        """The newest runs of a kind, as run_store answers them; `about`: the proposals of one build request or the
+        benchmarks of one source."""
         found: List[Dict[str, Any]] = []
         where: Dict[str, Any] = {}
         while len(found) < limit:
             want = min(MAX_RUNS, limit - len(found))
-            page = self._ask("records.run_list", kind=kind, limit=want, **where).get("runs") or []
+            page = self._ask("records.run_list", kind=kind, limit=want, about=about, **where).get("runs") or []
             found += page
             if len(page) < want:
                 break
@@ -385,4 +424,4 @@ class ServiceRuns:
         return {"deleted": int(reply["deleted"]), "freed": int(reply["freed"])}
 
 
-__all__ = ["RunsNotReached", "ServiceRun", "ServiceRuns"]
+__all__ = ["RunsNotReached", "ServiceRun", "ServiceRuns", "fitting"]
