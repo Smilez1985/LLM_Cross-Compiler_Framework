@@ -25,6 +25,7 @@ from typing import cast
 import pytest
 
 from conftest import REPO_ROOT
+from system_tools import link_tools
 from orchestrator.utils import docker_engine
 from orchestrator.utils.docker_engine import EngineChoice, ensure_docker_host
 
@@ -599,14 +600,11 @@ class TestTheImageScript:
         for name, text in (("docker", FAKE_DOCKER),) + ((("python3", FAKE_PYTHON),) if python else ()):
             (bin_dir / name).write_text(text)
             (bin_dir / name).chmod(0o755)
-        for tool in ("git", "tar", "find", "sort", "mktemp", "rm", "id", "tr", "wc", "sed", "dirname", "cat", "bash",
-                     "grep"):
-            found = shutil.which(tool)
-            if found and not (bin_dir / tool).exists():
-                (bin_dir / tool).symlink_to(found)
+        path = link_tools(bin_dir, ("git", "tar", "find", "sort", "mktemp", "rm", "id", "tr", "wc", "sed", "dirname",
+                                    "cat", "bash", "grep"))
         log = tmp_path / "docker.log"
         run = subprocess.run(["/bin/bash", str(repo / "scripts" / "build_container_image.sh")],
-                             env={"PATH": str(bin_dir), "HOME": str(tmp_path), "LOG": str(log), "TMPDIR": str(tmp_path),
+                             env={"PATH": path, "HOME": str(tmp_path), "LOG": str(log), "TMPDIR": str(tmp_path),
                                   **env}, capture_output=True, text=True, timeout=120)
         return run, log.read_text() if log.exists() else ""
 

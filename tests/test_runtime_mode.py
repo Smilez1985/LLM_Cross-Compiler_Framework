@@ -30,6 +30,7 @@ from orchestrator.runtime import runtime_mode, server_policy
 from orchestrator.runtime.llama_server import LocalLLMRuntime, LocalRuntimeError
 from orchestrator.runtime.runtime_mode import LeftoversChanged, RuntimeModeError, ensure, leftovers, remove_leftovers
 
+from system_tools import link_tools
 from test_runtime_selfbuilt import (APU, CATALOG, PIN, Z1, Engine, FakeExecutor, FakeVerifier,  # noqa: F401
                                     machine, no_source, toolchain)
 
@@ -1523,11 +1524,8 @@ class TestInstaller:
         _recorder(stubs, "runuser", exit_code)
         if sudo:
             _recorder(stubs, "sudo", exit_code)
-        for tool in ("bash", "date", "id"):
-            found = shutil.which(tool)
-            if found:
-                (stubs / tool).symlink_to(found)
-        base = {"PATH": str(stubs), "HOME": str(tmp_path), "SUDO_USER": "anna"}
+        path = link_tools(stubs, ("bash", "date", "id"))
+        base = {"PATH": path, "HOME": str(tmp_path), "SUDO_USER": "anna"}
         run = subprocess.run(["/bin/bash", "-c", f'source "$1"; INSTALL_DIR="$2"; {script}', "test", str(INSTALL_SH),
                               str(tmp_path)], env={**base, **(env or {})}, capture_output=True, text=True,
                              timeout=60)
@@ -1639,14 +1637,11 @@ class TestInstaller:
         tmp = Path(tempfile.mkdtemp(dir=tmp_path))
         stubs = tmp / "bin"
         _recorder(stubs, "sudo")
-        for tool in ("bash", "date", "id"):
-            found = shutil.which(tool)
-            if found:
-                (stubs / tool).symlink_to(found)
+        path = link_tools(stubs, ("bash", "date", "id"))
         master, slave = pty.openpty()
         process = subprocess.Popen(["/bin/bash", "-c", 'source "$1"; INSTALL_DIR="$2"; setup_ditto; echo AFTER', "test",
                                     str(INSTALL_SH), str(tmp)], stdin=slave, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, env={"PATH": str(stubs), "HOME": str(tmp), "SUDO_USER": "anna"})
+                                   stderr=subprocess.STDOUT, env={"PATH": path, "HOME": str(tmp), "SUDO_USER": "anna"})
         os.close(slave)
         end = __import__("time").monotonic() + 30
         os.write(master, (answer + "\n").encode())

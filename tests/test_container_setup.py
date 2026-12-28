@@ -24,6 +24,7 @@ import pytest
 import yaml
 
 from conftest import REPO_ROOT
+from system_tools import link_tools
 
 SETUP = REPO_ROOT / "Docker Setup"
 DOCKERFILE = SETUP / "Dockerfile"
@@ -716,15 +717,12 @@ def _run_builder(repo: Path, tmp_path: Path, *args: str, docker: bool = True, **
     if docker:
         (bin_dir / "docker").write_text(FAKE_DOCKER)
         (bin_dir / "docker").chmod(0o755)
-    # Every tool the builder calls (grep too: it tells Podman from Docker). The system's own binary comes first: a
-    # wrapper earlier on the caller's PATH (a guard around rm, a shim) may call tools this PATH does not hold.
-    for tool in ("git", "tar", "find", "sort", "mktemp", "rm", "id", "tr", "wc", "sed", "grep", "dirname", "cat", "bash"):
-        found = shutil.which(tool, path="/usr/bin:/bin") or shutil.which(tool)
-        if found and not (bin_dir / tool).exists():
-            (bin_dir / tool).symlink_to(found)
+    # Every tool the builder calls (grep too: it tells Podman from Docker)
+    path = link_tools(bin_dir, ("git", "tar", "find", "sort", "mktemp", "rm", "id", "tr", "wc", "sed", "grep",
+                                "dirname", "cat", "bash"))
     log = tmp_path / "docker.log"
     run = subprocess.run(["/bin/bash", str(repo / "scripts" / "build_container_image.sh"), *args],
-                         env={"PATH": str(bin_dir), "HOME": str(tmp_path), "LOG": str(log),
+                         env={"PATH": path, "HOME": str(tmp_path), "LOG": str(log),
                               "TMPDIR": str(tmp_path), **env},
                          capture_output=True, text=True, timeout=120)
     calls = log.read_text() if log.exists() else ""
@@ -861,12 +859,10 @@ class TestInstallShInAContainer:
         _stub(stubs, "runuser")
         if with_sudo:
             _stub(stubs, "sudo")
-        for tool in ("bash", "cat", "sed", "date", "rm", "mv", "mkdir"):
-            if shutil.which(tool):
-                (stubs / tool).symlink_to(shutil.which(tool))
+        path = link_tools(stubs, ("bash", "cat", "sed", "date", "rm", "mv", "mkdir"))
         (tmp_path / "requirements-gui.txt").write_text("pyyaml==6.0.3\n")
         run = subprocess.run(["/bin/bash", "-c", 'source "$1"; INSTALL_DIR="$2"; setup_venv', "test", str(INSTALL_SH),
-                              str(tmp_path)], env={"PATH": str(stubs), "HOME": str(tmp_path), "SUDO_USER": "lcf"},
+                              str(tmp_path)], env={"PATH": path, "HOME": str(tmp_path), "SUDO_USER": "lcf"},
                              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
         assert run.returncode == 0, run.stdout + run.stderr
         calls = (stubs / "calls.log").read_text().splitlines()

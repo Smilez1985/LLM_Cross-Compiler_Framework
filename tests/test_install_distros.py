@@ -29,6 +29,7 @@ import pytest
 import yaml
 
 from conftest import REPO_ROOT
+from system_tools import link_tools
 from test_install_docker import export, keys_in, make_key
 
 INSTALL_SH = REPO_ROOT / "install.sh"
@@ -329,10 +330,7 @@ class Box:
         # True: the tests of Docker's own routes run as 'install.sh --rootful' (Docker as root with the group docker,
         # the person's explicit choice); False: the default, a container engine without root rights (rootless)
         self.rootful = rootful
-        for tool in REAL_TOOLS:
-            if shutil.which(tool):
-                (self.bin / tool).symlink_to(shutil.which(tool))
-        (self.bin / "cut").symlink_to(shutil.which("cut"))
+        path = link_tools(self.bin, (*REAL_TOOLS, "cut"))
         self.write(self.stash / "curl", CURL)
         (self.stash / "dnf-plan").write_text(dnf_plan)
         if fail_output is not None:
@@ -355,7 +353,7 @@ class Box:
             (self.fails / str(i)).write_text(text)
         if failing_until_suseconnect:
             (self.fails / "until-suseconnect").write_text(failing_until_suseconnect)
-        self.env = {"PATH": str(self.bin), "HOME": str(self.root), "TMPDIR": str(self.root / "tmp"),
+        self.env = {"PATH": path, "HOME": str(self.root), "TMPDIR": str(self.root / "tmp"),
                     "SUDO_USER": "lcf", "USER": "lcf", "LCF_CALLS": str(self.calls), "LCF_FAILS": str(self.fails),
                     "LCF_MAKE": str(self.root / "make"), "LCF_BIN": str(self.bin), "LCF_STASH": str(self.stash),
                     "LCF_PY_BASE": py_base, "LCF_KEY": str(key_file) if key_file else ""}

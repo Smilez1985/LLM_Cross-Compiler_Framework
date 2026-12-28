@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO_ROOT
+from system_tools import link_tools
 
 INSTALL_SH = REPO_ROOT / "install.sh"
 INSTALL_BAT = (REPO_ROOT / "install.bat").read_text(encoding="utf-8")
@@ -47,24 +48,18 @@ def fake_timeout(folder: Path) -> Path:
     return log
 
 
-def isolated_bin(folder: Path) -> Path:
-    """A PATH folder with the few real tools install.sh needs and no docker: the system's own PATH may hold a real docker
+def isolated_path(folder: Path) -> str:
+    """A PATH with the few real tools install.sh needs and no docker: the system's own PATH may hold a real docker
     (the CI runners have one), so 'no docker at all' needs a PATH of its own."""
-    box = folder / "isolated"
-    box.mkdir(exist_ok=True)
-    for tool in ("bash", "head", "id", "dirname", "realpath", "tr", "sed", "cut", "grep", "cat", "date", "awk", "uname",
-                 "basename"):
-        found = shutil.which(tool)
-        if found and not (box / tool).exists():
-            (box / tool).symlink_to(found)
-    return box
+    return link_tools(folder / "isolated", ("bash", "head", "id", "dirname", "realpath", "tr", "sed", "cut", "grep",
+                                            "cat", "date", "awk", "uname", "basename"))
 
 
-def bash(script: str, folder: Path, extra_path: bool = True, path_only: "Path | None" = None):
+def bash(script: str, folder: Path, extra_path: bool = True, path_only: "str | None" = None):
     """install.sh sourced, the user switch replaced by a plain call (the fakes need no sudo), then `script`."""
     path = f"{folder}:{SYSTEM_PATH}" if extra_path else SYSTEM_PATH
     if path_only is not None:
-        path = str(path_only)
+        path = path_only
     prelude = 'SUDO_USER=alice; id() { echo 1000; }; as_engine_user() { "$@"; }; '
     return subprocess.run(["/bin/bash", "-c", f'source "$1"; {prelude}{script}', "test", str(INSTALL_SH)],
                           env={"PATH": path, "HOME": str(folder)}, stdin=subprocess.DEVNULL, capture_output=True,
@@ -97,7 +92,7 @@ class TestTheEngineThatAnswersStays:
 
     def test_no_docker_at_all_is_no_engine(self, tmp_path):
         result = bash('command -v docker > /dev/null && echo DOCKER-FOUND; engine_kept_answers; echo "rc=$?"', tmp_path,
-                      path_only=isolated_bin(tmp_path))
+                      path_only=isolated_path(tmp_path))
         assert "DOCKER-FOUND" not in result.stdout, "the test's own PATH must have no docker"
         assert "rc=1" in result.stdout
 

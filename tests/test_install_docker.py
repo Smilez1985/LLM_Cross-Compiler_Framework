@@ -25,6 +25,7 @@ from typing import Any, Dict
 import pytest
 
 from conftest import REPO_ROOT
+from system_tools import link_tools
 
 INSTALL_SH = REPO_ROOT / "install.sh"
 DOCKER_FINGERPRINT = "9DC858229FC7DD38854AE2D88D81803C0EBFCD88"  # docs.docker.com/engine/install (debian, ubuntu)
@@ -119,10 +120,7 @@ class Sandbox:
         if debian_version is not None:
             self.debian_version.write_text(debian_version)
         self.pinned = pinned
-        for tool in REAL_TOOLS:
-            found = shutil.which(tool)
-            if found:
-                (self.bin / tool).symlink_to(found)
+        self.path = link_tools(self.bin, REAL_TOOLS)
         log = f'echo "$(basename "$0") $*" >> "{self.calls}"'
         source = f'cp "{key_file}" "$out"' if key_file else "exit 22"
         self.fake("curl", f'{log}\nout=""\nwhile [ $# -gt 0 ]; do [ "$1" = "-o" ] && out="$2"; shift; done\n'
@@ -152,7 +150,7 @@ class Sandbox:
         self.tmp.mkdir(exist_ok=True)
         run = subprocess.run([str(self.bin / "bash"), "-c", script, "test", str(INSTALL_SH), str(self.os_release),
                               str(self.keyring), str(self.sources), self.pinned, str(self.debian_version)],
-                             env={"PATH": str(self.bin), "HOME": str(self.root), "TMPDIR": str(self.tmp)},
+                             env={"PATH": self.path, "HOME": str(self.root), "TMPDIR": str(self.tmp)},
                              capture_output=True, text=True, timeout=60, cwd=self.root)
         return run, self.calls.read_text() if self.calls.exists() else ""
 
