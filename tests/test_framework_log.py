@@ -71,7 +71,7 @@ def test_once_per_process_and_appended(framework_log, tmp_path):
 
 
 def test_rotated_when_a_process_starts_and_over_the_size(framework_log, tmp_path, monkeypatch):
-    monkeypatch.setattr(crash_report, "FRAMEWORK_LOG_BYTES", 100)
+    monkeypatch.setattr("orchestrator.utils.framework_log.FRAMEWORK_LOG_BYTES", 100)
     folder = tmp_path / "logs"
     folder.mkdir()
     path = folder / crash_report.FRAMEWORK_LOG

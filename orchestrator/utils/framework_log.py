@@ -11,6 +11,9 @@ person named.
 - read_entries(folder, ...): the entries of framework.log and its old files, filtered by level, time and part of the
   framework (the logger name), the newest `limit` of them, oldest first. A line that is no JSON object is skipped
   (a half-written last line, a foreign file).
+- chosen(lines, ...): the same filter over any lines (the store service's copy, the lines that wait for it).
+- rotate(path): moves a long framework.log to framework.log.1 and on; for its writers.
+- shortened(entry): an entry that fits MAX_LINE_BYTES as a line.
 - entry_text(entry): one entry as one readable line.
 - A step's duration (utils/logging.log_step and FrameworkLogger.end_perf, level PERFORMANCE) is ranked as INFO; TRACE
   (FrameworkLogger.trace) is the lowest level, below DEBUG.
@@ -19,6 +22,7 @@ person named.
 """
 
 import json
+import os
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -66,29 +70,81 @@ def _lines(path: Path) -> Iterable[str]:
         return
 
 
+def rotate(path: Path) -> None:
+    """`path` (framework.log) moved to framework.log.1 (and on, the oldest of FRAMEWORK_LOG_BACKUPS dropped) when it is
+    over FRAMEWORK_LOG_BYTES, under a lock of the folder. Several processes append to the framework's own file, and a
+    rotation while they write would lose lines, so it is rotated when a process starts. A file another process holds
+    open (Windows) or a lock that is not free is left: the next call rotates it."""
+    try:
+        if not path.is_file() or path.stat().st_size <= FRAMEWORK_LOG_BYTES:
+            return
+        from orchestrator.utils.file_lock import file_lock
+        with file_lock(path.with_name(path.name + ".lock"), timeout=2):
+            if path.stat().st_size <= FRAMEWORK_LOG_BYTES:
+                return   # another process rotated it meanwhile
+            for n in range(FRAMEWORK_LOG_BACKUPS - 1, 0, -1):
+                older = path.with_name(f"{path.name}.{n}")
+                if older.exists():
+                    os.replace(older, path.with_name(f"{path.name}.{n + 1}"))
+            os.replace(path, path.with_name(f"{path.name}.1"))
+    except Exception:  # noqa: BLE001 - a log that cannot be rotated is still written to
+        pass
+
+
+def shortened(entry: Dict[str, Any], limit: int = MAX_LINE_BYTES) -> Dict[str, Any]:
+    """`entry`, or when its line would be longer than `limit` bytes: the end of its trace and the start of its message
+    and its error's, without its extra fields."""
+    if len(json.dumps(entry, default=str)) < limit:
+        return entry
+    extra = {k: v for k, v in dict_field(entry, "extra_fields").items()
+             if k in ("program", "pid") and len(str(v)) < 100}
+    kept = {key: value if isinstance(value, (str, int, float)) else None for key, value in entry.items()}
+    room = limit // 4   # characters of each text, halved until the line fits
+    while True:
+        cut = {key: value if not isinstance(value, str) or len(value) <= room else
+               "[...] " + value[-room:] if key == "stack_trace" else value[:room] + " [...]"
+               for key, value in kept.items()}
+        cut["extra_fields"] = {**extra, "shortened": True}
+        if len(json.dumps(cut)) < limit or room < 16:
+            return cut
+        room //= 2
+
+
 def read_entries(folder: Path, *, level: str = "TRACE", since: Optional[datetime] = None,
-                 until: Optional[datetime] = None, part: str = "", limit: Optional[int] = None) -> List[Dict[str, Any]]:
+                 until: Optional[datetime] = None, part: str = "", limit: Optional[int] = None,
+                 by_time: bool = False) -> List[Dict[str, Any]]:
     """The entries of the framework's log in `folder` at `level` or above, from `since` to `until` (local time, as
     the log writes it), whose part of the framework (the logger name) contains `part` (any case), the newest `limit`
-    of them (all: None), oldest first. Never raises for the files' state: what cannot be read is left out."""
+    of them (all: None), oldest first (`by_time`: see chosen). Never raises for
+    the files' state: what cannot be read is left out."""
+    return chosen((line for path in log_files(folder) for line in _lines(path)), level=level, since=since, until=until,
+                  part=part, limit=limit, by_time=by_time)
+
+
+def chosen(lines: Iterable[str], *, level: str = "TRACE", since: Optional[datetime] = None,
+           until: Optional[datetime] = None, part: str = "", limit: Optional[int] = None,
+           by_time: bool = False) -> List[Dict[str, Any]]:
+    """The entries of `lines` with read_entries' filters; `by_time`: ordered by their time (lines of several programs
+    that came in batches), before the newest `limit` are taken."""
     floor = _level_rank(level)
     wanted = str(part or "").lower()
     found: List[Dict[str, Any]] = []
-    for path in log_files(folder):
-        for line in _lines(path):
-            try:
-                entry = json.loads(line)
-            except ValueError:
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict) or _level_rank(entry.get("level")) < floor:
+            continue
+        if wanted and wanted not in str(entry.get("logger_name") or "").lower():
+            continue
+        if since is not None or until is not None:
+            moment = _moment(entry)
+            if moment is None or (since is not None and moment < since) or (until is not None and moment > until):
                 continue
-            if not isinstance(entry, dict) or _level_rank(entry.get("level")) < floor:
-                continue
-            if wanted and wanted not in str(entry.get("logger_name") or "").lower():
-                continue
-            if since is not None or until is not None:
-                moment = _moment(entry)
-                if moment is None or (since is not None and moment < since) or (until is not None and moment > until):
-                    continue
-            found.append(entry)
+        found.append(entry)
+    if by_time:
+        found.sort(key=lambda entry: str(entry.get("timestamp") or ""))
     return found[-limit:] if limit else found
 
 
@@ -132,4 +188,6 @@ def export(entries: List[Dict[str, Any]], path: Path, fmt: str = "json") -> Path
     return path
 
 
-__all__ = ["FORMATS", "FRAMEWORK_LOG", "FRAMEWORK_LOG_BACKUPS", "FRAMEWORK_LOG_BYTES", "FRAMEWORK_LOG_HANDLER", "LEVELS", "entry_text", "export", "log_files", "minutes_ago", "read_entries"]
+__all__ = ["FORMATS", "FRAMEWORK_LOG", "FRAMEWORK_LOG_BACKUPS", "FRAMEWORK_LOG_BYTES", "FRAMEWORK_LOG_HANDLER",
+           "LEVELS", "MAX_LINE_BYTES", "RANKED_AS", "chosen", "entry_text", "export", "log_files", "minutes_ago",
+           "read_entries", "rotate", "shortened"]

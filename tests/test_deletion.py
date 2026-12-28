@@ -365,7 +365,8 @@ DELETION_SITES = {
     ("orchestrator/store_service/move.py", "_prepare_snapshot.move_snapshot"): MOVE_STAGING,
     ("orchestrator/store_service/move.py", "_upload"): MOVE_STAGING,
     ("orchestrator/store_service/waiting.py", "WaitingEntries.hand_in"): WAITING_OFFER,
-    ("orchestrator/store_service/runs_client.py", "_Spool._drop_first"): WAITING_OFFER,   # lines the service took
+    ("orchestrator/store_service/log_client.py", "_leave"): WAITING_OFFER,   # its journal, after its lines
+    ("orchestrator/store_service/spool.py", "LineSpool._drop_first"): WAITING_OFFER,   # lines the service took
     ("orchestrator/store_service/runs_client.py", "ServiceRun._send"): WAITING_OFFER,   # its journal, after the end
     ("orchestrator/store_service/run_store.py", "RunStore.delete"): PERSON,   # build records in the service (4b-2)
     ("orchestrator/tools/gui_bridge.py", "_remove_stale_endpoint"): OWN_BRIDGE,

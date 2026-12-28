@@ -2,7 +2,8 @@
 """
 The records an AI reads and learns from, in the store service `llmcf-store` (step (4) of the account llmcf,
 docs/DESIGN.md, Secrets, sign-in and accounts; decision round 162). Part (4a): the audit log of the tool calls. Part
-(4b-2), the records of builds, and part (4c), the jobs, fix proposals and benchmarks, are run_store.py; its requests come through RecordHost too.
+(4b-2), the records of builds, and part (4c), the jobs, fix proposals and benchmarks, are run_store.py; part (4d), the
+framework's log, is log_store.py. Their requests come through RecordHost too.
 
 The log is the framework's one audit log (tools/audit.AuditLog, a hash chain with an anchor), in the person's folder
 in the service's data (AUDIT_FILE), so no program of the person's account can write it. Its chain is an HMAC chain
@@ -39,7 +40,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from orchestrator.store_service import protocol, run_store
+from orchestrator.store_service import log_store, protocol, run_store
 from orchestrator.store_service.channel import Caller
 from orchestrator.store_service.folders import folder_name
 from orchestrator.utils.actors import is_person
@@ -48,7 +49,7 @@ from orchestrator.utils.helpers import redact_secrets
 logger = logging.getLogger("llmcf-store")
 
 OPS = ("records.audit_append", "records.audit_entries", "records.audit_after", "records.audit_count",
-       "records.audit_check", "records.audit_uses", "records.audit_archive") + run_store.OPS
+       "records.audit_check", "records.audit_uses", "records.audit_archive") + run_store.OPS + log_store.OPS
 AUDIT_FILE = "tool-audit.sqlite"
 MAX_PAGE = 2000
 E_RECORDS = "records"     # the log cannot be used (its reason)
@@ -138,6 +139,7 @@ class RecordHost:
         self._key_wrap = dict(key_wrap or {})
         self._logs: Dict[str, Any] = {}
         self._runs: Dict[str, run_store.RunStore] = {}
+        self._framework_logs: Dict[str, log_store.FrameworkLogStore] = {}
         self._lock = threading.Lock()
         self._late = threading.Lock()   # the look for a late entry's uid and its writing are one step
 
@@ -171,9 +173,16 @@ class RecordHost:
         with self._lock:
             return self._runs.setdefault(str(folder), run_store.RunStore(folder))
 
+    def framework_log(self, folder: Path) -> log_store.FrameworkLogStore:
+        """The framework's log of the person's programs."""
+        with self._lock:
+            return self._framework_logs.setdefault(str(folder), log_store.FrameworkLogStore(folder))
+
     def handle(self, caller: Caller, folder: Path, request: Dict[str, Any]) -> Dict[str, Any]:
         op = str(request.get("op"))
         try:
+            if op in log_store.OPS:   # it stays usable while the audit log is not
+                return log_store.answer(self.framework_log(folder), op, request)
             log = self.audit(caller, folder)
             if op in run_store.OPS:
                 return run_store.answer(self.runs(folder), caller, op, request, log)

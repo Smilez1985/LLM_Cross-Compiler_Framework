@@ -12,7 +12,7 @@ import pytest
 
 from orchestrator.Core import build_logs
 from orchestrator.Core.ditto_archive import Candidate
-from orchestrator.store_service import client, protocol, run_store, runs_client
+from orchestrator.store_service import client, protocol, run_store, runs_client, spool
 from orchestrator.store_service.channel import Caller, ChannelError, StoreUnavailable
 from orchestrator.store_service.record_store import AUDIT_FILE, RecordHost
 from orchestrator.store_service.run_store import RECORDS_MARKER, unproved
@@ -169,7 +169,7 @@ def test_a_long_log_is_cut_in_the_service_and_read_in_parts(runs, monkeypatch, c
     monkeypatch.setattr(build_logs, "TAIL_BYTES", 12000)
     monkeypatch.setattr(build_logs, "SLACK_BYTES", 4000)
     monkeypatch.setattr(run_store, "MAX_LOG_PART", 5001)
-    monkeypatch.setattr(runs_client, "MAX_LOG_PART", 5000)
+    monkeypatch.setattr(spool, "MAX_LOG_PART", 5000)
     run = opened(runs)
     for n in range(4000):
         run.log(f"line {n:05d} \u00e4\u20ac")
@@ -267,7 +267,7 @@ def test_what_the_service_refuses_or_cannot_be_read_is_set_aside(runs, service):
 
 
 def test_the_waiting_lines_have_a_limit_and_say_what_is_missing(runs, service, clock, monkeypatch):
-    monkeypatch.setattr(runs_client, "MAX_SPOOL", 100)
+    monkeypatch.setattr(spool, "MAX_SPOOL", 100)
     run = opened(runs)
     service.down = True
     for n in range(50):
@@ -282,7 +282,7 @@ def test_the_waiting_lines_have_a_limit_and_say_what_is_missing(runs, service, c
 
 
 def test_a_file_whose_lines_were_taken_is_replaced(runs, monkeypatch, clock):
-    monkeypatch.setattr(runs_client, "ROTATE_BYTES", 50)
+    monkeypatch.setattr(spool, "ROTATE_BYTES", 50)
     run = opened(runs)
     for n in range(30):
         run.log(f"line {n:04d}")

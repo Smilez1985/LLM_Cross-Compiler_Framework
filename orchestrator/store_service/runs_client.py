@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-The records of builds and jobs in the store service, seen from the framework (step (4) of the account llmcf, docs/DESIGN.md,
-Secrets, sign-in and accounts; decision round 162, parts (4b-2) and (4c); the service's side: run_store.py). What is
-kept whole at once, the fix proposals and the benchmark results, is entries_client.py.
+The records of builds and jobs in the store service, seen from the framework (step (4) of the account llmcf,
+docs/DESIGN.md, Secrets, sign-in and accounts; decision round 162, parts (4b-2) and (4c); the service's side:
+run_store.py). What is kept whole at once, the fix proposals and the benchmark results, is entries_client.py.
 
 `ServiceRuns.open` opens a run and gives a `ServiceRun`, which its program continues: `log` adds a line of a build's log,
 `update` gives the new state, `end` the end. A build never waits for the service while it runs:
@@ -12,10 +12,10 @@ kept whole at once, the fix proposals and the benchmark results, is entries_clie
 - After that, whatever the service did not take yet lies in the person's state folder (FOLDER, 0700): the log lines,
   redacted before they are written, in small files named by the byte they start at, and one journal file (0600) with the
   ticket, the last state and the end. Lines go out every FLUSH_SECONDS or FLUSH_BYTES; while the service does not answer
-  it is asked again every RETRY_SECONDS, and at most MAX_SPOOL bytes wait (further lines are counted, not kept).
+  it is asked again every RETRY_SECONDS, and at most spool.MAX_SPOOL bytes wait (further lines are counted, not kept).
 - `hand_in` sends what a run left behind whose program ended before the service took everything: its lines and its end,
-  marked late, or the end `interrupted` when the program was gone before the build's or job's end. A run the service refuses for
-  good is set aside (`.unreadable`), never deleted.
+  marked late, or the end `interrupted` when the program was gone before the build's or job's end. A run the service
+  refuses for good is set aside (`.unreadable`), never deleted.
 
 A state that is larger than the service takes (run_store.max_state) goes without its largest fields, named in
 `left_out`; the end itself is never lost for it.
@@ -25,8 +25,6 @@ does not answer. The framework uses this module once the person's records moved 
 """
 
 import json
-import os
-import re
 import stat
 import threading
 import time
@@ -36,10 +34,10 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
-from orchestrator.store_service.run_store import E_LIMIT, MAX_LOG_PART, MAX_RUNS, max_state
+from orchestrator.store_service.run_store import E_LIMIT, MAX_RUNS, max_state
+from orchestrator.store_service.spool import LineSpool, set_aside
 from orchestrator.utils import process_identity
-from orchestrator.utils.atomic import read_text, remove_file, replace_file, write_private
-from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.atomic import read_text, remove_file, write_private
 from orchestrator.utils.logging import get_logger
 
 Call = Callable[..., Dict[str, Any]]
@@ -48,10 +46,6 @@ FLUSH_SECONDS = 1.0
 FLUSH_BYTES = 64 * 1024
 RETRY_SECONDS = 5.0
 CALL_SECONDS = 10.0                   # the time limit of one request of a running build
-MAX_SPOOL = 16 * 1024 * 1024
-ROTATE_BYTES = 1024 * 1024            # a file whose lines were all taken is replaced by a new one from this size
-MAX_LINE_BYTES = 60 * 1024
-_SPOOL = re.compile(r"\.(\d{20})\.lines$")
 _AWAY = (StoreUnavailable, ChannelError)
 
 _log = get_logger("ServiceRuns")
@@ -79,84 +73,6 @@ def fitting(fields: Dict[str, Any], limit: int) -> Dict[str, Any]:
     return {**kept, "left_out": left_out} if left_out else kept
 
 
-class _Spool:
-    """The lines of one run the service did not take yet, in files `<run>.<first byte>.lines`."""
-
-    def __init__(self, folder: Path, name: str):
-        self.folder, self.name = folder, name
-        found = [(int(m.group(1)), p) for p in folder.glob(f"{name}.*.lines") if (m := _SPOOL.search(p.name))]
-        self.files: List[Tuple[int, Path]] = sorted(found)
-        self.sent = self.files[0][0] if self.files else 0      # bytes the service took
-        self.end = self.files[-1][0] + self.files[-1][1].stat().st_size if self.files else 0
-        self._fd: Optional[int] = None
-        self._left_out = 0
-
-    @property
-    def waiting(self) -> int:
-        return self.end - self.sent
-
-    def add(self, line: str) -> None:
-        if self.waiting > MAX_SPOOL:
-            self._left_out += 1
-            return
-        if self._left_out:
-            count, self._left_out = self._left_out, 0
-            self._write(f"[{count} lines were not kept while {protocol.SERVICE_NAME} did not answer]\n".encode())
-        for part in redact_secrets(line).split("\n"):
-            data = part.encode("utf-8", "replace")
-            if len(data) > MAX_LINE_BYTES:
-                data = data[:MAX_LINE_BYTES].decode("utf-8", "ignore").encode("utf-8") + b" [... cut ...]"
-            self._write(data + b"\n")
-
-    def _write(self, data: bytes) -> None:
-        if self._fd is None:
-            path = self.folder / f"{self.name}.{self.end:020d}.lines"
-            self._fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0),
-                               stat.S_IRUSR | stat.S_IWUSR)
-            self.files.append((self.end, path))
-        view = memoryview(data)
-        while view:
-            view = view[os.write(self._fd, view):]
-        self.end += len(data)
-
-    def part(self) -> str:
-        """The next whole lines the service did not take, at most MAX_LOG_PART bytes; "" when there are none."""
-        while self.files:
-            start, path = self.files[0]
-            with open(path, "rb") as f:
-                f.seek(self.sent - start)
-                data = f.read(MAX_LOG_PART)
-            whole = data[:data.rfind(b"\n") + 1]
-            if whole:
-                return whole.decode("utf-8", "replace")
-            if len(self.files) == 1:
-                return ""
-            self._drop_first()
-        return ""
-
-    def took(self, received: int) -> None:
-        self.sent = max(self.sent, min(received, self.end))
-        if self.sent == self.end and self.files and self.end - self.files[0][0] >= ROTATE_BYTES:
-            self.close()
-            while self.files:
-                self._drop_first()
-
-    def _drop_first(self) -> None:
-        start, path = self.files.pop(0)
-        self.sent = max(self.sent, self.files[0][0] if self.files else start)
-        remove_file(path)   # every line of it was taken
-
-    def close(self) -> None:
-        fd, self._fd = self._fd, None
-        if fd is not None:
-            os.close(fd)
-
-    def remove(self) -> None:
-        self.close()
-        while self.files:
-            self._drop_first()
-
-
 class ServiceRun:
     """One open run (module text). Its methods may be called from several threads and never raise for the service."""
 
@@ -165,7 +81,7 @@ class ServiceRun:
         self._call, self._clock = call, clock
         self._journal = journal
         self.path = folder / f"{self.kind}-{self.id}.{self.run}.json"
-        self._spool = _Spool(folder, self.path.stem)
+        self._spool = LineSpool(folder, self.path.stem)
         self._lock = threading.RLock()
         self._due = clock() + FLUSH_SECONDS
         self._dirty = False      # a state the service did not take yet
@@ -281,11 +197,7 @@ class ServiceRun:
         self._spool.close()
         _log.warning(f"{protocol.SERVICE_NAME} refused {self.kind} {self.id}, run {self.run} ({reason}); what waited "
                      "was set aside.")
-        for path in [*(p for _, p in self._spool.files), self.path]:
-            try:
-                replace_file(path, path.with_name(path.name + ".unreadable"))
-            except OSError:
-                pass
+        set_aside([*(p for _, p in self._spool.files), self.path])
 
 
 class ServiceRuns:
@@ -371,10 +283,7 @@ class ServiceRuns:
             return None
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             _log.warning(f"The kept build record {path.name} could not be read; it was set aside.")
-            try:
-                replace_file(path, path.with_name(path.name + ".unreadable"))
-            except OSError:
-                pass
+            set_aside([path])
             return None
         if "ended" not in journal:
             journal.update(state=dict(journal["state"], status="interrupted"), ended=_utc())

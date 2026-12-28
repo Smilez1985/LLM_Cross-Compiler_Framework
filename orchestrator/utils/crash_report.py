@@ -35,8 +35,7 @@ from typing import Any, Callable, Optional
 # framework.log: its name, size and old files are its reader's (utils/framework_log.py); the home folder in every
 # spelling is hidden by security/paths.hide_home (the crash dialog's report and the log export use it)
 from orchestrator.security.paths import hide_home
-from orchestrator.utils.framework_log import (FRAMEWORK_LOG, FRAMEWORK_LOG_BACKUPS, FRAMEWORK_LOG_BYTES,
-                                              FRAMEWORK_LOG_HANDLER)
+from orchestrator.utils.framework_log import FRAMEWORK_LOG, FRAMEWORK_LOG_HANDLER, rotate
 
 GUI_LOG = "gui.log"
 GUI_LOG_BYTES = 5 * 1024 * 1024
@@ -206,31 +205,10 @@ class _ProgramFilter(logging.Filter):
         return True
 
 
-def _rotate_framework_log(path: Path) -> None:
-    """framework.log moved to framework.log.1 (and on, the oldest of FRAMEWORK_LOG_BACKUPS dropped) when it is over
-    FRAMEWORK_LOG_BYTES: when a process starts, under a lock of the folder, since several processes append to the
-    one file and a rotation while they write would lose lines. A file another process holds open (Windows) or a lock
-    that is not free is left: the next start rotates it."""
-    try:
-        if not path.is_file() or path.stat().st_size <= FRAMEWORK_LOG_BYTES:
-            return
-        from orchestrator.utils.file_lock import file_lock
-        with file_lock(path.with_name(path.name + ".lock"), timeout=2):
-            if path.stat().st_size <= FRAMEWORK_LOG_BYTES:
-                return   # another process rotated it meanwhile
-            for n in range(FRAMEWORK_LOG_BACKUPS - 1, 0, -1):
-                older = path.with_name(f"{path.name}.{n}")
-                if older.exists():
-                    os.replace(older, path.with_name(f"{path.name}.{n + 1}"))
-            os.replace(path, path.with_name(f"{path.name}.1"))
-    except Exception:  # noqa: BLE001 - a log that cannot be rotated is still written to
-        pass
-
-
 def add_framework_log(folder: Path, level: int = logging.INFO) -> Optional[logging.Handler]:
     """framework.log in `folder` (created, private) on the root logger: one JSON object per line (the structured
     formatter of utils/logging, with the program and the process id), appended by every process (the CLI, the GUI,
-    the MCP server) and rotated when a process starts (_rotate_framework_log); the redaction of every log applies.
+    the MCP server) and rotated when a process starts (framework_log.rotate); the redaction of every log applies.
     Once per process: a second call returns the handler there is. None when the folder cannot be written."""
     existing = _named_handler(FRAMEWORK_LOG_HANDLER)
     if existing is not None:
@@ -238,7 +216,7 @@ def add_framework_log(folder: Path, level: int = logging.INFO) -> Optional[loggi
     path = Path(folder) / FRAMEWORK_LOG
     try:
         _private_folder(Path(folder))
-        _rotate_framework_log(path)
+        rotate(path)
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))   # private from its first byte
         if os.name == "posix":
             os.chmod(path, 0o600)
