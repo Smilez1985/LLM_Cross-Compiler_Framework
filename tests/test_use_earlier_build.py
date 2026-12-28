@@ -15,6 +15,7 @@ import pytest
 from orchestrator.Core import artifact_output as ao
 from orchestrator.Core import build_identity as bi
 from test_artifact_output import GB, HOST_SYSTEM_FOLDER, Cfg, finished_build
+from tests.audit_double import taken
 
 OPTIONS = {bi.MANIFEST_KEY: {"version": bi.OPTIONS_VERSION, "model": "org/m", "revision": "a" * 40}}
 
@@ -35,6 +36,7 @@ class Audit:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

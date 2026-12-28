@@ -21,6 +21,7 @@ from typing import cast
 import pytest
 
 from conftest import REPO_ROOT
+from tests.audit_double import taken
 
 acp = pytest.importorskip("acp")
 
@@ -38,6 +39,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.rows.append({"actor": actor, "tool": tool, "outcome": outcome, **kwargs})
         return len(self.rows)
 

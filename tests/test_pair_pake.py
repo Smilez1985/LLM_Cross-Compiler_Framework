@@ -32,6 +32,7 @@ import pytest
 from conftest import REPO_ROOT
 from orchestrator.remote import pair_pake
 from orchestrator.remote.pair_pake import FoundBoard, PakeError
+from tests.audit_double import taken
 
 nacl = pytest.importorskip("nacl.bindings")
 
@@ -305,6 +306,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, *args, **kw):
+        taken(actor, tool, *args, **kw)
         self.rows.append((actor, tool, kw.get("arguments")))
 
 

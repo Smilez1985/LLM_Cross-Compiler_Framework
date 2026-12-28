@@ -77,11 +77,22 @@ OUTCOMES = frozenset({
     "old_downloads_deleted", "earlier_build_replaced",
     # an installed community pack the person uninstalled (CommunityManager.uninstall)
     "pack_uninstalled",
+    # a generated target module the person deleted, the knowledge store not in use (Core/store_switch.py), the
+    # store from before a change of its format (rag/migration.py), and the old copy of what moved into the store service
+    # (store_service/move_flow.py)
+    "module_removed", "unused_store_deleted", "old_store_deleted", "old_copy_deleted",
+    # what a build did with the runtime layer, its container user and its folder (Core/builder.py, _audit_build)
+    "checked", "reassembled", "refused", "ignored", "unprotected", "kept",
+    # a harness installer on a board: its run (stopped by the person; done, findings or failed as it reported) and the
+    # board's root readiness for it (runtime/bundle/harness_run.py)
+    "stopped", "done", "findings", "failed", "approved", "declined", "set_up", "unchanged",
 })
 # How a person answered (or did not answer) a question; `escalated` and `withdrawn` are an AI's answers to its own
-# question ("ask the person", "no").
+# question ("ask the person", "no"); `pinned`: a board's host key confirmed by its fingerprint instead of a question
+# (remote/pairing.py).
 ANSWERS = frozenset({"accepted", "declined", "cancelled", "timeout", "client_disconnected", "unavailable",
-                     "unanswered", "escalated", "withdrawn"})
+                     "unanswered", "escalated", "withdrawn",
+                     "pinned"})
 # Where a confirmation came from: none, an MCP form elicitation, the framework's own windows, a pending approval
 # decided in the framework, a standing approval, or a delegation.
 _CHANNEL = re.compile(r"^(none|elicitation|framework|framework-gui|framework-cli|approval:[\w-]{1,64}|"
@@ -116,7 +127,7 @@ _KEEP = ("reason_code", "answer", "confirm_channel", "question_sha256", "duratio
 _FINDING_CODE = re.compile(r"^[A-Za-z0-9_.+-]{1,120}$")
 _UID = re.compile(r"^[0-9a-f]{32}$")
 _REPAIR_ID = re.compile(r"^[a-z][a-z0-9_.]{1,63}$")
-REPAIR_CLASSES = frozenset({"delegable", "person", "person_deletion", "person_here", "manual"})
+REPAIR_CLASSES = frozenset({"delegable", "person_yes", "person", "person_deletion", "person_here", "manual"})
 _EXTRA_MAX = 2000
 _EXTRA_REF = re.compile(r"\n\[extra sha256:([0-9a-f]{64})\]\Z")
 _EXTRA_TAG = "[extra sha256:"
@@ -533,13 +544,20 @@ class AuditLog:
                  approved: Optional[bool] = None, detail: str = "", extra: Optional[Dict[str, Any]] = None,
                  omit: Tuple[str, ...] = ()) -> Dict[str, Any]:
         """One entry as record() stores it, checked, redacted and cut, without its time: what append() takes, and what
-        a program hands to the store service, so the full arguments never leave the program."""
+        a program hands to the store service, so the full arguments never leave the program. An entry that is refused
+        here (an unknown outcome, field or value) is a bug in the caller: it is logged as an error before it is raised,
+        for a caller that goes on without the entry must not hide it."""
         text = json.dumps(arguments, ensure_ascii=False, sort_keys=True, default=str) if arguments is not None else ""
         preview = text
         if omit and isinstance(arguments, dict) and any(k in arguments for k in omit):
             shown = {k: (f"[not recorded: {len(str(v))} characters]" if k in omit else v) for k, v in arguments.items()}
             preview = json.dumps(shown, ensure_ascii=False, sort_keys=True, default=str)
-        extra_text = AuditLog._extra(outcome, extra)
+        try:
+            extra_text = AuditLog._extra(outcome, extra)
+        except ValueError as e:
+            from orchestrator.utils.logging import get_logger
+            get_logger("AuditLog").error(f"The audit log refused an entry of {_text(tool)[:64]}: {e}")
+            raise
         # Free text (it can quote what a model wrote) never ends like the binding of extra fields.
         detail_text = _text(redact_secrets(detail or ""))[:1000].replace(_EXTRA_TAG, "[extra-sha256:")
         return {

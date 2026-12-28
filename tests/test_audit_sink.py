@@ -22,6 +22,7 @@ from typing import cast
 
 import pytest
 from conftest import REPO_ROOT
+from tests.audit_double import taken
 
 DEVICE = "0123456789abcdef"
 
@@ -33,6 +34,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.rows.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
 
 

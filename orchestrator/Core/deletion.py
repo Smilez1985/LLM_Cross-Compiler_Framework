@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, TypeGuard
 
 from orchestrator.tools.spec import DeletionItem, DeletionMode, DeletionPlan
-from orchestrator.utils.actors import PERSON_ACTORS
+from orchestrator.utils.actors import PERSON_ACTORS, confirm_channel
 
 # Who accepts a deletion: the person, in the GUI or at a terminal, or in the framework's own window the tool registry
 # asked in for an AI's request (Ditto's dialog or prompt, a pending approval decided in the GUI or CLI: "framework").
@@ -79,7 +79,7 @@ class AcceptedDeletion:
         if self.mode not in MODES or self.mode not in self.plan.mode_offered:
             raise ValueError(f"the mode {self.mode!r} was not offered for this plan")
         if not self.channel:
-            object.__setattr__(self, "channel", "framework" if self.actor == "framework" else f"framework-{self.actor}")
+            object.__setattr__(self, "channel", confirm_channel(self.actor))
         if not person_confirmed(self.channel):
             raise PermissionError("Only the person accepts a deletion, in the framework's own window.")
 

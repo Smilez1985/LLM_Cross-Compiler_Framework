@@ -22,6 +22,7 @@ from orchestrator.Core.mojo.repairs import state as state_repair
 from orchestrator.Core.mojo.repairs.engine import apply_repair, lock_path
 from orchestrator.Core.mojo.repairs.model import RepairPlan, RepairStep, classify
 from tests.file_modes import MODE_750, MODE_755, MODE_777
+from tests.audit_double import taken
 
 REPO = Path(__file__).resolve().parent.parent
 POSIX = pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
@@ -32,6 +33,7 @@ class Audit:
         self.entries, self.fail = [], fail
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fail:
             raise RuntimeError("disk full")
         from orchestrator.tools.audit import AuditLog

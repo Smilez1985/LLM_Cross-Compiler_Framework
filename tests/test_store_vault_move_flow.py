@@ -296,7 +296,7 @@ def test_the_command_that_moves_and_the_servers_never_begin_it_at_start(here, mo
 def test_one_window_offers_both_moves_and_keeps_a_no_for_each(qapp, here, monkeypatch):
     from PySide6.QtWidgets import QWidget
 
-    from orchestrator.gui.knowledge_move_dialog import KNOWLEDGE, KnowledgeMoveDialog, offer_move_at_start
+    from orchestrator.gui.knowledge_move_dialog import KNOWLEDGE, VAULT, KnowledgeMoveDialog, offer_move_at_start
     fw = here.framework()
     offered = move_flow.MoveOffer(store="qdrant-edge", own_bytes=1, download_needed=False,
                                   download_gb=0.0, old_snapshots=[])
@@ -317,7 +317,7 @@ def test_one_window_offers_both_moves_and_keeps_a_no_for_each(qapp, here, monkey
         self.btn_start.click()
         _until(qapp, lambda: self._token is None and bool(self.result_label.text()))
         assert "your vault is kept in llmcf-store now (3" in self.result_label.text()
-        assert not self.btn_old_vault.isHidden() and self.btn_old.isHidden()
+        assert not self.old_buttons[VAULT].isHidden() and self.btn_old.isHidden()
         return 0
     monkeypatch.setattr(KnowledgeMoveDialog, "exec", only_the_vault)
     assert offer_move_at_start(window, lang="en") is None
@@ -337,7 +337,7 @@ def test_the_window_closed_without_a_start_is_a_no_to_what_it_showed(qapp, here,
     window, shown = Window(), []
 
     def close_at_once(self):
-        shown.append((self.at_start.text(), self.vault_intro.text(), self.ticks[KNOWLEDGE].isHidden(),
+        shown.append((self.at_start.text(), self.intros[VAULT].text(), self.ticks[KNOWLEDGE].isHidden(),
                       self.ticks[VAULT].isHidden(), self.intro.isHidden()))
         return 0
     monkeypatch.setattr(KnowledgeMoveDialog, "exec", close_at_once)

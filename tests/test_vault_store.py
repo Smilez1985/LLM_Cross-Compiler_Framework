@@ -15,6 +15,7 @@ from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.rag.vault_store import (OWN_SETTINGS, VaultKnowledgeStore, VaultStorage, forget_cached, page_path,
                                           parse_file, render_file)
 from orchestrator.rag.words import Bm25Index, WordEmbedder, term_counts, words
+from tests.audit_double import taken
 
 
 def vault_rag(make_rag, **settings):
@@ -223,6 +224,7 @@ class TestTheChangeOfStore:
                 self.rows = []
 
             def record(self, *args, **kwargs):
+                taken(*args, **kwargs)
                 self.rows.append((args, kwargs))
         audit = Audit()
         with pytest.raises(PermissionError):

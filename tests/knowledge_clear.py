@@ -2,6 +2,7 @@
 the plan the person accepted, with the audit log)."""
 
 from orchestrator.Core.deletion import accept
+from tests.audit_double import taken
 
 
 class Audit:
@@ -9,6 +10,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.entries.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
         return len(self.entries)
 

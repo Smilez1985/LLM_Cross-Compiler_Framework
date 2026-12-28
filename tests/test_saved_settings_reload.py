@@ -74,7 +74,8 @@ def test_the_framework_log_window_reads_the_file_again_when_it_opens(qapp, monke
     from orchestrator.gui import log_window
     opened = []
     monkeypatch.setattr(log_window, "FrameworkLogWindow",
-                        lambda folder, parent=None, config=None: opened.append(config) or SimpleNamespace(show=lambda: None))
+                        lambda folder, parent=None, config=None, framework=None: (
+                            opened.append((config, framework)) or SimpleNamespace(show=lambda: None)))
     window = SimpleNamespace(framework=SimpleNamespace(config=config), framework_log_window=None)
     logs.open_log_window(window)
-    assert taken == [config] and opened == [config]
+    assert taken == [config] and opened == [(config, window.framework)]

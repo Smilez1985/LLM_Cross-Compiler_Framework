@@ -27,6 +27,13 @@ def is_person(actor: Any) -> bool:
     return isinstance(actor, str) and actor in PERSON_ACTORS
 
 
+def confirm_channel(via: Any) -> str:
+    """The audit log's name for where the person answered: "framework-gui" and "framework-cli" for their own window and
+    terminal, "framework" for everything else the framework does with a yes the person gave before (a board's clock set
+    at a contact of a tool or a deploy). The one place that makes these names: the log refuses any other."""
+    return f"framework-{via}" if is_person(via) else "framework"
+
+
 def require_person(actor: Any, what: str = "This") -> str:
     """`actor` when it is the person's own channel; PermissionError otherwise. `what` names the action ("Fetching a
     model ranking"); the message says that only the person does it, in the framework's window or at the terminal."""

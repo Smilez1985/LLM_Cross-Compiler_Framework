@@ -20,6 +20,7 @@ from orchestrator.Core.trash import Trash
 from orchestrator.runtime.build.store import BuildStore
 from orchestrator.runtime.device.package import DeviceRuntimeStore, package_runtime
 from orchestrator.runtime.llama_server import LocalLLMRuntime
+from tests.audit_double import taken
 
 
 class Audit:
@@ -27,6 +28,7 @@ class Audit:
         self.entries, self.fails = [], fails
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fails:
             raise OSError("disk full")
         self.entries.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))

@@ -15,6 +15,7 @@ import pytest
 
 from orchestrator.utils import crawl_notice, ditto_notice
 from orchestrator.utils.localization import texts_in_every_form
+from tests.audit_double import taken
 
 NOTICES = {
     "crawl": (crawl_notice, crawl_notice.CrawlNotice, "crawl_notice.json",
@@ -96,6 +97,7 @@ class TestAcknowledgeAndAudit:
             self.rows, self.fail = [], fail
 
         def record(self, *args, **kwargs):
+            taken(*args, **kwargs)
             if self.fail:
                 raise self.fail
             self.rows.append((args, kwargs))

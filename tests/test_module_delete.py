@@ -135,7 +135,7 @@ def test_to_the_trash_moves_the_folder_and_the_values_and_audits_first(world):
     result, _ = world.delete(accept(world.plan(), "cli", "trash"), audit=audit)
     assert not result.failed and len(result.done) == 2 and len(result.trash_ids) == 2
     assert not folder.exists() and not values_file.exists()
-    assert [e["outcome"] for e in audit.entries][0] == "module_deleted"
+    assert [e["outcome"] for e in audit.entries][0] == "module_removed"
     assert "my-board" in json.dumps(audit.entries[0]["arguments"])
     for value in world.values.values():
         assert value not in json.dumps(audit.entries, default=str), "the audit holds no value"
@@ -281,7 +281,7 @@ def test_the_command_deletes_after_the_persons_yes(monkeypatch, tmp_path, world)
     assert result.exit_code == 0, result.output
     assert accepted_modes == [("trash", "permanent")]
     assert not folder.exists() and not modules_env.path_for(world.state, "my-board").exists()
-    assert audit.entries[0]["outcome"] == "module_deleted"
+    assert audit.entries[0]["outcome"] == "module_removed"
 
 
 def test_an_ai_has_no_tool_that_deletes_a_module():
@@ -346,6 +346,6 @@ def test_the_button_deletes_the_accepted_list_and_reads_the_registry_again(qapp,
     monkeypatch.setattr(deletion_dialog, "ask_deletion", lambda parent, plan, **kw: accept(plan, "gui", "trash"))
     dialog._delete()
     assert not (own / "MyBoard").exists() and not modules_env.path_for(state, "MyBoard").exists()
-    assert audit.entries[0]["outcome"] == "module_deleted"
+    assert audit.entries[0]["outcome"] == "module_removed"
     assert [dialog.table.item(r, 0).text() for r in range(dialog.table.rowCount())] == ["FromPack"]
     assert said and said[-1][0] == "information" and "MyBoard" in said[-1][1]

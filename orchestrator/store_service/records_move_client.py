@@ -17,7 +17,7 @@ after each. Nothing of the person's own is changed or deleted.
   from that look on their writers wait too (records_switch.own_change).
 - Lines of framework.log written meanwhile are handed in after the marker.
 
-The framework begins the move with part (4e-3); its records are used in the service from part (4e-2) on.
+The person begins it (records_move_flow.py); every reader and writer follows it (records_switch.py and its siblings).
 """
 
 import json

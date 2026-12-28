@@ -23,6 +23,7 @@ from orchestrator.runtime.device.trusted import TrustedDevice
 from orchestrator.runtime.profile import ProfileStore
 from test_device_runtime import (DEVUAN, HOST, LICENCE, PIN, POSIX, RK3566, BoardAudit, FakeDevice,
                                  FakeDeviceExecutor, FakeHostKey, FormatOnlyVerifier, board_builds, plan_for)
+from tests.audit_double import taken
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,6 +48,7 @@ class Audit:
         self.rows, self.fail = [], fail
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fail:
             raise OSError("audit log full")
         self.rows.append(dict(actor=actor, tool=tool, decision=decision, outcome=outcome, **kwargs))

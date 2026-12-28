@@ -119,11 +119,13 @@ TEXTS = {
         "move.snapshot.failed": "Not moved: {name}: {reason}",
         "move.old_copy.offer": "Your old copy stays in your own folder. [Delete the old copy...] shows its deletion "
                                "plan, now or later in {path:btn_knowledge_storage_delete_old}.",
-        "move.at_start.both": "Offered at start after the update: your knowledge base and your vault can move into the "
-                              "store service llmcf-store now. A move you do not start here is not asked at start "
-                              "again; {path:btn_knowledge_move} and {path:btn_secrets_move} offer them at any time.",
+        "move.at_start.several": "Offered at start after the update: what is ticked below can move into the store "
+                                 "service llmcf-store now. A move you do not start here is not asked at start again; "
+                                 "{path:btn_knowledge_move}, {path:btn_secrets_move} and {path:btn_logs_move} offer "
+                                 "them at any time.",
         "move.tick.knowledge": "Move my knowledge base",
         "move.tick.vault": "Move my vault",
+        "move.tick.records": "Move my records",
         "move.nothing_ticked": "Tick what should move first.",
         "vault.move.button": "Move into llmcf-store...",
         "vault.move.at_start": "Offered at start after the update: your vault can move into the store service "
@@ -556,12 +558,13 @@ TEXTS = {
         "move.snapshot.failed": "Nicht umgezogen: {name}: {reason}",
         "move.old_copy.offer": "Deine alte Kopie bleibt in deinem eigenen Ordner. [Alte Kopie löschen...] zeigt ihren "
                                "Löschplan, jetzt oder später unter {path:btn_knowledge_storage_delete_old}.",
-        "move.at_start.both": "Nach dem Update beim Start angeboten: Deine Wissensdatenbank und dein Tresor können jetzt "
-                              "in den Speicherdienst llmcf-store umziehen. Nach einem Umzug, den du hier nicht "
-                              "startest, wird beim Start nicht mehr gefragt; {path:btn_knowledge_move} und "
-                              "{path:btn_secrets_move} bieten sie jederzeit an.",
+        "move.at_start.several": "Nach dem Update beim Start angeboten: Was unten angehakt ist, kann jetzt in den "
+                                 "Speicherdienst llmcf-store umziehen. Nach einem Umzug, den du hier nicht startest, "
+                                 "wird beim Start nicht mehr gefragt; {path:btn_knowledge_move}, "
+                                 "{path:btn_secrets_move} und {path:btn_logs_move} bieten sie jederzeit an.",
         "move.tick.knowledge": "Meine Wissensdatenbank umziehen",
         "move.tick.vault": "Meinen Tresor umziehen",
+        "move.tick.records": "Meine Aufzeichnungen umziehen",
         "move.nothing_ticked": "Hake zuerst an, was umziehen soll.",
         "vault.move.button": "In llmcf-store umziehen...",
         "vault.move.at_start": "Nach dem Update beim Start angeboten: Dein Tresor kann jetzt in den Speicherdienst "

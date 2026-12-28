@@ -22,6 +22,7 @@ from orchestrator.Core.disk_plan import DiskCheck, DiskNeed, InsufficientSpace, 
 from orchestrator.Core.knowledge_snapshots import delete_snapshots, snapshot_plan
 from orchestrator.Core.trash import Trash, TrashError, restored_name, trash_folders
 from orchestrator.tools.registry import ToolContext, ToolError
+from tests.audit_double import taken
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -32,6 +33,7 @@ class Audit:
         self.fails = fails
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fails:
             raise OSError("disk full")
         self.entries.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))

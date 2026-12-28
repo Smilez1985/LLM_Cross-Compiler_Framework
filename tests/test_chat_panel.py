@@ -22,6 +22,7 @@ import pytest
 
 from conftest import POSIX_MODES_ONLY
 from orchestrator.Core.chat_feed import FeedEntry, FeedRefs, FeedSender, FeedStore, FeedWriteError, FeedWriter
+from tests.audit_double import taken
 
 pytestmark = pytest.mark.usefixtures("qapp")
 
@@ -41,6 +42,7 @@ class RecordingAudit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **fields):
+        taken(actor, tool, tier, decision, outcome, **fields)
         self.entries.append((actor, tool, outcome, fields))
         return len(self.entries)
 

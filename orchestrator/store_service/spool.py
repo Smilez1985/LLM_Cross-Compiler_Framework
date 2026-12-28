@@ -6,6 +6,7 @@ framework's log of each program (log_client.py). At most MAX_SPOOL bytes wait pe
 and the count is written as soon as there is room again. A file leaves the disk once the service took all of it.
 """
 
+import json
 import os
 import re
 import stat
@@ -14,7 +15,8 @@ from typing import Callable, Iterable, List, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.run_limits import MAX_LOG_PART
-from orchestrator.utils.atomic import remove_file, replace_file
+from orchestrator.utils import process_identity
+from orchestrator.utils.atomic import read_text, remove_file, replace_file
 from orchestrator.utils.helpers import redact_secrets
 
 MAX_SPOOL = 16 * 1024 * 1024
@@ -30,6 +32,21 @@ def set_aside(paths: Iterable[Path]) -> None:
             replace_file(path, path.with_name(path.name + ".unreadable"))
         except OSError:
             pass
+
+
+def left_behind(folder: Path, name: str) -> Tuple[int, int]:
+    """(the journals `name` (a pattern) of programs that are gone or whose run ended, the files set aside as not
+    readable) in a folder of waiting lines: what hand_in has not handed in yet. Reads only."""
+    left = 0
+    for path in folder.glob(name) if folder.is_dir() else ():
+        try:
+            journal = json.loads(read_text(path))
+            left += "ended" in journal or not process_identity.is_running(journal["pid"], journal["process_started"])
+        except FileNotFoundError:
+            continue   # handed in meanwhile
+        except (OSError, ValueError, KeyError, TypeError):
+            left += 1   # hand_in looks at it next
+    return left, sum(1 for _path in folder.glob("*.unreadable")) if folder.is_dir() else 0
 
 
 class LineSpool:

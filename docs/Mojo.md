@@ -129,7 +129,8 @@ not used: Mojo then says nothing about its engine or a conversion to it, and che
 On Linux and Windows the installer sets up the account `llmcf` and its service `llmcf-store`, which will own what an AI
 reads and learns from (the knowledge base, Ditto's archive, the secrets, the logs; they move into it in later versions).
 Mojo asks the service who you are and reads the answer (`store.service`, `store.account`, `store.identity`,
-`store.version`, `store.folder`, `store.move`, `store.vault`, `store.waiting`):
+`store.version`, `store.folder`, `store.move`, `store.vault`, `store.records`,
+`store.waiting`, `store.records_waiting`):
 
 - not set up (macOS, a checkout without the installer, a container) is an information: everything stays in your own
   account, as before;
@@ -154,7 +155,14 @@ Mojo asks the service who you are and reads the answer (`store.service`, `store.
 - Ditto's offers to the archive kept in your own state folder (`store_waiting/archive_offers`) while the service did
   not answer (`store.waiting`): an information says how many wait (they are handed in once it answers, each checked by
   the service then; at most 1000 are kept), and a kept offer that could not be read is a warning: it was set aside with
-  the suffix `.unreadable` and is never handed in ([decision](DESIGN.md#decision-round-155)).
+  the suffix `.unreadable` and is never handed in ([decision](DESIGN.md#decision-round-155));
+- whether your records (builds, jobs, fix proposals, benchmark results, the audit log and the framework's log) moved
+  into the service (`store.records`): an information while they are in your own account (with `llm-cli logs move`), and
+  after the move one line with when and how many, and which the service did not take;
+- records that wait in your state folder because the service did not answer when they were written
+  (`store.records_waiting`): an information says how many of which kind wait (they are handed in once it answers), and
+  one that could not be read is a warning: it was set aside with the suffix `.unreadable`
+  ([decision](DESIGN.md#decision-round-162)).
 
 ### The boards you trusted
 

@@ -12,6 +12,10 @@ any other text), Open Log Folder shows the folder. The row "Level of a part" is 
 `--reset` (utils/logging.set_part_level: saved, applied in this program at once) with the parts that have their own
 level beside it (`llm-cli logs levels`); it is shown when the window has the person's settings. Every text is plain
 text.
+
+With the framework, the window offers the move of the records into the store service (`llm-cli logs move`,
+store_service/records_move_flow.py) where it can happen, and after it the deletion plan of the old copy (`llm-cli logs
+delete-old`); which of the two applies is asked in a worker thread, since the service may not answer.
 """
 
 import threading
@@ -37,18 +41,22 @@ def choose_export_file(parent: Any, title: str, start: str, filters: str) -> str
 class FrameworkLogWindow(QDialog):
     """The framework's log: the CLI's filters, the entries, Export... and Open Log Folder."""
 
-    def __init__(self, log: Any, parent: Any = None, lang: Optional[str] = None, config: Any = None):
+    def __init__(self, log: Any, parent: Any = None, lang: Optional[str] = None, config: Any = None,
+                 framework: Any = None):
         super().__init__(parent)
         from orchestrator.gui.worker_relay import worker_relay
         self.log, self.folder, self.lang = log, Path(log.folder), lang or current_language()
         self.config = config   # the person's settings, for the levels per part (None: the row is not shown)
+        self.framework = framework   # for the move of the records (None: not offered)
         self.entries: List[dict] = []
         self._token: Optional[object] = None
+        self._ways_token: Optional[object] = None
         self.setObjectName("framework_log_window")
         self.setWindowTitle(self._t("logs.title"))
         self.resize(900, 560)
         layout = QVBoxLayout(self)
-        layout.addWidget(plain_label(self._t("logs.intro", path=self.log.place), self))
+        self.lbl_log_intro = plain_label(self._t("logs.intro", path=self.log.place), self)
+        layout.addWidget(self.lbl_log_intro)
         form = QFormLayout()
         self.cmb_log_level = QComboBox(self)
         self.cmb_log_level.setObjectName("cmb_log_level")
@@ -81,7 +89,12 @@ class FrameworkLogWindow(QDialog):
         self.btn_log_export = self._button("btn_log_export", "logs.export", self.export)
         self.btn_log_export.setToolTip(plain_tooltip(self._t("logs.export.tip")))
         self.btn_log_folder = self._button("btn_log_folder", "logs.folder", self.open_folder)
-        for button in (self.btn_log_refresh, self.btn_log_export, self.btn_log_folder):
+        self.btn_logs_move = self._button("btn_logs_move", "records.move.button", self.move_records)
+        self.btn_logs_delete_old = self._button("btn_logs_delete_old", "old.records.delete", self.delete_old_records)
+        for button in (self.btn_logs_move, self.btn_logs_delete_old):
+            button.setVisible(False)   # shown by _ask_ways where they apply
+        for button in (self.btn_log_refresh, self.btn_log_export, self.btn_log_folder, self.btn_logs_move,
+                       self.btn_logs_delete_old):
             row.addWidget(button)
         row.addStretch(1)
         layout.addLayout(row)
@@ -89,6 +102,38 @@ class FrameworkLogWindow(QDialog):
             layout.addLayout(self._part_level_row())
         worker_relay().done.connect(self._done, Qt.ConnectionType.QueuedConnection)
         self.refresh()
+        self._ask_ways()
+
+    def _ask_ways(self) -> None:
+        """Whether the records can move now and whether an old copy of them is left, asked off the GUI thread."""
+        if self.framework is None:
+            return
+        from orchestrator.gui.worker_relay import worker_relay
+        token, relay, framework = object(), worker_relay(), self.framework
+        self._ways_token = token
+
+        def run() -> None:
+            from orchestrator.store_service import records_move_flow as flow
+            try:
+                ways = not flow.why_not(framework), flow.old_copy_plan(framework) is not None
+            except Exception:  # noqa: BLE001 - neither is offered when that cannot be told
+                ways = False, False
+            relay.done.emit(token, ways)
+        threading.Thread(target=run, name="logs-move-ways", daemon=True).start()
+
+    def move_records(self) -> None:
+        """The records' move into llmcf-store in its own window (`llm-cli logs move`); the log follows it."""
+        from orchestrator.gui.knowledge_move_dialog import RECORDS, run_one_move_dialog
+        run_one_move_dialog(self, self.framework, RECORDS, self.lang)
+        self.lbl_log_intro.setText(self._t("logs.intro", path=self.log.place))
+        self.refresh()
+        self._ask_ways()
+
+    def delete_old_records(self) -> None:
+        """The deletion plan of the old copy of the records (`llm-cli logs delete-old`)."""
+        from orchestrator.gui.knowledge_move_dialog import RECORDS, delete_old_copy
+        delete_old_copy(self, self.framework, self.lang, RECORDS)
+        self._ask_ways()
 
     def _t(self, key: str, **values: Any) -> str:
         return ui_text(key, self.lang, **values)
@@ -177,6 +222,11 @@ class FrameworkLogWindow(QDialog):
         threading.Thread(target=run, name="framework-log", daemon=True).start()
 
     def _done(self, token: object, result: Any) -> None:
+        if token is self._ways_token:
+            self._ways_token = None
+            for button, offered in zip((self.btn_logs_move, self.btn_logs_delete_old), result):
+                button.setVisible(offered)
+            return
         if token is not self._token:
             return
         self._token = None

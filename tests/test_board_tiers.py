@@ -22,6 +22,7 @@ from orchestrator.Core.community_pack import BoardSigner
 from orchestrator.remote import gate, key_tiers, openssh_switch, pairing
 from orchestrator.remote.transport import Result
 from orchestrator.runtime.device import board_ops
+from tests.audit_double import taken
 
 POSIX = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None,
                            reason="the gate is a POSIX sh program; Windows runners have no /bin/sh to run it")
@@ -350,6 +351,7 @@ class _Audit:
         self.rows = []
 
     def record(self, actor, tool, *args, **kwargs):
+        taken(actor, tool, *args, **kwargs)
         self.rows.append((actor, tool, args[2] if len(args) > 2 else "", kwargs.get("arguments", {})))
 
 

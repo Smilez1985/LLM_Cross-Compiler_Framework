@@ -21,6 +21,7 @@ from typing import Any, Dict, cast
 import pytest
 
 from test_device_runtime import PIN, RK3566, FakeHostKey
+from tests.audit_double import taken
 
 HOST = "192.0.2.61"
 
@@ -36,6 +37,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.rows.append(dict(actor=actor, tool=tool, decision=decision, outcome=outcome, **kwargs))
 
 

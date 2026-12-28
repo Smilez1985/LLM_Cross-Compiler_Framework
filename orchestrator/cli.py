@@ -223,7 +223,7 @@ def _offer_installation_take_over(config: Any) -> None:
 
 # Commands that never begin the move by themselves: the MCP server and the editors' agent (they serve AIs and editors,
 # never a person at a terminal) and the move itself.
-_NO_MOVE_AT_START = (("mcp",), ("acp",), ("knowledge", "move"), ("secrets", "move"))
+_NO_MOVE_AT_START = (("mcp",), ("acp",), ("knowledge", "move"), ("secrets", "move"), ("logs", "move"))
 
 
 def _output_at_terminal() -> bool:
@@ -235,11 +235,11 @@ def _output_at_terminal() -> bool:
 
 
 def _offer_move_at_start(ctx: "FrameworkContext") -> None:
-    """Parts (2d-3c) and (3e-3) of the account llmcf (DESIGN rounds 156 and 160): at the first command at a terminal
-    after the update, the moves into llmcf-store begin by themselves, the knowledge base's first, then the vault's, with
-    the same questions as `llm-cli knowledge move` and `llm-cli secrets move`, before the command runs. Never without a
-    terminal (scripts, Ditto, the MCP server), never one the person answered no to (due_at_start of either flow); a
-    problem never stops the command."""
+    """Parts (2d-3c), (3e-3) and (4e-3) of the account llmcf (DESIGN rounds 156, 160 and 162): at the first command at
+    a terminal after the update, the moves into llmcf-store begin by themselves, the knowledge base's first, then the
+    vault's, then the records', with the same questions as `llm-cli knowledge move`, `llm-cli secrets move` and
+    `llm-cli logs move`, before the command runs. Never without a terminal (scripts, Ditto, the MCP server), never one
+    the person answered no to (due_at_start of each flow); a problem never stops the command."""
     try:
         if not (_interactive() and _output_at_terminal()):
             return
@@ -247,7 +247,7 @@ def _offer_move_at_start(ctx: "FrameworkContext") -> None:
         words = tuple(current.command_path.split()[1:]) if current is not None else ()
         if any(words[:len(prefix)] == prefix for prefix in _NO_MOVE_AT_START):
             return
-        from orchestrator.store_service import move_flow, vault_move_flow
+        from orchestrator.store_service import move_flow, records_move_flow, vault_move_flow
         if move_flow.due_at_start(ctx.framework_manager):
             console.print("[bold]Your knowledge base can move into the store service llmcf-store now[/bold] (offered "
                           "at start until you answer no; 'llm-cli knowledge move' offers it at any time).")
@@ -256,6 +256,10 @@ def _offer_move_at_start(ctx: "FrameworkContext") -> None:
             console.print("[bold]Your vault can move into the store service llmcf-store now[/bold] (offered at start "
                           "until you answer no; 'llm-cli secrets move' offers it at any time).")
             _run_vault_move_cli(ctx)
+        if records_move_flow.due_at_start(ctx.framework_manager):
+            console.print("[bold]Your records can move into the store service llmcf-store now[/bold] (offered at start "
+                          "until you answer no; 'llm-cli logs move' offers it at any time).")
+            _run_records_move_cli(ctx)
     except click.exceptions.Abort:
         raise   # Ctrl+C or the end of input at its questions: the command stops, as at any question
     except Exception as e:  # noqa: BLE001 - the move at start never stops a command
@@ -3846,7 +3850,7 @@ def secrets_delete_old(ctx: FrameworkContext):
     """Delete the old vault in your own folder after its move into llmcf-store: exactly what you confirm in a
     terminal, to the trash or for good"""
     ctx.require_framework()
-    if not _delete_old_copy_cli(ctx, vault=True):
+    if not _delete_old_copy_cli(ctx, "vault"):
         sys.exit(1)
 
 
@@ -3884,7 +3888,7 @@ def _run_vault_move_cli(ctx: FrameworkContext) -> bool:
     if flow.old_copy_plan(fm) is not None:
         if click.confirm("Look at the deletion plan of your old vault now? (Later: 'llm-cli secrets delete-old')",
                          default=False):
-            _delete_old_copy_cli(ctx, vault=True)
+            _delete_old_copy_cli(ctx, "vault")
         else:
             console.print("Your old vault stays in your own folder; 'llm-cli secrets delete-old' offers its deletion "
                           "at any time.")
@@ -7740,6 +7744,73 @@ def logs_levels(ctx: FrameworkContext, as_json: bool):
         console.print(f"{escape(part)}: {level}")
 
 
+@logs.command('move')
+@pass_context
+def logs_move(ctx: FrameworkContext):
+    """Move your records (builds with their logs, jobs, fix proposals, benchmark results, the audit log, the
+    framework's log) into the store service llmcf-store, once you confirm it in a terminal; your old copy stays until
+    you delete it"""
+    ctx.require_framework()
+    if not _run_records_move_cli(ctx):
+        sys.exit(1)
+
+
+@logs.command('delete-old')
+@pass_context
+def logs_delete_old(ctx: FrameworkContext):
+    """Delete the old copy of your records in your own folders after their move into llmcf-store: exactly what you
+    confirm in a terminal, to the trash or for good"""
+    ctx.require_framework()
+    if not _delete_old_copy_cli(ctx, "records"):
+        sys.exit(1)
+
+
+def _run_records_move_cli(ctx: FrameworkContext) -> bool:
+    """The records' move into llmcf-store with the person's answers at a terminal (DESIGN round 162, part 4e-3): the yes
+    to the move, progress, what the service did not take, and the deletion plan of the old copy (the default is no).
+    False when it did not happen because of a problem (it says why)."""
+    from orchestrator.Core.deletion import size_text
+    from orchestrator.store_service import records_move_flow as flow
+    fm = ctx.framework_manager
+    offer = flow.offer(fm)
+    if offer is None:
+        console.print(escape(flow.why_not(fm) or "The move is not offered here now."))
+        return flow.moved(fm)
+    console.print(f"Your records ({size_text(offer.own_bytes)} in your own folders) move into the store service "
+                  "llmcf-store: your build requests, your builds with their logs, your jobs, the fix proposals of AI "
+                  "apps, your benchmark results, the audit log and the framework's log. Everything is handed over and "
+                  "compared there. After it no program of your account changes what Mojo, Ditto and AI apps read in "
+                  "them. Your old copy stays as it is until you delete it.")
+    if not _interactive():
+        console.print("[yellow]Nothing was moved: the move needs your answer at a terminal ('llm-cli logs move')."
+                      "[/yellow]")
+        return True
+    if not click.confirm("Move your records into llmcf-store now?", default=False):
+        flow.decline_at_start()   # not begun at start again
+        console.print("Nothing was moved. 'llm-cli logs move' offers it again.")
+        return True
+    try:
+        with console.status("Moving your records...") as status:
+            marker = flow.run_move(
+                fm, lambda phase, done, total: status.update(escape(flow.phase_text(phase, done, total))))
+    except (flow.RecordsMoveFailed, flow.NoMove) as e:
+        console.print(f"[red]Nothing was moved: {escape(str(e))}[/red]")
+        return False
+    console.print(f"[green]Moved: your records are kept in llmcf-store now ({flow.moved_count(marker)} entries "
+                  "compared).[/green]")
+    left_out = flow.not_taken_text(marker)
+    if left_out:
+        console.print(f"[yellow]Not taken by the service, still in your old copy only: {escape(left_out)}[/yellow]")
+    if flow.old_copy_plan(fm) is not None:
+        if click.confirm("Look at the deletion plan of the old copy now? (Later: 'llm-cli logs delete-old')",
+                         default=False):
+            _delete_old_copy_cli(ctx, "records")
+        else:
+            console.print("Your old copy stays in your own folders; 'llm-cli logs delete-old' offers its deletion at "
+                          "any time.")
+    return True
+
+
 # ============================================================================
 # MOJO (the health check: Mojo Oracle looks, Mojo Miracle repairs; round 6 design 7, round 7 items 11', M', T)
 # ============================================================================
@@ -8738,24 +8809,26 @@ def knowledge_storage_delete_old(ctx: FrameworkContext):
         console.print("[green]Deleted: the old knowledge base storage[/green]")
 
 
-def _delete_old_copy_cli(ctx: FrameworkContext, vault: bool = False) -> bool:
-    """The old copy in the person's own folder after the move into llmcf-store (DESIGN rounds 156 and 160), of the
-    knowledge base or of the `vault`: its deletion plan, and exactly what the person confirms at a terminal is deleted
-    (trash first). False when nothing could be deleted because of a problem (it says why)."""
+def _delete_old_copy_cli(ctx: FrameworkContext, what: str = "knowledge") -> bool:
+    """The old copy in the person's own folder after the move into llmcf-store (DESIGN rounds 156, 160 and 162), of the
+    "knowledge" base, of the "vault" or of the "records": its deletion plan, and exactly what the person confirms at a
+    terminal is deleted (trash first). False when nothing could be deleted because of a problem (it says why)."""
     from orchestrator.Core.deletion import PlanChanged
-    from orchestrator.store_service import move_flow, vault_move_flow
-    flow: Any = vault_move_flow if vault else move_flow
+    from orchestrator.store_service import move_flow, records_move_flow, vault_move_flow
+    flow: Any
+    flow, moves, old, again = {
+        "knowledge": (move_flow, "", "old copy of your knowledge base", "llm-cli knowledge storage delete-old"),
+        "vault": (vault_move_flow, "vault", "old vault", "llm-cli secrets delete-old"),
+        "records": (records_move_flow, "records", "old copy of your records", "llm-cli logs delete-old")}[what]
     plan = flow.old_copy_plan(ctx.framework_manager)
     if plan is None:
-        if vault and not flow.moved(ctx.framework_manager):
-            console.print("Your vault did not move into llmcf-store; there is no old one to delete.")
+        if moves and not flow.moved(ctx.framework_manager):
+            console.print(f"Your {moves} did not move into llmcf-store; there is no old one to delete.")
         else:
-            console.print(f"There is no {'old vault' if vault else 'old copy of your knowledge base'} in your own "
-                          "folder (it is deleted already).")
+            console.print(f"There is no {old} in your own folder (it is deleted already).")
         return True
-    accepted = confirm_deletion(plan, title=("Your old vault" if vault else "The old copy of your knowledge base")
-                                + ", before the move into llmcf-store",
-                                again="llm-cli secrets delete-old" if vault else "llm-cli knowledge storage delete-old")
+    accepted = confirm_deletion(plan, title=("Your old vault" if what == "vault" else f"The {old}")
+                                + ", before the move into llmcf-store", again=again)
     if accepted is None:
         return True
     try:

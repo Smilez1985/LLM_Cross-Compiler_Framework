@@ -315,6 +315,7 @@ DeletionKind = Literal["artifact", "model_file", "download", "knowledge_snapshot
                        "build_log",  # a build's kept log (Core/build_logs.py, llm-cli build logs delete)
                        "job_record",  # an ended job's record (Core/job_service.py, llm-cli jobs delete)
                        "credential_vault",  # the old vault after its move into llmcf-store (store_service/vault_move_flow.py)
+                       "framework_records",  # the old copy of the moved records (store_service/records_move_flow.py)
                        "knowledge_collection"]  # a collection of the knowledge base, emptied by `knowledge clear`
 DELETION_KINDS: Tuple[str, ...] = get_args(DeletionKind)
 # Docker's own objects have no host path; every other item is listed with its full path.

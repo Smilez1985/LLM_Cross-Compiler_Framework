@@ -42,6 +42,23 @@ TEXTS = {
         "logs.part_level.none": "No part has its own level.",
         "logs.part_level.list": "Own levels: {levels}",
         "logs.part_level.failed": "The level was not set: {reason}",
+        "records.move.button": "Move into llmcf-store...",
+        "records.move.at_start": "Offered at start after the update: your records can move into the store service "
+                                 "llmcf-store now. If you close this window without starting the move, it is not asked "
+                                 "at start again; {path:btn_logs_move} offers it at any time.",
+        "records.move.intro": "Your records ({size} in your own folders) move into the store service llmcf-store: your "
+                              "build requests, your builds with their logs, your jobs, the fix proposals of AI apps, "
+                              "your benchmark results, the audit log and the framework's log. Everything is handed "
+                              "over and compared there. After it no program of your account changes what Mojo, Ditto "
+                              "and AI apps read in them. Your old copy stays as it is until you delete it.",
+        "records.move.done": "Moved: your records are kept in llmcf-store now ({n} entries compared).",
+        "records.move.not_taken": "Not taken by the service, still in your old copy only: {what}",
+        "records.move.failed": "Your records were not moved: {reason}",
+        "records.move.old.offer": "The old copy of your records stays in your own folders. [Delete the old copy of the "
+                                  "records...] shows its deletion plan, now or later in {path:btn_logs_delete_old}.",
+        "old.records.delete": "Delete the old copy of the records...",
+        "old.records.title": "The old copy of your records",
+        "old.records.none": "There is no old copy of your records in your own folders (it is deleted already).",
     },
     "de": {
         "logs.menu": "Framework-Log...",
@@ -80,5 +97,26 @@ TEXTS = {
         "logs.part_level.none": "Kein Teil hat eine eigene Stufe.",
         "logs.part_level.list": "Eigene Stufen: {levels}",
         "logs.part_level.failed": "Die Stufe wurde nicht gesetzt: {reason}",
+        "records.move.button": "In llmcf-store umziehen...",
+        "records.move.at_start": "Nach dem Update beim Start angeboten: Deine Aufzeichnungen können jetzt in den "
+                                 "Speicherdienst llmcf-store umziehen. Schließt du dieses Fenster, ohne den Umzug zu "
+                                 "starten, wird beim Start nicht mehr gefragt; {path:btn_logs_move} bietet ihn "
+                                 "jederzeit an.",
+        "records.move.intro": "Deine Aufzeichnungen ({size} in deinen eigenen Ordnern) ziehen in den Speicherdienst "
+                              "llmcf-store um: deine Build-Anfragen, deine Builds mit ihren Logs, deine Jobs, die "
+                              "Lösungsvorschläge der KI-Apps, deine Benchmark-Ergebnisse, das Audit-Log und das Log "
+                              "des Frameworks. Alles wird übergeben und dort verglichen. Danach ändert kein Programm "
+                              "deines Kontos, was Mojo, Ditto und KI-Apps darin lesen. Deine alte Kopie bleibt, wie "
+                              "sie ist, bis du sie löschst.",
+        "records.move.done": "Umgezogen: Deine Aufzeichnungen liegen jetzt in llmcf-store ({n} Einträge verglichen).",
+        "records.move.not_taken": "Vom Dienst nicht angenommen, nur noch in deiner alten Kopie: {what}",
+        "records.move.failed": "Deine Aufzeichnungen sind nicht umgezogen: {reason}",
+        "records.move.old.offer": "Die alte Kopie deiner Aufzeichnungen bleibt in deinen eigenen Ordnern. [Alte Kopie "
+                                  "der Aufzeichnungen löschen...] zeigt ihren Löschplan, jetzt oder später unter "
+                                  "{path:btn_logs_delete_old}.",
+        "old.records.delete": "Alte Kopie der Aufzeichnungen löschen...",
+        "old.records.title": "Die alte Kopie deiner Aufzeichnungen",
+        "old.records.none": "In deinen eigenen Ordnern gibt es keine alte Kopie deiner Aufzeichnungen (sie ist schon "
+                            "gelöscht).",
     },
 }

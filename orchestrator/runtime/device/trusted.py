@@ -33,7 +33,7 @@ from orchestrator.remote.address import Endpoint, host_shaped, valid_port, valid
 from orchestrator.remote.trust import FINGERPRINT, TrustStore
 from orchestrator.remote.trust import device_id_for as device_id_for_fp
 from orchestrator.utils.file_lock import file_lock
-from orchestrator.utils.actors import is_person
+from orchestrator.utils.actors import confirm_channel, is_person
 from orchestrator.utils.fields import dict_field
 
 DEVICES_FILE = "devices.json"
@@ -537,7 +537,7 @@ def record_trusted_device(state_dir: Path, host: str, port: int, user: str, key:
             audit.record(actor or via, "device_trusted", "external", "ask", "ok",
                          arguments={"device_id": device.device_id, "fingerprint": device.fingerprint,
                                     "paired": device.paired},
-                         approved=True, extra={"confirm_channel": f"framework-{via}", "answer": "accepted"})
+                         approved=True, extra={"confirm_channel": confirm_channel(via), "answer": "accepted"})
         except Exception:  # noqa: BLE001 - logged by the audit log itself
             pass
     return device

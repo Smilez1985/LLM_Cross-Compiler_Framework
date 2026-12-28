@@ -21,6 +21,7 @@ from orchestrator.store_service.forwarder import (REDACTED, Forwarder, Scrubber,
                                                   vet_addresses)
 from orchestrator.store_service.secret_store import AUDIT_FILE, BadRequest, SecretHost
 from orchestrator.store_service.secrets_client import ServiceSecrets
+from tests.audit_double import taken
 
 ALICE = Caller("alice", "4242", "uid", pid=4711)
 # Made by concatenation: nothing key-shaped stands in the repository.
@@ -250,6 +251,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, arguments=None, detail=""):
+        taken(actor, tool, tier, decision, outcome, arguments=arguments, detail=detail)
         self.entries.append((tool, arguments, detail))
 
 

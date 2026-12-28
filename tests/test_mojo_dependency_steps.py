@@ -22,6 +22,7 @@ from orchestrator.Core.mojo.repairs import REPAIRS, repair_for
 from orchestrator.Core.mojo.repairs import dependencies as repair
 from orchestrator.Core.mojo.repairs.engine import apply_repair
 from orchestrator.Core.mojo.runner import Mojo
+from tests.audit_double import taken
 
 HEX = "0123456789abcdef"
 WHEEL = "".join(random.Random("wheel").choices(HEX, k=64))
@@ -39,6 +40,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.entries.append((actor, tool, decision, outcome))
         return len(self.entries)
 

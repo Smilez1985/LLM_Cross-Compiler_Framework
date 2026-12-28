@@ -44,7 +44,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
-from orchestrator.utils.actors import is_person
+from orchestrator.utils.actors import confirm_channel, is_person
 
 logger = get_logger("AcpHosts")
 
@@ -526,7 +526,7 @@ class AgentStore:
             raise RuntimeError("The audit log is not available, so nothing was changed.")
         try:
             audit.record(actor, "acp_agent", "framework", "person", outcome, approved=True, arguments=arguments,
-                         detail=detail, extra={"answered_by": "person", "confirm_channel": f"framework-{actor}",
+                         detail=detail, extra={"answered_by": "person", "confirm_channel": confirm_channel(actor),
                                                **extra})
         except Exception:  # noqa: BLE001 - the reason could name a host path
             raise RuntimeError("The audit log cannot record this, so nothing was changed.") from None

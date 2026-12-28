@@ -131,6 +131,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `mojo` | Check the installation (Mojo Oracle) and repair what can be repaired safely (Mojo Miracle) |
 | `doctor` | The old name of `mojo`, with its options of 3.0.0 |
 | `logs show` / `logs export` | The newest entries of the framework's log / the log written to a file |
+| `logs move` / `logs delete-old` | Move your records (builds, jobs, logs, audit log) into the store service `llmcf-store` / delete the old copy after it, with your answers at a terminal |
 | `jobs list` / `jobs delete` | The records of ended jobs with their size / delete the ones you pick |
 | `update` | Update the framework: the checkout you installed from moves forward, then its installer runs again with the newest compatible dependencies |
 | `launcher status` / `install` / `remove` | The start entry that opens the GUI without a terminal (the Linux application-menu entry, the Windows Start-menu shortcut): show it, create or repair it, remove your own |
@@ -393,6 +394,55 @@ In the GUI: **Help > Framework Log...** shows the same entries with the same cho
 newest entries), **Export...** writes the entries of that choice to a file (a `.json` name is JSON), **Open Log
 Folder** shows the folder, and the row **Level of a part** sets (**Set Level**) and removes (**Reset**) a part's own
 level, with the parts that have one beside it.
+
+### logs move
+
+```
+llm-cli logs move
+```
+
+Moves your records into the store service `llmcf-store` ([decision](DESIGN.md#decision-round-162)): your build requests,
+your builds with their full logs, your jobs, the fix proposals of AI apps, your benchmark results, the audit log and
+`framework.log`. It is offered where the service is set up and answers and your records did not move yet; a build that
+still runs holds it back until its end. Otherwise it says why not. It says how large your records are, then asks ("No"
+is the default). The service compares the number and the checksum of everything with what was sent and takes it over in
+one step; a move that breaks off leaves everything as it was (exit code 1). A record the service does not take is named
+and stays in the old copy.
+
+After the move your records are written and read in the service, by the GUI, the CLI, Mojo, Ditto and AI apps alike, and
+programs that were already running follow without a new start. What was recorded before the move is marked as such and
+teaches Ditto's archive nothing new. Last the command offers the deletion plan of the old copy ("No" is the default;
+later with [`logs delete-old`](#logs-delete-old)). Without a terminal nothing is asked and nothing moves.
+
+**At start, by itself:** as with [`knowledge move`](#knowledge-move), until you answer no; your no is kept in
+`records_move_offer.json` in your state folder. A move that failed, a build that held it back, or Ctrl+C at a question is
+no answer.
+
+In the GUI: **Help > Framework Log... > Move into llmcf-store...** (shown while the move is offered).
+
+```bash
+llm-cli logs move
+```
+
+### logs delete-old
+
+```
+llm-cli logs delete-old
+```
+
+After the move, the deletion plan of the old copy in your own folders: the build requests, the build records and logs,
+the jobs, the fix proposals, the benchmark results, the old audit log and the old `framework.log` files. It says which
+records are only there because the service did not take them. You choose the items, and the trash or deletion for good;
+exactly that is deleted, and it is written to the audit log in the service first. When the old copy changed since the
+plan was shown, nothing is deleted. Audit logs you put aside earlier stay. Exit code 1 when something could not be
+deleted.
+
+In the GUI: **Help > Framework Log... > Delete the old copy of the records...** (shown after the move while an old copy
+is there).
+
+```bash
+llm-cli logs delete-old
+```
 
 ---
 

@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 from conftest import REPO_ROOT
+from tests.audit_double import taken
 
 POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 BOARD = "192.0.2.40"
@@ -235,6 +236,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.rows.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
 
 

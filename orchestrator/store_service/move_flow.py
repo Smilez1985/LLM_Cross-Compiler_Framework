@@ -38,7 +38,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, ContextManager, Dict, Generator, List, Optional, Sequence
+from typing import Any, Callable, ContextManager, Dict, Generator, List, Optional, Sequence, Tuple
 
 from orchestrator.store_service import client
 from orchestrator.store_service.marker import NOT_MOVED, OWN, SERVICE, own_folder, where
@@ -259,7 +259,7 @@ def _start_record(record: str) -> Path:
 
 def declined_at_start(record: str = START_RECORD) -> bool:
     """Whether the person answered no to the move begun at start (it is then not begun at start again). `record`: the
-    file of that no; the vault's move has its own (vault_move_flow.py)."""
+    file of that no; the vault's and the records' moves have their own (vault_move_flow.py, records_move_flow.py)."""
     try:
         data = json.loads(_start_record(record).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -286,7 +286,7 @@ def due_at_start(framework: Any) -> bool:
 
 
 def due(record: str, reason_not: Callable[[], str]) -> bool:
-    """due_at_start for either move: no kept no (`record`), and no reason not to offer it. Never raises."""
+    """due_at_start for every move: no kept no (`record`), and no reason not to offer it. Never raises."""
     if declined_at_start(record):
         return False
     try:
@@ -392,11 +392,14 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
 
 
 def delete_accepted(accepted: Any, plan_again: Callable[[List[str]], Any], hold: Callable[[], ContextManager[None]], *,
-                    name: str, tool: str, kind: str, state_dir: Path, trash: Any, audit: Any) -> OldCopyDeletion:
-    """The deletion of an old copy after a move, of the knowledge base (above) and of the vault (vault_move_flow.py):
+                    name: str, tool: str, kind: str, state_dir: Path, trash: Any, audit: Any,
+                    root_of: Optional[Callable[[Path], Tuple[Path, str]]] = None) -> OldCopyDeletion:
+    """The deletion of an old copy after a move, of the knowledge base (above), of the vault (vault_move_flow.py) and of
+    the records (records_move_flow.py):
     exactly the items the person accepted (Core/deletion.py), into the trash or for good, in the GUI or at a terminal.
     The plan is built again first (`plan_again`) and must be the accepted one (PlanChanged otherwise); the deletion is
-    audited before anything goes; `hold` holds the old copy's locks (a RuntimeError of it: nothing is deleted)."""
+    audited before anything goes; `hold` holds the old copy's locks (a RuntimeError of it: nothing is deleted).
+    `root_of`: the data folder an item lies in with its name for the trash, where that is not the state folder."""
     from orchestrator.Core.deletion import kept_reason, require_person, require_same
     from orchestrator.utils.actors import is_person
     from orchestrator.utils.atomic import remove_file, remove_tree
@@ -422,7 +425,8 @@ def delete_accepted(accepted: Any, plan_again: Callable[[List[str]], Any], hold:
             path = Path(item.full_path)
             try:
                 if accepted.mode == "trash":
-                    entry = trash.move(kind, path, state_dir, "state", item.speaking_name, accepted, accepted.actor)
+                    root, label = root_of(path) if root_of is not None else (state_dir, "state")
+                    entry = trash.move(kind, path, root, label, item.speaking_name, accepted, accepted.actor)
                     result.trash_ids.append(entry.id)
                 elif path.is_dir() and not path.is_symlink():
                     left = remove_tree(path)

@@ -2413,6 +2413,11 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   with the hosts it may be sent to and is read back before it counts as moved, and from then on no program of your
   account reads a value; the service puts your keys into the requests itself. Programs that were running follow without
   a new start, and the old vault stays until you delete it (Delete the old vault... or `llm-cli secrets delete-old`).
+  Your records move the same way (Help > Framework Log... > Move into llmcf-store... or `llm-cli logs move`; in the same
+  window at start, [decision](DESIGN.md#decision-round-162)): builds with their full logs, jobs, fix proposals of AI
+  apps, benchmark results, the audit log and the framework's log, so no program of your account changes what Mojo and
+  Ditto learn from; what was recorded before the move is marked, and the old copy stays until you delete it
+  (`llm-cli logs delete-old`).
   The uninstaller removes the
   service always and the account after a yes of its own, never while the service is still there; the data stay, and a
   new installation makes the account again and gives them to it.

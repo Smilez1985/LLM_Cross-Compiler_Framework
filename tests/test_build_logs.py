@@ -16,6 +16,7 @@ from orchestrator.Core.build_store import OwnBuilds
 from orchestrator.Core.build_logs import BuildLog, kept_logs, logs_dir, logs_of
 from orchestrator.Core.builder import BuildProgress, BuildStatus
 from orchestrator.Core.deletion import PlanChanged, accept
+from tests.audit_double import taken
 
 TOKEN = "hf_" + "a" * 34   # made by concatenation: nothing key-shaped stands in the repository
 
@@ -25,6 +26,7 @@ class Audit:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

@@ -22,6 +22,7 @@ from conftest import REPO_ROOT
 pytest.importorskip("PySide6")
 
 from test_device_runtime import DEVUAN, POSIX, RK3566, FakeHostKey  # noqa: E402
+from tests.audit_double import taken
 
 
 class Audit:
@@ -29,6 +30,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.rows.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
 
 

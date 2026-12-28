@@ -18,6 +18,7 @@ from test_cli_builds import invoke_plain
 
 from orchestrator.runtime.bundle import generator as gen
 from orchestrator.runtime.bundle import service
+from tests.audit_double import taken
 
 
 # --- a stored board and the CLI around it -----------------------------------------------------------------------------
@@ -230,6 +231,7 @@ class Audit:
         self.rows = []
 
     def record(self, *args, **kw):
+        taken(*args, **kw)
         self.rows.append((args, kw))
 
 

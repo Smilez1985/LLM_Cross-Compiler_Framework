@@ -107,6 +107,8 @@ MOUSE_LABELS = {
     "models_tab": (None, "main.tab.models"),
     "btn_trash_restore": ("act_file_trash", "trash.restore"),
     "btn_trash_delete": ("act_file_trash", "trash.delete"),
+    "btn_logs_move": ("act_framework_log", "records.move.button"),   # DESIGN round 162, part 4e-3
+    "btn_logs_delete_old": ("act_framework_log", "old.records.delete"),
     "btn_mojo_miracle": ("act_mojo_health", "mojo.miracle.button"),
     "btn_mojo_check_board": ("act_mojo_health", "mojo.boards.pick"),
 }
@@ -146,6 +148,8 @@ STEPS = (
     Step("hf.access", person_only="third_party", program="Hugging Face", url="https://huggingface.co/settings/tokens"),
     Step("window.open", person_only="permission"),
     Step("log.folder", person_only="permission"),
+    # the move asks its questions itself (store_service/records_move_flow.py): never run for the person
+    Step("records.move", cli="logs move", person_only="permission", target="btn_logs_move"),
 )
 
 TEXTS = {
@@ -184,6 +188,7 @@ TEXTS = {
         "step.hf.access": "Sign in to Hugging Face and accept the model's conditions on its page",
         "step.window.open": "Open the framework window",
         "step.log.folder": "Look at the framework's log",
+        "step.records.move": "Move the framework's records into the store service llmcf-store",
     },
     "de": {
         "step.mojo.oracle": "Die Installation mit Mojo prüfen",
@@ -224,6 +229,7 @@ TEXTS = {
         "step.hf.access": "Bei Hugging Face anmelden und auf der Seite des Modells seine Bedingungen akzeptieren",
         "step.window.open": "Das Framework-Fenster öffnen",
         "step.log.folder": "Das Protokoll des Frameworks ansehen",
+        "step.records.move": "Die Aufzeichnungen des Frameworks in den Speicherdienst llmcf-store umziehen",
     },
 }
 

@@ -25,6 +25,7 @@ from orchestrator.Core.mojo.findings import MojoReport, Severity
 
 from tests.conftest import give_test_toolbox
 from tests.file_modes import MODE_555, MODE_644, MODE_755
+from tests.audit_double import taken
 
 POSIX = pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
 
@@ -34,6 +35,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         from orchestrator.tools.audit import AuditLog
         AuditLog._extra(outcome, kwargs.get("extra"))
         self.entries.append(dict(actor=actor, tool=tool, decision=decision, outcome=outcome, **kwargs))

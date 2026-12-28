@@ -124,7 +124,7 @@ def delete_module(roots: Sequence[Path], own: Path, name: str, accepted: Any, st
         raise RuntimeError("The audit log is not available, so the module was not deleted.")
     target_id, folder = module_folder(roots, own, name)
     try:
-        audit.record(accepted.actor, "modules", "framework", "person", "module_deleted", approved=True,
+        audit.record(accepted.actor, "modules", "framework", "person", "module_removed", approved=True,
                      arguments={"target": target_id, "items": len(accepted.plan.items), "bytes": accepted.plan.total_bytes,
                                 "mode": accepted.mode},
                      detail=f"module {target_id} " + ("moved to the trash" if accepted.mode == "trash"

@@ -22,6 +22,7 @@ from orchestrator.runtime.build import source as source_module
 from orchestrator.runtime.llama_server import LocalRuntimeError
 
 from test_runtime_selfbuilt import CATALOG, PIN, machine, no_source, runtime  # noqa: F401
+from tests.audit_double import taken
 
 GUI = REPO_ROOT / "orchestrator" / "gui"
 GIB = 1024 ** 3
@@ -92,6 +93,7 @@ def framework(tmp_path):
             self.rows = []
 
         def record(self, *a, **k):
+            taken(*a, **k)
             self.rows.append((a, k))
             return len(self.rows)
     config = SimpleNamespace(user_state_dir=tmp_path / "state", get=lambda key, default=None: default)

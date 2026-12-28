@@ -26,6 +26,7 @@ from orchestrator.runtime.device import board_clock, board_packages
 from orchestrator.runtime.profile import ProfileStore
 from tests.hosts import url_host
 from orchestrator.utils.helpers import safe_extract_tar
+from tests.audit_double import taken
 
 POSIX = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None or shutil.which("tar") is None
                            or shutil.which("sha256sum") is None, reason="needs a POSIX sh, tar and sha256sum")
@@ -463,6 +464,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.rows.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
 
 

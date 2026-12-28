@@ -33,6 +33,7 @@ from orchestrator.runtime.runtime_mode import LeftoversChanged, RuntimeModeError
 from system_tools import link_tools
 from test_runtime_selfbuilt import (APU, CATALOG, PIN, Z1, Engine, FakeExecutor, FakeVerifier,  # noqa: F401
                                     machine, no_source, toolchain)
+from tests.audit_double import taken
 
 assert PIN is not None, "the catalogue pins the llama.cpp source"
 VERSION = f"version: 0.6.0 (build {PIN.build_number}, commit {PIN.commit[:8]})\nbuilt with GNU 13.3.0\n"
@@ -246,6 +247,7 @@ class Audit:
         self.rows, self.fail = [], fail
 
     def record(self, actor, tool, tier, decision, outcome, **kw):
+        taken(actor, tool, tier, decision, outcome, **kw)
         if self.fail:
             raise OSError("disk full")
         self.rows.append({"actor": actor, "tool": tool, "outcome": outcome, **kw})

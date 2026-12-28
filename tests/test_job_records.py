@@ -15,6 +15,7 @@ from orchestrator.Core.deletion import PlanChanged, accept
 from orchestrator.Core.job_service import OUTCOMES, JobError, JobService
 from orchestrator.schemas.job_kinds import JobKind, JobState
 from orchestrator.tools.spec import DeletionPlan
+from tests.audit_double import taken
 
 
 class Audit:
@@ -22,6 +23,7 @@ class Audit:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

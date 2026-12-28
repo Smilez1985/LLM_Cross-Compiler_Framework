@@ -20,6 +20,7 @@ import pytest
 from conftest import NO_POSIX_BASH, REPO_ROOT, posix_shell
 from model_files import gguf_bytes, write_gguf
 from test_build_stages import Image, _script
+from tests.audit_double import taken
 
 needs_bash = pytest.mark.skipif(os.name == "nt" or posix_shell("bash") is None, reason=NO_POSIX_BASH)
 ROCKCHIP = REPO_ROOT / "targets" / "Rockchip"
@@ -231,6 +232,7 @@ class _Audit:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

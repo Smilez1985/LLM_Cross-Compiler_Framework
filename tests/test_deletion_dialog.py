@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QTableWidget, QTableWidgetItem  # noqa: E402
 
 from orchestrator.Core.deletion import choose  # noqa: E402
 from orchestrator.tools.spec import DeletionItem, DeletionPlan  # noqa: E402
+from tests.audit_double import taken
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -139,6 +140,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.entries.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
         return len(self.entries)
 

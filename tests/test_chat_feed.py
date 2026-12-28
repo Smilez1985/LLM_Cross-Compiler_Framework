@@ -28,6 +28,7 @@ from orchestrator.Core.chat_feed import (CONVERSATION_KINDS, FEED_KINDS, RECORD_
 from orchestrator.tools import signing
 from orchestrator.tools.signing import SignatureError, sign, sign_row, verify, verify_row
 from tests.file_modes import MODE_644
+from tests.audit_double import taken
 
 KEY = b"k" * 32          # stands in for the audit key from the keyring (tests build no real credential)
 OTHER_KEY = b"o" * 32
@@ -60,6 +61,7 @@ class RecordingAudit:
         self.entries, self.fail = [], fail
 
     def record(self, actor, tool, tier, decision, outcome, **fields):
+        taken(actor, tool, tier, decision, outcome, **fields)
         if self.fail:
             raise OSError("the audit database is read-only")
         self.entries.append((actor, tool, outcome, fields))

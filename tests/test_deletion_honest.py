@@ -13,6 +13,7 @@ import pytest
 
 from orchestrator.Core import deletion
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
+from tests.audit_double import taken
 
 
 def _stuck_remove_tree(stuck_name="stuck.bin"):
@@ -32,6 +33,7 @@ class _Audit:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

@@ -52,7 +52,7 @@ from orchestrator.tools.tool_windows import MAX_STEPS, STEP_ID_RE, WINDOW_ID_RE 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.untrusted import sanitize_untrusted
-from orchestrator.utils.actors import is_person
+from orchestrator.utils.actors import confirm_channel, is_person
 
 logger = get_logger("ChatFeed")
 
@@ -1088,7 +1088,7 @@ class FeedStore:
                                             "hidden_records": plan.hidden_records},
                                  detail=f"{plan.rows} chat rows deleted, {plan.hidden_records} records hidden",
                                  extra={"deletion_sha256": plan.sha256(), "answered_by": "person",
-                                        "confirm_channel": f"framework-{actor}"})
+                                        "confirm_channel": confirm_channel(actor)})
                 except Exception as e:   # the reason without a host path (an OSError's text names its file)
                     raise FeedWriteError("audit", f"The audit log cannot record the clear "
                                                   f"({redact_secrets(_reason(e))}); nothing was deleted.") from None

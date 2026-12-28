@@ -15,6 +15,7 @@ from orchestrator.Core.mojo.views import miracle_acts, oracle_rows, plan_steps
 from test_edge_store import backend  # noqa: F401 - the fixture
 from test_rag import make_rag  # noqa: F401 - the fixture
 from test_zoo import World, pack_bytes
+from tests.audit_double import taken
 
 PAGE = {"source": "https://docs.example.com/npu", "content": "Run the model on the NPU of the board.", "metadata": {}}
 CODE = "community.knowledge.untagged"
@@ -25,6 +26,7 @@ class Audit:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

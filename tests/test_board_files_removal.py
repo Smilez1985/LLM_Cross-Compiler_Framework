@@ -14,6 +14,7 @@ from orchestrator.Core.deletion import AcceptedDeletion, PlanChanged, accept
 from orchestrator.Core.trash import Trash
 from orchestrator.runtime.device.person_steps import BOARD_FILE_WHAT, board_files_plan, remove_board_files
 from orchestrator.runtime.profile import ProfileStore
+from tests.audit_double import taken
 
 DEVICE = "1" * 16
 
@@ -23,6 +24,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.entries.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
         return len(self.entries)
 

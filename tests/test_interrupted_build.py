@@ -13,6 +13,7 @@ import pytest
 
 from orchestrator.Core import interrupted_build as ib
 from orchestrator.Core.deletion import AcceptedDeletion, PlanChanged, accept
+from tests.audit_double import taken
 
 POSIX = pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
 
@@ -22,6 +23,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.entries.append(dict(actor=actor, tool=tool, decision=decision, outcome=outcome, **kwargs))
         return len(self.entries)
 

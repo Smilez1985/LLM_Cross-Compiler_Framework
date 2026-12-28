@@ -17,6 +17,7 @@ from orchestrator.remote import gate
 from orchestrator.runtime.device import board_ops  # noqa: F401 - defines the board operations
 from orchestrator.runtime.device import board_clock, person_steps
 from orchestrator.runtime.profile import ProfileStore
+from tests.audit_double import taken
 
 POSIX = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None, reason="needs a POSIX sh")
 DEVICE = "0123456789abcdef"
@@ -27,6 +28,7 @@ class Audit:
         self.rows, self.fail = [], fail
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fail:
             raise OSError("audit log full")
         self.rows.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))

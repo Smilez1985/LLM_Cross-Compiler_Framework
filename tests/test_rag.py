@@ -18,6 +18,7 @@ from orchestrator.rag.chunking import build_preamble, chunk_document, normalized
 from orchestrator.rag.embeddings import SparseVec
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from tests.knowledge_clear import clear_knowledge  # noqa: E402
+from tests.audit_double import taken
 
 # Words of one group share a dimension, so the fake "understands" synonyms across EN/DE; any other word
 # (error codes, flags) is invisible to it. Real semantics are not the point, deterministic ones are.
@@ -390,6 +391,7 @@ class TestCollections:
             entries = []
 
             def record(self, *args, **kwargs):
+                taken(*args, **kwargs)
                 self.entries.append((args, kwargs))
 
         rag = make_rag()

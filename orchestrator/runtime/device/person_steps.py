@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from orchestrator.remote.errors import RemoteFailure
 from orchestrator.utils.next_steps import WithSteps
-from orchestrator.utils.actors import is_person
+from orchestrator.utils.actors import confirm_channel, is_person
 
 # The question before the systemd unit is allowed (CLI and GUI ask exactly this; "No" is the default).
 SUDO_QUESTION = ("The systemd unit is written to /etc/systemd/system and enabled with sudo on the device (sudo -n: it "
@@ -1116,7 +1116,7 @@ def save_ssh_block(state_dir: Path, plan: SshBlockPlan, *, via: str, knowingly: 
             log.record(actor or via, "ssh_config_changed", "framework", "ask", "ok",
                        arguments={"lines": len(plan.new), "removed": not plan.new,
                                   "jump_or_command": bool(plan.knowingly), "accepted_as_is": accepting},
-                       approved=True, extra={"confirm_channel": f"framework-{via}", "answer": "accepted"})
+                       approved=True, extra={"confirm_channel": confirm_channel(via), "answer": "accepted"})
         except Exception:  # noqa: BLE001 - the file holds the person's change; the log reports its own failure
             pass
     return path
@@ -1180,7 +1180,7 @@ def change_clock_answer(store: Any, device_id: str, yes: bool, *, audit: Any, vi
                       clock_answered_at=(stamp_now or (lambda: board_clock.stamp(time.time())))())
         # without its record in the audit log there is no answer (record_consent raises: nothing is saved)
         record_consent(audit, CLOCK_CONSENT[0], {"device": device_id, "answer": new.clock_from_pc},
-                       CLOCK_CONSENT[1], channel=f"framework-{via}")
+                       CLOCK_CONSENT[1], channel=confirm_channel(via))
         store.save_deploy_settings(device_id, new.as_dict())
     except (SettingsError, ValueError, OSError, RuntimeError):
         return None

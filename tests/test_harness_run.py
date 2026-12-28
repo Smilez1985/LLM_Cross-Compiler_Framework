@@ -22,6 +22,7 @@ from orchestrator.runtime.bundle import generator as gen
 from orchestrator.runtime.bundle import harness as hz
 from orchestrator.runtime.bundle import harness_run as hr
 from test_llmcf_install import helper_binary, sudo_on_path  # noqa: F401 - the fake board's fixtures
+from tests.audit_double import taken
 
 pytestmark = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None,
                                 reason="the fake board runs llmcf's gate and the watch in POSIX sh")
@@ -77,6 +78,7 @@ class Audit:
         self.rows = []
 
     def record(self, actor, tool, tier, decision, outcome, **kw):
+        taken(actor, tool, tier, decision, outcome, **kw)
         self.rows.append((actor, tool, outcome, kw))
         return len(self.rows)
 

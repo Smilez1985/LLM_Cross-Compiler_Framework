@@ -61,10 +61,12 @@ WHAT = {"artifact": "built model", "model_file": "model file", "knowledge_snapsh
         "build_dependency": "pinned build dependency", "bundle": "board bundle",
         "acp_agent": "ACP agent folder", "f16_intermediate": "kept F16 intermediate",
         "model_archive": "model archive taken in", "board_files": "stored board file", "job_record": "job record",
-        "build_log": "build log", "credential_vault": "old vault file"}
+        "build_log": "build log", "credential_vault": "old vault file",
+        "framework_records": "old copy of your records"}
 EntryKind = Literal["artifact", "model_file", "knowledge_snapshot", "module", "pack", "runtime_build",
                     "deploy_package", "knowledge_store", "build_dependency", "bundle", "acp_agent", "f16_intermediate",
-                    "model_archive", "board_files", "job_record", "build_log", "credential_vault"]
+                    "model_archive", "board_files", "job_record", "build_log", "credential_vault",
+                    "framework_records"]
 # Names that keep their double suffix when a restored copy needs another name.
 _SUFFIXES = (".jsonl.gz", ".tar.gz", ".zip", ".gguf", ".rkllm", ".rknn", ".onnx", ".bin", ".safetensors")
 

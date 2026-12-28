@@ -23,6 +23,7 @@ from conftest import REPO_ROOT, posix_shell
 from orchestrator.runtime.build import deps, recipe
 from orchestrator.runtime.build.deps import (DEPENDENCIES, Dependency, DependencyCache, DependencyError,
                                              DependencyMissing, Fetcher)
+from tests.audit_double import taken
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 needs_bash = pytest.mark.skipif(os.name == "nt" or posix_shell("bash") is None, reason="needs bash")
@@ -395,6 +396,7 @@ class _Audit:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

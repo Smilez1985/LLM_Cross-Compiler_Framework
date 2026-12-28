@@ -34,6 +34,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from orchestrator.remote import gate
 from orchestrator.remote.gate import define
+from orchestrator.utils.actors import confirm_channel
 
 logger = logging.getLogger(__name__)
 
@@ -274,7 +275,8 @@ def _audit(audit: Any, tool: str, device_id: str, *, via: str, actor: str, outco
         return
     try:
         audit.record(actor, tool, "external", "ask", outcome, arguments=dict(arguments, device_id=device_id),
-                     approved=True, detail=detail, extra={"confirm_channel": f"framework-{via}", "answer": "accepted"})
+                     approved=True, detail=detail,
+                     extra={"confirm_channel": confirm_channel(via), "answer": "accepted"})
     except Exception:  # noqa: BLE001 - logged by the audit log itself
         pass
 

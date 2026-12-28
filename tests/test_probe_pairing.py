@@ -33,6 +33,7 @@ from orchestrator.runtime.probe_service import HardwareProbes
 from orchestrator.runtime.profile import parse_profile
 from orchestrator.runtime.scan_steps import KIT_PAIR_DIR, export_probe_kit, import_probe
 from orchestrator.utils import ssh_trust
+from tests.audit_double import taken
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tests" / "fixtures" / "hardware_probe"
@@ -48,6 +49,7 @@ class Log:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

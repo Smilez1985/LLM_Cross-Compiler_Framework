@@ -20,6 +20,7 @@ from orchestrator.rag.embeddings import SparseVec
 from orchestrator.rag.errors import KnowledgeBaseError
 from test_rag import DOCS, FakeEmbedder, ingest_all, make_rag  # noqa: F401  (make_rag is a fixture)
 from tests.knowledge_clear import clear_knowledge  # noqa: E402
+from tests.audit_double import taken
 
 ALIAS = "framework_knowledge"
 DIM = 4
@@ -541,6 +542,7 @@ class Audit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         self.entries.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))
 
 

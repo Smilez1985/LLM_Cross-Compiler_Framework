@@ -48,7 +48,7 @@ from typing import Any, Callable, Dict, Optional, Set, Tuple
 
 from orchestrator.remote.address import Endpoint, stored_address, valid_host, valid_port
 from orchestrator.remote.trust import PAIRING_WAYS, KeyCheck, TrustStore, device_id_for, host_entry, load_host_keys
-from orchestrator.utils.actors import PERSON_ACTORS, is_person
+from orchestrator.utils.actors import PERSON_ACTORS, confirm_channel, is_person
 
 _LOCK = ".known_hosts.lock"
 
@@ -89,7 +89,7 @@ def trust_presented_key(store: TrustStore, endpoint: Endpoint, key: Any, *, via:
     try:
         log.record(actor or via, "host_key_trusted", "external", "ask", "ok",
                    arguments={"device_id": device_id_for(fp), "fingerprint": fp, "key_type": key.get_name()},
-                   approved=True, extra={"confirm_channel": f"framework-{via}",
+                   approved=True, extra={"confirm_channel": confirm_channel(via),
                                          "answer": "pinned" if pinned else "accepted"})
     except Exception:  # noqa: BLE001 - logged by the audit log itself
         pass
@@ -212,7 +212,7 @@ def _step(audit: Any, via: str, tool: str, arguments: Dict[str, Any], status: st
         return
     try:
         log.record(via or "user", tool, "external", "ask", status, arguments=arguments, approved=status == "ok",
-                   detail=detail, extra={"confirm_channel": f"framework-{via or 'user'}"})
+                   detail=detail, extra={"confirm_channel": confirm_channel(via)})
     except Exception:  # noqa: BLE001 - logged by the audit log itself
         pass
 
@@ -479,7 +479,7 @@ def replace_key(store: TrustStore, plan: KeyReplacement, *, via: str, audit: Any
                                   "changed. Look at the board again.", "stale")
         try:
             log.record(actor or via, "host_key_replaced", "external", "ask", "ok", arguments=arguments,
-                       approved=True, extra={"confirm_channel": f"framework-{via}", "answer": "accepted"})
+                       approved=True, extra={"confirm_channel": confirm_channel(via), "answer": "accepted"})
         except Exception as e:  # noqa: BLE001 - without its record there is no change
             raise KeyReplaceError(f"The change could not be written to the audit log ({e.__class__.__name__}); "
                                   "nothing was changed.", "audit") from None
@@ -492,7 +492,7 @@ def replace_key(store: TrustStore, plan: KeyReplacement, *, via: str, audit: Any
             try:
                 log.record(actor or via, "host_key_replaced", "external", "ask", "error", arguments=arguments,
                            approved=True, detail=f"known_hosts could not be written ({e.__class__.__name__})",
-                           extra={"confirm_channel": f"framework-{via}", "answer": "accepted"})
+                           extra={"confirm_channel": confirm_channel(via), "answer": "accepted"})
             except Exception:  # noqa: BLE001 - logged by the audit log itself
                 pass
             raise KeyReplaceError(f"The framework's known_hosts could not be written ({e.__class__.__name__}).",
@@ -810,7 +810,7 @@ def complete_pairing(state_dir: Path, result: PairingResult, *, via: str, audit:
                      "way": result.way, "board": dict(result.board)}
         try:
             record_consent(log, "board_paired", arguments, "pairing during the hardware probe",
-                           channel=f"framework-{via}")
+                           channel=confirm_channel(via))
         except Exception as e:  # noqa: BLE001 - without its record there is no pairing
             raise PairingRefused(f"The pairing could not be written to the audit log ({e.__class__.__name__}); "
                                  "nothing was paired.", "audit") from None

@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from typing import Any, Dict, cast
 
 import pytest
+from tests.audit_double import taken
 
 paramiko = pytest.importorskip("paramiko")
 
@@ -510,6 +511,7 @@ class Audit:
         self.rows, self.fail = [], fail
 
     def record(self, actor, tool, tier, decision, outcome, arguments=None, approved=None, detail="", extra=None):
+        taken(actor, tool, tier, decision, outcome, arguments=arguments, approved=approved, detail=detail, extra=extra)
         if self.fail:
             raise RuntimeError("audit log locked")
         self.rows.append({"actor": actor, "tool": tool, "outcome": outcome, "arguments": arguments,

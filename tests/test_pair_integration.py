@@ -33,6 +33,7 @@ from orchestrator.remote.address import Endpoint, stored_address, valid_host
 from orchestrator.remote.pair_pake import FoundBoard
 from orchestrator.remote.trust import PAIRING_WAYS, TrustStore, pairing_overview, paired_boards
 from orchestrator.runtime import hardware_probe as probe
+from tests.audit_double import taken
 
 REPO = Path(__file__).resolve().parents[1]
 PROBE_SH = REPO / "scripts" / "hardware_probe.sh"
@@ -55,6 +56,7 @@ class Log:
         self.rows = []
 
     def record(self, *args, **kwargs):
+        taken(*args, **kwargs)
         self.rows.append((args, kwargs))
 
 

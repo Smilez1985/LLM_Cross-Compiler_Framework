@@ -41,6 +41,7 @@ from orchestrator.runtime.device.remote import (RemoteError, RemoteShell, board_
                                                 older_builds, read_facts, remove_older_builds, verify_on_device)
 from orchestrator.runtime.device.settings import DeploySettings, SettingsError
 from orchestrator.runtime.profile import ProfileStore, parse_profile, read_profile
+from tests.audit_double import taken
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "tests" / "fixtures" / "hardware_probe"
@@ -1092,6 +1093,7 @@ class BoardAudit:
         self.rows, self.fail = [], fail
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fail:
             raise OSError("audit log full")
         self.rows.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))

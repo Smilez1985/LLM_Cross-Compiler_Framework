@@ -23,6 +23,7 @@ from conftest import REPO_ROOT
 
 from orchestrator.Core import acp_common
 from orchestrator.Core.acp_editor_servers import EditorServers, describe_entry
+from tests.audit_double import taken
 
 
 # --- one helper set --------------------------------------------------------------------------------------------------
@@ -148,6 +149,7 @@ def _store(tmp_path, which):
 
     class Audit:
         def record(self, *a, **k):
+            taken(*a, **k)
             return 1
 
     return AgentStore(tmp_path / "home", config={"offline_mode": False}, audit=Audit(),

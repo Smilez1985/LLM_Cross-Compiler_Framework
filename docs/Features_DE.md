@@ -2655,7 +2655,12 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   [Entscheidung](DESIGN_DE.md#decision-round-160)): Jedes Geheimnis geht mit den Hosts, an die es gesendet werden darf, und
   wird zurückgelesen, bevor es als umgezogen gilt; von da an liest kein Programm deines Kontos einen Wert, und der Dienst
   setzt deine Schlüssel selbst in die Anfragen ein. Programme, die gerade laufen, folgen ohne neuen Start, und der alte
-  Tresor bleibt, bis du ihn löschst (Alten Tresor löschen... oder `llm-cli secrets delete-old`). Der Uninstaller entfernt
+  Tresor bleibt, bis du ihn löschst (Alten Tresor löschen... oder `llm-cli secrets delete-old`). Deine
+  Aufzeichnungen ziehen genauso um (Hilfe > Framework-Log... > In llmcf-store umziehen... oder `llm-cli logs move`; beim
+  Start im selben Fenster, [Entscheidung](DESIGN_DE.md#decision-round-162)): Builds mit ihren vollen Logs, Jobs,
+  Lösungsvorschläge von KI-Apps, Benchmark-Ergebnisse, das Audit-Log und das Log des Frameworks, sodass kein Programm
+  deines Kontos ändert, woraus Mojo und Ditto lernen; was vor dem Umzug aufgezeichnet wurde, ist gekennzeichnet, und die
+  alte Kopie bleibt, bis du sie löschst (`llm-cli logs delete-old`). Der Uninstaller entfernt
   den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
   noch da ist; die Daten bleiben, und eine neue Installation legt das Konto wieder an und gibt sie ihm.
 - **Embeddings:** lokal mit FastEmbed auf ONNX Runtime berechnet; das Modell wird einmal nach `models/embeddings/`

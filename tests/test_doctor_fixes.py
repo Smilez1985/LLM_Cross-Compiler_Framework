@@ -29,6 +29,7 @@ from orchestrator.Core.doctor import (Doctor, ImagePlanChanged, check_disk, chec
                                       framework_image_plan)
 from orchestrator.tools.registry import ToolContext
 from tests.file_modes import MODE_755
+from tests.audit_double import taken
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -112,6 +113,7 @@ class FakeAudit:
         self.entries = []
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fails:
             raise OSError("disk full")
         self.events.append(("audit", outcome))

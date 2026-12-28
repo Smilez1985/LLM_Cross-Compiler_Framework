@@ -238,8 +238,8 @@ class SecretsWindow(_Window):
 
     def _move(self) -> None:
         """The vault's move into llmcf-store in its own window (as `llmcf secrets move`); the list follows it."""
-        from orchestrator.gui.knowledge_move_dialog import run_vault_move_dialog
-        run_vault_move_dialog(self, self.framework, self.lang)
+        from orchestrator.gui.knowledge_move_dialog import VAULT, run_one_move_dialog
+        run_one_move_dialog(self, self.framework, VAULT, self.lang)
         self.reload()
 
     def _delete_old(self) -> None:

@@ -134,7 +134,7 @@ genutzt: Mojo sagt dann nichts über dessen Engine oder eine Umwandlung dorthin 
 Unter Linux und Windows richtet der Installer das Konto `llmcf` und seinen Dienst `llmcf-store` ein, die besitzen
 werden, was eine KI liest und woraus sie lernt (die Wissensbasis, Dittos Archiv, die Secrets, die Logs; sie ziehen in
 späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest die Antwort (`store.service`,
-`store.account`, `store.identity`, `store.version`, `store.folder`, `store.move`, `store.vault`,
+`store.account`, `store.identity`, `store.version`, `store.folder`, `store.move`, `store.vault`, `store.records`, `store.records_waiting`,
 `store.waiting`):
 
 - nicht eingerichtet (macOS, ein Checkout ohne Installer, ein Container) ist eine Information: Alles bleibt wie bisher
@@ -164,7 +164,15 @@ späteren Versionen dorthin um). Mojo fragt den Dienst, wer du bist, und liest d
   während der Dienst nicht antwortete (`store.waiting`): Eine Information sagt, wie viele warten (sie werden
   nachgereicht, sobald er antwortet, jedes dann vom Dienst geprüft; höchstens 1000 werden behalten), und ein
   behaltenes Angebot, das sich nicht lesen ließ, ist eine Warnung: Es wurde mit der Endung `.unreadable` beiseitegelegt
-  und wird nie nachgereicht ([Entscheidung](DESIGN_DE.md#decision-round-155)).
+  und wird nie nachgereicht ([Entscheidung](DESIGN_DE.md#decision-round-155));
+- ob deine Aufzeichnungen (Builds, Jobs, Lösungsvorschläge, Benchmark-Ergebnisse, das Audit-Log und das Log des
+  Frameworks) in den Dienst umgezogen sind (`store.records`): eine Information, solange sie in deinem eigenen Konto
+  liegen (mit `llm-cli logs move`), und nach dem Umzug eine Zeile mit dem Zeitpunkt, der Zahl und dem, was der Dienst
+  nicht angenommen hat;
+- Aufzeichnungen, die in deinem Zustandsordner warten, weil der Dienst beim Schreiben nicht antwortete
+  (`store.records_waiting`): Eine Information sagt, wie viele von welcher Art warten (sie werden nachgereicht, sobald er
+  antwortet), und eine, die sich nicht lesen ließ, ist eine Warnung: Sie wurde mit der Endung `.unreadable`
+  beiseitegelegt ([Entscheidung](DESIGN_DE.md#decision-round-162)).
 
 ### Die Boards, denen du vertraust
 

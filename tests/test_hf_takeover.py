@@ -18,6 +18,7 @@ from orchestrator.Core.hf_hub import HubFile
 from orchestrator.Core.trash import Trash, tree_size
 from orchestrator.tools.local_files import LocalFiles
 from test_hf_gui_download import CONFIG, OLD_COMMIT, WEIGHTS, WEIGHTS_SHA, git_blob_id, old_cache
+from tests.audit_double import taken
 
 if TYPE_CHECKING:
     from orchestrator.Core.framework import FrameworkManager
@@ -30,6 +31,7 @@ class Audit:
         self.entries, self.fails = [], fails
 
     def record(self, actor, tool, tier, decision, outcome, **kwargs):
+        taken(actor, tool, tier, decision, outcome, **kwargs)
         if self.fails:
             raise OSError("disk full")
         self.entries.append(dict(actor=actor, tool=tool, outcome=outcome, **kwargs))

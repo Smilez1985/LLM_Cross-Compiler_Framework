@@ -132,6 +132,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `mojo` | Die Installation prüfen (Mojo Oracle) und reparieren, was sich sicher reparieren lässt (Mojo Miracle) |
 | `doctor` | Der alte Name von `mojo`, mit seinen Optionen aus 3.0.0 |
 | `logs show` / `logs export` | Die neuesten Einträge des Logs des Frameworks / das Log in eine Datei geschrieben |
+| `logs move` / `logs delete-old` | Deine Aufzeichnungen (Builds, Jobs, Logs, Audit-Log) in den Speicherdienst `llmcf-store` umziehen / danach die alte Kopie löschen, mit deinen Antworten an einem Terminal |
 | `jobs list` / `jobs delete` | Die Datensätze beendeter Jobs mit ihrer Größe / die gewählten löschen |
 | `update` | Das Framework aktualisieren: Der Checkout, aus dem du installiert hast, wird vorgespult, dann läuft sein Installer erneut mit den neuesten passenden Abhängigkeiten |
 | `launcher status` / `install` / `remove` | Der Starteintrag, der die GUI ohne Terminal öffnet (der Eintrag im Linux-Anwendungsmenü, die Windows-Verknüpfung im Startmenü): zeigen, anlegen oder reparieren, den eigenen entfernen |
@@ -399,6 +400,57 @@ In der GUI: **Hilfe > Framework-Log...** zeigt dieselben Einträge mit derselben
 neueste Einträge), **Exportieren...** schreibt die Einträge dieser Auswahl in eine Datei (ein Name mit `.json` ist
 JSON), **Log-Ordner öffnen** zeigt den Ordner, und die Zeile **Stufe eines Teils** setzt (**Stufe setzen**) und
 entfernt (**Zurücksetzen**) die eigene Stufe eines Teils, mit den Teilen, die eine haben, daneben.
+
+### logs move
+
+```
+llm-cli logs move
+```
+
+Zieht deine Aufzeichnungen in den Speicherdienst `llmcf-store` um ([Entscheidung](DESIGN_DE.md#decision-round-162)):
+deine Build-Anfragen, deine Builds mit ihren vollen Logs, deine Jobs, die Lösungsvorschläge von KI-Apps, deine
+Benchmark-Ergebnisse, das Audit-Log und `framework.log`. Angeboten wird es, wo der Dienst eingerichtet ist und antwortet
+und deine Aufzeichnungen noch nicht umgezogen sind; ein Build, der noch läuft, hält es bis zu seinem Ende auf. Sonst
+sagt es, warum nicht. Es sagt, wie groß deine Aufzeichnungen sind, dann fragt es („Nein“ ist die Vorgabe). Der Dienst
+vergleicht Anzahl und Prüfsumme von allem mit dem, was gesendet wurde, und übernimmt es in einem Schritt; ein
+abgebrochener Umzug lässt alles, wie es war (Exit-Code 1). Eine Aufzeichnung, die der Dienst nicht annimmt, wird genannt
+und bleibt in der alten Kopie.
+
+Nach dem Umzug werden deine Aufzeichnungen im Dienst geschrieben und gelesen, von GUI, CLI, Mojo, Ditto und KI-Apps
+gleichermaßen, und Programme, die schon liefen, folgen ohne neuen Start. Was vor dem Umzug aufgezeichnet wurde, ist
+gekennzeichnet und lehrt Dittos Archiv nichts Neues. Zuletzt bietet der Befehl den Löschplan der alten Kopie an („Nein“
+ist die Vorgabe; später mit [`logs delete-old`](#logs-delete-old)). Ohne Terminal wird nichts gefragt und nichts zieht
+um.
+
+**Beim Start, von selbst:** wie bei [`knowledge move`](#knowledge-move), bis du Nein sagst; dein Nein wird in
+`records_move_offer.json` in deinem Zustandsordner festgehalten. Ein misslungener Umzug, ein Build, der ihn aufhielt,
+oder Strg+C bei einer Frage ist keine Antwort.
+
+In der GUI: **Hilfe > Framework-Log... > In llmcf-store umziehen...** (sichtbar, solange der Umzug angeboten wird).
+
+```bash
+llm-cli logs move
+```
+
+### logs delete-old
+
+```
+llm-cli logs delete-old
+```
+
+Nach dem Umzug der Löschplan der alten Kopie in deinen eigenen Ordnern: die Build-Anfragen, die Build-Aufzeichnungen und
+-Logs, die Jobs, die Lösungsvorschläge, die Benchmark-Ergebnisse, das alte Audit-Log und die alten Dateien von
+`framework.log`. Er sagt, welche Aufzeichnungen nur dort liegen, weil der Dienst sie nicht angenommen hat. Du wählst die
+Einträge und den Papierkorb oder das endgültige Löschen; genau das wird gelöscht und vorher ins Audit-Log im Dienst
+geschrieben. Hat sich die alte Kopie geändert, seit der Plan gezeigt wurde, wird nichts gelöscht. Audit-Logs, die du
+früher beiseitegelegt hast, bleiben. Exit-Code 1, wenn sich etwas nicht löschen ließ.
+
+In der GUI: **Hilfe > Framework-Log... > Alte Kopie der Aufzeichnungen löschen...** (sichtbar nach dem Umzug, solange
+eine alte Kopie da ist).
+
+```bash
+llm-cli logs delete-old
+```
 
 ---
 
