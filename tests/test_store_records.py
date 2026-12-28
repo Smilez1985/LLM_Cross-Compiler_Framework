@@ -209,10 +209,16 @@ def test_an_entry_s_own_note_of_fields_it_left_out_is_kept(audit):
     assert row["truncated"] == ["client", "reason_code", "uid"] and row["reason_code"] == "failed" and audit.check().intact
 
 
-@pytest.mark.parametrize("fields", [{"limit": -1}, {"limit": "5"}, {"limit": True}, {"before": -2}, {"offset": 2 ** 70}])
+@pytest.mark.parametrize("fields", [{"limit": -1}, {"limit": "5"}, {"limit": True}, {"before": "5"}, {"offset": 2 ** 70}])
 def test_a_page_is_asked_with_whole_numbers(service, fields):
     with pytest.raises(client.StoreRefused, match="whole number"):
         service("records.audit_entries", **fields)
+
+
+def test_a_page_starts_at_an_entry_or_after_a_number_of_them(service):
+    with pytest.raises(client.StoreRefused, match="do not go together"):
+        service("records.audit_entries", before=5, offset=1)
+    assert service("records.audit_entries", before=-2)["entries"] == [], "without an earlier log nothing is below 0"
 
 
 def test_many_entries_are_read_in_pages_that_new_entries_do_not_shift(audit, service, monkeypatch):

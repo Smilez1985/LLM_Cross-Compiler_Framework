@@ -45,6 +45,7 @@ service (RECORDS_MARKER, part 4e); until then the framework's records are the pe
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import sqlite3
@@ -53,7 +54,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller
@@ -71,6 +72,7 @@ WHOLE = ("proposal", "benchmark")       # kept whole at once
 _BUILD_ENDS = ("completed", "failed", "error", "cancelled", "interrupted")
 ENDS = {"request": _BUILD_ENDS, "build": _BUILD_ENDS,
         "job": ("done", "failed", "cancelled", "expired", "interrupted")}   # job_service.TERMINAL_STATES and the last
+UNKNOWN = "unknown"                     # the end of a moved build of which only the log was left
 _ANY_END = frozenset(end for ends in ENDS.values() for end in ends)
 SOURCES = ("computer", "board")         # where a benchmark was measured
 _ABOUT = {"proposal": "request_id", "benchmark": "source"}   # the fact a list can pick by
@@ -181,6 +183,28 @@ def _checked_proposal(facts: Dict[str, Any]) -> None:
         raise _refuse("the fix proposal is not valid") from None
     if dangerous_command(facts["manual_step"], facts["root_cause"], facts["summary"]):
         raise _refuse("the fix proposal contains a dangerous command")
+
+
+def moved_run(entry: Dict[str, Any]) -> Dict[str, Any]:
+    """An ended record from before the service (records_move.py), checked and redacted as a new one: its fields as
+    RunStore.take_moved takes them. `opened` and `ended` are the times its program named."""
+    kind, name = _named(entry)
+    facts = _fields(entry, "facts")
+    if kind == "proposal":
+        _checked_proposal(facts)
+    elif kind == "benchmark" and facts.get("source") not in SOURCES:
+        raise _refuse(f"facts.source must be one of {', '.join(SOURCES)}")
+    state: Dict[str, Any] = {}
+    if kind in KINDS:
+        gone = kind == "build" and entry.get("state") == {"status": UNKNOWN}
+        state = {"status": UNKNOWN} if gone else _state(entry, ends=True)
+    times = [entry.get(key) for key in ("opened", "ended")]
+    if kind in WHOLE:
+        times[1] = times[0]
+    if not all(_is_time(value) for value in times):
+        raise _refuse("opened and ended must be ISO times with their zone")
+    return {"kind": kind, "id": name, "facts": facts, "state": state, "opened": _utc(times[0]), "ended": _utc(times[1]),
+            "about": str(facts[_ABOUT[kind]]) if kind in _ABOUT else ""}
 
 
 class RunStore:
@@ -318,6 +342,25 @@ class RunStore:
                            (_json(state), now, now, reported_at, row["n"]))
         return protocol.answer(ended=now)
 
+    def take_moved(self, runs: Iterable[Dict[str, Any]], logs: Path) -> None:
+        """Keeps the runs of moved_run() marked as moved, in their order, each build with its log from `logs`. What a
+        move that broke off had kept is replaced."""
+        with self._lock, closing(self._db()) as db, db:
+            db.execute("DELETE FROM runs WHERE moved = 1")
+            for item in runs:
+                kind, name = item["kind"], item["id"]
+                run = 1 + int(db.execute("SELECT MAX(run) FROM runs WHERE kind = ? AND id = ?",
+                                         (kind, name)).fetchone()[0] or 0)
+                db.execute("INSERT INTO runs (kind, id, run, ticket, facts, state, opened, updated, ended, moved, pid, "
+                           "about) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, 1, 0, ?)",
+                           (kind, name, run, _json(item["facts"]), _json(item["state"]), item["opened"], item["ended"],
+                            item["ended"], item["about"]))
+                log = Path(logs) / f"{name}.log"
+                if kind == "build" and log.is_file():
+                    path = self._log_path(name, run)
+                    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    os.replace(log, path)
+
     # --- reading ----------------------------------------------------------------------------------------------------
 
     def _told(self, row: sqlite3.Row) -> Dict[str, Any]:
@@ -428,6 +471,10 @@ def _is_time(value: Any) -> bool:
         return False
 
 
+def _utc(value: Any) -> str:
+    return datetime.fromisoformat(value).astimezone(timezone.utc).isoformat(timespec="milliseconds")
+
+
 def _reported(request: Dict[str, Any]) -> Optional[str]:
     """When its program says it happened, for what is handed in late."""
     value = request.get("reported_at")
@@ -519,4 +566,5 @@ def unproved(folder: Path, offer: Any) -> str:
 
 
 __all__: List[str] = ["ENDS", "E_LIMIT", "KINDS", "LOGS_FOLDER", "MAX_FIELDS", "MAX_LOG_PART", "MAX_RUNS", "OPS",
-                      "RECORDS_MARKER", "RUNS_FILE", "RunStore", "SOURCES", "WHOLE", "answer", "max_state", "unproved"]
+                      "RECORDS_MARKER", "RUNS_FILE", "RunStore", "SOURCES", "UNKNOWN", "WHOLE", "answer", "max_state",
+                      "moved_run", "unproved"]

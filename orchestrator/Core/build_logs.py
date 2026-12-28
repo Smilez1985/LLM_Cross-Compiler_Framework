@@ -39,6 +39,7 @@ MAX_LINE = 64 * 1024             # characters of one line; a tool that never bre
 HEADER = "# "
 HEADER_FIELDS = ("build_id", "request_id", "model", "target", "format", "quantization", "started")
 MAX_HEADER = 16 * 1024
+MAX_FILE = HEAD_BYTES + TAIL_BYTES + SLACK_BYTES + 1024 * 1024   # no log file is larger, also of a build that broke off
 _BUILD_ID = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
 _LEFT_OUT = "[... {count} lines left out here: a build log keeps its first 4 and its last 12 MiB ...]\n"
 _LEFT_OUT_START = "[... "
@@ -266,4 +267,5 @@ def attempt_line(build_id: str) -> str:
     return f"===== {build_id} ====="
 
 
-__all__ = ["BuildLog", "KeptLog", "attempt_line", "joined_lines", "kept_logs", "lines_of", "logs_dir", "logs_of"]
+__all__ = ["BuildLog", "KeptLog", "MAX_FILE", "attempt_line", "joined_lines", "kept_logs", "lines_of", "logs_dir",
+           "logs_of"]

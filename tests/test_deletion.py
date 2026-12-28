@@ -76,7 +76,7 @@ RELEASED_NOTE = ("bookkeeping: the framework's own note that an uninstalled pack
 KNOWLEDGE_REPLACED = ("the knowledge base's own storage: a collection replaced by a restore, which saves the current "
                       "content as a snapshot first (round 5 b), and clear_knowledge_base, the person's `knowledge "
                       "clear` (the exact list, the active collection saved as a snapshot first, audited)")
-MOVE_STAGING = ("bookkeeping: the staging folder (knowledge_move) of a person's move into llmcf-store, which the "
+MOVE_STAGING = ("bookkeeping: the staging folder (knowledge_move, records_staged) of a person's move into llmcf-store, which the "
                 "service made itself for that move: let go of when a new move begins or once the move is finished "
                 "and its first snapshot is made, and an upload's own partial file started afresh or taken in "
                 "(DESIGN, the account llmcf: as built of (2d)); never the person's knowledge or snapshots")
@@ -366,6 +366,8 @@ DELETION_SITES = {
     ("orchestrator/store_service/move.py", "_upload"): MOVE_STAGING,
     ("orchestrator/store_service/waiting.py", "WaitingEntries.hand_in"): WAITING_OFFER,
     ("orchestrator/store_service/log_client.py", "_leave"): WAITING_OFFER,   # its journal, after its lines
+    ("orchestrator/store_service/records_move.py", "_Staged.__init__"): MOVE_STAGING,   # (4e-1) records_staged
+    ("orchestrator/store_service/records_move.py", "_Staged.drop"): MOVE_STAGING,
     ("orchestrator/store_service/spool.py", "LineSpool._drop_first"): WAITING_OFFER,   # lines the service took
     ("orchestrator/store_service/runs_client.py", "ServiceRun._send"): WAITING_OFFER,   # its journal, after the end
     ("orchestrator/store_service/run_store.py", "RunStore.delete"): PERSON,   # build records in the service (4b-2)

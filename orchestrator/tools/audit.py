@@ -24,7 +24,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Generator, List, Optional, Tuple
 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.next_steps import WithSteps
@@ -54,6 +54,7 @@ _SCHEMA = (
 _FIELDS = ("ts", "actor", "tool", "tier", "decision", "approved", "args_sha256", "args_preview", "outcome", "detail")
 _INSERT = ("INSERT INTO events (ts, actor, tool, tier, decision, approved, args_sha256, args_preview, outcome, detail, "
            "prev_hash, hash, key_id, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+_COLUMNS = ("id", *_FIELDS, "prev_hash", "hash", "key_id", "extra")
 GENESIS = "0" * 64
 UNKEYED = "unkeyed"
 
@@ -794,6 +795,27 @@ class AuditLog:
         finally:
             db.close()
 
+    @contextlib.contextmanager
+    def held(self) -> Generator[AuditCheck, None, None]:
+        """Holds every writer of the log back for the block and gives what its check finds: the log's move into the
+        store service (store_service/records_move_client.py), which rows_after() can read meanwhile."""
+        db = self._connect()
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            yield self._check(db)
+        finally:
+            _rollback(db)
+            db.close()
+
+    def rows_after(self, last_id: int, limit: int) -> List[Dict[str, Any]]:
+        """The entries after `last_id` with their stored columns, oldest first, at most `limit`."""
+        db = self._connect()
+        try:
+            return _dicts(db.execute(f"SELECT {', '.join(_COLUMNS)} FROM events WHERE id > ? ORDER BY id LIMIT ?",
+                                     (int(last_id), int(limit))))
+        finally:
+            db.close()
+
     def verify(self) -> Optional[int]:
         """None if the log is intact; else the first broken or missing entry (0 if no single entry is to blame)."""
         result = self.check()
@@ -871,3 +893,38 @@ class AuditLog:
                 except OSError:
                     pass
             db.close()
+
+
+class EarlierRows:
+    """Collects the entries of an earlier log in a file of its own at `path`, which AuditLog reads: the audit log from
+    before the store service (store_service/records_move.py). close() numbers them below 0, in their order, so the log
+    that follows never has the same number. It is no chain anyone continues: the hashes are kept as they were."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def _open(self) -> sqlite3.Connection:
+        db = sqlite3.connect(self.path, timeout=15)
+        for statement in _SCHEMA:
+            db.execute(statement)
+        return db
+
+    def add(self, rows: List[Dict[str, Any]]) -> List[int]:
+        """Adds rows with all their columns; the numbers of those whose number is taken already."""
+        if not rows:
+            return []
+        taken = []
+        with contextlib.closing(self._open()) as db, db:
+            for row in rows:
+                if not db.execute(f"INSERT OR IGNORE INTO events ({', '.join(_COLUMNS)}) VALUES "
+                                  f"({', '.join('?' * len(_COLUMNS))})", [row[c] for c in _COLUMNS]).rowcount:
+                    taken.append(int(row["id"]))
+        return taken
+
+    def close(self) -> int:
+        """Numbers the entries; how many there are (0: no file was made)."""
+        if not self.path.is_file():
+            return 0
+        with contextlib.closing(self._open()) as db, db:
+            db.execute("UPDATE events SET id = id - 1 - (SELECT MAX(id) FROM events) WHERE id > 0")
+            return int(db.execute("SELECT COUNT(*) FROM events").fetchone()[0])

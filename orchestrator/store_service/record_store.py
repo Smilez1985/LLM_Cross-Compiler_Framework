@@ -3,7 +3,8 @@
 The records an AI reads and learns from, in the store service `llmcf-store` (step (4) of the account llmcf,
 docs/DESIGN.md, Secrets, sign-in and accounts; decision round 162). Part (4a): the audit log of the tool calls. Part
 (4b-2), the records of builds, and part (4c), the jobs, fix proposals and benchmarks, are run_store.py; part (4d), the
-framework's log, is log_store.py. Their requests come through RecordHost too.
+framework's log, is log_store.py; part (4e-1), the move of the earlier records, is
+records_move.py. Their requests come through RecordHost too.
 
 The log is the framework's one audit log (tools/audit.AuditLog, a hash chain with an anchor), in the person's folder
 in the service's data (AUDIT_FILE), so no program of the person's account can write it. Its chain is an HMAC chain
@@ -38,18 +39,20 @@ import sqlite3
 import threading
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
-from orchestrator.store_service import log_store, protocol, run_store
+from orchestrator.store_service import log_store, protocol, records_move, run_store
 from orchestrator.store_service.channel import Caller
 from orchestrator.store_service.folders import folder_name
+from orchestrator.store_service.vault_move import MoveFailed
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.helpers import redact_secrets
 
 logger = logging.getLogger("llmcf-store")
 
 OPS = ("records.audit_append", "records.audit_entries", "records.audit_after", "records.audit_count",
-       "records.audit_check", "records.audit_uses", "records.audit_archive") + run_store.OPS + log_store.OPS
+       "records.audit_check", "records.audit_uses", "records.audit_archive") + run_store.OPS + log_store.OPS \
+    + records_move.OPS
 AUDIT_FILE = "tool-audit.sqlite"
 MAX_PAGE = 2000
 E_RECORDS = "records"     # the log cannot be used (its reason)
@@ -130,6 +133,28 @@ def checked_entry(entry: Any, reported_at: Any = None) -> Dict[str, Any]:
     return row
 
 
+def _earlier(folder: Path) -> Any:
+    """The audit log from before the service (records_move.py), None without one or before its move is done."""
+    from orchestrator.tools.audit import AuditLog
+    path = Path(folder) / records_move.EARLIER_AUDIT
+    return AuditLog(path) if path.is_file() and records_move.read_marker(folder) is not None else None
+
+
+def _entries(log: Any, earlier: Any, request: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The entries newest first: the chain's, then the earlier log's (numbers below 0, marked `earlier`)."""
+    limit, offset, before = min(_number(request, "limit", 100), MAX_PAGE), _number(request, "offset", 0), \
+        request.get("before")
+    if before is not None and (isinstance(before, bool) or not isinstance(before, int) or abs(before) >= 2 ** 63):
+        raise BadRequest("before must be a whole number, the number of an entry")
+    if before is not None and offset:
+        raise BadRequest("before and offset do not go together")
+    found = log.entries(limit, offset, before) if before is None or before > 0 else []
+    if earlier is not None and len(found) < limit:
+        skip = max(0, offset - log.count()) if offset else 0
+        found += [{**row, "earlier": True} for row in earlier.entries(limit - len(found), skip, before)]
+    return found
+
+
 class RecordHost:
     """The records of the persons the service serves (module text). `key_wrap` (protect, unprotect) is for the
     tests; the service uses its own (service_key.ServiceKeyHolder)."""
@@ -140,6 +165,7 @@ class RecordHost:
         self._logs: Dict[str, Any] = {}
         self._runs: Dict[str, run_store.RunStore] = {}
         self._framework_logs: Dict[str, log_store.FrameworkLogStore] = {}
+        self._moves = records_move.RecordMoves()
         self._lock = threading.Lock()
         self._late = threading.Lock()   # the look for a late entry's uid and its writing are one step
 
@@ -183,12 +209,16 @@ class RecordHost:
         try:
             if op in log_store.OPS:   # it stays usable while the audit log is not
                 return log_store.answer(self.framework_log(folder), op, request)
+            if op in records_move.OPS:
+                return self._moves.handle(caller, folder, request, self)
             log = self.audit(caller, folder)
             if op in run_store.OPS:
                 return run_store.answer(self.runs(folder), caller, op, request, log)
-            return self._answer(caller, log, op, request)
+            return self._answer(caller, log, op, request, _earlier(folder))
         except BadRequest as e:
             return protocol.failure(protocol.E_REFUSED, str(e))
+        except MoveFailed as e:
+            return protocol.failure(e.code, str(e))
         except LimitReached as e:
             return protocol.failure(run_store.E_LIMIT, str(e))
         except RecordsFailed as e:
@@ -197,26 +227,26 @@ class RecordHost:
             logger.warning(f"{op} for {caller.name} failed ({type(e).__name__}).")
             return protocol.failure(E_RECORDS, f"the records cannot be used ({type(e).__name__})")
 
-    def _answer(self, caller: Caller, log: Any, op: str, request: Dict[str, Any]) -> Dict[str, Any]:
+    def _answer(self, caller: Caller, log: Any, op: str, request: Dict[str, Any], earlier: Any) -> Dict[str, Any]:
         if op == "records.audit_append":
             return protocol.answer(id=self._append(log, request))
         if op == "records.audit_entries":
-            before = None if request.get("before") is None else _number(request, "before")
-            return protocol.answer(entries=log.entries(min(_number(request, "limit", 100), MAX_PAGE),
-                                                       _number(request, "offset", 0), before))
+            return protocol.answer(entries=_entries(log, earlier, request))
         if op == "records.audit_after":
             return protocol.answer(entries=log.entries_after(_number(request, "last_id"),
                                                              min(_number(request, "limit", 100), MAX_PAGE)))
         if op == "records.audit_count":
-            return protocol.answer(count=log.count())
+            return protocol.answer(count=log.count() + (earlier.count() if earlier else 0))
         if op == "records.audit_check":
             return protocol.answer(check=asdict(log.check()))
         if op == "records.audit_uses":
-            uses = {"grant": log.grant_uses, "delegation": log.delegation_uses}.get(str(request.get("of")))
-            if uses is None:
+            of, used = request.get("of"), str(request.get("id") or "")
+            if of not in ("grant", "delegation"):
                 raise BadRequest("of must be grant or delegation")
-            count, last = uses(str(request.get("id") or ""))
-            return protocol.answer(count=count, last=last)
+            uses = [one.grant_uses(used) if of == "grant" else one.delegation_uses(used)
+                    for one in (log, earlier) if one is not None]
+            return protocol.answer(count=sum(count for count, _last in uses),
+                                   last=max((last for _count, last in uses if last), default=None))
         if op == "records.audit_archive":
             return self._archive(caller, log, request)
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")

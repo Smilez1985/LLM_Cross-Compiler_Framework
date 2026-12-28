@@ -21,7 +21,7 @@ import secrets
 import threading
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.run_store import E_LIMIT, MAX_FIELDS, MAX_RUNS
@@ -29,6 +29,14 @@ from orchestrator.store_service.runs_client import RunsNotReached, ServiceRun, S
 
 GONE = "The program that ran this job ended before the job did."
 _FIXED = ("kind", "owner", "created")   # a job's facts; the rest of its outcome is its state
+
+
+def job_record(job: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """(facts, state) of a job as the service keeps them."""
+    from orchestrator.Core.job_service import outcome_of
+    outcome = outcome_of(job)
+    state = {key: value for key, value in outcome.items() if key not in (*_FIXED, "job_id", "state")}
+    return {key: outcome[key] for key in _FIXED}, {"status": outcome["state"], **state}
 
 
 class ServiceJobs:
@@ -39,18 +47,10 @@ class ServiceJobs:
         self._open: Dict[str, ServiceRun] = {}
         self._lock = threading.Lock()
 
-    @staticmethod
-    def _state(job: Any) -> Dict[str, Any]:
-        from orchestrator.Core.job_service import outcome_of
-        outcome = outcome_of(job)
-        state = {key: value for key, value in outcome.items() if key not in (*_FIXED, "job_id", "state")}
-        return {"status": outcome["state"], **state}
-
     def opened(self, job: Any) -> None:
         """Opens the record of a job that begins (RunsNotReached: it must not start)."""
-        from orchestrator.Core.job_service import outcome_of
-        outcome = outcome_of(job)
-        run = self.runs.open("job", job.job_id, {key: outcome[key] for key in _FIXED}, self._state(job))
+        facts, state = job_record(job)
+        run = self.runs.open("job", job.job_id, facts, state)
         with self._lock:
             self._open[job.job_id] = run
 
@@ -61,9 +61,9 @@ class ServiceJobs:
         if run is None:
             return
         if job.finished:
-            run.end(self._state(job))
+            run.end(job_record(job)[1])
         else:
-            run.update(self._state(job))
+            run.update(job_record(job)[1])
 
     @staticmethod
     def _outcome(record: Dict[str, Any]) -> Dict[str, Any]:
@@ -176,4 +176,4 @@ def _utc() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-__all__ = ["ServiceBenchmarks", "ServiceJobs", "ServiceProposals"]
+__all__ = ["ServiceBenchmarks", "ServiceJobs", "ServiceProposals", "job_record"]

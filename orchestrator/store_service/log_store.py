@@ -10,7 +10,8 @@ reader of the framework's own (utils/framework_log.py); only the service writes 
 - `records.log_append` {source, offset, text, late?}: {received, dropped}. `text` is whole lines, each one entry as
   utils/logging's JSON formatter makes it. `source` names the program's waiting file and `offset` counts the bytes it
   sent before, so a part sent again after a lost answer is not written twice. The service redacts each entry again and
-  adds its own time (`received_at`); `late` marks what another program found and handed in. A line that is no entry is
+  adds its own time (`received_at`); `late` marks what another program found and handed in; `moved` marks the lines from
+  before the service (records_move.py). A line that is no entry is
   dropped and counted.
 - `records.log_entries` {level, since?, until?, part, limit?}: {entries}, in the order of their time.
 
@@ -27,7 +28,7 @@ import threading
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.run_store import MAX_LOG_PART
@@ -41,7 +42,7 @@ SOURCE_DAYS = 90            # how long it is remembered how much of a source was
 MAX_DEPTH = 16
 _SOURCE = re.compile(r"[a-z0-9-]{8,64}")
 _TEXTS = ("timestamp", "level", "logger_name", "message")
-_OURS = ("received_at", "handed_in_late")
+_OURS = ("received_at", "handed_in_late", "moved")
 _TABLE = ("CREATE TABLE IF NOT EXISTS sources (source TEXT PRIMARY KEY, received INTEGER NOT NULL, "
           "updated TEXT NOT NULL)")
 
@@ -105,7 +106,8 @@ class FrameworkLogStore:
                 received = int(row[0]) if row is not None else 0
                 if offset + len(data) <= received:
                     return protocol.answer(received=received, dropped=0)
-                dropped = self._write(data[max(0, received - offset):], late=request.get("late") is True)
+                dropped = self._write(data[max(0, received - offset):],
+                                      {"handed_in_late": True} if request.get("late") is True else {})
                 received = offset + len(data)
                 now = datetime.now(timezone.utc)
                 with db:
@@ -114,8 +116,24 @@ class FrameworkLogStore:
                                ((now - timedelta(days=SOURCE_DAYS)).isoformat(),))
         return protocol.answer(received=received, dropped=dropped)
 
-    def _write(self, data: bytes, *, late: bool) -> int:
-        """Writes the entries of `data`; how many lines were none."""
+    def take_moved(self, text: Any) -> Tuple[int, int]:
+        """Adds lines of the person's own framework.log, marked as moved (records_move.py): (lines, how many of them
+        were no entry)."""
+        if not isinstance(text, str) or not text.endswith("\n"):
+            raise _refuse("text must be whole lines")
+        with self._lock:
+            self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            return text.count("\n"), self._write(text.encode("utf-8", "replace"), {"moved": True})
+
+    def take_folder(self, staged: "FrameworkLogStore") -> None:
+        """Puts the files of a staged log in the place of this one's (records_move.py; before the move there is none)."""
+        with self._lock:
+            for path in framework_log.log_files(staged.folder):
+                self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+                os.replace(path, self.folder / path.name)
+
+    def _write(self, data: bytes, mark: Dict[str, Any]) -> int:
+        """Writes the entries of `data`, each with `mark`; how many lines were none."""
         now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         lines, dropped = [], 0
         for line in data.decode("utf-8", "replace").split("\n")[:-1]:
@@ -124,7 +142,7 @@ class FrameworkLogStore:
                 dropped += 1
                 continue
             entry = framework_log.shortened(entry, framework_log.MAX_LINE_BYTES - 200)
-            lines.append(json.dumps({**entry, "received_at": now, **({"handed_in_late": True} if late else {})}))
+            lines.append(json.dumps({**entry, "received_at": now, **mark}))
         if lines:
             path = self.folder / framework_log.FRAMEWORK_LOG
             framework_log.rotate(path)
