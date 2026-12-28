@@ -28,7 +28,7 @@ What this cannot do: the entries come from programs of the person's account, so 
 call that never ran. It cannot change or remove what is there.
 
 A key that is gone while a log kept with it is there is never replaced: the service answers that the log cannot be
-continued. The framework uses this log once the person's records moved (part 4e); until then it keeps its own.
+continued. The framework uses this log once the person's records moved (records_switch.py); until then it keeps its own.
 """
 
 import json
@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Optional
 
 from orchestrator.store_service import log_store, protocol, records_move, run_store
 from orchestrator.store_service.channel import Caller
+from orchestrator.store_service.marker import AUDIT_FILE
 from orchestrator.store_service.folders import folder_name
 from orchestrator.store_service.vault_move import MoveFailed
 from orchestrator.utils.actors import is_person
@@ -53,7 +54,6 @@ logger = logging.getLogger("llmcf-store")
 OPS = ("records.audit_append", "records.audit_entries", "records.audit_after", "records.audit_count",
        "records.audit_check", "records.audit_uses", "records.audit_archive") + run_store.OPS + log_store.OPS \
     + records_move.OPS
-AUDIT_FILE = "tool-audit.sqlite"
 MAX_PAGE = 2000
 E_RECORDS = "records"     # the log cannot be used (its reason)
 _ENTRY_TEXTS = {"actor": 256, "tool": 256, "tier": 64, "decision": 64, "outcome": 64, "args_preview": 500,
@@ -68,7 +68,7 @@ class BadRequest(Exception):
 
 
 class LimitReached(Exception):
-    """There are as many records of this kind as there may be (answered as run_store.E_LIMIT, with the reason)."""
+    """There are as many records of this kind as there may be (answered as run_limits.E_LIMIT, with the reason)."""
 
 
 class RecordsFailed(Exception):

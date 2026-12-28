@@ -1083,9 +1083,9 @@ def test_notices_about_an_app_name_it_by_its_caller_in_the_persons_language(make
                               request="Qwen for RK3588")
     # Stand-ins deliberately replace the main window: the methods read only these fields.
     window = cast(MainOrchestrator, SimpleNamespace(
-        _proposal_store=lambda: SimpleNamespace(list=lambda: [proposal]), chat_window=panel,
+        chat_window=panel,
         status=SimpleNamespace(showMessage=lambda *args: None), _proposals_seen=set()))
-    MainOrchestrator._notice_client_proposals(window)
+    MainOrchestrator._notice_client_proposals(window, [proposal])
     registry = SimpleNamespace(policy=lambda: SimpleNamespace(grant_by_id=lambda grant_id: None),
                                get=lambda name: SimpleNamespace(title="Install a pack"))
     used = cast(MainOrchestrator, SimpleNamespace(

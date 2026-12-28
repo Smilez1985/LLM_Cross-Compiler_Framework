@@ -1493,8 +1493,9 @@ def test_the_build_record_carries_the_stage_for_other_processes(engine, tmp_path
     progress = BuildProgress("b1", BuildStatus.BUILDING, "Running modules", 60)
     engine._builds["b1"] = progress
     engine._records["b1"] = {"build_id": "b1", **build_records.this_process()}
+    engine._runs["b1"] = engine.builds.open({**engine._records["b1"], "status": "building"})
     engine._note_stage(progress, "CONT: ", "=== Stage 2/4: config ===")
-    record = json.loads((engine.records_dir / "b1.json").read_text())
+    record = json.loads((engine.builds.folder / "b1.json").read_text())
     assert record["stage"] == "Running modules: config (2/4)" and record["progress"] == 66
 
 

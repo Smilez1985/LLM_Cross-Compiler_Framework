@@ -241,13 +241,14 @@ def test_the_engine_keeps_a_resumable_failed_build_and_discards_the_rest(tmp_pat
     assert not lost.exists() and not engine._builds["job_lost"].resumable
 
 
-def _running_record(cache: Path, build_id: str, alive: bool = True) -> None:
-    """The build record a build engine writes while the build runs (Core/build_records.py): by this process (alive),
-    or by a process that has ended (a crash of the framework: the build really was interrupted)."""
-    from orchestrator.Core import build_records
-    owner = build_records.this_process() if alive else {"pid": 2 ** 22 + 12345, "process_started": 1.0}
-    build_records.write_record(build_records.records_dir(cache), {"build_id": build_id, "status": "running",
-                                                                  "request_id": "req_1a2b3c4d", **owner})
+def _running(cache: Path, build_id: str, alive: bool = True) -> None:
+    """What a build engine writes into the build's folder while the build runs: the program that runs it, this one
+    (alive) or one that has ended (a crash of the framework: the build really was interrupted)."""
+    folder = cache / "builds" / build_id
+    ib.note_owner(folder, running=True)
+    if not alive:
+        host = (folder / ib.OWNER_FILE).read_text().split("|")[0]
+        (folder / ib.OWNER_FILE).write_text(f"{host}|{2 ** 22 + 12345}|1.0")
 
 
 def test_a_build_that_still_runs_is_never_offered_as_interrupted(tmp_path):
@@ -257,7 +258,7 @@ def test_a_build_that_still_runs_is_never_offered_as_interrupted(tmp_path):
     or to delete what it 'left' while it ran, in this process or in another one (GUI, CLI, MCP server)."""
     cache = tmp_path / "cache"
     kept(cache)
-    _running_record(cache, "job_0123456789ab")
+    _running(cache, "job_0123456789ab")
     state = tmp_path / "state"
     framework = SimpleNamespace(config=SimpleNamespace(user_state_dir=state,
                                                        get=lambda k, d=None: str(cache) if k == "cache_dir" else d),
@@ -276,10 +277,10 @@ def test_a_build_that_still_runs_is_never_offered_as_interrupted(tmp_path):
 
 
 def test_a_build_whose_process_ended_while_it_ran_is_interrupted(tmp_path):
-    """A crash of the framework's process leaves an unfinished record of a process that no longer exists: that build
+    """A crash of the framework's process leaves a folder that names a process that no longer exists: that build
     really stopped, so it is offered to continue or delete."""
     kept(tmp_path)
-    _running_record(tmp_path, "job_0123456789ab", alive=False)
+    _running(tmp_path, "job_0123456789ab", alive=False)
     assert [k.build_id for k in ib.kept_builds(tmp_path)] == ["job_0123456789ab"]
 
 

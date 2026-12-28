@@ -51,7 +51,7 @@ def open_log_window(window) -> Optional[object]:
     """Shows the Framework Log window for the log of this framework (an open one comes to the front and reads
     again)."""
     from orchestrator.gui.log_window import FrameworkLogWindow
-    from orchestrator.utils.crash_report import framework_log_folder
+    from orchestrator.store_service.log_switch import person_log
     existing = getattr(window, "framework_log_window", None)
     if existing is not None and existing.isVisible():
         existing.raise_()
@@ -62,7 +62,7 @@ def open_log_window(window) -> Optional[object]:
     framework = getattr(window, "framework", None)
     config = getattr(framework, "config", None)
     take_saved_settings(config)   # the levels per part `llmcf logs level` saved meanwhile, applied here too
-    dialog = FrameworkLogWindow(framework_log_folder(config), parent=window, config=config)
+    dialog = FrameworkLogWindow(person_log(config), parent=window, config=config)
     window.framework_log_window = dialog
     dialog.show()
     return dialog

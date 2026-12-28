@@ -327,8 +327,9 @@ class TestCommandLine:
 def test_the_framework_log_window_sets_and_resets_a_parts_level(qapp, tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     from orchestrator.gui import log_window
+    from orchestrator.store_service.log_switch import PersonLog
     config = FakeConfig()
-    window = log_window.FrameworkLogWindow(tmp_path, lang="en", config=config)
+    window = log_window.FrameworkLogWindow(PersonLog(tmp_path, tmp_path), lang="en", config=config)
     try:
         assert window.lbl_part_levels.text() == "No part has its own level."
         window.txt_part_level_part.setText("BuildEngine")
@@ -344,7 +345,7 @@ def test_the_framework_log_window_sets_and_resets_a_parts_level(qapp, tmp_path, 
         assert window.set_part_level() is False and shown
     finally:
         window.close()
-    without = log_window.FrameworkLogWindow(tmp_path, lang="en")
+    without = log_window.FrameworkLogWindow(PersonLog(tmp_path, tmp_path), lang="en")
     try:
         assert not hasattr(without, "btn_part_level_set")
     finally:

@@ -2810,7 +2810,12 @@ def build_logs_list(ctx: FrameworkContext):
     """Every kept build log with its build, request, model, type, when it was last written and its size"""
     from orchestrator.Core.build_log_deletion import ended_logs
     from orchestrator.Core.deletion import size_text
-    logs = ended_logs(*_settings(ctx))
+    from orchestrator.store_service.runs_client import RunsNotReached
+    try:
+        logs = ended_logs(*_settings(ctx))
+    except RunsNotReached as e:
+        console.print(f"[red]The build logs cannot be read now: {escape(str(e))}.[/red]")
+        sys.exit(1)
     if not logs:
         console.print("No log of an ended build is kept.")
         return
@@ -2832,15 +2837,20 @@ def build_logs_list(ctx: FrameworkContext):
 def build_logs_show(ctx: FrameworkContext, request_id: str, lines: int, whole: bool):
     """Show the log of a build, also of one that still runs in another program. REQUEST_ID: a request id (req_..., every
     attempt) or a build id. Colour codes and control characters are left out"""
-    from orchestrator.Core.build_history import read_history
-    from orchestrator.Core.build_logs import joined_lines, logs_dir, logs_of
+    from orchestrator.Core.build_logs import joined_lines
+    from orchestrator.store_service.builds_switch import builds_of
+    from orchestrator.store_service.runs_client import RunsNotReached
     from orchestrator.utils.logtext import strip_escapes
     config, resolve = _settings(ctx)
-    logs = logs_of(logs_dir(config), request_id, read_history(config, resolve).records)
+    try:
+        logs = builds_of(config, resolve(config.get("cache_dir", "cache"))).logs_of(request_id)
+        found = joined_lines(logs)
+    except RunsNotReached as e:
+        console.print(f"[red]The build logs cannot be read now: {escape(str(e))}.[/red]")
+        sys.exit(1)
     if not logs:
         console.print(f"[red]No log of build '{escape(request_id)}' is kept.[/red]")
         sys.exit(1)
-    found = joined_lines(logs)
     shown = found if whole else found[-lines:]
     if len(shown) < len(found):
         console.print(f"[dim]The last {len(shown)} of {len(found)} lines (--all shows every line):[/dim]")
@@ -2860,6 +2870,7 @@ def build_logs_delete(ctx: FrameworkContext, build_ids: Tuple[str, ...], older_t
     terminal: the full list with their size first, into the trash or for good"""
     from orchestrator.Core import build_log_deletion
     from orchestrator.Core.deletion import PlanChanged, size_text
+    from orchestrator.store_service.runs_client import RunsNotReached
     if not build_ids and older_than is None and not all_ended:
         raise click.UsageError("Name the logs: BUILD_ID..., --older-than DAYS or --all-ended.")
     if all_ended and (build_ids or older_than is not None):
@@ -2868,7 +2879,7 @@ def build_logs_delete(ctx: FrameworkContext, build_ids: Tuple[str, ...], older_t
     config, resolve = _settings(ctx)
     try:
         plan = build_log_deletion.deletion_plan(config, resolve, build_ids, older_than)
-    except build_log_deletion.UnknownBuildLog as e:
+    except (build_log_deletion.UnknownBuildLog, RunsNotReached) as e:
         console.print(f"[yellow]{escape(str(e))}[/yellow]")
         sys.exit(1)
     if plan is None:
@@ -3288,14 +3299,18 @@ def build_status(ctx: FrameworkContext, request_id: Optional[str], all: bool, wa
     from orchestrator.Core.build_history import client_proposals, read_history
     config, resolve = _settings(ctx)
     history = read_history(config, resolve)  # the one query (the GUI's Build History reads it too)
-    folder = history.folder
+    if history.problem:
+        console.print(f"[red]{escape(history.problem)}[/red]")
+        sys.exit(1)
+    folder = history.place
     if request_id and wait is not None:
         from orchestrator.Core.build_end import EXIT_STILL_RUNNING, exit_code
         reason = _wait_for_end(config, resolve, request_id, wait)
         history = read_history(config, resolve)
         details = history.details(request_id)
         if details is None:
-            console.print(f"[red]Build '{escape(request_id)}' not found in {escape(str(history.folder))}.[/red]")
+            console.print(f"[red]{escape(history.problem)}[/red]" if history.problem else
+                          f"[red]Build '{escape(request_id)}' not found in {escape(history.place)}.[/red]")
             sys.exit(1)
         if details.request is not None:
             _print_request_summary(details.request)
@@ -4117,7 +4132,7 @@ def tools_audit(ctx: FrameworkContext, limit: int, details: bool, verify: bool, 
     if archive:
         try:
             target = registry.audit.archive()
-        except (OSError, sqlite3.Error) as e:
+        except (OSError, sqlite3.Error, RuntimeError) as e:
             console.print(f"[red]The audit log {escape(str(registry.audit.path))} cannot be moved: "
                           f"{escape(str(e))}[/red] Close the GUI and AI clients using the framework and try again.")
             sys.exit(1)
@@ -4130,7 +4145,7 @@ def tools_audit(ctx: FrameworkContext, limit: int, details: bool, verify: bool, 
     if summary:
         try:
             rows = _audit_summary(registry.audit.entries(SUMMARY_ENTRIES))
-        except (sqlite3.Error, OSError) as e:
+        except (sqlite3.Error, OSError, RuntimeError) as e:
             console.print(f"[red]The audit log {escape(str(registry.audit.path))} cannot be read: "
                           f"{escape(str(e))}[/red]")
             sys.exit(1)
@@ -4148,7 +4163,7 @@ def tools_audit(ctx: FrameworkContext, limit: int, details: bool, verify: bool, 
             console.print(f"[{color}]{escape(result.message)}[/{color}]")
             sys.exit(0 if result.intact else 1)
         entries = registry.audit.entries(limit)
-    except (sqlite3.Error, OSError) as e:
+    except (sqlite3.Error, OSError, RuntimeError) as e:
         console.print(f"[red]The audit log {escape(str(registry.audit.path))} cannot be read: {escape(str(e))}[/red]")
         sys.exit(1)
     table = Table(title="Tool calls")
@@ -7606,11 +7621,17 @@ def logs():
     """The framework's log: what every process (the CLI, the GUI, the MCP server) did and what failed"""
 
 
-def _framework_log_folder(ctx: FrameworkContext) -> Path:
-    """Where framework.log is (utils/crash_report.framework_log_folder), read from the settings without booting."""
-    from orchestrator.utils.crash_report import framework_log_folder
+def _framework_log(ctx: FrameworkContext) -> Any:
+    """The framework's log (store_service/log_switch.PersonLog), from the settings without booting."""
+    from orchestrator.store_service.log_switch import person_log
     config, _resolve = _settings(ctx)
-    return framework_log_folder(config)
+    return person_log(config)
+
+
+def _say_log_problem(problem: str) -> None:
+    """Why only a part of the log is shown (on the error stream: --json stays a list)."""
+    if problem:
+        click.echo(_printable(f"Only what still waits on this computer: {problem}."), err=True)
 
 
 @logs.command('show')
@@ -7627,14 +7648,15 @@ def _framework_log_folder(ctx: FrameworkContext) -> Path:
 def logs_show(ctx: FrameworkContext, level: str, since: int, part: str, lines: int, as_json: bool):
     """The newest entries of the framework's log, oldest first"""
     from orchestrator.utils import framework_log
-    folder = _framework_log_folder(ctx)
-    entries = framework_log.read_entries(folder, level=level, since=framework_log.minutes_ago(since), part=part,
-                                         limit=lines)
+    log = _framework_log(ctx)
+    found = log.read(level=level, since=framework_log.minutes_ago(since), part=part, limit=lines)
+    entries = found.entries
+    _say_log_problem(found.problem)
     if as_json:
         click.echo(json.dumps(entries, indent=2, ensure_ascii=False, default=str))
         return
     if not entries:
-        console.print(f"No entries in {escape(str(folder / 'framework.log'))} for this choice.")
+        console.print(f"No entries in {escape(log.place)} for this choice.")
         return
     for entry in entries:
         text = escape(_printable(framework_log.entry_text(entry)))
@@ -7655,8 +7677,9 @@ def logs_export(ctx: FrameworkContext, file: str, level: str, since: int, fmt: O
     """Write the framework's log to FILE (private, your home folder written as ~USER), to read or to attach to a bug
     report"""
     from orchestrator.utils import framework_log
-    entries = framework_log.read_entries(_framework_log_folder(ctx), level=level,
-                                         since=framework_log.minutes_ago(since))
+    found = _framework_log(ctx).read(level=level, since=framework_log.minutes_ago(since))
+    entries = found.entries
+    _say_log_problem(found.problem)
     chosen = fmt or ("json" if file.lower().endswith(".json") else "text")
     try:
         path = framework_log.export(entries, Path(file), chosen)
@@ -8130,7 +8153,12 @@ def _job_service(ctx: FrameworkContext):
 def jobs_list(ctx: FrameworkContext):
     """Every ended job's record with its kind, how it ended, when, and its size, the total first"""
     from orchestrator.Core.deletion import size_text
-    records = _job_service(ctx).records()
+    from orchestrator.store_service.runs_client import RunsNotReached
+    try:
+        records = _job_service(ctx).records()
+    except RunsNotReached as e:
+        console.print(f"[red]The job records cannot be read now: {escape(str(e))}.[/red]")
+        sys.exit(1)
     if not records:
         console.print("No record of an ended job is kept.")
         return
@@ -8156,6 +8184,7 @@ def jobs_delete(ctx: FrameworkContext, job_ids: Tuple[str, ...], older_than: Opt
     from orchestrator.Core import job_records
     from orchestrator.Core.deletion import PlanChanged, size_text
     from orchestrator.Core.job_service import JobError
+    from orchestrator.store_service.runs_client import RunsNotReached
     if not job_ids and older_than is None and not all_ended:
         raise click.UsageError("Name the records: JOB_ID..., --older-than DAYS or --all-ended.")
     if all_ended and (job_ids or older_than is not None):
@@ -8163,7 +8192,7 @@ def jobs_delete(ctx: FrameworkContext, job_ids: Tuple[str, ...], older_than: Opt
     service = _job_service(ctx)
     try:
         plan = job_records.deletion_plan(service, job_ids, older_than)
-    except JobError as e:
+    except (JobError, RunsNotReached) as e:
         console.print(f"[yellow]{escape(str(e))}[/yellow]")
         sys.exit(1)
     if plan is None:
@@ -9744,7 +9773,9 @@ def library_bench(ctx: FrameworkContext, name: str, threads: int, as_json: bool)
     row = _model_row(ctx, name)
     if row.gguf is None:
         raise click.UsageError(f"{name!r} is no GGUF model file; only those are measured with llama-bench.")
-    runner = BenchRunner(Path(fm.config.user_state_dir), cache_dir=folder(fm, "cache_dir", "cache"))
+    from orchestrator.store_service.records_switch import person_benchmarks
+    runner = BenchRunner(Path(fm.config.user_state_dir), cache_dir=folder(fm, "cache_dir", "cache"),
+                         results=person_benchmarks(fm.config.user_state_dir))
     digest = sha256_file(row.gguf)
     trusted = digest in runner.trusted_sha256()
     stop = threading.Event()
@@ -11710,7 +11741,7 @@ def _board_test_builds(ctx: FrameworkContext, store, device_id: str, profile, re
     config, resolve = _settings(ctx)  # the folders of golden artifacts without booting the framework
     return record_board_test(artifact_folders(SimpleNamespace(config=config, resolve_path=resolve)),
                              SimpleNamespace(device_id=device_id, label=label), profile, report, digest,
-                             runtime_build_id, source, kv_cache)
+                             runtime_build_id, source, kv_cache, state_dir=getattr(config, "user_state_dir", None))
 
 
 def _say_board_test(ctx: FrameworkContext, store, device_id: str, profile, builds) -> None:

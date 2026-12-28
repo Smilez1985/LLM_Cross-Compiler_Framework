@@ -37,7 +37,7 @@ sentence only by its length and sha256):
 - `archive.record` {key, text, ground, evidence, value_type, value, origin, passages}: Ditto's offer
   (DittoArchive.record: checked, then created, merged, replaced, contested or dropped with its reason),
   {result: {outcome, reason, entry}}. An archive that cannot be opened is the outcome `unavailable`, never an error, as
-  DittoArchive.record answers it. Once the person's records moved into the service (part 4e), an offer with the ground
+  DittoArchive.record answers it. Once the person's records moved into the service, an offer with the ground
   `tested` is dropped unless the service's own build records teach exactly it (run_store.unproved).
 
 The person's own actions (only actor `gui` or `cli`, the person's own channels, utils/actors.py; anything else is the

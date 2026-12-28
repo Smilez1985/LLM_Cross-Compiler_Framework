@@ -766,7 +766,10 @@ class LoggingManager:
         handler = next((h for h in logging.getLogger().handlers if h.get_name() == FRAMEWORK_LOG_HANDLER), None)
         try:
             filename = getattr(handler, "baseFilename", None) if handler is not None else None
-            if filename:
+            reader = getattr(handler, "read_entries", None)   # the log that follows the person's records
+            if callable(reader):
+                entries = reader(since=start_time, until=end_time)
+            elif filename:
                 entries = framework_log.read_entries(Path(filename).parent, since=start_time, until=end_time)
             else:
                 entries = [{"timestamp": e["timestamp"].isoformat() if isinstance(e["timestamp"], datetime)

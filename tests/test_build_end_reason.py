@@ -212,7 +212,7 @@ def test_the_build_record_names_the_end_reason(engine, client, tmp_path):
     from orchestrator.Core.build_records import read_records
     engine.build_model(config_for(tmp_path))
     _finish(engine, "b1")
-    records = [r for r in read_records(engine.records_dir) if r.get("build_id") == "b1"]
+    records = [r for r in read_records(engine.builds.folder) if r.get("build_id") == "b1"]
     assert records and records[0]["end_reason"] == "done"
 
 
@@ -252,7 +252,7 @@ def test_the_build_record_carries_the_end_as_build_info_does(engine, client, tmp
     engine.build_model(config_for(tmp_path))
     progress = _finish(engine, "b1")
     from pathlib import Path
-    record = json.loads((Path(engine.records_dir) / "b1.json").read_text())
+    record = json.loads((Path(engine.builds.folder) / "b1.json").read_text())
     assert record["end_reason"] == "failed"
     assert {k: record["end"][k] for k in ("reason", "exit", "stage")} == {"reason": "failed", "exit": 4,
                                                                            "stage": "target"}

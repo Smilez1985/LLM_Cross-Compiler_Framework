@@ -24,7 +24,8 @@ from orchestrator.schemas.targets import OPTIMIZATION_LEVELS as OPTIMIZATION_LEV
 from orchestrator.Core.job_service import owner_actor
 from orchestrator.Core.build_end import EndReason, as_end_reason
 from orchestrator.Core.build_history import end_of
-from orchestrator.Core.orchestrator import (BuildQueueFull, BuildRequest, OrchestrationStatus, PriorityLevel,
+from orchestrator.Core.orchestrator import (BuildNotRecorded, BuildQueueFull, BuildRequest, OrchestrationStatus,
+                                            PriorityLevel,
                                             WorkflowState, WorkflowType)
 from orchestrator.schemas.build import (ArtifactDetails, ArtifactFile, ArtifactList, ArtifactOut, BuildHandle,
                                         BuildList, BuildRequestIn, BuildStatusOut, ClientProposalOut,
@@ -54,6 +55,7 @@ MAX_ARTIFACT_FILES = 200
 # Engine statuses of a build record (another process's build) as request statuses
 RECORD_STATUS = {"failed": "error", "queued": "queued", "completed": "completed", "cancelled": "cancelled",
                  "interrupted": "interrupted"}
+SUBMIT_SECONDS = 60   # queueing a build may wait for the store service to start again (client.RESTART_WAIT_SECONDS)
 # Request statuses a shared summary (request_store) may carry
 SHARED_STATUSES = ("queued", "preparing", "building", "healing", "awaiting_approval", "completed", "error",
                    "cancelled", "interrupted")
@@ -484,21 +486,32 @@ class BuildService:
 
     # --- builds of other processes (their build records, design T11) ---------------------------------------------
 
-    def _records(self) -> List[Dict[str, Any]]:
+    def _of_records(self, read: Callable[[], List[Any]]) -> List[Any]:
+        """What `read` finds in the kept records; BuildServiceError when they are in the store service and it does not
+        answer: "no such build" would be wrong then."""
+        from orchestrator.store_service.runs_client import RunsNotReached
         try:
-            from orchestrator.Core.build_records import read_records, records_dir
-            return read_records(records_dir(self.framework.resolve_path(self._config_get("cache_dir", "cache"))))
-        except Exception:  # noqa: BLE001 - no cache folder (a stand-in framework): nothing to show
+            return read()
+        except RunsNotReached as e:
+            raise BuildServiceError(f"The records of other builds cannot be read now: {e}.", code="failed",
+                                    next="Try again in a minute; when it stays so, run the system check.") from None
+        except Exception:  # noqa: BLE001 - no per-user or cache folder (a stand-in framework): nothing to show
             return []
 
+    def _builds(self) -> Any:
+        from orchestrator.store_service.builds_switch import builds_of
+        return builds_of(self.framework.config, self.framework.resolve_path(self._config_get("cache_dir", "cache")))
+
+    def _request_store(self) -> Any:
+        from orchestrator.store_service.builds_switch import requests_of
+        return requests_of(self.framework.config)
+
+    def _records(self) -> List[Dict[str, Any]]:
+        return self._of_records(lambda: self._builds().records())
+
     def _shared_requests(self) -> List[Dict[str, Any]]:
-        """The request summaries of the shared build state (request_store, per-user folder), newest first."""
-        try:
-            from orchestrator.Core.request_store import for_config
-            store = for_config(self.framework.config)
-            return store.read() if store is not None else []
-        except Exception:  # noqa: BLE001 - no per-user folder (a stand-in framework): nothing to show
-            return []
+        """The request summaries of the shared build state (request_store), newest first."""
+        return self._of_records(lambda: self._request_store().read())
 
     def _other_builds(self) -> Dict[str, BuildStatusOut]:
         """Build requests of other framework processes, read-only: first from the shared build state (every
@@ -586,12 +599,20 @@ class BuildService:
             own = [self._status_of(s) for s in list(self._orchestrator._workflows.values())]
         except BuildServiceError:
             own = []
-        builds = own + list(self._other_builds().values())
+        note = None
+        try:
+            others = list(self._other_builds().values())
+        except BuildServiceError as e:
+            if not own:
+                raise
+            others, note = [], str(e)
+        builds = own + others
         if status:
             builds = [b for b in builds if b.status.lower() == status.lower()]
         page = max(1, int(page))
         start = (page - 1) * PAGE_SIZE
-        return BuildList(builds=builds[start:start + PAGE_SIZE], page=page, more=len(builds) > start + PAGE_SIZE)
+        return BuildList(builds=builds[start:start + PAGE_SIZE], page=page, more=len(builds) > start + PAGE_SIZE,
+                         note=note)
 
     def request_label(self, request_id: str) -> Optional[str]:
         """The speaking name of a build request for a person: the model (a local model by its label) and the
@@ -751,9 +772,8 @@ class BuildService:
         """Output folders unfinished builds write into, in every framework process: the build engines' records of
         running builds, and for requests still queued (no build record yet) the folder their build will use."""
         folders: List[str] = []
-        for record in self._records():
-            if record.get("status") not in ("completed", "failed", "cancelled", "interrupted") and \
-                    record.get("output_dir"):
+        for record in self._of_records(lambda: self._builds().running()):
+            if record.get("output_dir"):
                 folders.append(str(record["output_dir"]))
         bases = [folder for _, folder in self.artifact_roots()]
         pending = []
@@ -763,8 +783,7 @@ class BuildService:
                     pending.append(dict(getattr(state, "summary", {}) or {}))
         except BuildServiceError:
             pass
-        pending += [r.get("summary") or {} for r in self._shared_requests()
-                    if r.get("status") not in ("completed", "error", "cancelled", "interrupted")]
+        pending += [r.get("summary") or {} for r in self._of_records(lambda: self._request_store().running())]
         for summary in pending:
             target, model = summary.get("target"), str(summary.get("model") or "")
             if target and model:
@@ -875,10 +894,9 @@ class BuildService:
         except BuildServiceError:   # no build engine in this process: its kept log can still be read
             state = None
         if state is None:
-            logs = build_logs.logs_of(build_logs.logs_dir(getattr(self.framework, "config", None)), request_id,
-                                      self._records())
-            if logs:
-                return build_logs.joined_lines(logs)
+            lines = self._of_records(lambda: build_logs.joined_lines(self._builds().logs_of(request_id)))
+            if lines:
+                return lines
             if self._record_of(request_id) is not None:
                 raise BuildServiceError(f"No log of build request '{request_id}' is kept: it has not begun to build, or "
                                         "the person deleted its log.", code="not_supported",
@@ -2462,7 +2480,10 @@ class BuildService:
         every request is followed, cancelled and reported the same way (CLI follow line, Builder progress, MCP status)."""
         try:
             request_id = self.framework.run_coroutine(self._orchestrator.submit_build_request(build_request),
-                                                      timeout=30)
+                                                      timeout=SUBMIT_SECONDS)
+        except BuildNotRecorded as e:
+            raise BuildServiceError(str(e), code="failed",
+                                    next="Run the system check: it says whether the store service runs.") from None
         except BuildQueueFull as e:
             raise BuildServiceError(str(e), code="limit_reached",
                                     next="Wait until a build finishes (get_build_status with wait_seconds) or cancel "
@@ -2637,14 +2658,14 @@ class BuildService:
         if store is not None:
             try:
                 proposal = store.add(proposal)
-            except (ProposalLimit, OSError, TimeoutError) as e:  # the build's own copy is kept and shown
+            except (ProposalLimit, OSError, RuntimeError) as e:  # the build's own copy is kept and shown
                 self.logger.warning(f"Could not keep the fix proposal {proposal.proposal_id} for other windows: {e}")
         return proposal
 
     def _proposal_store(self):
-        from orchestrator.Core.client_proposals import ClientProposalStore
+        from orchestrator.store_service.records_switch import person_proposals
         state_dir = getattr(getattr(self.framework, "config", None), "user_state_dir", None)
-        return ClientProposalStore(Path(state_dir)) if isinstance(state_dir, (str, Path)) else None
+        return person_proposals(state_dir) if isinstance(state_dir, (str, Path)) else None
 
     def healing_proposal(self, request_id: str, approve: bool) -> Dict[str, Any]:
         """The pending healing proposal as the question about it shows it (texts redacted; they come from the

@@ -29,7 +29,6 @@ later run. When no private file can be made, the error says why (reason code ins
 """
 
 import contextlib
-import json
 import os
 import secrets
 import subprocess
@@ -41,6 +40,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from orchestrator.runtime.bench_records import OwnBenchmarks
 from orchestrator.utils.helpers import copy_hashed, digest_matches, sha256_fd, sha256_file
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.modes import SHARED_READ
@@ -176,12 +176,16 @@ class BenchRunner:
 
     def __init__(self, state_dir: Path, *, store: Any = None, catalog: Any = None, engine: Any = None,
                  platform: Optional[Tuple[str, str]] = None, cpu_problem: Optional[Callable[[Any], Optional[str]]] = None,
-                 popen: Callable[..., Any] = subprocess.Popen, cache_dir: Optional[Path] = None):
+                 popen: Callable[..., Any] = subprocess.Popen, cache_dir: Optional[Path] = None,
+                 results: Any = None):
         """`cache_dir`: the framework's cache folder, where a sandbox run's private model file may go when the
-        model's own folder cannot hold it (before the state folder)."""
+        model's own folder cannot hold it (before the state folder). `results`: where the results are kept: the
+        person's (records_switch.person_benchmarks, given from above so this module imports nothing of the store
+        service), else OwnBenchmarks of `state_dir`."""
         self.state_dir = Path(state_dir)
         self.root = self.state_dir / "benchmarks"
         self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.results = results or OwnBenchmarks(self.state_dir)
         self._store, self._catalog, self._engine = store, catalog, engine
         self._platform, self._cpu_problem, self._popen = platform, cpu_problem, popen
         self._threads: Optional[int] = None   # llama-bench's -t of the current run (run(threads=))
@@ -278,7 +282,7 @@ class BenchRunner:
                           gen_ts=float(gen[0]) if gen and isinstance(gen[0], (int, float)) else None,
                           peak_rss_mib=peak, duration_s=round(time.monotonic() - started, 1),
                           at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
-        self._keep(result)
+        self.results.keep({"schema": SCHEMA, **asdict(result)})
         return result
 
     def _argv(self, binary: str, model: str, build: Any) -> List[str]:
@@ -562,48 +566,6 @@ class BenchRunner:
         return output
 
     # --- results ---
-
-    def _keep(self, run: BenchRun) -> None:
-        from orchestrator.utils.atomic import write_private
-        runs = self.root / "runs"
-        runs.mkdir(parents=True, exist_ok=True)
-        data = {"schema": SCHEMA, **asdict(run)}
-        write_private(runs / f"{run.run_id}.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
-        # the model's label too: the Models tab finds the newest run of a download by it (Core/model_library.py)
-        line = {k: data[k] for k in ("run_id", "kind", "model", "sha256", "build_id", "where", "prompt_ts", "gen_ts",
-                                     "at")}
-        with open(self.root / "index.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps(line, sort_keys=True) + "\n")
-
-    def run_record(self, run_id: str) -> Optional[Dict[str, Any]]:
-        """The kept record of one run (runs/<run_id>.json, with llama-bench's rows in `records`), None when there is
-        none or it cannot be read."""
-        import re
-        if not re.fullmatch(r"bench_[0-9a-f]{12}", str(run_id or "")):
-            return None
-        try:
-            data = json.loads((self.root / "runs" / f"{run_id}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        return data if isinstance(data, dict) else None
-
-    def latest(self, limit: int = 5) -> List[Dict[str, Any]]:
-        """The newest runs from the index (for status displays)."""
-        try:
-            lines = (self.root / "index.jsonl").read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return []
-        out = []
-        for text in reversed(lines[-200:]):
-            try:
-                row = json.loads(text)
-            except ValueError:
-                continue
-            if isinstance(row, dict):
-                out.append(row)
-            if len(out) >= limit:
-                break
-        return out
 
 
 __all__ = ["BENCH", "BenchError", "BenchRun", "BenchRunner", "BenchStopped", "find_program_build", "sha256_file"]

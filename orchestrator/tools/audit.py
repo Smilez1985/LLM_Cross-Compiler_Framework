@@ -24,7 +24,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.next_steps import WithSteps
@@ -130,6 +130,10 @@ _OWN, _PLAIN, _FOREIGN, _BAD = "own", "plain", "foreign", "bad"
 def confirm_channel_ok(value: Any) -> bool:
     """Whether `value` is a confirmation channel the audit log records."""
     return isinstance(value, str) and bool(_CHANNEL.fullmatch(value))
+
+
+class AuditMoved(RuntimeError):
+    """This log takes no change any more: the person's records moved (AuditLog.closed_to_changes says it)."""
 
 
 class AuditKeyMismatch(WithSteps, RuntimeError):
@@ -270,6 +274,9 @@ class AuditLog:
         self.anchor_path = self.path.with_name(self.path.name + ".anchor")
         self._key = key
         self._lock = threading.Lock()
+        # Why this log takes no change, "" while it does: asked under the log's own lock, which the move of the records
+        # into the store service holds until they moved (store_service/records_switch.py sets it).
+        self.closed_to_changes: Callable[[], str] = str
 
     @property
     def keyed(self) -> bool:
@@ -556,6 +563,7 @@ class AuditLog:
                 # One write transaction for checking the anchor, reading the last hash and appending: other
                 # processes (GUI, CLI, one MCP server per AI client session) wait instead of forking the chain.
                 db.execute("BEGIN IMMEDIATE")
+                self._open_to_changes()
                 first_anchor = False
                 try:
                     entry_id, digest, anchor_readable, new_log = self._append(db, row)
@@ -621,6 +629,15 @@ class AuditLog:
     def _warn(message: str) -> None:
         from orchestrator.utils.logging import get_logger
         get_logger("AuditLog").warning(message)
+
+    def _open_to_changes(self) -> None:
+        reason = self.closed_to_changes()
+        if reason:
+            raise AuditMoved(reason)
+
+    def present(self) -> bool:
+        """Whether there is a log to read (reading it would create one)."""
+        return os.path.lexists(self.path)
 
     def entries(self, limit: int = 100, offset: int = 0, before: Optional[int] = None) -> List[Dict[str, Any]]:
         """The newest entries, newest first, after skipping the `offset` newest (a page of the log), or only those
@@ -859,6 +876,7 @@ class AuditLog:
         target, anchor_moved, committed = None, False, False
         try:
             db.execute("BEGIN IMMEDIATE")  # writers wait; anchors only move under this lock
+            self._open_to_changes()
             if (db.execute("SELECT 1 FROM events LIMIT 1").fetchone() is None and _sequence(db) == 0
                     and db.execute("SELECT 1 FROM meta LIMIT 1").fetchone() is None
                     and not os.path.lexists(self.anchor_path)):

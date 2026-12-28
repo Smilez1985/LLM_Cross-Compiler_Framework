@@ -341,11 +341,10 @@ class ConsoleReader:
         return lines
 
     def _audit_read(self, read: Callable[[], List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
-        path = getattr(self.audit, "path", None)
-        if self.audit is None or path is None or not os.path.lexists(path):
+        if self.audit is None:
             return []
         try:
-            entries = read()
+            entries = read() if self.audit.present() else []
         except Exception as e:  # noqa: BLE001 - sqlite or OS errors: said once, read again at the next look
             self.problems["audit"] = text("console.problem", self.lang, what=text("console.what.audit", self.lang),
                                           reason=scrub(f"{type(e).__name__}: {e}", 200))

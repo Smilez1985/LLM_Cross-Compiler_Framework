@@ -633,7 +633,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             builds = record_board_test(artifact_folders(self.framework),
                                        SimpleNamespace(device_id=entry["device_id"], label=self._board_label(entry)),
-                                       profile, report, digest, build_id, source, kv)
+                                       profile, report, digest, build_id, source, kv, state_dir=self.state_dir)
         except Exception:  # noqa: BLE001 - the check itself ran; the record is a convenience
             builds = []
         return len(builds)

@@ -19,7 +19,10 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from orchestrator.remote.errors import RemoteFailure
 from orchestrator.runtime.device.trusted import TrustedDevice
+from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
+
+_log = get_logger("DeviceRuntime")
 
 
 class DeviceRuntimeError(WithSteps, RemoteFailure):
@@ -463,7 +466,8 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
     steps.record_heat(state_dir, device.device_id, report.heat)   # for Mojo, until the next reading
     steps.record_measurement(state_dir, device.device_id, report)
     recorded = record_board_test(output_dirs, device, profile, report, digest, record["build_id"], source,
-                                 steps.kv_choice_of(settings, profile, state_dir, device.device_id).kind)
+                                 steps.kv_choice_of(settings, profile, state_dir, device.device_id).kind,
+                                 state_dir=state_dir)
     smoke = report.check("smoke")
     bench = (smoke.data.get("bench") if smoke is not None else None) or []
     speeds = {("prompt_ts" if r.get("n_prompt") else "gen_ts"): r.get("avg_ts") for r in bench
@@ -474,9 +478,11 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
 
 
 def record_board_test(output_dirs: Sequence[Path], device: Any, profile: Any, report: Any, digest: Optional[str],
-                      runtime_build_id: str, source: Any, kv_cache: Optional[str] = None) -> List[Path]:
+                      runtime_build_id: str, source: Any, kv_cache: Optional[str] = None, *,
+                      state_dir: Any = None) -> List[Path]:
     """Records a benchmark on the board with the builds of its model ("tested on", N3) when the short llama-bench run
-    ran; returns the build folders it was recorded with."""
+    ran; returns the build folders it was recorded with. `state_dir`: the person's state folder; with their records in
+    the store service the result is kept there too (else device_tests.json is its only place)."""
     from orchestrator.runtime.device.tested import make_entry, record_device_test
     smoke = report.check("smoke") if report is not None else None
     if not digest or smoke is None or smoke.ok is None:
@@ -484,6 +490,12 @@ def record_board_test(output_dirs: Sequence[Path], device: Any, profile: Any, re
     entry = make_entry(device=device, profile=profile, report=report, model_sha256=digest,
                        runtime_build_id=runtime_build_id, llama_cpp=f"b{source.build_number} {source.commit[:8]}",
                        kv_cache=kv_cache)
+    if state_dir is not None:
+        from orchestrator.store_service.records_switch import person_benchmarks
+        try:
+            person_benchmarks(state_dir).keep(entry, source="board")
+        except (OSError, RuntimeError) as e:   # the benchmark happened; its record with the builds follows
+            _log.warning(f"The benchmark on the board was not kept with the others: {type(e).__name__}")
     return record_device_test(output_dirs, entry)
 
 

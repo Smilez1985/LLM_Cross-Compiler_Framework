@@ -33,11 +33,13 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.process_identity import owner_gone, owner_label
 
 DECISIONS = ("continue", "delete")
 KIND = "failed_build"
 PENDING_FILE = "interrupted_builds.json"
 JOBS = ("build", "imatrix")
+OWNER_FILE = "owner"   # in the build's folder: the program that runs the build (process_identity.owner_label)
 # A build id as the orchestrator makes them (the job id, a retry with _r<n>): a folder name, never a path
 BUILD_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 QUESTION = "The build stopped with {done} kept. Continue it, or delete what it left?"
@@ -137,17 +139,23 @@ def tree_size(path: Path) -> int:
     return total
 
 
+def note_owner(folder: Path, running: bool) -> None:
+    """Names the program that runs the build in its folder (OWNER_FILE), or nobody once the build ended."""
+    (Path(folder) / OWNER_FILE).write_text(owner_label() if running else "", encoding="utf-8")
+
+
 def still_running(cache_dir: Path, build_id: str) -> bool:
     """Whether a build engine still runs this build, in this process or in another one (GUI, CLI, MCP server): its
-    build record (Core/build_records.py) is not finished and the process that wrote it still exists. A running build
-    has finished stage markers and its configuration too, so without this it would look interrupted."""
-    from orchestrator.Core import build_records
+    folder names the program that runs it, and that program still exists. A running build has finished stage markers
+    and its configuration too, so without this it would look interrupted. The folder says it itself, so the answer
+    needs no build record (they may be in the store service, which may not answer)."""
     try:
-        data = json.loads((build_records.records_dir(cache_dir) / f"{build_id}.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError, UnicodeDecodeError):
+        owner = (builds_root(cache_dir) / build_id / OWNER_FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
         return False
-    return (isinstance(data, dict) and data.get("status") not in build_records.FINISHED
-            and build_records.is_alive(data))
+    except (OSError, ValueError):
+        return True
+    return bool(owner) and not owner_gone(owner)
 
 
 def kept_build(cache_dir: Path, build_id: str, *, ending: bool = False) -> Optional[KeptBuild]:

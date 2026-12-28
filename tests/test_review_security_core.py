@@ -550,11 +550,18 @@ def keyring_key(memory_keyring):
 
 class TestAuditKey:
 
+    @staticmethod
+    def verified_with(fm, key):
+        """Whether the entries on the disk are chained with `key`: the log itself hands its key to nobody."""
+        return AuditLog(fm.tool_registry.audit.path, key=key).check().intact
+
     def test_key_has_its_own_keyring_entry_not_the_secrets_store(self, make_framework, memory_keyring):
         fm = make_framework()
         key = keyring_key(memory_keyring)
         assert key and len(key) >= 32
-        assert fm.tool_registry.audit.keyed and fm.tool_registry.audit._key == key.encode()
+        fm.tool_registry.call("list_targets", {}, ToolContext("gui"))
+        assert fm.tool_registry.audit.keyed and self.verified_with(fm, key.encode())
+        assert not self.verified_with(fm, b"another key")
         assert "audit_hmac_key" not in fm.secrets_manager.list_secrets()
         store = fm.secrets_manager.secrets_file
         assert not store.exists() or "audit_hmac_key" not in store.read_text()
@@ -572,7 +579,7 @@ class TestAuditKey:
         second.tool_registry.call("list_targets", {}, ToolContext("mcp"))
 
         assert keyring_key(memory_keyring) == key
-        assert second.tool_registry.audit._key == key.encode()
+        assert self.verified_with(second, key.encode())
         result = second.tool_registry.audit.check()
         assert result.intact and result.keyed and result.entries == 2, result.message
 

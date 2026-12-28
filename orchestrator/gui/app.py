@@ -28,7 +28,7 @@ if str(root_dir) not in sys.path:
 from orchestrator.Core.config_manager import ConfigManager
 from orchestrator.Core.vault_key import set_passphrase_prompt
 from orchestrator.llm.sdk_env import guard_sdk_environment
-from orchestrator.utils.crash_report import (add_framework_log, add_gui_log, framework_log_folder, guard_streams,
+from orchestrator.utils.crash_report import (add_gui_log, guard_streams,
                                              log_folder, windowless_children)
 from orchestrator.utils.logging import setup_logging
 
@@ -56,10 +56,11 @@ def start_without_terminal(cfg_mgr: ConfigManager, app) -> Path:
     entry, and the person's existing entry rewritten when it no longer fits this installation. Returns the log
     folder."""
     from orchestrator.gui import crash_dialog
+    from orchestrator.store_service.log_switch import add_framework_log
     from orchestrator.utils import launcher
     folder = log_folder(cfg_mgr)
     add_gui_log(folder)
-    add_framework_log(framework_log_folder(cfg_mgr))   # the one log of every process (once per process)
+    add_framework_log(cfg_mgr)   # the one log of every process (once per process)
     from orchestrator.utils.crash_report import telemetry_enabled
     crash_dialog.install(folder, telemetry=lambda: telemetry_enabled(cfg_mgr))
     QGuiApplication.setDesktopFileName(launcher.ENTRY_ID)

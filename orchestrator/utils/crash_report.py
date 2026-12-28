@@ -205,14 +205,14 @@ class _ProgramFilter(logging.Filter):
         return True
 
 
-def add_framework_log(folder: Path, level: int = logging.INFO) -> Optional[logging.Handler]:
-    """framework.log in `folder` (created, private) on the root logger: one JSON object per line (the structured
-    formatter of utils/logging, with the program and the process id), appended by every process (the CLI, the GUI,
-    the MCP server) and rotated when a process starts (framework_log.rotate); the redaction of every log applies.
-    Once per process: a second call returns the handler there is. None when the folder cannot be written."""
-    existing = _named_handler(FRAMEWORK_LOG_HANDLER)
-    if existing is not None:
-        return existing
+def framework_log_handler() -> Optional[logging.Handler]:
+    """This process' handler of the framework's log, None before add_framework_log."""
+    return _named_handler(FRAMEWORK_LOG_HANDLER)
+
+
+def framework_log_file(folder: Path) -> Optional[logging.Handler]:
+    """The handler that appends to framework.log in `folder` (both created private; a long file is put aside first,
+    framework_log.rotate); None when the folder cannot be written."""
     path = Path(folder) / FRAMEWORK_LOG
     try:
         _private_folder(Path(folder))
@@ -220,12 +220,29 @@ def add_framework_log(folder: Path, level: int = logging.INFO) -> Optional[loggi
         os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))   # private from its first byte
         if os.name == "posix":
             os.chmod(path, 0o600)
-        handler = logging.FileHandler(path, mode="a", encoding="utf-8")
+        return logging.FileHandler(path, mode="a", encoding="utf-8")
     except OSError:
         return None
+
+
+def attach_framework_log(handler: logging.Handler, level: int = logging.INFO) -> logging.Handler:
+    """`handler` as this process' handler of the framework's log: one JSON object per entry (the structured formatter
+    of utils/logging, with the program and the process id); the redaction of every log applies."""
     from orchestrator.utils.logging import LogFormat, StructuredFormatter
     handler.addFilter(_ProgramFilter())
     return _on_root(handler, FRAMEWORK_LOG_HANDLER, level, StructuredFormatter(LogFormat.JSON))
+
+
+def add_framework_log(folder: Path, level: int = logging.INFO) -> Optional[logging.Handler]:
+    """framework.log in `folder` on the root logger, appended by every process (the CLI, the GUI, the MCP server).
+    Once per process: a second call returns the handler there is. None when the folder cannot be written. The
+    framework itself starts its log with store_service/log_switch.add_framework_log, which follows the person's
+    records into the store service."""
+    existing = framework_log_handler()
+    if existing is not None:
+        return existing
+    handler = framework_log_file(folder)
+    return attach_framework_log(handler, level) if handler is not None else None
 
 
 # --- the details of a crash -----------------------------------------------------------------------------------------

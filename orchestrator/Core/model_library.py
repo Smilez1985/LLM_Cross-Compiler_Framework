@@ -172,13 +172,13 @@ def _state_dir(framework: Any) -> Optional[Path]:
 
 
 def bench_runs(framework: Any, limit: int = 200) -> List[Dict[str, Any]]:
-    """The kept llama-bench runs of this computer, newest first (runtime/bench.BenchRunner.latest)."""
+    """The kept llama-bench runs of this computer, newest first (records_switch.person_benchmarks)."""
     state = _state_dir(framework)
     if state is None:
         return []
-    from orchestrator.runtime.bench import BenchRunner
+    from orchestrator.store_service.records_switch import person_benchmarks
     try:
-        return BenchRunner(state).latest(limit)
+        return person_benchmarks(state).latest(limit)
     except Exception:  # noqa: BLE001 - an unreadable index: no runs shown
         return []
 

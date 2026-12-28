@@ -180,12 +180,19 @@ def test_the_menu_labels_follow_the_language(qapp, monkeypatch):
 
 def test_the_status_bar_points_to_the_build_history_not_a_command(window, monkeypatch):
     import os
-    store = SimpleNamespace(read=lambda: [{"pid": os.getpid() + 1, "status": "building", "program": "cli",
-                                           "summary": {"model": "org/m", "target": "Rockchip"}}])
-    monkeypatch.setattr(window.framework.orchestrator, "request_store", store, raising=False)
-    window._other_builds_at = -1e9
-    window._show_other_builds()
+    import time
+    from orchestrator.gui.shared_records import SharedRecords
+    running = [{"pid": os.getpid() + more, "status": "building", "program": "cli",
+                "summary": {"model": "org/m", "target": "Rockchip"}} for more in (0, 1)]
+    monkeypatch.setattr(window.framework.orchestrator, "request_store", SimpleNamespace(running=lambda: running),
+                        raising=False)
+    window.shared_records = SharedRecords(lambda: window.framework.orchestrator.request_store, lambda: None)
+    deadline = time.monotonic() + 20
+    while "other framework processes" not in window.status.currentMessage() and time.monotonic() < deadline:
+        window._update_system_state()
+        time.sleep(0.01)
     message = window.status.currentMessage()
+    assert message.startswith("1 build(s)"), "this process's own build is not another's"
     assert "Build > Build History..." in message and "llm-cli" not in message
 
 
@@ -386,7 +393,8 @@ def record(**values):
 
 @pytest.fixture
 def history_framework(tmp_path, monkeypatch):
-    from orchestrator.Core import build_records, client_proposals, request_store
+    from orchestrator.Core import build_records, client_proposals
+    from orchestrator.store_service import builds_switch
     cache = tmp_path / "cache"
     folder = build_records.records_dir(cache)
     for i in range(25):   # more than the CLI's 20 without --all: the window shows every build
@@ -399,7 +407,7 @@ def history_framework(tmp_path, monkeypatch):
                  "summary": {"model": "org/queued", "target": "Rockchip"}},
                 {"request_id": "req_fail", "status": "interrupted", "program": "cli", "owner": "",
                  "errors": ["out of disk space"], "started": "2026-10-11T11:00:00", "summary": {"model": "org/model"}}]
-    monkeypatch.setattr(request_store, "for_config", lambda config: SimpleNamespace(read=lambda: list(requests)))
+    monkeypatch.setattr(builds_switch, "requests_of", lambda config: SimpleNamespace(read=lambda: list(requests)))
     state = tmp_path / "state"
     state.mkdir()
     client_proposals.ClientProposalStore(state).add(client_proposals.ClientProposal(

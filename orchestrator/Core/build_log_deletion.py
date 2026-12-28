@@ -4,15 +4,18 @@ The person deletes kept build logs (Core/build_logs.py; DESIGN decision round 16
 person removes it): `llm-cli build logs delete` and Build > Build History... > Logs..., by build id, older than N days
 or all of them, never the log of a build that still runs. The list the person accepted is deleted by the rule of
 deletion and the trash (Core/deletion.py): checked again first, audited before anything goes. The build's record, its
-output and its request stay.
+output and its request stay. A log in the store service llmcf-store goes for good, together with that build's record
+there: only the service removes it, which checks the list and writes it to the audit log first.
 """
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterable, List, Optional, Set
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
-from orchestrator.Core.build_logs import KeptLog, kept_logs, logs_dir
+from orchestrator.Core.build_logs import KeptLog
 from orchestrator.Core.deletion import DeletionResult, plan_of, require_person, require_same, same_items
+from orchestrator.Core.service_deletion import delete_runs
+from orchestrator.store_service.builds_switch import builds_of
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
 from orchestrator.utils.actors import is_person
 
@@ -23,14 +26,19 @@ class UnknownBuildLog(ValueError):
 
 def running_builds(config: Any, resolve: Callable[[Any], Any]) -> Set[str]:
     """The build ids that still run, in whichever framework process (their build records)."""
-    from orchestrator.Core.build_records import FINISHED, read_records, records_dir
-    records = read_records(records_dir(resolve(config.get("cache_dir", "cache"))))
-    return {str(r["build_id"]) for r in records if r.get("status") not in (*FINISHED, "interrupted")}
+    return {str(r["build_id"]) for r in builds_of(config, resolve(config.get("cache_dir", "cache"))).running()}
 
 
 def ended_logs(config: Any, resolve: Callable[[Any], Any]) -> List[KeptLog]:
-    """The logs of ended builds, the newest first: what the person may delete."""
-    return kept_logs(logs_dir(config), running_builds(config, resolve))
+    """The logs of ended builds, the newest first: what the person may delete. runs_client.RunsNotReached when they
+    are in the store service and it does not answer."""
+    builds = builds_of(config, resolve(config.get("cache_dir", "cache")))
+    return builds.logs(running_builds(config, resolve))
+
+
+def _in_service(log: KeptLog) -> bool:
+    from orchestrator.store_service.build_client import ServiceLog
+    return isinstance(log, ServiceLog)
 
 
 def deletion_plan(config: Any, resolve: Callable[[Any], Any], build_ids: Iterable[str] = (),
@@ -40,20 +48,24 @@ def deletion_plan(config: Any, resolve: Callable[[Any], Any], build_ids: Iterabl
     logs = ended_logs(config, resolve)
     wanted = list(dict.fromkeys(str(i) for i in build_ids))
     if wanted:
-        known = {log.build_id: log for log in logs}
+        known: Dict[str, List[KeptLog]] = {}
+        for log in logs:   # a build continued in the store service has a log for each of its runs
+            known.setdefault(log.build_id, []).append(log)
         missing = [i for i in wanted if i not in known]
         if missing:
             raise UnknownBuildLog(f"No log of an ended build is kept for: {', '.join(missing)}.")
-        logs = [known[i] for i in wanted]
+        logs = [log for i in wanted for log in known[i]]
     if older_than_days is not None:
         limit = (now or datetime.now(timezone.utc)) - timedelta(days=older_than_days)
         logs = [log for log in logs if log.changed < limit]
     items = [DeletionItem(kind="build_log", speaking_name=f"Build log {log.build_id}"[:200], full_path=str(log.path),
                           file_name=log.path.name, size_bytes=log.size_bytes,
                           what=f"the full log of a build last written on {log.changed:%Y-%m-%d %H:%M} UTC; "
-                               "the build's record and its files stay")
+                               + ("its record in the store service goes with it, its files stay" if _in_service(log)
+                                  else "the build's record and its files stay"))
              for log in logs]
-    return plan_of(items, ("trash", "permanent")) if items else None
+    kept_there = any(_in_service(log) for log in logs)   # all or none: the store service has no trash for them
+    return plan_of(items, ("permanent",) if kept_there else ("trash", "permanent")) if items else None
 
 
 def delete(config: Any, resolve: Callable[[Any], Any], accepted: Any, trash: Any = None,
@@ -64,6 +76,10 @@ def delete(config: Any, resolve: Callable[[Any], Any], accepted: Any, trash: Any
     if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes build logs, in the GUI or at a terminal.")
     require_same(accepted, same_items(deletion_plan(config, resolve), accepted.plan), "the list of build logs")
+    in_service = {str(log.path): log for log in ended_logs(config, resolve) if _in_service(log)}
+    if in_service:
+        logs: List[Any] = [in_service[i.full_path] for i in accepted.plan.items]
+        return delete_runs(accepted, logs[0].runs, [("build", log.build_id, log.run) for log in logs])
     if accepted.mode == "trash" and trash is None:
         raise RuntimeError("The trash is not available; nothing was deleted.")
     if audit is None or not callable(getattr(audit, "record", None)):

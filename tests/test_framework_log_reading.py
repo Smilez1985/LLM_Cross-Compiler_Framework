@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from orchestrator.store_service.log_switch import PersonLog
 from orchestrator.utils import framework_log
 from orchestrator.utils.framework_log import FRAMEWORK_LOG
 
@@ -113,7 +114,7 @@ def test_the_window_shows_the_entries_and_exports_the_choice(qapp, log_folder, t
     pytest.importorskip("PySide6")
     import time
     from orchestrator.gui import log_window
-    window = log_window.FrameworkLogWindow(log_folder, lang="en")
+    window = log_window.FrameworkLogWindow(PersonLog(log_folder, log_folder), lang="en")
     try:
         deadline = time.monotonic() + 10
         while window.reading and time.monotonic() < deadline:

@@ -112,6 +112,13 @@ class RequestStore:
             self._last[rid] = text
             return True
 
+    begin = save    # the first state of a request, and its last (store_service/build_client.ServiceRequests has a
+    finish = save   # record there that is opened and ended)
+
+    def running(self) -> List[Dict[str, Any]]:
+        """The requests that wait or run now, in whichever framework process."""
+        return [r for r in self.read() if r.get("status") not in (*FINISHED, "interrupted")]
+
     def read(self) -> List[Dict[str, Any]]:
         """Every readable summary, newest first. An unfinished request whose process has ended is marked
         `interrupted` (its stored status is kept as `last_status`)."""
@@ -152,12 +159,3 @@ def read_requests(folder: Path) -> List[Dict[str, Any]]:
         records.append(data)
     records.sort(key=lambda r: str(r.get("started") or ""), reverse=True)
     return records
-
-
-def for_config(config: Any) -> Optional[RequestStore]:
-    """The store of a ConfigManager (its per-user folder), or None for a stand-in config without one."""
-    try:
-        value = getattr(config, "user_state_dir", None)
-    except Exception:  # noqa: BLE001 - ConfigManager raises AttributeError for unknown names
-        value = None
-    return RequestStore(Path(value)) if isinstance(value, (str, Path)) else None

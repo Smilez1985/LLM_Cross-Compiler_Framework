@@ -126,8 +126,8 @@ class TestBuildRecords:
         deadline = time.monotonic() + 10
         while engine.is_active("req_abc_001") and time.monotonic() < deadline:
             time.sleep(0.01)
-        (rec,) = build_records.read_records(engine.records_dir)
-        assert engine.records_dir == tmp_path / "cache" / "build_records"
+        (rec,) = build_records.read_records(engine.builds.folder)
+        assert engine.builds.folder == tmp_path / "cache" / "build_records"
         assert (rec["build_id"], rec["request_id"], rec["status"]) == ("req_abc_001", "req_abc", "failed")
         assert (rec["target"], rec["board"], rec["quantization"], rec["pid"]) == ("Rockchip", "rk3566", "Q4_0",
                                                                                    os.getpid())
@@ -160,7 +160,7 @@ class TestBuildRecords:
             time.sleep(0.01)
         assert ("failed", True) in writes, writes
         assert not engine.is_active("req_slot_001")
-        (rec,) = build_records.read_records(engine.records_dir)
+        (rec,) = build_records.read_records(engine.builds.folder)
         assert rec["status"] == "failed" and rec["ended"]
 
     def test_an_unfinished_build_of_an_ended_process_is_interrupted(self, tmp_path):

@@ -181,8 +181,7 @@ DELETION_SITES = {
     ("orchestrator/Core/knowledge_corrections.py", "KnowledgeCorrections._save"): TEMP,   # its own .tmp file
     ("orchestrator/Core/disk_plan.py", "ReservationLedger._save"): TEMP,
     ("orchestrator/Core/ditto_manager.py", "ChatHistory.save"): TEMP,
-    ("orchestrator/Core/job_service.py", "JobService._persist"): TEMP,
-    ("orchestrator/Core/job_service.py", "JobService._store_outcome"): TEMP,   # its own .tmp when the write fails
+    ("orchestrator/Core/job_store.py", "OwnJobs._put"): TEMP,   # its own .tmp when the write fails
     ("orchestrator/Core/request_store.py", "RequestStore.save"): TEMP,
     ("orchestrator/Core/secrets_manager.py", "SecretsManager._write_atomic"): TEMP,
     ("orchestrator/Core/trash.py", "Trash._save"): TEMP,
@@ -266,10 +265,10 @@ DELETION_SITES = {
     ("orchestrator/rag/edge_store.py", "EdgeStorage.create"): TEMP,   # the half-made shard of a create that failed
     # old records
     ("orchestrator/Core/build_records.py", "prune"): RECORDS,
-    ("orchestrator/Core/builder.py", "BuildEngine.build_model"): RECORDS,
+    ("orchestrator/Core/build_store.py", "OwnBuilds.open"): RECORDS,
     # the export's own .partial file when docker save fails (round 36)
     ("orchestrator/Core/build_image.py", "export_image"): TEMP,
-    ("orchestrator/Core/job_service.py", "JobService._prune"): RECORDS,
+    ("orchestrator/Core/job_store.py", "OwnJobs._prune"): RECORDS,
     ("orchestrator/Core/request_store.py", "RequestStore.prune"): RECORDS,
     ("orchestrator/Core/orchestrator.py", "LLMOrchestrator.submit_build_request"): RECORDS,
     # staging, quarantine and working folders

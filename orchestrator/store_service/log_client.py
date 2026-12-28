@@ -12,7 +12,7 @@ what a crash left, the next program hands in, marked as late.
 
 `ServiceLog` reads: `entries` asks the service (LogNotReached when it does not answer), with the filters of
 utils/framework_log.read_entries; `waiting` reads what still waits on the disk, which is what helps when the service
-itself is the problem. The framework uses both once the person's records moved into the service (part 4e).
+itself is the problem. The framework uses both once the person's records moved into the service (log_switch.py).
 """
 
 import json

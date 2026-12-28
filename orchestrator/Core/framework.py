@@ -100,8 +100,9 @@ class FrameworkManager:
         level = (log_level or self.config.get("log_level", "INFO") or "INFO").upper()
         setup_logging(level=level if level in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL") else "INFO")
         # One log of every process the person and Ditto can read (framework.log in the log folder, JSON lines)
-        from orchestrator.utils.crash_report import add_framework_log, framework_log_folder
-        add_framework_log(framework_log_folder(self.config))
+        # or, once the person's records moved there, the log in the store service.
+        from orchestrator.store_service.log_switch import add_framework_log
+        add_framework_log(self.config)
         # the person's levels per part (`llmcf logs level`), after framework.log so it takes the lowest one asked for
         from orchestrator.utils.logging import LOG_LEVELS_SETTING, apply_part_levels
         apply_part_levels(self.config.get(LOG_LEVELS_SETTING, {}))
@@ -215,7 +216,9 @@ class FrameworkManager:
             self.build_service = BuildService(self)
             # Long operations other than builds (jobs); their summaries are kept in the per-user folder
             try:
-                self.job_service = JobService(Path(self.config.user_state_dir) / "jobs")
+                from orchestrator.store_service.jobs_switch import person_jobs
+                state_dir = Path(self.config.user_state_dir)
+                self.job_service = JobService(state_dir / "jobs", store=person_jobs(state_dir))
             except OSError as e:
                 self.logger.warning(f"Job summaries are not kept (per-user folder: {e}).")
                 self.job_service = JobService()
@@ -230,7 +233,8 @@ class FrameworkManager:
             # first use, so a damaged file never stops the boot (`llm-cli doctor` reports it).
             try:
                 from orchestrator.Core.chat_feed import open_chat_feed
-                self.chat_feed = open_chat_feed(self)
+                from orchestrator.store_service.records_switch import person_audit
+                self.chat_feed = open_chat_feed(self, lambda: person_audit(self.config.user_state_dir))
             except Exception as e:
                 self.chat_feed = None
                 self.logger.error(f"The chat feed is unavailable (per-user folder): {e}")

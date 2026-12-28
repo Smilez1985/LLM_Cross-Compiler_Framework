@@ -298,8 +298,9 @@ def _opened(path: Path, sha256: str, label: str):
 
 def _speed(rt: Any, model: Any, stop: Optional[threading.Event], bench: Any = None) -> Any:
     from orchestrator.runtime.bench import BenchError, BenchRunner, BenchStopped
+    from orchestrator.runtime.bench_records import OwnBenchmarks
     runner = bench or BenchRunner(rt.data_dir, store=rt.store, catalog=rt.catalog, platform=rt.platform(),
-                                  cpu_problem=rt._cpu_problem)
+                                  cpu_problem=rt._cpu_problem, results=OwnBenchmarks(rt.data_dir))
     try:
         return runner.run(rt.model_path(model), kind="tier_speed", label=f"catalog model {model.tier}",
                           trusted=True, sha256=model.sha256, stop=stop)

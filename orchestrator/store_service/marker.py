@@ -22,6 +22,9 @@ it too: it does not open its old copy any more once the data moved (store_servic
 `vault_where` decides the same for the person's vault (part 3e-2 of step 3, decision round 160), from the marker
 VAULT_MARKER that the vault's move writes (vault_move.py) and the service's `secrets.move_state`; a Qdrant server
 plays no part there. Not known means the vault in the service too, never the old copy.
+
+`records_where` decides it for the records an AI reads (part 4e-2 of step 4, decision round 162), from the marker
+RECORDS_MARKER that their move writes (records_move.py) and the service's `records.move_state`.
 """
 
 import json
@@ -34,12 +37,15 @@ from orchestrator.store_service import client, protocol
 
 MARKER = "knowledge_moved.json"   # in the person's folder at the service, written by move.py once the move is done
 VAULT_MARKER = "secrets_moved.json"   # the same for the person's vault, written by vault_move.py
+RECORDS_MARKER = "records_moved.json"   # and for the records an AI reads, written by records_move.py
+AUDIT_FILE = "tool-audit.sqlite"   # the audit log there, readable for the person (written by record_store.py)
 
 OWN = "own"
 SERVICE = "service"
 UNKNOWN = "unknown"
 NOT_MOVED = "your data did not move into the store service"   # the reason of OWN where the move is offered
 VAULT_NOT_MOVED = "your vault did not move into the store service"
+RECORDS_NOT_MOVED = "your records did not move into the store service"
 
 
 @dataclass(frozen=True)
@@ -108,6 +114,13 @@ def vault_where(*, root: Optional[Path] = None, ask: Optional[Callable[[], Optio
                    ask=ask or _asked_vault, set_up=set_up)
 
 
+def records_where(*, root: Optional[Path] = None, ask: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
+                  set_up: Optional[Callable[[], bool]] = None) -> Where:
+    """Where this person's records are used (module text); the arguments as for `where`."""
+    return _decide(RECORDS_MARKER, RECORDS_NOT_MOVED, "your records moved into the store service", root=root,
+                   ask=ask or _asked_records, set_up=set_up)
+
+
 def _decide(name: str, not_moved: str, moved: str, *, root: Optional[Path],
             ask: Callable[[], Optional[Dict[str, Any]]], set_up: Optional[Callable[[], bool]]) -> Where:
     if not client.supported_here():
@@ -158,5 +171,10 @@ def _asked_vault() -> Optional[Dict[str, Any]]:
     return _ask("secrets.move_state")
 
 
-__all__ = ["MARKER", "NOT_MOVED", "OWN", "SERVICE", "UNKNOWN", "VAULT_MARKER", "VAULT_NOT_MOVED", "Where",
-           "own_folder", "own_name", "vault_where", "where"]
+def _asked_records() -> Optional[Dict[str, Any]]:
+    return _ask("records.move_state")
+
+
+__all__ = ["AUDIT_FILE", "MARKER", "NOT_MOVED", "OWN", "RECORDS_MARKER", "RECORDS_NOT_MOVED", "SERVICE", "UNKNOWN",
+           "VAULT_MARKER", "VAULT_NOT_MOVED", "Where", "own_folder", "own_name", "records_where",
+           "vault_where", "where"]

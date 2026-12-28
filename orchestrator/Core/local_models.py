@@ -33,7 +33,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from orchestrator.utils.atomic import replace_file
 
@@ -284,11 +284,11 @@ def _labelled(framework) -> List[LocalModel]:
     return found
 
 
-def _earlier_inputs(cache_dir: Path, known: Sequence[Path]) -> List[LocalModel]:
+def _earlier_inputs(config: Any, cache_dir: Path, known: Sequence[Path]) -> List[LocalModel]:
     """The local inputs of earlier builds (their records) that still exist and are not listed otherwise."""
-    from orchestrator.Core import build_records
+    from orchestrator.store_service.builds_switch import builds_of
     try:
-        records = build_records.read_records(build_records.records_dir(cache_dir))
+        records = builds_of(config, cache_dir).records()
     except Exception:  # noqa: BLE001 - no records: nothing to list
         return []
     seen = {str(p) for p in known}
@@ -319,7 +319,7 @@ def models_here(framework, *, for_ai: bool = False) -> List[LocalModel]:
     labelled = _labelled(framework)
     found = labelled + _archive_copies(folder(framework, "models_dir", "models")) + _build_cache_copies(cache_dir)
     if not for_ai:
-        found += _earlier_inputs(cache_dir, [m.path for m in labelled])
+        found += _earlier_inputs(framework.config, cache_dir, [m.path for m in labelled])
     return [m for m in found if m.for_ai or not for_ai][:MAX_LISTED]
 
 

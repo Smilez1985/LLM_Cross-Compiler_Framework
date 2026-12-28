@@ -13,7 +13,8 @@ after each. Nothing of the person's own is changed or deleted.
   left out.
 - The audit log goes last and is held for the end of the move: its writers wait until the marker is there. A log whose
   chain is broken moves with that finding, one that cannot be read moves as that finding alone.
-- What was written to the other records meanwhile is seen at the end, and the move is made again, at most TRIES times.
+- What was written to the other records meanwhile is seen at the end, and the move is made again, at most TRIES times;
+  from that look on their writers wait too (records_switch.own_change).
 - Lines of framework.log written meanwhile are handed in after the marker.
 
 The framework begins the move with part (4e-3); its records are used in the service from part (4e-2) on.
@@ -31,7 +32,8 @@ from typing import Any, Callable, Dict, Generator, Iterator, List, Optional, Tup
 from orchestrator.store_service import client
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
 from orchestrator.store_service.records_move import entry_line, next_digest
-from orchestrator.store_service.run_store import MAX_FIELDS, MAX_LOG_PART, UNKNOWN, max_state
+from orchestrator.store_service.records_switch import WRITERS
+from orchestrator.store_service.run_limits import MAX_FIELDS, MAX_LOG_PART, UNKNOWN, max_state
 from orchestrator.store_service.runs_client import fitting
 
 PART_BYTES = 512 * 1024   # the entries of one part, well under the protocol's frame (protocol.MAX_MESSAGE)
@@ -93,12 +95,16 @@ class OwnRecords:
         return read_records(records_dir(self.cache_dir))
 
     def running(self) -> List[str]:
-        """The builds and build requests that still run, in whichever process."""
+        """The builds and build requests that still run, in whichever process; also a cancelled one whose program
+        still stops it (it has no end reason yet)."""
         from orchestrator.Core import build_records, request_store
-        return [str(r["request_id"]) for r in self._requests()
-                if r.get("status") not in (*request_store.FINISHED, "interrupted")] + [
-                str(r["build_id"]) for r in self._builds()
-                if r.get("status") not in (*build_records.FINISHED, "interrupted")]
+
+        def runs(record: Entry, finished: Tuple[str, ...]) -> bool:
+            if record.get("status") in finished:
+                return record.get("end_reason") is None and build_records.is_alive(record)
+            return record.get("status") != "interrupted"
+        return [str(r["request_id"]) for r in self._requests() if runs(r, request_store.FINISHED)] + [
+                str(r["build_id"]) for r in self._builds() if runs(r, build_records.FINISHED)]
 
     def written(self) -> List[Tuple[str, int, int]]:
         """The files of the records but the logs' and the audit log's, with size and time: what changed meanwhile."""
@@ -152,9 +158,10 @@ class OwnRecords:
                 yield from _log_parts(name, logs[name].path)
 
     def jobs(self) -> Iterator[Entry]:
-        from orchestrator.Core.job_service import JobService, job_from_outcome
+        from orchestrator.Core.job_model import job_from_outcome
+        from orchestrator.Core.job_store import OwnJobs
         from orchestrator.store_service.entries_client import job_record
-        for record in reversed(JobService(self.state_dir / "jobs").records()):
+        for record in reversed(OwnJobs(self.state_dir / "jobs").records()):
             job = job_from_outcome(_json(record.path), record.job_id)
             if job is not None:
                 facts, state = job_record(job)
@@ -253,6 +260,7 @@ class ServiceRecordsMove:
                                 "moved. Try again when nothing works in the framework.")
 
     def _once(self, on_progress: Optional[Progress]) -> Dict[str, Any]:
+        from orchestrator.utils.file_lock import file_lock
         running = self.own.running()
         if running:
             raise RecordsMoveFailed(f"A build still runs ({', '.join(running[:3])}); your records move after its end.")
@@ -262,7 +270,7 @@ class ServiceRecordsMove:
                               ("proposal", self.own.proposals()), ("benchmark", self.own.benchmarks()),
                               ("framework", self.own.framework_log())):
             sending.send(kind, entries)
-        with self._audit(sending) as finding:
+        with file_lock(self.own.state_dir / WRITERS), self._audit(sending) as finding:
             if self.own.running() or self.own.written() != before:
                 raise _Changed()
             reply = self._ask("records.move_finish", move=sending.move, count=sending.count, sha256=sending.digest,

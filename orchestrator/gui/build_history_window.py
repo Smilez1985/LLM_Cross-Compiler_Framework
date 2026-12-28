@@ -41,7 +41,7 @@ def details_text(history: Any, request_id: str, config: Any, lang: Optional[str]
 
     details = history.details(request_id)
     if details is None:
-        return t("bld.history.not_found", id=one_line(request_id), path=one_line(str(history.folder)))
+        return t("bld.history.not_found", id=one_line(request_id), path=one_line(history.place))
     blocks: List[str] = []
     request = details.request
     if request is not None:
@@ -163,8 +163,9 @@ class BuildHistoryDialog(QDialog):
         config, resolve = framework_settings(self.framework)
         self.history = read_history(config, resolve)
         self.rows = self.history.rows()   # every build (the CLI's --all)
-        folder = one_line(str(self.history.folder))
-        self.intro.setText(self._t("bld.history.intro", n=len(self.rows), path=folder) if self.rows
+        folder = one_line(self.history.place)
+        self.intro.setText(one_line(self.history.problem) if self.history.problem else
+                           self._t("bld.history.intro", n=len(self.rows), path=folder) if self.rows
                            else self._t("bld.history.empty", path=folder))
         self.table.setRowCount(len(self.rows))
         for row, entry in enumerate(self.rows):

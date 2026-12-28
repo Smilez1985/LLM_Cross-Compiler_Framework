@@ -51,12 +51,14 @@ class LocalBenchWorker(QThread):
     def run(self) -> None:
         from orchestrator.Core.build_plan import folder
         from orchestrator.runtime.bench import BenchError, BenchRunner, BenchStopped
+        from orchestrator.store_service.records_switch import person_benchmarks
         from orchestrator.utils.helpers import sha256_file
         state = getattr(getattr(self.framework, "config", None), "user_state_dir", None)
         try:
             if state is None:
                 raise RuntimeError("no settings are loaded, so there is no folder to keep benchmark results in")
-            runner = BenchRunner(Path(state), cache_dir=folder(self.framework, "cache_dir", "cache"))
+            runner = BenchRunner(Path(state), cache_dir=folder(self.framework, "cache_dir", "cache"),
+                                 results=person_benchmarks(state))
             digest = sha256_file(self.model)
             trusted = digest in runner.trusted_sha256()
             run = runner.run(self.model, kind="tier_speed" if trusted else "artifact_speed", label=self.label,

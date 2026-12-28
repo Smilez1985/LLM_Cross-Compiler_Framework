@@ -37,7 +37,7 @@ from docker.models.images import Image
 from docker.types import DeviceRequest
 
 from orchestrator import __version__
-from orchestrator.Core import build_identity, build_large, build_logs, build_records
+from orchestrator.Core import build_identity, build_large, build_records, interrupted_build
 from orchestrator.tools import local_files
 from orchestrator.utils.logging import get_logger, log_performance
 from orchestrator.utils.build_context import stage_build_context
@@ -160,6 +160,7 @@ SOURCE_ONLY_ARGS = frozenset(("APT_MIRROR", "APT_PROXY", "PIP_INDEX_URL", "PIP_T
 MACHINE_ONLY_ARGS = frozenset(("USER_ID", "GROUP_ID", "BUILD_JOBS", "LLAMA_CPP_REPO"))
 
 # ModelFormat and OptimizationLevel live in build_formats (the CLI imports them without this module).
+from orchestrator.store_service.builds_switch import builds_of
 from orchestrator.Core.build_formats import ModelFormat, OptimizationLevel  # noqa: E402,F401 - re-exported
 
 TERMINAL_STATES = ("completed", "failed", "cancelled")
@@ -319,9 +320,11 @@ class BuildProgress:
     # cause of the host (module_test.module_failure): a generated module is then marked for rework
     failed_in_module: bool = False
     failed_step: Optional[str] = None   # the step it failed in (current_stage then)
-    # The build's log on the disk (Core/build_logs.py), which every line of `logs` also goes to; None without a
-    # per-user folder
-    log_file: Optional[build_logs.BuildLog] = field(default=None, repr=False, compare=False)
+    # The build's kept log (build_logs.BuildLog, or the one in the store service), which every line of `logs` also
+    # goes to; None without a per-user folder
+    log_file: Any = field(default=None, repr=False, compare=False)
+    # What a completed build proves, for its record: the type it was quantized to, its board and its functional test
+    result: Optional[Dict[str, Any]] = None
 
     def end_facts(self, reason: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """{'reason', 'exit', 'stage'} of an ended build, with how its stage modules ran, how its end folder guarded
@@ -449,10 +452,10 @@ class BuildEngine:
         self.build_dir = self.base_dir / Path(str(self._get_conf("build_dir", None)
                                                   or self._get_conf("output_dir", "output"))).expanduser()
         self.cache_dir = self.base_dir / Path(str(self._get_conf("cache_dir", "cache"))).expanduser()
-        # One record per build for `llm-cli build status` in other processes (see build_records).
-        self.records_dir = build_records.records_dir(self.cache_dir)
-        # The full log of every build, kept until the person deletes it (see build_logs)
-        self.logs_dir = build_logs.logs_dir(self.config)
+        # One record per build for `llm-cli build status` in other processes, and its full log, kept until the person
+        # deletes it (build_store.py, or the store service)
+        self.builds = builds_of(self.config, self.cache_dir)
+        self._runs: Dict[str, Any] = {}
         # Nothing is created here: the folders are made when a build needs them (a CLI call or an MCP server
         # start must not leave empty cache/, models/ and output/ folders in the installation; the records
         # folder is made by the first record written).
@@ -522,43 +525,51 @@ class BuildEngine:
             self._running.add(config.build_id)
             self._build_targets[config.build_id] = str(config.target_arch or "")
 
-        self._records[config.build_id] = {
+        self._records[config.build_id] = info = {
             "build_id": config.build_id, "request_id": config.request_id, **build_records.this_process(),
             "model": config.model_source, "target": config.target_arch, "format": config.target_format.value,
             "quantization": config.quantization, "board": config.target_board, "output_dir": config.output_dir,
             "started": started.isoformat(timespec="seconds"),
         }
-        if self.logs_dir is not None:
-            progress.log_file = build_logs.BuildLog(self.logs_dir, self._records[config.build_id])
-        self._save_record(config.build_id)
         try:
-            build_records.prune(self.records_dir)
-        except OSError as e:
-            self.logger.debug(f"Old build records not pruned: {e}")
-        try:
+            run = self.builds.open(self._record_now(info, progress))   # raises when the store service opens none
+            self._runs[config.build_id], progress.log_file = run, run.log
             self._executor.submit(self._execute_build, config)
-        except BaseException:
+        except BaseException as e:   # it never ran: no build is left as queued, and an opened record gets its end
             with self._lock:
+                progress.status, progress.end_time = BuildStatus.FAILED, datetime.now()
+                progress.add_error(f"The build did not start: {e}")
+                if progress.log_file is not None:
+                    progress.log_file.finish()
+                self._save_record(config.build_id, ended=True)
                 self._running.discard(config.build_id)
+                for kept in (self._builds, self._records, self._build_targets):
+                    kept.pop(config.build_id, None)
             raise
         self.logger.info(f"Build started: {config.build_id}")
         return config.build_id
 
-    def _save_record(self, build_id: str):
-        """Writes the build's record with its current status; a record that cannot be written never stops a build."""
-        info, progress = self._records.get(build_id), self._builds.get(build_id)
-        if info is None or progress is None:
+    @staticmethod
+    def _record_now(info: Dict[str, Any], progress: "BuildProgress") -> Dict[str, Any]:
+        return dict(info, status=progress.status.value, stage=progress.current_stage,
+                    progress=progress.progress_percent, end_reason=progress.end_reason,
+                    end=progress.end_facts(),   # reason, exit and stage (the design of the build's end)
+                    ended=progress.end_time.isoformat(timespec="seconds") if progress.end_time else None,
+                    error=progress.errors[-1] if progress.errors else None, result=progress.result,
+                    resumable=bool(getattr(progress, "resumable", False)) or None)
+
+    def _save_record(self, build_id: str, *, ended: bool = False):
+        """Writes the build's record with its current status, `ended`: for the last time. A record that cannot be
+        written never stops a build that runs."""
+        info, progress, run = self._records.get(build_id), self._builds.get(build_id), self._runs.get(build_id)
+        if info is None or progress is None or run is None:
             return
-        record = dict(info, status=progress.status.value, stage=progress.current_stage,
-                      progress=progress.progress_percent, end_reason=progress.end_reason,
-                      end=progress.end_facts(),   # reason, exit and stage (the design of the build's end)
-                      ended=progress.end_time.isoformat(timespec="seconds") if progress.end_time else None,
-                      error=progress.errors[-1] if progress.errors else None,
-                      resumable=bool(getattr(progress, "resumable", False)) or None)
-        try:
-            build_records.write_record(self.records_dir, record)
-        except (OSError, TypeError, ValueError) as e:
-            self.logger.debug(f"Build record of {build_id} not written: {e}")
+        record = self._record_now(info, progress)
+        if not ended:
+            run.save(record)
+            return
+        self._runs.pop(build_id, None)
+        run.end(record)
 
     def get_build_status(self, build_id: str) -> Optional[BuildProgress]:
         return self._builds.get(build_id)
@@ -928,7 +939,6 @@ class BuildEngine:
         engine or an image: the stage account makes what it wrote removable, nothing else."""
         if not image or self.docker_client is None or not self._get_conf("build_sandbox", True):
             return None
-        from orchestrator.Core import interrupted_build
         from orchestrator.utils.docker_engine import engine_name
         from orchestrator.utils.sandbox import runner_ids
         try:   # by its id: the per-build name is dropped right after (_keep_as_last_build)
@@ -948,7 +958,6 @@ class BuildEngine:
     def _keep_or_discard(self, config: BuildConfiguration, prog: "BuildProgress") -> None:
         """After a failure or a Cancel: a build with finished stages keeps its folder (the person decides to continue
         it or delete what it left); any other build's folder goes at once."""
-        from orchestrator.Core import interrupted_build
         kept = interrupted_build.kept_build(Path(self.cache_dir), config.build_id, ending=True)
         if kept is not None:
             prog.resumable = True
@@ -975,8 +984,14 @@ class BuildEngine:
                     self._mark_module(config, prog, outcome)
                 except Exception as e:  # noqa: BLE001 - the outcome stands; only the module's mark is missing
                     self.logger.warning(f"Build {bid}: the module's build test was not recorded: {e}")
-            if prog.log_file is not None:   # whole on the disk before the outcome is visible
+            if prog.log_file is not None:   # whole before the outcome is visible
                 prog.log_file.finish()
+            folder = self.cache_dir / "builds" / bid
+            if folder.is_dir():   # kept for the person's decision: nobody runs it any more
+                try:
+                    interrupted_build.note_owner(folder, running=False)
+                except OSError as e:
+                    self.logger.warning(f"Build {bid}: its folder still names this program as running it: {e}")
             # The outcome becomes visible together with the free slot, so a poller that sees it can submit
             # its next build right away. A cancel is never undone. The record names the outcome before the slot is
             # free: a poller that sees the build ended reads its record next.
@@ -985,7 +1000,7 @@ class BuildEngine:
                     prog.status = outcome
                 prog.end_reason = self._end_reason_of(prog)
                 prog.end_time = prog.end_time or datetime.now()
-                self._save_record(bid)
+                self._save_record(bid, ended=True)
                 self._running.discard(bid)
                 self._settled.discard(bid)
                 self.__dict__.get("_meters", {}).pop(bid, None)
@@ -1229,6 +1244,7 @@ class BuildEngine:
         # Mounted into every stage container: it must exist (and belong to the user) before Docker sees it.
         ensure_directory(self.cache_dir / "models")
         
+        interrupted_build.note_owner(build_temp, running=True)
         # Dump config for debugging
         with open(build_temp / "build_config.json", 'w') as f:
             json.dump(asdict(config), f, indent=2, default=str)
@@ -3131,6 +3147,10 @@ class BuildEngine:
             build_identity.MANIFEST_KEY: options,
             build_identity.DIGEST_KEY: build_identity.options_sha256(options),
         })
+        if progress is not None:
+            conversion = info.get("conversion")
+            progress.result = {"quantization": info["quantization"], "board": info["board"], "functional_test":
+                               conversion.get("functional_test") if isinstance(conversion, dict) else None}
         estimate = self._memory_estimate(config)
         if estimate is not None:   # the estimate before the build next to the real size, for later calibration
             real = next((a["bytes"] for a in artifacts if a["file"] == primary), None)

@@ -6,6 +6,7 @@ main window offscreen."""
 import hashlib
 import json
 import struct
+from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -176,9 +177,10 @@ def test_the_kept_runs_carry_the_model_and_find_their_row(fw):
     records = [{"n_prompt": 512, "n_gen": 0, "avg_ts": 2175.5, "stddev_ts": 352.4, "n_threads": 4, "backends": "CPU"},
                {"n_prompt": 0, "n_gen": 128, "avg_ts": 225.4, "stddev_ts": 1.9, "n_threads": 4, "backends": "CPU"}]
     for name, sha in ((rows["download"].name, "d" * 64), ("someone else's", rows["build"].sha256)):
-        runner._keep(BenchRun(run_id=f"bench_{'0' * 11}{len(name) % 10}", kind="artifact_speed", model=name,
-                              sha256=sha, trusted=False, where="sandbox", build_id="b", backend="cpu",
-                              prompt_ts=2175.5, gen_ts=225.4, at="2026-11-11T09:00:00Z", records=records))
+        runner.results.keep(asdict(BenchRun(
+            run_id=f"bench_{'0' * 11}{len(name) % 10}", kind="artifact_speed", model=name, sha256=sha, trusted=False,
+            where="sandbox", build_id="b", backend="cpu", prompt_ts=2175.5, gen_ts=225.4, at="2026-11-11T09:00:00Z",
+            records=records)))
     rows = by_kind(lib.library(fw))
     assert rows["download"].bench["model"] == rows["download"].name    # a download: by its name
     assert rows["build"].bench["sha256"] == rows["build"].sha256        # a build: by its manifest's sha256
@@ -187,8 +189,8 @@ def test_the_kept_runs_carry_the_model_and_find_their_row(fw):
         {"test": "pp512", "speed": "2175.50 ± 352.40", "threads": "4", "backend": "CPU"},
         {"test": "tg128", "speed": "225.40 ± 1.90", "threads": "4", "backend": "CPU"}]
     run_id = lib.bench_runs(fw)[0]["run_id"]
-    record = runner.run_record(run_id)
-    assert record is not None and record["records"] == records and runner.run_record("../x") is None
+    record = runner.results.run_record(run_id)
+    assert record is not None and record["records"] == records and runner.results.run_record("../x") is None
 
 
 def test_threads_reach_llama_bench_and_are_checked(tmp_path):
@@ -271,7 +273,7 @@ def test_cli_models_bench_runs_bench_runner_and_bench_results_lists_it(cli_fw, m
                              trusted=kw["trusted"], where="sandbox", build_id="b" * 64, backend="cpu",
                              prompt_ts=100.0, gen_ts=10.0, at="2026-11-11T09:00:00Z",
                              records=[{"n_prompt": 512, "n_gen": 0, "avg_ts": 100.0, "n_threads": 2}])
-        self._keep(run)
+        self.results.keep({"schema": bench.SCHEMA, **asdict(run)})
         return run
     monkeypatch.setattr(bench.BenchRunner, "run", fake_run)
     result = invoke("models", "bench", str(download), "--threads", "2")

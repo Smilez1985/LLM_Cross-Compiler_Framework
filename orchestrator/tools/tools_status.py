@@ -566,8 +566,8 @@ def local_runtime_section(framework) -> LocalRuntimeSection:
         section.build_id, section.commit, section.backend = inst.build_id, inst.commit, inst.backend
         section.verified_at = inst.verified_at
     try:
-        from orchestrator.runtime.bench import BenchRunner
-        rows = BenchRunner(Path(framework.config.user_state_dir)).latest(5)
+        from orchestrator.store_service.records_switch import person_benchmarks
+        rows = person_benchmarks(framework.config.user_state_dir).latest(5)
         section.benchmarks = [BenchmarkSummary.model_validate({k: r.get(k) for k in BenchmarkSummary.model_fields
                                                                if r.get(k) is not None}) for r in rows
                               if r.get("run_id") and r.get("kind") and r.get("where")]

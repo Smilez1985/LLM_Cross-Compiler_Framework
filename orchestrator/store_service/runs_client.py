@@ -11,17 +11,18 @@ run_store.py). What is kept whole at once, the fix proposals and the benchmark r
   cannot be opened does not start.
 - After that, whatever the service did not take yet lies in the person's state folder (FOLDER, 0700): the log lines,
   redacted before they are written, in small files named by the byte they start at, and one journal file (0600) with the
-  ticket, the last state and the end. Lines go out every FLUSH_SECONDS or FLUSH_BYTES; while the service does not answer
-  it is asked again every RETRY_SECONDS, and at most spool.MAX_SPOOL bytes wait (further lines are counted, not kept).
+  ticket, the facts, the last state and the end. Lines go out every FLUSH_SECONDS or FLUSH_BYTES; while the service does not
+  answer it is asked again every RETRY_SECONDS, and at most spool.MAX_SPOOL bytes wait (further lines are counted, not
+  kept).
 - `hand_in` sends what a run left behind whose program ended before the service took everything: its lines and its end,
   marked late, or the end `interrupted` when the program was gone before the build's or job's end. A run the service
   refuses for good is set aside (`.unreadable`), never deleted.
 
-A state that is larger than the service takes (run_store.max_state) goes without its largest fields, named in
+A state that is larger than the service takes (run_limits.max_state) goes without its largest fields, named in
 `left_out`; the end itself is never lost for it.
 
 Reading (`runs`, `run`, `log_lines`) and the person's `delete` ask the service at once and raise RunsNotReached when it
-does not answer. The framework uses this module once the person's records moved into the service (part 4e).
+does not answer. The framework uses this module once the person's records moved into the service (records_switch.py).
 """
 
 import json
@@ -34,10 +35,11 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
-from orchestrator.store_service.run_store import E_LIMIT, MAX_RUNS, max_state
+from orchestrator.store_service.run_limits import E_LIMIT, MAX_FIELDS, MAX_RUNS, max_state
 from orchestrator.store_service.spool import LineSpool, set_aside
 from orchestrator.utils import process_identity
 from orchestrator.utils.atomic import read_text, remove_file, write_private
+from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 
 Call = Callable[..., Dict[str, Any]]
@@ -59,10 +61,19 @@ def _utc() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def _redacted(value: Any) -> Any:
+    """A JSON value with the secrets of its texts redacted."""
+    if isinstance(value, str):
+        return redact_secrets(value)
+    if isinstance(value, list):
+        return [_redacted(item) for item in value]
+    return {key: _redacted(item) for key, item in value.items()} if isinstance(value, dict) else value
+
+
 def fitting(fields: Dict[str, Any], limit: int) -> Dict[str, Any]:
-    """`fields` as plain JSON of clearly less than `limit` bytes: the largest fields are left out until it is, and
-    named in `left_out` (`status` stays)."""
-    kept = json.loads(json.dumps(fields, ensure_ascii=False, default=str))
+    """`fields` as plain JSON with its secrets redacted (it lies on the disk until the service took it), of clearly less
+    than `limit` bytes: the largest fields are left out until it is, and named in `left_out` (`status` stays)."""
+    kept = _redacted(json.loads(json.dumps(fields, ensure_ascii=False, default=str)))
     sizes = {key: len(json.dumps(value, ensure_ascii=False).encode("utf-8", "replace")) + len(key) + 4
              for key, value in kept.items()}
     left_out: List[str] = []
@@ -214,7 +225,7 @@ class ServiceRuns:
 
     def open(self, kind: str, name: str, facts: Dict[str, Any], state: Dict[str, Any]) -> ServiceRun:
         """Opens a run (module text)."""
-        state = fitting(state, max_state(kind))
+        facts, state = fitting(facts, MAX_FIELDS), fitting(state, max_state(kind))
         try:
             reply = client.retried(lambda: self._call("records.run_open", kind=kind, id=name, facts=facts, state=state),
                                    clock=self._clock, sleep=self._sleep)
@@ -225,7 +236,7 @@ class ServiceRuns:
         self.folder.mkdir(mode=stat.S_IRWXU, parents=True, exist_ok=True)
         run = ServiceRun(self.folder, self._call, {
             "kind": kind, "id": name, "run": int(reply["run"]), "ticket": str(reply["ticket"]), "state": state,
-            "pid": pid, "process_started": started}, self._clock)
+            "facts": facts, "pid": pid, "process_started": started}, self._clock)
         run.save()
         return run
 
@@ -269,6 +280,19 @@ class ServiceRuns:
         finally:
             lock.release()
         return taken
+
+    def journals(self, kind: str) -> List[Dict[str, Any]]:
+        """What runs now, in whichever program of the person, by the programs' own journals: {kind, id, run, facts,
+        state}. It needs no service."""
+        found = []
+        for path in sorted(self.folder.glob(f"{kind}-*.json")) if self.folder.is_dir() else ():
+            try:
+                journal = json.loads(read_text(path))
+                if "ended" not in journal and process_identity.is_running(journal["pid"], journal["process_started"]):
+                    found.append({key: journal[key] for key in ("kind", "id", "run", "facts", "state")})
+            except (OSError, ValueError, KeyError, TypeError):   # it ended meanwhile, or hand_in sets it aside
+                continue
+        return found
 
     def _left(self, path: Path) -> Optional[ServiceRun]:
         """The run of a journal whose program is gone or that ended; None for one that runs or cannot be read."""
@@ -326,9 +350,9 @@ class ServiceRuns:
                 return lines_of("".join(parts))
             offset = int(reply["next"])
 
-    def delete(self, runs: Iterable[Tuple[str, str, int]]) -> Dict[str, int]:
+    def delete(self, runs: Iterable[Tuple[str, str, int]], *, actor: str = "") -> Dict[str, int]:
         """The person deletes runs (kind, id, run) for good, with their logs: {deleted, freed}."""
-        reply = self._ask("records.run_delete", actor=self.actor,
+        reply = self._ask("records.run_delete", actor=actor or self.actor,
                           runs=[{"kind": kind, "id": name, "run": run} for kind, name, run in runs])
         return {"deleted": int(reply["deleted"]), "freed": int(reply["freed"])}
 

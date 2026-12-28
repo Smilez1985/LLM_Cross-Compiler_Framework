@@ -8,23 +8,25 @@ run_store.py). Each class answers as the framework's own store does, so its call
   that it never waits for the service (runs_client.ServiceRun). An ended job is read back whole; one whose program was
   gone before its end is a failed one that says so.
 - `ServiceProposals`: the methods of client_proposals.ClientProposalStore. A proposal waits up to
-  client.RESTART_WAIT_SECONDS for the service and then raises RunsNotReached: it is a change an AI makes, and the AI is
-  told that it was not kept. The service keeps at most MAX_PER_REQUEST per build request and drops no old one.
+  client.RESTART_WAIT_SECONDS for the service and then raises RunsNotReached; the build it was made
+  for still holds it. The service keeps at most MAX_PER_REQUEST per build request and drops no old one.
 - `ServiceBenchmarks`: the results measured on this computer (runtime/bench.py) and on a board
   (runtime/device/tested.py). A result took minutes to measure: while the service does not answer it waits in the
   person's state folder (waiting.WaitingBenchmarks) and is handed in later, marked as late.
 
-The framework uses them once the person's records moved into the service (part 4e).
+The framework uses them once the person's records moved into the service (records_switch.py, jobs_switch.py).
 """
 
 import secrets
 import threading
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from orchestrator.store_service import client, protocol
-from orchestrator.store_service.run_store import E_LIMIT, MAX_FIELDS, MAX_RUNS
+from orchestrator.store_service.marker import own_folder
+from orchestrator.store_service.run_limits import ALL, E_LIMIT, MAX_FIELDS, MAX_RUNS, RUNS_FILE, max_state
 from orchestrator.store_service.runs_client import RunsNotReached, ServiceRun, ServiceRuns, fitting
 
 GONE = "The program that ran this job ended before the job did."
@@ -33,7 +35,7 @@ _FIXED = ("kind", "owner", "created")   # a job's facts; the rest of its outcome
 
 def job_record(job: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """(facts, state) of a job as the service keeps them."""
-    from orchestrator.Core.job_service import outcome_of
+    from orchestrator.Core.job_model import outcome_of
     outcome = outcome_of(job)
     state = {key: value for key, value in outcome.items() if key not in (*_FIXED, "job_id", "state")}
     return {key: outcome[key] for key in _FIXED}, {"status": outcome["state"], **state}
@@ -54,16 +56,28 @@ class ServiceJobs:
         with self._lock:
             self._open[job.job_id] = run
 
-    def changed(self, job: Any) -> None:
-        """The job's new state, or its end; never waits for the service."""
+    def changed(self, job: Any) -> bool:
+        """The job's new state, or its end; never waits for the service. Whether its whole outcome is kept (at the
+        service or on the disk until the service takes it)."""
         with self._lock:
             run = self._open.pop(job.job_id, None) if job.finished else self._open.get(job.job_id)
         if run is None:
-            return
-        if job.finished:
-            run.end(job_record(job)[1])
-        else:
-            run.update(job_record(job)[1])
+            return False
+        state = job_record(job)[1]
+        if not job.finished:
+            run.update(state)
+            return False
+        run.end(state)
+        return "left_out" not in fitting(state, max_state("job"))
+
+    def ended(self, job: Any) -> bool:
+        """The record of a job that began before the records moved and ended after: opened and ended at once. As
+        changed; RunsNotReached."""
+        facts, state = job_record(job)
+        run = self.runs.open("job", job.job_id, facts, {**state, "status": "running"})
+        with self._lock:
+            self._open[job.job_id] = run
+        return self.changed(job)
 
     @staticmethod
     def _outcome(record: Dict[str, Any]) -> Dict[str, Any]:
@@ -75,15 +89,18 @@ class ServiceJobs:
 
     def read(self, job_id: str) -> Optional[Any]:
         """The ended job (job_service.Job), whole; None when it has no record or did not end."""
-        from orchestrator.Core.job_service import JOB_ID_RE, job_from_outcome
+        from orchestrator.Core.job_model import JOB_ID_RE, job_from_outcome
         if not JOB_ID_RE.fullmatch(str(job_id or "")):
             return None
         record = self.runs.run("job", job_id)
+        if record is not None and not record["ended"] and self.runs.hand_in():   # its end waited on the disk
+            record = self.runs.run("job", job_id)
         return job_from_outcome(self._outcome(record), job_id) if record is not None and record["ended"] else None
 
     def summaries(self, limit: int = MAX_RUNS) -> List[Dict[str, Any]]:
         """The newest jobs of every process, as Job.summary makes them: no result and no session id."""
-        from orchestrator.Core.job_service import BUILD_JOB_KINDS, owner_actor
+        from orchestrator.Core.job_model import BUILD_JOB_KINDS, owner_actor
+        self.runs.hand_in()
         found = []
         for record in self.runs.runs("job", limit):
             outcome = self._outcome(record)
@@ -93,6 +110,19 @@ class ServiceJobs:
             if outcome["kind"] in BUILD_JOB_KINDS and outcome.get("end_reason"):
                 summary["end_reason"] = outcome["end_reason"]
             found.append(summary)
+        return found
+
+    def records(self) -> List[Any]:
+        """Every ended job's record (job_model.JobRecord), newest first: what the person may delete."""
+        from orchestrator.Core.job_model import JobRecord
+        self.runs.hand_in()
+        found = []
+        for record in self.runs.runs("job", ALL):
+            if record["ended"]:
+                outcome, run = self._outcome(record), int(record["run"])
+                place = (own_folder() or Path()) / RUNS_FILE / f"{record['id']}.{run}"
+                found.append(JobRecord(record["id"], str(outcome["kind"]), outcome["state"], str(record["ended"]),
+                                       int(record["size"]), place, None, run))
         return found
 
 
@@ -135,7 +165,7 @@ class ServiceBenchmarks:
     def keep(self, result: Dict[str, Any], *, source: str = "computer", run_id: str = "") -> bool:
         """Keeps one result (`source`: computer or board); whether the service has it. False: it waits on the disk,
         or could not be kept there either (logged)."""
-        run_id = run_id or f"bench_{secrets.token_hex(6)}"
+        run_id = run_id or str(result.get("run_id") or "") or f"bench_{secrets.token_hex(6)}"
         facts = fitting({**result, "run_id": run_id, "source": source}, MAX_FIELDS)
         self.hand_in()
         try:

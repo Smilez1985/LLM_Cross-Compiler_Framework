@@ -12,7 +12,7 @@ from typing import Any, List, Optional
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
-from orchestrator.gui.plain import plain_box
+from orchestrator.gui.plain import one_line, plain_box
 from orchestrator.utils.localization import ui_text
 
 
@@ -71,7 +71,12 @@ class JobRecordsDialog(QDialog):
 
     def reload(self) -> None:
         from orchestrator.Core.deletion import size_text
-        records = self.service.records()
+        from orchestrator.store_service.runs_client import RunsNotReached
+        problem = ""
+        try:
+            records = self.service.records()
+        except RunsNotReached as e:
+            records, problem = [], ui_text("jobs.unreachable", reason=str(e))
         self.table.setRowCount(len(records))
         for row, r in enumerate(records):
             values = (r.job_id, r.kind, r.state, r.ended[:16].replace("T", " "), size_text(r.size_bytes, None))
@@ -80,7 +85,7 @@ class JobRecordsDialog(QDialog):
         self.table.resizeColumnsToContents()
         self.status.setText(ui_text("jobs.total", count=len(records),
                                     size=size_text(sum(r.size_bytes for r in records), None))
-                            if records else ui_text("jobs.none"))
+                            if records else one_line(problem) or ui_text("jobs.none"))
         for button in (self.btn_selected, self.btn_older, self.btn_all):
             button.setEnabled(bool(records))
 
@@ -110,9 +115,10 @@ class JobRecordsDialog(QDialog):
         from orchestrator.Core.job_service import JobError
         from orchestrator.Core.trash import Trash
         from orchestrator.gui.deletion_dialog import ask_deletion
+        from orchestrator.store_service.runs_client import RunsNotReached
         try:
             plan = job_records.deletion_plan(self.service, job_ids or (), older_than)
-        except JobError as e:
+        except (JobError, RunsNotReached) as e:
             plain_box(self, "warning", ui_text("jobs.title"), str(e))
             self.reload()
             return None

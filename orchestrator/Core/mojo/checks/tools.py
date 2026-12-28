@@ -51,10 +51,15 @@ def check_tool_policy(framework) -> List[Finding]:
                                     where=str(getattr(tokens, "path", "") or "the MCP token store"),
                                     why="MCP clients that sign in with a token cannot connect.", cannot="person"))
     if registry.audit is not None:
+        from orchestrator.store_service.records_client import AuditNotReached
         archive = ("'llm-cli tools audit --archive' moves it and its anchor aside (kept with a timestamp) and "
                    "starts a new log.")
         try:
             result = registry.audit.check()
+        except AuditNotReached as e:   # not damaged: the store service that keeps it does not answer
+            return findings + [Finding("ai", "tools.audit", Severity.WARN, f"The tool audit log was not checked: {e}",
+                                       "Run the check again once the store service answers.",
+                                       where="the store service", why=AUDIT_WHY, cannot="person")]
         except Exception as e:
             return findings + [Finding("ai", "tools.audit", Severity.ERROR,
                                        f"The tool audit log {registry.audit.path} cannot be opened: {e}",

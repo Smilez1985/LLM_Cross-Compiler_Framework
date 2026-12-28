@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from orchestrator.store_service import protocol
-from orchestrator.store_service.run_store import MAX_LOG_PART
+from orchestrator.store_service.run_limits import MAX_LOG_PART
 from orchestrator.utils import framework_log
 from orchestrator.utils.helpers import redact_secrets
 

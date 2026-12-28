@@ -929,7 +929,7 @@ def fakes_with_tested_on(monkeypatch, record, on_gui):
         on_gui.append(("folders", threading.current_thread() is threading.main_thread()))
         return [Path("output")]
 
-    def record_board_test(output_dirs, device, profile, rep, digest, build_id, source, kv):
+    def record_board_test(output_dirs, device, profile, rep, digest, build_id, source, kv, state_dir):
         on_gui.append(("record", threading.current_thread() is threading.main_thread()))
         assert digest == "c" * 64 and build_id == "b" * 64
         return [Path("output/build-1")]

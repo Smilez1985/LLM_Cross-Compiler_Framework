@@ -1477,20 +1477,19 @@ def framework_explanation(entry: FeedEntry, lang: str = "en", *,
 
 # --- the framework's feed ------------------------------------------------------------------------------------------
 
-def open_chat_feed(framework: Any) -> FeedStore:
+def open_chat_feed(framework: Any, audit: Callable[[], Any]) -> FeedStore:
     """The framework's feed in its per-user folder, signed with the key the tool permissions are signed with (the
-    audit key from the OS keyring; without one, unkeyed rows are refused while the audit log is kept with a key).
-    Opens nothing yet."""
+    audit key from the OS keyring; without one, unkeyed rows are refused while the audit log is kept with a key;
+    `audit` opens it when the framework has no registry). Opens nothing yet."""
     state_dir = Path(framework.config.user_state_dir)
     registry = getattr(framework, "tool_registry", None)
     policy_store = getattr(registry, "policy_store", None)
     if policy_store is not None:
         return FeedStore(state_dir, key=getattr(policy_store, "key", None),
                          refuse_unkeyed=getattr(policy_store, "refuse_unkeyed", None))
-    from orchestrator.tools.audit import AuditLog
     from orchestrator.Core.vault_key import audit_key
     key = audit_key(framework, state_dir)
-    return FeedStore(state_dir, key=key, refuse_unkeyed=None if key else AuditLog(state_dir / "audit.db").kept_with_key)
+    return FeedStore(state_dir, key=key, refuse_unkeyed=None if key else audit().kept_with_key)
 
 
 __all__ = ["FEED_KINDS", "CONVERSATION_KINDS", "RECORD_KINDS", "ACTIVITY_KINDS", "TEXTS", "feed_text", "WarningRow",

@@ -10,7 +10,7 @@ import pytest
 from orchestrator.Core.client_proposals import MAX_PER_REQUEST, ClientProposal, ClientProposalStore, ProposalLimit
 from orchestrator.Core.job_service import TERMINAL_STATES, JobService, outcome_of
 from orchestrator.runtime.bench import BenchRun
-from orchestrator.store_service import client, protocol, run_store
+from orchestrator.store_service import client, protocol, run_limits, run_store
 from orchestrator.store_service.entries_client import ServiceBenchmarks, ServiceJobs, ServiceProposals
 from orchestrator.store_service.runs_client import RunsNotReached, ServiceRuns, fitting
 from tests.test_store_runs import TOKEN, Clock, Service
@@ -113,7 +113,7 @@ def test_a_result_too_large_never_costs_the_end_of_the_job(jobs, runs):
     memory = JobService()
     job = memory.create("crawl", "gui", state="running")
     jobs.opened(job)
-    memory.update(job.job_id, state="done", result={"text": "x" * run_store.MAX_JOB_STATE}, note="kept")
+    memory.update(job.job_id, state="done", result={"text": "x" * run_limits.MAX_JOB_STATE}, note="kept")
     jobs.changed(job)
     back = jobs.read(job.job_id)
     assert back.state == "done" and back.result is None and back.note == "kept"

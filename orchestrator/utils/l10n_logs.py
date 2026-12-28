@@ -23,6 +23,7 @@ TEXTS = {
         "logs.reading": "Reading the log...",
         "logs.count": "{n} entries.",
         "logs.none": "No entries for this choice.",
+        "logs.only_waiting": "Only what still waits on this computer: {reason}",
         "logs.export": "Export...",
         "logs.export.tip": "Writes the entries of this choice to a file (private, your home folder written as ~USER), "
                            "to read or to attach to a bug report.",
@@ -60,6 +61,7 @@ TEXTS = {
         "logs.reading": "Lese das Log...",
         "logs.count": "{n} Einträge.",
         "logs.none": "Keine Einträge für diese Auswahl.",
+        "logs.only_waiting": "Nur was noch auf diesem Rechner wartet: {reason}",
         "logs.export": "Exportieren...",
         "logs.export.tip": "Schreibt die Einträge dieser Auswahl in eine Datei (privat, dein Home-Ordner als ~USER "
                            "geschrieben), zum Lesen oder als Anhang eines Fehlerberichts.",

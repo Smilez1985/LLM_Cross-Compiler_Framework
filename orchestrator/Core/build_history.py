@@ -4,9 +4,10 @@ Every build the person can see, wherever it was started: the one query behind `l
 Build > Build History... window.
 
 Two sources, both written by every framework process (the GUI, the CLI, an MCP server): the build records the build
-engines keep in the cache folder (build_records.py: one per attempt, with its output folder and error) and the
-request summaries of the shared build state in the per-user folder (request_store.py: queued requests, requests that
-ended before a build ran, the program that started them). The fix proposals AI clients made for a failed build come
+engines keep (build_store.py: one per attempt, with its output folder and error) and the request summaries of the
+shared build state (request_store.py: queued requests, requests that ended before a build ran, the program that
+started them), both in the store service once the person's records moved there; `BuildHistory.problem` says when it
+does not answer. The fix proposals AI clients made for a failed build come
 from the per-user folder too (client_proposals.py). Nothing here starts, stops or changes a build, and nothing is
 sent anywhere: the values are shown to the person (full paths included).
 """
@@ -36,9 +37,9 @@ def end_of(record: Dict[str, Any]) -> "Optional[EndReason]":
 
 def shared_requests(config: Any) -> List[Dict[str, Any]]:
     """The build request summaries every framework process writes into the per-user folder (request_store)."""
-    from orchestrator.Core.request_store import for_config
+    from orchestrator.store_service.builds_switch import requests_of
     try:
-        store = for_config(config)
+        store = requests_of(config)
         return store.read() if store is not None else []
     except OSError:
         return []
@@ -46,9 +47,9 @@ def shared_requests(config: Any) -> List[Dict[str, Any]]:
 
 def client_proposals(config: Any, request_id: Optional[str] = None) -> list:
     """The fix proposals AI clients made (propose_healing_fix), kept in the per-user folder."""
-    from orchestrator.Core.client_proposals import ClientProposalStore
+    from orchestrator.store_service.records_switch import person_proposals
     state_dir = getattr(config, "user_state_dir", None)
-    return ClientProposalStore(Path(state_dir)).list(request_id) if state_dir else []
+    return person_proposals(state_dir).list(request_id) if state_dir else []
 
 
 def _summary(request: Dict[str, Any]) -> Dict[str, Any]:
@@ -160,9 +161,10 @@ class BuildDetails:
 @dataclass
 class BuildHistory:
     """The build records and the shared request summaries, read once."""
-    folder: Path                                   # the build records folder (cache folder)
+    place: str                                     # where the build records are: their folder, or the store service
     records: List[Dict[str, Any]] = field(default_factory=list)
     requests: List[Dict[str, Any]] = field(default_factory=list)
+    problem: str = ""                              # why the records could not be read ("" when they were)
 
     @property
     def by_request(self) -> Dict[Any, Dict[str, Any]]:
@@ -197,9 +199,13 @@ def read_history(config: Any, resolve: Callable[[Any], Any]) -> BuildHistory:
     """The build history of this installation and user: `config` the settings (cache_dir, the per-user folder),
     `resolve` their path rule (a relative cache_dir is relative to the installation). Needs neither a keyring nor
     Docker."""
-    from orchestrator.Core.build_records import read_records, records_dir
-    folder = records_dir(resolve(config.get("cache_dir", "cache")))
-    return BuildHistory(Path(folder), read_records(folder), shared_requests(config))
+    from orchestrator.store_service.builds_switch import builds_of
+    from orchestrator.store_service.runs_client import RunsNotReached
+    builds = builds_of(config, resolve(config.get("cache_dir", "cache")))
+    try:
+        return BuildHistory(builds.place, builds.records(), shared_requests(config))
+    except RunsNotReached as e:
+        return BuildHistory(builds.place, problem=f"The build records cannot be read now: {e}.")
 
 
 __all__ = ["BuildDetails", "BuildHistory", "BuildRow", "RECORD_FIELDS", "REQUEST_FIELDS", "client_proposals",

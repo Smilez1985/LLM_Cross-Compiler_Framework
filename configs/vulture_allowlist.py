@@ -107,9 +107,8 @@ ALLOWED = {
     "orchestrator/Core/config_manager.py::get_validation_errors": PREPARATION,
     "orchestrator/Core/config_manager.py::add_change_listener": PREPARATION,
     "orchestrator/Core/config_manager.py::get_all": PREPARATION,
-    "orchestrator/store_service/runs_client.py::log_lines": PREPARATION,   # read_build_log uses it from part (4e) on
-    "orchestrator/store_service/entries_client.py::run_record": PREPARATION,   # the benchmark window, from (4e) on
     # TEST_API
+    "orchestrator/store_service/entries_client.py::run_record": TEST_API,
     "orchestrator/Core/model_manager.py::_detect_model_format": TEST_API,
     "orchestrator/remote/gate.py::is_restricted_line": TEST_API,
     "orchestrator/remote/gate.py::restricted_line": TEST_API,
@@ -131,7 +130,7 @@ ALLOWED = {
     "orchestrator/gui/localization.py::qt_translator": TEST_API,
     "orchestrator/gui/sign_in.py::current_method": TEST_API,
     "orchestrator/mcp_server.py::open_count": TEST_API,
-    "orchestrator/runtime/bench.py::run_record": TEST_API,
+    "orchestrator/runtime/bench_records.py::run_record": TEST_API,
     "orchestrator/runtime/build/recipe.py::arm_arch": TEST_API,
     "orchestrator/runtime/hardware.py::parse_nvidia_smi": TEST_API,
     "orchestrator/runtime/llama_server.py::cleanup_stale": TEST_API,

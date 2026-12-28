@@ -345,7 +345,7 @@ def runtime_stand_ins(monkeypatch, order, *, uid=1000, ok=True):
                                  notes=["start the server with: ..."], unit_started=False, older=[])
         return steps.InstallOutcome(result, report, ok)
 
-    def tested(output_dirs, device, profile, rep, digest, build_id, source, kv):
+    def tested(output_dirs, device, profile, rep, digest, build_id, source, kv, state_dir):
         order.append(("tested", device.device_id, digest, kv))
         return [Path("output/build-1")] if digest else []
 

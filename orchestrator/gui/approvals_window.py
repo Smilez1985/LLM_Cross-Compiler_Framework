@@ -81,6 +81,8 @@ class GrantUseWatcher(QObject):
         except Exception as e:
             logger.warning(f"Could not read the audit log for standing-approval notices: {e}")
             return 0
+        if not rows or int(rows[0]["id"]) < self.last_id:   # put aside, or moved into the store service: it began anew
+            self.last_id = 0
         seen = 0
         for row in sorted(rows, key=lambda r: r["id"]):
             if row["id"] <= self.last_id:

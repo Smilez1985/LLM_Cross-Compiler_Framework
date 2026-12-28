@@ -4,7 +4,8 @@ The person deletes the records of ended jobs by hand (DESIGN round 145, "alle hy
 Job Records...). The job service lists and picks them (Core/job_service.py records, pick_records: by id, older than N
 days or all ended ones, never a running job's record); this module makes the deletion list and deletes exactly the
 list the person accepted by the rule of deletion and the trash (Core/deletion.py): into the trash or for good, the
-list checked again first, audited before anything goes. It sits above the job service, so the job service imports
+list checked again first, audited before anything goes. Records in the store service llmcf-store go for good only
+(Core/service_deletion.py). It sits above the job service, so the job service imports
 nothing of the deletion and the tools.
 """
 
@@ -14,6 +15,7 @@ from typing import Any, Iterable, Optional
 
 from orchestrator.Core.deletion import DeletionResult, plan_of, require_person, require_same, same_items
 from orchestrator.Core.job_service import JobService
+from orchestrator.Core.service_deletion import delete_runs
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
 from orchestrator.utils.actors import is_person
 
@@ -22,12 +24,13 @@ def deletion_plan(service: JobService, job_ids: Iterable[str] = (), older_than_d
                   now: Optional[datetime] = None) -> Optional[DeletionPlan]:
     """The deletion list of the picked records (JobService.pick_records), for the person's window or terminal (None
     when there is none). JobError for an id that is not an ended job's record."""
+    records = service.pick_records(job_ids, older_than_days, now)
     items = [DeletionItem(kind="job_record", speaking_name=f"Job record {r.job_id} ({r.kind}, {r.state})",
                           full_path=str(r.path), file_name=r.path.name, size_bytes=r.size_bytes,
                           what=f"the record of a {r.kind} job that ended {r.state} on {r.ended[:16] or 'unknown'}"
                                ": what get_job_status answers for it, and its entry in the job list"[:300])
-             for r in service.pick_records(job_ids, older_than_days, now)]
-    return plan_of(items, ("trash", "permanent"))
+             for r in records]
+    return plan_of(items, ("permanent",) if any(r.run for r in records) else ("trash", "permanent"))
 
 
 def delete(service: JobService, accepted: Any, trash: Any = None, audit: Any = None) -> DeletionResult:
@@ -38,6 +41,15 @@ def delete(service: JobService, accepted: Any, trash: Any = None, audit: Any = N
     if not is_person(accepted.actor):
         raise PermissionError("Only the person deletes job records, in the GUI or at a terminal.")
     require_same(accepted, same_items(deletion_plan(service), accepted.plan), "the list of job records")
+    there = {str(r.path): r for r in service.records() if r.run}
+    if there:
+        picked = [there[item.full_path] for item in accepted.plan.items]
+        store: Any = service.store
+        result = delete_runs(accepted, store.runs, [("job", r.job_id, r.run) for r in picked])
+        for record, item in zip(picked, accepted.plan.items):
+            if item.speaking_name in result.done:
+                service.forget_ended(record.job_id)   # no answer from memory for a deleted record
+        return result
     if accepted.mode == "trash" and trash is None:
         raise RuntimeError("The trash is not available; nothing was deleted.")
     if audit is None or not callable(getattr(audit, "record", None)):

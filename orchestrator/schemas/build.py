@@ -212,6 +212,8 @@ class BuildList(BaseModel):
     builds: List[BuildStatusOut]
     page: int = 1
     more: bool = False
+    note: Optional[str] = Field(default=None, description="What the list lacks, when the builds of other framework "
+                                                          "processes could not be read")
 
 
 class ArtifactOut(BaseModel):

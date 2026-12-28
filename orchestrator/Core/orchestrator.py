@@ -202,6 +202,10 @@ class WorkflowState:
 WATCHED_FIELDS = frozenset({"status", "current_stage", "total_builds", "completed_builds", "failed_builds",
                             "end_time", "end_reason", "known_cause", "healed", "failed_with"})
 
+class BuildNotRecorded(RuntimeError):
+    """The store service keeps the build records and could not open this build's: it was not queued."""
+
+
 class BuildQueueFull(RuntimeError):
     """The build queue holds MAX_UNFINISHED_REQUESTS unfinished requests; a tool caller's new one is refused, not
     queued."""
@@ -298,11 +302,12 @@ class LLMOrchestrator:
         # Disk reservations of accepted AI builds (disk_plan.ReservationLedger), set by the build service
         self.disk_ledger = None
 
-        # The shared build state (request_store.RequestStore in the per-user folder): every request's summary, so
-        # the GUI, the CLI and every MCP server see the same builds. None without a per-user folder.
-        from orchestrator.Core.request_store import for_config
+        # The shared build state (request_store: in the per-user folder, or in the store service once the person's
+        # records moved there): every request's summary, so the GUI, the CLI and every MCP server see the same builds.
+        # None without a per-user folder.
+        from orchestrator.store_service.builds_switch import requests_of
         try:
-            self.request_store = for_config(config_manager)
+            self.request_store = requests_of(config_manager)
         except OSError as e:
             self.logger.warning(f"Shared build state not available: {e}")
             self.request_store = None
@@ -323,7 +328,8 @@ class LLMOrchestrator:
     # --- PUBLIC API ---
 
     async def submit_build_request(self, request: BuildRequest) -> str:
-        """Nimmt einen neuen Build-Auftrag entgegen"""
+        """Nimmt einen neuen Build-Auftrag entgegen. BuildNotRecorded when the store service keeps the build records
+        and does not open one: nothing is queued then."""
         async with self._lock:
             unfinished = sum(1 for s in self._workflows.values() if s.status.name not in FINISHED_STATES)
             if getattr(request, "owner", "") and unfinished >= MAX_UNFINISHED_REQUESTS:
@@ -339,8 +345,8 @@ class LLMOrchestrator:
                 summary=request_summary(request),
                 warnings=list(getattr(request, "preflight_notes", None) or []),
             )
+            await self._begin_record(state)
             self._workflows[request.request_id] = state
-            self._share(state)
             state._listener = self._share
             if self.request_store is not None:
                 try:
@@ -477,6 +483,7 @@ class LLMOrchestrator:
                                 OrchestrationStatus.CANCELLED):
             return
         self.end_reason_of(state)
+        self._end_record(state)   # before anyone is told: what is learnt from the build rests on its record
         with self._end_lock:
             if state.request_id in self._ended:
                 return
@@ -497,6 +504,20 @@ class LLMOrchestrator:
             except Exception as e:  # noqa: BLE001 - a listener never changes a build
                 self.logger.warning(f"An end listener of {state.request_id} failed: {e.__class__.__name__}")
 
+    async def _begin_record(self, state: "WorkflowState") -> None:
+        """The request's record in the shared build state, before it is queued (the store service may have to be
+        waited for, away from the event loop). A summary that cannot be written into the person's own folder never
+        stops a build."""
+        from orchestrator.store_service.runs_client import RunsNotReached
+        if self.request_store is None:
+            return
+        try:
+            await asyncio.to_thread(self.request_store.begin, state)
+        except RunsNotReached as e:
+            raise BuildNotRecorded(f"The build was not queued: {e}.") from None
+        except (OSError, TypeError, ValueError) as e:
+            self.logger.debug(f"Summary of {state.request_id} not shared: {e}")
+
     def _share(self, state: "WorkflowState") -> None:
         """Writes the request's summary into the shared build state; a summary that cannot be written never stops
         a build."""
@@ -507,6 +528,15 @@ class LLMOrchestrator:
             store.save(state)
         except (OSError, TypeError, ValueError) as e:
             self.logger.debug(f"Summary of {state.request_id} not shared: {e}")
+
+    def _end_record(self, state: "WorkflowState") -> None:
+        store = getattr(self, "request_store", None)
+        if store is None:
+            return
+        try:
+            store.finish(state)
+        except (OSError, TypeError, ValueError) as e:
+            self.logger.debug(f"The end of {state.request_id} not shared: {e}")
 
     # --- DEPENDENCY INJECTION ---
 
@@ -823,9 +853,10 @@ class LLMOrchestrator:
             return
         mine = {k: (None if v is None else str(v)) for k, v in mine.items()}
         oldest = datetime.now() - timedelta(days=HEALED_DAYS)
+        from orchestrator.store_service.runs_client import RunsNotReached
         try:
             records = store.read()
-        except (OSError, ValueError):
+        except (OSError, ValueError, RunsNotReached):
             return
         for record in records:   # newest first
             summary = dict_field(record, "summary")

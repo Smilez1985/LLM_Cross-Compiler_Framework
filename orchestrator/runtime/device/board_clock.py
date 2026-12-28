@@ -262,8 +262,8 @@ def default_audit(state_dir: Path):
     framework); None when it cannot be opened (the set itself is in the framework's log)."""
     try:
         from orchestrator.Core.vault_key import audit_key
-        from orchestrator.tools.audit import AuditLog
-        return AuditLog(Path(state_dir) / "audit.db", key=audit_key(None, Path(state_dir)))
+        from orchestrator.store_service.records_switch import person_audit
+        return person_audit(state_dir, lambda: audit_key(None, Path(state_dir)))
     except Exception:  # noqa: BLE001 - the record is still written
         return None
 

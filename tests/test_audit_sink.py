@@ -65,11 +65,11 @@ def window_framework(make_framework, tmp_path):
 
 def test_the_registry_s_log_comes_first_else_the_per_user_audit_db(tmp_path, memory_keyring):
     from orchestrator.runtime.device.person_steps import device_audit
-    from orchestrator.tools.audit import AuditLog
+    from orchestrator.store_service.records_switch import FollowingAudit
     framework = booted(tmp_path)
     assert device_audit(framework, tmp_path) is framework.tool_registry.audit
     log = device_audit(bare(tmp_path), tmp_path)
-    assert isinstance(log, AuditLog) and log.path == tmp_path / "audit.db" and log.keyed
+    assert isinstance(log, FollowingAudit) and log.path == tmp_path / "audit.db" and log.keyed
     assert not (tmp_path / "audit.db").exists(), "opening it writes nothing yet"
 
 
@@ -137,7 +137,7 @@ def test_the_boards_window_writes_its_sudo_consent_once_also_without_a_registry(
 
     from orchestrator.gui import boards_window
     from orchestrator.gui.boards_window import BoardsWindow
-    from orchestrator.tools.audit import AuditLog
+    from orchestrator.store_service.records_switch import FollowingAudit
     state = tmp_path / "state"
     state.mkdir()
     framework = booted(state) if registry else bare(state)
@@ -147,7 +147,7 @@ def test_the_boards_window_writes_its_sudo_consent_once_also_without_a_registry(
         if registry:
             assert log is framework.tool_registry.audit
         else:
-            assert isinstance(log, AuditLog) and log.path == state / "audit.db"
+            assert isinstance(log, FollowingAudit) and log.path == state / "audit.db"
         stored(state, ssh_user="dietpi", model="models/q.gguf")
         window.reload()
         window.select(DEVICE)
@@ -195,7 +195,7 @@ def test_the_remote_hardware_scan_records_the_board_in_the_one_sink(qapp, window
     the record is written)."""
     pytest.importorskip("PySide6")
     from orchestrator.gui import builder_tab
-    from orchestrator.tools.audit import AuditLog
+    from orchestrator.store_service.records_switch import FollowingAudit
     state = tmp_path / "scan-state"
     state.mkdir()
     framework = booted(state) if registry else bare(state)
@@ -228,4 +228,4 @@ def test_the_remote_hardware_scan_records_the_board_in_the_one_sink(qapp, window
     if registry:
         assert opened is framework.tool_registry.audit
     else:
-        assert isinstance(opened, AuditLog) and opened.path == state / "audit.db"
+        assert isinstance(opened, FollowingAudit) and opened.path == state / "audit.db"

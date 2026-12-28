@@ -14,9 +14,9 @@ Updates v2.4.0:
 - Added QTimer for Orchestrator state polling.
 """
 
-import os
 import sys
 from pathlib import Path
+from typing import Any, Dict, List
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QLabel, QTabWidget, QStatusBar,
     QMessageBox, QToolBar,
@@ -41,6 +41,7 @@ from orchestrator.gui.wizards import ModuleCreationWizard
 from orchestrator.gui.builder_tab import BuilderTab
 from orchestrator.gui.chat_window import ChatWindow
 from orchestrator.gui.plain import ask, button_text, notify, one_line, plain_box, plain_tooltip
+from orchestrator.gui.shared_records import EVERY, SharedRecords
 from orchestrator.gui.sign_in import STORAGE_CHOICE_CODES, UserConfigSnapshot, choose_storage_at_start
 from orchestrator.gui.deployment_window import DeploymentWindow
 from orchestrator.gui.form_surface import close_gui, open_gui
@@ -159,6 +160,8 @@ class MainOrchestrator(QMainWindow):
         self.gui_surface = open_gui(self)  # Ditto's hands in this window: the GUI tools on its forms
         
         # Start State Polling (Live Feedback Loop)
+        self.shared_records = SharedRecords(
+            lambda: getattr(getattr(self.framework, "orchestrator", None), "request_store", None), self._proposal_store)
         self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self._update_system_state)
         self.update_timer.start(1000) # Every second
@@ -663,7 +666,9 @@ class MainOrchestrator(QMainWindow):
         """
         Polls the Orchestrator for active workflows and updates the UI (Ditto, Status).
         """
-        self._notice_client_proposals()
+        found = self.shared_records.take()
+        if found is not None:
+            self._notice_client_proposals(found.proposals)
         orch = self.framework.orchestrator
         if not orch: return
 
@@ -674,7 +679,8 @@ class MainOrchestrator(QMainWindow):
         if not active_flows:
             self.ditto_avatar.set_state("idle")
             self.lbl_ditto_status.setText("Idle")
-            self._show_other_builds()
+            if found is not None:
+                self._show_other_builds(found.builds)
             return
 
         # A proposal waiting for the user's decision takes precedence over the most recent flow.
@@ -930,42 +936,24 @@ class MainOrchestrator(QMainWindow):
             self.deployment_window.refresh_data()
 
     def _proposal_store(self):
-        from orchestrator.Core.client_proposals import ClientProposalStore
+        from orchestrator.store_service.records_switch import person_proposals
         state_dir = getattr(getattr(self.framework, "config", None), "user_state_dir", None)
-        return ClientProposalStore(state_dir) if isinstance(state_dir, (str, Path)) else None
+        return person_proposals(state_dir) if isinstance(state_dir, (str, Path)) else None
 
-    OTHER_BUILDS_EVERY = 10.0  # seconds between two reads of the shared build state
-
-    def _show_other_builds(self) -> None:
-        """Builds that another framework process (a CLI call, an MCP server) runs, from the shared build state in the
-        per-user folder, in the status bar: the person sees every build, wherever it was started."""
-        import time as _time
-        now = _time.monotonic()
-        if now - getattr(self, "_other_builds_at", -1e9) < self.OTHER_BUILDS_EVERY:
-            return
-        self._other_builds_at = now
-        store = getattr(getattr(self.framework, "orchestrator", None), "request_store", None)
-        try:
-            running = [r for r in (store.read() if store is not None else [])
-                       if r.get("pid") != os.getpid()
-                       and r.get("status") in ("queued", "preparing", "building", "healing", "awaiting_approval")]
-        except OSError:
-            return
+    def _show_other_builds(self, running: List[Dict[str, Any]]) -> None:
+        """Builds that another framework process (a CLI call, an MCP server) runs, in the status bar: the person sees
+        every build, wherever it was started."""
         if running:
             latest = running[0]
             summary = dict_field(latest, "summary")
             self.status.showMessage(
                 f"{len(running)} build(s) in other framework processes; newest: {summary.get('model') or '?'} for "
                 f"{summary.get('target') or '?'} ({latest.get('status')}, {latest.get('program')}). "
-                + ui_text("bld.history.status_hint"), int(self.OTHER_BUILDS_EVERY * 1000) + 1000)
+                + ui_text("bld.history.status_hint"), int(EVERY * 1000) + 1000)
 
-    def _notice_client_proposals(self):
-        """A status bar notice when an AI client proposed a new fix (also from an MCP server in another process)."""
-        store = self._proposal_store()
-        try:
-            proposals = store.list() if store is not None else []
-        except Exception:
-            return
+    def _notice_client_proposals(self, proposals: List[Any]):
+        """A status bar notice when an AI client proposed a new fix (also from an MCP server in another process);
+        `proposals`: all there are now."""
         seen = getattr(self, "_proposals_seen", None)
         ids = {p.proposal_id for p in proposals}
         self._proposals_seen = ids

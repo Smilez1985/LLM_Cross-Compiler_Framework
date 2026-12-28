@@ -3,7 +3,7 @@
 LLM Cross-Compiler Framework - Mojo check: the errors in the framework's log (step 4 of "One log the person and Ditto
 read")
 
-Mojo Oracle reads the errors of the last day in framework.log (utils/framework_log, the reader of `logs show`, the
+Mojo Oracle reads the errors of the last day in framework.log (store_service/log_switch, the reader of `logs show`, the
 Framework Log window and read_framework_log). An error the self-healing pattern library knows
 (self_healing_manager.known_issue: a full disk, the container engine's permission, memory, the network, a base
 image's package sources) becomes one finding per cause, a warning with how often it came, the library's step and who
@@ -40,10 +40,17 @@ def _who(strategy_value: str, cause: str) -> str:
 
 def check_logs(framework) -> List[Finding]:
     from orchestrator.Core.self_healing_manager import known_issue
-    from orchestrator.utils.crash_report import framework_log_folder
-    from orchestrator.utils.framework_log import read_entries
+    from orchestrator.store_service.log_switch import person_log
     since = datetime.now() - timedelta(hours=WINDOW_HOURS)
-    errors = read_entries(framework_log_folder(getattr(framework, "config", None)), level="error", since=since)
+    read = person_log(getattr(framework, "config", None)).read(level="error", since=since)
+    errors = read.entries
+    unread = [Finding("logs", "logs.unread", Severity.INFO,
+                      f"The framework's log cannot be read now ({read.problem}); only the entries that still wait on "
+                      "this computer were looked at",
+                      "Run the check again once the store service answers.",
+                      where="the framework's log")] if read.problem else []
+    if not errors and unread:
+        return unread
     if not errors:
         return [_ok("logs", "logs.errors", f"No error in the framework's log of the last {WINDOW_HOURS} hours")]
     known: Dict[str, dict] = {}
@@ -57,7 +64,7 @@ def check_logs(framework) -> List[Finding]:
         _pattern, cause, fix, strategy, _scope = issue
         seen = known.setdefault(cause, {"count": 0, "fix": fix, "strategy": getattr(strategy, "value", str(strategy))})
         seen["count"] += 1
-    findings: List[Finding] = []
+    findings: List[Finding] = unread
     for cause, seen in known.items():
         times = "once" if seen["count"] == 1 else f"{seen['count']} times"
         findings.append(Finding("logs", _code(cause), Severity.WARN,

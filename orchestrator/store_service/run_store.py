@@ -39,7 +39,7 @@ visible and audited record; what is there it cannot change.
 teaches exactly it. The service makes the lesson again from its own record with the archive's own extractors
 (Core/archive_extractors.py) and compares the key, the sentence and the value, so neither a changed manifest nor a
 changed request file in the person's account teaches anything. It is asked once the person's records moved into the
-service (RECORDS_MARKER, part 4e); until then the framework's records are the person's own.
+service (RECORDS_MARKER; records_switch.py); until then the framework's records are the person's own.
 """
 
 import hashlib
@@ -58,30 +58,25 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller
+from orchestrator.store_service.marker import RECORDS_MARKER
+from orchestrator.store_service.run_limits import (E_LIMIT, MAX_FIELDS, MAX_LOG_PART, MAX_RUNS, RUNS_FILE, UNKNOWN,
+                                                   max_state)
 from orchestrator.utils import process_identity
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.helpers import redact_secrets
 
 OPS = ("records.run_open", "records.run_update", "records.run_log", "records.run_end", "records.run_list",
        "records.run_get", "records.run_log_read", "records.run_delete", "records.run_add")
-RUNS_FILE = "runs.sqlite"
 LOGS_FOLDER = "build_logs"
-RECORDS_MARKER = "records_moved.json"   # in the person's folder: written by the records' move (part 4e)
 KINDS = ("request", "build", "job")     # opened, continued with their ticket, ended
 WHOLE = ("proposal", "benchmark")       # kept whole at once
 _BUILD_ENDS = ("completed", "failed", "error", "cancelled", "interrupted")
 ENDS = {"request": _BUILD_ENDS, "build": _BUILD_ENDS,
         "job": ("done", "failed", "cancelled", "expired", "interrupted")}   # job_service.TERMINAL_STATES and the last
-UNKNOWN = "unknown"                     # the end of a moved build of which only the log was left
 _ANY_END = frozenset(end for ends in ENDS.values() for end in ends)
 SOURCES = ("computer", "board")         # where a benchmark was measured
 _ABOUT = {"proposal": "request_id", "benchmark": "source"}   # the fact a list can pick by
-E_LIMIT = "limit"                       # a build request has all the proposals it may have
-MAX_FIELDS = 32 * 1024          # bytes of `facts` or `state` as JSON
-MAX_JOB_STATE = 512 * 1024      # a job's state holds its result (a tool's answer, at most 256 KiB)
 MAX_DEPTH = 16
-MAX_LOG_PART = 128 * 1024       # bytes of one part of a log
-MAX_RUNS = 200
 MAX_DELETE = 2000
 _ID = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
 _STATUS = re.compile(r"[a-z_]{1,40}")
@@ -117,11 +112,6 @@ def _clean(value: Any, depth: int = 0) -> Any:
     if isinstance(value, dict):
         return {redact_secrets(str(key)): _clean(item, depth + 1) for key, item in value.items()}
     return value
-
-
-def max_state(kind: str) -> int:
-    """The most bytes the state of a run of this kind may have."""
-    return MAX_JOB_STATE if kind == "job" else MAX_FIELDS
 
 
 def _fields(request: Dict[str, Any], key: str, limit: int = MAX_FIELDS) -> Dict[str, Any]:
@@ -530,9 +520,10 @@ def _lessons_of_builds(store: RunStore, label: str) -> Iterator[Any]:
         if state["status"] != "completed" or not isinstance(result, dict):
             continue
         quant = result.get("quantization") or facts.get("quantization")
-        manifest = {"target": facts.get("target"), "board": facts.get("board"), "format": facts.get("format"),
-                    "quantization": quant, "conversion": {"functional_test": result.get("functional_test")}}
-        context = ExtractContext({}, lambda _target, f=facts, q=quant: _AnyTarget(f, q))
+        manifest = {"target": facts.get("target"), "board": result.get("board") or facts.get("board"),
+                    "format": facts.get("format"), "quantization": quant,
+                    "conversion": {"functional_test": result.get("functional_test")}}
+        context = ExtractContext({}, lambda _target, f=manifest, q=quant: _AnyTarget(f, q))
         yield from from_artifact(SimpleNamespace(artifact_id=label, manifest=manifest), context)
 
 

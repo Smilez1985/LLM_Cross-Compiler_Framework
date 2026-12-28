@@ -720,9 +720,12 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
             def work(handle) -> Dict[str, Any]:
                 from orchestrator.Core.job_service import JobCancelled
                 from orchestrator.runtime.bench import BenchError, BenchRunner, BenchStopped
+                from orchestrator.store_service.records_switch import person_benchmarks
                 handle.progress(None, None, f"measuring {label}")
                 try:
-                    run = BenchRunner(state_dir(), cache_dir=cache_folder()).run(
+                    runner = BenchRunner(state_dir(), cache_dir=cache_folder(),
+                                         results=person_benchmarks(state_dir()))
+                    run = runner.run(
                         path, kind=inp.kind, label=label, trusted=trusted, sha256=bound["sha256"],
                         sandbox=bound["sandbox"], stop=stop)
                 except BenchStopped:

@@ -3,7 +3,7 @@
 Help > Framework Log...: `llm-cli logs show` and `llm-cli logs export` by mouse (step 2 of "One log the person and
 Ditto read").
 
-The window reads framework.log and its old files (utils/framework_log.read_entries, the CLI's reader) in a plain
+The window reads the framework's log (store_service/log_switch.PersonLog, the CLI's reader) in a plain
 worker thread (a long log must not hold the window; the result comes back through gui/worker_relay.py) and shows the
 entries as plain text, one line each, oldest first. The level, the last minutes, the part of the framework and the
 number of entries are the CLI's --level, --since, --part and --lines. Export... writes the entries of that choice to a
@@ -22,7 +22,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QPlainTextEdit,
                                QPushButton, QSpinBox, QVBoxLayout)
 
-from orchestrator.gui.plain import button_text, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import button_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
 
 LEVELS = ("info", "warning", "error", "debug", "trace")   # the CLI's --level choices, the default first
@@ -37,10 +37,10 @@ def choose_export_file(parent: Any, title: str, start: str, filters: str) -> str
 class FrameworkLogWindow(QDialog):
     """The framework's log: the CLI's filters, the entries, Export... and Open Log Folder."""
 
-    def __init__(self, folder: Path, parent: Any = None, lang: Optional[str] = None, config: Any = None):
+    def __init__(self, log: Any, parent: Any = None, lang: Optional[str] = None, config: Any = None):
         super().__init__(parent)
         from orchestrator.gui.worker_relay import worker_relay
-        self.folder, self.lang = Path(folder), lang or current_language()
+        self.log, self.folder, self.lang = log, Path(log.folder), lang or current_language()
         self.config = config   # the person's settings, for the levels per part (None: the row is not shown)
         self.entries: List[dict] = []
         self._token: Optional[object] = None
@@ -48,7 +48,7 @@ class FrameworkLogWindow(QDialog):
         self.setWindowTitle(self._t("logs.title"))
         self.resize(900, 560)
         layout = QVBoxLayout(self)
-        layout.addWidget(plain_label(self._t("logs.intro", path=str(self.folder / "framework.log")), self))
+        layout.addWidget(plain_label(self._t("logs.intro", path=self.log.place), self))
         form = QFormLayout()
         self.cmb_log_level = QComboBox(self)
         self.cmb_log_level.setObjectName("cmb_log_level")
@@ -155,11 +155,10 @@ class FrameworkLogWindow(QDialog):
         return {"level": self.cmb_log_level.currentData() or "info", "since": self.spin_log_since.value(),
                 "part": self.txt_log_part.text().strip(), "lines": self.spin_log_lines.value()}
 
-    def _read(self, choice: dict, limit: Optional[int]) -> List[dict]:
+    def _read(self, choice: dict, limit: Optional[int]) -> Any:
         from orchestrator.utils import framework_log
-        return framework_log.read_entries(self.folder, level=choice["level"],
-                                          since=framework_log.minutes_ago(choice["since"]), part=choice["part"],
-                                          limit=limit)
+        return self.log.read(level=choice["level"], since=framework_log.minutes_ago(choice["since"]),
+                             part=choice["part"], limit=limit)
 
     def refresh(self) -> None:
         """Reads the entries of the current choice off the GUI thread (`llm-cli logs show`)."""
@@ -184,10 +183,11 @@ class FrameworkLogWindow(QDialog):
         from orchestrator.gui.plain import display_text
         from orchestrator.utils import framework_log
         kind, value = result
-        self.entries = value if kind == "ok" else []
+        self.entries = value.entries if kind == "ok" else []
+        problem = one_line(value.problem) if kind == "ok" else ""
         self.txt_log_entries.setPlainText("\n".join(display_text(framework_log.entry_text(e)) for e in self.entries))
-        self.lbl_log_status.setText(self._t("logs.count", n=len(self.entries)) if self.entries else
-                                    self._t("logs.none"))
+        shown = self._t("logs.count", n=len(self.entries)) if self.entries else self._t("logs.none")
+        self.lbl_log_status.setText(shown + (" " + self._t("logs.only_waiting", reason=problem) if problem else ""))
         self.txt_log_entries.verticalScrollBar().setValue(self.txt_log_entries.verticalScrollBar().maximum())
 
     @property
@@ -205,13 +205,16 @@ class FrameworkLogWindow(QDialog):
         path = Path(name)
         choice = self.choice()
         try:
-            entries = self._read(choice, None)
+            found = self._read(choice, None)
+            entries = found.entries
             framework_log.export(entries, path, "json" if path.suffix.lower() == ".json" else "text")
         except (OSError, ValueError) as e:
             plain_box(self, "warning", self._t("logs.export.title"),
                       self._t("logs.export.failed", path=str(path), reason=getattr(e, "strerror", None) or str(e)))
             return None
-        self.lbl_log_status.setText(self._t("logs.export.done", n=len(entries), path=str(path)))
+        problem = one_line(found.problem)
+        self.lbl_log_status.setText(self._t("logs.export.done", n=len(entries), path=str(path))
+                                    + (" " + self._t("logs.only_waiting", reason=problem) if problem else ""))
         return path
 
     def open_folder(self) -> bool:

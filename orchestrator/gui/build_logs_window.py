@@ -71,9 +71,14 @@ class BuildLogsDialog(QDialog):
 
     def reload(self) -> None:
         from orchestrator.Core.build_log_deletion import ended_logs
+        from orchestrator.store_service.runs_client import RunsNotReached
         from orchestrator.Core.deletion import size_text
         from orchestrator.gui.build_history_window import framework_settings
-        self.logs = ended_logs(*framework_settings(self.framework))
+        problem = ""
+        try:
+            self.logs = ended_logs(*framework_settings(self.framework))
+        except RunsNotReached as e:
+            self.logs, problem = [], str(e)
         self.table.setRowCount(len(self.logs))
         for row, log in enumerate(self.logs):
             values = (log.build_id, log.request_id, log.model, log.quantization, f"{log.changed:%Y-%m-%d %H:%M}",
@@ -83,7 +88,8 @@ class BuildLogsDialog(QDialog):
         self.table.resizeColumnsToContents()
         self.status.setText(self._t("bld.logs.total", count=len(self.logs),
                                     size=size_text(sum(log.size_bytes for log in self.logs), None))
-                            if self.logs else self._t("bld.logs.none"))
+                            if self.logs else self._t("bld.logs.unreachable", reason=one_line(problem)) if problem
+                            else self._t("bld.logs.none"))
         for button in (self.btn_show, self.btn_selected, self.btn_older, self.btn_all):
             button.setEnabled(bool(self.logs))
 
@@ -100,12 +106,17 @@ class BuildLogsDialog(QDialog):
     def show_log(self) -> Optional[Any]:
         """Show Log: the first selected log, whole (`build logs show BUILD_ID --all`), its colour codes left out."""
         from orchestrator.gui.build_history_window import BuildDetailsDialog
+        from orchestrator.store_service.runs_client import RunsNotReached
         from orchestrator.utils.logtext import strip_escapes
         chosen = self.selected()
         if not chosen:
             plain_box(self, "information", self._t("bld.logs.title"), self._t("bld.logs.select_first"))
             return None
-        text = "\n".join(display_text(strip_escapes(line)) for line in chosen[0].lines())
+        try:
+            text = "\n".join(display_text(strip_escapes(line)) for line in chosen[0].lines())
+        except RunsNotReached as e:
+            plain_box(self, "warning", self._t("bld.logs.title"), self._t("bld.logs.unreachable", reason=str(e)))
+            return None
         dialog = BuildDetailsDialog(self._t("bld.logs.show_title", id=one_line(chosen[0].build_id)), text, self)
         dialog.exec()
         return dialog
@@ -132,11 +143,12 @@ class BuildLogsDialog(QDialog):
         from orchestrator.Core.trash import Trash
         from orchestrator.gui.build_history_window import framework_settings
         from orchestrator.gui.deletion_dialog import ask_deletion
+        from orchestrator.store_service.runs_client import RunsNotReached
         config, resolve = framework_settings(self.framework)
         title = self._t("bld.logs.title")
         try:
             plan = build_log_deletion.deletion_plan(config, resolve, build_ids or (), older_than)
-        except build_log_deletion.UnknownBuildLog as e:
+        except (build_log_deletion.UnknownBuildLog, RunsNotReached) as e:
             plain_box(self, "warning", title, str(e))
             self.reload()
             return None

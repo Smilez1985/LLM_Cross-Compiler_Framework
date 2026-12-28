@@ -14,7 +14,6 @@ from orchestrator.schemas.jobs import CancelJobOut, JobErrorOut, JobIn, JobProgr
 # TargetIn lives in schemas/targets.py and TargetCapabilitiesOut with the target tools (tools/tools_targets.py), which
 # build on them without the hub; both names stay importable here (TargetCapabilitiesOut on first use, below).
 from orchestrator.schemas.targets import TargetCapabilities, TargetIn  # noqa: F401
-from orchestrator.tools.audit import AuditLog
 from orchestrator.tools.mcp_tokens import TokenStore
 from orchestrator.tools import tool_names, tools_status
 from orchestrator.tools.output import ToolOutput, count, fact
@@ -593,7 +592,8 @@ def build_tool_registry(framework) -> ToolRegistry:
     """The registry with the user's policy, the audit log and all framework tools."""
     state_dir = Path(framework.config.user_state_dir)
     key = _audit_key(framework, state_dir)
-    audit = AuditLog(state_dir / "audit.db", key=key)
+    from orchestrator.store_service.records_switch import person_audit
+    audit = person_audit(state_dir, lambda: key, actor=getattr(framework, "interface", "cli"))
     # The permissions and the tokens are signed with a key derived from the audit key; without a keyring an unkeyed
     # signature is accepted only while the audit log is not kept with a key either. With the keyring, the newest saved
     # revision of each is kept there too (an older signed copy or a removed permission file then denies everything).

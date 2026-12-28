@@ -17,7 +17,7 @@ While the service does not answer:
   and handed in before the next entry the service takes, marked there as late. record() then returns 0. A program of
   the person's account can change it while it waits, which is why it is marked.
 
-The framework uses this class once the person's records moved into the service (part 4e).
+The framework uses this class once the person's records moved into the service (records_switch.py).
 """
 
 import secrets
@@ -64,6 +64,15 @@ class ServiceAudit:
         self.actor = actor
         self._call: Call = call or client.call
         self._pauses: Dict[str, Any] = {k: v for k, v in (("clock", clock), ("sleep", sleep)) if v is not None}
+
+    @property
+    def path(self) -> Path:
+        """Where the log is, for the person's eyes: only the service writes it."""
+        from orchestrator.store_service.marker import AUDIT_FILE, own_folder
+        return (own_folder() or Path(protocol.SERVICE_NAME)) / AUDIT_FILE
+
+    def present(self) -> bool:
+        return True
 
     # --- writing ----------------------------------------------------------------------------------------------------
 

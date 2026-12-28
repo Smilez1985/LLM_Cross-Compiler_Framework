@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Callable, Iterable, List, Optional, Tuple
 
 from orchestrator.store_service import protocol
-from orchestrator.store_service.run_store import MAX_LOG_PART
+from orchestrator.store_service.run_limits import MAX_LOG_PART
 from orchestrator.utils.atomic import remove_file, replace_file
 from orchestrator.utils.helpers import redact_secrets
 

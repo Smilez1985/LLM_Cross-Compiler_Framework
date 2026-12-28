@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 
 from orchestrator.Core import build_log_deletion, build_logs, build_records
+from orchestrator.Core.build_store import OwnBuilds
 from orchestrator.Core.build_logs import BuildLog, kept_logs, logs_dir, logs_of
 from orchestrator.Core.builder import BuildProgress, BuildStatus
 from orchestrator.Core.deletion import PlanChanged, accept
@@ -178,8 +179,9 @@ def test_the_build_engine_keeps_the_log_of_every_build(tmp_path, config, monkeyp
     engine = object.__new__(BuildEngine)
     engine.__dict__.update(
         logger=build_logs.get_logger("t"), _lock=threading.Lock(), _running=set(), _builds={}, _build_targets={},
-        _records={}, _settled=set(), max_concurrent_builds=1, records_dir=tmp_path / "records",
-        logs_dir=folder_of(config), _executor=SimpleNamespace(submit=lambda run, c: run(c)))
+        _records={}, _settled=set(), max_concurrent_builds=1, _runs={},
+        builds=OwnBuilds(config.user_state_dir, tmp_path), cache_dir=tmp_path,
+        _executor=SimpleNamespace(submit=lambda run, c: run(c)))
     monkeypatch.setattr(engine, "_validate_build_config", lambda c: None)
     monkeypatch.setattr(engine, "_sweep_dead_containers", lambda: None)
     monkeypatch.setattr(engine, "_mark_module", lambda *a: None)

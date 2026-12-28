@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from orchestrator.tools.registry import ToolContext
 from orchestrator.tools.tools_mojo import FrameworkLogOut, ReadFrameworkLogIn, mojo_tool_specs
 from orchestrator.utils.framework_log import FRAMEWORK_LOG
 
@@ -42,7 +43,7 @@ def tool(framework):
 
 
 def call(framework, **arguments) -> FrameworkLogOut:
-    return tool(framework).handler(ReadFrameworkLogIn(**arguments))
+    return tool(framework).handler(ReadFrameworkLogIn(**arguments), ToolContext(actor="ditto"))
 
 
 def test_the_default_is_the_last_day_from_warning_up(framework):
@@ -74,3 +75,15 @@ def test_it_is_read_only_and_off_until_the_person_enables_it(framework):
         ReadFrameworkLogIn(part="../etc")
     with pytest.raises(Exception):
         ReadFrameworkLogIn(lines=501)
+
+
+def test_what_waits_here_is_said_to_be_all_when_the_store_service_is_away(framework, monkeypatch):
+    from orchestrator.store_service import client, log_switch
+    from orchestrator.store_service.marker import SERVICE, Where
+
+    def away(*args, **fields):
+        raise client.StoreUnavailable("no answer")
+    monkeypatch.setattr(log_switch, "records_where", lambda: Where(SERVICE, "moved"))
+    monkeypatch.setattr(client, "call", away)
+    ctx = ToolContext(actor="ditto")
+    assert tool(framework).handler(ReadFrameworkLogIn(), ctx).entries == [] and "cannot be read now" in ctx.notes[0]

@@ -97,7 +97,8 @@ class TestBuildHistory:
 
     @pytest.fixture
     def history(self, tmp_path, monkeypatch):
-        from orchestrator.Core import build_history, build_records, request_store
+        from orchestrator.Core import build_history, build_records
+        from orchestrator.store_service import builds_switch
         cache = tmp_path / "cache"
         folder = build_records.records_dir(cache)
         build_records.write_record(folder, record())
@@ -109,7 +110,7 @@ class TestBuildHistory:
                      "started": "2026-10-11T12:00:00", "summary": {"model": "org/q", "target": "Rockchip"}},
                     {"request_id": "req_b", "status": "error", "program": "cli", "owner": "",
                      "errors": ["out of disk"], "started": "2026-10-11T11:00:00", "summary": {"model": "org/model"}}]
-        monkeypatch.setattr(request_store, "for_config", lambda config: FakeStore(requests))
+        monkeypatch.setattr(builds_switch, "requests_of", lambda config: FakeStore(requests))
         config = SimpleNamespace(get=lambda key, default=None: str(cache) if key == "cache_dir" else default,
                                  user_state_dir=None)
         return build_history.read_history(config, Path)
