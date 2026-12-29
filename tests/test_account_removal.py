@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,7 +46,7 @@ class Board:
         self.p = engine_place.EnginePaths(
             root=str(base / "lib/llama.cpp"), engine_home=str(base / "home/engine"), run=str(base / "libexec/run"),
             models=str(self.models), journal=str(base / "install/llmcf-runtime"), passwd=str(base / "passwd"),
-            group=str(base / "group"), root_uid=os.getuid())
+            group=str(base / "group"), root_uid=getattr(os, "getuid", lambda: 0)())  # Windows has no uid
         self.b = gate.BoardPaths(keys_dir=str(base / "keys"), sudoers_dir=str(base / "sudoers"),
                                  own_home=str(base / "deploy"), own_models=str(self.models),
                                  person=str(base / "person"), passwd=self.p.passwd,
@@ -177,12 +178,16 @@ def test_the_engines_account_stays_when_it_must(board, case, reason):
 @POSIX
 @PROC
 def test_somebodys_own_program_of_the_runtime_is_never_ended(board):
-    program = board.base / "lib/llama.cpp/0123456789abcdef/bin/llama-bench"
+    # the stand-in keeps the name "sleep": where the coreutils are one program (Ubuntu 26.04) it picks its tool by the
+    # name it was started under, and a copy under another name exits at once
+    program = board.base / "lib/llama.cpp/0123456789abcdef/bin/sleep"
     shutil.copy2(shutil.which("sleep") or "/bin/sleep", program)
-    if os.path.basename(os.path.realpath(shutil.which("sleep") or "")) != "sleep":
-        pytest.skip("sleep is part of another program here")
     running = subprocess.Popen([str(program), "60"])
     try:
+        deadline = time.monotonic() + 10
+        while os.path.realpath(f"/proc/{running.pid}/exe") != os.path.realpath(program):
+            assert running.poll() is None and time.monotonic() < deadline, "the stand-in program does not run"
+            time.sleep(0.05)
         assert board.step(sh.ENGINE_REMOVE, sh.engine_remove_sh)[:2] == (False, "engine-running")
         assert board.log.read_text() == "" and running.poll() is None
     finally:
