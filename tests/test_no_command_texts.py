@@ -28,7 +28,8 @@ from conftest import REPO_ROOT
 ORCHESTRATOR = REPO_ROOT / "orchestrator"
 BASELINE = REPO_ROOT / "tests" / "data" / "command_text_baseline.json"
 # Commands for the command line, case-sensitive ("LLMCF" as the product's name is no command).
-COMMAND = re.compile(r"llm-cli |\bllmcf [a-z]|in a terminal|im Terminal|in einem Terminal")
+# ("llmcf bundle account" is no command but the comment of the account llmcf-engine, as llmcf-install writes it)
+COMMAND = re.compile(r"llm-cli |\bllmcf (?!bundle account\b)[a-z]|in a terminal|im Terminal|in einem Terminal")
 # A hand-written menu path: a top-level menu title or a tab of the main window, then " > ".
 MENU_PATH = re.compile(r"(?<![\w-])(?:File|Build|Boards|Ditto|Security|View|Tools|Help|Datei|Sicherheit|Ansicht|"
                        r"Extras|Hilfe|Werkzeuge|Builder|Deployment)\s+>\s+\w")

@@ -409,6 +409,7 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
     short llama-bench run runs on the board on its own and is followed again after a network drop (round 16 G4)."""
     from orchestrator.runtime.build.store import BuildStore
     from orchestrator.runtime.device import steps
+    from orchestrator.runtime.device.engine_place import RuntimePlace
     from orchestrator.runtime.device.package import DeviceRuntimeStore
     from orchestrator.runtime.device.remote import RemoteError, RemoteShell, model_sha256, read_facts, \
         verify_on_device
@@ -455,7 +456,8 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
             report = verify_on_device(shell, home=facts.home, plan_verify=plan_verify,
                                       pin_build=source.build_number, pin_commit=source.commit, port=settings.port,
                                       bench_model=path, bench_allowed=True,
-                                      measure=steps.measure_request(settings, record["build_id"], digest))
+                                      measure=steps.measure_request(settings, record["build_id"], digest),
+                                      place=RuntimePlace.of_record(facts.home, record), served_model=path)
         except RemoteError as e:
             raise _session_failed(device, e, state_dir, "benchmark", "The checks", cancel) from None
     finally:

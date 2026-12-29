@@ -37,6 +37,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.remote.address import USER_PATTERN
+from orchestrator.remote.gate import BOARD_ROOT
 # Path labelling for AIs lives in orchestrator/security/paths.py (consolidation chain c1-paths); the old names stay
 # importable here.
 from orchestrator.security.paths import (DEVICE_ACCOUNT, _undouble, device_text, home_folders,  # noqa: F401
@@ -901,13 +902,20 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                 # the board's CPU features: what the build uses and what it cannot use, with the reason
                 *(Fact("CPU features", line)
                   for line in cpu_feature_lines(getattr(plan, "cpu_features", None) or {})),
-                Fact("Install", f"as the {DEVICE_ACCOUNT} into its llm-framework data folder"
-                                + (f", and the systemd unit with sudo -n (you confirmed it on "
-                                   f"{settings.sudo_confirmed_at})" if settings.install == "systemd" else
-                                   " with the start script (127.0.0.1 only)")),
+                Fact("Install", f"root-owned into {BOARD_ROOT} and the systemd unit, with sudo -n (you confirmed it "
+                                f"on {settings.sudo_confirmed_at})" if settings.install == "systemd" else
+                                f"as the {DEVICE_ACCOUNT} into its llm-framework data folder with the start script "
+                                "(127.0.0.1 only)"),
+                # the person's stored choice (round 164): an AI's deploy takes it and cannot change it
+                Fact("Server runs as", "llmcf-engine, the engines' own account (your choice in the deploy settings)"
+                     if settings.engine_runs else f"the {DEVICE_ACCOUNT}"),
+                *((Fact("Groups", f"the {DEVICE_ACCOUNT} joins the board's groups for the GPU and the NPU (your "
+                                  "answer in the deploy settings)"),)
+                  if settings.install == "systemd" and settings.device_groups == "yes" else ()),
                 # D0: the account name and the device path are the person's to see, never an AI's
-                Fact("Install as", f"{settings.ssh_user}@{device.address} into "
-                                   "~/.local/share/llm-framework/llama.cpp", person_only=True),
+                Fact("Install as", f"{settings.ssh_user}@{device.address}" + (
+                    "" if settings.install == "systemd" else " into ~/.local/share/llm-framework/llama.cpp"),
+                     person_only=True),
                 Fact("Checks", "the new build's programs are checked on the device before it becomes active; a "
                                "build that fails is removed and the previous one stays active"),
                 # the KV-cache type the server gets (eighth round N7): q8_0 and q4_0 need less memory
@@ -920,7 +928,8 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
             warnings = (warn("device_runtime_replaced"),) if replaced else ()
             return CallFacts(consequence=consequence, facts=tuple(facts), cap=Decision.ASK.value,
                              bound={"device_id": device.device_id, "fingerprint": fp, "build_id": plan.build_id,
-                                    "user": settings.ssh_user, "install": settings.install, "kv_cache": kv.kind},
+                                    "user": settings.ssh_user, "install": settings.install, "kv_cache": kv.kind,
+                                    "engine": settings.engine_runs, "groups": settings.device_groups == "yes"},
                              warnings=warnings, scope={"device_id": device.device_id},
                              consequence_template=consequence, names={"device": device.label})
 
@@ -951,8 +960,10 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                     users = device_users(device, settings)
                     from orchestrator.runtime.device.steps import kv_choice_of
                     kv_now = kv_choice_of(settings, profile, state_dir(), device.device_id)
-                    if (settings.ssh_user, settings.install, kv_now.kind) != \
-                            (bound["user"], bound["install"], bound.get("kv_cache")):
+                    if (settings.ssh_user, settings.install, kv_now.kind, settings.engine_runs,
+                            settings.device_groups == "yes") != \
+                            (bound["user"], bound["install"], bound.get("kv_cache"), bound.get("engine"),
+                             bound.get("groups")):
                         raise ValueError("The deploy settings changed after the person was asked; nothing was done.")
                     out = dev.deploy(state_dir(), device, profile, settings, bound["fingerprint"], bound["build_id"],
                                      on_client=on_client, cancelled=lambda: stop.is_set() or handle.cancelled,
@@ -1005,12 +1016,16 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                 fp = dev.read_key(device, state_dir(), step="benchmark")
             except dev.DeviceRuntimeError as e:
                 raise svc_error(e, users) from None
+            from orchestrator.runtime.device.engine_place import RuntimePlace
+            record = DeviceRuntimeStore(state_dir(), device.device_id).record() or {}
+            runner = ("engines' own account llmcf-engine" if RuntimePlace.of_record("", record).engine
+                      else DEVICE_ACCOUNT)
             facts = device_lines(device, fp) + [
                 # D0: the model by its file name; its path on the device is the person's to see
                 Fact("Model", f"{_file_name(settings.model)} on the device (from its deploy settings)"),
                 Fact("Model path", f"{settings.model} on the device", person_only=True),
                 Fact("On the device", f"the checks of the deployed runtime and a short llama-bench run, as the "
-                                      f"{DEVICE_ACCOUNT}, never with sudo"),
+                                      f"{runner}, never as root"),
                 Fact("Your consent", "if that file is not a catalog model (checked by its sha256 on the device), it is "
                                      "untrusted: approving this lets llama-bench load it natively on the device, not "
                                      "in a sandbox, and your consent is written to the audit log first")]

@@ -59,6 +59,7 @@ from orchestrator.remote.transport import Result, TooMuchOutput, sh_command
 from orchestrator.remote.transport import read_limited as _read_limited  # noqa: F401 - its old name here
 from orchestrator.runtime.build.verify import Check, VerifyReport, parse_bench_json, parse_devices, parse_version
 from orchestrator.runtime.device import thermal   # the board's temperature during the checks (round 23 item 16)
+from orchestrator.runtime.device.engine_place import ENGINE, MODELS, ROOT, USERS, RuntimePlace
 from orchestrator.runtime.device.launcher import (DEVICE_FOLDER_MAX, DEVICE_PATH_MAX, KEY_REL, START_SCRIPT,
                                                   UNIT_NAME, UNIT_PATH, install_root,
                                                   render_systemd_unit)
@@ -281,6 +282,7 @@ class DeployResult:
     install: str = "user"
     unit_started: Optional[bool] = None
     notes: List[str] = field(default_factory=list)
+    place: Optional[RuntimePlace] = None    # where the runtime lies and who runs it
     report: Optional[VerifyReport] = None   # the checks of the new build on the device
     activated: bool = False                 # it passed them and is `current` now
 
@@ -329,8 +331,10 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
                               "user on the device (it needs a password or is not allowed). The framework never asks "
                               "for it during a deployment: allow sudo without a password for this user, or switch "
                               "the deploy settings to the start script (--install user). Nothing was changed")
-    root = facts.root
-    result = DeployResult(build_id=build_id, home=facts.home, root=root, previous=None, install=settings.install)
+    root = facts.root   # the account's own folder: uploads and jobs, and the runtime on a board without root
+    place = RuntimePlace(facts.home)
+    result = DeployResult(build_id=build_id, home=facts.home, root=root, previous=None, install=settings.install,
+                          place=place)
     # an unrestricted framework key is restricted now (llmcf's command gate; with systemd also its exact sudo rules)
     result.notes.extend(board_ops.restrict_key(shell, sudo_user=(settings.ssh_user or "") if systemd and facts.sudo
                                                and not facts.helper else "", signer=signer))
@@ -339,6 +343,10 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
     if systemd and not facts.helper and any("root helper and its exact sudo rules are installed" in n
                                             for n in result.notes):
         facts = replace(facts, helper=True)
+    if settings.engine_runs and not facts.helper:
+        raise RemoteError(NO_ENGINE_ACCOUNT)
+    if systemd and facts.helper:
+        place = _set_up_engine(shell, facts, settings, result)
 
     sweep_leftovers(shell)   # what earlier runs left on the board goes first (DESIGN round 144)
     say("creating a private staging folder on the device ...")
@@ -358,20 +366,23 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
             if res.status != 0:
                 raise RemoteError(f"the signature could not be sent (exit {res.status}): {_tail(res.err or res.out)}")
         say("checking the tarball's signature and every file on the device ...")
-        res = shell.run(gate.script("runtime-check", staging, tarball_sha256, id16), timeout=HASH_TIMEOUT)
+        res = shell.run(gate.script("engine-install" if place.board else "runtime-check", staging, tarball_sha256,
+                                    id16), timeout=HASH_TIMEOUT)
         if res.status != 0:
             hint = "" if signer is not None else (" (the framework could not sign it: its secrets store, which holds "
                                                   "the signing key, is not available)")
             raise RemoteError(f"the check on the device failed (exit {res.status}): {_tail(res.err or res.out)}"
                               + hint)
-        verified = next((ln.split("=", 1)[1].strip() for ln in res.out.splitlines() if ln.startswith("verified=")),
-                        "")
-        if not re.fullmatch(re.escape(root + "/" + gate.VERIFY_PREFIX) + r"[A-Za-z0-9]{8}", verified, re.ASCII):
-            raise RemoteError("the check on the device gave no checked folder")
-        say("installing next to the active build ...")
-        res = shell.run(gate.script("runtime-install", root, id16, verified))
-        if res.status != 0:
-            raise RemoteError(f"installing on the device failed (exit {res.status}): {_tail(res.err or res.out)}")
+        if not place.board:   # root's helper checks and installs in one step
+            verified = next((ln.split("=", 1)[1].strip() for ln in res.out.splitlines()
+                             if ln.startswith("verified=")), "")
+            if not re.fullmatch(re.escape(root + "/" + gate.VERIFY_PREFIX) + r"[A-Za-z0-9]{8}", verified, re.ASCII):
+                raise RemoteError("the check on the device gave no checked folder")
+            say("installing next to the active build ...")
+            res = shell.run(gate.script("runtime-install", root, id16, verified))
+            if res.status != 0:
+                raise RemoteError(f"installing on the device failed (exit {res.status}): "
+                                  f"{_tail(res.err or res.out)}")
         active = next((ln.split("=", 1)[1].strip() for ln in res.out.splitlines() if ln.startswith("current=")), "")
         active = active if _RE_ID16.fullmatch(active) else ""
         existed = "existed=1" in res.out.splitlines()
@@ -382,10 +393,13 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
             pass   # the step's own failure (or a Ctrl+C during a wait for the board) is what the person reads
         raise
     shell.run(gate.script("dir-remove", staging), again=True)
+    root = place.root   # from here on the runtime's own folder
     folder = f"{root}/{id16}"
 
     say("creating the API key on the device (umask 077) ...")
-    res = shell.run(gate.script("keygen", folder, facts.key), again=True)   # keygen makes the key only when it is missing
+    # keygen makes the key only when it is missing
+    res = shell.run(gate.script("engine-keygen", id16) if place.engine else gate.script("keygen", folder, facts.key),
+                    again=True)
     if res.status != 0:
         _discard(shell, root, id16, active, existed)
         raise RemoteError(f"the key could not be created on the device (exit {res.status}): "
@@ -411,7 +425,8 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
                                 + "; the new build failed its checks and was removed from the device")
         return result
 
-    res = shell.run(gate.script("runtime-activate", root, id16), again=True)
+    res = shell.run(gate.script("engine-activate", id16) if place.board else
+                    gate.script("runtime-activate", root, id16), again=True)
     if res.status != 0:
         _discard(shell, root, id16, active, existed)
         raise RemoteError(f"switching to the new build failed (exit {res.status}): {_tail(res.err or res.out)}")
@@ -432,7 +447,7 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
                             "DEVICE --on-device")
 
     if systemd:
-        _install_unit(shell, facts, settings, result, say, kv_cache)
+        _install_unit(shell, facts, settings, result, say, kv_cache, place)
     else:
         result.notes.append("start the server with: " + start_command(facts.home, settings.model_on_device(facts.home),
                                                                        settings.port, kv_cache)
@@ -448,12 +463,60 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
     return result
 
 
+NO_ENGINE_ACCOUNT = (f"the server is to run as the engines' own account ({ENGINE}), which needs llmcf's root helper on "
+                     "the board, and it is not there: pair the board again with its password, or choose your own "
+                     "account for the server in the board's deploy settings. Nothing was changed")
+_ENGINE_REASONS = {"foreign": f"the board already has an account {ENGINE} the framework did not make",
+                   "make": f"the board could not make the account {ENGINE}",
+                   "group": f"the board could not make the group {USERS} or add the account to it"}
+
+
+def _set_up_engine(shell: RemoteShell, facts: DeviceFacts, settings: DeploySettings,
+                   result: DeployResult) -> RuntimePlace:
+    """The engines' account, its group and llmcf-run on the board (the root helper's engine-setup), and whether the
+    account that will run the server can read the model, before anything is uploaded."""
+    res = shell.run(gate.script("engine-setup", "yes" if settings.device_groups == "yes" else "no"), again=True)
+    said = {k: v for k, sep, v in (w.partition("=") for w in res.out.split()) if sep}
+    if res.status != 0 or said.get("engine") != "ready":
+        raise RemoteError("the engines' account could not be set up on the board: "
+                          + (_ENGINE_REASONS.get(said.get("reason", "")) or _tail(res.err or res.out)
+                             or "the board gave no answer") + ". Nothing of the runtime was changed")
+    if "added" in (said.get("person"), said.get("person-devices")):
+        result.notes.append(f"your account joined {USERS} (the server's key"
+                            + (", and the groups of the GPU and the NPU" if said.get("person-devices") == "added"
+                               else "") + "); a new group counts from your next sign-in on the board")
+    if said.get("person") == "refused":
+        result.notes.append(f"your account could not join {USERS}: it cannot read the server's key")
+    if said.get("person-devices") == "missing":
+        result.notes.append("your account is not in the groups of the board's GPU or NPU, so a program you start "
+                            "yourself may only use the CPU; the board's deploy settings can add it")
+    place = RuntimePlace(facts.home, board=True, engine=settings.engine_runs)
+    result.place, result.root = place, place.root
+    model = settings.model_on_device(facts.home)
+    if place.engine and model is not None and not engine_can_read(shell, model) and _model_there(shell, model):
+        raise RemoteError(cannot_read(model) + " Nothing of the runtime was changed")
+    return place
+
+
+def cannot_read(model: str) -> str:
+    return (f"the engines' account ({ENGINE}) cannot read the model {model}: put it into {MODELS}, which every "
+            "account on the board can read.")
+
+
+def engine_can_read(shell: RemoteShell, model: str) -> bool:
+    return "readable=yes" in shell.run(gate.script("engine-can-read", model), again=True).out
+
+
+def _model_there(shell: RemoteShell, model: str) -> bool:
+    return "there=yes" in shell.run(gate.script("model-there", model), again=True).out
+
+
 def older_builds(shell: RemoteShell, root: str) -> List[BoardBuild]:
     """Every build folder in the install folder `root` but the active one, with its size and whether a running
     program uses it. Reads only: the framework removes no build from a device by itself (round 5 f)."""
     if not _RE_HOME.fullmatch(root or ""):
         raise RemoteError("the install folder is not a plain absolute path")
-    res = shell.run(gate.script("builds-list", root), again=True)
+    res = shell.run(gate.script("engine-list") if root == ROOT else gate.script("builds-list", root), again=True)
     if res.status != 0:
         raise RemoteError(f"the runtime builds on the device could not be listed (exit {res.status}): "
                           f"{_tail(res.err or res.out)}")
@@ -519,7 +582,8 @@ def remove_older_builds(shell: RemoteShell, accepted: Any, *, root: str, device_
             result.failed.append((item.speaking_name, "not a build folder of the install folder"))
             continue
         try:
-            res = shell.run(gate.script("build-remove", root, id16))
+            res = shell.run(gate.script("engine-remove", id16) if root == ROOT else
+                            gate.script("build-remove", root, id16))
         except RemoteError as e:
             result.failed.append((item.speaking_name, str(e)))
             continue
@@ -547,13 +611,15 @@ def _discard(shell: RemoteShell, root: str, id16: str, active: str, existed: boo
     only the person removes it (llm-cli device runtime prune DEVICE --on-device)."""
     if id16 != active and not existed:
         try:
-            shell.run(gate.script("dir-remove", f"{root}/{id16}"), again=True)
+            shell.run(gate.script("engine-remove", id16) if root == ROOT else
+                      gate.script("dir-remove", f"{root}/{id16}"), again=True)
         except RemoteError:
             pass
 
 
 def _install_unit(shell: RemoteShell, facts: DeviceFacts, settings: DeploySettings, result: DeployResult,
-                  say: Callable[[str], None], kv_cache: Optional[str] = None) -> None:
+                  say: Callable[[str], None], kv_cache: Optional[str] = None,
+                  place: Optional[RuntimePlace] = None) -> None:
     user = settings.ssh_user
     model = settings.model_on_device(facts.home)
     if user is None or model is None:
@@ -563,7 +629,10 @@ def _install_unit(shell: RemoteShell, facts: DeviceFacts, settings: DeploySettin
     # person's own `sudo -n`, the commands of before (a gated key never runs those: board_ops.py)
     helper = bool(facts.helper)
     say(f"installing the systemd unit {UNIT_NAME} (sudo -n" + (", llmcf's root helper" if helper else "") + ") ...")
-    if helper:
+    if place is not None and place.board:
+        res = shell.run(gate.script("engine-unit", model, str(int(settings.port)), kv_cache or "f16",
+                                    "engine" if place.engine else "person"), again=True)
+    elif helper:
         res = shell.run(gate.script("root-unit-install", model, str(int(settings.port)), kv_cache or "f16"),
                         again=True)
     else:
@@ -615,13 +684,13 @@ def bench_stop_command(folder: str, group: bool) -> str:
         return board_ops.bench_stop_command(_q(folder), group)
 
 
-def _stop_bench(shell: RemoteShell, folder: str, group: bool) -> bool:
+def _stop_bench(shell: RemoteShell, folder: str, group: bool, engine: bool = False) -> bool:
     """Stops the benchmark the framework started in `folder` (a Cancel, or the follower gave up at its time limit):
     over the step's own connection while it stands (a Ctrl+C at the terminal), else over one new login with the same
     host-key check (a Cancel that closed the connection: the Boards window, an AI's cancel_job). True when the stop
     command reached the board; never raises (the board's own time limit ends the job otherwise). The benchmark's
     folder stays to the next run's sweep, as before."""
-    script = bench_stop_command(folder, group)
+    script = gate.script("engine-stop", folder) if engine else bench_stop_command(folder, group)
     session = shell.session
     try:
         if session.transport is not None and not session.ended and not session.cancel.cancelled:
@@ -662,12 +731,13 @@ def _run_on_its_own(shell: RemoteShell, home: str, root: str, argv: Sequence[str
     return follow_job(shell, root, job, timeout, group)
 
 
-def follow_job(shell: RemoteShell, root: str, job: str, timeout: float, group: bool = False) -> Result:
+def follow_job(shell: RemoteShell, root: str, job: str, timeout: float, group: bool = False,
+               engine: bool = False) -> Result:
     """Runs the board job `job` (gate.job: its body writes its PID to BENCH_PID and its output to `out` and `err` in
     its folder) on its own in a new private folder of the install folder `root`, follows it to its exit status, reads
     both files and removes the folder: the follower of _run_on_its_own, also for the board measurement
     (runtime/device/measure.py). A Cancel, a Ctrl+C or the follower's time limit stops exactly the recorded PID (or
-    its group)."""
+    its group); `engine`: the job runs as the engines' account, and llmcf-run stops it."""
     sweep_leftovers(shell)
     folder = shell.private_dir(root, BENCH_PREFIX)
     try:
@@ -675,10 +745,10 @@ def follow_job(shell: RemoteShell, root: str, job: str, timeout: float, group: b
             status = shell.run_detached(folder, job, timeout=timeout, poll=BENCH_POLL, step="bench")
         except RemoteError as e:
             if e.kind in ("stopped", "job_timeout"):   # nobody follows it any more: it stops now
-                _stop_bench(shell, folder, group)
+                _stop_bench(shell, folder, group, engine)
             raise
         except KeyboardInterrupt:
-            _stop_bench(shell, folder, group)
+            _stop_bench(shell, folder, group, engine)
             raise
         out = shell.run(gate.script("file-read", folder + "/out"), again=True).out
         err = shell.run(gate.script("file-read", folder + "/err"), again=True).out
@@ -691,6 +761,13 @@ def follow_job(shell: RemoteShell, root: str, job: str, timeout: float, group: b
         except RemoteError:
             pass   # a folder that stays is no build folder: older_builds and the prune never list it
     return Result(status, out, err)
+
+
+def _engine_bench(shell: RemoteShell, place: RuntimePlace, build: str, model: str, threads: Optional[int]) -> Result:
+    """The short benchmark as the engines' account, followed like _run_on_its_own (llmcf-run holds its fixed
+    arguments and its time limit)."""
+    job = gate.job("engine-bench", build, model, str(int(threads or 0)), str(BENCH_TIMEOUT))
+    return follow_job(shell, place.work, job, BENCH_TIMEOUT + 2 * BENCH_STOP_GRACE, engine=True)
 
 
 def sweep_leftovers(shell: RemoteShell, *, keep: Sequence[str] = (), ended: Sequence[str] = ()) -> List[str]:
@@ -718,15 +795,19 @@ def model_sha256(shell: RemoteShell, path: str) -> Optional[str]:
 def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str, Any], pin_build: int,
                      pin_commit: str, port: int, bench_model: Optional[str] = None,
                      bench_allowed: bool = False, threads: Optional[int] = None,
-                     folder: Optional[str] = None, measure: Any = None) -> VerifyReport:
-    """The checks of design 3.8 steps 2-5 on the device, as the unprivileged SSH user (never with sudo), of the
-    programs in `folder`: a build folder of the install folder (a deployment checks the new build there before it
-    becomes current), by default the active build (`current`). With `measure` (measure.MeasureRequest) and a short
-    benchmark that passed, the board is measured with the same model (runtime/device/measure.py): the check
-    "measure" carries the record, and the derived limits are written to the board for its start script. A
-    measurement that does not work fails no check (it is "skipped" with the reason)."""
+                     folder: Optional[str] = None, measure: Any = None, place: Optional[RuntimePlace] = None,
+                     served_model: Optional[str] = None) -> VerifyReport:
+    """The checks of design 3.8 steps 2-5 on the device, never as root: as the account that runs the server (`place`:
+    the engines' own, or by default the unprivileged SSH user), of the programs in `folder`: a build folder of the
+    install folder (a deployment checks the new build there before it becomes current), by default the active build
+    (`current`). A root-owned runtime is also checked as the person's account: its programs start, and the server's
+    key and `served_model` can be read. With `measure` (measure.MeasureRequest) and a short benchmark that passed, the
+    board is measured with the same model (runtime/device/measure.py): the check "measure" carries the record, and the
+    derived limits are written to the board for its start script. A measurement that does not work fails no check (it
+    is "skipped" with the reason)."""
     report = VerifyReport()
-    root = install_root(home)
+    place = place or RuntimePlace(home)
+    root = place.root
     if folder is None:
         folder = f"{root}/current"
     elif not (folder.startswith(root + "/") and _RE_ID16.fullmatch(folder[len(root) + 1:])):
@@ -759,8 +840,11 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
 
     # Version
     found, problems = {}, []
+    build_name = folder.rsplit("/", 1)[1]
     for name in _PROGRAMS:
-        r = _run_program(shell, home, [_program(folder, name), "--version"], VERSION_TIMEOUT)
+        r = (shell.run(gate.script("engine-version", build_name, name), timeout=VERSION_TIMEOUT, again=True)
+             if place.engine else
+             _run_program(shell, home, [_program(folder, name), "--version"], VERSION_TIMEOUT))
         parsed = parse_version(r.out)
         if r.status != 0 or parsed is None:
             sigill = r.status in (132, -4) or "Illegal instruction" in r.out
@@ -777,7 +861,8 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
                                ", ".join(f"{k} {v}" for k, v in found.items()), {"found": found}))
 
     # Devices
-    r = _run_program(shell, home, [_program(folder, "llama-bench"), "--list-devices"], DEVICES_TIMEOUT)
+    r = (shell.run(gate.script("engine-devices", build_name), timeout=DEVICES_TIMEOUT, again=True) if place.engine else
+         _run_program(shell, home, [_program(folder, "llama-bench"), "--list-devices"], DEVICES_TIMEOUT))
     devices = parse_devices(r.out)
     if r.status != 0 or devices is None:
         report.checks.append(Check("devices", False, f"llama-bench --list-devices failed (exit {r.status}): "
@@ -795,15 +880,19 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
     # The server refuses --tools (built without subprocess support): the one deliberate use of a forbidden option,
     # with a model path that does not exist, loopback and the key file.
     missing_model = f"{root}/.no-model-{secrets.token_hex(4)}.gguf"
-    tools_check_args(_program(folder, "llama-server"), missing_model, port, f"{home}/{KEY_REL}")   # the rules hold
-    r = shell.run(gate.script("server-tools-check", home, _program(folder, "llama-server"), missing_model,
-                              str(int(port)), f"{home}/{KEY_REL}"), timeout=VERSION_TIMEOUT, again=True)
+    tools_check_args(_program(folder, "llama-server"), missing_model, port, place.key)   # the rules hold
+    r = shell.run(gate.script("engine-tools-check", build_name, str(int(port))) if place.engine else
+                  gate.script("server-tools-check", home, _program(folder, "llama-server"), missing_model,
+                              str(int(port)), place.key), timeout=VERSION_TIMEOUT, again=True)
     if r.status != 0 and SERVER_TOOLS_REFUSAL in r.out:
         report.checks.append(Check("server-tools", True, "llama-server refuses --tools (built without subprocess "
                                    "support)"))
     else:
         report.checks.append(Check("server-tools", False, f"llama-server did not refuse --tools (exit {r.status}): "
                                    f"{_tail(r.out)}"))
+
+    if place.board:
+        report.checks.append(_person_check(shell, place, folder, build_name, served_model))
 
     # The board's temperature (round 23 item 16): read-only, before the short benchmark and again after it ran; the
     # reading closer to its limit stays with the report (a hot board warns, it fails no check)
@@ -816,13 +905,17 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
     elif not bench_allowed:
         report.checks.append(Check("smoke", None, "the model is not a catalog model and running it was not "
                                    "allowed; not loaded (decision D23)"))
+    elif place.engine and not engine_can_read(shell, bench_model):
+        bench_model = None   # nothing is measured either
+        report.checks.append(Check("smoke", None, cannot_read("of the benchmark")))
     else:
         if not _RE_MODEL.fullmatch(bench_model) or ".." in bench_model.split("/"):
             raise RemoteError("the benchmark model path is not a plain absolute path")
         argv = [_program(folder, "llama-bench"), "-m", bench_model, "-p", "64", "-n", "16", "-r", "1", "-o", "json"]
         if threads:
             argv += ["-t", str(int(threads))]
-        r = _run_on_its_own(shell, home, root, argv, BENCH_TIMEOUT)
+        r = (_engine_bench(shell, place, build_name, bench_model, threads) if place.engine else
+             _run_on_its_own(shell, home, place.work, argv, BENCH_TIMEOUT))
         report.heat = thermal.hotter(report.heat, thermal.read_heat(shell))
         if r.status != 0:
             sigill = r.status in (132, -4) or "Illegal instruction" in r.err
@@ -842,11 +935,33 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
                                                                     if isinstance(v, (int, float))) or "ran",
                                            {"bench": records}))
     if measure is not None and bench_model is not None and bench_allowed:
-        report.checks.append(_measure_check(shell, home, root, folder, bench_model, measure, report))
+        report.checks.append(_measure_check(shell, place, folder, bench_model, measure, report))
     return report
 
 
-def _measure_check(shell: RemoteShell, home: str, root: str, folder: str, model: str, request: Any,
+def _person_check(shell: RemoteShell, place: RuntimePlace, folder: str, build_name: str,
+                  model: Optional[str]) -> Check:
+    """Whether the person's account can use what was delivered (the root helper signs in as it anew, so a group it
+    just joined counts). A miss fails the deployment."""
+    if build_name == "current":
+        build_name = shell.run(gate.script("runtime-current"), again=True).out.strip()
+    if not _RE_ID16.fullmatch(build_name):
+        return Check("person", False, f"no active build in {folder}")
+    res = shell.run(gate.script("person-check", build_name, *([model] if model else [])), timeout=VERSION_TIMEOUT,
+                    again=True)
+    said = {k: v for k, sep, v in (w.partition("=") for w in res.out.split()) if sep}
+    misses = [text for text, bad in (
+        ("the programs do not start", said.get("programs") != "yes"),
+        (f"the server's key cannot be read (group {USERS})", place.engine and said.get("key") != "yes"),
+        (f"the model {model} cannot be read", said.get("model") == "no")) if bad]
+    if res.status != 0:
+        misses = [f"the check did not run: {_tail(res.err or res.out)}"]
+    return Check("person", not misses, "as your account on the board: " + ("; ".join(misses) or (
+        f"the programs start ({folder}/bin)" + (", the server's key can be read" if place.engine else "")
+        + (", the model can be read" if said.get("model") == "yes" else ""))))
+
+
+def _measure_check(shell: RemoteShell, place: RuntimePlace, folder: str, model: str, request: Any,
                    report: VerifyReport) -> Check:
     """The board measurement after the short benchmark (measure.py): its record in the check's data, the derived
     limits written to the board. Never a failed check: a board that cannot be measured is "skipped" with why."""
@@ -855,8 +970,8 @@ def _measure_check(shell: RemoteShell, home: str, root: str, folder: str, model:
     if smoke is None or smoke.ok is not True:
         return Check("measure", None, "the board was not measured: the short benchmark did not pass")
     try:
-        record = measure.measure_on_board(shell, home=home, root=root, folder=folder, model=model, request=request,
-                                          heat=report.heat)
+        record = measure.measure_on_board(shell, home=place.home, root=place.work, folder=folder, model=model,
+                                          request=request, heat=report.heat, engine=place.engine)
     except (RemoteError, gate.GateRefused) as e:
         if getattr(e, "kind", "") == "stopped":
             raise
@@ -864,7 +979,7 @@ def _measure_check(shell: RemoteShell, home: str, root: str, folder: str, model:
     limits = measure.derive(record, request.kv_chosen)
     # also when the model does not fit (ctx=0: the start script then refuses without -c), so an older file of
     # another measurement never stays
-    written = measure.write_board_limits(shell, home, limits)
+    written = measure.write_board_limits(shell, place.home, limits, place.engine)
     detail = limits.reason + ("" if written else "; the limits could not be written to the board for its start "
                                                  "script")
     return Check("measure", True if limits.fits else None, detail,

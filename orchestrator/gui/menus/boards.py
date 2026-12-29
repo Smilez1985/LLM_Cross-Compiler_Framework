@@ -142,6 +142,8 @@ CLI_PATHS: Dict[str, str] = {
     "device settings --model": "btn_boards_settings",
     "device settings --kv-cache": "btn_boards_settings",
     "device settings --clock-from-pc": "btn_boards_settings",
+    "device settings --server-account": "btn_boards_settings",
+    "device settings --device-groups": "btn_boards_settings",
     "device clock": "btn_boards_clock",
     "device clock --set": "btn_boards_clock",
     # the board's system packages (Board packages...: the state, Install..., the board preload's Write and Take in)
@@ -175,6 +177,8 @@ CLI_PATHS: Dict[str, str] = {
     "device runtime deploy --password": "btn_boards_deploy",
     "device runtime deploy --bench-model": "btn_boards_deploy",
     "device runtime deploy --allow-untrusted-model": "btn_boards_deploy",
+    "device runtime deploy --server-account": "btn_boards_deploy",
+    "device runtime deploy --device-groups": "btn_boards_deploy",
     "device runtime verify": "btn_boards_verify",
     "device runtime verify --user": "btn_boards_verify",
     "device runtime verify --bench-model": "btn_boards_verify",

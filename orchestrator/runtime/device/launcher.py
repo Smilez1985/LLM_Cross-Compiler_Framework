@@ -38,6 +38,9 @@ KEY_REL = ".config/llm-framework/llama-server.key"
 STATE_REL = ".local/state/llm-framework"
 # The board's measured limits the start script reads (runtime/device/measure.py writes them with the benchmark).
 LIMITS_REL = ".config/llm-framework/board-limits"
+# The home of the engines' own account (engine_place.py). Its key is readable by one group (the folder's setgid bit
+# names it), and a server the person starts takes the limits measured there when their own home has none.
+ENGINE_HOME = "/var/lib/llmcf/home/llmcf-engine"
 # The start script's exit code when the board's measurement does not allow the start (not measured, measured with
 # another model, a larger KV cache than measured, the model does not fit): EX_CONFIG of sysexits.h. The systemd unit
 # names it in RestartPreventExitStatus, so an unmeasured board's unit stays stopped instead of starting again every
@@ -135,12 +138,15 @@ STATE="$HOME/@STATE_REL@"
 PIDFILE="$STATE/llama-server.pid"
 LOG="$STATE/llama-server.log"
 LIMITS="$HOME/@LIMITS_REL@"
+[ -f "$LIMITS" ] || LIMITS="@ENGINE_HOME@/@LIMITS_REL@"
 
 [ -f "$SERVER" ] && [ -x "$SERVER" ] || die "no llama-server in $DIR/bin"
 
 keygen() {
+  mode=600
   mkdir -p "$CONF"
-  chmod 700 "$CONF"
+  # the engines' account: root set the folder up, its group may read the key
+  if [ "$HOME" = "@ENGINE_HOME@" ]; then mode=640; else chmod 700 "$CONF"; fi
   if [ ! -s "$KEY" ]; then
     tmp="$KEY.$$.tmp"
     dd if=/dev/urandom bs=32 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n' > "$tmp"
@@ -149,7 +155,7 @@ keygen() {
     [ "$size" = 65 ] || { rm -f "$tmp"; die "could not create a key from /dev/urandom"; }
     mv -f "$tmp" "$KEY"
   fi
-  chmod 600 "$KEY"
+  chmod "$mode" "$KEY"
 }
 
 value_ok() {
@@ -344,7 +350,7 @@ def render_start_script(default_port: int = DEVICE_DEFAULT_PORT) -> str:
         raise LauncherError("a KV-cache type is not a plain word")
     text = _SCRIPT
     for token, value in (("@MEASURE_EXIT@", str(MEASURE_EXIT)), ("@PORT@", str(default_port)), ("@PATH@", POSIX_CLEARED_PATH), ("@KEY_REL@", KEY_REL),
-                         ("@STATE_REL@", STATE_REL), ("@LIMITS_REL@", LIMITS_REL),
+                         ("@STATE_REL@", STATE_REL), ("@LIMITS_REL@", LIMITS_REL), ("@ENGINE_HOME@", ENGINE_HOME),
                          ("@FORBIDDEN@", _pattern(FORBIDDEN_FLAGS)),
                          ("@ALLOWED_CASES@", cases), ("@ALLOWED_TEXT@", allowed), ("@ENV@", _env_words()),
                          ("@CACHE_TYPES@", "|".join(KV_CACHE_TYPES)),
@@ -359,19 +365,21 @@ def install_root(home: str) -> str:
     return f"{home.rstrip('/')}/{INSTALL_REL}"
 
 
-def render_systemd_unit(*, user: str, home: str, model: str, port: int, kv_cache: Optional[str] = None) -> str:
+def render_systemd_unit(*, user: str, home: str, model: str, port: int, kv_cache: Optional[str] = None,
+                        root: Optional[str] = None) -> str:
     """The systemd unit of the deploy setting "systemd": the start script's `serve` as the unprivileged user, the
     same fixed arguments (plus the KV-cache type of the deploy settings, checked again by the script), no
     Environment= or EnvironmentFile= (the script clears the environment anyway), and the server limited to loopback
-    by systemd itself. Every value is checked; none comes from the device unchecked."""
+    by systemd itself. `root`: the folder the runtime lies in (None: the install folder of `home`). Every value is
+    checked; none comes from the device unchecked."""
     if not valid_user(user):   # an account name, never root
         raise LauncherError("the unit runs as an unprivileged account name, never root")
-    for what, path in (("home", home), ("model", model)):
+    for what, path in (("home", home), ("model", model), ("runtime", root or install_root(home))):
         if not isinstance(path, str) or not _RE_PATH.fullmatch(path) or ".." in path.split("/"):
             raise LauncherError(f"the {what} path is not a plain absolute path")
     if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
         raise LauncherError("the port must be from 1024 to 65535")
-    script = f"{install_root(home)}/current/{START_SCRIPT}"
+    script = f"{root or install_root(home)}/current/{START_SCRIPT}"
     argv = ["/bin/sh", script, "serve", model, "--port", str(port), *kv_cache_args(kv_cache)]
     check_command(argv)
     return "\n".join([
@@ -410,5 +418,6 @@ def render_systemd_unit(*, user: str, home: str, model: str, port: int, kv_cache
     ])
 
 
-__all__ = ["INSTALL_REL", "KEY_REL", "LIMITS_REL", "LauncherError", "MEASURE_EXIT", "START_SCRIPT", "STATE_REL", "UNIT_NAME", "UNIT_PATH",
-           "install_root", "render_start_script", "render_systemd_unit"]
+__all__ = ["ENGINE_HOME", "INSTALL_REL", "KEY_REL", "LIMITS_REL", "LauncherError", "MEASURE_EXIT",
+           "START_SCRIPT", "STATE_REL", "UNIT_NAME", "UNIT_PATH", "install_root", "render_start_script",
+           "render_systemd_unit"]

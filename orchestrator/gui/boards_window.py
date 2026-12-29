@@ -31,6 +31,7 @@ a build stops after its current step). Every text is plain text (gui/plain.py) i
 """
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -1217,6 +1218,7 @@ class BoardsWindow(BoardSteps, QDialog):
         form.addRow(self._t("boards.settings.port"), port)
         form.addRow(self._t("boards.settings.model"), model)
         form.addRow(self._t("boards.settings.kv"), kv)
+        account = self._account_rows(dialog, form, current, profile, install)
         form.addRow(self._t("boards.settings.clock"), clock)
         if not _exec(dialog):
             dialog.deleteLater()
@@ -1226,8 +1228,51 @@ class BoardsWindow(BoardSteps, QDialog):
                   "kv_cache": None if kv.currentData() == "auto" else kv.currentData()}
         if clock.currentData():
             wanted["clock_from_pc"] = clock.currentData()
+        wanted.update(account())
         dialog.deleteLater()
         self.change_settings(entry, profile, current, wanted, replace=replaced)
+
+    def _account_rows(self, dialog: QDialog, form: QFormLayout, settings: Any, profile: Any,
+                      install: Optional[QComboBox] = None) -> Callable[[], Dict[str, Any]]:
+        """Who runs the board's server (the last choice preselected) and whether the person's account joins the groups
+        of the GPU and the NPU; where there is no choice the fields are off and the reason stands below. Returns the
+        reader of the chosen values: only what the person could change and changed."""
+        account = QComboBox(dialog)
+        account.setObjectName("cmb_boards_server_account")
+        account.addItem(self._t("boards.settings.account_engine"), "engine")
+        account.addItem(self._t("boards.settings.account_person"), "person")
+        account.setCurrentIndex(max(0, account.findData(settings.server_account or "engine")))
+        groups = QCheckBox(self._t("boards.settings.groups_box"), dialog)
+        groups.setObjectName("chk_boards_device_groups")
+        groups.setChecked(settings.device_groups == "yes")
+        why = plain_label("")
+        why.setObjectName("lbl_boards_account_reason")
+        form.addRow(self._t("boards.settings.account"), account)
+        form.addRow(self._t("boards.settings.groups"), groups)
+        form.addRow("", why)
+
+        def show(*_args: Any) -> None:
+            now = settings if install is None else replace(settings, install=install.currentData(),
+                                                           sudo_confirmed_at=None)
+            reason = now.server_account_reason(profile)
+            account.setEnabled(not reason)
+            groups.setEnabled(not reason)
+            why.setText(self._t("boards.settings.account_no_" + reason) if reason else "")
+            why.setVisible(bool(reason))
+
+        if install is not None:
+            install.currentIndexChanged.connect(show)
+        show()
+
+        def chosen() -> Dict[str, Any]:
+            out: Dict[str, Any] = {}
+            if account.isEnabled():
+                if account.currentData() != (settings.server_account or "engine"):
+                    out["server_account"] = account.currentData()
+                if groups.isChecked() != (settings.device_groups == "yes"):
+                    out["device_groups"] = "yes" if groups.isChecked() else "no"
+            return out
+        return chosen
 
     def _settings_to_change(self, entry: Dict[str, Any]):
         """(settings, replaced) for Settings...: the stored ones, or the defaults after the person's yes to the
@@ -1246,6 +1291,9 @@ class BoardsWindow(BoardSteps, QDialog):
                        "warning")
             return None
 
+    def _account_text(self, settings: Any) -> str:
+        return self._t("boards.settings.account_" + ("engine" if settings.engine_runs else "person"))
+
     def _settings_text(self, current: Any, profile: Any, device_id: str) -> str:
         from orchestrator.runtime.device.steps import kv_choice_of
         t = self._t
@@ -1253,7 +1301,8 @@ class BoardsWindow(BoardSteps, QDialog):
             t("boards.settings.install_systemd", at=current.sudo_confirmed_at or t("boards.settings.not_set"))
         lines = [t("boards.settings.current", install=install, user=current.ssh_user or t("boards.settings.not_set"),
                    port=current.port, model=current.model or t("boards.settings.not_set"),
-                   kv=self._kv_text(kv_choice_of(current, profile, self.state_dir, device_id)))]
+                   kv=self._kv_text(kv_choice_of(current, profile, self.state_dir, device_id))),
+                 t("boards.settings.account_line", account=self._account_text(current))]
         problems = current.problems(profile)
         if problems:
             lines.append(t("boards.settings.problems"))
@@ -1283,7 +1332,10 @@ class BoardsWindow(BoardSteps, QDialog):
                 stamp=utc_stamp,
                 record_clock_answer=lambda answer: person_steps.record_consent(
                     audit, person_steps.CLOCK_CONSENT[0], {"device": device_id, "answer": answer},
-                    person_steps.CLOCK_CONSENT[1], channel="framework-gui"))
+                    person_steps.CLOCK_CONSENT[1], channel="framework-gui"),
+                record_groups_answer=lambda answer: person_steps.record_consent(
+                    audit, person_steps.GROUPS_CONSENT[0], {"device": device_id, "answer": answer},
+                    person_steps.GROUPS_CONSENT[1], channel="framework-gui"))
         except SettingsError as e:
             self._info(self._t("boards.settings.bad_value", reason=one_line(str(e))), "warning")
             return False
@@ -1937,7 +1989,7 @@ class BoardsWindow(BoardSteps, QDialog):
         txt_model.setObjectName("txt_boards_bench_model")
         txt_model.setPlaceholderText(self._t("boards.bench.hint"))
         form.addRow(self._t("boards.bench.model"), txt_model)
-        return dialog, txt_user, txt_password, txt_model
+        return dialog, form, txt_user, txt_password, txt_model
 
     def _on_deploy(self) -> None:
         """device runtime deploy: user, the password asked each time (never stored), a benchmark model and, only
@@ -1949,14 +2001,20 @@ class BoardsWindow(BoardSteps, QDialog):
         settings = self._settings(entry) if profile is not None else None
         if settings is None:
             return
-        dialog, user, password, model = self._runtime_form(self._t("boards.deploy.title", label=entry["label"]),
-                                                           self._t("boards.deploy.intro"), settings.ssh_user, True)
+        dialog, form, user, password, model = self._runtime_form(
+            self._t("boards.deploy.title", label=entry["label"]), self._t("boards.deploy.intro"), settings.ssh_user,
+            True)
+        account = self._account_rows(dialog, form, settings, profile)
         if not _exec(dialog):
             dialog.deleteLater()
             return
         values = (user.text().strip() or None, password.text() or None, model.text().strip() or None)
+        choice = account()
         password.clear()
         dialog.deleteLater()
+        # the choice is kept with the board: the next deploy, an AI's too, takes the last one
+        if choice and not self.change_settings(entry, profile, settings, choice):
+            return
         self.deploy(entry, profile, *values)
 
     def deploy(self, entry: Dict[str, Any], profile: Any, user: Optional[str], password: Optional[str],
@@ -2061,7 +2119,8 @@ class BoardsWindow(BoardSteps, QDialog):
         # where the server listens and where its key is, as the CLI says it (the note above names the start command)
         if settings.install == "systemd":
             started = getattr(result, "unit_started", None)
-            lines.append(t("boards.deploy.server_systemd", port=settings.port,
+            lines.append(t("boards.deploy.server_systemd", port=settings.port, key_path=settings.server_key,
+                           account=self._account_text(settings),
                            state=t("boards.deploy.unit_started" if started else "boards.deploy.unit_enabled")))
         else:
             lines.append(t("boards.deploy.server_user", port=settings.port))
@@ -2088,8 +2147,9 @@ class BoardsWindow(BoardSteps, QDialog):
         settings = self._settings(entry) if profile is not None else None
         if settings is None:
             return
-        dialog, user, _password, model = self._runtime_form(self._t("boards.verify.title", label=entry["label"]),
-                                                            self._t("boards.verify.intro"), settings.ssh_user, False)
+        dialog, _form, user, _password, model = self._runtime_form(
+            self._t("boards.verify.title", label=entry["label"]), self._t("boards.verify.intro"), settings.ssh_user,
+            False)
         if not _exec(dialog):
             dialog.deleteLater()
             return

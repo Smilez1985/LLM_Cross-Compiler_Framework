@@ -435,7 +435,14 @@ class TestSettings:
         assert ok.problems(RK3566) == []
         assert "INIT_SYSTEM=systemd" in " ".join(ok.problems(DEVUAN)) and "sysvinit" in " ".join(ok.problems(DEVUAN))
         assert "openrc" in " ".join(ok.problems(ALPINE))
-        assert ok.model_on_device("/home/dietpi") == "/home/dietpi/models/q.gguf"
+        # the engines' own account serves from the board's models folder, the person's from their home
+        assert ok.engine_runs and ok.model_on_device("/home/dietpi") == "/var/lib/llmcf/models/models/q.gguf"
+        assert ok.changed(model="/srv/q.gguf").model_on_device("/home/dietpi") == "/srv/q.gguf"
+        own = ok.changed(server_account="person")
+        assert not own.engine_runs and own.model_on_device("/home/dietpi") == "/home/dietpi/models/q.gguf"
+        assert (ok.server_account_reason(RK3566), ok.server_account_reason(DEVUAN)) == ("", "systemd")
+        assert DeploySettings(ssh_user="dietpi").server_account_reason(RK3566) == "install"
+        assert ok.server_key.startswith("/var/lib/llmcf/home/llmcf-engine/") and own.server_key.startswith("~/")
 
     def test_leaving_systemd_drops_the_sudo_confirmation(self):
         ok = DeploySettings(install="systemd", model="/m.gguf", sudo_confirmed_at=CONFIRMED)
@@ -446,7 +453,8 @@ class TestSettings:
         (dict(install="docker"), "install"), (dict(ssh_user="root"), "never runs as root"),
         (dict(ssh_user="a;b"), "account name"), (dict(port=22), "port"), (dict(port="8080"), "port"),
         (dict(model="../x.gguf"), "'..'"), (dict(model="-m.gguf"), "start with"), (dict(model="a b.gguf"), "letters"),
-        (dict(sudo_confirmed_at="yesterday"), "time stamp"),
+        (dict(sudo_confirmed_at="yesterday"), "time stamp"), (dict(server_account="root"), "server's account"),
+        (dict(device_groups="maybe"), "yes or no"),
     ])
     def test_bad_values_are_errors(self, values, message):
         with pytest.raises(SettingsError, match=message):
@@ -902,7 +910,7 @@ class TestDeploy:
         (dev.home / "models").mkdir()
         (dev.home / "models" / "qwen.gguf").write_bytes(b"GGUF")
         settings = DeploySettings(install="systemd", ssh_user="dietpi", model="models/qwen.gguf",
-                                  sudo_confirmed_at=CONFIRMED)
+                                  sudo_confirmed_at=CONFIRMED, server_account="person")
         bad, packaged = packaged_build(tmp_path, source, server=fake_program(FAKE_SERVER, build=1234))
         result = deploy(dev, bad, packaged, settings=settings)
         assert not result.activated and result.unit_started is None
@@ -996,7 +1004,7 @@ class TestDeploy:
         (dev.home / "models").mkdir()
         (dev.home / "models" / "qwen.gguf").write_bytes(b"GGUF")
         settings = DeploySettings(install="systemd", ssh_user="dietpi", model="models/qwen.gguf",
-                                  sudo_confirmed_at=CONFIRMED)
+                                  sudo_confirmed_at=CONFIRMED, server_account="person")
         result = deploy(dev, build, packaged, settings=settings)
         unit = (dev.fakeroot / "etc" / "systemd" / "system" / launcher.UNIT_NAME).read_text()
         assert unit == launcher.render_systemd_unit(user="dietpi", home=str(dev.home),
@@ -1012,10 +1020,18 @@ class TestDeploy:
         build, packaged = packaged_build(tmp_path, source)
         dev = FakeDevice(device_base)
         settings = DeploySettings(install="systemd", ssh_user="dietpi", model="models/later.gguf",
-                                  sudo_confirmed_at=CONFIRMED)
+                                  sudo_confirmed_at=CONFIRMED, server_account="person")
         result = deploy(dev, build, packaged, settings=settings)
         assert result.unit_started is False and any("starts once the model" in n for n in result.notes)
         assert not any("restart" in c for c in dev.sudo_calls())
+
+    def test_the_engines_account_needs_the_root_helper(self, tmp_path, source, device_base):
+        build, packaged = packaged_build(tmp_path, source)
+        dev = FakeDevice(device_base)
+        settings = DeploySettings(install="systemd", ssh_user="dietpi", model="m.gguf", sudo_confirmed_at=CONFIRMED)
+        with pytest.raises(RemoteError, match="llmcf-engine.*root helper.*Nothing was changed"):
+            deploy(dev, build, packaged, settings=settings)
+        assert not dev.root.exists()
 
     def test_without_passwordless_sudo_nothing_is_changed_and_nothing_is_asked(self, tmp_path, source,
                                                                                 device_base):
@@ -1435,6 +1451,24 @@ class TestCli:
         res = invoke_plain("device", "settings", "rock5", "--install", "systemd", "--confirm-sudo")
         assert res.code == 1 and "does not run systemd" in res.out and "sysvinit" in res.out
         assert consents == [] and store.load_deploy_settings(device_id) == {}
+
+    def test_the_servers_account_and_the_groups_are_the_persons_choice(self, consents):
+        from test_cli_builds import invoke_plain
+        store, device_id = stored_device()
+        shown = invoke_plain("device", "settings", device_id)
+        assert "your own account" in shown.out and "not asked yet" in shown.out
+        refused = invoke_plain("device", "runtime", "deploy", device_id, "--server-account", "engine")
+        assert refused.code == 2 and store.load_deploy_settings(device_id) == {}, "the start script has no choice"
+        res = invoke_plain("device", "settings", device_id, "--install", "systemd", "--model", "q.gguf", "--user",
+                           "dietpi", "--confirm-sudo")
+        assert "llmcf-engine" in res.out
+        res = invoke_plain("device", "settings", device_id, "--server-account", "person", "--device-groups", "yes")
+        assert res.code == 0, res.out
+        assert consents[1:] == [("board_device_groups", {"device": device_id, "answer": "yes"})]
+        # the deployment's own option is kept too, also when that deployment then finds no build
+        assert invoke_plain("device", "runtime", "deploy", device_id, "--server-account", "engine").code == 1
+        saved = DeploySettings.from_dict(store.load_deploy_settings(device_id))
+        assert saved.server_account == "engine" and saved.device_groups == "yes" and saved.sudo_confirmed_at
 
     def test_bad_settings_are_usage_errors(self):
         from test_cli_builds import invoke_plain

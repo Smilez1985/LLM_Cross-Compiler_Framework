@@ -3877,6 +3877,7 @@ sie) und einen unprivilegierten Benutzer.
 llm-cli device list [--json]
 llm-cli device settings GERÄT [--install user|systemd] [--user NAME] [--port N] [--model PFAD] [--confirm-sudo]
                               [--kv-cache auto|f16|q8_0|q4_0] [--clock-from-pc yes|no]
+                               [--server-account engine|person] [--device-groups yes|no]
 llm-cli device clock GERÄT [--set [--yes]]
 llm-cli device package show GERÄT [--bundle BÜNDEL]... [--read]
 llm-cli device package install GERÄT [PAKET]... [--bundle BÜNDEL] [--yes]
@@ -3887,7 +3888,7 @@ llm-cli device package preload take GERÄT DATEI [--bundle BÜNDEL] [--on-board]
 llm-cli device runtime plan GERÄT [--json]
 llm-cli device runtime build GERÄT [--jobs N] [--mirror URL] [--yes]
 llm-cli device runtime deploy GERÄT [--user NAME] [--password [WERT] | --password-stdin] [--bench-model PFAD]
-                              [--allow-untrusted-model]
+                              [--allow-untrusted-model] [--server-account engine|person] [--device-groups yes|no]
 llm-cli device runtime verify GERÄT [--user NAME] [--bench-model PFAD] [--allow-untrusted-model]
 llm-cli device runtime status GERÄT [--json]
 llm-cli device runtime prune GERÄT [--on-device]
@@ -3909,9 +3910,11 @@ ein Deployment fragt nie.
 |---|---|
 | `--install user` | Das Startskript in deinem Home auf dem Board (die Vorgabe). Mit ihm startest du den Server. |
 | `--install systemd` | Zusätzlich eine systemd-Unit, die den Server beim Booten startet. Nur für Boards, deren Probe `INIT_SYSTEM=systemd` meldet; sie braucht `--model` und deine Bestätigung, gleich hier, dass Deployments auf dem Board `sudo -n` ausführen dürfen (am Terminal abgefragt oder `--confirm-sudo`; wird ins Audit-Log geschrieben). Wählst du wieder `user`, verfällt die Bestätigung. |
-| `--user NAME` | Der SSH-Benutzer auf dem Board; der Server und jede Prüfung laufen als dieser Benutzer. root wird abgelehnt. |
+| `--user NAME` | Der SSH-Benutzer auf dem Board (root wird abgelehnt). Der Server des Startskripts und seine Prüfungen laufen als dieser Benutzer; mit der systemd-Unit entscheidet `--server-account`. |
+| `--server-account engine\|person` | Wer den Server der systemd-Unit und die Messungen ausführt: `engine` (die Vorgabe), das eigene Konto der Engines `llmcf-engine` ohne Anmeldung und ohne sudo-Regel, oder `person`, dein eigenes Konto auf dem Board. Die letzte Wahl bleibt, und das Deployment einer KI nimmt sie. Mit dem Startskript läuft der Server immer als dein Konto; die Ausgabe sagt, warum. |
+| `--device-groups yes\|no` | `yes`: Ein Deployment mit der systemd-Unit nimmt dein Konto auf dem Board in die Gruppen seiner GPU und NPU auf, damit Programme, die du selbst startest, sie nutzen können, ab deiner nächsten Anmeldung dort. Wird ins Audit-Log geschrieben. |
 | `--port N` | Der Loopback-Port des Servers der systemd-Unit (1024-65535, Vorgabe 8080). Das Startskript lauscht auf 8080, solange es kein `--port` bekommt; der Startbefehl, den ein Deployment ausgibt, enthält diesen Port. |
-| `--model PFAD` | Die Modelldatei auf dem Board, die die systemd-Unit bereitstellt (relative Pfade liegen im Home des Benutzers). |
+| `--model PFAD` | Die Modelldatei auf dem Board, die die systemd-Unit bereitstellt. Ein relativer Pfad liegt in deinem Home oder, wenn `llmcf-engine` den Server ausführt, in `/var/lib/llmcf/models`: Dieses Konto kann ein privates Home nicht lesen, und diesen Ordner kann jedes Konto auf dem Board lesen. |
 | `--confirm-sudo` | Mit `--install systemd`: ohne Nachfrage bestätigen. |
 | `--kv-cache auto\|f16\|q8_0\|q4_0` | Der KV-Cache des Servers auf dem Board (`-ctk`/`-ctv`): `q8_0` braucht etwa halb so viel Speicher wie `f16`, `q4_0` etwa ein Viertel, mit etwas Qualitätsverlust. `auto` (die Vorgabe) wählt `q8_0`, wenn neben dem Modell auf dem Board wenig Speicher frei bleibt (aus seiner Probe), sonst `f16`. Wähle `f16`, um den quantisierten Cache auszuschalten. Die systemd-Unit startet den Server damit; für das Startskript gibt das Deployment den Startbefehl damit aus. |
 | `--clock-from-pc yes\|no` | Deine dauerhafte Antwort für die Uhr des Boards: `yes` lässt llmcf sie von der Zeit dieses Rechners stellen, wann immer sie bei einem Kontakt (ein Deploy, eine Bundle-Installation, eine Prüfung) um mehr als eine Minute abweicht, als root über die Uhr-Aktion von llmcf-install (sie braucht die Root-Bereitschaft des Boards, `bundle prepare-root`); `no` belässt es bei einer Warnung, die die Abweichung nennt. Wird mit der Zeit der Antwort ins Audit-Log geschrieben. Einmal gefragt, nachdem du ein Board gepairt hast (`deploy devices pair-code`, ein Pairing mit dem Board-Passwort); siehe [device clock](#device-clock). |
@@ -3925,7 +3928,7 @@ ausgehend von den Vorgaben ("Nein" ist die Vorgabe; ohne Terminal wird nichts er
 erst überschrieben, wenn die neuen Einstellungen gespeichert werden.
 
 In der GUI: **Boards > Boards und Geräte...** **> Einstellungen...** (die aktuellen Einstellungen vollständig; Installation, Benutzer, Port,
-Modell und KV-Cache; dieselbe sudo-Frage mit "Nein" als Vorgabe, zuerst ins Audit-Log geschrieben; bei beschädigten
+Modell, KV-Cache, das Konto des Servers und die Gruppen; dieselbe sudo-Frage mit "Nein" als Vorgabe, zuerst ins Audit-Log geschrieben; bei beschädigten
 Einstellungen dieselbe Frage, bevor das Formular mit den Vorgaben öffnet). Das Feld "Uhr von diesem Rechner" nimmt
 die Antwort für die Uhr des Boards.
 
@@ -4040,11 +4043,19 @@ aus `--user`.
    Board etwas ändert.
 2. Der Tarball kommt über den SSH-Kanal in einen privaten Staging-Ordner in
    `~/.local/share/llm-framework/llama.cpp/`, wird gegen seine sha256 und jede Datei gegen `SHA256SUMS` geprüft, nur
-   für dich lesbar gemacht und neben den aktiven Build gelegt.
-3. Das Startskript erzeugt den Schlüssel `~/.config/llm-framework/llama-server.key` auf dem Board (umask 077).
-4. Der neue Build wird in seinem eigenen Ordner geprüft, als dein Benutzer: `--version` gegen den Pin,
+   für dich lesbar gemacht und neben den aktiven Build gelegt. Mit der systemd-Einstellung kommt er stattdessen nach
+   `/usr/local/lib/llmcf/llama.cpp/`: llmcfs Root-Helfer kopiert den Upload, prüft seine sha256 und die Signatur des
+   Frameworks selbst und installiert ihn im Besitz von root, sodass jedes Konto auf dem Board ihn ausführen und keines
+   ihn ändern kann. Vor dem Upload richtet der Helfer `llmcf-engine` und die Gruppe `llmcf-users` ein (dein Konto
+   kommt hinein), und das Deployment hält an, wenn `llmcf-engine` das Modell nicht lesen kann.
+3. Das Startskript erzeugt den Schlüssel `~/.config/llm-framework/llama-server.key` auf dem Board (umask 077); für
+   `llmcf-engine` ist es `/var/lib/llmcf/home/llmcf-engine/.config/llm-framework/llama-server.key`, lesbar für
+   `llmcf-users`.
+4. Der neue Build wird in seinem eigenen Ordner geprüft, als das Konto, das den Server ausführen wird: `--version` gegen den Pin,
    `--list-devices`, und `llama-server` muss `--tools` ablehnen; mit `--bench-model` auch ein kurzer
-   `llama-bench`-Lauf mit diesem Modell.
+   `llama-bench`-Lauf mit diesem Modell. Mit der systemd-Einstellung folgt die Prüfung `person`: Neu angemeldet als
+   dein Konto müssen die Programme starten und Schlüssel und Modell des Servers lesbar sein; was du nicht benutzen
+   könntest, lässt das Deployment scheitern.
 5. Nur ein Build, der besteht, wird zu `current`. Ein Build, der scheitert (zum Beispiel mit `SIGILL`, weil die
    CPU-Grundlage nicht zum Board passt), wird wieder entfernt, der vorige Build bleibt aktiv, und sonst ändert sich
    nichts. Nach dem Umschalten bleibt jeder ältere Build auf dem Board (vorher wurden alle außer
@@ -4062,7 +4073,8 @@ Befehl, `device runtime verify` und `device runtime prune --on-device` bis zu 30
 beendet den Befehl mit dem, was das bedeutet, und dem nächsten Schritt, wie `deploy run` es sagt.
 
 In der GUI: **Boards > Boards und Geräte...** **> Laufzeit installieren...** (der SSH-Benutzer, das Passwort jedes Mal abgefragt und nie
-gespeichert, ein Modell für den kurzen Benchmark; ein Modell, das kein Katalogmodell ist, läuft nur nach einer
+gespeichert, ein Modell für den kurzen Benchmark, wer den Server ausführt mit der letzten Wahl als Vorgabe, und die
+Gruppen von GPU und NPU; ein Modell, das kein Katalogmodell ist, läuft nur nach einer
 ausdrücklichen Warnung mit "Nein" als Vorgabe, und die Zustimmung steht im Audit-Log, bevor es geladen wird).
 
 Auf dem Board startet das Startskript den Server:
@@ -4144,7 +4156,7 @@ llm-cli device runtime plan "ZERO 3W"
 llm-cli device runtime build "ZERO 3W" --yes
 llm-cli device runtime deploy "ZERO 3W" --bench-model models/qwen3.5-2b-q4_0.gguf
 # Die systemd-Unit statt des Startskripts, vor dem nächsten Deployment entschieden
-llm-cli device settings "ZERO 3W" --install systemd --model models/qwen3.5-2b-q4_0.gguf
+llm-cli device settings "ZERO 3W" --install systemd --model qwen3.5-2b-q4_0.gguf   # in /var/lib/llmcf/models
 ```
 
 ---

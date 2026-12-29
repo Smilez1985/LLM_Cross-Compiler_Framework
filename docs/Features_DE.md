@@ -838,13 +838,20 @@ entfernen...**, **Ältere Builds auf dem Board entfernen...**).
   geschrieben. Hat der neue Build seine Prüfungen bestanden, schreibt das Deployment
   `/etc/systemd/system/llm-llama-server.service` mit `sudo -n` (das scheitert, statt zu fragen), aktiviert die Unit
   und startet sie, sobald das Modell da ist. Die Unit führt `serve` des
-  Startskripts als der Benutzer aus, ohne `Environment=`, mit `NoNewPrivileges`, schreibgeschütztem System und Home
+  Startskripts als `llmcf-engine` aus, das eigene Konto der Engines ohne Anmeldung und ohne sudo-Regel, oder als dein
+  eigenes Konto, wenn du es wählst (`--server-account`; die letzte Wahl bleibt), ohne `Environment=`, mit `NoNewPrivileges`, schreibgeschütztem System und Home
   sowie `IPAddressDeny=any` mit `IPAddressAllow=localhost`. Boards mit OpenRC oder SysV-Init nutzen das Startskript.
   Der KV-Cache der Deploy-Einstellungen (`--kv-cache`, automatisch `q8_0` auf einem Board mit wenig Speicher) kommt
   in den Befehl der Unit; mit dem Startskript gibt das Deployment den Startbefehl damit aus. Ein Deployment stellt
   nie eine Frage.
-- **Prüfungen auf dem Board** (auch `llm-cli device runtime verify`), als unprivilegierter Benutzer und nie mit
-  sudo: `llama-server --version` und `llama-bench --version` müssen den Pin melden, `llama-bench --list-devices`
+- **Was ausgeliefert wird, kannst du benutzen:** Mit der systemd-Unit liegt die Laufzeit im Besitz von root in
+  `/usr/local/lib/llmcf/llama.cpp/`; jedes Konto auf dem Board kann ihre Programme ausführen, keines sie ändern. Dein
+  Konto kommt in die Gruppe `llmcf-users`, die den Schlüssel des Servers und die gemessenen Grenzen lesen darf; die
+  Modelle aller Konten liegen in `/var/lib/llmcf/models`. Mit deinem Ja (`--device-groups yes`) kommt dein Konto auch
+  in die Gruppen von GPU und NPU des Boards. Am Ende seiner Prüfungen meldet sich ein Deployment neu als dein Konto an
+  und scheitert, wenn Programme, Schlüssel oder Modell nicht benutzbar sind.
+- **Prüfungen auf dem Board** (auch `llm-cli device runtime verify`), als das Konto, das den Server ausführt, und nie
+  als root: `llama-server --version` und `llama-bench --version` müssen den Pin melden, `llama-bench --list-devices`
   muss die geplanten Geräte zeigen, und `llama-server --tools all` muss abgelehnt werden. Mit `--bench-model` läuft ein
   kurzes `llama-bench -p 64 -n 16 -r 1` auf einem Modell auf dem Board: ein Katalogmodell (an seiner sha256 erkannt)
   sofort, jedes andere Modell erst nach deiner Zustimmung, die ins Audit-Log geschrieben wird (Entscheidung D23). Ein

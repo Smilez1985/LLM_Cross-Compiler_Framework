@@ -478,7 +478,8 @@ TEXTS = {
         "boards.settings.user": "SSH user (never root):",
         "boards.settings.port": "Port of the server (1024-65535):",
         "boards.settings.model": "Model for the systemd unit:",
-        "boards.settings.model_hint": "path on the board, e.g. models/model.gguf (relative: in the home folder)",
+        "boards.settings.model_hint": "path on the board, e.g. model.gguf (relative: in the home folder, for "
+                                     "llmcf-engine in /var/lib/llmcf/models)",
         "boards.settings.kv": "KV cache:",
         "boards.settings.kv_auto": "Automatic: {kind} ({why})",
         "boards.settings.sudo_question": "The systemd unit is written to /etc/systemd/system and enabled with sudo on "
@@ -502,6 +503,18 @@ TEXTS = {
                                             "its runtime stay as they are.",
         "boards.settings.saved": "Deploy settings of {label} saved.",
         "boards.settings.unchanged": "Nothing was changed.",
+        # who runs the board's server (runtime/device/settings.py server_account, device_groups)
+        "boards.settings.account": "Server runs as:",
+        "boards.settings.account_engine": "llmcf-engine, the engines' own account (no sign-in, no sudo)",
+        "boards.settings.account_person": "your own account on the board",
+        "boards.settings.account_line": "Server runs as: {account}",
+        "boards.settings.account_no_systemd": "This board does not run systemd, so the server runs as your own "
+                                              "account with the start script.",
+        "boards.settings.account_no_install": "The start script runs the server as your own account; the systemd unit "
+                                              "gives the choice.",
+        "boards.settings.groups": "GPU and NPU:",
+        "boards.settings.groups_box": "Add my account to the board's groups for the GPU and the NPU (from my next "
+                                      "sign-in there; written to the audit log)",
         # the board's clock (runtime/device/board_clock.py; `llmcf device clock`, `device settings --clock-from-pc`)
         "boards.settings.clock": "Clock from this computer:",
         "boards.settings.clock_unasked": "not asked yet",
@@ -685,8 +698,8 @@ TEXTS = {
         "boards.deploy.server_user": "The server listens on 127.0.0.1:{port}; its key is in "
                                      "~/.config/llm-framework/llama-server.key. stop, status and serve (in the "
                                      "foreground) work the same way as the start command above.",
-        "boards.deploy.server_systemd": "systemd unit: {state}; the server listens on 127.0.0.1:{port}; its key is in "
-                                        "~/.config/llm-framework/llama-server.key.",
+        "boards.deploy.server_systemd": "systemd unit: {state}; the server runs as {account} and listens on "
+                                        "127.0.0.1:{port}; its key is in {key_path}.",
         "boards.deploy.needs_measurement": "The board needs its measurement first: run the benchmark on the board "
                                            "once (it measures the board's memory with the model). Until then its "
                                            "server is not started; a systemd unit stays stopped instead of trying "
@@ -1204,7 +1217,8 @@ TEXTS = {
         "boards.settings.user": "SSH-Benutzer (nie root):",
         "boards.settings.port": "Port des Servers (1024-65535):",
         "boards.settings.model": "Modell für die systemd-Unit:",
-        "boards.settings.model_hint": "Pfad auf dem Board, z. B. models/model.gguf (relativ: im Home-Ordner)",
+        "boards.settings.model_hint": "Pfad auf dem Board, z. B. model.gguf (relativ: im Home-Ordner, für "
+                                     "llmcf-engine in /var/lib/llmcf/models)",
         "boards.settings.kv": "KV-Cache:",
         "boards.settings.kv_auto": "Automatisch: {kind} ({why})",
         "boards.settings.sudo_question": "Die systemd-Unit wird mit sudo nach /etc/systemd/system geschrieben und auf "
@@ -1228,6 +1242,17 @@ TEXTS = {
                                             "sind.",
         "boards.settings.saved": "Deploy-Einstellungen von {label} gespeichert.",
         "boards.settings.unchanged": "Es wurde nichts geändert.",
+        "boards.settings.account": "Server läuft als:",
+        "boards.settings.account_engine": "llmcf-engine, das eigene Konto der Engines (ohne Anmeldung, ohne sudo)",
+        "boards.settings.account_person": "dein eigenes Konto auf dem Board",
+        "boards.settings.account_line": "Server läuft als: {account}",
+        "boards.settings.account_no_systemd": "Dieses Board nutzt kein systemd, darum läuft der Server mit dem "
+                                              "Startskript als dein eigenes Konto.",
+        "boards.settings.account_no_install": "Mit dem Startskript läuft der Server als dein eigenes Konto; die Wahl "
+                                              "gibt es mit der systemd-Unit.",
+        "boards.settings.groups": "GPU und NPU:",
+        "boards.settings.groups_box": "Mein Konto in die Gruppen des Boards für GPU und NPU aufnehmen (ab meiner "
+                                      "nächsten Anmeldung dort; wird im Audit-Log vermerkt)",
         "boards.settings.clock": "Uhr von diesem Rechner:",
         "boards.settings.clock_unasked": "noch nicht gefragt",
         "boards.settings.clock_yes": "ja: stellen, wenn sie um mehr als eine Minute abweicht",
@@ -1407,8 +1432,8 @@ TEXTS = {
         "boards.deploy.server_user": "Der Server lauscht auf 127.0.0.1:{port}; sein Schlüssel liegt in "
                                      "~/.config/llm-framework/llama-server.key. stop, status und serve (im "
                                      "Vordergrund) funktionieren genauso wie der Startbefehl oben.",
-        "boards.deploy.server_systemd": "systemd-Unit: {state}; der Server lauscht auf 127.0.0.1:{port}; sein "
-                                        "Schlüssel liegt in ~/.config/llm-framework/llama-server.key.",
+        "boards.deploy.server_systemd": "systemd-Unit: {state}; der Server läuft als {account} und lauscht auf "
+                                        "127.0.0.1:{port}; sein Schlüssel liegt in {key_path}.",
         "boards.deploy.needs_measurement": "Das Board braucht zuerst seine Messung: Lass einmal den Benchmark auf "
                                            "dem Board laufen (er misst den Speicher des Boards mit dem Modell). Bis "
                                            "dahin wird sein Server nicht gestartet; eine systemd-Unit bleibt "

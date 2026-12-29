@@ -619,17 +619,19 @@ llm-cli device runtime deploy 192.168.1.50          # install it over SSH and ch
   (or musl on Alpine) is not newer than the board's, links the C++ runtime statically and has no network while it
   builds. `llm-cli device runtime plan` shows the plan first.
 - **Installed in your home:** under `~/.local/share/llm-framework/llama.cpp/` on the board, never as root and never
-  with files in `/tmp`. The previous build stays next to the new one.
+  with files in `/tmp`. The previous build stays next to the new one. With the systemd unit it lies root-owned in
+  `/usr/local/lib/llmcf/llama.cpp/` instead, so every account on the board can run it and none can change it.
 - **Started on loopback with a key:** `~/.local/share/llm-framework/llama.cpp/current/llama-server.sh start
   ~/models/model.gguf` runs `llama-server` on 127.0.0.1:8080 with the key in
   `~/.config/llm-framework/llama-server.key` (made on the board, readable only by you) and a cleared environment;
   `stop`, `status` and `serve` (foreground) work the same way. Options such as `-c 4096` or `-t 4` are passed on;
   options that would give the model tools, open the web UI or leave loopback are refused.
 - **Start script or systemd unit, decided beforehand:** `llm-cli device settings DEVICE --install systemd --model
-  models/model.gguf` chooses a systemd unit that starts the server at boot. It needs systemd on the board and your
+  model.gguf` chooses a systemd unit that starts the server at boot, with the model in `/var/lib/llmcf/models`. It
+  runs as `llmcf-engine`, the engines' own account without a login, or as yours with `--server-account person`. It needs systemd on the board and your
   confirmation, given right there, that deployments may run `sudo -n` on it; a deployment itself never asks.
   Boards without systemd (OpenRC on Alpine, SysV init) use the start script.
-- **Checked on the board before it is used:** the new build's programs run as your user: the version must be the
+- **Checked on the board before it is used:** the new build's programs run as the account of the server: the version must be the
   pinned one, the devices are listed, and the server must refuse `--tools`. `--bench-model models/model.gguf` adds a
   short `llama-bench` run; a model that is not one of the framework's catalog models runs only after your consent,
   which is written to the audit log. Only a build that passes becomes the active one (and the systemd unit's); a

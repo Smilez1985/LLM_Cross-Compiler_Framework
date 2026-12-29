@@ -771,12 +771,19 @@ board...**).
   `INIT_SYSTEM=systemd`, needs the model it serves, and needs your confirmation, given when you choose it, that
   deployments may run `sudo -n` on the board; the confirmation is written to the audit log. Once the new build has
   passed its checks, the deployment writes `/etc/systemd/system/llm-llama-server.service` with `sudo -n` (which
-  fails instead of asking), enables it and starts it once the model is there. The unit runs the start script's `serve` as the user, without `Environment=`,
+  fails instead of asking), enables it and starts it once the model is there. The unit runs the start script's `serve` as `llmcf-engine`, the engines' own account without a login
+  and without a sudo rule, or as your own account when you choose it (`--server-account`; the last choice stays), without `Environment=`,
   with `NoNewPrivileges`, a read-only system and home, and `IPAddressDeny=any` plus `IPAddressAllow=localhost`.
   Boards with OpenRC or SysV init use the start script. The KV cache of the deploy settings (`--kv-cache`, automatic
   `q8_0` on a board with little memory) goes into the unit's command; with the start script the deployment prints
   the start command with it. A deployment never asks a question.
-- **Checks on the board** (also `llm-cli device runtime verify`), as the unprivileged user and never with sudo:
+- **You can use what is delivered:** with the systemd unit the runtime lies root-owned in
+  `/usr/local/lib/llmcf/llama.cpp/`, so every account on the board can run its programs and none can change them. Your
+  account joins the group `llmcf-users`, which may read the server's key and the measured limits; the models of all
+  accounts lie in `/var/lib/llmcf/models`. With your yes (`--device-groups yes`) your account also joins the groups of
+  the board's GPU and NPU. At the end of its checks a deployment signs in anew as your account and fails when the
+  programs, the key or the model cannot be used.
+- **Checks on the board** (also `llm-cli device runtime verify`), as the account that runs the server and never as root:
   `llama-server --version` and `llama-bench --version` must report the pin, `llama-bench --list-devices` must show
   the planned devices, and `llama-server --tools all` must be refused. With `--bench-model` a short `llama-bench -p
   64 -n 16 -r 1` runs on a model on the board: a catalog model (recognised by its sha256) at once, any other model

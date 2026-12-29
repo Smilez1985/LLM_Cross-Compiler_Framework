@@ -96,7 +96,7 @@ def _server_words(home: str, program: str, model: str, port: str, key: str) -> s
             .replace("--port 65000", f"--port {port}"))
 
 
-def _load_job(home: str, program: str, model: str, port: str, key: str, kv: str, rest: str = "") -> str:
+def load_job(home: str, program: str, model: str, port: str, key: str, kv: str, rest: str = "") -> str:
     from orchestrator.runtime.device.board_ops import BENCH_PID
     server = _server_words(home, program, model, port, key)
     return "\n".join([
@@ -149,7 +149,7 @@ def _load_refusal(args) -> str:
     return ""
 
 
-define("measure-load", ("home", "program", "path", "uint", "path", "word"), _load_job, rest="uint", rest_max=4,
+define("measure-load", ("home", "program", "path", "uint", "path", "word"), load_job, rest="uint", rest_max=4,
        job=True, refuse=_load_refusal,
        doc="the build's llama-server with the model at each context step, on loopback with the key file: its "
            "resident memory, the free memory, the CPU clock and the model's training context (numbers only)")
@@ -512,26 +512,32 @@ class MeasureRequest:
 
 
 def measure_on_board(shell: Any, *, home: str, root: str, folder: str, model: str, request: MeasureRequest,
-                     heat: Any = None) -> Measurement:
+                     heat: Any = None, engine: bool = False) -> Measurement:
     """The measurement over the board session `shell` (runtime/device/remote.py RemoteShell): idle, the load at
-    CTX_STEPS with the build's llama-server in `folder`, idle again. RemoteError of the session is passed on."""
+    CTX_STEPS with the build's llama-server in `folder`, idle again; `root` is the signing-in account's folder for the
+    job, `engine`: the load runs as the engines' account (engine_place.py). RemoteError of the session is passed on."""
     from orchestrator.runtime.device.launcher import KEY_REL
     from orchestrator.runtime.device.remote import follow_job
     before = parse_idle(shell.run(gate.script("measure-idle", model), again=True).out)
     kv = request.kv_chosen or "f16"
-    job = gate.job("measure-load", home, f"{folder}/bin/llama-server", model, str(MEASURE_PORT), f"{home}/{KEY_REL}",
-                   kv, *(str(c) for c in CTX_STEPS))
-    result = follow_job(shell, root, job, timeout=len(CTX_STEPS) * (LOAD_SECONDS + 30))
+    steps = tuple(str(c) for c in CTX_STEPS)
+    if engine:
+        job = gate.job("engine-measure", folder.rsplit("/", 1)[1], model, str(MEASURE_PORT), kv, *steps)
+    else:
+        job = gate.job("measure-load", home, f"{folder}/bin/llama-server", model, str(MEASURE_PORT),
+                       f"{home}/{KEY_REL}", kv, *steps)
+    result = follow_job(shell, root, job, timeout=len(CTX_STEPS) * (LOAD_SECONDS + 30), engine=engine)
     after = parse_idle(shell.run(gate.script("measure-idle", model), again=True).out)
     return Measurement(measured_at=utc_stamp(), build_id=request.build_id, model_sha256=request.model_sha256,
                        model_bytes=before.model_bytes, kv_measured=kv, idle_before=before, idle_after=after,
                        steps=parse_load(result.out), heat=heat.as_dict() if hasattr(heat, "as_dict") else None)
 
 
-def write_board_limits(shell: Any, home: str, limits: BoardLimits) -> bool:
+def write_board_limits(shell: Any, home: str, limits: BoardLimits, engine: bool = False) -> bool:
     """The limits file for the start script on the board (limits-write); False when the board refused it."""
     data = limits.board_file().encode("ascii")
-    res = shell.run(gate.script("limits-write", home), stdin=[data], again=True)
+    script = gate.script("engine-limits-write") if engine else gate.script("limits-write", home)
+    res = shell.run(script, stdin=[data], again=True)
     return res.status == 0
 
 

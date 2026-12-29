@@ -31,6 +31,9 @@ SYSTEMD_CONSENT = ("device_runtime_systemd", "deployments may run sudo -n on the
 # The person's standing answer for the board's clock (runtime/device/board_clock.py): its audit record.
 CLOCK_CONSENT = ("board_clock_from_pc", "the person's standing answer: set the board's clock from this computer's "
                  "time when it is off by more than a minute")
+# The person's answer whether a deploy adds their account to the groups of the board's GPU and NPU: its audit record.
+GROUPS_CONSENT = ("board_device_groups", "the person's answer: a deploy adds their account on the board to the groups "
+                  "of its GPU and NPU")
 # The question before a model that is not a catalog model runs in the short benchmark on the board, asked only after
 # its sha256 was read there ({path} on the board, {user} the SSH user; CLI and GUI ask exactly this, "No" default).
 UNTRUSTED_QUESTION = ("{path} is not a catalog model, so it is untrusted. llama-bench loads it natively on the device "
@@ -503,14 +506,17 @@ def settings_to_change(store: Any, device_id: str, *, may_replace: Callable[[str
 
 def change_settings(store: Any, device_id: str, profile: Any, current: Any, changes: Dict[str, Any], *,
                     may_use_sudo: Callable[[], bool], record_sudo_consent: Callable[[], None],
-                    stamp: Callable[[], str], record_clock_answer: Optional[Callable[[str], None]] = None):
-    """`llmcf device settings DEVICE --install/--user/--port/--model/--kv-cache`: applies `changes` (field -> value;
-    kv_cache None means automatic) to `current` and saves them. Choosing the systemd unit needs a board whose probe
-    reports systemd and the person's yes to SUDO_QUESTION (`may_use_sudo()`), written to the audit log first
-    (`record_sudo_consent()`, which raises when it cannot: nothing is changed then). SettingsError for a value that
-    does not pass; BoardStepError (no_systemd, sudo_declined, not_saved) otherwise. A changed answer for the board's
-    clock (clock_from_pc yes or no) is written to the audit log first (`record_clock_answer(answer)`, which raises
-    when it cannot: nothing is changed then) and gets the time of the answer. Returns the saved settings."""
+                    stamp: Callable[[], str], record_clock_answer: Optional[Callable[[str], None]] = None,
+                    record_groups_answer: Optional[Callable[[str], None]] = None):
+    """`llmcf device settings DEVICE --install/--user/--port/--model/--kv-cache/--server-account/--device-groups`:
+    applies `changes` (field -> value; kv_cache None means automatic) to `current` and saves them. Choosing the systemd
+    unit needs a board whose probe reports systemd and the person's yes to SUDO_QUESTION (`may_use_sudo()`), written to
+    the audit log first (`record_sudo_consent()`, which raises when it cannot: nothing is changed then). SettingsError
+    for a value that does not pass; BoardStepError (no_systemd, sudo_declined, not_saved) otherwise. A changed answer
+    for the board's clock (clock_from_pc yes or no) is written to the audit log first (`record_clock_answer(answer)`,
+    which raises when it cannot: nothing is changed then) and gets the time of the answer; a changed answer for the
+    groups of the GPU and the NPU (device_groups) is written there first in the same way (`record_groups_answer`).
+    Returns the saved settings."""
     new = current.changed(**changes)   # SettingsError for a value that does not pass
     if new.clock_from_pc != current.clock_from_pc and new.clock_from_pc is not None:
         if record_clock_answer is None:
@@ -518,6 +524,11 @@ def change_settings(store: Any, device_id: str, profile: Any, current: Any, chan
                                  "clock_unrecorded")
         record_clock_answer(new.clock_from_pc)
         new = replace(new, clock_answered_at=stamp())
+    if new.device_groups != current.device_groups and new.device_groups is not None:
+        if record_groups_answer is None:
+            raise BoardStepError("The answer for the groups of the board's GPU and NPU is the person's; it was not "
+                                 "changed.", "groups_unrecorded")
+        record_groups_answer(new.device_groups)
     if new.install == "systemd" and new.sudo_confirmed_at is None:
         init = profile.get("INIT_SYSTEM") if profile is not None else None
         if init != "systemd":
@@ -989,9 +1000,12 @@ def previous_build(state_dir: Path, device_id: str) -> Optional[str]:
 def list_board_builds(shell: Any, state_dir: Path, device_id: str) -> BoardPrune:
     """Reads the older runtime builds on the board (never the active one; one a running program uses is named but not
     listed) as the person's deletion list: full path on the board, folder name, size, what each is."""
+    from orchestrator.runtime.device.engine_place import RuntimePlace
+    from orchestrator.runtime.device.package import DeviceRuntimeStore
     from orchestrator.runtime.device.remote import board_cleanup_plan, older_builds, read_facts
     previous = previous_build(state_dir, device_id)
-    root = read_facts(shell).root
+    record = DeviceRuntimeStore(Path(state_dir), device_id).record()
+    root = RuntimePlace.of_record(read_facts(shell).home, record).root
     builds = older_builds(shell, root)
     return BoardPrune(root=root, plan=board_cleanup_plan(builds, root, previous),
                       busy=[b.build_id16 for b in builds if b.in_use], previous=previous)
@@ -1203,8 +1217,8 @@ def set_clock_by_hand(session: Any, state_dir: Path, device_id: str, *, via: str
         board_clock.save_record(Path(state_dir), device_id, {"warning": ""})
     return board_clock.ClockState(reading, done)
 
-__all__ = ["BoardPrune", "CLOCK_CONSENT", "ask_clock_once", "change_clock_answer", "set_clock_by_hand",
-           "BoardStepError", "DAMAGED_QUESTION", "SUDO_QUESTION", "SYSTEMD_CONSENT",
+__all__ = ["BoardPrune", "CLOCK_CONSENT", "GROUPS_CONSENT", "ask_clock_once", "change_clock_answer",
+           "set_clock_by_hand", "BoardStepError", "DAMAGED_QUESTION", "SUDO_QUESTION", "SYSTEMD_CONSENT",
            "UNTRUSTED_CONSENT", "UNTRUSTED_QUESTION", "add_trusted_board", "board_address", "boards_overview",
            "change_settings", "check_board_entry", "connect_stored", "device_rows", "list_board_builds",
            "load_settings", "not_known_error", "previous_build", "read_host_key", "record_consent", "remember_board",

@@ -61,6 +61,8 @@ ROOT_KEY_OPTIONS = KEY_OPTIONS + ("no-user-rc",)
 # its own, .verify-XXXXXXXX, checked against the framework's signature, then unpacked) and runtime-install.
 PLACE_HOME_REL = ".local/share/llm-framework"
 INSTALL_ROOT_REL = PLACE_HOME_REL + "/llama.cpp"
+# The root-owned runtime of a board with root (runtime/device/engine_place.py); only root's helper writes there.
+BOARD_ROOT = "/usr/local/lib/llmcf/llama.cpp"
 PLACE_TMP_PREFIX = "/tmp/llm_deploy."   # nosec B108 - a folder on the board, made by mktemp with a random name
 STAGING_PREFIX = ".staging-"
 BENCH_PREFIX = ".bench."
@@ -140,7 +142,8 @@ _SH_PLACE = ('llmcf_k_path "$1" || return 1; '
              f'case $1 in {_ROOT}/{BENCH_PREFIX}{_RND}|{_ROOT}/{BENCH_PREFIX}{_RND}/*) return 0 ;; esac; '
              f'case $1 in {PLACE_TMP_PREFIX}{_RND}|{PLACE_TMP_PREFIX}{_RND}/*) return 0 ;; esac; return 1')
 _SH_BUILD = ('llmcf_k_path "$1" || return 1; '
-             f'case $1 in {_ROOT}/current|{_ROOT}/{"[0-9a-f]" * 16}) return 0 ;; esac; return 1')
+             f'case $1 in {_ROOT}/current|{_ROOT}/{"[0-9a-f]" * 16}) return 0 ;; esac; '
+             f'case $1 in {BOARD_ROOT}/current|{BOARD_ROOT}/{"[0-9a-f]" * 16}) return 0 ;; esac; return 1')
 _SH_VERIFIED = (f'llmcf_k_path "$1" || return 1; case $1 in {_ROOT}/{VERIFY_PREFIX}{_RND}) return 0 ;; esac; '
                 'return 1')
 # exactly a folder mktemp made (staging-create): eight letters or digits, no `/`, nothing below it
@@ -160,8 +163,9 @@ KINDS: Dict[str, Kind] = {k.name: k for k in (
     # a path inside llmcf's upload folders on the board, the only places an upload or a scratch file is written to
     # (the gate checks where; here only that it is a plain path)
     Kind("place", _plain_path, _SH_PLACE),
-    # the runtime's install folder itself (<home>/.local/share/llm-framework/llama.cpp)
-    Kind("root", _plain_path, f'llmcf_k_path "$1" && [ "$1" = {_ROOT} ]'),
+    # the runtime's install folder itself (<home>/.local/share/llm-framework/llama.cpp), or the root-owned one, where
+    # the account can only read
+    Kind("root", _plain_path, f'llmcf_k_path "$1" && {{ [ "$1" = {_ROOT} ] || [ "$1" = {BOARD_ROOT} ]; }}'),
     # a runtime build of the install folder (current, or a build folder named by 16 hex digits): only runtime-install
     # puts one there, from the folder runtime-check checked
     Kind("build", _plain_path, _SH_BUILD),
@@ -182,9 +186,15 @@ KINDS: Dict[str, Kind] = {k.name: k for k in (
          f'case $1 in "$HOME"/{PLACE_HOME_REL}/llama.cpp/current/bin/llama-server|'
          f'"$HOME"/{PLACE_HOME_REL}/llama.cpp/current/bin/llama-bench) return 0 ;; esac; '
          f'case $1 in "$HOME"/{PLACE_HOME_REL}/llama.cpp/{"[0-9a-f]" * 16}/bin/llama-server|'
-         f'"$HOME"/{PLACE_HOME_REL}/llama.cpp/{"[0-9a-f]" * 16}/bin/llama-bench) return 0 ;; esac; return 1'),
+         f'"$HOME"/{PLACE_HOME_REL}/llama.cpp/{"[0-9a-f]" * 16}/bin/llama-bench) return 0 ;; esac; '
+         f'case $1 in {BOARD_ROOT}/current/bin/llama-server|{BOARD_ROOT}/current/bin/llama-bench|'
+         f'{BOARD_ROOT}/{"[0-9a-f]" * 16}/bin/llama-server|{BOARD_ROOT}/{"[0-9a-f]" * 16}/bin/llama-bench) '
+         'return 0 ;; esac; return 1'),
     Kind("id16", lambda v: bool(re.fullmatch(r"[0-9a-f]{16}", v, re.ASCII)),
          'case $1 in *[!0-9a-f]*) return 1 ;; esac; [ ${#1} -eq 16 ]'),
+    # a build of the root-owned runtime (engine_place.py): the active one, or a build by its 16 hex digits
+    Kind("release", lambda v: v == "current" or bool(re.fullmatch(r"[0-9a-f]{16}", v, re.ASCII)),
+         '[ "$1" = current ] || llmcf_k_id16 "$1"'),
     Kind("sha256", lambda v: bool(re.fullmatch(r"[0-9a-f]{64}", v, re.ASCII)),
          'case $1 in *[!0-9a-f]*) return 1 ;; esac; [ ${#1} -eq 64 ]'),
     Kind("uint", lambda v: bool(re.fullmatch(r"[0-9]{1,10}", v, re.ASCII)),

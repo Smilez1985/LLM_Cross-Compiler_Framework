@@ -36,6 +36,7 @@ from orchestrator.runtime.device import board_clock  # noqa: F401 - defines cloc
 from orchestrator.runtime.device import board_packages  # noqa: F401 - defines package-facts, package-root, package-take
 from orchestrator.remote.gate import define
 from orchestrator.remote.own_account import ACCOUNT as OWN_ACCOUNT
+from orchestrator.runtime.device import engine_place
 from orchestrator.runtime.device import measure  # noqa: F401 - defines the board measurement's operations
 from orchestrator.runtime.device import thermal
 from orchestrator.runtime.device.launcher import (INSTALL_REL, KEY_REL, START_SCRIPT, UNIT_NAME, UNIT_PATH,
@@ -79,7 +80,9 @@ FACTS_SCRIPT = "\n".join([
     "done",
 ])
 SUDO_SCRIPT = "sudo -n true >/dev/null 2>&1 && echo sudo=yes || echo sudo=no"
-HELPER_SCRIPT = f"if [ -x {ROOT_HELPER} ]; then echo helper=yes; else echo helper=no; fi"
+# a helper made before the engines' account counts as none: the deploy installs it again
+HELPER_SCRIPT = f"if [ -x {ROOT_HELPER} ] && grep -F engine_setup {ROOT_HELPER} >/dev/null; " \
+                "then echo helper=yes; else echo helper=no; fi"
 define("facts", (), _const(FACTS_SCRIPT), doc="user ID, home, machine, init system, unit, missing tools")
 define("facts-sudo", (), _const(FACTS_SCRIPT + "\n" + SUDO_SCRIPT + "\n" + HELPER_SCRIPT),
        doc="the facts, whether sudo -n works and whether llmcf's root helper is installed")
@@ -225,6 +228,54 @@ define("root-unit-enable", (), _const(f"sudo -n {ROOT_HELPER} enable"), doc="dae
 define("root-unit-start", ("path",), lambda model, rest="": (
     f"if [ -f {model} ]; then sudo -n {ROOT_HELPER} restart && echo started=yes; else echo started=no; fi"),
     doc="restart the unit once the model is on the board")
+
+# --- the root-owned runtime and the engines' account (engine_place.py) ------------------------------------------------
+
+_AS_ENGINE = f"sudo -n -u {engine_place.ENGINE} {engine_place.RUN}"
+_AS_ROOT = f"sudo -n {ROOT_HELPER}"
+define("engine-setup", ("yesno",), f"{_AS_ROOT} engine-setup {{0}}",
+       doc="the engines' account, the group that reads the server's key, llmcf-run (yes: the calling account also "
+           "joins the groups of the GPU and the NPU)")
+define("engine-install", ("staging", "sha256", "id16"), f"{_AS_ROOT} runtime-install {{0}} {{1}} {{2}}",
+       doc="the uploaded runtime, root-owned, only when root's own check finds the framework's signature on it")
+define("engine-activate", ("id16",), f"{_AS_ROOT} runtime-activate {{0}}", doc="an installed build becomes current")
+define("engine-remove", ("id16",), f"{_AS_ROOT} runtime-remove {{0}}",
+       doc="one build that is neither the active one nor in use")
+define("runtime-current", (), _const(f"readlink {engine_place.ROOT}/current 2>/dev/null || true"),
+       doc="the active root-owned build (reads only)")
+define("engine-list", (), _const(f"{_AS_ROOT} runtime-list"), doc="the older root-owned builds (reads only)")
+define("engine-unit", ("path", "uint", "word", "word"), f"{_AS_ROOT} install-unit {{0}} {{1}} {{2}} {{3}}",
+       refuse=lambda args: "" if args[3] in ("engine", "person") else "the server runs as engine or person",
+       doc="the unit of the root-owned runtime, run by the engines' account or by the calling one")
+define("person-check", ("id16",), lambda build, rest="": f"{_AS_ROOT} person-check {build} {rest or 'none'}",
+       rest="path", rest_max=1,
+       gate_render=lambda build, rest="": f'{_AS_ROOT} person-check {build} "${{LLMCF_REST:-none}}"',
+       doc="whether the calling account can start the programs and read the key and the model (reads only)")
+define("engine-version", ("release", "word"), f"{_AS_ENGINE} version {{0}} {{1}}", doc="a program's version")
+define("engine-devices", ("release",), f"{_AS_ENGINE} devices {{0}}", doc="the devices the engines' account sees")
+define("engine-tools-check", ("release", "uint"), f"{_AS_ENGINE} tools-check {{0}} {{1}}",
+       doc="the build's llama-server must refuse --tools")
+define("engine-keygen", ("release",), f"{_AS_ENGINE} keygen {{0}}", doc="the server's key, made when it is missing")
+define("engine-can-read", ("path",), f"{_AS_ENGINE} can-read {{0}}",
+       doc="whether the engines' account can read a model")
+define("engine-limits-write", (), _const(f"{_AS_ENGINE} limits-write"), doc="the board's measured limits (stdin)")
+
+
+def _engine_job(verb: str):
+    """A job that runs llmcf-run's `verb` in its own private folder there, named by this job's folder."""
+    def render(*values: str, rest: str = "") -> str:
+        return (f'llmcf_t=$(pwd); {_AS_ENGINE} {verb} "${{llmcf_t##*.}}" '
+                + " ".join([*values, *([rest] if rest else [])]) + " </dev/null >out 2>err")
+    return render
+
+
+define("engine-bench", ("release", "path", "uint", "uint"), _engine_job("bench"), job=True,
+       doc="the short benchmark as the engines' account: build, model, threads (0: the program's choice), seconds")
+define("engine-measure", ("release", "path", "uint", "word"), _engine_job("measure"), rest="uint", rest_max=4,
+       job=True, refuse=lambda args: "" if args[3] in KV_CACHE_TYPES and 1 <= len(args) - 4 <= 4 else
+       "a KV-cache type and one to four context steps", doc="the measurement as the engines' account")
+define("engine-stop", ("place",), lambda folder, rest="": f'llmcf_t={folder}; {_AS_ENGINE} stop "${{llmcf_t##*.}}"',
+       doc="stops exactly the run of this job's folder (only llmcf-run may stop it)")
 
 # --- the checks of a build on the board -------------------------------------------------------------------------------
 
@@ -426,6 +477,8 @@ def sweep_leftovers(run: Any, *, keep: Sequence[str] = (), ended: Sequence[str] 
     return removed
 
 
+define("model-there", ("path",), "if [ -f {0} ]; then echo there=yes; else echo there=no; fi",
+       doc="whether a model file is at that path")
 define("model-sha256", ("path",), lambda path, rest="": f"[ -f {path} ] && sha256sum {path} | cut -d ' ' -f 1",
        doc="the sha256 of a model on the board")
 define("thermal", (), _const(thermal.THERMAL_COMMAND), doc="the board's temperature (reads only)")
@@ -518,6 +571,7 @@ class _UnitSentinel:
     home: str = "/llmcf-sentinel-home"
     model: str = "/llmcf-sentinel-model.gguf"
     port: int = 65432
+    root: str = "/llmcf-sentinel-root"
 
 
 _SENTINEL = _UnitSentinel()
@@ -526,22 +580,27 @@ _SENTINEL = _UnitSentinel()
 def _unit_template() -> str:
     """render_systemd_unit's text with the helper's shell variables in place of its values (one unit text)."""
     text = render_systemd_unit(user=_SENTINEL.user, home=_SENTINEL.home, model=_SENTINEL.model,
-                               port=_SENTINEL.port)
+                               port=_SENTINEL.port, root=_SENTINEL.root)
     for ch in ("\\", "$", "`"):
         text = text.replace(ch, "\\" + ch)
     return (text.replace(f"--port {_SENTINEL.port}", "--port ${port}${kvargs}")
-            .replace(_SENTINEL.home, "${home}").replace(_SENTINEL.model, "${model}")
+            .replace(_SENTINEL.home, "${home}").replace(_SENTINEL.root, "${root}").replace(_SENTINEL.model, "${model}")
             .replace(_SENTINEL.user, "${user}"))
 
 
 def render_root_helper(*, unit_path: str = UNIT_PATH, passwd: str = "/etc/passwd", systemctl: str = "systemctl",
-                       window: str = gate.ROOT_WINDOW) -> str:
+                       window: str = gate.ROOT_WINDOW,
+                       place: engine_place.EnginePaths = engine_place.EnginePaths()) -> str:
     """llmcf's root helper (POSIX sh, run with sudo): install-unit MODEL PORT KV writes the one unit for the calling
-    account (SUDO_USER, its home from the password file), enable reloads systemd and enables it, restart restarts it.
+    account (SUDO_USER, its home from the password file) and the runtime in that home; with engine or person at the
+    end the unit of the root-owned runtime (engine_place.ROOT), run by the engines' account or the calling one. enable
+    reloads systemd and enables it, restart restarts it. The actions of engine_place.ROOT_ACTIONS come from there.
     Only for llmcf's own account (remote/own_account.py): open-root MINUTES opens the root window (one sudoers rule
     with a deadline), close-root closes it, set-password takes the account's new password from stdin.
     Every value is checked; anything else is refused."""
     kv = "|".join(KV_CACHE_TYPES)
+    engine = engine_place.root_functions_sh(place, run_text=engine_place.render_run(
+        place, bench_pid=BENCH_PID, stale_minutes=BENCH_STALE_MINUTES))
     return f"""#!/bin/sh
 # llmcf-root: the root actions of the LLM Cross-Compiler Framework on this board (generated by the framework). Its
 # sudo rules let the framework's board account run exactly the actions they name; nothing else.
@@ -554,10 +613,18 @@ case $user in ""|root|-*|*[!A-Za-z0-9._-]*) fail "run it with sudo as the framew
 home=$(awk -F: -v u="$user" '$1 == u {{ print $6; exit }}' {passwd})
 case $home in /*) ;; *) fail "the account has no home folder" ;; esac
 case $home in *[!A-Za-z0-9._/-]*|*/../*|*/..) fail "the account's home folder is not a plain path" ;; esac
+{engine}
 case ${{1-}} in
+{engine_place.root_cases_sh()}
   install-unit)
-    [ $# -eq 4 ] || fail "install-unit MODEL PORT KV"
-    model=$2; port=$3; kv=$4
+    [ $# -eq 4 ] || [ $# -eq 5 ] || fail "install-unit MODEL PORT KV [engine|person]"
+    model=$2; port=$3; kv=$4; root=$home/{INSTALL_REL}
+    case ${{5-}} in
+      "") ;;
+      person) root={place.root} ;;
+      engine) root={place.root}; user={engine_place.ENGINE}; home={place.engine_home} ;;
+      *) fail "the server runs as engine or person" ;;
+    esac
     case $model in /*) ;; *) fail "the model is not an absolute path" ;; esac
     case $model in *[!A-Za-z0-9._+/-]*|*//*|*/../*|*/..|*/./*) fail "the model path is not a plain path" ;; esac
     case $port in ""|*[!0-9]*) fail "the port is not a number" ;; esac
@@ -634,13 +701,16 @@ echo "root-window=open by=$by"
 
 
 def sudoers_text(user: str) -> str:
-    """llmcf's sudoers file for the board account `user`: exactly the root helper's three actions, no password."""
+    """llmcf's sudoers file for the board account `user`: exactly the root helper's actions for the runtime and its
+    unit, and llmcf-run as the engines' account (never as root), no password."""
     from orchestrator.remote.address import valid_user
     if not valid_user(user):
         raise ValueError("the sudo rules are for an unprivileged account name, never root")
-    actions = ", ".join(f"{ROOT_HELPER} {a}" for a in ("install-unit *", "enable", "restart"))
+    actions = ", ".join(f"{ROOT_HELPER} {a}" for a in ("install-unit *", "enable", "restart",
+                                                          *engine_place.ROOT_ACTIONS))
     return (f"# llmcf: the root actions of the LLM Cross-Compiler Framework for {user} (generated; nothing else).\n"
-            f"{user} ALL=(root) NOPASSWD: {actions}\n")
+            f"{user} ALL=(root) NOPASSWD: {actions}\n"
+            f"{user} ALL=({engine_place.ENGINE}) NOPASSWD: {engine_place.RUN}\n")
 
 
 def own_sudoers_text() -> str:

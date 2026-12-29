@@ -295,14 +295,18 @@ def install_runtime(shell: Any, *, state_dir: Path, device_id: str, profile: Any
     its own folder (with the short llama-bench run when `bench` allows it) and activates it only when it passes
     (design 3.8, P6); then the deployment's record is saved. Every older build stays on the board (round 5 f)."""
     from orchestrator.runtime.device.package import DeviceRuntimeStore
+    from orchestrator.runtime.device.engine_place import ROOT, RuntimePlace
     from orchestrator.runtime.device.remote import deploy_runtime, verify_on_device
     bench = bench or BenchChoice()
 
     def check_new_build(home: str, folder: str):
+        board = folder.startswith(ROOT + "/")
         return verify_on_device(shell, home=home, folder=folder, plan_verify=build.plan.get("verify") or {},
                                 pin_build=source.build_number, pin_commit=source.commit, port=settings.port,
                                 bench_model=bench.path, bench_allowed=bench.allowed,
-                                measure=measure_request(settings, build.build_id, bench.digest))
+                                measure=measure_request(settings, build.build_id, bench.digest),
+                                place=RuntimePlace(home, board, board and settings.engine_runs),
+                                served_model=settings.model_on_device(home))
 
     result = deploy_runtime(shell, tarball=packaged.path, tarball_sha256=packaged.sha256, build_id=build.build_id,
                             arch=arch, settings=settings, check=check_new_build, say=say, kv_cache=kv_cache,
@@ -316,7 +320,8 @@ def install_runtime(shell: Any, *, state_dir: Path, device_id: str, profile: Any
     now = utc_stamp()
     record = {"build_id": build.build_id, "deployed_at": now, "install": settings.install, "kv_cache": kv_cache,
               "ssh_user": settings.ssh_user, "previous": result.previous, "perf_key": profile.perf_key(),
-              "verification": report.as_dict(), "verified_at": now, "unit_started": result.unit_started}
+              "verification": report.as_dict(), "verified_at": now, "unit_started": result.unit_started,
+              **(result.place.facts() if result.place is not None else {})}
     DeviceRuntimeStore(state_dir, device_id).save_record(record)
     return InstallOutcome(result, report, True, record)
 
@@ -473,11 +478,13 @@ def check_runtime(shell: Any, *, state_dir: Path, device_id: str, home: str, rec
     from orchestrator.runtime.device.package import DeviceRuntimeStore
     from orchestrator.runtime.device.remote import verify_on_device
     bench = bench or BenchChoice()
+    from orchestrator.runtime.device.engine_place import RuntimePlace
     from orchestrator.runtime.device.measure import MeasureRequest
     report = verify_on_device(shell, home=home, plan_verify=plan_verify, pin_build=source.build_number,
                               pin_commit=source.commit, port=port, bench_model=bench.path,
                               bench_allowed=bench.allowed,
-                              measure=MeasureRequest(kv_chosen, record["build_id"], bench.digest or ""))
+                              measure=MeasureRequest(kv_chosen, record["build_id"], bench.digest or ""),
+                              place=RuntimePlace.of_record(home, record))
     record.update({"verification": report.as_dict(), "verified_at": utc_stamp()})
     record.pop("format", None)
     DeviceRuntimeStore(state_dir, device_id).save_record(record)

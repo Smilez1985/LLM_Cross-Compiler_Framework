@@ -18,7 +18,7 @@ import pytest
 
 from orchestrator.remote import gate
 from orchestrator.remote.transport import Result, Transport
-from orchestrator.runtime.device import board_ops  # noqa: F401 - defines every board operation
+from orchestrator.runtime.device import board_ops, engine_place  # noqa: F401 - defines every board operation
 from orchestrator.runtime.device.launcher import render_systemd_unit
 
 POSIX = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None,
@@ -30,6 +30,9 @@ OTHER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPersonsOwnKeyPersonsOwnKeyPersonsO
 # board_ops.py; a gated board runs nothing else).
 EXPECTED_GATE_OPS = {
     "bench-stop", "bench-stop-group", "bench-tools", "build-remove", "builds-list", "dir-exists",
+    "engine-activate", "start-engine-bench", "engine-can-read", "engine-devices", "engine-install", "engine-keygen",
+    "engine-limits-write", "engine-list", "start-engine-measure", "engine-remove", "engine-setup", "engine-stop",
+    "engine-tools-check", "engine-unit", "engine-version", "model-there", "person-check", "runtime-current",
     "dir-remove", "facts", "facts-sudo", "file-append", "file-create", "file-move", "file-prefix-sha256", "file-read",
     "file-remove", "file-sha256", "file-size", "file-write", "file-write-private", "install-log", "job-poll", "keygen",
     "leftovers", "login-check", "mkprivate", "model-sha256", "old-sidecar", "ping", "probe-python",
@@ -235,7 +238,9 @@ def test_pairing_without_the_gate_is_refused_unless_the_person_allows_it():
                     reason="visudo is not installed here (Windows runners, minimal images)")
 def test_the_sudoers_file_is_exact_and_valid(tmp_path):
     text = board_ops.sudoers_text("radxa")
-    assert "ALL=(root) NOPASSWD:" in text and text.count(board_ops.ROOT_HELPER) == 3
+    assert "ALL=(root) NOPASSWD:" in text and text.count(board_ops.ROOT_HELPER) == 3 + len(engine_place.ROOT_ACTIONS)
+    # the engines' program runs as their account, never as root
+    assert text.count(engine_place.RUN) == 1 and f"ALL=(llmcf-engine) NOPASSWD: {engine_place.RUN}\n" in text
     assert "ALL\n" not in text and " ALL, " not in text   # no general rule
     path = tmp_path / "llmcf-radxa"
     path.write_text(text, encoding="utf-8")

@@ -650,7 +650,9 @@ llm-cli device runtime deploy 192.168.1.50          # per SSH installieren und a
   nimmt eine Basis, deren glibc (oder musl unter Alpine) nicht neuer ist als die des Boards, linkt die C++-Laufzeit
   statisch und hat beim Bauen kein Netz. `llm-cli device runtime plan` zeigt den Bauplan vorher.
 - **In deinem Home installiert:** unter `~/.local/share/llm-framework/llama.cpp/` auf dem Board, nie als root und
-  nie mit Dateien in `/tmp`. Der vorige Build bleibt neben dem neuen liegen.
+  nie mit Dateien in `/tmp`. Der vorige Build bleibt neben dem neuen liegen. Mit der systemd-Unit liegt sie
+  stattdessen im Besitz von root in `/usr/local/lib/llmcf/llama.cpp/`: Jedes Konto auf dem Board kann sie ausführen,
+  keines sie ändern.
 - **Auf Loopback mit Schlüssel gestartet:** `~/.local/share/llm-framework/llama.cpp/current/llama-server.sh start
   ~/models/model.gguf` startet `llama-server` auf 127.0.0.1:8080 mit dem Schlüssel aus
   `~/.config/llm-framework/llama-server.key` (auf dem Board erzeugt, nur für dich lesbar) und einer geleerten
@@ -658,10 +660,11 @@ llm-cli device runtime deploy 192.168.1.50          # per SSH installieren und a
   werden weitergereicht; Optionen, die dem Modell Werkzeuge geben, die Weboberfläche öffnen oder Loopback verlassen
   würden, werden abgelehnt.
 - **Startskript oder systemd-Unit, vorher entschieden:** `llm-cli device settings GERÄT --install systemd --model
-  models/model.gguf` wählt eine systemd-Unit, die den Server beim Booten startet. Sie braucht systemd auf dem Board
+  model.gguf` wählt eine systemd-Unit, die den Server beim Booten startet, mit dem Modell in `/var/lib/llmcf/models`.
+  Er läuft als `llmcf-engine`, das eigene Konto der Engines ohne Anmeldung, oder mit `--server-account person` als deins. Sie braucht systemd auf dem Board
   und deine Bestätigung, gleich an dieser Stelle, dass Deployments dort `sudo -n` ausführen dürfen; ein Deployment
   selbst fragt nie. Boards ohne systemd (OpenRC unter Alpine, SysV-Init) nutzen das Startskript.
-- **Auf dem Board geprüft, bevor er genutzt wird:** Die Programme des neuen Builds laufen als dein Benutzer: Die
+- **Auf dem Board geprüft, bevor er genutzt wird:** Die Programme des neuen Builds laufen als das Konto des Servers: Die
   Version muss die festgelegte sein, die Geräte werden aufgelistet, und der Server muss `--tools` ablehnen.
   `--bench-model models/model.gguf` ergänzt einen kurzen `llama-bench`-Lauf; ein Modell, das keines der
   Katalogmodelle des Frameworks ist, läuft nur nach deiner Zustimmung, die ins Audit-Log geschrieben wird. Nur ein

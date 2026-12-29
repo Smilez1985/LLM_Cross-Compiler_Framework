@@ -581,7 +581,8 @@ class TestOfflineAfterTheQuestion:
         kv = NS(kind="f16", describe=lambda: "f16 (the default)")
         monkeypatch.setattr(service, "device_profile", lambda s, d: NS())
         monkeypatch.setattr(service, "deploy_settings", lambda s, d, p=None: NS(
-            ssh_user="dietpi", install="script", sudo_confirmed_at=None, kv_choice=lambda profile: kv))
+            ssh_user="dietpi", install="user", sudo_confirmed_at=None,
+            engine_runs=False, device_groups=None, kv_choice=lambda profile: kv))
         monkeypatch.setattr(service, "plan_facts", lambda s, p: service.DevicePlanFacts(
             build_id="b" * 16, built=False, source_cached=False,
             target={"os": "linux", "arch": "arm64", "libc": "glibc", "libc_version": "2.36"},

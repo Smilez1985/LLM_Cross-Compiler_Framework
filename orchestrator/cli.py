@@ -11877,14 +11877,40 @@ def device_list(ctx: FrameworkContext, as_json: bool):
     console.print(table)
 
 
+def _server_account_options(command: Any) -> Any:
+    """--server-account and --device-groups of `device settings` and `device runtime deploy`."""
+    command = click.option('--device-groups', type=click.Choice(['yes', 'no']),
+                           help="yes: a deployment adds your account on the device to the groups of its GPU and NPU, "
+                                "so programs you start yourself can use them (from your next sign-in there; written "
+                                "to the audit log)")(command)
+    return click.option('--server-account', type=click.Choice(['engine', 'person']),
+                        help="Who runs the systemd unit's server and the measurements: engine, the engines' own "
+                             "account llmcf-engine without sign-in and sudo (default), or person, your own account "
+                             "on the device; the last choice stays")(command)
+
+
+def _record_groups_answer(ctx: FrameworkContext, device_id: str, answer: str) -> None:
+    from orchestrator.runtime.device.person_steps import GROUPS_CONSENT
+    _record_consent(ctx, GROUPS_CONSENT[0], {"device": device_id, "answer": answer}, GROUPS_CONSENT[1])
+
+
+def _server_account_text(settings: Any, profile: Any) -> str:
+    from orchestrator.runtime.device.settings import SERVER_ACCOUNT_REASONS
+    reason = settings.server_account_reason(profile)
+    if reason:
+        return f"your own account ({SERVER_ACCOUNT_REASONS[reason]})"
+    return "llmcf-engine, the engines' own account" if settings.engine_runs else "your own account"
+
+
 @device.command('settings')
 @click.argument('device_name', metavar='DEVICE')
 @click.option('--install', type=click.Choice(['user', 'systemd']),
               help='user: start script in your home on the device (default); systemd: also a systemd unit, '
                    'written with sudo (only on devices with systemd, after your confirmation now)')
-@click.option('--user', 'ssh_user', help='SSH user on the device; the server runs as this user (never root)')
+@click.option('--user', 'ssh_user', help='SSH user on the device (never root); a server of yours runs as this user')
 @click.option('--port', type=int, help='Loopback port of the systemd unit\'s server (1024-65535, default 8080)')
-@click.option('--model', help='Model file on the device that the systemd unit serves (relative: in the home folder)')
+@click.option('--model', help='Model file on the device that the systemd unit serves (relative: in the home folder, or '
+                              'in /var/lib/llmcf/models when the engines\' own account runs the server)')
 @click.option('--confirm-sudo', is_flag=True,
               help='With --install systemd: confirm without a question that deployments may run sudo on the device')
 @click.option('--kv-cache', type=click.Choice(['auto', 'f16', 'q8_0', 'q4_0']),
@@ -11894,10 +11920,11 @@ def device_list(ctx: FrameworkContext, as_json: bool):
               help="yes: llmcf sets the board's clock from this computer's time whenever it is off by more than a "
                    "minute (as root through llmcf-install's clock action; written to the audit log); no: only a "
                    "warning")
+@_server_account_options
 @pass_context
 def device_settings(ctx: FrameworkContext, device_name: str, install: Optional[str], ssh_user: Optional[str],
                     port: Optional[int], model: Optional[str], confirm_sudo: bool, kv_cache: Optional[str],
-                    clock_from_pc: Optional[str]):
+                    clock_from_pc: Optional[str], server_account: Optional[str], device_groups: Optional[str]):
     """Show or change how the runtime is installed on a device. Decided here, before a deployment: a deployment
     never asks."""
     from orchestrator.runtime.device import person_steps
@@ -11910,6 +11937,10 @@ def device_settings(ctx: FrameworkContext, device_name: str, install: Optional[s
         changes["kv_cache"] = None if kv_cache == "auto" else kv_cache
     if clock_from_pc is not None:
         changes["clock_from_pc"] = clock_from_pc
+    if server_account is not None:
+        changes["server_account"] = server_account
+    if device_groups is not None:
+        changes["device_groups"] = device_groups
     if not changes:
         current = _deploy_settings(store, device_id)   # damaged settings are named, never shown as the defaults
     else:
@@ -11932,7 +11963,8 @@ def device_settings(ctx: FrameworkContext, device_name: str, install: Optional[s
                 stamp=_utc_stamp,
                 record_clock_answer=lambda answer: _record_consent(
                     ctx, person_steps.CLOCK_CONSENT[0], {"device": device_id, "answer": answer},
-                    person_steps.CLOCK_CONSENT[1]))
+                    person_steps.CLOCK_CONSENT[1]),
+                record_groups_answer=lambda answer: _record_groups_answer(ctx, device_id, answer))
         except SettingsError as e:
             raise click.UsageError(str(e))
         except person_steps.BoardStepError as e:
@@ -11945,6 +11977,8 @@ def device_settings(ctx: FrameworkContext, device_name: str, install: Optional[s
     console.print(f"SSH user: {escape(current.ssh_user or 'not set (--user)')}")
     console.print(f"Port: {current.port}")
     console.print(f"Model for the systemd unit: {escape(current.model or 'not set')}")
+    console.print(f"Server runs as: {_server_account_text(current, profile)}")
+    console.print(f"Your account in the groups of the GPU and the NPU: {current.device_groups or 'not asked yet'}")
     from orchestrator.runtime.device.steps import kv_choice_of
     console.print(f"KV cache: {escape(_kv_text(ctx, kv_choice_of(current, profile, _state, device_id)))}")
     clock = {"yes": "yes (when it is off by more than a minute)", "no": "no (only a warning)"}.get(
@@ -12454,17 +12488,32 @@ def _prune_on_device(ctx: FrameworkContext, state_dir: Path, store, device_id: s
               help='A model file on the device for the short llama-bench check (relative: in the home folder)')
 @click.option('--allow-untrusted-model', is_flag=True,
               help='Run the short benchmark also with a model that is not a catalog model (written to the audit log)')
+@_server_account_options
 @pass_context
 def device_runtime_deploy(ctx: FrameworkContext, device_name: str, ssh_user: Optional[str], password: Optional[str],
-                          password_stdin: bool, bench_model: Optional[str], allow_untrusted_model: bool):
+                          password_stdin: bool, bench_model: Optional[str], allow_untrusted_model: bool,
+                          server_account: Optional[str], device_groups: Optional[str]):
     """Install the built runtime on the device over SSH as the deploy settings say, then check it there"""
     password = _device_password(password, password_stdin)
     from orchestrator.runtime.device import steps
-    from orchestrator.runtime.device.person_steps import board_address
+    from orchestrator.runtime.device.person_steps import BoardStepError, board_address, change_settings
     from orchestrator.runtime.device.remote import RemoteError
-    from orchestrator.runtime.device.settings import SettingsError
+    from orchestrator.runtime.device.settings import SERVER_ACCOUNT_REASONS, SettingsError
     state_dir, store, device_id, profile = _device_context(ctx, device_name)
     settings = _deploy_settings(store, device_id)
+    choice = {k: v for k, v in (("server_account", server_account), ("device_groups", device_groups))
+              if v is not None}
+    if choice:   # kept with the board: the next deployment, an AI's too, takes the last choice
+        reason = settings.server_account_reason(profile)
+        if reason and (server_account == "engine" or device_groups == "yes"):
+            raise click.UsageError(SERVER_ACCOUNT_REASONS[reason])
+        try:
+            settings = change_settings(store, device_id, profile, settings, choice, may_use_sudo=lambda: False,
+                                       record_sudo_consent=lambda: None, stamp=_utc_stamp,
+                                       record_groups_answer=lambda a: _record_groups_answer(ctx, device_id, a))
+        except BoardStepError as e:
+            console.print(f"[red]{escape(str(e))}[/red]")
+            sys.exit(1)
     if ssh_user is not None:
         try:
             settings = settings.changed(ssh_user=ssh_user)
@@ -12534,8 +12583,9 @@ def device_runtime_deploy(ctx: FrameworkContext, device_name: str, ssh_user: Opt
     _say_older_packages(devices, build)
     console.print(f"KV cache: {escape(_kv_text(ctx, kv))}")
     if settings.install == "systemd":
-        console.print(f"systemd unit: {'started' if result.unit_started else 'enabled'}; the server listens on "
-                      f"127.0.0.1:{settings.port} with the key in ~/.config/llm-framework/llama-server.key")
+        console.print(f"systemd unit: {'started' if result.unit_started else 'enabled'}; the server runs as "
+                      f"{_server_account_text(settings, profile)} and listens on 127.0.0.1:{settings.port} with the "
+                      f"key in {settings.server_key}")
     else:
         # The note above names the start command (the port when it is not the default, the KV cache).
         console.print(f"The server listens on 127.0.0.1:{settings.port}, key in "
@@ -12556,7 +12606,7 @@ def device_runtime_deploy(ctx: FrameworkContext, device_name: str, ssh_user: Opt
 @pass_context
 def device_runtime_verify(ctx: FrameworkContext, device_name: str, ssh_user: Optional[str],
                           bench_model: Optional[str], allow_untrusted_model: bool):
-    """Check the deployed runtime on the device again (as the unprivileged user, never with sudo)"""
+    """Check the deployed runtime on the device again (as the account that runs its server, never as root)"""
     from orchestrator.runtime.device import steps
     from orchestrator.runtime.device.package import DeviceRuntimeStore
     from orchestrator.runtime.device.person_steps import board_address

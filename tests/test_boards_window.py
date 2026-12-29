@@ -979,8 +979,9 @@ def test_the_last_deploy_column_names_only_a_deploy(qapp, window):
 
 @pytest.mark.parametrize("install, expected", [
     ("user", "The server listens on 127.0.0.1:9090; its key is in ~/.config/llm-framework/llama-server.key"),
-    ("systemd", "systemd unit: enabled; the server listens on 127.0.0.1:9090; its key is in "
-                "~/.config/llm-framework/llama-server.key")])
+    ("systemd", "systemd unit: enabled; the server runs as llmcf-engine, the engines' own account (no sign-in, no "
+                "sudo) and listens on 127.0.0.1:9090; its key is in "
+                "/var/lib/llmcf/home/llmcf-engine/.config/llm-framework/llama-server.key")])
 def test_a_deploy_says_where_the_server_listens(qapp, window, monkeypatch, install, expected):
     """As the CLI: after a deploy the person reads the server's loopback port and where its key is (and, for the
     systemd unit, whether it was started or only enabled)."""
@@ -994,6 +995,63 @@ def test_a_deploy_says_where_the_server_listens(qapp, window, monkeypatch, insta
     wait(qapp, window)
     wait(qapp, window)
     assert expected in window.output.toPlainText()
+
+
+def test_the_deploy_asks_who_runs_the_server_and_keeps_the_last_choice(qapp, window, monkeypatch):
+    """The deploy's form has the choice of round 164, the last one preselected; what the person changes is kept with
+    the board before the deploy starts, the yes for the groups of the GPU and the NPU in the audit log first."""
+    from PySide6.QtWidgets import QCheckBox, QComboBox
+    from orchestrator.gui import boards_window
+    from orchestrator.runtime.device.person_steps import load_settings
+    store = stored(state_of(window), ssh_user="dietpi", install="systemd", model="q.gguf",
+                   sudo_confirmed_at="2026-10-16T10:00:00Z")
+    window.reload()
+    window.select("0123456789abcdef")
+    Boxes(monkeypatch)
+    seen, deployed = [], []
+    monkeypatch.setattr(window, "deploy", lambda *args: deployed.append(load_settings(store, "0123456789abcdef")))
+
+    def fill(dialog):
+        account = dialog.findChild(QComboBox, "cmb_boards_server_account")
+        groups = dialog.findChild(QCheckBox, "chk_boards_device_groups")
+        seen.append((account.isEnabled(), account.currentData(), groups.isChecked()))
+        account.setCurrentIndex(account.findData("person"))
+        groups.setChecked(True)
+        return True
+
+    monkeypatch.setattr(boards_window, "_exec", fill)
+    window.buttons["btn_boards_deploy"].click()
+    window.buttons["btn_boards_deploy"].click()
+    assert seen == [(True, "engine", False), (True, "person", True)]
+    assert [(s.server_account, s.device_groups) for s in deployed] == [("person", "yes")] * 2
+    (row,) = window.framework.tool_registry.audit.rows
+    assert row["tool"] == "board_device_groups" and row["extra"]["confirm_channel"] == "framework-gui"
+
+
+@pytest.mark.parametrize("profile, why", [(DEVUAN, "does not run systemd"), (RK3566, "start script runs")])
+def test_without_the_choice_of_the_servers_account_the_reason_is_shown(qapp, window, monkeypatch, profile, why):
+    from PySide6.QtWidgets import QComboBox, QLabel
+    from orchestrator.gui import boards_window
+    stored(state_of(window), profile=profile, ssh_user="dietpi")
+    window.reload()
+    window.select("0123456789abcdef")
+    Boxes(monkeypatch)
+    seen = []
+
+    def look(dialog):
+        reason = dialog.findChild(QLabel, "lbl_boards_account_reason").text()
+        account = dialog.findChild(QComboBox, "cmb_boards_server_account")
+        before = account.isEnabled()
+        install = dialog.findChild(QComboBox, "cmb_boards_install")
+        if install is not None:   # the settings follow the choice of the unit at once
+            install.setCurrentIndex(install.findData("systemd"))
+        seen.append((before, account.isEnabled(), why in reason))
+        return False
+
+    monkeypatch.setattr(boards_window, "_exec", look)
+    window.buttons["btn_boards_deploy"].click()
+    window.buttons["btn_boards_settings"].click()
+    assert seen == [(False, False, True), (False, profile is RK3566, True)]
 
 
 def test_the_source_is_never_fetched_without_the_persons_yes(qapp, window, monkeypatch):

@@ -174,7 +174,7 @@ class TestKvDeployedToTheBoard:
         (dev.home / "models").mkdir()
         (dev.home / "models" / "qwen.gguf").write_bytes(b"GGUF")
         settings = DeploySettings(install="systemd", ssh_user="dietpi", model="models/qwen.gguf",
-                                  sudo_confirmed_at=tdr.CONFIRMED, kv_cache="q4_0")
+                                  sudo_confirmed_at=tdr.CONFIRMED, kv_cache="q4_0", server_account="person")
         tdr.deploy(dev, build, packaged, settings=settings, kv_cache="q4_0")
         unit = (dev.fakeroot / "etc" / "systemd" / "system" / launcher.UNIT_NAME).read_text()
         assert "-ctk q4_0 -ctv q4_0" in unit

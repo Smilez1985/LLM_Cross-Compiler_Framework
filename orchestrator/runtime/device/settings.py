@@ -11,10 +11,15 @@ Deploy settings of a device (decision D7): chosen before a deployment, kept next
 - ssh_user: the account on the device. The server and every check run as this user; root is refused, because the
   server never runs as root.
 - port: the loopback port of the unit's server (1024-65535); the start script takes --port and defaults to 8080.
-- model: the model file the unit serves, a path on the device (relative paths are relative to the user's home).
+- model: the model file the unit serves, a path on the device (relative paths are relative to the user's home, or to
+  the board's models folder /var/lib/llmcf/models when the engines' account runs the server).
 - kv_cache: the KV-cache type of the board's server (f16, q8_0, q4_0; eighth round N7). Unset means automatic:
   q8_0 when the board has little RAM left next to the model (runtime/hardware.py kv_cache_default, from the board's
   probe), f16 otherwise. The person can always choose a type, also f16 to switch the quantized cache off.
+- server_account: who runs the systemd unit's server and the measurements: "engine", the engines' own account
+  (engine_place.py; the default, also when unset), or "person", the account above. The start script always runs as
+  the person's account. The last choice for the board stays; an AI's deploy uses it and cannot change it.
+- device_groups: the person's yes that a deployment adds their account to the groups of the board's GPU and NPU.
 - clock_from_pc: the person's standing yes ("yes") or no ("no") that the framework sets the board's clock from this
   computer's time when it is off by more than a minute (runtime/device/board_clock.py), with the time of the answer
   (clock_answered_at). Unset means never asked: the person's channels ask once after a pairing; no AI sets it.
@@ -28,6 +33,8 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional
 
 from orchestrator.remote.address import valid_user
+from orchestrator.remote.own_account import MODELS
+from orchestrator.runtime.device.launcher import ENGINE_HOME, KEY_REL
 from orchestrator.runtime.server_policy import DEVICE_DEFAULT_PORT, KV_CACHE_TYPES
 
 INSTALL_MODES = ("user", "systemd")
@@ -35,7 +42,12 @@ PORT_RANGE = (1024, 65535)
 _RE_MODEL = re.compile(r"^[A-Za-z0-9._+/-]{1,255}$", re.ASCII)
 _RE_TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", re.ASCII)
 _FIELDS = ("install", "ssh_user", "port", "model", "sudo_confirmed_at", "kv_cache", "clock_from_pc",
-           "clock_answered_at")
+           "clock_answered_at", "server_account", "device_groups")
+SERVER_ACCOUNTS = ("engine", "person")
+# DeploySettings.server_account_reason in words (the CLI; the windows translate the same two)
+SERVER_ACCOUNT_REASONS = {
+    "systemd": "this board does not run systemd, so the server runs as your own account with the start script",
+    "install": "the start script runs the server as your own account; the systemd unit gives the choice"}
 CLOCK_ANSWERS = ("yes", "no")
 
 
@@ -97,6 +109,8 @@ class DeploySettings:
     kv_cache: Optional[str] = None
     clock_from_pc: Optional[str] = None
     clock_answered_at: Optional[str] = None
+    server_account: Optional[str] = None
+    device_groups: Optional[str] = None
 
     def __post_init__(self) -> None:
         if self.install not in INSTALL_MODES:
@@ -115,6 +129,10 @@ class DeploySettings:
             raise SettingsError(f"the KV cache must be one of {', '.join(KV_CACHE_TYPES)} (or automatic)")
         if self.clock_from_pc is not None and self.clock_from_pc not in CLOCK_ANSWERS:
             raise SettingsError("clock_from_pc must be yes or no")
+        if self.server_account is not None and self.server_account not in SERVER_ACCOUNTS:
+            raise SettingsError(f"the server's account must be one of {', '.join(SERVER_ACCOUNTS)}")
+        if self.device_groups is not None and self.device_groups not in CLOCK_ANSWERS:
+            raise SettingsError("device_groups must be yes or no")
         if self.clock_answered_at is not None and (not isinstance(self.clock_answered_at, str)
                                                    or not _RE_TIMESTAMP.fullmatch(self.clock_answered_at)):
             raise SettingsError("clock_answered_at must be a UTC time stamp")
@@ -123,6 +141,23 @@ class DeploySettings:
     def clock_yes(self) -> bool:
         """Whether the person's standing yes lets the framework set this board's clock from the PC's time."""
         return self.clock_from_pc == "yes"
+
+    def server_account_reason(self, profile: Any) -> str:
+        """Why the server's account cannot be chosen for this board now ("" when it can): "systemd" (the board does
+        not run it) or "install" (the start script runs as the person's account)."""
+        if profile is not None and profile.get("INIT_SYSTEM") != "systemd":
+            return "systemd"
+        return "" if self.install == "systemd" else "install"
+
+    @property
+    def server_key(self) -> str:
+        """Where the server's key lies on the board, for the person."""
+        return f"{ENGINE_HOME if self.engine_runs else '~'}/{KEY_REL}"
+
+    @property
+    def engine_runs(self) -> bool:
+        """Whether the engines' own account runs this board's server (it needs the systemd unit)."""
+        return self.install == "systemd" and self.server_account != "person"
 
     @classmethod
     def from_dict(cls, data: Optional[Mapping[str, Any]]) -> "DeploySettings":
@@ -182,9 +217,12 @@ class DeploySettings:
         return KvChoice(kind, "little" if kind != "f16" else "enough", free)
 
     def model_on_device(self, home: str) -> Optional[str]:
-        """The model path as an absolute path on the device (relative paths are relative to `home`)."""
+        """The model path as an absolute path on the device: a relative one is relative to `home`, or to the board's
+        models folder when the engines' account runs the server (it cannot read a private home)."""
         if self.model is None:
             return None
+        if self.engine_runs and not self.model.startswith("/"):
+            return f"{MODELS}/{self.model}"
         return self.model if self.model.startswith("/") else f"{home.rstrip('/')}/{self.model}"
 
 
@@ -201,5 +239,5 @@ def remember_ssh_user(store: Any, device_id: str, user: str) -> bool:
         return False  # root, an unusual name or damaged settings: `llm-cli device settings` sets it
 
 
-__all__ = ["CLOCK_ANSWERS", "DeploySettings", "INSTALL_MODES", "KvChoice", "SettingsError", "check_model_path",
-           "check_ssh_user", "remember_ssh_user"]
+__all__ = ["CLOCK_ANSWERS", "DeploySettings", "INSTALL_MODES", "KvChoice", "SERVER_ACCOUNTS", "SERVER_ACCOUNT_REASONS",
+           "SettingsError", "check_model_path", "check_ssh_user", "remember_ssh_user"]
