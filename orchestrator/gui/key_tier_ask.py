@@ -23,8 +23,8 @@ from orchestrator.remote.pairing import TierChooser
 from orchestrator.utils.localization import ui_text
 
 
-def _show_password(parent: Optional[QWidget], title: str, text: str, password: str) -> bool:
-    """The new password in a read-only field with a Copy button; it goes nowhere else."""
+def show_password(parent: Optional[QWidget], title: str, text: str, password: str) -> bool:
+    """A password in a read-only field with a Copy button; it goes nowhere else."""
     dialog = QDialog(parent)
     dialog.setObjectName("dlg_own_password")
     dialog.setWindowTitle(title)
@@ -61,7 +61,7 @@ def answer(parent: Optional[QWidget], question: WorkerQuestion) -> None:
     """Asks a question of a worker's GuiTierChooser in the GUI thread, "No" (or no password) the default."""
     def asking() -> Any:
         if question.kind == "show":
-            return _show_password(parent, question.title, question.text, question.secret)
+            return show_password(parent, question.title, question.text, question.secret)
         if question.kind == "secret":
             text, ok = QInputDialog.getText(parent, question.title, question.text, QLineEdit.EchoMode.Password)
             return text if ok else ""

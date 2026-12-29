@@ -186,6 +186,11 @@ ein Problem zu finden gibt, also meldet Mojo, was das Framework aufgezeichnet ha
   Grund-Code und dem nächsten Schritt: `device_host_down` (Information: nichts hat geantwortet, das Board war
   vielleicht ausgeschaltet), `device_port_closed`, `device_auth_failed` oder `device_host_key_changed` (Warnungen),
   und wann es war;
+- die eigenen Konten des Frameworks auf einem Board, wie der letzte Kontakt sie gelesen hat: eine Datei dieser Konten,
+  die fehlt oder jemand anderem gehört, als sie soll, ein Passwort, das dein Tresor nicht hat oder das Board nicht
+  mehr nimmt (Warnungen: scanne das Board noch einmal mit deinem eigenen Passwort), und ein geändertes Passwort, das
+  noch auf das Board wartet (Information). Mojo nennt hier weder das Konto noch die Datei; **Boards und Geräte...**
+  **> Konten...** und `llm-cli device accounts show` tun das;
 - was das letzte Deployment auf dem Board gesehen hat (einen alten Qdrant-Sidecar).
 
 Jeder Kontakt des Frameworks mit einem Board hält fest, was er gefunden hat; ein späterer Kontakt, der das Board

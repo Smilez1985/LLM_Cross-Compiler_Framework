@@ -68,12 +68,14 @@ BUTTONS = (
     ("btn_boards_prune", "boards.btn.prune", "_on_prune", "stored"),
     ("btn_boards_prune_board", "boards.btn.prune_board", "_on_prune_board", "stored"),
     ("btn_boards_clock", "boards.btn.clock", "_on_clock", "stored"),
+    ("btn_boards_accounts", "boards.btn.accounts", "_on_accounts", "stored"),
     ("btn_boards_packages", "boards.btn.packages", "_on_packages", "stored"),
 )
 ROWS = (("btn_boards_add", "btn_boards_pair_code", "btn_boards_edit", "btn_boards_remove_trust", "btn_boards_settings", "btn_boards_ssh",
          "btn_boards_check", "btn_boards_refresh"),
         ("btn_boards_plan", "btn_boards_status", "btn_boards_build", "btn_boards_deploy", "btn_boards_verify"),
-        ("btn_boards_prune", "btn_boards_prune_board", "btn_boards_clock", "btn_boards_packages"))
+        ("btn_boards_prune", "btn_boards_prune_board", "btn_boards_clock", "btn_boards_packages",
+         "btn_boards_accounts"))
 
 
 # The refusals of Edit address or key... with their own text (boards.edit.err.<kind>); a pasted key: key_<detail>.
@@ -1752,6 +1754,131 @@ class BoardsWindow(BoardSteps, QDialog):
         self._start(self._t("boards.clock.setting", label=label), work, done,
                     failed=lambda e: self._show_error(e, address=host, port=port, user=user,
                                                       device_id=device_id) or True)
+
+    # --- llmcf's own accounts on the board (runtime/device/board_accounts.py, own_password.py) --------------------
+
+    def accounts_text(self, device_id: str) -> str:
+        """What the framework knows about its accounts on the board, in the window's language."""
+        from orchestrator.runtime.device import board_accounts
+        return "\n".join(board_accounts.lines(board_accounts.overview(self.state_dir, device_id), self.lang))
+
+    def _on_accounts(self) -> None:
+        """Accounts...: the state, then what the person picks: read it from the board now, see the password of the
+        framework's own account, or change it."""
+        entry = self._need("stored")
+        if entry is None:
+            return
+        text = self.accounts_text(entry["device_id"])
+        self._say(text)
+        dialog, form = _form_dialog(self, self._t("boards.accounts.title", label=entry["label"]), text)
+        action = QComboBox(dialog)
+        action.setObjectName("cmb_boards_accounts_action")
+        for key in ("read", "show", "change", "own"):
+            action.addItem(self._t(f"boards.accounts.do_{key}"), key)
+        form.addRow(self._t("boards.accounts.action"), action)
+        chosen = action.currentData() if _exec(dialog) else None
+        dialog.deleteLater()
+        if chosen == "read":
+            self.contact_accounts(entry, self._t("boards.accounts.reading", label=entry["label"]))
+        elif chosen == "show":
+            self.show_board_password(entry)
+        elif chosen is not None:
+            self.change_board_password(entry, own=chosen == "own")
+
+    def _password_step(self, step: Callable[..., Any], *args: Any) -> Any:
+        """One of own_password.py's steps for the person; None after telling them why nothing was done."""
+        from orchestrator.runtime.device import own_password
+        try:
+            return step(self.state_dir, *args, via="gui", audit=self.audit)
+        except own_password.PasswordRefused:
+            self._info(self._t("boards.accounts.type_refused", least=own_password.MIN_LENGTH,
+                               most=own_password.MAX_LENGTH), "warning")
+        except own_password.PasswordStepFailed as e:
+            self._info(self._t(f"boards.accounts.failed.{e.kind}"), "warning")
+        return None
+
+    def _reveal(self, entry: Dict[str, Any], key: str, password: str) -> None:
+        """The password in its own dialog; it goes into no log, no output and no message."""
+        from orchestrator.gui.key_tier_ask import show_password
+        from orchestrator.runtime.device.own_pairing import ACCOUNT
+        show_password(self, self._t("boards.accounts.title", label=entry["label"]),
+                      self._t(key, account=ACCOUNT, label=entry["label"]), password)
+
+    def show_board_password(self, entry: Dict[str, Any]) -> None:
+        from orchestrator.runtime.device import own_password
+        shown = self._password_step(own_password.show_board_password, entry["device_id"])
+        if shown is None:
+            return
+        self._reveal(entry, "boards.accounts.shown", shown.now)
+        if shown.waiting:
+            self._reveal(entry, "boards.accounts.shown_waiting", shown.waiting)
+
+    def _typed_password(self) -> Optional[str]:
+        """The new password the person typed twice, or None."""
+        from orchestrator.runtime.device import own_password
+        from orchestrator.runtime.device.own_pairing import ACCOUNT
+        dialog, form = _form_dialog(self, self._t("boards.accounts.type_title", account=ACCOUNT), "")
+        fields = []
+        for name, key in (("txt_boards_accounts_new", "type"), ("txt_boards_accounts_again", "type_again")):
+            field = QLineEdit(dialog)
+            field.setObjectName(name)
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+            form.addRow(self._t(f"boards.accounts.{key}", least=own_password.MIN_LENGTH,
+                                most=own_password.MAX_LENGTH), field)
+            fields.append(field)
+        typed = [field.text() for field in fields] if _exec(dialog) else None
+        for field in fields:
+            field.clear()
+        dialog.deleteLater()
+        if typed is None:
+            return None
+        if typed[0] != typed[1]:
+            self._info(self._t("boards.accounts.type_differs"), "warning")
+            return None
+        return typed[0]
+
+    def change_board_password(self, entry: Dict[str, Any], *, own: bool) -> None:
+        """Keeps a new password (typed by the person, or a random one, which is shown), then contacts the board so it
+        gets it at once when it answers."""
+        from orchestrator.runtime.device import own_password
+        typed = self._typed_password() if own else None
+        if own and typed is None:
+            return
+        new = self._password_step(own_password.change_board_password, entry["device_id"], typed)
+        if new is None:
+            return
+        if not own:
+            self._reveal(entry, "boards.accounts.shown_waiting", new)
+        self.contact_accounts(entry, self._t("boards.accounts.changing", label=entry["label"]), changed=True)
+
+    def contact_accounts(self, entry: Dict[str, Any], busy: str, *, changed: bool = False) -> None:
+        """Contacts the board: that brings a waiting password there and reads the accounts (device/contact.py)."""
+        label, device_id = entry["label"], entry["device_id"]
+        contact = self._board_contact(entry)
+        if contact is None:
+            return
+
+        def work() -> None:
+            self._package_session(entry, contact).close()
+
+        def done(_result: Any) -> None:
+            from orchestrator.runtime.device import board_accounts
+            view = board_accounts.overview(self.state_dir, device_id)
+            text = "\n".join(board_accounts.lines(view, self.lang))
+            self._say(text)
+            if changed:
+                text = text if view.refused else self._t("boards.accounts.changed_waits" if view.waits else
+                                                         "boards.accounts.changed", label=label)
+            self._info(text, "warning" if view.refused or (changed and view.waits) else "information")
+
+        def failed(error: BaseException) -> bool:
+            if changed:   # the board did not answer: the change is kept, and that is what the person must know
+                self._say(self._t("boards.accounts.changed_waits", label=label))
+            host, port, _settings, user = contact
+            self._show_error(error, address=host, port=port, user=user, device_id=device_id)
+            return True
+
+        self._start(busy, work, done, failed=failed)
 
     # --- the board's system packages (runtime/device/board_packages.py) -----------------------------------------
 

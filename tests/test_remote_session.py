@@ -89,8 +89,10 @@ def test_a_clean_deploy_runs_these_commands_in_this_order(manager, board, packag
     start = RemoteSession.detached_command(TARGET, DeploymentManager._install_job(package.name))
     poll = (f"cat {TARGET}/{dmod.INSTALL_STATUS} 2>/dev/null || "
             f"{{ [ -d {TARGET} ] && echo running || echo gone; }}")
-    from orchestrator.runtime.device import board_clock
+    from orchestrator.remote import gate
+    from orchestrator.runtime.device import board_accounts, board_clock
     assert commands == [
+        str(gate.script(board_accounts.ACTION)),   # the framework's own accounts there (it changes nothing)
         board_clock.READ_SCRIPT,          # the board's clock, read over the deploy's login (it changes nothing)
         board_ops.LEFTOVERS_SCRIPT,       # what earlier runs left on the board (none here: nothing goes)
         DeploymentManager.REMOTE_MKTEMP,

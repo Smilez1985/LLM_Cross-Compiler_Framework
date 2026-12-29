@@ -996,6 +996,9 @@ class TestTheBoardsDataMoves:
     records. Each part is copied and checked before known_hosts changes, the old copies go only after the change, and nothing is lost
     when a step fails."""
 
+    # Every kind of a board without an account of the framework's own (its password: tests/test_board_accounts.py).
+    KINDS = ["probe", "deploy_settings", "limits", "runtime", "deploy_record", "tested_on"]
+
     @pytest.fixture
     def b(self, tmp_path, monkeypatch):
         import hashlib
@@ -1059,7 +1062,7 @@ class TestTheBoardsDataMoves:
     @pytest.mark.parametrize("links", [True, False], ids=["hard links", "copies"])
     def test_every_part_moves_to_the_new_device_id(self, b, monkeypatch, links):
         import os
-        from orchestrator.runtime.device import board_move, person_steps
+        from orchestrator.runtime.device import person_steps
         if not links:   # a file system without hard links: the files are copied and compared
             monkeypatch.setattr(os, "link", lambda *a, **k: (_ for _ in ()).throw(OSError(1, "no links here")))
         before = self.data(b, b.old)
@@ -1071,7 +1074,7 @@ class TestTheBoardsDataMoves:
         assert new_id == change.plan.new_device_id != b.old
         assert self.data(b, new_id) == before, "the same data under the new ID"
         assert self.data(b, b.old) == ({}, {}, None, []), "nothing is left under the old ID"
-        assert change.data.moved == list(board_move.KINDS) and change.data.kept == [] == change.data.left
+        assert change.data.moved == self.KINDS and change.data.kept == [] == change.data.left
         assert b.store.last_deploys()[OTHER_BOARD]["package"] == "deploy_model_2.zip", "another board stays"
         from orchestrator.runtime.device import tested
         assert [r for r in tested.device_tests(b.build) if r["device_id"] == OTHER_BOARD] == [b.rows[1]]
@@ -1152,7 +1155,7 @@ class TestTheBoardsDataMoves:
         before = self.data(b, b.old)
         moved, _ = person_steps.change_board(b.state, change, via="cli", audit=b.audit, actor="cli",
                                              output_dirs=[b.output])
-        assert change.data.moved == list(board_move.KINDS) and change.data.kept == []
+        assert change.data.moved == self.KINDS and change.data.kept == []
         assert self.data(b, moved.device_id) == before and self.data(b, b.old) == ({}, {}, None, [])
 
     def test_a_new_address_alone_moves_nothing(self, b):
@@ -1228,7 +1231,7 @@ class TestTheBoardsDataMoves:
     def test_the_probe_and_its_label_and_address_move_together(self, b):
         """The stored probe is two files (the profile and its label and address): when the new ID holds one of them
         with other content, neither moves, so the probe is kept as a whole and never named as moved and kept at once."""
-        from orchestrator.runtime.device import board_move, person_steps
+        from orchestrator.runtime.device import person_steps
         key = paramiko.ECDSAKey.generate()
         change = self.plan(b, key)
         new_files = b.profiles.device_files(change.plan.new_device_id)
@@ -1241,7 +1244,7 @@ class TestTheBoardsDataMoves:
         assert change.data.kept == ["probe"] and "probe" not in change.data.moved
         assert {kind: old_files[kind].read_text() for kind in old} == old, "the probe stays whole under the old ID"
         assert {kind: path.read_text() for kind, path in new_files.items() if kind in own} == own
-        assert change.data.moved == [k for k in board_move.KINDS if k != "probe"]
+        assert change.data.moved == [k for k in self.KINDS if k != "probe"]
 
 
 @pytest.mark.usefixtures("keep_logger_levels")

@@ -46,6 +46,7 @@ EXPECTED_GATE_OPS = {
     "start-status", "status", "thermal", "measure-idle", "start-measure-load", "limits-write",
     "clock-read", "package-facts", "package-root", "package-take", "clock-root",
     "root-window-open", "root-window-close", "own-password-set", "own-password-check",
+    "accounts-show",
 }
 def _signer():
     """A signing key of this test only (the framework's board signer shape)."""
@@ -239,7 +240,7 @@ def test_pairing_without_the_gate_is_refused_unless_the_person_allows_it():
                     reason="visudo is not installed here (Windows runners, minimal images)")
 def test_the_sudoers_file_is_exact_and_valid(tmp_path):
     text = board_ops.sudoers_text("radxa")
-    assert "ALL=(root) NOPASSWD:" in text and text.count(board_ops.ROOT_HELPER) == 3 + len(engine_place.ROOT_ACTIONS)
+    assert "ALL=(root) NOPASSWD:" in text and text.count(board_ops.ROOT_HELPER) == 4 + len(engine_place.ROOT_ACTIONS)
     # the engines' program runs as their account, never as root
     assert text.count(engine_place.RUN) == 1 and f"ALL=(llmcf-engine) NOPASSWD: {engine_place.RUN}\n" in text
     assert "ALL\n" not in text and " ALL, " not in text   # no general rule

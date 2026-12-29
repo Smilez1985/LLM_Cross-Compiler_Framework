@@ -51,7 +51,8 @@ _STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$", re.ASCII)
 # The tier of the framework's key on the board (note_key_tier: remote/key_tiers.py), kept until a pairing or a
 # verify reads it again. The upload folder a package deploy left resting on the board before its installation began
 # (note_upload), kept until the next deploy continues in it or removes it (take_upload, DESIGN round 144).
-BOARD_FACTS = ("old_sidecar", "board_checked_at", "reach", "heat", "key_tier", "upload")
+# What the board said about llmcf's own accounts there (note_accounts: board_accounts.py), kept until the next contact.
+BOARD_FACTS = ("old_sidecar", "board_checked_at", "reach", "heat", "key_tier", "upload", "accounts")
 # The upload folder of a package deploy (remote/session.py PRIVATE_PARENT and PRIVATE_PREFIX, mktemp's eight letters)
 _UPLOAD_FOLDER = re.compile(r"^/tmp/llm_deploy\.[A-Za-z0-9]{8}$", re.ASCII)
 _SHA256 = re.compile(r"^[0-9a-f]{64}$", re.ASCII)
@@ -368,6 +369,33 @@ class TrustedDevices:
         if not isinstance(upload, dict) or not _UPLOAD_FOLDER.fullmatch(str(upload.get("folder") or "")):
             return {}
         return {k: str(upload.get(k) or "") for k in ("folder", "package", "sha256", "at")}
+
+    def note_accounts(self, device_id: str, found: Optional[Dict[str, Any]], password: str = "") -> None:
+        """What the last contact read about llmcf's accounts on the board (board_accounts.BoardAccounts.as_dict; None
+        keeps the earlier reading), and what became of a changed password ("changed" by the person, "set" or "refused"
+        by the board, "": nothing new). For the person's overview and Mojo. Never fails the caller's work."""
+        if (found is None and not password) or not DEVICE_ID_RE.fullmatch(device_id or ""):
+            return
+        try:
+            with file_lock(self.state_dir / ".devices.lock"):
+                rows = self.last_deploys()
+                row = dict(rows.get(device_id) or {})
+                kept = row.get("accounts")
+                old: Dict[str, Any] = kept if isinstance(kept, dict) else {}
+                new = {**found, "at": _now()} if found is not None else {k: v for k, v in old.items()
+                                                                        if k != "password"}
+                if password == "refused" or (not password and old.get("password") == "refused"):
+                    new["password"] = "refused"
+                row["accounts"] = new
+                rows[device_id] = row
+                self._write(self.deploys_path, rows)
+        except (OSError, TimeoutError, DeviceStoreError):
+            pass  # bookkeeping never fails a contact
+
+    def accounts(self, device_id: str) -> Dict[str, Any]:
+        """The row note_accounts wrote ({} when there is none)."""
+        row = (self.last_deploys().get(device_id) or {}).get("accounts")
+        return row if isinstance(row, dict) else {}
 
     def note_key_tier(self, device_id: str, tier: str) -> None:
         """The tier of the framework's key on the board (remote/key_tiers.py TIERS: root, dropbear, home, password,

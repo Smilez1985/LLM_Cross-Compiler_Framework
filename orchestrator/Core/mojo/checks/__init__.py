@@ -20,7 +20,7 @@ from orchestrator.Core.mojo.checks.logs import check_logs
 from orchestrator.Core.mojo.checks.python import check_python
 from orchestrator.Core.mojo.checks.runtime import check_runtime
 from orchestrator.Core.mojo.checks.runtime_layer import check_runtime_layer
-from orchestrator.Core.mojo.checks.secrets import check_secrets
+from orchestrator.Core.mojo.checks.secrets import check_board_passwords, check_secrets
 from orchestrator.Core.mojo.checks.state import check_user_state
 from orchestrator.Core.mojo.checks.store_service import check_store_service
 from orchestrator.Core.mojo.checks.targets import check_targets
@@ -31,5 +31,6 @@ __all__ = ["FREE_SPACE_HINT", "_storage_findings", "check_calibration", "check_c
            "check_dependencies", "check_devices", "check_disk", "check_docker", "check_doorbell", "check_knowledge",
            "check_load", "check_logs",
            "check_python", "check_runtime", "check_runtime_layer",
-           "check_secrets", "check_store_service", "check_targets", "check_tool_policy", "check_user_state",
+           "check_board_passwords", "check_secrets", "check_store_service",
+           "check_targets", "check_tool_policy", "check_user_state",
            "check_versions"]

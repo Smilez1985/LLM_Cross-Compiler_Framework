@@ -1162,9 +1162,9 @@ class _BoardSession:
         refusal = tier_refusal(self.manager._state_dir(), device_id, mode, session)
         if refusal:
             return self.result(False, device_state="ok", reason=refusal)
-        # the board's clock, read over this login (set only with the person's standing yes; never fails the deploy)
-        from orchestrator.runtime.device import board_clock
-        clock = board_clock.on_contact(session, self.manager._state_dir(), device_id, via="deploy")
+        # what every contact does: the clock (set only with the person's standing yes) and the framework's accounts
+        from orchestrator.runtime.device import contact
+        clock = contact.on_contact(session, self.manager._state_dir(), device_id, via="deploy")
         if clock is not None and clock.warning:
             self.lines.append(clock.warning)
         self.device_id = device_id

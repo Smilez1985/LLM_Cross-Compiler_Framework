@@ -4,9 +4,9 @@ The password of llmcf's own account on each board (`llmcf-deploy`, remote/own_ac
 
 Each board has its own random password. The vault keeps it under the board's device ID, which is a hash of the board's
 SSH host key (remote/trust.device_id_for): `board/<device id>/password`. It is for sudo on that board: it opens the
-root window for the length of a deploy (RootWindow) and nothing else between deploys. It leaves the vault only for that
-use (secret_entries.USE_BOARD_ROOT, recorded each time), goes to the board on stdin, never on a command line or into a
-log, and no AI tool reads this module.
+root window for the length of a deploy (RootWindow) and nothing else between deploys. It leaves the vault for that use
+(secret_entries.USE_BOARD_ROOT) and when the person reads it (USE_PERSON, runtime/device/own_password.py), each time
+recorded. It goes to the board on stdin, never on a command line or into a log, and no AI tool reads this module.
 
 A change is kept beside the old password first (`.../password-next`) and reaches the board at its next connection
 (apply_change): the old password is the proof there, the new one is checked on the board, and only then does it take
@@ -16,9 +16,10 @@ the old one's place. A change that broke off in between is finished the next tim
 import logging
 import re
 import secrets as random_source
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Tuple
 
-from orchestrator.Core.secret_entries import BOARD_PREFIX, USE_BOARD_ROOT, handed_out, store_secret, stored_names
+from orchestrator.Core.secret_entries import (BOARD_PREFIX, USE_BOARD_ROOT, USE_PERSON, handed_out, store_secret,
+                                              stored_names)
 from orchestrator.remote import gate
 
 logger = logging.getLogger(__name__)
@@ -78,6 +79,27 @@ def store(vault: Any, device_id: str, password: str) -> None:
 def read(vault: Any, device_id: str) -> Optional[str]:
     """The password the board has now, handed out for its use there; None when none is stored."""
     return handed_out(vault, _name(device_id), USE_BOARD_ROOT)
+
+
+def read_for_person(vault: Any, device_id: str) -> Tuple[str, str]:
+    """(the password the board has now, the changed one that waits for it), "" for one that is not stored. Only for
+    the person's own step runtime/device/own_password.py."""
+    waiting = handed_out(vault, _name(device_id, following=True), USE_PERSON) if change_waits(vault, device_id) else ""
+    return handed_out(vault, _name(device_id), USE_PERSON) or "", waiting or ""
+
+
+def copy(vault: Any, old_id: str, new_id: str) -> None:
+    """Keeps the passwords of the board `old_id` under its new device ID too, read back there; the old names stay."""
+    for following in (False, True):
+        name, new_name = _name(old_id, following), _name(new_id, following)
+        if name not in stored_names(vault):
+            continue
+        value = handed_out(vault, name, USE_BOARD_ROOT)
+        if not value:
+            raise ValueError("the board's password could not be read")
+        store_secret(vault, new_name, value)
+        if handed_out(vault, new_name, USE_BOARD_ROOT) != value:
+            raise ValueError("the board's password was not kept under its new name")
 
 
 def has(vault: Any, device_id: str) -> bool:
@@ -171,5 +193,5 @@ class RootWindow:
 
 
 __all__ = ["MAX_LENGTH", "MIN_LENGTH", "PasswordRefused", "REASONS", "RootWindow", "RootWindowClosed",
-           "WINDOW_MINUTES", "apply_change", "begin_change", "change_waits", "check_password", "forget", "has",
-           "is_right", "new_password", "read", "store"]
+           "WINDOW_MINUTES", "apply_change", "begin_change", "change_waits", "check_password", "copy", "forget", "has",
+           "is_right", "new_password", "read", "read_for_person", "store"]

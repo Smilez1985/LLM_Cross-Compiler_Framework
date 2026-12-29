@@ -3882,6 +3882,9 @@ llm-cli device settings GERÄT [--install user|systemd] [--user NAME] [--port N]
                               [--kv-cache auto|f16|q8_0|q4_0] [--clock-from-pc yes|no]
                                [--server-account engine|person] [--device-groups yes|no]
 llm-cli device clock GERÄT [--set [--yes]]
+llm-cli device accounts show GERÄT [--read]
+llm-cli device accounts password GERÄT
+llm-cli device accounts change-password GERÄT [--own]
 llm-cli device package show GERÄT [--bundle BÜNDEL]... [--read]
 llm-cli device package install GERÄT [PAKET]... [--bundle BÜNDEL] [--yes]
 llm-cli device package preload write GERÄT [PAKET]... [--bundle BÜNDEL] --out ORDNER
@@ -3964,6 +3967,32 @@ systemd-timesyncd). Ein Board ohne beides bekommt den Vorschlag, fake-hwclock zu
 In der GUI: **Boards > Boards und Geräte...** **> Uhr des Boards...** (derselbe Stand, dann die Frage, ob sie jetzt
 gestellt werden soll; "Nein" ist die Vorgabe). Nach dem Pairing eines Boards per Code fragt das Fenster einmal nach
 der dauerhaften Antwort.
+
+### device accounts
+
+Die eigenen Konten des Frameworks auf einem Board
+([Funktionen](Features_DE.md#übertragen-auf-das-board-deployment)): `llmcf-deploy`, mit dem es sich nach deinem Ja
+beim Koppeln anmeldet, und `llmcf-engine`, unter dem die Engines laufen.
+
+`device accounts show GERÄT` sagt, mit welchem Konto sich das Framework anmeldet, welche der beiden das Board hat und ob
+das Framework sie angelegt hat, wer `llmcf-engine` benutzt (die einzelne Runtime, ein Bündel), ob ihre Dateien noch
+gehören, wem sie sollen, und ob dein Tresor das Passwort von `llmcf-deploy` hat, nie das Passwort selbst. Das Board wird
+bei jedem Kontakt des Frameworks gefragt, und gezeigt wird die letzte Antwort; `--read` fragt es jetzt.
+
+`device accounts password GERÄT` zeigt das Passwort von `llmcf-deploy` auf diesem Board; es ist für sudo dort. Das geht
+nur an einem Terminal, nie in eine Pipe oder eine Datei, und dass du es gelesen hast, kommt zuerst ins Audit-Log: Ohne
+diesen Eintrag wird nichts gezeigt.
+
+`device accounts change-password GERÄT` ändert es in ein neues zufälliges Passwort, das gezeigt wird; mit `--own` tippst
+du eines zweimal ein (12 bis 128 ASCII-Zeichen, keine Leerzeichen). Das Board bekommt es sofort, wenn es antwortet. Wenn
+nicht, wartet die Änderung: Der nächste Kontakt jeder Art bringt sie hin, mit dem alten Passwort als Nachweis, und bis
+dahin gilt dort das alte und bleibt in deinem Tresor. Nimmt das Board keines von beiden, hat jemand das Passwort dort
+geändert: `show` sagt das, das Framework versucht es nicht von selbst noch einmal, und ein Scan mit deinem eigenen
+Passwort (`scan --device`) richtet das Konto neu ein.
+
+In der GUI: **Boards > Boards und Geräte...** **> Konten...** (derselbe Stand, dann was du auswählst: jetzt lesen, das
+Passwort anzeigen, es ändern). Eine KI liest nur, ob sich das Framework mit seinem eigenen Konto oder mit deinem
+anmeldet (`list_devices`), nie den Namen eines Kontos und nie ein Passwort.
 
 ### device package
 

@@ -10,6 +10,9 @@ there is a problem to find there"). It reports what the framework recorded, from
   device_auth_failed, device_host_key_changed): a deploy, runtime deploy, verify, benchmark or probe, recorded by
   TrustedDevices.note_reach;
 - what the last deploy saw on the board (an old Qdrant sidecar);
+- llmcf's own accounts on the board, as the last contact read them (TrustedDevices.note_accounts, round 166): whether
+  the framework signs in as its own account, whether a file of these accounts belongs to somebody else than it should,
+  and whether the vault holds the password that account needs (its name only is looked up, never the password);
 - the board's temperature at the last checks on it, when it was hot (TrustedDevices.note_heat, round 23 item 16).
 
 A board with such a recorded problem is offered for a check (Finding.board_check): at a terminal "Check <board> now?
@@ -117,6 +120,34 @@ def _weaker_keys(store, boards, mode: str = "private") -> List[Finding]:
             why="The root-owned key line keeps the framework's key, its gate and its signing key out of the board "
                 "account's reach; a weaker tier protects against a stolen key, not against the account itself.",
             cannot="person"))
+    return findings
+
+
+def _own_accounts(store, boards) -> List[Finding]:
+    """What the records say about llmcf's own accounts on the boards (runtime/device/board_accounts.py). An AI reads
+    these lines too: they name no account and no file; the person sees both in the step's window. Whether the vault
+    holds their passwords is the vault check's question (checks/secrets.py): this one never opens it."""
+    from orchestrator.runtime.device.board_accounts import recorded
+    from orchestrator.utils.next_steps import NextStep
+    findings, own = [], 0
+    for device in boards:
+        view = recorded(store.state_dir, device.device_id)
+        own += view.own
+        code = f"devices.{device.device_id}.accounts"
+        steps = (NextStep("board.accounts", {"device": device.device_id}),)
+        why = ("The framework's own accounts on a board keep the engines and the deploys away from your own account; "
+               "that holds only while their files belong to them alone.")
+        if view.found is not None and view.found.wrong:
+            findings.append(Finding(
+                "devices", code, Severity.WARN,
+                f"Board {device.label}: files of the framework's own accounts there are gone or belong to somebody "
+                f"else than they should ({len(view.found.wrong)}, read at {view.found.read_at}). {NO_CONTACT}",
+                "Look at which ones, then scan the board again with your own password: that sets them up again.",
+                where=device.address, why=why, cannot="person", steps=steps))
+    if own:
+        findings.append(_ok("devices", "devices.accounts",
+                            f"The framework signs in as its own account on {own} of {len(boards)} trusted "
+                            f"board{'' if len(boards) == 1 else 's'}, on the others as the person's."))
     return findings
 
 
@@ -232,4 +263,5 @@ def check_devices(framework, contact: Sequence[str] = ()) -> List[Finding]:
                             "check that one."))
     from orchestrator.Core.config_manager import framework_mode
     return (findings + _old_sidecars(store, boards) + _hot_boards(store, boards)
-            + _weaker_keys(store, boards, framework_mode(getattr(framework, "config", None))))
+            + _weaker_keys(store, boards, framework_mode(getattr(framework, "config", None)))
+            + _own_accounts(store, boards))

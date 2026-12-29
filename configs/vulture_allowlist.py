@@ -78,6 +78,7 @@ ALLOWED = {
     "orchestrator/gui/boards_window.py::_on_prune": BY_NAME,
     "orchestrator/gui/boards_window.py::_on_prune_board": BY_NAME,
     "orchestrator/gui/boards_window.py::_on_clock": BY_NAME,
+    "orchestrator/gui/boards_window.py::_on_accounts": BY_NAME,
     "orchestrator/gui/boards_window.py::_on_packages": BY_NAME,
     "orchestrator/gui/boards_window.py::_on_verify": BY_NAME,
     "orchestrator/gui/boards_window.py::_on_check": BY_NAME,

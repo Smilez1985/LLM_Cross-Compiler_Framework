@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """
-LLM Cross-Compiler Framework - Mojo check: the secrets store, how credentials are kept and the keyring
+LLM Cross-Compiler Framework - Mojo check: the secrets store, how credentials are kept and the keyring,
+and the passwords of the framework's own accounts on the boards
 """
 
+from pathlib import Path
 from typing import List
 
 from orchestrator.Core.mojo.findings import Finding, Severity, _ok
@@ -57,4 +59,41 @@ def check_secrets(framework) -> List[Finding]:
                                     cannot="admin"))
     except Exception:
         pass
+    return findings
+
+
+def check_board_passwords(framework) -> List[Finding]:
+    """The passwords of the framework's own accounts on the trusted boards: whether the vault holds each one, and a
+    changed one that waits or that the board did not take. Reads names only, never a password, and contacts no board;
+    an AI reads these lines too, so they name no account."""
+    from orchestrator.runtime.device.board_accounts import overview
+    from orchestrator.runtime.device.trusted import TrustedDevices
+    from orchestrator.utils.next_steps import NextStep
+    findings: List[Finding] = []
+    vault = getattr(framework, "secrets_manager", None)
+    if vault is None or getattr(vault, "_load_failed", False):
+        return []   # check_secrets says so
+    state_dir = getattr(getattr(framework, "config", None), "user_state_dir", None)
+    if state_dir is None:
+        return []
+    store = TrustedDevices(Path(state_dir))
+    for device in store.list():
+        view = overview(store.state_dir, device.device_id, vault)
+        code = f"devices.{device.device_id}.accounts.password"
+        steps = (NextStep("board.accounts", {"device": device.device_id}),)
+        problem = ("the vault holds no password for it" if view.password is False else
+                   "the board took neither the new nor the old password of it" if view.refused else "")
+        if view.own and problem:
+            findings.append(Finding(
+                "devices", code, Severity.WARN,
+                f"Board {device.label}: the framework signs in as its own account there, but {problem}, so a deploy "
+                "cannot open root. Mojo did not contact the board.",
+                "Scan the board again with your own password: that sets the account up again.",
+                where=device.address, why="A deploy installs as root, and this password opens root for its length.",
+                cannot="person", steps=steps))
+        elif view.waits:
+            findings.append(Finding(
+                "devices", code, Severity.INFO,
+                f"Board {device.label}: a changed password of the framework's own account waits; the next contact with "
+                "the board brings it there. Mojo did not contact the board.", where=device.address, steps=steps))
     return findings

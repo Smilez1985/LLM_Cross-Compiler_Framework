@@ -24,11 +24,12 @@ import json
 import threading
 import zipfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.remote import text as remote_text
+from orchestrator.remote.own_account import ACCOUNT
 from orchestrator.tools.facts_catalog import blocked, gb_number, size_class, warn, with_blocker
 from orchestrator.tools.job_audit import audited_job
 from orchestrator.tools.output import ToolOutput, count, fact
@@ -145,6 +146,8 @@ class DeviceOut(BaseModel):
     # D0: the account the framework logs in with is never handed to an AI; the person's own window shows it
     user: str = Field(default="device account", description="Always 'device account': the account's name stays with "
                                                             "the person")
+    signs_in_as: Literal["framework", "person"] = Field(default="person", description=(
+        "Whose account the framework signs in with there: its own (framework) or the person's (person)"))
     key_type: str
     fingerprint: str = Field(description="SHA256 fingerprint of the host key the person confirmed")
     paired: bool = Field(description="The framework's own SSH key works there (no password needed)")
@@ -330,6 +333,7 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             problem = device_problem(d, store)
             seen = last.get(d.device_id) or {}
             rows.append(DeviceOut(device_id=d.device_id, label=d.label, host=d.host, port=d.port,
+                                  signs_in_as="framework" if d.user == ACCOUNT else "person",
                                   key_type=d.key_type, fingerprint=d.fingerprint, paired=d.paired,
                                   usable=not problem, problem=problem, trusted_via=d.trusted_via,
                                   last_deploy=str(seen["at"]) if seen.get("at") else None,

@@ -3714,6 +3714,9 @@ llm-cli device settings DEVICE [--install user|systemd] [--user NAME] [--port N]
                                [--kv-cache auto|f16|q8_0|q4_0] [--clock-from-pc yes|no]
                                [--server-account engine|person] [--device-groups yes|no]
 llm-cli device clock DEVICE [--set [--yes]]
+llm-cli device accounts show DEVICE [--read]
+llm-cli device accounts password DEVICE
+llm-cli device accounts change-password DEVICE [--own]
 llm-cli device package show DEVICE [--bundle BUNDLE]... [--read]
 llm-cli device package install DEVICE [PACKAGE]... [--bundle BUNDLE] [--yes]
 llm-cli device package preload write DEVICE [PACKAGE]... [--bundle BUNDLE] --out FOLDER
@@ -3793,6 +3796,30 @@ is installed, else systemd-timesyncd). A board with neither gets the proposal to
 In the GUI: **Boards > Boards and Devices...** **> Board clock...** (the same state, then the question whether to
 set it now; "No" is the default). After pairing a board by code the window asks the question for the standing
 answer once.
+
+### device accounts
+
+The framework's own accounts on a board ([Features](Features.md#deployment)): `llmcf-deploy`, which it signs
+in with after your yes at pairing, and `llmcf-engine`, which runs the engines.
+
+`device accounts show DEVICE` says which account the framework signs in with, which of the two the board has and whether
+the framework made them, who uses `llmcf-engine` (the runtime on its own, a bundle), whether their files still belong
+to whom they should, and whether your vault holds the password of `llmcf-deploy`, never the password itself. The board
+is asked at each contact of the framework with it, and the last answer is shown; `--read` asks it now.
+
+`device accounts password DEVICE` shows the password of `llmcf-deploy` on that board, which is for sudo there. It does
+so only at a terminal, never into a pipe or a file, and that you read it goes into the audit log first: without that
+entry nothing is shown.
+
+`device accounts change-password DEVICE` changes it to a new random password, which is shown; with `--own` you type one
+twice (12 to 128 ASCII characters, no spaces). The board gets it at once when it answers. If not, the change waits: the
+next contact of any kind brings it there, with the old password as proof, and until then the old one is valid there and
+stays in your vault. If the board takes neither, somebody changed the password there: `show` says so, the framework does
+not try again by itself, and a scan with your own password (`scan --device`) sets the account up again.
+
+In the GUI: **Boards > Boards and Devices...** **> Accounts...** (the same state, then what you pick: read it now, show
+the password, change it). An AI reads only whether the framework signs in with its own account or with yours
+(`list_devices`), never an account's name and never a password.
 
 ### device package
 

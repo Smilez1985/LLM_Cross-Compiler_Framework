@@ -486,10 +486,10 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
                     cancel.hold(session)
                 session.open()
         result = probe_over_ssh(session)
-        # the board's clock and its RTC, read over this login (set only with the person's standing yes)
-        from orchestrator.runtime.device import board_clock
-        board_clock.on_contact(session, state_dir, device_id_for_host_key(ssh_trust.fingerprint(key)),
-                               via=via or "cli", audit=audit_log)
+        # what every contact does: the clock (set only with the person's standing yes) and the framework's accounts
+        from orchestrator.runtime.device import contact
+        contact.on_contact(session, state_dir, device_id_for_host_key(ssh_trust.fingerprint(key)),
+                           via=via or "cli", audit=audit_log)
     except (RemoteProbeError, ssh_trust.HostKeyError) as e:
         if session.cancel.cancelled:   # the Cancel closed the session under the running probe
             raise DeviceScanError(f"The scan of {host} was cancelled.", "cancelled", error=e) from None

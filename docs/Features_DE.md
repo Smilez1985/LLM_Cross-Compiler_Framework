@@ -622,7 +622,10 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   mit Dropbear kann man sich mit dem Passwort auch über SSH anmelden, weil Dropbear das nicht für ein einzelnes Konto
   ablehnen kann; der Schutz ist seine Länge. `llmcf-deploy` darf Docker nicht benutzen, ein Paket mit Docker-Images geht
   also mit deinem eigenen Konto und Passwort auf das Board. Ein Scan mit deinem Passwort (`llm-cli scan --device` oder
-  Builder-Tab > **Scan / Import...**) richtet das Konto neu ein, mit einem neuen Passwort.
+  Builder-Tab > **Scan / Import...**) richtet das Konto neu ein, mit einem neuen Passwort. **Boards > Boards und
+  Geräte...** **> Konten...** und `llm-cli device accounts` zeigen die Konten des Frameworks auf einem Board, zeigen dir
+  dieses Passwort wieder und ändern es ([CLI](CLI_Usage_DE.md#device-accounts)); eine Änderung kommt sofort oder beim
+  nächsten Kontakt auf das Board.
 - **Paket:** eine ZIP-Datei mit der Modelldatei, Manifest und Model Card des Builds, `checksums.sha256` und einem
   erzeugten `deploy.sh`. Übertragen werden nur Modelldateien (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`,
   `.bin`); ein Build mit mehreren Gewichtsdateien wird abgelehnt.
@@ -1855,7 +1858,7 @@ Im Chat (GUI) und mit `llm-cli ditto ask` kann Ditto dieselben Tools wie MCP-Cli
 | `report_cannot_do` | lesen | Melden, dass eine Aufgabe nicht machbar ist, mit Grund; das Framework prüft den Grund an seinem eigenen Zustand |
 | `get_job_status` | lesen | Zustand, Fortschritt und Ergebnis einer langen Operation außer einem Build (ein Job); wartet mit `wait_seconds` |
 | `cancel_job` | lokal schreiben | Einen Job stoppen (eigene Jobs ohne Frage, die eines anderen Aufrufers erst nach einer) |
-| `list_devices` | lesen | Die Geräte, denen du in der GUI oder CLI vertraut und die du gekoppelt hast, mit deinem Namen dafür, Fingerabdruck des Host-Schlüssels und ob sie nutzbar sind |
+| `list_devices` | lesen | Die Geräte, denen du in der GUI oder CLI vertraut und die du gekoppelt hast, mit deinem Namen dafür, Fingerabdruck des Host-Schlüssels, ob sie nutzbar sind und ob sich das Framework mit seinem eigenen Konto oder mit deinem anmeldet |
 | `create_deploy_package` | lokal schreiben | Ein gebautes Modell für das Geräteprofil eines Targets paketieren (ein Job; Images nur per Digest festgelegt oder hier gebaut) |
 | `deploy_to_device` | extern | Ein Paket auf ein vertrautes, gekoppeltes Gerät kopieren und dessen `deploy.sh` ausführen (immer mit Frage; die Frage zeigt Host-Schlüssel und Paket-Hash; ein Job) |
 | `build_local_runtime` | lokal schreiben | Optional, verborgen bis zur Freigabe: llama-server für diesen Rechner aus dem festgelegten Commit bauen (ein Job; nie vorgebaut) |

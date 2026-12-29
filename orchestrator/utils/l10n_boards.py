@@ -359,6 +359,7 @@ TEXTS = {
         "boards.edit.data.limits": "measured limits",
         "boards.edit.data.runtime": "deployed runtime",
         "boards.edit.data.deploy_record": "deploy record",
+        "boards.edit.data.password": "password of the framework's own account",
         "boards.edit.data.tested_on": "benchmark results ('tested on')",
         "boards.edit.record_failed": "The framework's known_hosts holds the change, but the board's record could not "
                                      "be written: add the board again (Add a trusted board...).",
@@ -560,6 +561,68 @@ TEXTS = {
                                  "offline cannot know the time; the framework sets it as root through llmcf-install's clock action "
                                  "only (it needs the board's root readiness), and writes every set to the audit log. "
                                  "You can change this in the board's settings.",
+        # llmcf's own accounts on the board (runtime/device/board_accounts.py; `llmcf device accounts`)
+        "boards.btn.accounts": "Accounts...",
+        "boards.accounts.title": "The framework's accounts on {label}",
+        "boards.accounts.signs_in_own": "The framework signs in as its own account {account}.",
+        "boards.accounts.signs_in_person": "The framework signs in as your account {user}.",
+        "boards.accounts.not_trusted": "This board is not in your list of trusted boards.",
+        "boards.accounts.password_there": "The password of {account} for sudo on this board is in your vault.",
+        "boards.accounts.password_gone": "Your vault holds no password of {account} for this board. Scan the board "
+                                         "again with your own password to set the account up again.",
+        "boards.accounts.password_waits": "The password of {account} was changed here; the board gets it at the next "
+                                          "contact. Until then the old one is valid there.",
+        "boards.accounts.password_refused": "The board took neither the new nor the old password of {account}, so "
+                                            "somebody changed it there. Scan the board again with your own password to "
+                                            "set the account up again.",
+        "boards.accounts.not_read": "The board has not said yet which accounts of the framework it has: that is read "
+                                    "at each contact, on a board with the framework's root helper.",
+        "boards.accounts.read_at": "What the board said at the last contact ({at}):",
+        "boards.accounts.state_ours": "{account}: there, made by the framework",
+        "boards.accounts.state_foreign": "{account}: there, but not made by the framework; it is never "
+                                         "touched",
+        "boards.accounts.state_none": "{account}: not there",
+        "boards.accounts.used_by": "{account} is used by: {uses}",
+        "boards.accounts.the_runtime": "the runtime on its own",
+        "boards.accounts.nobody": "nothing",
+        "boards.accounts.all_right": "Their files belong to whom they should.",
+        "boards.accounts.place_wrong": "Not as it should be: {place} belongs to another account, or others may change "
+                                       "it.",
+        "boards.accounts.place_missing": "Not as it should be: {place} is gone.",
+        "boards.accounts.place.deploy-home": "the home folder of llmcf-deploy",
+        "boards.accounts.place.deploy-work": "a working folder of llmcf-deploy",
+        "boards.accounts.place.deploy-key": "the framework's key line",
+        "boards.accounts.place.deploy-sudo": "the file with the sudo rules of llmcf-deploy",
+        "boards.accounts.place.deploy-person": "the file that says whose board it is",
+        "boards.accounts.place.engine-home": "the home folder of llmcf-engine",
+        "boards.accounts.place.engine-key": "the key of the model server",
+        "boards.accounts.place.engine-program": "the program llmcf-run",
+        "boards.accounts.place.runtime": "a file of the installed runtime",
+        "boards.accounts.place.models": "the folder of the models",
+        "boards.accounts.action": "Do:",
+        "boards.accounts.do_read": "Read the state from the board now",
+        "boards.accounts.do_show": "Show the password",
+        "boards.accounts.do_change": "Change the password to a new random one",
+        "boards.accounts.do_own": "Change the password to one you choose",
+        "boards.accounts.reading": "Reading the accounts of {label}...",
+        "boards.accounts.changing": "Bringing the new password to {label}...",
+        "boards.accounts.shown": "The password of {account} on {label}. It is only for sudo there; the framework signs "
+                                 "in with its key. That you read it is in the audit log.",
+        "boards.accounts.shown_waiting": "The changed password of {account} on {label}. The board does not have it "
+                                         "yet: it gets it at the next contact.",
+        "boards.accounts.type_title": "New password of {account}",
+        "boards.accounts.type": "New password ({least} to {most} characters, no spaces):",
+        "boards.accounts.type_again": "The same password again:",
+        "boards.accounts.type_differs": "The two entries differ. Nothing was changed.",
+        "boards.accounts.type_refused": "This password does not fit: it needs {least} to {most} characters, only "
+                                        "ASCII letters, digits and punctuation, no spaces. Nothing was changed.",
+        "boards.accounts.changed": "The board {label} has the new password.",
+        "boards.accounts.changed_waits": "The new password is kept. {label} did not get it yet; the next contact "
+                                         "brings it there. Until then the old one is valid.",
+        "boards.accounts.failed.vault": "Your vault does not open, so there is no password to show or change.",
+        "boards.accounts.failed.none": "Your vault holds no password of the framework's own account for this board.",
+        "boards.accounts.failed.audit": "This could not be written to the audit log. Nothing was shown or changed.",
+        "boards.accounts.failed.store": "Your vault did not keep the new password. Nothing was changed.",
         # the board's system packages (runtime/device/board_packages.py; `llmcf device package`)
         "boards.btn.packages": "Board packages...",
         "boards.packages.title": "System packages of {label}",
@@ -1088,6 +1151,7 @@ TEXTS = {
         "boards.edit.data.limits": "gemessene Grenzen",
         "boards.edit.data.runtime": "deployte Laufzeit",
         "boards.edit.data.deploy_record": "Deploy-Eintrag",
+        "boards.edit.data.password": "Passwort des eigenen Kontos des Frameworks",
         "boards.edit.data.tested_on": "Benchmark-Ergebnisse (\"getestet auf\")",
         "boards.edit.record_failed": "Die known_hosts-Datei des Frameworks enthält die Änderung, aber der Eintrag des "
                                      "Boards konnte nicht geschrieben werden: füge das Board erneut hinzu (Vertrautes "
@@ -1303,6 +1367,75 @@ TEXTS = {
                                  "schreibt jedes Stellen ins Audit-Log. Du kannst das in den Einstellungen des Boards "
                                  "ändern.",
         "boards.btn.packages": "Pakete des Boards...",
+        # llmcfs eigene Konten auf dem Board (runtime/device/board_accounts.py; `llmcf device accounts`)
+        "boards.btn.accounts": "Konten...",
+        "boards.accounts.title": "Konten des Frameworks auf {label}",
+        "boards.accounts.signs_in_own": "Das Framework meldet sich mit seinem eigenen Konto {account} an.",
+        "boards.accounts.signs_in_person": "Das Framework meldet sich mit deinem Konto {user} an.",
+        "boards.accounts.not_trusted": "Dieses Board steht nicht in deiner Liste der vertrauten Boards.",
+        "boards.accounts.password_there": "Das Passwort von {account} für sudo auf diesem Board liegt in deinem "
+                                          "Tresor.",
+        "boards.accounts.password_gone": "Dein Tresor hat kein Passwort von {account} für dieses Board. Scanne das "
+                                         "Board noch einmal mit deinem eigenen Passwort, dann wird das Konto neu "
+                                         "eingerichtet.",
+        "boards.accounts.password_waits": "Das Passwort von {account} wurde hier geändert; das Board bekommt es beim "
+                                          "nächsten Kontakt. Bis dahin gilt dort das alte.",
+        "boards.accounts.password_refused": "Das Board hat weder das neue noch das alte Passwort von {account} "
+                                            "angenommen; jemand hat es also dort geändert. Scanne das Board noch "
+                                            "einmal mit deinem eigenen Passwort, dann wird das Konto neu eingerichtet.",
+        "boards.accounts.not_read": "Das Board hat noch nicht gesagt, welche Konten des Frameworks es hat: Das wird "
+                                    "bei jedem Kontakt gelesen, auf einem Board mit dem Root-Helfer des Frameworks.",
+        "boards.accounts.read_at": "Was das Board beim letzten Kontakt gesagt hat ({at}):",
+        "boards.accounts.state_ours": "{account}: vorhanden, vom Framework angelegt",
+        "boards.accounts.state_foreign": "{account}: vorhanden, aber nicht vom Framework angelegt; es wird nie "
+                                         "angefasst",
+        "boards.accounts.state_none": "{account}: nicht vorhanden",
+        "boards.accounts.used_by": "{account} wird benutzt von: {uses}",
+        "boards.accounts.the_runtime": "der einzelnen Runtime",
+        "boards.accounts.nobody": "niemandem",
+        "boards.accounts.all_right": "Ihre Dateien gehören, wem sie sollen.",
+        "boards.accounts.place_wrong": "Nicht wie vorgesehen: {place} gehört einem anderen Konto, oder andere dürfen "
+                                       "es ändern.",
+        "boards.accounts.place_missing": "Nicht wie vorgesehen: {place} fehlt.",
+        "boards.accounts.place.deploy-home": "der Home-Ordner von llmcf-deploy",
+        "boards.accounts.place.deploy-work": "ein Arbeitsordner von llmcf-deploy",
+        "boards.accounts.place.deploy-key": "die Schlüsselzeile des Frameworks",
+        "boards.accounts.place.deploy-sudo": "die Datei mit den sudo-Regeln von llmcf-deploy",
+        "boards.accounts.place.deploy-person": "die Datei, die sagt, wem das Board gehört",
+        "boards.accounts.place.engine-home": "der Home-Ordner von llmcf-engine",
+        "boards.accounts.place.engine-key": "der Schlüssel des Modellservers",
+        "boards.accounts.place.engine-program": "das Programm llmcf-run",
+        "boards.accounts.place.runtime": "eine Datei der installierten Runtime",
+        "boards.accounts.place.models": "der Ordner der Modelle",
+        "boards.accounts.action": "Aktion:",
+        "boards.accounts.do_read": "Den Stand jetzt vom Board lesen",
+        "boards.accounts.do_show": "Das Passwort anzeigen",
+        "boards.accounts.do_change": "Das Passwort in ein neues zufälliges ändern",
+        "boards.accounts.do_own": "Das Passwort in ein selbst gewähltes ändern",
+        "boards.accounts.reading": "Die Konten von {label} werden gelesen...",
+        "boards.accounts.changing": "Das neue Passwort wird auf {label} gebracht...",
+        "boards.accounts.shown": "Das Passwort von {account} auf {label}. Es ist nur für sudo dort; das Framework "
+                                 "meldet sich mit seinem Schlüssel an. Dass du es gelesen hast, steht im Audit-Log.",
+        "boards.accounts.shown_waiting": "Das geänderte Passwort von {account} auf {label}. Das Board hat es noch "
+                                         "nicht: Es bekommt es beim nächsten Kontakt.",
+        "boards.accounts.type_title": "Neues Passwort von {account}",
+        "boards.accounts.type": "Neues Passwort ({least} bis {most} Zeichen, keine Leerzeichen):",
+        "boards.accounts.type_again": "Noch einmal dasselbe Passwort:",
+        "boards.accounts.type_differs": "Die beiden Eingaben sind verschieden. Es wurde nichts geändert.",
+        "boards.accounts.type_refused": "Dieses Passwort passt nicht: Es braucht {least} bis {most} Zeichen, nur "
+                                        "ASCII-Buchstaben, Ziffern und Satzzeichen, keine Leerzeichen. Es wurde nichts "
+                                        "geändert.",
+        "boards.accounts.changed": "Das Board {label} hat das neue Passwort.",
+        "boards.accounts.changed_waits": "Das neue Passwort ist gespeichert. {label} hat es noch nicht bekommen; der "
+                                         "nächste Kontakt bringt es hin. Bis dahin gilt das alte.",
+        "boards.accounts.failed.vault": "Dein Tresor lässt sich nicht öffnen; es gibt also kein Passwort zum Anzeigen "
+                                        "oder Ändern.",
+        "boards.accounts.failed.none": "Dein Tresor hat für dieses Board kein Passwort des eigenen Kontos des "
+                                       "Frameworks.",
+        "boards.accounts.failed.audit": "Das konnte nicht in das Audit-Log geschrieben werden. Es wurde nichts "
+                                        "angezeigt oder geändert.",
+        "boards.accounts.failed.store": "Dein Tresor hat das neue Passwort nicht gespeichert. Es wurde nichts "
+                                        "geändert.",
         "boards.packages.title": "Systempakete von {label}",
         "boards.packages.state": "Letzte Paketlesung: {read_at}\nSystem: {system}\nPaketquellen: {sources}\n"
                                  "Übernommene Board-Preloads: {taken}\n{wanted}\nBei der letzten Lesung fehlend: "

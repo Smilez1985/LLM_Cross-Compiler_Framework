@@ -175,6 +175,11 @@ find, so Mojo reports what the framework recorded, from files only:
   not reach the board or log in, with its reason code and the next step: `device_host_down` (information: nothing
   answered, the board may have been switched off), `device_port_closed`, `device_auth_failed` or
   `device_host_key_changed` (warnings), and when it happened;
+- the framework's own accounts on a board, as the last contact read them: a file of these accounts that is gone or
+  belongs to somebody else than it should, a password your vault does not hold or the board no longer takes (warnings:
+  scan the board again with your own password), and a changed password that still waits for the board (information).
+  Mojo names neither the account nor the file here; **Boards and Devices...** **> Accounts...** and `llm-cli device
+  accounts show` do;
 - what the last deploy saw on the board (an old Qdrant sidecar).
 
 Every contact of the framework with a board records what it found; a later contact that reaches the board and logs

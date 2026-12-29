@@ -1665,7 +1665,8 @@ def test_gui_ssh_probe_sends_the_probe_on_stdin_and_stores_the_profile(qapp, tmp
     assert ok, msg
     # the probe, then the board's clock read over the same login (runtime/device/board_clock.py: reads only)
     assert board.commands[:2] == [rp.PYTHON_CHECK, rp.PYTHON_COMMAND]
-    assert len(board.commands) == 3 and 'printf "now=%s' in board.commands[2]
+    assert len(board.commands) == 4 and "accounts-show" in board.commands[2]
+    assert 'printf "now=%s' in board.commands[3]
     assert not any("/tmp" in c or "chmod" in c or "mktemp" in c for c in board.commands)
     device_id = device_id_for_host_key(ssh_trust.fingerprint(FakeHostKey()))
     assert device_id in msg

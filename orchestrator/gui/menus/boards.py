@@ -146,6 +146,13 @@ CLI_PATHS: Dict[str, str] = {
     "device settings --device-groups": "btn_boards_settings",
     "device clock": "btn_boards_clock",
     "device clock --set": "btn_boards_clock",
+    # llmcf's own accounts there (Accounts...: the state, the password shown and changed)
+    "device accounts": "btn_boards_accounts",
+    "device accounts show": "btn_boards_accounts",
+    "device accounts show --read": "btn_boards_accounts",
+    "device accounts password": "btn_boards_accounts",
+    "device accounts change-password": "btn_boards_accounts",
+    "device accounts change-password --own": "btn_boards_accounts",
     # the board's system packages (Board packages...: the state, Install..., the board preload's Write and Take in)
     "device package": "btn_boards_packages",
     "device package show": "btn_boards_packages",

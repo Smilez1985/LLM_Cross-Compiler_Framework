@@ -10,6 +10,8 @@ person_steps.change_board), the board's data moves from the old device ID to the
   its checks and its last benchmark on the board, and the board's runtime packages)
 - deploy_record: its deploy record (<state dir>/device_deploys.json: the last deploy, what a deploy saw there, the
   last contact's problem)
+- password: the password of llmcf's own account there, in the vault under the device ID (Core/board_passwords.py; only
+  for a board the framework signs in to as that account)
 - tested_on: its benchmark results with the builds of the benchmarked models ("tested on", <build>/device_tests.json
   in every golden-artifact folder)
 
@@ -42,7 +44,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, List, Optional, Sequence
 
 # The kinds of a board's data, in the order they are moved and named.
-KINDS = ("probe", "deploy_settings", "limits", "runtime", "deploy_record", "tested_on")
+KINDS = ("probe", "deploy_settings", "limits", "runtime", "deploy_record", "password", "tested_on")
 _MOVING = ".moving-"   # the runtime folder's temporary name: .<new id>.moving-<random>
 
 
@@ -233,6 +235,38 @@ class _DeployRecord(_Item):
         self.store.drop_deploys(self.old_id)
 
 
+class _Password(_Item):
+    """The passwords of llmcf's own account on the board, kept in the vault under its device ID."""
+    kind = "password"
+
+    def __init__(self, state_dir: Path, old_id: str, new_id: str):
+        self.state_dir, self.old_id, self.new_id = Path(state_dir), old_id, new_id
+        self.vault: Any = None
+
+    def stage(self) -> None:
+        from orchestrator.Core import board_passwords
+        from orchestrator.runtime.device import board_root, own_pairing
+        if not own_pairing.in_use(self.state_dir, self.old_id):
+            return
+        self.vault = board_root.vault_of(self.state_dir)
+        if not board_passwords.has(self.vault, self.old_id):
+            return
+        if board_passwords.has(self.vault, self.new_id):
+            self.state = "kept"
+            return
+        self.state = "staged"   # also when the copy breaks off: undo() removes what was written
+        board_passwords.copy(self.vault, self.old_id, self.new_id)
+
+    def undo(self) -> None:
+        from orchestrator.Core import board_passwords
+        if self.state == "staged":
+            board_passwords.forget(self.vault, self.new_id)
+
+    def finish(self) -> None:
+        from orchestrator.Core import board_passwords
+        board_passwords.forget(self.vault, self.old_id)
+
+
 class _TestedOn(_Item):
     """The board's records in one build's device_tests.json (runtime/device/tested.py, under its lock)."""
     kind = "tested_on"
@@ -282,6 +316,7 @@ class BoardDataMove:
             _Folder("runtime", DeviceRuntimeStore(self.state_dir, old_id).root,
                     DeviceRuntimeStore(self.state_dir, new_id).root),
             _DeployRecord(self.state_dir, old_id, new_id),
+            _Password(self.state_dir, old_id, new_id),
         ] + [_TestedOn(build, old_id, new_id) for build in builds_with_board(output_dirs, old_id)]
         self.staged = False
 
@@ -341,7 +376,8 @@ def _add(kinds: List[str], kind: str) -> None:
 # The kinds in the person's words (English; the GUI shows its own texts, boards.edit.data.<kind>).
 _WORDS = {"probe": "stored probe", "deploy_settings": "deploy settings", "limits": "measured limits",
           "runtime": "deployed runtime",
-          "deploy_record": "deploy record", "tested_on": "benchmark results ('tested on')"}
+          "deploy_record": "deploy record", "password": "password of the framework's own account",
+          "tested_on": "benchmark results ('tested on')"}
 
 
 def kind_words(kinds: Iterable[str], word: Optional[Callable[[str], str]] = None) -> str:

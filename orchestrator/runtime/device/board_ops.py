@@ -32,6 +32,7 @@ from typing import Any, List, Sequence
 from orchestrator.remote import gate
 from orchestrator.remote import openssh_switch  # noqa: F401 - defines the setup steps of the switch to OpenSSH
 from orchestrator.runtime.bundle import gate_ops  # noqa: F401 - defines bundle-run and bundle-kept (the board bundle)
+from orchestrator.runtime.device import board_accounts
 from orchestrator.runtime.device import board_clock  # noqa: F401 - defines clock-read (the board's clock)
 from orchestrator.runtime.device import board_packages  # noqa: F401 - defines package-facts, package-root, package-take
 from orchestrator.remote.gate import define
@@ -258,6 +259,9 @@ define("engine-remove", ("id16",), f"{_AS_ROOT} runtime-remove {{0}}",
 define("runtime-current", (), _const(f"readlink {engine_place.ROOT}/current 2>/dev/null || true"),
        doc="the active root-owned build (reads only)")
 define("engine-list", (), _const(f"{_AS_ROOT} runtime-list"), doc="the older root-owned builds (reads only)")
+define(board_accounts.ACTION, (), _const(f"if [ -x {ROOT_HELPER} ]; then {_AS_ROOT} {board_accounts.ACTION}; fi"),
+       doc="llmcf's own accounts on the board, whether their files belong to whom they should, and who uses them "
+           "(reads only)")
 define("engine-unit", ("path", "uint", "word", "word"), f"{_AS_ROOT} install-unit {{0}} {{1}} {{2}} {{3}}",
        refuse=lambda args: "" if args[3] in ("engine", "person") else "the server runs as engine or person",
        doc="the unit of the root-owned runtime, run by the engines' account or by the calling one")
@@ -604,11 +608,13 @@ def _unit_template() -> str:
 
 def render_root_helper(*, unit_path: str = UNIT_PATH, passwd: str = "/etc/passwd", systemctl: str = "systemctl",
                        window: str = gate.ROOT_WINDOW, person_file: str = gate.PERSON_FILE,
-                       place: engine_place.EnginePaths = engine_place.EnginePaths()) -> str:
+                       place: engine_place.EnginePaths = engine_place.EnginePaths(),
+                       board: gate.BoardPaths = gate.BoardPaths()) -> str:
     """llmcf's root helper (POSIX sh, run with sudo): install-unit MODEL PORT KV writes the one unit for the calling
     account (SUDO_USER, its home from the password file) and the runtime in that home; with engine or person at the
     end the unit of the root-owned runtime (engine_place.ROOT), run by the engines' account or the calling one. enable
-    reloads systemd and enables it, restart restarts it. The actions of engine_place.ROOT_ACTIONS come from there.
+    reloads systemd and enables it, restart restarts it. The actions of engine_place.ROOT_ACTIONS come from there,
+    accounts-show from board_accounts.py.
     Only for llmcf's own account (remote/own_account.py): open-root MINUTES opens the root window (one sudoers rule
     with a deadline), close-root closes it, set-password takes the account's new password from stdin.
     When that account calls, the person whose rights, home and check are meant is the one of `person_file`, which root
@@ -638,8 +644,10 @@ if [ "$user" = {OWN_ACCOUNT} ]; then
 fi
 the_person() {{ [ -n "$person" ] || fail "the board does not say whose it is: pair it again"; }}
 {engine}
+{board_accounts.show_sh(place, board)}
 case ${{1-}} in
 {engine_place.root_cases_sh()}
+{board_accounts.CASE_SH}
   install-unit)
     [ $# -eq 4 ] || [ $# -eq 5 ] || fail "install-unit MODEL PORT KV [engine|person]"
     model=$2; port=$3; kv=$4; root=$home/{INSTALL_REL}
@@ -742,7 +750,7 @@ def sudoers_text(user: str) -> str:
     if not valid_user(user):
         raise ValueError("the sudo rules are for an unprivileged account name, never root")
     actions = ", ".join(f"{ROOT_HELPER} {a}" for a in ("install-unit *", "enable", "restart",
-                                                          *engine_place.ROOT_ACTIONS))
+                                                       board_accounts.ACTION, *engine_place.ROOT_ACTIONS))
     return (f"# llmcf: the root actions of the LLM Cross-Compiler Framework for {user} (generated; nothing else).\n"
             f"{user} ALL=(root) NOPASSWD: {actions}\n"
             f"{user} ALL=({engine_place.ENGINE}) NOPASSWD: {engine_place.RUN}\n")
@@ -750,13 +758,14 @@ def sudoers_text(user: str) -> str:
 
 def own_sudoers_text() -> str:
     """The sudoers file of llmcf's own account. Without its password: the server's restart, the closing of the window,
-    what only reads (the older builds, the check as the person's account, the plans and the status of llmcf-install, a
-    harness run's output and its stop) and llmcf-run as the engines' account, never as root. With it: the opening of the
-    window and a new password. Every use asks for the password again."""
+    what only reads (llmcf's accounts, the older builds, the check as the person's account, the plans and the status
+    of llmcf-install, a harness run's output and its stop) and llmcf-run as the engines' account, never as root.
+    With it: the opening of the window and a new password. Every use asks for the password again."""
     from orchestrator.runtime.bundle import installer as inst
     install = f"{gate.LIBEXEC_DIR}/{inst.ROOT_HELPER_FILE}"
     ask = ", ".join(f"{ROOT_HELPER} {a}" for a in ("open-root *", "set-password"))
-    free = ", ".join([*(f"{ROOT_HELPER} {a}" for a in ("restart", "close-root", "runtime-list", "person-check *")),
+    free = ", ".join([*(f"{ROOT_HELPER} {a}" for a in ("restart", "close-root", board_accounts.ACTION, "runtime-list",
+                                                      "person-check *")),
                       *(f"{install} {a} *" for a in ("plan", "status", "plan-uninstall", "harness-read",
                                                      "harness-records", "harness-stop",
                                                      f"{inst.PACKAGE_ACTION} plan"))])

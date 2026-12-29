@@ -12,7 +12,8 @@ the person's list (WP7), which it opens at a terminal when one exists, never by 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Sequence, Tuple
 
-from orchestrator.Core.mojo.checks import (check_calibration, check_chat_feed, check_community, check_dependencies,
+from orchestrator.Core.mojo.checks import (check_board_passwords, check_calibration, check_chat_feed,
+                                           check_community, check_dependencies,
                                            check_devices, check_disk, check_docker, check_doorbell, check_knowledge,
                                            check_load, check_logs,
                                            check_python, check_runtime, check_runtime_layer, check_secrets,
@@ -28,7 +29,7 @@ DEFAULT_CHECKS: List[Check] = [check_python, check_docker, check_load, check_log
                                check_user_state, check_secrets, check_store_service, check_tool_policy, check_chat_feed,
                                check_calibration, check_community, check_dependencies, check_versions,
                                check_knowledge, check_runtime, check_runtime_layer, check_doorbell,
-                               check_devices]
+                               check_board_passwords, check_devices]
 # What Mojo Miracle can do with a finding (outcomes of MiracleEntry); "not_done" carries the verdict's reason.
 MIRACLE_OUTCOMES = ("repaired", "still_present", "already_fixed", "plan_changed", "failed", "not_done", "declined")
 

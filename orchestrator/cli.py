@@ -12099,6 +12099,120 @@ def _package_scope(bundle: Optional[str]) -> str:
     return bundle or board_packages.BOARD_SCOPE
 
 
+@device.group('accounts')
+def device_accounts():
+    """llmcf's own accounts on a board: which are there, and the password of the one the framework signs in with"""
+    pass
+
+
+def _contact_board(ctx: FrameworkContext, state_dir: Path, store, device_id: str) -> None:
+    """One contact with the stored board (exits when it cannot be reached): what every contact does, nothing else
+    (runtime/device/contact.py: it brings a changed password there and reads the accounts)."""
+    _package_session(ctx, state_dir, store, device_id, "accounts").close()
+
+
+def _say_accounts(state_dir: Path, device_id: str) -> None:
+    from orchestrator.runtime.device import board_accounts
+    view = board_accounts.overview(state_dir, device_id)
+    for line in board_accounts.lines(view, "en"):
+        console.print(escape(line))
+
+
+def _password_step(ctx: FrameworkContext, state_dir: Path, step, *args):
+    """One of the person's steps of runtime/device/own_password.py; exits with the reason when it did nothing."""
+    from orchestrator.runtime.device import own_password
+    from orchestrator.utils.localization import ui_text
+    try:
+        return step(state_dir, *args, via="cli", audit=_device_audit(ctx, state_dir))
+    except own_password.PasswordRefused:
+        reason = ui_text("boards.accounts.type_refused", "en", least=own_password.MIN_LENGTH,
+                         most=own_password.MAX_LENGTH)
+    except own_password.PasswordStepFailed as e:
+        reason = ui_text(f"boards.accounts.failed.{e.kind}", "en")
+    console.print(f"[red]{escape(reason)}[/red]")
+    sys.exit(1)
+
+
+def _person_at_the_terminal() -> None:
+    """Exits unless a person reads this: a password never goes into a pipe or a file."""
+    try:
+        reads = _interactive() and sys.stdout is not None and sys.stdout.isatty()
+    except (AttributeError, ValueError):
+        reads = False
+    if not reads:
+        console.print("[red]This needs you at a terminal: a password is never written into a pipe or a file. Nothing "
+                      "was shown or changed.[/red]")
+        sys.exit(1)
+
+
+def _print_password(key: str, label: str, password: str) -> None:
+    """The password on the terminal only; no console record, no log."""
+    from orchestrator.runtime.device.own_pairing import ACCOUNT
+    from orchestrator.utils.localization import ui_text
+    console.print(escape(ui_text(key, "en", account=ACCOUNT, label=label)))
+    click.echo(password)
+
+
+@device_accounts.command('show')
+@click.argument('device_name', metavar='DEVICE')
+@click.option('--read', 'read_now', is_flag=True, help="Read them from the board now (over SSH; a changed password "
+                                                       "that still waits is brought there)")
+@pass_context
+def device_accounts_show(ctx: FrameworkContext, device_name: str, read_now: bool):
+    """Show which account the framework signs in with, which accounts of llmcf the board has, who uses them, whether
+    their files belong to whom they should, and whether the vault holds the password. Never the password."""
+    state_dir, store, device_id, _profile = _device_context(ctx, device_name)
+    if read_now:
+        _contact_board(ctx, state_dir, store, device_id)
+    _say_accounts(state_dir, device_id)
+
+
+@device_accounts.command('password')
+@click.argument('device_name', metavar='DEVICE')
+@pass_context
+def device_accounts_password(ctx: FrameworkContext, device_name: str):
+    """Show the password of the framework's own account on a board, for sudo there. Only at a terminal; that you read
+    it is written to the audit log."""
+    from orchestrator.runtime.device import own_password
+    state_dir, _store, device_id, _profile = _device_context(ctx, device_name)
+    _person_at_the_terminal()
+    shown = _password_step(ctx, state_dir, own_password.show_board_password, device_id)
+    _print_password("boards.accounts.shown", device_id, shown.now)
+    if shown.waiting:
+        _print_password("boards.accounts.shown_waiting", device_id, shown.waiting)
+
+
+@device_accounts.command('change-password')
+@click.argument('device_name', metavar='DEVICE')
+@click.option('--own', 'own', is_flag=True, help="Type the new password yourself (without it: a new random one)")
+@pass_context
+def device_accounts_change_password(ctx: FrameworkContext, device_name: str, own: bool):
+    """Change the password of the framework's own account on a board. The board gets it at once when it answers, else
+    at the next contact; until then the old one stays valid there and in the vault."""
+    from orchestrator.runtime.device import board_accounts, own_password
+    from orchestrator.utils.localization import ui_text
+    state_dir, store, device_id, _profile = _device_context(ctx, device_name)
+    _person_at_the_terminal()
+    typed = click.prompt(ui_text("boards.accounts.type", "en", least=own_password.MIN_LENGTH,
+                                 most=own_password.MAX_LENGTH).rstrip(":"), hide_input=True,
+                         confirmation_prompt=True) if own else None
+    new = _password_step(ctx, state_dir, own_password.change_board_password, device_id, typed)
+    if not own:
+        _print_password("boards.accounts.shown_waiting", device_id, new)
+    try:
+        _contact_board(ctx, state_dir, store, device_id)
+    except SystemExit:   # the board was not reached, and why was said: the change is kept
+        console.print("[yellow]" + escape(ui_text("boards.accounts.changed_waits", "en", label=device_id))
+                      + "[/yellow]")
+        return
+    view = board_accounts.overview(state_dir, device_id)
+    if view.refused:
+        _say_accounts(state_dir, device_id)
+        sys.exit(1)
+    console.print(escape(ui_text("boards.accounts.changed_waits" if view.waits else "boards.accounts.changed", "en",
+                                 label=device_id)))
+
+
 @device.group('package')
 def device_package():
     """System packages on a board: the packages a bundle names and the clock keeper fake-hwclock, through

@@ -583,7 +583,9 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   with Dropbear the password also signs in over SSH, since Dropbear cannot refuse that for one account; its length is
   the protection. `llmcf-deploy` may not use Docker, so a package with Docker images goes to the board with your own
   account and password. A scan with your password (`llm-cli scan --device` or Builder tab > **Scan / Import...**)
-  sets the account up again, with a new password.
+  sets the account up again, with a new password. **Boards > Boards and Devices...** **> Accounts...** and `llm-cli
+  device accounts` show the framework's accounts on a board, show you that password again and change it
+  ([CLI](CLI_Usage.md#device-accounts)); a change reaches the board at once or at the next contact with it.
 - **Package:** a ZIP with the model file, the build's manifest and model card, `checksums.sha256` and a generated
   `deploy.sh`. Only model files are deployed (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`, `.bin`); a
   build with several weight files is refused.
@@ -1691,7 +1693,7 @@ In the chat (GUI) and with `llm-cli ditto ask`, Ditto can use the same tools as 
 | `report_cannot_do` | read | Report that a task cannot be done, with the reason; the framework checks the reason against its own state |
 | `get_job_status` | read | State, progress and result of a long operation other than a build (a job); waits with `wait_seconds` |
 | `cancel_job` | local write | Stop a job (its own jobs without a question, another caller's only after one) |
-| `list_devices` | read | The devices you trusted and paired in the GUI or the CLI, by your label, with host key fingerprint and whether they are usable |
+| `list_devices` | read | The devices you trusted and paired in the GUI or the CLI, by your label, with host key fingerprint, whether they are usable and whether the framework signs in with its own account or with yours |
 | `create_deploy_package` | local write | Package a built model for a target's device profile (a job; images only digest-pinned or built here) |
 | `deploy_to_device` | external | Copy a package to a trusted, paired device and run its `deploy.sh` (always asked; the question shows the host key and the package hash; a job) |
 | `build_local_runtime` | local write | Optional, hidden until enabled: build llama-server for this computer from the pinned commit (a job; never prebuilt) |

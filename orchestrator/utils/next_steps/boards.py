@@ -20,6 +20,7 @@ MOUSE_LABELS = {
     "btn_boards_verify": (_BOARDS, "boards.btn.verify"),
     "btn_boards_check": (_BOARDS, "boards.btn.check"),
     "btn_boards_packages": (_BOARDS, "boards.btn.packages"),
+    "btn_boards_accounts": (_BOARDS, "boards.btn.accounts"),
 }
 
 STEPS = (
@@ -49,6 +50,9 @@ STEPS = (
          window="boards", target="btn_boards_verify"),
     Step("board.check", cli="mojo --board", cli_args=("--board", "{device}"), params={"device": _DEVICE},
          tool="run_mojo_oracle", window="mojo", target="btn_mojo_check_board", runnable=True),
+    # llmcf's own accounts on the board and the password of the one it signs in with (board_accounts.py)
+    Step("board.accounts", cli="device accounts show", cli_args=("{device}",), params={"device": _DEVICE},
+         person_only="permission", window="boards", target="btn_boards_accounts"),
     # the board's system packages (runtime/device/board_packages.py): the person installs them after the plan; an AI
     # only proposes it
     Step("board.packages", cli="device package install", cli_args=("{device}",), params={"device": _DEVICE},
@@ -92,6 +96,10 @@ TEXTS = {
                                "myboard.local try its IP address",
         "step.board.ssh_enable": "Switch the remote login (SSH) on",
         "step.board.login": "Check the board's user name and password",
+        "step.board.accounts": "Look at the framework's accounts on the board",
+        "step.board.accounts.what": "Shows which accounts the framework has on board {device}, whether their files are "
+                                    "as they should be and whether the vault holds the password. It changes nothing.",
+        "step.board.accounts.why": "Something about the framework's accounts on this board needs a look.",
         "step.board.packages": "Install the board's system packages (the plan first, then your yes)",
         "step.board.packages.what": "Shows which packages and dependencies would come on board {device} and from "
                                     "where, and installs them as root through llmcf-install after your yes.",
@@ -121,6 +129,10 @@ TEXTS = {
                                "myboard.local seine IP-Adresse versuchen",
         "step.board.ssh_enable": "Die Fernanmeldung (SSH) einschalten",
         "step.board.login": "Benutzernamen und Passwort des Boards prüfen",
+        "step.board.accounts": "Die Konten des Frameworks auf dem Board ansehen",
+        "step.board.accounts.what": "Zeigt, welche Konten das Framework auf dem Board {device} hat, ob ihre Dateien so "
+                                    "sind, wie sie sollen, und ob der Tresor das Passwort hat. Es ändert nichts.",
+        "step.board.accounts.why": "Etwas an den Konten des Frameworks auf diesem Board muss angesehen werden.",
         "step.board.packages": "Die Systempakete des Boards installieren (zuerst der Plan, dann dein Ja)",
         "step.board.packages.what": "Zeigt, welche Pakete und Abhängigkeiten auf das Board {device} kämen und woher, "
                                     "und installiert sie nach deinem Ja als root über llmcf-install.",
