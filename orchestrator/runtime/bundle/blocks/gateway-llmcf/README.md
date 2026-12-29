@@ -77,6 +77,6 @@ Licence: the gateway is the framework's (MIT); the model's licence is named in t
   depends on the model and the picture).
 - `upstream_port`, `ctx_size`: set by the bundle from the llm component (its port and context size); `stt_port` from
   the whisper component, `vision_port` and `vision_ctx_size` from the vision component (0: none).
-- `autostart` (no): with yes, the root actions create_user, install_unit and set_cgroup with `user` (llmcf) and
+- `autostart` (no): with yes, the root actions create_user, install_unit and set_cgroup with `user` (llmcf-engine) and
   `memory_limit_mb` (64, plus room for the audio uploads and images in flight, or derived from the gateway's
   measurement on the board); llmcf-install carries them out.

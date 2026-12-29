@@ -1852,7 +1852,7 @@ start:
 | `threads` | a whole number (0: the program decides) | 0 to 512 |
 | `memory_mb` | a whole number of MB | 16 to 1048576 |
 | `bool` | yes/no, true/false, on/off, 1/0 | |
-| `user` | an account name (lower-case letters, digits, '_', '.', '-'), never root | never shown to an AI |
+| `user` | an account name (lower-case letters, digits, '_', '.', '-'), never root; the engines' and the gateway's default is `llmcf-engine` | never shown to an AI |
 | `word` | letters, digits, '.', '_' and '-' (not starting with '.' or '-') | |
 | `choice` | one of `choices` | |
 | `file` | a file name in the component's folder | |

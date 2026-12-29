@@ -1671,9 +1671,8 @@ mod tests {
         assert!(parse_entry("1\tuser-created\tllmcf").is_some());
         assert!(parse_entry("2\tfile-made\tetc/systemd/system/llmcf-llm.service\t-").is_some());
         assert!(parse_entry("2\tfile-made\tetc/systemd/system/llmcf-llm.service.d/llmcf-cgroup.conf\t3").is_some());
-        assert!(
-            parse_entry("2\tfile-made\tvar/lib/llmcf/home/llmcf/.config/llm-framework/llama-server.key\t-").is_some()
-        );
+        assert!(parse_entry("2\tfile-made\tvar/lib/llmcf/home/llmcf-engine/.config/llm-framework/llama-server.key\t-")
+            .is_some());
         for bad in [
             "1\tuser-created\troot",
             "1\tfile-made\tetc/passwd\t-",
@@ -1691,17 +1690,17 @@ mod tests {
     #[test]
     fn the_control_files_name_exactly_the_account_and_the_units() {
         let units = vec!["llmcf-llm.service".to_string(), "llmcf-stt.service".to_string()];
-        let rule = polkit_text("b1", "llmcf", &units);
-        assert!(rule.contains("subject.user == \"llmcf\""), "{rule}");
+        let rule = polkit_text("b1", "llmcf-engine", &units);
+        assert!(rule.contains("subject.user == \"llmcf-engine\""), "{rule}");
         assert!(rule.contains("(unit == \"llmcf-llm.service\" || unit == \"llmcf-stt.service\")"), "{rule}");
         assert!(rule.contains("verb == \"start\" || verb == \"stop\" || verb == \"restart\""), "{rule}");
         assert!(rule.contains("\n    if (action.id == \"org.freedesktop.systemd1.manage-units\""), "{rule}");
         assert!(!rule.contains('*'));
-        let sudoers = sudoers_text("b1", "llmcf", &units, "/usr/bin/systemctl");
+        let sudoers = sudoers_text("b1", "llmcf-engine", &units, "/usr/bin/systemctl");
         let lines: Vec<&str> = sudoers.lines().filter(|l| !l.starts_with('#')).collect();
         assert_eq!(lines.len(), 6);
-        assert_eq!(lines[0], "llmcf ALL=(root) NOPASSWD: /usr/bin/systemctl start llmcf-llm.service");
-        assert_eq!(lines[5], "llmcf ALL=(root) NOPASSWD: /usr/bin/systemctl restart llmcf-stt.service");
+        assert_eq!(lines[0], "llmcf-engine ALL=(root) NOPASSWD: /usr/bin/systemctl start llmcf-llm.service");
+        assert_eq!(lines[5], "llmcf-engine ALL=(root) NOPASSWD: /usr/bin/systemctl restart llmcf-stt.service");
         assert!(!sudoers.contains('*') && !sudoers.contains("ALL, ") && !sudoers.contains("!"));
         assert!(polkit_reads_rules("pkaction version 0.106"));
         assert!(polkit_reads_rules("pkaction version 122"));
@@ -1725,15 +1724,15 @@ mod tests {
 
     #[test]
     fn the_unit_is_hardened_and_starts_the_root_copy() {
-        let text = unit_text("b1", "llm", "llmcf");
+        let text = unit_text("b1", "llm", "llmcf-engine");
         for line in [
-            "User=llmcf",
+            "User=llmcf-engine",
             "NoNewPrivileges=yes",
             "ProtectSystem=strict",
             "PrivateTmp=yes",
             "ProtectHome=yes",
             "ExecStart=/bin/sh /var/lib/llmcf/bundle/b1/llm/start.sh",
-            "ReadWritePaths=/var/lib/llmcf/home/llmcf",
+            "ReadWritePaths=/var/lib/llmcf/home/llmcf-engine",
         ] {
             assert!(text.lines().any(|l| l == line), "{line}");
         }

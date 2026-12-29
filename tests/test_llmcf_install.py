@@ -155,7 +155,7 @@ def test_a_bundle_with_root_actions_is_built_only_with_the_helper_and_a_changed_
 
 
 def test_the_report_parser_reads_llmcf_installs_lines():
-    text = ("llmcf-bundle: helper llmcf-install 0.1.0\nllmcf-bundle: would create_user stt user=llmcf\n"
+    text = ("llmcf-bundle: helper llmcf-install 0.1.0\nllmcf-bundle: would create_user stt user=llmcf-engine\n"
             "llmcf-bundle: result=plan changed=0 pending=1 root=1\n")
     report = inst.report(text)
     assert report.helper == "0.1.0" and report.result == "plan" and report.count("would") == 1 and report.ok
@@ -325,7 +325,7 @@ def test_the_root_actions_run_through_llmcf_install_behind_the_gate(tmp_path, he
     applied = run_root(shell, built, "apply")
     assert applied.ok and applied.report.result == "ok", applied.lines()
     unit = unit_path.read_text()
-    assert "User=llmcf\n" in unit and "ProtectSystem=strict\n" in unit and "NoNewPrivileges=yes\n" in unit
+    assert "User=llmcf-engine\n" in unit and "ProtectSystem=strict\n" in unit and "NoNewPrivileges=yes\n" in unit
     copy = tmp_path / "var/lib/llmcf/bundle/voice-test/stt"
     assert (copy / "start.sh").is_file() and (copy / "model.bin").is_file()
     assert "llmcf bundle account" in (tmp_path / "etc/passwd").read_text()
@@ -479,7 +479,7 @@ def test_the_cli_deploy_asks_a_second_time_before_the_root_actions(cli_root_boar
     assert res.code == 0 and "--skip-root" in res.out and not unit.exists(), res.out
     assert invoke_plain("bundle", "deploy", bid, input="y\ny\n").code == 0 and unit.is_file()
     res = invoke_plain("bundle", "uninstall", bid, input="y\ny\n")
-    assert res.code == 0 and "would-remove user-created llmcf" in res.out and not unit.exists(), res.out
+    assert res.code == 0 and "would-remove user-created llmcf-engine" in res.out and not unit.exists(), res.out
     assert "llmcf:" not in (cli_root_board.root / "etc/passwd").read_text()
 
 

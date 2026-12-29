@@ -264,9 +264,9 @@ def test_the_root_actions_follow_the_apply_after_their_own_question_and_the_pass
     monkeypatch.setattr(service, "helper_for", lambda framework, arch, say=None: HelperBuild(
         stand_in, hashlib.sha256(b"#!/bin/sh\n").hexdigest(), "0.1.0", target_of(arch), "test"))
     runs = []
-    answers = {"plan": "llmcf-bundle: would create_user stt user=llmcf\n"
+    answers = {"plan": "llmcf-bundle: would create_user stt user=llmcf-engine\n"
                        "llmcf-bundle: result=plan changed=0 pending=1\n",
-               "apply": "llmcf-bundle: done create_user stt user=llmcf\nllmcf-bundle: result=ok changed=1\n"}
+               "apply": "llmcf-bundle: done create_user stt user=llmcf-engine\nllmcf-bundle: result=ok changed=1\n"}
 
     def run_root_on_board(open_session, built, action, *, password="", say=None, **_clock):
         runs.append((action, password, threading.current_thread() is threading.main_thread()))

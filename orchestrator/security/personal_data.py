@@ -41,8 +41,9 @@ CODE_KINDS = ("address", "e-mail address", "home folder", "AI sandbox path")
 DOC_NETWORKS = ["192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24", "2001:db8::/32"]
 WELL_KNOWN_ADDRESSES = {"8.8.8.8", "1.1.1.1"}
 # Account names in home paths that are no person's: defaults of CI runners and board images, the framework's own
-# account, and placeholders.
-DEFAULT_ACCOUNTS = {"runner", "pi", "dietpi", "ubuntu", "llmcf", "...", "<name>", "<user>"}
+# accounts, and placeholders.
+DEFAULT_ACCOUNTS = {"runner", "pi", "dietpi", "ubuntu", "llmcf", "llmcf-engine", "llmcf-deploy", "...", "<name>",
+                    "<user>"}
 # E-mail addresses the blueprint lists itself (none today).
 PROJECT_EMAILS: Set[str] = set()
 _V4 = re.compile(r"(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(/\d{1,2})?(?![\w.]*\d)")
@@ -86,7 +87,8 @@ SSH_REMOTE_HOSTS = {"github.com", "gitlab.com"}
 EXAMPLE_ACCOUNTS = {
     "jane", "john", "jroe", "jane.doe", "alice", "alice-private", "bob", "carol", "dave", "erin", "eve", "frank",
     "pat", "jenny", "ann", "first", "o'brien", "o'neil", "someone", "other", "me", "user", "example-user", "u", "x",
-    "a", "board", "pi", "radxa", "dietpi", "llmcf", "lcf", "runner", "ubuntu", "public", "default",
+    "a", "board", "pi", "radxa", "dietpi", "llmcf", "llmcf-engine", "llmcf-deploy", "lcf", "runner", "ubuntu", "public",
+    "default",
 }
 # A placeholder instead of an account: <name>, {ACCOUNT}, $USER, %USERNAME%, ..., a glob or a regex.
 _PLACEHOLDER_START = tuple("<{$%*.[(|~-")

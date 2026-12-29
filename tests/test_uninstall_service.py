@@ -1,9 +1,8 @@
 """The service the installer set up (llmcf-store) in the install manifest, and its removal: written down by both
 installers as the framework's own (`service`), removed by the uninstaller always with the installation, before the
-questions and without one of its own (decided by the maintainer on 2026-12-15: "der uninstaller soll den dienst immer
-entfernen"). Only the framework's own service can be named. The tests choose the system with uc._on_windows, never
-by changing os.name, which pathlib reads as well (on Windows a Path made then is a PosixPath, which cannot be made
-there)."""
+questions and without one of its own (decided by the maintainer on 2026-12-15). Only the framework's own service can
+be named. The tests choose the system with uc._on_windows, never by changing os.name, which pathlib reads as well (on
+Windows a Path made then is a PosixPath, which cannot be made there)."""
 
 from pathlib import Path
 

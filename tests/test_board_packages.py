@@ -640,7 +640,7 @@ def test_a_blocks_system_packages_become_the_bundles_first_root_action(tmp_path)
         with pytest.raises(ValueError):
             RootAction(action="install_package", component="stt", **bad_fields)
     with pytest.raises(ValueError, match="only install_package"):
-        RootAction(action="create_user", component="stt", user="llmcf", packages=("libgomp1",))
+        RootAction(action="create_user", component="stt", user="llmcf-engine", packages=("libgomp1",))
 
 
 # --- the CLI and the Boards window -------------------------------------------------------------------------------------

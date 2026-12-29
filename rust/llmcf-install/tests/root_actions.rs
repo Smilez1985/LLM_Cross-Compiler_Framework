@@ -226,7 +226,7 @@ impl Board {
             "board": {"device_id": "0123456789abcdef", "os": "linux", "arch": "aarch64", "init_system": "systemd"},
             "components": [{"id": "llm", "kind": "llm", "block": "llm-llama-server", "block_version": "1.0.0",
                             "block_sha256": "a".repeat(64), "block_trust": "framework", "keygen": true,
-                            "variables": {"autostart": true, "user": "llmcf"},
+                            "variables": {"autostart": true, "user": "llmcf-engine"},
                             "files": [file("runtime.tar.gz", &runtime, "runtime"), file("model.gguf", &model, "model"),
                                       file("llmcf-limits.conf", &conf, "config")],
                             "start": {"program": "runtime/0123456789abcdef/llama-server.sh", "args": ["serve"]}}],
@@ -248,7 +248,7 @@ impl Board {
         manifest["components"].as_array_mut().unwrap().push(serde_json::json!({
             "id": "gateway", "kind": "gateway", "block": "gateway-llmcf", "block_version": "1.0.0",
             "block_sha256": "b".repeat(64), "block_trust": "framework",
-            "variables": {"autostart": true, "user": "llmcf"},
+            "variables": {"autostart": true, "user": "llmcf-engine"},
             "files": [{"name": "llmcf-gateway", "sha256": sha(&program), "size": program.len(), "mode": "0755",
                        "role": "program", "source": "bundle"}],
             "start": {"program": "llmcf-gateway", "args": ["serve"]}}));
@@ -289,8 +289,8 @@ impl Drop for Board {
 
 fn autostart() -> serde_json::Value {
     serde_json::json!([
-        {"action": "create_user", "component": "llm", "user": "llmcf"},
-        {"action": "install_unit", "component": "llm", "unit": "llmcf-llm.service", "user": "llmcf"},
+        {"action": "create_user", "component": "llm", "user": "llmcf-engine"},
+        {"action": "install_unit", "component": "llm", "unit": "llmcf-llm.service", "user": "llmcf-engine"},
         {"action": "set_cgroup", "component": "llm", "unit": "llmcf-llm.service", "memory_max_mb": 1024,
          "memory_high_mb": 960, "cpu_weight": 200, "oom_score_adj": 500},
         {"action": "place_root_file", "component": "llm", "place": "sysctl", "file": "llmcf-limits.conf"}])
@@ -306,16 +306,18 @@ fn plan_apply_again_status_rollback_and_uninstall() {
     b.deploy(autostart());
     let (code, out) = b.run("plan");
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("llmcf-bundle: would create_user llm user=llmcf"), "{out}");
+    assert!(out.contains("llmcf-bundle: would create_user llm user=llmcf-engine"), "{out}");
     assert!(last(&out).starts_with("llmcf-bundle: result=plan changed=0 pending=4"), "{out}");
-    assert!(!b.passwd().contains("llmcf:"), "a plan changes nothing");
+    assert!(!b.passwd().contains("llmcf-engine:"), "a plan changes nothing");
 
     let (code, out) = b.run("apply");
     assert_eq!(code, 0, "{out}");
     assert!(last(&out).starts_with("llmcf-bundle: result=ok changed="), "{out}");
-    assert!(b.passwd().contains("llmcf:x:990:990:llmcf bundle account:/var/lib/llmcf/home/llmcf:/usr/sbin/nologin"));
+    assert!(b
+        .passwd()
+        .contains("llmcf-engine:x:990:990:llmcf bundle account:/var/lib/llmcf/home/llmcf-engine:/usr/sbin/nologin"));
     let unit = fs::read_to_string(b.unit()).unwrap();
-    assert!(unit.contains("User=llmcf\n") && unit.contains("ProtectSystem=strict\n"));
+    assert!(unit.contains("User=llmcf-engine\n") && unit.contains("ProtectSystem=strict\n"));
     assert!(unit.contains(&format!("ExecStart=/bin/sh /var/lib/llmcf/bundle/{BID}/llm/start.sh\n")));
     let dropin = fs::read_to_string(b.p("etc/systemd/system/llmcf-llm.service.d/llmcf-cgroup.conf")).unwrap();
     assert!(dropin.contains("MemoryMax=1024M\n") && dropin.contains("CPUWeight=200\n"));
@@ -327,7 +329,7 @@ fn plan_apply_again_status_rollback_and_uninstall() {
     assert!(copy.join("runtime/0123456789abcdef/llama-server.sh").is_file());
     assert_eq!(fs::metadata(copy.join("model.gguf")).unwrap().mode() & 0o777, 0o640);
     assert_eq!(
-        fs::read(b.p("var/lib/llmcf/home/llmcf/.config/llm-framework/llama-server.key")).unwrap(),
+        fs::read(b.p("var/lib/llmcf/home/llmcf-engine/.config/llm-framework/llama-server.key")).unwrap(),
         b"key-of-the-runtime\n"
     );
     let calls = fs::read_to_string(b.p("calls.log")).unwrap();
@@ -339,17 +341,17 @@ fn plan_apply_again_status_rollback_and_uninstall() {
     let (code, out) = b.run("apply");
     assert_eq!(code, 0, "{out}");
     assert_eq!(last(&out), "llmcf-bundle: result=ok changed=0 everything was in place already (nothing changed)");
-    assert!(out.contains("llmcf-bundle: already install_unit llm user=llmcf unit=llmcf-llm.service"), "{out}");
+    assert!(out.contains("llmcf-bundle: already install_unit llm user=llmcf-engine unit=llmcf-llm.service"), "{out}");
     let (code, out) = b.run("status");
     assert_eq!((code, last(&out)), (0, "llmcf-bundle: result=installed changed=0 root=4"), "{out}");
 
     let (code, out) = b.run("plan-uninstall");
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("llmcf-bundle: would-remove user-created llmcf"), "{out}");
+    assert!(out.contains("llmcf-bundle: would-remove user-created llmcf-engine"), "{out}");
 
     let (code, out) = b.run("rollback");
     assert_eq!(code, 0, "{out}");
-    assert!(!b.unit().exists() && !b.passwd().contains("llmcf:") && !copy.exists(), "{out}");
+    assert!(!b.unit().exists() && !b.passwd().contains("llmcf-engine:") && !copy.exists(), "{out}");
     assert!(!b.p("etc/sysctl.d/llmcf-limits.conf").exists());
     assert!(fs::read_to_string(b.p("calls.log")).unwrap().contains("systemctl disable --now llmcf-llm.service\n"));
     let (_c, out) = b.run("rollback");
@@ -360,7 +362,7 @@ fn plan_apply_again_status_rollback_and_uninstall() {
     let (code, out) = b.run("uninstall");
     assert_eq!((code, last(&out)), (0, "llmcf-bundle: result=ok changed=7 the root part was uninstalled"), "{out}");
     assert!(!b.p(&format!("var/lib/llmcf/install/{BID}")).exists());
-    assert!(!b.passwd().contains("llmcf:") && !b.unit().exists());
+    assert!(!b.passwd().contains("llmcf-engine:") && !b.unit().exists());
     let (code, out) = b.run("uninstall");
     assert_eq!((code, last(&out).starts_with("llmcf-bundle: result=absent")), (0, true), "{out}");
 }
@@ -392,7 +394,7 @@ fn a_changed_or_foreign_signature_is_refused_and_nothing_changes() {
     let (code, out) = b.run("apply");
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("not signed with the framework's signing key"), "{out}");
-    assert!(!b.passwd().contains("llmcf:") && !b.unit().exists());
+    assert!(!b.passwd().contains("llmcf-engine:") && !b.unit().exists());
 }
 
 #[test]
@@ -415,7 +417,7 @@ fn a_signer_others_may_change_or_one_in_the_home_folder_is_never_trusted() {
     let (code, out) = b.run("apply");
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("no root-owned signing key"), "{out}");
-    assert!(!b.passwd().contains("llmcf:"));
+    assert!(!b.passwd().contains("llmcf-engine:"));
 }
 
 #[test]
@@ -436,14 +438,14 @@ fn an_account_llmcf_did_not_make_is_never_taken_over() {
     let b = Board::new();
     b.deploy(autostart());
     let mut passwd = b.passwd();
-    passwd.push_str("llmcf:x:1001:1001:Someone:/home/llmcf:/bin/sh\n");
+    passwd.push_str("llmcf-engine:x:1001:1001:Someone:/home/llmcf-engine:/bin/sh\n");
     fs::write(b.p("etc/passwd"), &passwd).unwrap();
     let (code, out) = b.run("apply");
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("did not make; it is never taken over"), "{out}");
     assert!(!b.unit().exists());
     // an account with uid 0
-    fs::write(b.p("etc/passwd"), b.passwd().replace("llmcf:x:1001:1001", "llmcf:x:0:0")).unwrap();
+    fs::write(b.p("etc/passwd"), b.passwd().replace("llmcf-engine:x:1001:1001", "llmcf-engine:x:0:0")).unwrap();
     let (code, out) = b.run("apply");
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("uid 0"), "{out}");
@@ -461,10 +463,10 @@ fn a_file_that_does_not_match_its_sha_stops_the_run_and_rollback_undoes_the_rest
     assert!(out.contains("llmcf-bundle: failed install_unit"), "{out}");
     assert!(out.contains("does not match its sha256"), "{out}");
     assert!(!b.unit().exists() && !b.p(&format!("var/lib/llmcf/bundle/{BID}/llm")).exists());
-    assert!(b.passwd().contains("llmcf:"), "the account made before the failed step stays until the rollback");
+    assert!(b.passwd().contains("llmcf-engine:"), "the account made before the failed step stays until the rollback");
     let (code, out) = b.run("rollback");
     assert_eq!(code, 0, "{out}");
-    assert!(!b.passwd().contains("llmcf:"));
+    assert!(!b.passwd().contains("llmcf-engine:"));
 }
 
 #[test]
@@ -477,7 +479,7 @@ fn hostile_folders_and_values_are_refused() {
     symlink(b.p("etc"), &comp).unwrap();
     let (code, out) = b.run("apply");
     assert_eq!(code, 3, "{out}");
-    assert!(!b.passwd().contains("llmcf:"));
+    assert!(!b.passwd().contains("llmcf-engine:"));
     fs::remove_file(&comp).unwrap();
     fs::rename(comp.with_file_name("elsewhere"), &comp).unwrap();
     // a link inside the component folder
@@ -516,13 +518,13 @@ fn removals_take_only_what_llmcf_made() {
         {"action": "remove_unit", "component": "llm", "unit": "llmcf-llm.service"},
         {"action": "remove_cgroup", "component": "llm", "unit": "llmcf-llm.service"},
         {"action": "remove_root_file", "component": "llm", "place": "sysctl", "file": "llmcf-limits.conf"},
-        {"action": "remove_user", "component": "llm", "user": "llmcf"}]));
+        {"action": "remove_user", "component": "llm", "user": "llmcf-engine"}]));
     let (code, out) = b.run("apply");
     assert_eq!(code, 0, "{out}");
-    assert!(!b.unit().exists() && !b.passwd().contains("llmcf:"), "{out}");
+    assert!(!b.unit().exists() && !b.passwd().contains("llmcf-engine:"), "{out}");
     let (code, out) = b.run("rollback");
     assert_eq!(code, 0, "{out}");
-    assert!(b.unit().exists() && b.passwd().contains("llmcf:"), "{out}");
+    assert!(b.unit().exists() && b.passwd().contains("llmcf-engine:"), "{out}");
     // an account llmcf did not make is never removed
     b.deploy(serde_json::json!([{"action": "remove_user", "component": "llm", "user": "board"}]));
     let (code, out) = b.run("apply");
@@ -741,11 +743,11 @@ fn hostile_harness_arguments_are_refused_before_anything() {
 
 fn with_control() -> serde_json::Value {
     serde_json::json!([
-        {"action": "create_user", "component": "llm", "user": "llmcf"},
-        {"action": "install_unit", "component": "llm", "unit": "llmcf-llm.service", "user": "llmcf"},
-        {"action": "create_user", "component": "gateway", "user": "llmcf"},
-        {"action": "install_unit", "component": "gateway", "unit": "llmcf-gateway.service", "user": "llmcf"},
-        {"action": "allow_unit_control", "component": "gateway", "user": "llmcf", "units": ["llmcf-llm.service"]}])
+        {"action": "create_user", "component": "llm", "user": "llmcf-engine"},
+        {"action": "install_unit", "component": "llm", "unit": "llmcf-llm.service", "user": "llmcf-engine"},
+        {"action": "create_user", "component": "gateway", "user": "llmcf-engine"},
+        {"action": "install_unit", "component": "gateway", "unit": "llmcf-gateway.service", "user": "llmcf-engine"},
+        {"action": "allow_unit_control", "component": "gateway", "user": "llmcf-engine", "units": ["llmcf-llm.service"]}])
 }
 
 const FAKE_VISUDO: &str = r#"#!/bin/sh
@@ -763,10 +765,16 @@ fn the_gateway_may_start_its_engines_through_polkit() {
     assert_eq!(code, 0, "{out}");
     let rule_path = b.p(&format!("etc/polkit-1/rules.d/60-llmcf-{BID}.rules"));
     let rule = fs::read_to_string(&rule_path).unwrap();
-    assert!(rule.contains("subject.user == \"llmcf\"") && rule.contains("(unit == \"llmcf-llm.service\")"), "{rule}");
+    assert!(
+        rule.contains("subject.user == \"llmcf-engine\"") && rule.contains("(unit == \"llmcf-llm.service\")"),
+        "{rule}"
+    );
     assert_eq!(fs::metadata(&rule_path).unwrap().mode() & 0o777, 0o644);
     assert!(!b.p("etc/sudoers.d").exists(), "polkit's way writes no sudoers file");
-    assert!(out.contains("llmcf-bundle: done allow_unit_control gateway user=llmcf units=llmcf-llm.service"), "{out}");
+    assert!(
+        out.contains("llmcf-bundle: done allow_unit_control gateway user=llmcf-engine units=llmcf-llm.service"),
+        "{out}"
+    );
     // the same run again changes nothing
     let (code, out) = b.run("apply");
     assert_eq!(code, 0, "{out}");
@@ -795,9 +803,9 @@ fn without_polkit_a_sudoers_file_with_exact_commands() {
     assert_eq!(
         lines,
         [
-            "llmcf ALL=(root) NOPASSWD: /usr/bin/systemctl start llmcf-llm.service",
-            "llmcf ALL=(root) NOPASSWD: /usr/bin/systemctl stop llmcf-llm.service",
-            "llmcf ALL=(root) NOPASSWD: /usr/bin/systemctl restart llmcf-llm.service",
+            "llmcf-engine ALL=(root) NOPASSWD: /usr/bin/systemctl start llmcf-llm.service",
+            "llmcf-engine ALL=(root) NOPASSWD: /usr/bin/systemctl stop llmcf-llm.service",
+            "llmcf-engine ALL=(root) NOPASSWD: /usr/bin/systemctl restart llmcf-llm.service",
         ]
     );
     assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o440);
@@ -826,7 +834,7 @@ fn a_board_with_neither_way_is_refused_and_nothing_changes() {
     let (code, out) = b.run("apply");
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("neither polkit"), "{out}");
-    assert!(!b.passwd().contains("llmcf:"));
+    assert!(!b.passwd().contains("llmcf-engine:"));
 }
 
 #[test]

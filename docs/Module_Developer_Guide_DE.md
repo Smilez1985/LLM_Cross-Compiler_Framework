@@ -1941,7 +1941,7 @@ start:
 | `threads` | eine ganze Zahl (0: das Programm entscheidet) | 0 bis 512 |
 | `memory_mb` | eine ganze Zahl in MB | 16 bis 1048576 |
 | `bool` | yes/no, true/false, on/off, 1/0 | |
-| `user` | ein Kontoname (Kleinbuchstaben, Ziffern, '_', '.', '-'), nie root | nie einer KI gezeigt |
+| `user` | ein Kontoname (Kleinbuchstaben, Ziffern, '_', '.', '-'), nie root; die Vorgabe der Engines und des Gateways ist `llmcf-engine` | nie einer KI gezeigt |
 | `word` | Buchstaben, Ziffern, '.', '_' und '-' (nicht mit '.' oder '-' am Anfang) | |
 | `choice` | einer der `choices` | |
 | `file` | ein Dateiname im Ordner der Komponente | |

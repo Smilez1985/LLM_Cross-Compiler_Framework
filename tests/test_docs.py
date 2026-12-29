@@ -826,6 +826,24 @@ def test_the_blueprint_names_no_device_of_the_maintainer(rel):
     assert not found, f"{rel}: wording that describes the maintainer's own devices: {found}"
 
 
+# A decision is recorded by what was decided, never by the wording it was given in (DESIGN, Versioning and documentation
+# policy): a date of a decision followed by a quotation is such wording, in the code's comments as well.
+QUOTED_DECISION = re.compile(
+    r"(?:decided|asked|said) by the (?:maintainer|user)[^\"„“]{0,60}\d{4}-\d\d-\d\d:\s*[\"„“]", re.I)
+
+
+def test_no_comment_quotes_a_decision_of_the_maintainer():
+    plain = "(decided by the maintainer on 2026-01-02"
+    assert QUOTED_DECISION.search(plain + ': "words")') and not QUOTED_DECISION.search(plain + ")")
+    root = Path(__file__).resolve().parents[1]
+    kinds = (".py", ".sh", ".rs", ".yml", ".bat", ".ps1")
+    found = [path.relative_to(root).as_posix() for folder in ("orchestrator", "scripts", "tests", "targets", "rust")
+             for path in sorted((root / folder).rglob("*")) if path.suffix in kinds
+             and "target" not in path.relative_to(root).parts
+             and QUOTED_DECISION.search(" ".join(path.read_text(encoding="utf-8", errors="replace").split()))]
+    assert found == []
+
+
 COMPONENT_SECTIONS = {"docs/DESIGN.md":("components-and-decisions", "#### Decisions", "| What | How | Why |"),
                       "docs/DESIGN_DE.md": ("bausteine-und-entscheidungen", "#### Entscheidungen",
                                             "| Was | Wie | Warum |")}

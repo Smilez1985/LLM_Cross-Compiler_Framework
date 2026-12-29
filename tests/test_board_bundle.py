@@ -24,7 +24,7 @@ from orchestrator.remote.transport import Result
 from orchestrator.runtime.bundle import blocks as blk
 from orchestrator.runtime.bundle import generator as gen
 from orchestrator.runtime.bundle import installer as inst
-from orchestrator.runtime.bundle.manifest import (ManifestError, StartSpec, check_value,
+from orchestrator.runtime.bundle.manifest import (ENGINE_ACCOUNT, ManifestError, StartSpec, check_value,
                                                   load_manifest)
 from orchestrator.runtime.device import board_ops  # noqa: F401 - defines every board operation
 from orchestrator.runtime.profile import parse_profile, read_profile
@@ -129,7 +129,7 @@ def test_variables_come_back_in_their_canonical_form():
     assert check_value("port", " 8080 ") == 8080
     assert check_value("bool", "yes") is True
     assert check_value("choice", "de", choices=("auto", "de")) == "de"
-    assert check_value("user", "llmcf") == "llmcf"
+    assert check_value("user", ENGINE_ACCOUNT) == ENGINE_ACCOUNT
 
 
 @pytest.mark.parametrize("args", [["--port", "8080;id"], ["$(id)"], ["a'b"], ["@DIR@/../x"], ["a b"], ["x\ny"]])
@@ -185,6 +185,16 @@ def test_the_framework_ships_llm_and_stt_blocks_and_the_others_as_documented_tem
         assert "## Models" in block.guide()
     assert "mmproj" in _block(catalog, "vision-mmproj").guide()
     assert "sherpa-onnx" in _block(catalog, "tts-sherpa-onnx").guide()
+
+
+def test_the_engines_run_as_an_account_of_their_own_never_as_the_one_that_signs_in():
+    """Decision round 163: `llmcf-engine` in every engine's and the gateway's block (vision keeps its own), never
+    `llmcf` (the host's store service) or `llmcf-deploy` (kept for the framework's sign-in on a board)."""
+    defaults = {block.id: var.default for block in blk.load_catalog().blocks.values() for var in block.variables
+                if var.name == "user"}
+    assert defaults.pop("vision-rknn-detect") == "llmcf-vision"
+    assert len(defaults) >= 5 and set(defaults.values()) == {ENGINE_ACCOUNT}, defaults
+    assert ENGINE_ACCOUNT == "llmcf-engine"
 
 
 def test_a_block_folder_holds_only_its_spec_and_guide_and_the_wizard_writes_one(tmp_path):

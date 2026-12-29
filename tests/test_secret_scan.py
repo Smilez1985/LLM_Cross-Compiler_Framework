@@ -920,6 +920,7 @@ PERSONAL_EXAMPLES = [
     "root" + "@" + "board.example.test", "radxa" + "@" + "zero3w.local", "x" + "@" + "localhost.localhost",
     "Co-Authored-By: Claude <noreply" + "@" + "anthropic.com>", "git" + "@" + "github.com:owner/repo.git",
     "+@click.option('--x')", "/home/Jane/models /home/u/x /home/pi /home/radxa /home/dietpi /home/llmcf/x",
+    "/home/llmcf-engine/.config /home/llmcf-deploy/x",
     "/Users/erin/x /Users/dave C:\\Users\\Jane\\x C:\\\\Users\\\\Bob\\\\x C:/Users/alice/x /home/runner/work",
     "/home/<name>/x /home/{ACCOUNT}/x C:\\Users\\<USER_NAME>\\x /home/$USER /home/... /home/*/x %USERPROFILE%",
     "C:\\Users\\O'Brien\\x /home/Bob%20Smith/a.bin C:\\Users\\x%y\\known_hosts /home/.llm-framework",

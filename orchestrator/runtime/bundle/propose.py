@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import yaml
 
 from orchestrator.runtime.bundle.blocks import BLOCK_SCHEMA, Block, BlockError, parse_block
-from orchestrator.runtime.bundle.manifest import RE_ID, valid_kind
+from orchestrator.runtime.bundle.manifest import ENGINE_ACCOUNT, RE_ID, valid_kind
 
 DRAFT_VERSION = "0.1.0"
 RE_TASK = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$", re.ASCII)
@@ -458,7 +458,8 @@ def propose(summary: ModelSummary) -> Draft:
         {"name": "threads", "type": "threads", "default": 0, "help": "CPU threads (0: the engine decides)"},
         {"name": "memory_limit_mb", "type": "memory_mb", "default": min(limit, 1 << 20),
          "help": "Memory limit of its unit (autostart only)"},
-        {"name": "user", "type": "user", "default": "llmcf", "help": "Account its unit runs as (autostart only)"},
+        {"name": "user", "type": "user", "default": ENGINE_ACCOUNT,
+         "help": "Account its unit runs as (autostart only)"},
         {"name": "autostart", "type": "bool", "default": False,
          "help": "Start at boot through its own unit (needs llmcf-install)"},
     ]

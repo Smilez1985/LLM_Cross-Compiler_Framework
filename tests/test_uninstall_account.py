@@ -1,5 +1,5 @@
 """The account the store service runs as (llmcf) in the install manifest, and its removal (decided by the maintainer on
-2026-12-15: "der Uninstaller soll auch das Konto llmcf entfernen"): written down by the installers when it is their own,
+2026-12-15): written down by the installers when it is their own,
 asked for on its own after the service, with No as the answer, never removed while the service is still there, and an
 account of that name without the installers' mark is never touched. The persons' data are never removed: on Linux they
 then belong to root, on Windows the account's SID is taken out of their rights. The tests choose the system with

@@ -50,9 +50,10 @@ from orchestrator.runtime.bundle import reach as rc
 from orchestrator.runtime.bundle.blocks import BUILTIN_DIR, ENTERPRISE_TRUSTS, Block, BlockCatalog
 from orchestrator.runtime.bundle.installer import (ROOT_HELPER_FILE, SIGNED_FILES, installer_sh, render_steps,
                                                    staged_name)
-from orchestrator.runtime.bundle.manifest import (DONE_ON_ZERO, RE_ID, RE_LICENCE, RE_URL, BundleManifest, Component,
-                                                  FileEntry, FileSource, HarnessPart, ManifestError, RootAction,
-                                                  StartSpec, dump_manifest, is_engine, load_manifest)
+from orchestrator.runtime.bundle.manifest import (DONE_ON_ZERO, ENGINE_ACCOUNT, RE_ID, RE_LICENCE, RE_URL,
+                                                  BundleManifest, Component, FileEntry, FileSource, HarnessPart,
+                                                  ManifestError, RootAction, StartSpec, dump_manifest, is_engine,
+                                                  load_manifest)
 from orchestrator.utils.actors import is_person
 
 PRESETS: Dict[str, Tuple[str, ...]] = {
@@ -673,7 +674,7 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
         if values.get("autostart"):
             if init and init != "systemd":
                 plan.problems.append(f"{comp_id}: autostart needs systemd; the board runs {init}")
-            user = values.get("user") or "llmcf"
+            user = values.get("user") or ENGINE_ACCOUNT
             unit = f"llmcf-{comp_id}.service"
             roots += [RootAction(action="create_user", component=comp_id, user=user),
                       RootAction(action="install_unit", component=comp_id, unit=unit, user=user),

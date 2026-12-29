@@ -8,13 +8,12 @@ stays, because other programs may need it. What is written down is shown first. 
 once for all, and every system program (`shared`) is asked on its own, with a warning and with No as the answer.
 A service the installer set up (`service`: llmcf-store) is removed always, before the questions and without one of its
 own: it runs the installation's Python, so it cannot outlive the installation, and a new installation sets it up again
-(decided by the maintainer on 2026-12-15: "der uninstaller soll den dienst immer entfernen"). The account the service
-runs as (`account`: llmcf) is asked for on its own, after the service and with No as the answer, and never removed while
-the service is still there (decided by the maintainer on 2026-12-15: "der Uninstaller soll auch das Konto llmcf
-entfernen"); an account of that name the installer did not make (another comment on Linux, another description on
-Windows) is never touched. The persons' data in its folder are never removed: on Linux they then belong to root (an
-account made later with the same number must never own them), on Windows the removed account's SID is taken out of
-their rights, and a new installation makes the account again and gives them to it.
+(decided by the maintainer on 2026-12-15). The account the service runs as (`account`: llmcf) is asked for on its own,
+after the service and with No as the answer, and never removed while the service is still there (decided by the
+maintainer on 2026-12-15); an account of that name the installer did not make (another comment on Linux, another
+description on Windows) is never touched. The persons' data in its folder are never removed: on Linux they then belong
+to root (an account made later with the same number must never own them), on Windows the removed account's SID is
+taken out of their rights, and a new installation makes the account again and gives them to it.
 
 A package of a Linux package manager is removed with the tool that REFUSES when another package needs it (`dpkg -r`, `rpm -e`,
 `pacman -R`; for apk the reverse dependencies are read first), never with `apt-get remove`, `dnf remove` or `apk del`, which

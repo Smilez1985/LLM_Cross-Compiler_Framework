@@ -31,7 +31,7 @@ variables:
   - {name: max_images_kb, type: uint, default: 4096, min: 16, max: 65536, help: "All images of one request in KB"}
   - {name: image_tokens, type: uint, default: 768, min: 16, max: 16384, help: "Tokens one image is counted with"}
   - {name: memory_limit_mb, type: memory_mb, default: 64, help: "Memory limit of its unit (autostart only)"}
-  - {name: user, type: user, default: llmcf, help: "Account its unit runs as (autostart only)"}
+  - {name: user, type: user, default: llmcf-engine, help: "Account its unit runs as (autostart only)"}
   - {name: autostart, type: bool, default: false, help: "Start at boot through its own unit (needs llmcf-install)"}
 files:
   - {role: program, from: framework, name: llmcf-gateway, mode: "0755", formats: [elf]}

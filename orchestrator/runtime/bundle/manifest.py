@@ -47,6 +47,10 @@ FILE_MODES: Tuple[FileMode, ...] = get_args(FileMode)
 FileSource = Literal["bundle", "online"]     # sent with the bundle, or fetched by the installer and checked
 HarnessOutcome = Literal["done", "findings"]  # what an exit code of a harness's own installer means
 BlockTrust = Literal["framework", "indexed", "signed", "own"]   # where a block comes from (blocks.py)
+# The account a bundle's engines and gateway run as unless the person names another one (a block's variable `user`):
+# made by llmcf-install without a login and without a sudo rule, never the account the framework signs in with. The
+# blocks' files name it too (tests/test_board_bundle.py compares them).
+ENGINE_ACCOUNT = "llmcf-engine"
 DONE_ON_ZERO: Dict[str, HarnessOutcome] = {"0": "done"}         # a harness installer's codes when it names none
 # The root actions a manifest may list (typed; llmcf-install, the Rust root helper, carries them out; the unprivileged
 # installer never does, it stops before them or skips them in the "unprivileged only" variant).

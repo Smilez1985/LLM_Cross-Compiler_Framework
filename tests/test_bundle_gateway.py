@@ -11,6 +11,7 @@ import pytest
 from orchestrator.runtime.bundle import blocks as blk
 from orchestrator.runtime.bundle import board, gate_ops, root_helper, service
 from orchestrator.runtime.bundle import generator as gen
+from orchestrator.runtime.bundle.manifest import ENGINE_ACCOUNT
 from tests.test_board_bundle import DEVICE, RK3566, _elf, _files, _runtime_tarball
 from tests.test_llmcf_install import _static_elf
 
@@ -324,7 +325,7 @@ def test_the_gateway_may_start_and_stop_exactly_the_bundles_engine_units(tmp_pat
     plan = _plan(tmp_path, values={"llm": {"autostart": "yes"}, "gateway": {"autostart": "yes"}})
     assert plan.ok, plan.problems
     control = [a for a in plan.manifest.root_actions if a.action == "allow_unit_control"]
-    assert len(control) == 1 and control[0].component == "gateway" and control[0].user == "llmcf"
+    assert len(control) == 1 and control[0].component == "gateway" and control[0].user == ENGINE_ACCOUNT
     assert control[0].units == ("llmcf-llm.service",)
     gw = next(c for c in plan.manifest.components if c.kind == "gateway")
     args = list(gw.start.args)
@@ -333,7 +334,7 @@ def test_the_gateway_may_start_and_stop_exactly_the_bundles_engine_units(tmp_pat
     assert any("polkit" in n and "sudoers" in n for n in plan.notes)
     assert load_manifest(dump_manifest(plan.manifest)) == plan.manifest
     steps = inst.render_steps(plan.manifest, "a" * 64)
-    assert "root\tallow_unit_control\tgateway\tuser=llmcf\tunits=llmcf-llm.service" in steps
+    assert "root\tallow_unit_control\tgateway\tuser=llmcf-engine\tunits=llmcf-llm.service" in steps
     # without the engines' units, or without the gateway's own unit, nothing to allow
     only_gw = _plan(tmp_path, values={"gateway": {"autostart": "yes"}})
     assert not [a for a in only_gw.manifest.root_actions if a.action == "allow_unit_control"]
@@ -438,7 +439,7 @@ def test_in_turn_when_together_does_not_fit_and_refused_when_one_does_not_either
     from orchestrator.runtime.bundle import installer as inst
     from orchestrator.runtime.bundle.manifest import dump_manifest, load_manifest
     assert load_manifest(dump_manifest(turn.manifest)) == turn.manifest
-    assert "root\tinstall_unit\tstt\tuser=llmcf\tunit=llmcf-stt.service\ton_demand=True" in \
+    assert "root\tinstall_unit\tstt\tuser=llmcf-engine\tunit=llmcf-stt.service\ton_demand=True" in \
         inst.render_steps(turn.manifest, "a" * 64)
     # together: every unit starts at boot as before
     together_ok = _voice(tmp_path)
