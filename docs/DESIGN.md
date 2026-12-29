@@ -5714,6 +5714,48 @@ Settled while (5c-3) was built, under the same mandate:
 Now in: [Secrets, sign-in and accounts](#secrets-sign-in-and-accounts) (the row of the account llmcf) and the
 [roadmap](ROADMAP.md)
 
+### Round 166
+
+<a id="decision-round-166"></a>
+Decided 2026-12-29 by the assistant under the maintainer's mandate, before (5d) was built: how the accounts of a board
+are shown and removed and how the password of `llmcf-deploy` is read and changed, as [round 163](#decision-round-163)
+and [round 164](#decision-round-164) ask for. Read from the code before: the vault already keeps a changed password
+beside the old one and the board's gate already takes it, but nothing brings it there; removing `llmcf-deploy` exists
+only as the way back when its setup fails; the account of the engines goes only with a bundle.
+
+- **Showing.** llmcf's root helper gets one action that only reads, allowed without a password: which of the two
+  accounts are there, whether llmcf made them, whether their folders, the key line, the sudo rules and the root-owned
+  runtime still belong to whom they should, which bundles use `llmcf-engine`, and, when asked, the sizes and the
+  models. The framework keeps the short answer after each contact with the board, so the Boards window, the CLI and
+  Mojo show it without contacting the board.
+- **Reading the password** is an act of the person at a terminal or in the Boards window. The audit log gets it before
+  the password is shown; without that entry nothing is shown. The vault hands it out under a use of its own, so the
+  record tells it from the framework's own use. The CLI shows it only when a person sits at the terminal, never into a
+  pipe or a file.
+- **Changing it.** A new random password, or one the person types twice. It is brought to the board at once when the
+  board answers; otherwise it waits, both the CLI and the window say so, and the next contact of any kind brings it
+  there: that only carries out what the person decided before. When the board takes neither password, somebody changed
+  it on the board; the framework says so, and a scan with the person's password sets the account up again.
+- **Removing** needs the person's board password, once, in private and in enterprise mode, and runs over their login.
+  No sudo rule for it is ever kept on the board, so neither a stolen key nor an AI can remove anything. A deletion plan
+  lists everything that goes; "No" is the default, and a board has no trash.
+  - *`llmcf-deploy`:* the framework first pairs with the person's account as on a new board and only then removes its
+    own, so it never loses its way in; a pairing that fails removes nothing. The vault's entry goes last. The models
+    stay and belong to the person.
+  - *`llmcf-engine`:* it goes together with what it runs: the single runtime with its unit, its builds, `llmcf-run`, the
+    server's key and the measured limits, and the group `llmcf-users`. While a bundle uses the account it is not
+    offered, and the bundle is named: its own removal comes first. `llmcf-vision` belongs to its bundle and goes with
+    it.
+  - *The models* in `/var/lib/llmcf/models` are a question of their own, with a list where nothing is ticked.
+- **Mojo Oracle** says from the records which accounts a board uses, warns when a file belongs to somebody else than it
+  should or when the vault has no password for an account in use, and mentions a changed password that still waits. It
+  contacts no board for this.
+- **An AI** reads for a board only whether the framework signs in as its own or as the person's account.
+- **In two parts.** (5d-1) showing, reading and changing the password, Mojo and what an AI reads. (5d-2) removing.
+
+Now in: [Secrets, sign-in and accounts](#secrets-sign-in-and-accounts) (the row of the account llmcf) and the
+[roadmap](ROADMAP.md)
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

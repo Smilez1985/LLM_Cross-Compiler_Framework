@@ -6116,6 +6116,51 @@ Beim Bau von (5c-3) festgelegt, unter demselben Mandat:
 Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos llmcf) und die
 [Roadmap](ROADMAP_DE.md)
 
+### Runde 166
+
+<a id="decision-round-166"></a>
+Am 2026-12-29 vom Assistenten unter dem Mandat des Maintainers entschieden, bevor (5d) gebaut wurde: wie die Konten
+eines Boards angezeigt und entfernt und wie das Passwort von `llmcf-deploy` ausgelesen und geändert wird, wie es
+[Runde 163](#decision-round-163) und [Runde 164](#decision-round-164) verlangen. Vorher im Code gelesen: Der Tresor
+bewahrt ein geändertes Passwort schon neben dem alten auf, und das Befehlstor des Boards nimmt es schon an, aber nichts
+bringt es dorthin; `llmcf-deploy` zu entfernen gibt es nur als Rückweg, wenn seine Einrichtung scheitert; das Konto der
+Engines geht nur mit einem Bündel.
+
+- **Anzeigen.** llmcfs Root-Helfer bekommt eine Aktion, die nur liest und ohne Passwort erlaubt ist: welche der beiden
+  Konten da sind, ob llmcf sie angelegt hat, ob ihre Ordner, die Schlüsselzeile, die sudo-Regeln und die Runtime im
+  Besitz von root noch gehören, wem sie sollen, welche Bündel `llmcf-engine` benutzen, und auf Nachfrage die Größen und
+  die Modelle. Das Framework merkt sich nach jedem Kontakt mit dem Board die kurze Antwort; das Fenster Boards, die CLI
+  und Mojo zeigen sie also, ohne das Board zu kontaktieren.
+- **Das Passwort auslesen** ist eine Handlung der Person am Terminal oder im Fenster Boards. Das Audit-Log bekommt sie,
+  bevor das Passwort gezeigt wird; ohne diesen Eintrag wird nichts gezeigt. Der Tresor gibt es unter einer eigenen
+  Verwendung heraus, damit der Eintrag sie von der des Frameworks unterscheidet. Die CLI zeigt es nur, wenn ein Mensch
+  am Terminal sitzt, nie in eine Pipe oder eine Datei.
+- **Es ändern.** Ein neues zufälliges Passwort oder eines, das die Person zweimal eintippt. Es geht sofort auf das
+  Board, wenn das Board antwortet; sonst wartet es, CLI und Fenster sagen das, und der nächste Kontakt jeder Art bringt
+  es hin: Das führt nur aus, was die Person vorher entschieden hat. Nimmt das Board keines der beiden Passwörter, hat
+  es jemand auf dem Board geändert; das Framework sagt das, und ein Scan mit dem Passwort der Person richtet das Konto
+  neu ein.
+- **Entfernen** braucht einmal das Board-Passwort der Person, im privaten und im Enterprise-Modus, und läuft über ihre
+  Anmeldung. Auf dem Board liegt dafür nie eine sudo-Regel; weder ein gestohlener Schlüssel noch eine KI kann also
+  etwas entfernen. Ein Löschplan listet alles auf, was geht; „Nein“ ist die Vorgabe, und ein Board hat keinen
+  Papierkorb.
+  - *`llmcf-deploy`:* Das Framework koppelt zuerst mit dem Konto der Person wie bei einem neuen Board und entfernt erst
+    dann sein eigenes; es verliert also nie seinen Zugang, und ein gescheitertes Koppeln entfernt nichts. Der Eintrag
+    im Tresor geht zuletzt. Die Modelle bleiben und gehören der Person.
+  - *`llmcf-engine`:* Es geht zusammen mit dem, was es ausführt: der einzelnen Runtime mit ihrer Unit, ihren Builds,
+    `llmcf-run`, dem Schlüssel des Servers, den gemessenen Grenzen und der Gruppe `llmcf-users`. Solange ein Bündel das
+    Konto benutzt, wird es nicht angeboten, und das Bündel wird genannt: Zuerst wird das Bündel entfernt.
+    `llmcf-vision` gehört zu seinem Bündel und geht mit ihm.
+  - *Die Modelle* in `/var/lib/llmcf/models` sind eine eigene Frage, mit einer Liste, in der nichts angekreuzt ist.
+- **Mojo Oracle** sagt aus den Aufzeichnungen, welche Konten ein Board benutzt, warnt, wenn eine Datei jemand anderem
+  gehört, als sie soll, oder wenn der Tresor für ein benutztes Konto kein Passwort hat, und erwähnt ein geändertes
+  Passwort, das noch wartet. Es kontaktiert dafür kein Board.
+- **Eine KI** liest zu einem Board nur, ob sich das Framework mit seinem eigenen Konto oder mit dem der Person anmeldet.
+- **In zwei Teilen.** (5d-1) Anzeigen, das Passwort auslesen und ändern, Mojo und was eine KI liest. (5d-2) Entfernen.
+
+Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos llmcf) und die
+[Roadmap](ROADMAP_DE.md)
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für
