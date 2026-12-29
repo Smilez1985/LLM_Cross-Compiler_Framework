@@ -604,6 +604,81 @@ TEXTS = {
         "boards.accounts.do_show": "Show the password",
         "boards.accounts.do_change": "Change the password to a new random one",
         "boards.accounts.do_own": "Change the password to one you choose",
+        "boards.accounts.do_remove_deploy": "Remove {account} from the board...",
+        "boards.accounts.do_remove_engine": "Remove {engine} and the runtime from the board...",
+        "boards.accounts.do_remove_models": "Remove models from the board...",
+        "boards.accounts.login_title": "Your account on {label}",
+        "boards.accounts.login_intro": "This needs your own account on the board once, with its password for sudo. "
+                                       "Neither is stored. You see what goes before anything is removed.",
+        "boards.accounts.login_user": "Your account name on the board:",
+        "boards.accounts.login_password": "Its password:",
+        "boards.accounts.removal_reading": "Reading from {label} what would go...",
+        "boards.accounts.removing": "Removing it from {label}...",
+        "boards.accounts.plan_deploy": "This goes from {label}. First the framework gets its way in through your "
+                                       "account {user}; only when that works is {account} removed. The models stay and "
+                                       "belong to you.",
+        "boards.accounts.plan_engine": "This goes from {label}, with the group llmcf-users. The model server of the "
+                                       "framework stops. The models stay and belong to you.",
+        "boards.accounts.plan_models": "The models on {label}. Exactly the ones you tick are removed; a board has no "
+                                       "trash.",
+        "boards.accounts.piece.deploy-home": "Account llmcf-deploy",
+        "boards.accounts.piece.deploy-key": "The framework's key line for llmcf-deploy",
+        "boards.accounts.piece.deploy-sudo": "The sudo rules of llmcf-deploy",
+        "boards.accounts.piece.deploy-person": "The note whose board it is",
+        "boards.accounts.piece.engine-home": "Account llmcf-engine",
+        "boards.accounts.piece.engine-runtime": "The runtime with all its builds",
+        "boards.accounts.piece.engine-program": "The program llmcf-run",
+        "boards.accounts.piece.engine-note": "The note that the runtime uses llmcf-engine",
+        "boards.accounts.piece.engine-unit": "The unit of the model server",
+        "boards.accounts.goes.deploy-home": "the account with its home folder and its block in the settings of the SSH "
+                                            "server; its password leaves your vault last",
+        "boards.accounts.goes.deploy-key": "lets the framework sign in as llmcf-deploy",
+        "boards.accounts.goes.deploy-sudo": "what llmcf-deploy may do as root",
+        "boards.accounts.goes.deploy-person": "written when the account was made",
+        "boards.accounts.goes.engine-home": "the account with its home folder: the key of the model server and the "
+                                            "measured limits",
+        "boards.accounts.goes.engine-runtime": "the installed llama.cpp builds; the next deploy of the runtime "
+                                               "installs it again",
+        "boards.accounts.goes.engine-program": "runs the engines as llmcf-engine",
+        "boards.accounts.goes.engine-note": "written when the runtime was installed",
+        "boards.accounts.goes.engine-unit": "starts the model server with the board; it is stopped first",
+        "boards.accounts.goes.model": "a file in the folder of the models on the board",
+        "boards.accounts.model_gone": "it is no longer there",
+        "boards.accounts.model_inuse": "a running program uses it",
+        "boards.accounts.model_kept": "the board did not remove it",
+        "boards.accounts.removed_deploy": "{account} is gone. The framework signs in as your account {user} from now "
+                                          "on.",
+        "boards.accounts.removed_engine": "{engine} and the runtime are gone. The next deploy of the runtime sets both "
+                                          "up again.",
+        "boards.accounts.removed_password_stays": "The password of {account} for this board could not be taken out of "
+                                                  "your vault. It opens nothing any more.",
+        "boards.accounts.removed_record_stays": "The framework's record of the runtime on this board could not be "
+                                                "removed; it still names a runtime that is gone.",
+        "boards.accounts.refused.user": "Give the name of your own account on the board: not root and not an account "
+                                        "of the framework. Nothing was changed.",
+        "boards.accounts.refused.none": "Nothing of this is on the board.",
+        "boards.accounts.refused.login": "The board did not take your account {user} with this password. Nothing was "
+                                         "changed.",
+        "boards.accounts.refused.pairing": "The framework did not get its way in through your account, so {account} "
+                                           "stays and nothing was removed. {reason}",
+        "boards.accounts.refused.sign-in": "The framework could not sign in as {user} with its key, so {account} stays "
+                                           "and nothing was removed. An AllowUsers or AllowGroups line of the board's "
+                                           "sshd is the usual cause.",
+        "boards.accounts.refused.record": "The framework could not write your account into the board's record, so "
+                                          "{account} stays and nothing was removed.",
+        "boards.accounts.refused.audit": "This could not be written to the audit log. Nothing was removed.",
+        "boards.accounts.refused.engine-foreign": "The board has an account {engine} that the framework did not make. "
+                                                  "It is never touched.",
+        "boards.accounts.refused.engine-used": "{engine} is used by a bundle ({bundles}). Remove that bundle first; "
+                                               "nothing was changed.",
+        "boards.accounts.refused.engine-running": "A program that the framework did not start runs from the runtime on "
+                                                  "the board. End it first; nothing was changed.",
+        "boards.accounts.refused.engine-keep": "The board did not remove {engine} or its group; a program of it may "
+                                               "still run. The model server is off. You can try it again.",
+        "boards.accounts.refused.engine-files": "A file of {engine} or of the runtime could not be changed or removed "
+                                                "on the board. You can try it again.",
+        "boards.accounts.refused.models-none": "The board has no folder of models. Nothing was changed.",
+        "boards.accounts.refused.board": "The board did not do it: {reason}.",
         "boards.accounts.reading": "Reading the accounts of {label}...",
         "boards.accounts.changing": "Bringing the new password to {label}...",
         "boards.accounts.shown": "The password of {account} on {label}. It is only for sudo there; the framework signs "
@@ -1412,6 +1487,85 @@ TEXTS = {
         "boards.accounts.do_show": "Das Passwort anzeigen",
         "boards.accounts.do_change": "Das Passwort in ein neues zufälliges ändern",
         "boards.accounts.do_own": "Das Passwort in ein selbst gewähltes ändern",
+        "boards.accounts.do_remove_deploy": "{account} vom Board entfernen...",
+        "boards.accounts.do_remove_engine": "{engine} und die Runtime vom Board entfernen...",
+        "boards.accounts.do_remove_models": "Modelle vom Board entfernen...",
+        "boards.accounts.login_title": "Dein Konto auf {label}",
+        "boards.accounts.login_intro": "Das braucht einmal dein eigenes Konto auf dem Board, mit seinem Passwort für "
+                                       "sudo. Beides wird nicht gespeichert. Du siehst, was wegkommt, bevor etwas "
+                                       "entfernt wird.",
+        "boards.accounts.login_user": "Dein Kontoname auf dem Board:",
+        "boards.accounts.login_password": "Sein Passwort:",
+        "boards.accounts.removal_reading": "Von {label} wird gelesen, was wegkäme...",
+        "boards.accounts.removing": "Es wird von {label} entfernt...",
+        "boards.accounts.plan_deploy": "Das kommt von {label} weg. Zuerst bekommt das Framework seinen Zugang über "
+                                       "dein Konto {user}; erst wenn der funktioniert, wird {account} entfernt. Die "
+                                       "Modelle bleiben und gehören dir.",
+        "boards.accounts.plan_engine": "Das kommt von {label} weg, mit der Gruppe llmcf-users. Der Modellserver des "
+                                       "Frameworks hört auf. Die Modelle bleiben und gehören dir.",
+        "boards.accounts.plan_models": "Die Modelle auf {label}. Genau die angekreuzten werden entfernt; ein Board hat "
+                                       "keinen Papierkorb.",
+        "boards.accounts.piece.deploy-home": "Konto llmcf-deploy",
+        "boards.accounts.piece.deploy-key": "Die Schlüsselzeile des Frameworks für llmcf-deploy",
+        "boards.accounts.piece.deploy-sudo": "Die sudo-Regeln von llmcf-deploy",
+        "boards.accounts.piece.deploy-person": "Der Vermerk, wem das Board gehört",
+        "boards.accounts.piece.engine-home": "Konto llmcf-engine",
+        "boards.accounts.piece.engine-runtime": "Die Runtime mit allen ihren Builds",
+        "boards.accounts.piece.engine-program": "Das Programm llmcf-run",
+        "boards.accounts.piece.engine-note": "Der Vermerk, dass die Runtime llmcf-engine benutzt",
+        "boards.accounts.piece.engine-unit": "Die Unit des Modellservers",
+        "boards.accounts.goes.deploy-home": "das Konto mit seinem Home-Ordner und seinem Block in den Einstellungen "
+                                            "des SSH-Servers; sein Passwort verlässt deinen Tresor zuletzt",
+        "boards.accounts.goes.deploy-key": "damit meldet sich das Framework als llmcf-deploy an",
+        "boards.accounts.goes.deploy-sudo": "was llmcf-deploy als root darf",
+        "boards.accounts.goes.deploy-person": "beim Anlegen des Kontos geschrieben",
+        "boards.accounts.goes.engine-home": "das Konto mit seinem Home-Ordner: der Schlüssel des Modellservers und die "
+                                            "gemessenen Grenzen",
+        "boards.accounts.goes.engine-runtime": "die installierten Builds von llama.cpp; die nächste Auslieferung der "
+                                               "Runtime installiert sie wieder",
+        "boards.accounts.goes.engine-program": "startet die Engines als llmcf-engine",
+        "boards.accounts.goes.engine-note": "beim Installieren der Runtime geschrieben",
+        "boards.accounts.goes.engine-unit": "startet den Modellserver mit dem Board; er wird zuerst beendet",
+        "boards.accounts.goes.model": "eine Datei im Ordner der Modelle auf dem Board",
+        "boards.accounts.model_gone": "sie ist nicht mehr da",
+        "boards.accounts.model_inuse": "ein laufendes Programm benutzt sie",
+        "boards.accounts.model_kept": "das Board hat sie nicht entfernt",
+        "boards.accounts.removed_deploy": "{account} ist weg. Das Framework meldet sich ab jetzt mit deinem Konto "
+                                          "{user} an.",
+        "boards.accounts.removed_engine": "{engine} und die Runtime sind weg. Die nächste Auslieferung der Runtime "
+                                          "richtet beides wieder ein.",
+        "boards.accounts.removed_password_stays": "Das Passwort von {account} für dieses Board ließ sich nicht aus "
+                                                  "deinem Tresor nehmen. Es öffnet nichts mehr.",
+        "boards.accounts.removed_record_stays": "Der Eintrag des Frameworks über die Runtime auf diesem Board ließ "
+                                                "sich nicht entfernen; er nennt noch eine Runtime, die weg ist.",
+        "boards.accounts.refused.user": "Gib den Namen deines eigenen Kontos auf dem Board an: nicht root und kein "
+                                        "Konto des Frameworks. Es wurde nichts geändert.",
+        "boards.accounts.refused.none": "Davon ist nichts auf dem Board.",
+        "boards.accounts.refused.login": "Das Board hat dein Konto {user} mit diesem Passwort nicht angenommen. Es "
+                                         "wurde nichts geändert.",
+        "boards.accounts.refused.pairing": "Das Framework hat keinen Zugang über dein Konto bekommen. Deshalb bleibt "
+                                           "{account}, und es wurde nichts entfernt. {reason}",
+        "boards.accounts.refused.sign-in": "Das Framework konnte sich mit seinem Schlüssel nicht als {user} anmelden. "
+                                           "Deshalb bleibt {account}, und es wurde nichts entfernt. Meist liegt es an "
+                                           "einer Zeile AllowUsers oder AllowGroups im sshd des Boards.",
+        "boards.accounts.refused.record": "Das Framework konnte dein Konto nicht in den Eintrag des Boards schreiben. "
+                                          "Deshalb bleibt {account}, und es wurde nichts entfernt.",
+        "boards.accounts.refused.audit": "Das konnte nicht in das Audit-Log geschrieben werden. Es wurde nichts "
+                                         "entfernt.",
+        "boards.accounts.refused.engine-foreign": "Das Board hat ein Konto {engine}, das nicht vom Framework stammt. "
+                                                  "Es wird nie angefasst.",
+        "boards.accounts.refused.engine-used": "{engine} wird von einem Bündel benutzt ({bundles}). Entferne zuerst "
+                                               "dieses Bündel; es wurde nichts geändert.",
+        "boards.accounts.refused.engine-running": "Auf dem Board läuft aus der Runtime ein Programm, das nicht vom "
+                                                  "Framework gestartet wurde. Beende es zuerst; es wurde nichts "
+                                                  "geändert.",
+        "boards.accounts.refused.engine-keep": "Das Board hat {engine} oder seine Gruppe nicht entfernt; vielleicht "
+                                               "läuft noch ein Programm davon. Der Modellserver ist aus. Du kannst es "
+                                               "noch einmal versuchen.",
+        "boards.accounts.refused.engine-files": "Eine Datei von {engine} oder der Runtime ließ sich auf dem Board "
+                                                "nicht ändern oder entfernen. Du kannst es noch einmal versuchen.",
+        "boards.accounts.refused.models-none": "Das Board hat keinen Ordner für Modelle. Es wurde nichts geändert.",
+        "boards.accounts.refused.board": "Das Board hat es nicht getan: {reason}.",
         "boards.accounts.reading": "Die Konten von {label} werden gelesen...",
         "boards.accounts.changing": "Das neue Passwort wird auf {label} gebracht...",
         "boards.accounts.shown": "Das Passwort von {account} auf {label}. Es ist nur für sudo dort; das Framework "

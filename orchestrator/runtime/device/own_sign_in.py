@@ -65,15 +65,17 @@ def person_login(host: str, port: int, user: str, state_dir: Path, password: str
         sleep(SIGN_IN_PAUSE)
 
 
-def signs_in(host: str, port: int, state_dir: Path, sleep: Callable[[float], None] = time.sleep) -> bool:
-    """Whether the framework's key signs in as llmcf's own account and the board answers there as llmcf's gate."""
+def signs_in(host: str, port: int, state_dir: Path, sleep: Callable[[float], None] = time.sleep,
+             user: str = own_account.ACCOUNT) -> bool:
+    """Whether the framework's key signs in as `user` (llmcf's own account by default) and the board answers there as
+    llmcf's gate."""
     for attempt in range(SIGN_IN_TRIES):
         if attempt:
             sleep(SIGN_IN_PAUSE)
         try:
-            client = ssh_trust.connect(host, own_account.ACCOUNT, state_dir, port=port)
+            client = ssh_trust.connect(host, user, state_dir, port=port)
         except Exception as e:  # noqa: BLE001 - refused or not reachable yet: tried again, then taken back
-            logger.info("The first sign-in as %s did not work yet (%s).", own_account.ACCOUNT, type(e).__name__)
+            logger.info("The first sign-in with the framework's key did not work yet (%s).", type(e).__name__)
             continue
         try:
             # a key that is held to the gate runs nothing but a gate call: its answer proves both

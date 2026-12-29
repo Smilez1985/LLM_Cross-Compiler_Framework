@@ -585,7 +585,9 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   account and password. A scan with your password (`llm-cli scan --device` or Builder tab > **Scan / Import...**)
   sets the account up again, with a new password. **Boards > Boards and Devices...** **> Accounts...** and `llm-cli
   device accounts` show the framework's accounts on a board, show you that password again and change it
-  ([CLI](CLI_Usage.md#device-accounts)); a change reaches the board at once or at the next contact with it.
+  ([CLI](CLI_Usage.md#device-accounts)); a change reaches the board at once or at the next contact with it. There you
+  also remove `llmcf-deploy`, `llmcf-engine` with its runtime, or models from the board, with your own account's
+  password and after the full list; the framework signs in as you again before its own account goes.
 - **Package:** a ZIP with the model file, the build's manifest and model card, `checksums.sha256` and a generated
   `deploy.sh`. Only model files are deployed (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`, `.bin`); a
   build with several weight files is refused.

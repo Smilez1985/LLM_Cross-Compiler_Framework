@@ -360,6 +360,12 @@ class DeviceRuntimeStore:
         write_private(self.record_file, json.dumps(record, indent=2, sort_keys=True) + "\n")
         return self.record_file
 
+    def forget_record(self) -> bool:
+        """Removes the record: the runtime it names is no longer on the board (account_removal.py). False when it
+        stayed."""
+        from orchestrator.utils.atomic import remove_tree
+        return not self.record_file.exists() or not remove_tree(self.record_file)
+
 
 __all__ = ["DeviceRuntimeStore", "PackageError", "PackagedRuntime", "device_toolchain", "package_runtime",
            "plan_device_runtime", "tarball_name"]

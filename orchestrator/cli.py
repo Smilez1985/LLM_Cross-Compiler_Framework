@@ -12213,6 +12213,63 @@ def device_accounts_change_password(ctx: FrameworkContext, device_name: str, own
                                  label=device_id)))
 
 
+@device_accounts.command('remove')
+@click.argument('device_name', metavar='DEVICE')
+@click.argument('what', type=click.Choice(["deploy", "engine", "models"]))
+@click.option('--user', 'person', default=None, metavar='NAME',
+              help="Your own account on the board (without it you are asked)")
+@pass_context
+def device_accounts_remove(ctx: FrameworkContext, device_name: str, what: str, person: Optional[str]):
+    """Remove from a board: 'deploy', the account the framework signs in with (it signs in as you afterwards);
+    'engine', the account of the engines with the runtime it runs; or 'models' you pick from a list. It needs your own
+    account on the board and its password once, only at a terminal; the full list comes first, "No" is the default."""
+    from orchestrator.Core.deletion import PlanChanged
+    from orchestrator.runtime.device import account_removal, person_steps
+    from orchestrator.utils.localization import ui_text
+    state_dir, store, device_id, _profile = _device_context(ctx, device_name)
+    if not _interactive():
+        console.print("[red]This needs you at a terminal: your account's password and your yes. Nothing was "
+                      "removed.[/red]")
+        sys.exit(1)
+    try:
+        host, port = person_steps.board_address(store, device_id)
+    except ValueError as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+    models = what == account_removal.MODELS
+
+    def t(key: str, **values) -> str:
+        return ui_text(f"boards.accounts.{key}", "en", **values)
+
+    try:
+        console.print(escape(t("login_intro")))
+        user = account_removal.check_user(person or click.prompt(t("login_user").rstrip(":")))
+        removal = account_removal.BoardRemoval(
+            state_dir, device_id, host, port, user, click.prompt(t("login_password").rstrip(":"), hide_input=True),
+            via="cli", audit=lambda: _device_audit(ctx, state_dir), lang="en", mode=_framework_mode(ctx),
+            signer=_board_signer(ctx), chooser=_tier_chooser(ctx))
+        console.print(escape(t("removal_reading", label=device_id)))
+        plan = removal.look(what)
+        accepted = confirm_deletion(plan, title=t(f"plan_{what}", label=device_id, user=user,
+                                                  account=account_removal.ACCOUNT), multiple=models, verb="Remove")
+        if accepted is None:
+            return
+        console.print(escape(t("removing", label=device_id)))
+        done = removal.remove(what, accepted)
+    except account_removal.RemovalRefused as e:
+        console.print(f"[{'yellow' if e.kind == 'none' else 'red'}]{escape(e.text('en'))}[/]")
+        sys.exit(0 if e.kind == "none" else 1)
+    except person_steps.BoardStepError as e:
+        _open_failed(ctx, e, host, port)
+        return
+    except PlanChanged as e:
+        console.print(f"[yellow]{escape(str(e))}[/yellow]")
+        sys.exit(1)
+    _print_deletion_result(done.result, accepted)
+    for note in done.notes:
+        console.print(escape(note))
+
+
 @device.group('package')
 def device_package():
     """System packages on a board: the packages a bundle names and the clock keeper fake-hwclock, through

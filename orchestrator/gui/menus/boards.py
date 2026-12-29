@@ -153,6 +153,8 @@ CLI_PATHS: Dict[str, str] = {
     "device accounts password": "btn_boards_accounts",
     "device accounts change-password": "btn_boards_accounts",
     "device accounts change-password --own": "btn_boards_accounts",
+    "device accounts remove": "btn_boards_accounts",
+    "device accounts remove --user": "btn_boards_accounts",
     # the board's system packages (Board packages...: the state, Install..., the board preload's Write and Take in)
     "device package": "btn_boards_packages",
     "device package show": "btn_boards_packages",

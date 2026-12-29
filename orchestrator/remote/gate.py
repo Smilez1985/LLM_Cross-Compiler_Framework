@@ -1393,6 +1393,8 @@ def own_remove_script(paths: BoardPaths = BoardPaths()) -> str:
         *_drop_block_sh(q),
         f'asroot rm -f {q.keys_dir}/"$own_u" {q.sudoers_dir}/{sudoers_name(own_account.ACCOUNT)} {q.root_window} '
         f"{q.person} >/dev/null 2>&1 || no sudo",
+        f'if asroot grep -q "^$own_u " {q.bundle_dropin} >/dev/null 2>&1; then '
+        f"asroot rm -f {q.bundle_dropin} >/dev/null 2>&1 || no sudo; fi",
         'own_drop "$llmcf_p" || no own-keep',
         'echo "own-account-remove=installed"',
     ])
@@ -1404,21 +1406,51 @@ define("own-account-remove", (), lambda rest="": own_remove_script(), gate=False
        doc="removes llmcf's own account with its key line, Match block, sudo rules and home folder")
 
 
-def _own_step(run: Callable[..., object], verb: str, args: Tuple[str, ...], body: str,
-              password: str) -> Tuple[bool, str]:
-    if "\n" in password or "\r" in password:
-        return False, "sudo"
+def _person_step(run: Callable[..., object], verb: str, args: Tuple[str, ...], body: str, password: str,
+                 lines: Tuple[str, ...] = ()) -> Tuple[bool, str, str]:
+    """(done, the reason word, the whole answer) of a setup step over the person's login: the step's text, the
+    password line and then `lines` go to the board on stdin."""
+    if any("\n" in line or "\r" in line for line in (password, *lines)):
+        return False, "sudo", ""
     call, first = _over_stdin(body, verb, args)
     try:
-        result = run(call, stdin=[first, (password + "\n").encode("utf-8")])
+        result = run(call, stdin=[first, "".join(line + "\n" for line in (password, *lines)).encode("utf-8")])
     except (OSError, EOFError):
         check = run(script("status"))   # a gate that refused the line closes the channel without reading stdin
         if is_refusal(getattr(check, "status", 0), getattr(check, "err", "")):
-            return False, "gated"
+            return False, "gated", ""
         raise
     if is_refusal(getattr(result, "status", 0), getattr(result, "err", "")):
-        return False, "gated"
-    return _answer(getattr(result, "out", ""), verb)
+        return False, "gated", ""
+    text = getattr(result, "out", "") or ""
+    return (*_answer(text, verb), text)
+
+
+def _own_step(run: Callable[..., object], verb: str, args: Tuple[str, ...], body: str,
+              password: str) -> Tuple[bool, str]:
+    return _person_step(run, verb, args, body, password)[:2]
+
+
+def person_root_script(verb: str, body: str) -> str:
+    """A setup step that needs root once and keeps no rule for it on the board: the person's account runs it and gives
+    `body` (fixed text of the framework) to its own sudo as one program, with the person's account name as $1 and the
+    lines after the password as the arguments after it. `body` answers `VERB=installed` or `VERB=unavailable
+    reason=WORD` as its last line; without any answer sudo refused."""
+    return "\n".join([
+        "set -u", "umask 077", *_person_sh(verb), *_PERSON_ROOT,
+        f'[ "$llmcf_u" != {own_account.ACCOUNT} ] || no account',
+        'set -- "$llmcf_u"',
+        'while IFS= read -r llmcf_l; do set -- "$@" "$llmcf_l"; done',
+        f"llmcf_out=$(asroot sh -c {shlex.quote(body)} sh \"$@\" 2>/dev/null)",
+        f'case $llmcf_out in *"{verb}="*) printf "%s\\n" "$llmcf_out" ;; *) no sudo ;; esac',
+    ])
+
+
+def person_root_step(run: Callable[..., object], verb: str, body: str, password: str,
+                     lines: Tuple[str, ...] = ()) -> Tuple[bool, str, str]:
+    """person_root_script over `run` (the person's login, `password` theirs for sudo): (True, "", the answer) or
+    (False, the reason word, the answer)."""
+    return _person_step(run, verb, (), person_root_script(verb, body), password, lines)
 
 
 def finish_own_account(run: Callable[..., object], public_line: str, password: str = "", *,
@@ -1571,7 +1603,7 @@ __all__ = ["DROPBEAR_KEEP", "DROPBEAR_PACKAGE", "DROPBEAR_PACKAGE_NAMES", "DROPB
            "dropbear_board_script", "install_dropbear_board", "read_tier_facts", "sshsig_prefix", "verify_sh"]
 __all__ += ["PERSON_FILE", "sudo_free_sh"]
 __all__ += ["BUNDLE_DROPIN", "ROOT_WINDOW", "finish_own_account", "key_files", "own_finish_script", "own_remove_script",
-            "remove_own_account"]
+            "person_root_script", "person_root_step", "remove_own_account"]
 __all__ += ["BoardPaths", "INSTALL_ROOT_REL", "KEYS_DIR", "LIBEXEC_DIR", "ROOT_GATE", "SELFTEST_DATA", "SIGNERS",
            "SIGN_NAMESPACE", "SIGN_PRINCIPAL", "install_root_board", "match_block", "probe_kit_root_step",
            "root_board_script", "signed_sh",

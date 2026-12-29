@@ -18,6 +18,7 @@ import pytest
 
 from orchestrator.remote import gate
 from orchestrator.remote.transport import Result, Transport
+from orchestrator.runtime.device import account_removal_sh
 from orchestrator.runtime.device import board_ops, engine_place  # noqa: F401 - defines every board operation
 from orchestrator.runtime.device.launcher import render_systemd_unit
 
@@ -56,7 +57,8 @@ def _signer():
 
 
 SETUP_ONLY = {"gate-install", "root-board", "root-setup", "unit-write-legacy", "unit-enable-legacy",
-              "unit-start-legacy", "root-board-own", "dropbear-board-own", "own-account-finish", "own-account-remove"}
+              "unit-start-legacy", "root-board-own", "dropbear-board-own", "own-account-finish", "own-account-remove",
+              account_removal_sh.FACTS, account_removal_sh.ENGINE_REMOVE, account_removal_sh.MODELS_REMOVE}
 
 
 @pytest.fixture

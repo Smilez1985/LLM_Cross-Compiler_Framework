@@ -87,6 +87,9 @@ WAITING_OFFER = ("bookkeeping: one of Ditto's offers to the archive or the audit
 VAULT_FILES = ("the Markdown vault's own files: a page or topic file whose last point was released or replaced (as "
                "Qdrant Edge deletes those points), and the empty folders it leaves")
 
+GONE_RUNTIME_RECORD = ("bookkeeping: the framework's note which runtime a board has, let go of after the person "
+                       "removed that runtime from the board with its account (runtime/device/account_removal.py)")
+
 DELETION_SITES = {
     # the person's objects
     ("orchestrator/Core/artifact_store.py", "ArtifactStore.delete"): PERSON,
@@ -128,6 +131,7 @@ DELETION_SITES = {
     ("orchestrator/Core/model_library.py", "delete_downloads"): PERSON,
     ("orchestrator/runtime/bundle/generator.py", "BundleStore.delete"): PERSON,   # stored board bundles
     ("orchestrator/runtime/device/package.py", "DeviceRuntimeStore.delete_packages"): PERSON,
+    ("orchestrator/runtime/device/package.py", "DeviceRuntimeStore.forget_record"): GONE_RUNTIME_RECORD,
     # every object of the old runtime mode after a switch of Ditto's server (build folders, images, containers, its
     # records and image log), deleted for good: only the list the person confirmed (runtime_mode.remove_leftovers;
     # tests/test_runtime_mode.py covers every actor, a changed list and the new mode that must work first)

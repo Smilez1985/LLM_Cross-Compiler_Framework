@@ -3885,6 +3885,7 @@ llm-cli device clock GERÄT [--set [--yes]]
 llm-cli device accounts show GERÄT [--read]
 llm-cli device accounts password GERÄT
 llm-cli device accounts change-password GERÄT [--own]
+llm-cli device accounts remove GERÄT deploy|engine|models [--user NAME]
 llm-cli device package show GERÄT [--bundle BÜNDEL]... [--read]
 llm-cli device package install GERÄT [PAKET]... [--bundle BÜNDEL] [--yes]
 llm-cli device package preload write GERÄT [PAKET]... [--bundle BÜNDEL] --out ORDNER
@@ -3990,9 +3991,24 @@ dahin gilt dort das alte und bleibt in deinem Tresor. Nimmt das Board keines von
 geändert: `show` sagt das, das Framework versucht es nicht von selbst noch einmal, und ein Scan mit deinem eigenen
 Passwort (`scan --device`) richtet das Konto neu ein.
 
+`device accounts remove GERÄT WAS` nimmt etwas vom Framework vom Board. Das geht nur mit dir an einem Terminal, mit dem
+Namen deines eigenen Kontos auf dem Board (`--user`, oder du wirst gefragt) und seinem Passwort für sudo, einmal; beides
+wird nicht gespeichert. Du siehst die ganze Liste dessen, was wegkommt, „Nein“ ist die Vorgabe, und ein Board hat keinen
+Papierkorb.
+
+- `deploy`: `llmcf-deploy`. Das Framework bekommt zuerst seinen Zugang über dein Konto, wie beim Koppeln eines Boards,
+  und meldet sich dort an. Erst wenn das funktioniert, wird sein eigenes Konto entfernt, und dessen Passwort verlässt
+  deinen Tresor zuletzt. Ab dann meldet sich das Framework mit deinem Konto an. Die Modelle bleiben und gehören dir.
+- `engine`: `llmcf-engine` mit der Runtime, die unter ihm läuft: der Modellserver und seine Unit, alle Builds, der
+  Schlüssel des Servers, die gemessenen Grenzen und die Gruppe `llmcf-users`. Die Modelle bleiben. Das nächste
+  `device runtime deploy` richtet es wieder ein. Solange ein Bündel das Konto benutzt oder ein Programm von dir aus der
+  Runtime läuft, wird nichts entfernt, und du liest, warum.
+- `models`: die Dateien in `/var/lib/llmcf/models`; genau die, die du auswählst, kommen weg. Ein Modell, das ein
+  laufendes Programm benutzt, bleibt.
+
 In der GUI: **Boards > Boards und Geräte...** **> Konten...** (derselbe Stand, dann was du auswählst: jetzt lesen, das
-Passwort anzeigen, es ändern). Eine KI liest nur, ob sich das Framework mit seinem eigenen Konto oder mit deinem
-anmeldet (`list_devices`), nie den Namen eines Kontos und nie ein Passwort.
+Passwort anzeigen, es ändern, eines der drei entfernen). Eine KI liest nur, ob sich das Framework
+mit seinem eigenen Konto oder mit deinem anmeldet (`list_devices`), nie den Namen eines Kontos und nie ein Passwort.
 
 ### device package
 

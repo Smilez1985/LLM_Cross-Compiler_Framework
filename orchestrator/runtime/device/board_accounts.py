@@ -60,6 +60,14 @@ belongs() {{
   case $row in l*|????????w*) state={WRONG} ;; ?????w*) [ "$4" = yes ] || state={WRONG} ;; esac
   echo "place=$1 $state"
 }}
+# who uses the engines' account: a bundle by its name, or the runtime on its own
+engine_uses() {{
+  for f in {install}/*/journal; do
+    grep -E "[[:blank:]]user-(created|used)[[:blank:]]{ENGINE}([[:blank:]]|\\$)" "$f" >/dev/null 2>&1 || continue
+    f=${{f%/journal}}; f=${{f##*/}}
+    case $f in ""|*[!a-z0-9._-]*) ;; *) echo "use=$f" ;; esac
+  done
+}}
 accounts_show() {{
   deploy=$(made_by_llmcf {own_account.ACCOUNT} {board.own_home} '{own_account.COMMENT}')
   engine=$(made_by_llmcf {ENGINE} {p.engine_home} '{ENGINE_COMMENT}')
@@ -76,11 +84,7 @@ accounts_show() {{
     belongs engine-home {p.engine_home} "$(uid_of {ENGINE})" no
     belongs engine-key {p.engine_home}/{KEY_REL} "$(uid_of {ENGINE})" no
     belongs engine-program {p.run} {p.root_uid} no
-    for f in {install}/*/journal; do
-      grep -E "[[:blank:]]user-(created|used)[[:blank:]]{ENGINE}([[:blank:]]|\\$)" "$f" >/dev/null 2>&1 || continue
-      f=${{f%/journal}}; f=${{f##*/}}
-      case $f in ""|*[!a-z0-9._-]*) ;; *) echo "use=$f" ;; esac
-    done
+    engine_uses
   fi
   if [ -d {p.root} ]; then
     strange=$(find {p.root} ! -type l \\( ! -user {p.root_uid} -o -perm -020 -o -perm -002 \\) 2>/dev/null | head -n 1)
@@ -282,7 +286,7 @@ def lines(view: Overview, lang: Optional[str] = None) -> List[str]:
     if found.engine == OURS:
         out.append(t("used_by", account=engine, uses=", ".join(
             t("the_runtime") if use == RUNTIME_USE else use for use in found.uses) or t("nobody")))
-    if found.places:
+    if found.wrong or (found.places and OURS in (found.deploy, found.engine)):
         out += [t("place_" + found.places[p], place=t(f"place.{p}")) for p in found.wrong] or [t("all_right")]
     return out
 

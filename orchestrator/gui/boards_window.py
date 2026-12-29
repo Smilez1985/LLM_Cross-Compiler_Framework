@@ -34,7 +34,7 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
@@ -386,9 +386,9 @@ class BoardSteps:
         form.addRow(self._t("bundle.root.password"), txt)
         return txt.text() if _exec(dialog) else ""
 
-    def _deletion_result(self, result: Any, mode: str, title: str) -> None:
+    def _deletion_result(self, result: Any, mode: str, title: str, notes: Sequence[str] = ()) -> None:
         """The honest report of a deletion for the person (every item done, every item kept with each path that
-        stayed), in the output pane and a box; then the window reads its list again."""
+        stayed; `notes`: what else came of it), in the output pane and a box; then the window reads its list again."""
         from orchestrator.Core.deletion import size_text
         key = "deletion.done.trash" if mode == "trash" else "deletion.done.permanent"
         lines = [self._t(key, name=one_line(n)) for n in result.done]
@@ -396,7 +396,7 @@ class BoardSteps:
         lines += [one_line(line) for line in kept_lines(result, self.lang)]   # with every path that stayed
         if mode != "trash" and result.done:
             lines.append(self._t("boards.prune_board.freed", size=size_text(result.freed_bytes)))
-        text = "\n".join(lines)
+        text = "\n".join([*lines, *notes])
         self._say(text)
         plain_box(self._widget(), "information", title, text)
         self.reload()
@@ -1764,7 +1764,8 @@ class BoardsWindow(BoardSteps, QDialog):
 
     def _on_accounts(self) -> None:
         """Accounts...: the state, then what the person picks: read it from the board now, see the password of the
-        framework's own account, or change it."""
+        framework's own account, change it, or remove an account or models from the board."""
+        from orchestrator.runtime.device import account_removal
         entry = self._need("stored")
         if entry is None:
             return
@@ -1773,8 +1774,9 @@ class BoardsWindow(BoardSteps, QDialog):
         dialog, form = _form_dialog(self, self._t("boards.accounts.title", label=entry["label"]), text)
         action = QComboBox(dialog)
         action.setObjectName("cmb_boards_accounts_action")
-        for key in ("read", "show", "change", "own"):
-            action.addItem(self._t(f"boards.accounts.do_{key}"), key)
+        for key in ("read", "show", "change", "own", *(f"remove_{what}" for what in account_removal.WHAT)):
+            action.addItem(self._t(f"boards.accounts.do_{key}", account=account_removal.ACCOUNT,
+                                   engine=account_removal.ENGINE), key)
         form.addRow(self._t("boards.accounts.action"), action)
         chosen = action.currentData() if _exec(dialog) else None
         dialog.deleteLater()
@@ -1782,8 +1784,67 @@ class BoardsWindow(BoardSteps, QDialog):
             self.contact_accounts(entry, self._t("boards.accounts.reading", label=entry["label"]))
         elif chosen == "show":
             self.show_board_password(entry)
+        elif chosen is not None and chosen.startswith("remove_"):
+            self.remove_from_board(entry, chosen[len("remove_"):])
         elif chosen is not None:
             self.change_board_password(entry, own=chosen == "own")
+
+    def _person_on_board(self, entry: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+        """The person's own account on the board and its password, or None."""
+        dialog, form = _form_dialog(self, self._t("boards.accounts.login_title", label=entry["label"]),
+                                    self._t("boards.accounts.login_intro"))
+        user, secret = QLineEdit(dialog), QLineEdit(dialog)
+        user.setObjectName("txt_boards_accounts_user")
+        secret.setObjectName("txt_boards_accounts_secret")
+        secret.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addRow(self._t("boards.accounts.login_user"), user)
+        form.addRow(self._t("boards.accounts.login_password"), secret)
+        given = (user.text(), secret.text()) if _exec(dialog) else None
+        secret.clear()
+        dialog.deleteLater()
+        return given
+
+    def remove_from_board(self, entry: Dict[str, Any], what: str) -> None:
+        """llmcf's sign-in account, the engines' account or models (account_removal.WHAT) off the board: the person's
+        account and password once, the full list, their yes ("No" is the default), then the removal."""
+        from orchestrator.gui.deletion_dialog import ask_deletion
+        from orchestrator.runtime.device import account_removal
+        address = self._address(entry)
+        given = self._person_on_board(entry) if address is not None else None
+        if address is None or given is None:
+            return
+        (host, port), (user, secret) = address, given
+        label, title = entry["label"], self._t("boards.accounts.title", label=entry["label"])
+
+        def failed(error: BaseException) -> bool:
+            from orchestrator.Core.deletion import PlanChanged
+            if isinstance(error, account_removal.RemovalRefused):
+                self._info(error.text(self.lang), "information" if error.kind == "none" else "warning")
+            elif isinstance(error, PlanChanged):
+                self._info(self._t("deletion.changed"), "warning")
+            else:
+                self._show_error(error, address=host, port=port, user=user, device_id=entry["device_id"])
+            return True
+
+        def removal() -> Any:   # in the worker thread: its questions come back to this window
+            from orchestrator.gui.key_tier_ask import GuiTierChooser
+            return account_removal.BoardRemoval(
+                self.state_dir, entry["device_id"], host, port, user, secret, via="gui", audit=self.audit,
+                lang=self.lang, mode=self._mode(), signer=self._signer(), on_client=self._keep_client,
+                chooser=GuiTierChooser(self._progress_token, stop=self._check_cancel, tell=self._progress))
+
+        def ask(plan: Any) -> None:
+            accepted = ask_deletion(self, plan, multiple=what == account_removal.MODELS, title=title, lang=self.lang,
+                                    intro=self._t(f"boards.accounts.plan_{what}", label=label, user=user,
+                                                  account=account_removal.ACCOUNT))
+            if accepted is not None:
+                self._start(self._t("boards.accounts.removing", label=label),
+                            lambda: removal().remove(what, accepted),
+                            lambda done: self._deletion_result(done.result, accepted.mode, title, done.notes),
+                            failed=failed)
+
+        self._start(self._t("boards.accounts.removal_reading", label=label), lambda: removal().look(what), ask,
+                    failed=failed)
 
     def _password_step(self, step: Callable[..., Any], *args: Any) -> Any:
         """One of own_password.py's steps for the person; None after telling them why nothing was done."""

@@ -3717,6 +3717,7 @@ llm-cli device clock DEVICE [--set [--yes]]
 llm-cli device accounts show DEVICE [--read]
 llm-cli device accounts password DEVICE
 llm-cli device accounts change-password DEVICE [--own]
+llm-cli device accounts remove DEVICE deploy|engine|models [--user NAME]
 llm-cli device package show DEVICE [--bundle BUNDLE]... [--read]
 llm-cli device package install DEVICE [PACKAGE]... [--bundle BUNDLE] [--yes]
 llm-cli device package preload write DEVICE [PACKAGE]... [--bundle BUNDLE] --out FOLDER
@@ -3817,9 +3818,22 @@ next contact of any kind brings it there, with the old password as proof, and un
 stays in your vault. If the board takes neither, somebody changed the password there: `show` says so, the framework does
 not try again by itself, and a scan with your own password (`scan --device`) sets the account up again.
 
+`device accounts remove DEVICE WHAT` takes something of the framework off the board. It needs you at a terminal, with
+the name of your own account on the board (`--user`, or you are asked) and its password for sudo, once; neither is
+stored.
+You see the full list of what goes, "No" is the default, and a board has no trash.
+
+- `deploy`: `llmcf-deploy`. The framework first gets its way in through your account, as when a board is paired, and
+  signs in there. Only when that works is its own account removed, and its password leaves your vault last. From then on
+  the framework signs in as you. The models stay and belong to you.
+- `engine`: `llmcf-engine` with the runtime it runs: the model server and its unit, all builds, the server's key, the
+  measured limits and the group `llmcf-users`. The models stay. The next `device runtime deploy` sets it up again. While
+  a bundle uses the account, or a program of yours runs from the runtime, nothing is removed and you read why.
+- `models`: the files in `/var/lib/llmcf/models`; exactly the ones you pick go. A model a running program uses stays.
+
 In the GUI: **Boards > Boards and Devices...** **> Accounts...** (the same state, then what you pick: read it now, show
-the password, change it). An AI reads only whether the framework signs in with its own account or with yours
-(`list_devices`), never an account's name and never a password.
+the password, change it, remove one of the three). An AI reads only whether the framework signs in with its own account
+or with yours (`list_devices`), never an account's name and never a password.
 
 ### device package
 

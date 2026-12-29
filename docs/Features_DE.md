@@ -625,7 +625,9 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   Builder-Tab > **Scan / Import...**) richtet das Konto neu ein, mit einem neuen Passwort. **Boards > Boards und
   Geräte...** **> Konten...** und `llm-cli device accounts` zeigen die Konten des Frameworks auf einem Board, zeigen dir
   dieses Passwort wieder und ändern es ([CLI](CLI_Usage_DE.md#device-accounts)); eine Änderung kommt sofort oder beim
-  nächsten Kontakt auf das Board.
+  nächsten Kontakt auf das Board. Dort entfernst du auch `llmcf-deploy`, `llmcf-engine` mit seiner Runtime oder Modelle
+  vom Board, mit dem Passwort deines eigenen Kontos und nach der ganzen Liste; das Framework meldet sich wieder mit
+  deinem Konto an, bevor sein eigenes geht.
 - **Paket:** eine ZIP-Datei mit der Modelldatei, Manifest und Model Card des Builds, `checksums.sha256` und einem
   erzeugten `deploy.sh`. Übertragen werden nur Modelldateien (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`,
   `.bin`); ein Build mit mehreren Gewichtsdateien wird abgelehnt.
