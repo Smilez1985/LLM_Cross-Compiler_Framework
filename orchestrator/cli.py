@@ -10609,8 +10609,9 @@ def run_deploy(ctx: FrameworkContext, package_path, host, user, port, password, 
                             wait=wait_seconds, on_event=lambda event: shown.update(_deploy_event_text(ctx, event, host)),
                             cancel=CancelToken(check=stop.is_set), key=key, bind_key=False, via="cli", actor="cli",
                             state_dir=lambda: _state_dir(ctx), audit=lambda: _device_audit(ctx, _state_dir(ctx)),
-                            # a password deploy offers the key tiers as a scan does (the terminal's questions)
-                            chooser=_tier_chooser() if password else None, mode=_framework_mode(ctx))
+                            # a password deploy offers the key tiers as a scan does (the terminal's questions), the
+                            # first one to a board paired by code or probe kit the framework's own account
+                            chooser=_tier_chooser(ctx), mode=_framework_mode(ctx))
     if done.package_error is not None:  # refused before the upload (a Docker package for a board below 2 GB)
         _say_error(done.package_error)   # the facts, then its "Next:" line (the catalogue's step)
         sys.exit(1)
@@ -11627,7 +11628,7 @@ def _tier_kwargs(ctx: Optional[FrameworkContext], **extra) -> dict:
     terminal chooser and the framework mode, given only when they differ from the defaults (no terminal, private
     mode), so a pairing without a person to ask stays exactly as before."""
     kwargs = {}
-    chooser = _tier_chooser()
+    chooser = _tier_chooser(ctx)
     if chooser is not None:
         kwargs.update(chooser=chooser, via="cli", **extra)
     mode = _framework_mode(ctx)
@@ -11638,10 +11639,11 @@ def _tier_kwargs(ctx: Optional[FrameworkContext], **extra) -> dict:
     return kwargs
 
 
-def _tier_chooser():
+def _tier_chooser(ctx: Optional[FrameworkContext] = None):
     """The person's questions at the terminal for a board that cannot take the root-owned key line
     (remote/pairing.py TierChooser): the choices with numbers, "password" (no key) the default; the plan of the switch
-    to OpenSSH and the removal of Dropbear each with "No" as the default. None without a terminal (nobody to ask: the
+    to OpenSSH, the removal of Dropbear and the framework's own account (runtime/device/own_pairing.py, in the language
+    of the settings) each with "No" as the default. None without a terminal (nobody to ask: the
     pairing then says which ways there are)."""
     if not _interactive():
         return None
@@ -11676,7 +11678,23 @@ def _tier_chooser():
         def tell(self, lines):
             for line in lines:
                 console.print(escape(line))
-    return CliTierChooser()
+
+        def agree(self, text):
+            question, _, rest = text.partition("\n\n")   # the prompt comes last, under what it is about
+            if rest:
+                console.print(escape(rest))
+            return click.confirm(question, default=False)
+
+        def board_password(self, text):
+            console.print(escape(text))
+            return click.prompt("Password (Enter for none)", default="", hide_input=True, show_default=False)
+
+        def show_password(self, text, password):
+            console.print(escape(text))
+            click.echo(f"\n    {password}\n")   # never through the logger
+    chooser = CliTierChooser()
+    chooser.lang = _config_language(ctx) or "en"
+    return chooser
 
 
 def _setup_reason(word: str) -> str:
@@ -11726,7 +11744,7 @@ def _clock_warning(state_dir: Path, device_id: str) -> None:
 def _open_failed(ctx: Optional[FrameworkContext], e, host: str, port: int) -> None:
     """Exits with the reason _open_device's login failed."""
     from orchestrator.remote import reasons
-    if e.kind == "switched":   # the switch to OpenSSH ended the step: the person runs it again
+    if e.kind in ("switched", "own_account"):   # the board is reached another way now: the person runs it again
         console.print(f"[yellow]{escape(str(e))}[/yellow]")
         sys.exit(1)
     if e.kind in ("unreachable", "host_key_changed") and e.reason:

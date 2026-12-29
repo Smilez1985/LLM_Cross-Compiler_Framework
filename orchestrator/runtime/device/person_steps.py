@@ -55,8 +55,9 @@ class BoardStepError(WithSteps, RemoteFailure):
     facts["label"] and facts["device_id"] of the trusted board the new key belongs to, not_moved with facts["what"]
     the kind of the board's data that could not be copied to its new device ID; weaker_tier: enterprise mode refuses
     the board's key tier; switched: the board was switched to OpenSSH and is reached there from now on, with
-    facts["device_id"] and facts["port"]); `reason` is the
-    SSH reason code when the board could not be reached or logged in to; `error` the exception behind it."""
+    facts["device_id"] and facts["port"]; own_account: the framework signs in there as its own account from now on,
+    facts["account"]; both: the person runs the step again); `reason` is the SSH reason code when the board could not
+    be reached or logged in to; `error` the exception behind it."""
 
     def __init__(self, message: str, kind: str, reason: str = "", error: Optional[BaseException] = None,
                  **facts: Any):
@@ -622,19 +623,21 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
     if on_client is not None:
         on_client(session)
     if password:
-        from orchestrator.remote import pairing
+        from orchestrator.runtime.device import own_pairing
         try:
             from orchestrator.runtime.device import board_ops
             # the person's writer: the framework's key, installed once, with llmcf's command gate (board_ops.py)
             # the caller's framework signer (board_ops.resolve_signer; None only for a caller without a framework)
             from orchestrator.runtime.profile import stored_access
             # the board's stored probe proposes a tier; the board's facts read now decide (pairing.pair)
-            paired = pairing.pair(session.client, state_dir, board_ops.pairing_bundle(signer, state_dir),
-                                  password=password, chooser=chooser, mode=mode, audit=audit, via=via,
-                                  switch=chooser is not None, host=host, port=port, user=user,
-                                  access=stored_access(state_dir, device_id))
+            paired = own_pairing.pair_board(session.client, state_dir, board_ops.pairing_bundle(signer, state_dir),
+                                            device_id=str(device_id or ""), key=session.key, password=password,
+                                            chooser=chooser, mode=mode, audit=audit, via=via,
+                                            switch=chooser is not None, host=host, port=port, user=user,
+                                            access=stored_access(state_dir, device_id))
             from orchestrator.runtime.device.trusted import record_key_tier
-            record_key_tier(state_dir, device_id, getattr(paired, "tier", ""))
+            if not getattr(paired, "own", False) or paired.made:   # an account in use keeps its recorded tier
+                record_key_tier(state_dir, device_id, getattr(paired, "tier", ""))
         except ssh_trust.HostKeyError as e:
             session.close()
             raise BoardStepError(str(e), "key_install", error=e) from None
@@ -643,6 +646,10 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
             switch = adopt_switched_board(state_dir, device_id, host, user, paired, via=via or "cli", audit=audit,
                                           actor=via, output_dirs=output_dirs)
             raise BoardStepError(switched_text(switch), "switched", device_id=switch.new_id, port=switch.port)
+        if getattr(paired, "made", False):   # this session is still the person's, and so are the step's settings
+            session.close()
+            raise BoardStepError(OWN_ACCOUNT_STEP.format(account=own_pairing.ACCOUNT), "own_account",
+                                 account=own_pairing.ACCOUNT)
     # enterprise mode refuses a board whose framework key sits on a weaker tier at every use (trusted.tier_refusal)
     from orchestrator.runtime.device.trusted import tier_refusal
     refusal = tier_refusal(state_dir, device_id, mode, session)
@@ -760,7 +767,9 @@ def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: s
     data moves from `old_device_id` to the new device ID (P6, board_move.py: stored probe, deploy settings, deployed
     runtime, deploy record, "tested on" in the builds below `output_dirs`; copied and checked first, the old copies go
     after the record changed), its trusted record follows (the old board's label and user, the new port and key,
-    paired with the root-owned key line), and its key tier is recorded as root. The person's step only."""
+    paired with the root-owned key line), and its key tier is recorded as root. When the framework's own account was
+    made there as well (`outcome.made`), record and deploy settings name it. The person's step only."""
+    from orchestrator.runtime.device import own_pairing
     from orchestrator.runtime.device.trusted import TrustedDevices, record_key_tier, record_trusted_device
     from orchestrator.runtime.profile import ProfileStore, device_id_for_host_key
     from orchestrator.utils import ssh_trust
@@ -781,17 +790,22 @@ def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: s
     try:
         if old is not None:
             try:
-                switch.device = store.replace(old.device_id, endpoint.host, endpoint.port, old.user or user, key,
+                switch.device = store.replace(old.device_id, endpoint.host, endpoint.port,
+                                              own_pairing.signs_in_as(outcome, old.user or user), key,
                                               via=via, paired=True, label=old.label)
             except Exception:  # noqa: BLE001 - known_hosts holds the new key; the record is added again below
                 switch.device = None
         if switch.device is None:
-            switch.device = record_trusted_device(state_dir, endpoint.host, endpoint.port, user, key, via=via,
+            switch.device = record_trusted_device(state_dir, endpoint.host, endpoint.port,
+                                                  own_pairing.signs_in_as(outcome, user), key, via=via,
                                                   paired=True, label=label, audit=audit, actor=actor or via)
     finally:
         if move is not None:
             switch.data = move.finish()   # the record holds the new key: only now the old ID's copies go
     record_key_tier(state_dir, new_id, "root")
+    if getattr(outcome, "made", False):
+        switch.device = own_pairing.keep(state_dir, endpoint.host, endpoint.port, key, own_pairing.ACCOUNT, via=via,
+                                         audit=audit, label=label) or switch.device
     try:
         ProfileStore(state_dir).set_address(new_id, endpoint.store_form)
     except (OSError, ValueError):
@@ -804,6 +818,10 @@ SWITCHED_STEP = ("The board now runs OpenSSH on port {port} with the root-owned 
                  "it again.")
 
 
+OWN_ACCOUNT_STEP = ("The framework signs in to this board as its own account {account} from now on. This step had "
+                    "started with your account and stopped there: run it again.")
+
+
 def switched_text(switch: BoardSwitch) -> str:
     """The person's line after a switch that ended a step (connect_stored, a deploy)."""
     moved = f" (its data moved there from {switch.old_id})" if switch.data is not None and switch.data.moved else ""
@@ -813,22 +831,26 @@ def switched_text(switch: BoardSwitch) -> str:
 class PersonPairer:
     """The person's pairing for a deploy over a one-time password (DeploymentManager deploy_package's `pairer`,
     RemoteSession.pair): remote/pairing.py pair with the person's TierChooser, the framework `mode`, the board's
-    stored probe as proposal and the switch to OpenSSH, its outcome kept in `outcome`. Only the person's channels make
+    stored probe as proposal, the switch to OpenSSH and, unless `ask_own` is False (a package with Docker images),
+    the question for the framework's own account, its outcome kept in `outcome`. Only the person's channels make
     one (deploy_build); no module an AI can reach imports this one."""
 
     def __init__(self, state_dir: Path, host: str, port: int, user: str, *, chooser: Any, mode: str, audit: Any,
-                 via: str, device_id: str = ""):
+                 via: str, device_id: str = "", key: Any = None, ask_own: bool = True, label: Optional[str] = None):
         self.state_dir, self.host, self.port, self.user = Path(state_dir), host, int(port), user
         self.chooser, self.mode, self.audit, self.via, self.device_id = chooser, mode, audit, via, device_id
+        self.key, self.ask_own, self.label = key, ask_own, label
         self.outcome: Any = None
 
     def __call__(self, client: Any, bundle: Any, password: str) -> Any:
-        from orchestrator.remote import pairing
+        from orchestrator.runtime.device import own_pairing
         from orchestrator.runtime.profile import stored_access
-        self.outcome = pairing.pair(client, self.state_dir, bundle, password=password, chooser=self.chooser,
-                                    mode=self.mode, audit=self.audit, via=self.via, host=self.host, port=self.port,
-                                    user=self.user, switch=True,
-                                    access=stored_access(self.state_dir, self.device_id))
+        self.outcome = own_pairing.pair_board(client, self.state_dir, bundle, device_id=self.device_id, key=self.key,
+                                              password=password, chooser=self.chooser, mode=self.mode,
+                                              audit=self.audit, via=self.via, host=self.host, port=self.port,
+                                              user=self.user, switch=True, label=self.label,
+                                              ask=self.ask_own and self.key is not None,
+                                              access=stored_access(self.state_dir, self.device_id))
         return self.outcome
 
 
@@ -882,6 +904,12 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
     Dropbear), the board's data and record move to its new sshd (adopt_switched_board) and `device` is that record;
     the result's reason says to deploy again there.
 
+    When that pairing gave the framework its own account on the board (own_pairing.py), or the question at the first
+    sign-in to a board paired with the probe kit or by code did, the package is deployed as that account at once:
+    the board's record names it. A package with Docker images needs an account
+    that may use Docker, which the framework's own may not: nothing is asked for it, and on a board where that account
+    is in use it runs over the person's account and password.
+
     A package with Docker images (`docker`, or `package` carrying them) for a board whose stored probe measured less
     than 2 GB of memory is refused before anything is packaged or uploaded (docker_refusal, as `package_error`); a
     board never probed is left to deploy.sh, which measures it there (Core/docker_offer.py)."""
@@ -914,20 +942,37 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
     if bind_key and key is not None:
         from orchestrator.utils import ssh_trust
         options["expect_fingerprint"] = ssh_trust.fingerprint(key)
+    from orchestrator.runtime.device import own_pairing
+    from orchestrator.runtime.profile import device_id_for_host_key
+    from orchestrator.utils import ssh_trust
+    password = getattr(credentials, "password", None)
+    given = state_dir() if callable(state_dir) else state_dir
+    folder = Path(given or getattr(getattr(framework, "config", None), "user_state_dir", None) or ".")
+    old_id = device_id_for_host_key(ssh_trust.fingerprint(key)) if key is not None else ""
     pairer = None
-    if chooser is not None and getattr(credentials, "password", None):
+    if password and own_pairing.in_use(folder, old_id):
+        options["pair"] = False   # the person's account for this deploy only: the framework's own stays in use
+    elif password and chooser is not None:
         if mode is None:
             from orchestrator.Core.config_manager import framework_mode
             mode = framework_mode(getattr(framework, "config", None))
-        folder = state_dir() if callable(state_dir) else state_dir
-        folder = folder or getattr(getattr(framework, "config", None), "user_state_dir", None) or "."
-        from orchestrator.runtime.profile import device_id_for_host_key
-        from orchestrator.utils import ssh_trust
-        old_id = device_id_for_host_key(ssh_trust.fingerprint(key)) if key is not None else ""
-        pairer = PersonPairer(Path(folder), endpoint.host, int(endpoint.port), user, chooser=chooser, mode=mode,
-                              audit=audit, via=via, device_id=old_id)
+        pairer = PersonPairer(folder, endpoint.host, int(endpoint.port), user, chooser=chooser, mode=mode,
+                              audit=audit, via=via, device_id=old_id, key=key, ask_own=not with_docker, label=label)
         options["pairer"] = pairer
+    elif not password:
+        from orchestrator.runtime.device import board_ops
+        if not with_docker:
+            own_pairing.first_sign_in(
+                folder, lambda: board_ops.pairing_bundle(lambda: board_ops.framework_signer(framework), folder),
+                key=key, host=endpoint.host, port=int(endpoint.port), user=user, chooser=chooser, audit=audit, via=via,
+                label=label)
+        user = own_pairing.login_user(folder, key, user, None)
     done.result = manager.deploy_package(done.package, endpoint.host, user, **options)
+    if pairer is not None and getattr(pairer.outcome, "made", False) and pairer.outcome.endpoint is None:
+        # that pairing gave the framework its own account and ended the deploy before the upload: now as that account
+        user = own_pairing.ACCOUNT
+        done.result = manager.deploy_package(done.package, endpoint.host, user,
+                                             **{**options, "password": None, "pairer": None})
     if pairer is not None and getattr(pairer.outcome, "endpoint", None) is not None:
         # the switch to OpenSSH: the board's data and record move to its new sshd; deploy again there
         try:

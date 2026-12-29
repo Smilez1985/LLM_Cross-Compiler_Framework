@@ -251,11 +251,13 @@ def paramiko_quiet():
 
 
 def open_client(host: str, user: str, state_dir: Path, port: int = 22, password: Optional[str] = None,
-                timeout: float = LOGIN_TIMEOUT):
+                timeout: float = LOGIN_TIMEOUT, *, password_only: bool = False):
     """An authenticated paramiko SSHClient for a board whose host key is already trusted (the old
     ssh_trust.connect, which delegates here). Uses the framework key; a password (pairing) is used for this connection
-    only. The trust store, the framework key and the trust-on-first-use policy are read through
-    orchestrator.utils.ssh_trust at call time, so a test that sets ssh_trust.paramiko = None sees no paramiko here."""
+    only. `password_only`: the framework key is not offered, for a step of the person's own login on a board where that
+    key already leads into the command gate. The trust store, the framework key and the trust-on-first-use policy are
+    read through orchestrator.utils.ssh_trust at call time, so a test that sets ssh_trust.paramiko = None sees no
+    paramiko here."""
     from orchestrator.utils import ssh_trust
     paramiko = ssh_trust._require_paramiko()
     private, _ = ssh_trust.client_key(state_dir)
@@ -266,7 +268,8 @@ def open_client(host: str, user: str, state_dir: Path, port: int = 22, password:
     client.set_missing_host_key_policy(ssh_trust._tofu_policy()())
     try:
         with paramiko_quiet():
-            client.connect(host, port=port, username=user, key_filename=str(private), password=password,
+            client.connect(host, port=port, username=user, password=password,
+                           key_filename=None if password_only else str(private),
                            look_for_keys=False, allow_agent=False, timeout=timeout, banner_timeout=timeout,
                            auth_timeout=timeout)
     except paramiko.BadHostKeyException:

@@ -3799,7 +3799,10 @@ den Rechner geplant, auf dem das Modell läuft, deshalb läuft die Probe auf die
   Board nichts installiert und nichts zurückgelassen. Das Ergebnis wird wie jede Probe-Datei von außen geprüft, nach
   `--output` geschrieben und unter der ID des Boards gespeichert (`~/.llm-framework/hardware/devices/<ID>.txt`; die ID
   kommt aus dem Hostschlüssel des Boards), mit deiner Bezeichnung und seiner Adresse. Der SSH-Benutzer wird zum
-  Deploy-Benutzer des Boards für [`device runtime deploy`](#device), wenn noch keiner gesetzt ist (nie root).
+  Deploy-Benutzer des Boards für [`device runtime deploy`](#device), wenn noch keiner gesetzt ist (nie root). Wo das
+  Board root dafür hat, fragt der Scan mit Passwort, ob das Framework dort sein eigenes Konto `llmcf-deploy` bekommt
+  („Nein“ ist die Vorgabe); nach einem Ja zeigt er das neue Passwort dieses Kontos einmal und meldet sich ab dann als
+  dieses Konto an, auch wenn du mit `--user` noch dein eigenes nennst. `deploy run` fragt dasselbe.
 - **Was sie ausgibt**: eine kurze Zusammenfassung des Profils (System, CPU, GPU, NPU, Hailo) und seit Probe 3.3.0
   eine Zeile `Access:`: der SSH-Server (OpenSSH oder Dropbear) und seine Version, sudo (ohne Passwort, fragt nach
   einem, fehlt, oder die Probe lief als root), die Version von ssh-keygen und ob es Signaturen prüfen kann, das

@@ -4,15 +4,69 @@ The GUI's questions for a board that cannot take the root-owned key line (remote
 the scan's worker thread in the GUI thread through the one worker relay (gui/worker_relay.py ask_from_worker), each a
 plain yes/no question with "No" as the default. The choices come in the order of the offer (key_tiers.offer): the
 switch to OpenSSH first, then the weaker tier this board could take (with its warning), then nothing: the board keeps
-being reached with its password. The CLI asks the same choices at the terminal (cli.py _tier_chooser).
+being reached with its password. The question for the framework's own account on the board (runtime/device/
+own_pairing.py) goes the same way, with the person's password asked in a hidden field and the new account's password
+shown once with a Copy button. The windows answer every question of this chooser with answer(). The CLI
+asks the same choices at the terminal (cli.py _tier_chooser).
 """
 
 from typing import Any, Callable, Optional
 
-from orchestrator.gui.worker_relay import ask_from_worker
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLineEdit, QPushButton,
+                               QVBoxLayout, QWidget)
+
+from orchestrator.gui.plain import ask, plain_label
+from orchestrator.gui.worker_relay import WorkerQuestion, ask_from_worker, put_to_person
 from orchestrator.remote import key_tiers
 from orchestrator.remote.pairing import TierChooser
 from orchestrator.utils.localization import ui_text
+
+
+def _show_password(parent: Optional[QWidget], title: str, text: str, password: str) -> bool:
+    """The new password in a read-only field with a Copy button; it goes nowhere else."""
+    dialog = QDialog(parent)
+    dialog.setObjectName("dlg_own_password")
+    dialog.setWindowTitle(title)
+    layout, row = QVBoxLayout(dialog), QHBoxLayout()
+    layout.addWidget(plain_label(text, dialog))
+    field = QLineEdit(password, dialog)
+    field.setObjectName("txt_own_password")
+    field.setReadOnly(True)
+    copy = QPushButton(ui_text("pairing.own.copy"), dialog)
+    copy.setObjectName("btn_own_password_copy")
+    copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(password))
+    row.addWidget(plain_label(ui_text("pairing.own.password_label"), dialog, wrap=False))
+    row.addWidget(field, 1)
+    row.addWidget(copy)
+    layout.addLayout(row)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, dialog)
+    buttons.accepted.connect(dialog.accept)
+    layout.addWidget(buttons)
+    dialog.setMinimumWidth(520)
+    try:
+        _exec(dialog)
+    finally:
+        field.clear()
+        dialog.deleteLater()
+    return True
+
+
+def _exec(dialog: QDialog) -> int:
+    """Shows the dialog modally (tests replace this to answer without a window)."""
+    return dialog.exec()
+
+
+def answer(parent: Optional[QWidget], question: WorkerQuestion) -> None:
+    """Asks a question of a worker's GuiTierChooser in the GUI thread, "No" (or no password) the default."""
+    def asking() -> Any:
+        if question.kind == "show":
+            return _show_password(parent, question.title, question.text, question.secret)
+        if question.kind == "secret":
+            text, ok = QInputDialog.getText(parent, question.title, question.text, QLineEdit.EchoMode.Password)
+            return text if ok else ""
+        return ask(parent, question.title, question.text)
+    question.reply(asking)
 
 
 class GuiTierChooser(TierChooser):
@@ -53,4 +107,16 @@ class GuiTierChooser(TierChooser):
                 self._tell(str(line))
 
 
-__all__ = ["GuiTierChooser"]
+    def agree(self, text: str) -> bool:
+        return ask_from_worker(self.token, ui_text("pairing.own.title"), text, stop=self.stop)
+
+    def board_password(self, text: str) -> str:
+        return put_to_person(self.token, WorkerQuestion(ui_text("pairing.own.title"), text, "secret"),
+                             stop=self.stop) or ""
+
+    def show_password(self, text: str, password: str) -> None:
+        # no `stop` here: the account is made, and a Cancel must not swallow its password
+        put_to_person(self.token, WorkerQuestion(ui_text("pairing.own.title"), text, "show", password))
+
+
+__all__ = ["GuiTierChooser", "answer"]

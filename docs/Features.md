@@ -574,6 +574,16 @@ Deployment copies a finished build to a board over SSH and installs the model fi
 - **Pairing:** on the first connection your password is used once to install the framework's own Ed25519 key
   (`~/.llm-framework/id_ed25519_llm_framework`) on the board. The password is never stored; later connections use
   the key.
+- **An account of its own for the framework, if you want it:** on a board where the framework's root step works
+  (OpenSSH with sudo, or the Dropbear tier), pairing asks whether the framework gets its own account `llmcf-deploy`,
+  with "No" as the default. With a yes it signs in as that account from then on, and its key leaves yours. The account
+  gets a random password for this board: you see it once, and your vault keeps it. Root is open to the account only
+  while a deploy or another root step runs; your password and the root password stay as they are. A board paired with
+  the probe kit or by code is asked at its first sign-in, for which you enter your board password once. On a board
+  with Dropbear the password also signs in over SSH, since Dropbear cannot refuse that for one account; its length is
+  the protection. `llmcf-deploy` may not use Docker, so a package with Docker images goes to the board with your own
+  account and password. A scan with your password (`llm-cli scan --device` or Builder tab > **Scan / Import...**)
+  sets the account up again, with a new password.
 - **Package:** a ZIP with the model file, the build's manifest and model card, `checksums.sha256` and a generated
   `deploy.sh`. Only model files are deployed (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`, `.bin`); a
   build with several weight files is refused.

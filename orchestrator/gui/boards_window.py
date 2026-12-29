@@ -282,7 +282,8 @@ class BoardSteps:
             self._say(result)
             return
         if token is not None and token is self._progress_token and isinstance(result, WorkerQuestion):
-            result.reply(lambda: ask(self._widget(), result.title, result.text))
+            from orchestrator.gui.key_tier_ask import answer
+            answer(self._widget(), result)
             return
         if token is None or token is not self._token:
             return
@@ -335,6 +336,8 @@ class BoardSteps:
             if error.kind == "switched":   # the switch to OpenSSH: the step ran over Dropbear and stopped
                 return t("boards.err.switched", port=error.facts.get("port", ""),
                          device_id=error.facts.get("device_id", ""))
+            if error.kind == "own_account":   # made in this step's pairing: the step ran as the person and stopped
+                return t("boards.err.own_account", account=error.facts.get("account", ""))
             if error.kind == "unreachable":
                 return t("boards.err.unreachable", address=address, reason=str(error.error or error))
             if error.kind == "login_failed":

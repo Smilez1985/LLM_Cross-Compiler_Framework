@@ -38,7 +38,7 @@ OWN = own_account.ACCOUNT
 class EngineBoard(tdr.FakeDevice):
     """A board with root: llmcf's root helper and sudo rules are there, everything below one folder."""
 
-    def __init__(self, base: Path, *, more_passwd: str = "", nodes=(), own: bool = False):
+    def __init__(self, base: Path, *, more_accounts: str = "", nodes=(), own: bool = False):
         super().__init__(base)
         self.own = own   # llmcf's own account signs in; the person is dietpi, whose home is another one
         caller = OWN if own else "dietpi"
@@ -58,7 +58,7 @@ class EngineBoard(tdr.FakeDevice):
         self.person_home.mkdir(parents=True, exist_ok=True)
         self.person = r / "etc" / "llmcf" / "person"
         self.person.write_text("dietpi\n")
-        Path(self.paths.passwd).write_text(f"dietpi:x:1000:1000::{self.person_home}:/bin/sh\n{more_passwd}"
+        Path(self.paths.passwd).write_text(f"dietpi:x:1000:1000::{self.person_home}:/bin/sh\n{more_accounts}"
                                            + (f"{OWN}:x:989:989:own:{self.home}:/bin/sh\n" if own else ""))
         Path(self.paths.group).write_text("")
         Path(self.paths.signers).write_text(self.signer.allowed_signers + "\n")
@@ -180,7 +180,7 @@ class TestTheRootHelper:
         assert "sudo" not in members, "a group that gives more rights is never joined"
 
     def test_an_account_of_that_name_the_framework_did_not_make_is_left_alone(self, device_base, runtime):  # noqa: F811
-        board = EngineBoard(device_base, more_passwd=f"{ENGINE}:x:1001:1001:Somebody:/home/x:/bin/sh\n")
+        board = EngineBoard(device_base, more_accounts=f"{ENGINE}:x:1001:1001:Somebody:/home/x:/bin/sh\n")
         assert board.op("engine-setup", "yes").out.strip() == "engine=unavailable reason=foreign"
         with pytest.raises(RemoteError, match="did not make.*Nothing of the runtime was changed"):
             board.deploy(*runtime, SYSTEMD.changed(model="m.gguf"))

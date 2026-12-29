@@ -42,17 +42,21 @@ def worker_relay() -> WorkerRelay:
 
 
 class WorkerQuestion:
-    """A yes/no question from a worker thread, asked in the GUI thread by the receiver of its token."""
+    """A yes/no question from a worker thread, asked in the GUI thread by the receiver of its token. `kind` "secret"
+    asks for a password with hidden input and "show" shows one (`secret`) instead (gui/key_tier_ask.py answer);
+    `given` is what the asking returned."""
 
-    def __init__(self, title: str, text: str):
+    def __init__(self, title: str, text: str, kind: str = "ask", secret: str = ""):
         self.title, self.text, self.yes = str(title), str(text), False
+        self.kind, self.secret, self.given = kind, secret, None
         self.answered = threading.Event()
 
     def reply(self, asking: Callable[[], Any]) -> None:
         """Runs `asking()` in the GUI thread (the receiver's own plain question, "No" the default), keeps its answer
         and wakes the waiting worker, also when asking fails."""
         try:
-            self.yes = bool(asking())
+            self.given = asking()
+            self.yes = bool(self.given)
         finally:
             self.answered.set()
 
@@ -63,8 +67,16 @@ def ask_from_worker(token: object, title: str, text: str, stop: Optional[Callabl
     receiver's reply. While it waits, `stop()` runs every `interval` seconds: it may raise (a Cancel) or return true to
     give up with "No" (e.g. its window was closed)."""
     question = WorkerQuestion(title, text)
+    put_to_person(token, question, stop, interval)
+    return question.yes
+
+
+def put_to_person(token: object, question: WorkerQuestion, stop: Optional[Callable[[], Any]] = None,
+                  interval: float = 0.1) -> Any:
+    """Hands `question` to the GUI thread and waits as ask_from_worker does; what the person gave, None when the wait
+    ended first."""
     worker_relay().done.emit(token, question)
     while not question.answered.wait(interval):
         if stop is not None and stop():
-            return False
-    return question.yes
+            return None
+    return question.given

@@ -612,6 +612,17 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
 - **Kopplung:** Bei der ersten Verbindung wird dein Passwort einmal genutzt, um den eigenen Ed25519-Schlüssel des
   Frameworks (`~/.llm-framework/id_ed25519_llm_framework`) auf dem Board zu hinterlegen. Das Passwort wird nie
   gespeichert; spätere Verbindungen nutzen den Schlüssel.
+- **Ein eigenes Konto für das Framework, wenn du es willst:** Auf einem Board, auf dem der Root-Schritt des Frameworks
+  geht (OpenSSH mit sudo oder die Dropbear-Stufe), fragt das Koppeln, ob das Framework sein eigenes Konto
+  `llmcf-deploy` bekommt, mit „Nein“ als Vorgabe. Mit einem Ja meldet es sich ab dann als dieses Konto an, und sein
+  Schlüssel verschwindet aus deinem. Das Konto bekommt ein zufälliges Passwort für dieses Board: Du siehst es einmal,
+  und dein Tresor bewahrt es auf. Root steht dem Konto nur offen, solange ein Deployment oder ein anderer Root-Schritt
+  läuft; dein Passwort und das Root-Passwort bleiben, wie sie sind. Ein Board, das mit dem Probe-Kit oder per Code
+  gekoppelt wurde, wird bei der ersten Anmeldung gefragt; dafür gibst du dein Board-Passwort einmal ein. Auf einem Board
+  mit Dropbear kann man sich mit dem Passwort auch über SSH anmelden, weil Dropbear das nicht für ein einzelnes Konto
+  ablehnen kann; der Schutz ist seine Länge. `llmcf-deploy` darf Docker nicht benutzen, ein Paket mit Docker-Images geht
+  also mit deinem eigenen Konto und Passwort auf das Board. Ein Scan mit deinem Passwort (`llm-cli scan --device` oder
+  Builder-Tab > **Scan / Import...**) richtet das Konto neu ein, mit einem neuen Passwort.
 - **Paket:** eine ZIP-Datei mit der Modelldatei, Manifest und Model Card des Builds, `checksums.sha256` und einem
   erzeugten `deploy.sh`. Übertragen werden nur Modelldateien (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`,
   `.bin`); ein Build mit mehreren Gewichtsdateien wird abgelehnt.

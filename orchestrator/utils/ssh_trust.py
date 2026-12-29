@@ -166,10 +166,12 @@ paramiko_quiet = transport.paramiko_quiet
 
 
 def connect(host: str, user: str, state_dir: Path, port: int = 22, password: Optional[str] = None,
-            timeout: float = 10.0):
+            timeout: float = 10.0, *, password_only: bool = False):
     """An authenticated SSHClient for a device whose host key is already trusted.
-    Uses the framework key; a password (pairing) is used for this connection only (transport.open_client)."""
-    return transport.open_client(host, user, state_dir, port=port, password=password, timeout=timeout)
+    Uses the framework key; a password (pairing) is used for this connection only (transport.open_client), and with
+    `password_only` it is the only way tried."""
+    return transport.open_client(host, user, state_dir, port=port, password=password, timeout=timeout,
+                                 password_only=password_only)
 
 
 class GateUnavailable(HostKeyError):
@@ -197,6 +199,22 @@ class GateUnavailable(HostKeyError):
                          f"({SETUP_REASONS.get(reason, reason)}), so the framework's key was not installed and nothing "
                          "on the board changed. The framework never installs a weaker key on its own: fix that on the "
                          "board and pair again, or choose another way when you are asked." + ways)
+
+
+class AlreadyGated(str):
+    """What install_public_key answers when the login was with the framework's key, which runs only the gate: the word
+    of the tier the board itself reports ("restricted", "dropbear" or "home"). Nothing was installed or renewed."""
+
+
+def _already_gated(client) -> AlreadyGated:
+    from orchestrator.remote import gate, key_tiers
+    try:
+        out = transport.ParamikoTransport(client).run(gate.gate_call(gate.script("status"))).out
+    except Exception:  # noqa: BLE001 - no answer: the tier is asked again at the next use
+        out = ""
+    words = dict(w.split("=", 1) for w in (out or "").split() if "=" in w)
+    tier = key_tiers.tier_of_status(words)
+    return AlreadyGated(tier if tier in (key_tiers.TIER_DROPBEAR, key_tiers.TIER_HOME) else "restricted")
 
 
 def _tier_offer(client, bundle, password: str, reason: str, mode: str):
@@ -241,7 +259,7 @@ def install_public_key(client, public_line: str, bundle=None, *, allow_unrestric
         if ok:
             return tier
         if reason == "gated":
-            return "restricted"
+            return _already_gated(client)
         raise GateUnavailable(reason)
     if tier not in ("", "root"):
         raise HostKeyError(f"{tier!r} is not a tier the framework installs; nothing was installed.")
@@ -253,8 +271,10 @@ def install_public_key(client, public_line: str, bundle=None, *, allow_unrestric
         from orchestrator.remote import gate
         ok, reason, _home = gate.install_root_board(transport.ParamikoTransport(client).run, public_line, bundle,
                                                      password)
-        if ok or reason == "gated":   # "gated": the login was with the framework key, which runs only the gate
+        if ok:
             return "restricted"
+        if reason == "gated":   # the login was with the framework key, which runs only the gate
+            return _already_gated(client)
         if not allow_unrestricted:
             raise GateUnavailable(reason, _tier_offer(client, bundle, password, reason, mode)
                                   if reason not in ("no-signer", "no-signer-store", "account") else None)

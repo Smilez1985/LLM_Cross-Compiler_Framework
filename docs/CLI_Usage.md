@@ -3636,7 +3636,9 @@ that runs the model, so the probe runs on that machine.
   like any probe file from outside, written to `--output` and stored under the board's ID
   (`~/.llm-framework/hardware/devices/<id>.txt`; the ID comes from the board's host key) with your label and its
   address. The SSH user becomes the board's deploy user for [`device runtime deploy`](#device) when none is set
-  (never root).
+  (never root). Where the board has root for it, the scan with a password asks whether the framework gets its own
+  account `llmcf-deploy` there ("No" is the default); after a yes it shows that account's new password once and
+  signs in as it from then on, also when you still name your own account with `--user`. `deploy run` asks the same.
 - **What it prints**: a short summary of the profile (system, CPU, GPU, NPU, Hailo) and, since probe 3.3.0, an
   `Access:` line: the SSH server (OpenSSH or Dropbear) and its version, sudo (without a password, asks for one, absent,
   or the probe ran as root), the ssh-keygen version and whether it can check signatures, the init system, the package

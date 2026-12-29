@@ -434,7 +434,7 @@ def test_deploy_build_gives_a_password_deploy_the_persons_pairer(tmp_path, monke
     assert "pairer" not in seen   # no password: nothing pairs
 
 
-def test_the_deployment_tab_hands_its_tier_questions_to_a_password_deploy(qapp, monkeypatch):
+def test_the_deployment_tab_hands_its_questions_to_every_deploy(qapp, monkeypatch):
     pytest.importorskip("PySide6")
     from orchestrator.gui.deployment_window import DeploymentWorker
     from orchestrator.runtime.device import person_steps
@@ -442,12 +442,13 @@ def test_the_deployment_tab_hands_its_tier_questions_to_a_password_deploy(qapp, 
     monkeypatch.setattr(person_steps, "deploy_build", lambda *a, **kw: seen.append(kw) or SimpleNamespace(
         package_error=None, package=None, result=SimpleNamespace(success=False, reason="", output=[], code="")))
     framework = SimpleNamespace(get_component=lambda name: object(), config=SimpleNamespace())
-    for password, expected in (("pw-once", "the chooser"), (None, None)):
+    # without a password too: the first deploy to a board paired by code or probe kit asks for the own account
+    for password in ("pw-once", None):
         worker = DeploymentWorker(framework, None, "", {}, HOST, "dietpi", password, package="pkg.zip")
         worker.chooser = "the chooser"
         worker._failure_text = lambda result: "failed"
         worker.run()
-        assert seen[-1]["chooser"] == expected
+        assert seen[-1]["chooser"] == "the chooser"
 
 
 # --- the switch on ssh.socket systems, and Dropbear's removal through the package manager -----------------------

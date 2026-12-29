@@ -38,6 +38,9 @@ REASONS = {
                      "framework's access",
     "own-vault": f"the password of {ACCOUNT} could not be kept in the vault, so the account was removed again; your "
                  "own board account stays in use",
+    "own-no-vault": "the vault that would keep the account's password is not open; nothing was changed on the board",
+    "own-person": "the board did not take your account and its password over SSH; nothing was changed on the board",
+    "own-audit": "your answer could not be written to the audit log; nothing was changed on the board",
     "own-login": f"the framework could not sign in as {ACCOUNT} with its key (an AllowUsers or AllowGroups line of "
                  "the board's sshd that leaves the account out is the usual cause); the account was removed again and "
                  "your own board account stays in use",

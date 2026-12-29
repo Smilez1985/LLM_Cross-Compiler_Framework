@@ -922,14 +922,14 @@ KEY_ROOT_NOTE = ("The framework's key on this board now runs only llmcf's operat
                  "signed with the framework's key; the account's own login and its other keys stay as they were.")
 
 
-# A restricted key cannot rewrite its own gate, and pairing again logs in with that very key (paramiko tries it before
-# a one-time password): the way that works goes through the account's own login.
+# A restricted key cannot rewrite its own gate; pairing again with the password does (remote/pairing.py pair). A board
+# that takes no password over SSH needs the account's own login.
 _OWN_LOGIN = ("remove the framework key's line with your own login on the board as root (the file "
               f"{gate.KEYS_DIR}/ACCOUNT, and on a board paired before 3.3.0 its line ending in "
               "llm-cross-compiler-framework in ~/.ssh/authorized_keys), then pair the board again with its password")
 OLDER_GATE_NOTE = ("llmcf's command gate on this board is older than this framework's; operations the old gate does "
-                   "not know are refused there. A restricted key cannot update its own gate: to update it, "
-                   + _OWN_LOGIN + ".")
+                   "not know are refused there. A restricted key cannot update its own gate: pair the board again "
+                   "with its password. If the board takes no password over SSH, first " + _OWN_LOGIN + ".")
 NO_ROOT_HELPER = ("the deploy settings choose the systemd unit, but llmcf's root helper and its exact sudo rules are "
                   "not on the board, and the framework's key runs only llmcf's operations, which cannot install them. "
                   "Switch the deploy settings to the start script (--install user), or " + _OWN_LOGIN

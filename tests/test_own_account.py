@@ -421,7 +421,7 @@ def test_the_first_sign_in_counts_only_when_the_gate_answers(monkeypatch, tmp_pa
     monkeypatch.setattr(own_sign_in.ssh_trust, "connect", connect)
     monkeypatch.setattr(own_sign_in.ParamikoTransport, "__init__", lambda self, client: setattr(self, "client", client))
     monkeypatch.setattr(own_sign_in.ParamikoTransport, "run", run)
-    assert own_sign_in._signs_in("192.0.2.7", 22, tmp_path, waited.append) is right
+    assert own_sign_in.signs_in("192.0.2.7", 22, tmp_path, waited.append) is right
     assert len(clients) == tries and len(waited) == tries - 1
     assert all(c.closed for c in clients if c.out is not None)
 
@@ -444,7 +444,7 @@ def steps(monkeypatch, tmp_path, bundle):
     monkeypatch.setattr(gate, "install_dropbear_board", lambda *a, **k: make(*a, **k)[:2])
     monkeypatch.setattr(gate, "finish_own_account", lambda *_a, **_k: did.append("finish") or answers["finish"])
     monkeypatch.setattr(gate, "remove_own_account", lambda *_a, **_k: did.append("remove") or answers["remove"])
-    monkeypatch.setattr(own_sign_in, "_signs_in", lambda *_a: did.append("sign-in") or answers["signs_in"])
+    monkeypatch.setattr(own_sign_in, "signs_in", lambda *_a: did.append("sign-in") or answers["signs_in"])
 
     def go(vault, tier=key_tiers.TIER_ROOT):
         return own_sign_in.set_up(lambda *_a, **_k: None, bundle, vault, tier=tier, host="192.0.2.7", port=22, state_dir=tmp_path,
@@ -456,7 +456,7 @@ def test_the_persons_way_in_ends_only_after_the_first_sign_in(steps):
     go, did, _answers = steps
     vault = Vault()
     made = go(vault)
-    assert did == ["make", "sign-in", "finish"]
+    assert did == ["make", "sign-in", "finish", "sign-in"], "finishing reloads sshd: on only once it answers again"
     assert made.user == OWN and bp.read(vault, DEVICE) == made.password and not made.password_signs_in
     assert made.password not in repr(made)
     assert go(Vault(), key_tiers.TIER_DROPBEAR).password_signs_in, "Dropbear has no switch per account"

@@ -364,6 +364,20 @@ def _note_reach(state_dir: Path, host: str, port: int, code: str) -> None:
     record_reach(state_dir, "probe", code, endpoint=Endpoint(host, port))
 
 
+def _adopt(state_dir: Path, old_id: str, host: str, user: str, paired: Any, *, via: str, audit: Any, actor: str,
+           label: Optional[str]) -> Any:
+    """The board's trusted record after the switch to OpenSSH (person_steps.adopt_switched_board), written before the
+    probe: a probe that fails afterwards no longer leaves the framework with the old address and key."""
+    from orchestrator.runtime.device.person_steps import BoardStepError, adopt_switched_board
+    if callable(audit) and not hasattr(audit, "record"):
+        audit = audit()
+    try:
+        return adopt_switched_board(state_dir, old_id, host, user, paired, via=via, audit=audit, actor=actor or via,
+                                    label=label).device
+    except BoardStepError as e:
+        raise DeviceScanError(str(e), "save", error=e) from None
+
+
 def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = None, *, password: Optional[str] = None,
                 label: Optional[str] = None, output_file: Optional[Path] = None, as_json: bool = False,
                 store: Any = None, record: bool = True, via: str = "cli", actor: str = "", audit: Any = None,
@@ -388,9 +402,14 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
     says plainly when that cannot give the signing key). `chooser` (remote/pairing.py TierChooser, the person's
     channel) and `mode` (Core/config_manager.py framework_mode): a board that cannot take the root-owned key line
     offers the person the switch to OpenSSH, the weaker tiers (private mode only) or password login; after the switch
-    the board is recorded at its new sshd's port and host key."""
+    the board is recorded at its new sshd's port and host key, and the probe runs over a login there.
+
+    The question for the framework's own account (runtime/device/own_pairing.py) belongs to this pairing, and for a
+    board paired with the probe kit or by code to its first scan. Once that account is made, the probe runs as it; on a
+    board where it is in use, a scan without a password signs in as it, whatever `user` names."""
     from orchestrator.remote.address import Endpoint, valid_user
     from orchestrator.remote.session import KeyOnly, OneTimePassword, RemoteSession, SessionFailure, Stopped
+    from orchestrator.runtime.device import board_ops, own_pairing
     from orchestrator.runtime.device.settings import remember_ssh_user
     from orchestrator.runtime.device.trusted import record_trusted_device
     from orchestrator.runtime.profile import ProfileStore, device_id_for_host_key
@@ -400,6 +419,11 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
         raise DeviceScanError(USER_HINT, "user")
     state_dir = Path(state_dir)
     store = store if store is not None else ProfileStore(state_dir)
+    audit_log = audit if audit is not None else audit_factory
+    if not password:
+        own_pairing.first_sign_in(state_dir, lambda: board_ops.pairing_bundle(signer, state_dir), key=key, host=host,
+                                  port=port, user=user, chooser=chooser, audit=audit_log, via=via, label=label)
+        user = own_pairing.login_user(state_dir, key, user, password)
     try:
         # the login checks the host key against the framework's known_hosts (TofuPolicy refuses an unknown one)
         client = ssh_trust.connect(host, user, state_dir, port=port, password=password)
@@ -418,7 +442,7 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
     session = RemoteSession(Endpoint(host, port), user, state_dir,
                             credentials=OneTimePassword(password) if password else KeyOnly(), cancel=cancel,
                             on_event=on_event)
-    paired = None
+    paired, switched, trusted = None, False, None
     try:
         if cancel is not None:
             cancel.hold(session)   # a Cancel closes the session: a running probe and a wait for the board end
@@ -435,21 +459,37 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
             if refusal:
                 raise DeviceScanError(refusal, "weaker_tier")
         if password:
-            from orchestrator.remote import pairing
-            from orchestrator.runtime.device import board_ops
             # the framework's key, over the one-time password session, with llmcf's command gate (board_ops.py)
             from orchestrator.runtime.profile import stored_access
             # the board's stored probe (an earlier scan) proposes a tier; the board's facts read now decide
-            access = stored_access(state_dir, device_id_for_host_key(ssh_trust.fingerprint(key)))
-            paired = pairing.pair(client, state_dir, board_ops.pairing_bundle(signer, state_dir), password=password,
-                                  chooser=chooser, mode=mode, audit=audit if audit is not None else audit_factory,
-                                  via=via, host=host, port=port, user=user, access=access)
+            old_id = device_id_for_host_key(ssh_trust.fingerprint(key))
+            paired = own_pairing.pair_board(client, state_dir, board_ops.pairing_bundle(signer, state_dir),
+                                            device_id=old_id, key=key, password=password, chooser=chooser, mode=mode,
+                                            audit=audit_log, via=via, host=host, port=port, user=user, again=True,
+                                            label=label, access=stored_access(state_dir, old_id))
+            switched = getattr(paired, "endpoint", None) is not None and getattr(paired, "key", None) is not None
+            if switched:
+                # the switch to OpenSSH: the board is reached at its new sshd from now on (its own port and host key);
+                # its earlier data (a probe, deploy settings, a runtime) moves to its new device ID, its record follows
+                port, key = paired.endpoint.port, paired.key
+                if record:
+                    trusted = _adopt(state_dir, old_id, host, user, paired, via=via, audit=audit_log, actor=actor,
+                                     label=label)
+            user = own_pairing.signs_in_as(paired, user) if getattr(paired, "made", False) else user
+            if switched or getattr(paired, "made", False):   # on over the login the framework has from now on
+                session.close()
+                if cancel is not None:
+                    cancel.release(session)
+                session = RemoteSession(Endpoint(host, port), user, state_dir, credentials=KeyOnly(), cancel=cancel,
+                                        on_event=on_event)
+                if cancel is not None:
+                    cancel.hold(session)
+                session.open()
         result = probe_over_ssh(session)
-        if getattr(paired, "endpoint", None) is None:
-            # the board's clock and its RTC, read over this login (set only with the person's standing yes)
-            from orchestrator.runtime.device import board_clock
-            board_clock.on_contact(session, state_dir, device_id_for_host_key(ssh_trust.fingerprint(key)),
-                                   via=via or "cli", audit=audit if audit is not None else audit_factory)
+        # the board's clock and its RTC, read over this login (set only with the person's standing yes)
+        from orchestrator.runtime.device import board_clock
+        board_clock.on_contact(session, state_dir, device_id_for_host_key(ssh_trust.fingerprint(key)),
+                               via=via or "cli", audit=audit_log)
     except (RemoteProbeError, ssh_trust.HostKeyError) as e:
         if session.cancel.cancelled:   # the Cancel closed the session under the running probe
             raise DeviceScanError(f"The scan of {host} was cancelled.", "cancelled", error=e) from None
@@ -468,23 +508,7 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
             session.close()   # the client of its current login
         else:
             client.close()
-    switched = paired is not None and paired.endpoint is not None and paired.key is not None
-    old_id = device_id_for_host_key(ssh_trust.fingerprint(key))
-    if paired is not None and switched:
-        # the switch to OpenSSH: the board is reached at its new sshd from now on (its own port and host key)
-        port, key = paired.endpoint.port, paired.key
     device_id = device_id_for_host_key(ssh_trust.fingerprint(key))
-    trusted = None
-    if switched and record:
-        # the board's earlier data (a probe, deploy settings, a runtime) moves to its new device ID, its record follows
-        from orchestrator.runtime.device.person_steps import BoardStepError, adopt_switched_board
-        if audit is None and audit_factory is not None:
-            audit = audit_factory()
-        try:
-            trusted = adopt_switched_board(state_dir, old_id, host, user, paired, via=via, audit=audit,
-                                           actor=actor or via, label=label).device
-        except BoardStepError as e:
-            raise DeviceScanError(str(e), "save", error=e) from None
     try:
         if output_file is not None:
             write_profile_file(result.profile, Path(output_file), as_json)
@@ -500,7 +524,8 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
                                         actor=actor or via)
     if paired is not None:
         from orchestrator.runtime.device.trusted import record_key_tier
-        record_key_tier(state_dir, device_id, getattr(paired, "tier", ""))
+        if not getattr(paired, "own", False) or paired.made:   # an account in use keeps its recorded tier
+            record_key_tier(state_dir, device_id, getattr(paired, "tier", ""))
     return DeviceScan(device_id=device_id, profile=result.profile, tool=result.tool, notes=list(result.notes),
                       stored=Path(stored) if stored is not None else None,
                       output_file=Path(output_file) if output_file is not None else None, trusted=trusted)

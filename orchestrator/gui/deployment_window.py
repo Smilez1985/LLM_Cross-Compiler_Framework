@@ -117,7 +117,8 @@ class DeploymentWorker(QThread):
         from orchestrator.remote.session import CancelToken
         self._stop = CancelToken()
         # gui/key_tier_ask.py GuiTierChooser: the person's questions when a password deploy pairs a board that cannot
-        # take the root-owned key line (set by the window, asked in the GUI thread)
+        # take the root-owned key line, and for the framework's own account on the board (set by the window, asked in
+        # the GUI thread)
         self.chooser = None
 
     def cancel(self) -> None:
@@ -151,7 +152,7 @@ class DeploymentWorker(QThread):
                                 kv_cache=self.kv_cache, wait=self.wait_seconds, on_event=self.deploy_event.emit,
                                 cancel=self._stop, key=self.key, via="gui", actor="gui",
                                 remember=lambda key: self._remember_device(key=key), on_step=self._on_step,
-                                chooser=self.chooser if password else None)
+                                chooser=self.chooser)
             if done.package_error is not None:
                 # no package made, or a package refused before the upload (Docker on a board below 2 GB)
                 from orchestrator.utils.localization import current_language
@@ -712,7 +713,8 @@ class DeploymentWindow(QWidget):
         """A key-tier question of the running deploy (gui/key_tier_ask.py), asked here with "No" as the default."""
         from orchestrator.gui.worker_relay import WorkerQuestion
         if token is getattr(self, "_tier_token", None) and isinstance(result, WorkerQuestion):
-            result.reply(lambda: ask(self, result.title, result.text))
+            from orchestrator.gui.key_tier_ask import answer
+            answer(self, result)
 
     def _on_existing(self):
         """Deploy existing package...: a ZIP made earlier (here or with `llmcf deploy package`) to the board named

@@ -792,6 +792,9 @@ class DeploymentManager:
             return DeployResult(False, reason=f"Security/Format Error: Invalid SSH user name: {user!r}")
         if not Path(package).is_file():
             return DeployResult(False, reason=f"The package {Path(package).name} does not exist.")
+        from orchestrator.remote.own_account import ACCOUNT
+        if user == ACCOUNT and package_carries_images(Path(package)):
+            return DeployResult(False, device_state="ok", reason=NO_DOCKER_TEXT.format(account=ACCOUNT))
 
         from orchestrator.remote.ssh_config import needs_proxy
         # A board reached through a ProxyJump or ProxyCommand of the framework's own settings answers only through the
@@ -930,6 +933,12 @@ class DeploymentManager:
 SWITCHED_TEXT = ("The board now runs OpenSSH on port {port} with the root-owned key line, and the framework reaches it "
                  "there from now on; nothing was deployed in this session (it ran over Dropbear). Deploy again to "
                  "port {port}.")
+# The deploy whose pairing gave the framework its own account (person_steps.deploy_build deploys as that one then).
+OWN_ACCOUNT_TEXT = ("The framework signs in to this board as its own account from now on; nothing was deployed in this "
+                    "session (it was yours). Deploy again.")
+NO_DOCKER_TEXT = ("The framework signs in to this board as its own account {account}, which may not use Docker, and "
+                  "this package carries Docker images; nothing was uploaded. Deploy it with your own board account and "
+                  "its password, or make the package without the images.")
 
 
 class _BoardSession:
@@ -1147,6 +1156,8 @@ class _BoardSession:
             moved = getattr(paired, "endpoint", None)
             if moved is not None:   # the switch to OpenSSH: the board answers on its new sshd from now on
                 return self.result(False, device_state="ok", reason=SWITCHED_TEXT.format(port=moved.port))
+            if getattr(paired, "made", False):   # the framework's own account: the caller deploys again as it
+                return self.result(False, device_state="ok", reason=OWN_ACCOUNT_TEXT)
         # enterprise mode refuses a board whose framework key sits on a weaker tier, at every use
         refusal = tier_refusal(self.manager._state_dir(), device_id, mode, session)
         if refusal:

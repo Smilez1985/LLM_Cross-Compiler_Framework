@@ -137,7 +137,10 @@ def test_deploy_run_takes_the_password_from_the_prompt_stdin_or_a_warned_value(k
 
     def deploy(*options, input=None):
         ctx = cli_module.FrameworkContext()
-        framework = cast("FrameworkManager", SimpleNamespace())   # a stand-in framework
+        # a stand-in framework with its settings: the deploy looks up which account signs in to the board
+        framework = cast("FrameworkManager", SimpleNamespace(
+            config=SimpleNamespace(user_state_dir=str(tmp_path), get=lambda _key, default=None: default),
+            resolve_path=lambda path: tmp_path / path))
         ctx._initialized, ctx.framework_manager = True, framework
         ctx.deployment_manager = cast("DeploymentManager", Deployments())   # a stand-in deployment manager
         return invoke_plain("deploy", "run", str(package), "--ip", "192.0.2.10", "--user", "dietpi", *options,

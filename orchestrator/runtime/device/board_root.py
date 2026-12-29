@@ -32,7 +32,8 @@ def use_vault_of(framework: Any, state_dir: Any) -> None:
     _VAULTS[str(Path(state_dir))] = weakref.ref(framework)
 
 
-def _vault(state_dir: Path) -> Any:
+def vault_of(state_dir: Path) -> Any:
+    """The open vault of `state_dir`: the running framework's, else the folder's own."""
     known = _VAULTS.get(str(state_dir))
     framework = known() if known is not None else None
     vault = getattr(framework, "secrets_manager", None)
@@ -63,7 +64,7 @@ def root_on(target: Any, minutes: int = WINDOW_MINUTES) -> Generator[str, None, 
     if inner is not None:
         yield inner.password
         return
-    window = RootWindow(target.run, _vault(session.state_dir), device_id_for(session.fingerprint), minutes)
+    window = RootWindow(target.run, vault_of(session.state_dir), device_id_for(session.fingerprint), minutes)
     try:
         window.__enter__()
     except RootWindowClosed as e:
@@ -82,4 +83,4 @@ def root_on(target: Any, minutes: int = WINDOW_MINUTES) -> Generator[str, None, 
         window.__exit__()
 
 
-__all__ = ["SHORT_MINUTES", "root_on", "signs_in_as_own", "use_vault_of"]
+__all__ = ["SHORT_MINUTES", "root_on", "signs_in_as_own", "use_vault_of", "vault_of"]

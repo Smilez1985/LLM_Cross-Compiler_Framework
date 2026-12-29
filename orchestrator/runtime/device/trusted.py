@@ -524,11 +524,20 @@ def record_heat(state_dir: Path, device_id: str, heat: Any) -> None:
 
 
 def record_trusted_device(state_dir: Path, host: str, port: int, user: str, key: Any, *, via: str, paired: bool,
-                          label: Optional[str] = None, audit: Any = None, actor: str = "") -> Optional[TrustedDevice]:
+                          label: Optional[str] = None, audit: Any = None, actor: str = "",
+                          change_account: bool = False) -> Optional[TrustedDevice]:
     """For the GUI and the CLI after a successful login to a device the person trusted: stores its record and writes
     the trust to the audit log (design 6.7: host-key trust and pairing are audited). Never fails the caller's work:
-    None when the record could not be stored."""
+    None when the record could not be stored. A board where the framework signs in as its own account keeps that
+    account in its record, also after a login as another one; only runtime/device/own_pairing.py changes it
+    (`change_account`)."""
     try:
+        if not change_account:
+            from orchestrator.remote.own_account import ACCOUNT
+            from orchestrator.runtime.profile import device_id_for_host_key
+            from orchestrator.utils import ssh_trust
+            old = TrustedDevices(state_dir).get(device_id_for_host_key(ssh_trust.fingerprint(key)))
+            user = ACCOUNT if old is not None and old.user == ACCOUNT else user
         device = TrustedDevices(state_dir).record(host, port, user, key, via=via, paired=paired, label=label)
     except Exception:  # noqa: BLE001 - the deploy or probe itself worked; the record is a convenience for tools
         return None

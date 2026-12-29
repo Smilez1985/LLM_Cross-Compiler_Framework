@@ -270,6 +270,8 @@ TEXTS = {
         "boards.err.switched": "The board now runs OpenSSH on port {port} with the root-owned key line, and the "
                                "framework reaches it there from now on, as device {device_id} (its data moved "
                                "there). This step ran over Dropbear and stopped: run it again.",
+        "boards.err.own_account": "The framework signs in to this board as its own account {account} from now on. This "
+                                  "step had started with your account and stopped there: run it again.",
         "boards.err.weaker_tier": "Enterprise mode refuses to use this board: the framework's key there sits on a "
                                   "weaker tier (the Dropbear tier or the home gate), which enterprise mode counts as "
                                   "too insecure. Nothing was done on the board.\n\nWays on: scan the board again "
@@ -993,6 +995,9 @@ TEXTS = {
                                "Root-Besitz, und das Framework erreicht es ab jetzt dort, als Gerät {device_id} "
                                "(seine Daten sind dorthin umgezogen). Dieser Schritt lief über Dropbear und hat "
                                "angehalten: Starte ihn erneut.",
+        "boards.err.own_account": "Das Framework meldet sich auf diesem Board ab jetzt mit seinem eigenen Konto "
+                                  "{account} an. Dieser Schritt hatte mit deinem Konto begonnen und hat angehalten: "
+                                  "Starte ihn erneut.",
         "boards.err.weaker_tier": "Der Enterprise-Modus lehnt es ab, dieses Board zu benutzen: Der Schlüssel des "
                                   "Frameworks liegt dort auf einer schwächeren Stufe (der Dropbear-Stufe oder dem "
                                   "Home-Gate), die der Enterprise-Modus als zu unsicher wertet. Auf dem Board ist "

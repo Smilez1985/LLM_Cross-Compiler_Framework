@@ -49,8 +49,83 @@ TEXTS = {
                              "{device_id}); no host-key question follows. The board's probe installs the "
                              "framework's key and signer files now; its console says when it is done.",
         "pairing.code.address": "Reach the board at {address}.",
+        # the framework's own account on the board (runtime/device/own_pairing.py)
+        "pairing.own.title": "An account of its own for the framework?",
+        "pairing.own.ask": "Shall the framework get its own account {account} on this board?\n\n"
+                           "Yes: it signs in there with its key as {account} and no longer as {user}. The account gets "
+                           "a random password, which you see once and the vault keeps. With it the framework opens "
+                           "root "
+                           "on the board for its own work and closes it again at the end. Your account, its password "
+                           "and the root password stay as they are.\n\n"
+                           "No: the framework goes on signing in as {user}. Choose this if you want to deploy packages "
+                           "with Docker images: {account} may not use Docker.",
+        "pairing.own.again": "The framework already signs in to this board as its own account {account}.\n\n"
+                             "Set that account up again? It gets a new password, and llmcf's programs on the board are "
+                             "renewed. You need this when the sign-in or the password no longer works, or when the "
+                             "framework says that something on the board is too old.",
+        "pairing.own.dropbear": "This board's SSH server is Dropbear. It cannot refuse a password for a single "
+                                "account, "
+                                "so there the new password also signs in over SSH. Its length is the protection.",
+        "pairing.own.replace": "{account} on this board already carries the key of another framework. Replace it? That "
+                               "framework then no longer reaches the board.",
+        "pairing.own.board_password": "Password of your account {user} on the board. It is used once to make the "
+                                      "account and never stored.",
+        "pairing.own.no_password": "No password was given, so the account was not made. The framework signs in as "
+                                   "{user}.",
+        "pairing.own.password": "The password of {account} on this board. The vault keeps it; the framework never "
+                                "shows "
+                                "it to an AI. Write it down if you want to have it yourself.",
+        "pairing.own.password_label": "Password:",
+        "pairing.own.copy": "Copy",
+        "pairing.own.memory_only": "Your vault keeps secrets only until the framework ends. Write the password down "
+                                   "now, "
+                                   "or pair the board again next time.",
+        "pairing.own.done": "The framework signs in to this board as {account} from now on. Its key is no longer in "
+                            "the "
+                            "account {user}.",
+        "pairing.own.left": "The framework's earlier key in the account {user} could not be removed: {reason}.",
+        "pairing.own.failed": "The account {account} was not made: {reason}. The framework signs in as {user}.",
     },
     "de": {
+        # das eigene Konto des Frameworks auf dem Board (runtime/device/own_pairing.py)
+        "pairing.own.title": "Ein eigenes Konto für das Framework?",
+        "pairing.own.ask": "Soll das Framework auf diesem Board ein eigenes Konto {account} bekommen?\n\n"
+                           "Ja: Es meldet sich dort mit seinem Schlüssel als {account} an und nicht mehr als {user}. "
+                           "Das Konto bekommt ein zufälliges Passwort, das du einmal siehst und das der Tresor "
+                           "aufbewahrt. Damit öffnet das Framework für seine eigene Arbeit Root auf dem Board und "
+                           "schließt es am Ende wieder. Dein Konto, sein Passwort und das Root-Passwort bleiben, wie "
+                           "sie sind.\n\n"
+                           "Nein: Das Framework meldet sich weiter als {user} an. Nimm das, wenn du Pakete mit "
+                           "Docker-Images aufspielen willst: {account} darf Docker nicht benutzen.",
+        "pairing.own.again": "Das Framework meldet sich auf diesem Board schon mit seinem eigenen Konto {account} an."
+                             "\n\nDieses Konto neu einrichten? Es bekommt ein neues Passwort, und llmcfs Programme auf "
+                             "dem Board werden erneuert. Das brauchst du, wenn die Anmeldung oder das Passwort nicht "
+                             "mehr funktioniert oder wenn das Framework sagt, dass auf dem Board etwas zu alt ist.",
+        "pairing.own.dropbear": "Der SSH-Server dieses Boards ist Dropbear. Er kann ein Passwort nicht für ein "
+                                "einzelnes "
+                                "Konto ablehnen, deshalb kann man sich dort mit dem neuen Passwort auch über SSH "
+                                "anmelden. Der Schutz ist seine Länge.",
+        "pairing.own.replace": "{account} trägt auf diesem Board schon den Schlüssel eines anderen Frameworks. "
+                               "Ersetzen? "
+                               "Jenes Framework erreicht das Board dann nicht mehr.",
+        "pairing.own.board_password": "Passwort deines Kontos {user} auf dem Board. Es wird einmal benutzt, um das "
+                                      "Konto "
+                                      "anzulegen, und nie gespeichert.",
+        "pairing.own.no_password": "Du hast kein Passwort eingegeben, deshalb wurde das Konto nicht angelegt. Das "
+                                   "Framework meldet sich als {user} an.",
+        "pairing.own.password": "Das Passwort von {account} auf diesem Board. Der Tresor bewahrt es auf; das Framework "
+                                "zeigt es nie einer KI. Schreib es dir auf, wenn du es selbst haben willst.",
+        "pairing.own.password_label": "Passwort:",
+        "pairing.own.copy": "Kopieren",
+        "pairing.own.memory_only": "Dein Tresor behält Geheimnisse nur, bis das Framework endet. Schreib das Passwort "
+                                   "jetzt auf, oder kopple das Board beim nächsten Mal neu.",
+        "pairing.own.done": "Das Framework meldet sich auf diesem Board ab jetzt als {account} an. Sein Schlüssel "
+                            "liegt "
+                            "nicht mehr im Konto {user}.",
+        "pairing.own.left": "Der frühere Schlüssel des Frameworks im Konto {user} ließ sich nicht entfernen: {reason}.",
+        "pairing.own.failed": "Das Konto {account} wurde nicht angelegt: {reason}. Das Framework meldet sich als "
+                              "{user} "
+                              "an.",
         "pairing.refused.channel": "Nur du kannst ein Board koppeln, im CLI oder in der GUI; eine KI kann es nicht.",
         "pairing.refused.invalid": "Die Kopplung in diesem Ergebnis ist nicht verwendbar: Sie ist beschädigt oder "
                                    "unvollständig. Die Hardware-Daten bleiben erhalten.",

@@ -205,7 +205,7 @@ class SSHProbeWorker(QThread):
     line = Signal(str)   # a line for the log while the scan runs: the wait for the board and its answer
 
     def __init__(self, ip, user, password, state_dir, result_dir, port=22, *, label=None, audit=None,
-                 audit_factory=None, signer=None):
+                 audit_factory=None, signer=None, key=None):
         from orchestrator.remote.session import CancelToken
         super().__init__()
         self.ip = ip
@@ -219,6 +219,7 @@ class SSHProbeWorker(QThread):
         self.result_dir = Path(result_dir)
         self.cancel = CancelToken()
         self.signer = signer
+        self.key = key   # the host key of the window's question (gui/host_key.py)
         self.chooser: Any = None   # gui/key_tier_ask.py GuiTierChooser: the person's questions for a weaker board
         self.mode = "private"   # Core/config_manager.py framework_mode of the window's framework
 
@@ -238,7 +239,7 @@ class SSHProbeWorker(QThread):
         # valid_host() allows no path separators, so the name stays inside result_dir.
         local_output = self.result_dir / f"target_hardware_config_{self.ip.replace(':', '_')}.txt"
         try:
-            scan = scan_device(self.state_dir, self.ip, int(self.port), self.user, None, password=password,
+            scan = scan_device(self.state_dir, self.ip, int(self.port), self.user, self.key, password=password,
                                label=self.label, output_file=local_output, via="gui", actor="gui", audit=self.audit,
                                audit_factory=self.audit_factory, cancel=self.cancel,
                                on_event=wait_lines(self.line.emit, self.ip), signer=self.signer,
@@ -958,7 +959,7 @@ class BuilderTab(QWidget):
             # the framework's board signer (its secret_storage), looked up only when the password pairs the board
             worker = SSHProbeWorker(ip, user, password or None, state_dir, result_dir, port=port,
                                     label=label, audit_factory=audit,
-                                    signer=lambda: board_ops.framework_signer(framework))
+                                    signer=lambda: board_ops.framework_signer(framework), key=self.host_keys.key)
             from orchestrator.Core.config_manager import framework_mode
             from orchestrator.gui.key_tier_ask import GuiTierChooser
             from orchestrator.gui.worker_relay import worker_relay
@@ -980,10 +981,10 @@ class BuilderTab(QWidget):
 
     def _on_tier_question(self, token: object, result: Any) -> None:
         """A key-tier question of the running scan (gui/key_tier_ask.py), asked here with "No" as the default."""
-        from orchestrator.gui.plain import ask
+        from orchestrator.gui.key_tier_ask import answer
         from orchestrator.gui.worker_relay import WorkerQuestion
         if token is getattr(self, "_tier_token", None) and isinstance(result, WorkerQuestion):
-            result.reply(lambda: ask(self, result.title, result.text))
+            answer(self, result)
 
     def _run_local_probe(self):
         """Option 3: Local Scan: the Python probe, as `llmcf scan` runs it by default."""

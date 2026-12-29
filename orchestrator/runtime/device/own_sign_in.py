@@ -18,6 +18,7 @@ from typing import Any, Callable, Optional
 
 from orchestrator.Core import board_passwords
 from orchestrator.remote import gate, key_tiers, own_account
+from orchestrator.remote.reasons import HOST_DOWN, PORT_CLOSED, reach_code
 from orchestrator.remote.transport import ParamikoTransport
 from orchestrator.utils import ssh_trust
 
@@ -50,7 +51,21 @@ class OwnSignIn:
         return f"OwnSignIn(user={self.user!r}, left={self.left!r})"
 
 
-def _signs_in(host: str, port: int, state_dir: Path, sleep: Callable[[float], None]) -> bool:
+def person_login(host: str, port: int, user: str, state_dir: Path, password: str,
+                 sleep: Callable[[float], None] = time.sleep) -> Any:
+    """A login of the person's account `user` with their password alone. The pairing step before it reloads sshd, which
+    takes no connection while it starts again: only that is tried again, a refused password is raised at once."""
+    for attempt in range(SIGN_IN_TRIES):
+        try:
+            return ssh_trust.connect(host, user, state_dir, port=port, password=password, password_only=True)
+        except Exception as e:
+            waits = reach_code(e, while_waiting=True) in (HOST_DOWN, PORT_CLOSED)
+            if not waits or attempt + 1 == SIGN_IN_TRIES:
+                raise
+        sleep(SIGN_IN_PAUSE)
+
+
+def signs_in(host: str, port: int, state_dir: Path, sleep: Callable[[float], None] = time.sleep) -> bool:
     """Whether the framework's key signs in as llmcf's own account and the board answers there as llmcf's gate."""
     for attempt in range(SIGN_IN_TRIES):
         if attempt:
@@ -101,7 +116,7 @@ def set_up(run: Callable[..., Any], bundle: gate.GateBundle, vault: Any, *, tier
         board_passwords.store(vault, device_id, fresh)
     except Exception:  # noqa: BLE001 - whatever the vault says: a password nobody has kept is of no use
         failed = "own-vault"
-    if not failed and not _signs_in(host, port, Path(state_dir), sleep):
+    if not failed and not signs_in(host, port, Path(state_dir), sleep):
         failed = "own-login"
     note("signed-in", failed)
     if failed:
@@ -112,8 +127,10 @@ def set_up(run: Callable[..., Any], bundle: gate.GateBundle, vault: Any, *, tier
         raise SetUpFailed(failed if gone else "own-keep")
     done, why = gate.finish_own_account(run, line, password)
     note("finished", "" if done else why)
+    if done and tier == key_tiers.TIER_ROOT:   # that step reloaded sshd again: on only once the board answers
+        signs_in(host, port, Path(state_dir), sleep)
     return OwnSignIn(own_account.ACCOUNT, fresh, getattr(vault, "storage_mode", None) == "ephemeral",
                      tier == key_tiers.TIER_DROPBEAR, "" if done else why)
 
 
-__all__ = ["OwnSignIn", "SetUpFailed", "set_up"]
+__all__ = ["OwnSignIn", "SetUpFailed", "person_login", "set_up", "signs_in"]

@@ -166,11 +166,14 @@ def first_use(store: TrustStore, check: KeyCheck, *, ask: Optional[Callable[[Key
 
 class PairOutcome(str):
     """What pair() did: the word install_public_key answers ("restricted", "dropbear", "home", "unrestricted") or
-    "password" (no key, the person declined every key tier), with `tier` (remote/key_tiers.py) and, after the switch
+    "password" (no key, the person declined every key tier); on a board where the framework signs in as its own account
+    (runtime/device/own_pairing.py) "own", with `tier` (remote/key_tiers.py) and, after the switch
     to OpenSSH, the board's new `endpoint` and host `key` (its sshd answers on another port with keys of its own)."""
     tier: str
     endpoint: Any
     key: Any
+    own: bool = False   # from now on (or still) the framework signs in as its own account (own_account.ACCOUNT)
+    made: bool = False   # ... and that account was made in this pairing
 
     def __new__(cls, word: str, tier: str = "", endpoint: Any = None, key: Any = None):
         obj = super().__new__(cls, word)
@@ -198,6 +201,20 @@ class TierChooser:
     def tell(self, lines: Any) -> None:
         """A plain report for the person."""
 
+    # --- llmcf's own account on the board (runtime/device/own_pairing.py); the texts come in `lang`
+    lang: Optional[str] = None
+
+    def agree(self, text: str) -> bool:
+        """The person's yes to `text`."""
+        return False
+
+    def board_password(self, text: str) -> str:
+        """The one-time password of the person's board account, asked with hidden input ("": none given)."""
+        return ""
+
+    def show_password(self, text: str, password: str) -> None:
+        """Shows the new password of llmcf's own account to the person, once; it never goes into a log."""
+
 
 def _reason_text(word: str) -> str:
     from orchestrator.remote.gate import SETUP_REASONS
@@ -221,6 +238,36 @@ def pair(client: Any, state_dir: Path, bundle: Any = None, *, allow_unrestricted
          password: str = "", chooser: Optional[TierChooser] = None, mode: str = "private", audit: Any = None,
          via: str = "", host: str = "", port: int = 22, user: str = "", switch: bool = True,
          access: Any = None) -> PairOutcome:
+    """_pair_over() with `client`, and once more over a login with the person's `password` alone when `client` turned
+    out to be logged in with the framework's key: that key runs only the gate, so pairing a board again would renew
+    nothing there. A board that takes no password over SSH, or where the person takes no way that is offered, keeps the
+    key it has, with the tier it reports itself."""
+    from orchestrator.remote.address import valid_host
+    from orchestrator.utils import ssh_trust
+    options: Dict[str, Any] = dict(allow_unrestricted=allow_unrestricted, password=password, chooser=chooser,
+                                   mode=mode, audit=audit, via=via, host=host, port=port, user=user, switch=switch,
+                                   access=access)
+    got, gated = _pair_over(client, state_dir, bundle, **options)
+    if not gated or not password or not user or not valid_host(host):
+        return got
+    try:
+        fresh = ssh_trust.connect(host, user, Path(state_dir), port=port, password=password, password_only=True)
+    except Exception:  # noqa: BLE001 - no password login there: the framework's key works as before
+        return got
+    try:
+        renewed = _pair_over(fresh, state_dir, bundle, **options)[0]
+    except ssh_trust.GateUnavailable as e:
+        if chooser is not None:
+            chooser.tell([str(e)])
+        return got
+    finally:
+        fresh.close()
+    return got if str(renewed) == "password" else renewed
+
+
+def _pair_over(client: Any, state_dir: Path, bundle: Any, *, allow_unrestricted: bool, password: str,
+               chooser: Optional[TierChooser], mode: str, audit: Any, via: str, host: str, port: int, user: str,
+               switch: bool, access: Any) -> Tuple[PairOutcome, bool]:
     """Installs the framework's own SSH key on the board over `client`, a session the person logged in to with a
     one-time password (used for that connection only, never stored): ssh_trust.install_public_key, with `bundle`
     (runtime/device/board_ops.bundle()) as llmcf's command gate and the key's restricted line. `password`: the person's
@@ -236,17 +283,19 @@ def pair(client: Any, state_dir: Path, bundle: Any = None, *, allow_unrestricted
     `access` is the board's stored probe's access facts (runtime/profile.py HardwareProfile.access(), None without a
     stored probe): its proposal (key_tiers.proposal) is marked among the choices only when what the board says now
     offers it (key_tiers.with_proposal); the root step on the board and its facts read now decide, never the probe
-    alone. Returns a PairOutcome (a str: "restricted", "dropbear", "home", "unrestricted" or "password")."""
+    alone. Returns a PairOutcome (a str: "restricted", "dropbear", "home", "unrestricted" or "password") and whether
+    the login was with the framework's key, so nothing was installed."""
     from orchestrator.remote import key_tiers
     from orchestrator.utils import ssh_trust   # looked up now: tests replace install_public_key and client_key there
     line = ssh_trust.client_key(Path(state_dir))[1]
     if bundle is None:
         ssh_trust.install_public_key(client, line)
-        return PairOutcome("unrestricted")
+        return PairOutcome("unrestricted"), False
     mode = key_tiers.normal_mode(mode)
     try:
-        return PairOutcome(ssh_trust.install_public_key(client, line, bundle, allow_unrestricted=allow_unrestricted,
-                                                        password=password, mode=mode))
+        word = ssh_trust.install_public_key(client, line, bundle, allow_unrestricted=allow_unrestricted,
+                                            password=password, mode=mode)
+        return PairOutcome(word), isinstance(word, ssh_trust.AlreadyGated)
     except ssh_trust.GateUnavailable as e:
         offer = e.offer
         if chooser is None or offer is None:
@@ -271,7 +320,7 @@ def pair(client: Any, state_dir: Path, bundle: Any = None, *, allow_unrestricted
         raise ssh_trust.GateUnavailable("enterprise" if not key_tiers.allowed(choice, mode) else "declined", offer)
     if choice == key_tiers.TIER_PLAIN_LOGIN:
         chooser.tell([_reason_text("declined")])
-        return PairOutcome("password")
+        return PairOutcome("password"), False
     if choice in (key_tiers.TIER_DROPBEAR, key_tiers.TIER_HOME):
         try:
             got = ssh_trust.install_public_key(client, line, bundle, password=password, tier=choice, mode=mode)
@@ -280,9 +329,9 @@ def pair(client: Any, state_dir: Path, bundle: Any = None, *, allow_unrestricted
             raise
         _step(audit, via, "board_key_tier_installed", {"tier": choice})
         chooser.tell([key_tiers.TIER_TEXTS[choice] + ".", key_tiers.UPGRADE_TEXT])
-        return PairOutcome(got, tier=choice)
+        return PairOutcome(got, tier=choice), False
     return _switch_to_openssh(client, state_dir, bundle, line, offer, chooser, password=password, mode=mode,
-                              audit=audit, via=via, host=host, port=port, user=user)
+                              audit=audit, via=via, host=host, port=port, user=user), False
 
 
 def _switch_to_openssh(client: Any, state_dir: Path, bundle: Any, line: str, offer: Any, chooser: TierChooser, *,
