@@ -30,6 +30,7 @@ from test_hardware_probe import (
     make_sysroot,
     probe,
     run_emitter,
+    sh_emitter,
     tool_dir,
     windows_runner,
     write,
@@ -66,6 +67,12 @@ def fake_id(bindir: Path, uid: int) -> None:
         path.unlink()
     path.write_text(f"#!/bin/sh\necho {uid}\n")
     path.chmod(0o755)
+
+
+def id_emitter(shell: str, bindir: Path) -> list:
+    """The .sh with fake_id in force: the probe asks `id` through `timeout`, and a busybox's own timeout would start
+    its own `id` again, so both come from `bindir`."""
+    return sh_emitter(shell, bindir, "id", "timeout") + ["--no-toolchain"]
 
 
 def process(root: Path, pid: int, comm: str, sockets=()) -> None:
@@ -177,7 +184,7 @@ class TestBoards:
         root = board(tmp_path, kind)
         bindir = tool_dir(tmp_path)
         fake_id(bindir, 1000)
-        sh_text = run_emitter(shell.split() + [str(PROBE_SH), "--no-toolchain"], root, bindir, tmp_path)
+        sh_text = run_emitter(id_emitter(shell, bindir), root, bindir, tmp_path)
         py_text = py_run(root, bindir, tmp_path)
         assert access_values(parse_profile(sh_text)) == EXPECTED[kind]
         assert comparable(sh_text) == comparable(py_text)
@@ -269,7 +276,7 @@ class TestBoards:
         fake_id(bindir, 1000)
         assert parse_profile(py_run(root, bindir, tmp_path)).get("SUDO") == "password"
         for shell in SHELLS:
-            sh_text = run_emitter(shell.split() + [str(PROBE_SH), "--no-toolchain"], root, bindir, tmp_path)
+            sh_text = run_emitter(id_emitter(shell, bindir), root, bindir, tmp_path)
             assert parse_profile(sh_text).get("SUDO") == "password", shell
 
     @pytest.mark.parametrize("listening", [False, True])
@@ -292,7 +299,7 @@ class TestBoards:
         py_text = py_run(root, bindir, tmp_path)
         assert {k: parse_profile(py_text).get(k) for k in want} == want
         for shell in SHELLS:
-            sh_text = run_emitter(shell.split() + [str(PROBE_SH), "--no-toolchain"], root, bindir, tmp_path)
+            sh_text = run_emitter(id_emitter(shell, bindir), root, bindir, tmp_path)
             assert {k: parse_profile(sh_text).get(k) for k in want} == want, shell
             assert comparable(sh_text) == comparable(py_text), shell
 

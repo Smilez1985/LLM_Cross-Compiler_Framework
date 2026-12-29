@@ -280,6 +280,24 @@ def available_shells():
     return shells
 
 
+def sh_emitter(shell: str, bindir: Path, *fakes: str) -> list:
+    """The .sh under `shell` with the stand-ins `fakes` of `bindir` in force. A busybox built with
+    FEATURE_SH_STANDALONE (busybox-static, /usr/bin/busybox on GitHub's Ubuntu runners) runs its own applets before
+    any program on PATH, so a stand-in there never ran and the computer's real answer came (its clock, its account).
+    For such a shell the stand-in comes first as a shell function (every shell looks functions up before applets and
+    PATH) and the .sh is read with '.'."""
+    cmd, functions = shell.split(), []
+    for name in fakes:
+        fake = bindir / name
+        found = subprocess.run(cmd + ["-c", f"command -v {name}"], env={"PATH": str(bindir)}, capture_output=True,
+                               text=True, timeout=30, stdin=subprocess.DEVNULL).stdout.strip()
+        if found != str(fake):
+            functions.append(f'{name}() {{ "{fake}" "$@"; }}; ')
+    if not functions:
+        return cmd + [str(PROBE_SH)]
+    return cmd + ["-c", "".join(functions) + '. "$0" "$@"', str(PROBE_SH)]
+
+
 def py_probe(root: Path, run=no_tools):
     """Every section but the toolchain (since 3.1.0 that includes "runtimes", the vendor runtime keys)."""
     return probe.collect(root=str(root), run=run, sections=tuple(s for s in probe.SECTIONS if s != "toolchain"))
