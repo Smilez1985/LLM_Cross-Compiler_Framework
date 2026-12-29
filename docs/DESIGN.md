@@ -1788,7 +1788,7 @@ reason; the maintainer reviews the plan.
 frames of a source, prepares them the way the model wants them, runs the model, decodes its outputs into results and
 gives them back as JSON, as events or as video. It is a new crate `rust/llmcf-detect` in the existing workspace, under
 the same pinned toolchain, release profile, cargo-deny rules and exact pins as the gateway. It serves HTTP with
-`tiny_http` (0.12, plain HTTP, the server of the maintainer's project chimera) and the standard library's threads, not
+`tiny_http` (0.12.2, plain HTTP, the server of the maintainer's project chimera) and the standard library's threads, not
 with tokio and hyper ([decision](#decision-round-136)): the accept loop hands each request to a thread of its own, at
 most 16 at once (one more gets 503), the inference runs on the request's thread under the engine's lock, the source
 runs on a thread of its own, the newest result is shared through a mutex and a condition variable with a generation
@@ -1798,7 +1798,8 @@ ends its stream at the next write and the source stops after the linger time as 
 timeouts of its own: the engine
 listens only on loopback, the gateway, its only client, keeps its timeouts, and the body stays capped at 16 MiB. The
 gateway keeps tokio and hyper: it serves TLS in local-network mode with rustls 0.23, streams answers and notices
-clients that leave the queue, and tiny_http offers TLS only with rustls 0.20, which gets no fixes. It listens only on the board's loopback, on its block's port (8093, the port `propose.py`
+clients that leave the queue (tiny_http offers TLS with rustls 0.23 since 0.12.1, but does not tell when a waiting
+client leaves). The engine listens only on the board's loopback, on its block's port (8093, the port `propose.py`
 gives the `detect` kind), and is reached only through `llmcf-gateway`, like whisper-server: the gateway checks every
 request, queues it fairly, guards the memory and starts the engine on demand.
 

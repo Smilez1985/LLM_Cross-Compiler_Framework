@@ -1907,7 +1907,7 @@ die des Assistenten, markiert mit „hier entschieden“ und ihrem Grund; der Ma
 oder die Bilder einer Quelle, bereitet sie so auf, wie das Modell sie will, führt das Modell aus, wertet seine Ausgänge
 zu Ergebnissen aus und gibt sie als JSON, als Ereignisse oder als Video zurück. Es ist eine neue Crate
 `rust/llmcf-detect` im bestehenden Workspace, unter derselben festgelegten Toolchain, demselben Release-Profil,
-denselben cargo-deny-Regeln und exakten Pins wie das Gateway. Es bedient HTTP mit `tiny_http` (0.12, reines HTTP,
+denselben cargo-deny-Regeln und exakten Pins wie das Gateway. Es bedient HTTP mit `tiny_http` (0.12.2, reines HTTP,
 der Server des Projekts chimera des Maintainers) und den Threads der Standardbibliothek, nicht mit tokio und hyper
 ([Entscheidung](#decision-round-136)): Die Annahmeschleife gibt jede Anfrage an einen eigenen Thread, höchstens 16
 zugleich (eine weitere bekommt 503), die Inferenz läuft im Thread der Anfrage unter der Sperre der Engine, die Quelle
@@ -1918,8 +1918,9 @@ das nächste Ergebnis, sodass ein gegangener Folgender seinen Strom beim nächst
 bisher nach der Nachlaufzeit stoppt. tiny_http setzt
 selbst keine Lese-Zeitgrenzen: Die Engine lauscht nur auf dem Loopback, das Gateway, ihr einziger Client, behält seine
 Zeitgrenzen, und der Body bleibt auf 16 MiB begrenzt. Das Gateway behält tokio und hyper: Es bedient im Modus fürs
-lokale Netz TLS mit rustls 0.23, streamt Antworten und bemerkt Clients, die die Warteschlange verlassen, und
-tiny_http bietet TLS nur mit rustls 0.20, das keine Korrekturen mehr bekommt. Es lauscht nur auf dem Loopback des Boards, auf dem Port seines Bausteins (8093, der Port, den
+lokale Netz TLS mit rustls 0.23, streamt Antworten und bemerkt Clients, die die Warteschlange verlassen
+(tiny_http bietet TLS seit 0.12.1 mit rustls 0.23, meldet aber nicht, wenn ein wartender Client geht). Die Engine
+lauscht nur auf dem Loopback des Boards, auf dem Port ihres Bausteins (8093, der Port, den
 `propose.py` der Art `detect` gibt), und wird nur über `llmcf-gateway` erreicht, wie whisper-server: Das Gateway prüft
 jede Anfrage, reiht sie fair ein, wacht über den Speicher und startet die Engine bei Bedarf.
 
