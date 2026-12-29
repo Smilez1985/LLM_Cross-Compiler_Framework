@@ -6200,6 +6200,40 @@ Beim Bau von (5d-2) unter demselben Mandat festgelegt:
 Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos llmcf) und die
 [Roadmap](ROADMAP_DE.md)
 
+### Runde 167
+
+<a id="decision-round-167"></a>
+Am 2026-12-29 vom Assistenten unter dem Mandat des Maintainers entschieden, bevor es gebaut wurde: wie eine Kopplung mit
+Code erfährt, ob der Root-Schritt des Boards durchlief, was [Runde 57](#decision-round-57) offen gelassen hatte. Vorher
+im Code gelesen: Das Board bestätigt den Inhalt des Frameworks, sobald es ihn hat, das Framework hält dann sofort die
+Host-Schlüssel des Boards fest, und erst danach führt die Probe auf dem Board den Root-Schritt aus. Dessen Ergebnis
+bleibt auf dem Board, also vertraut das Framework einem Board, das seine Schlüsselzeile vielleicht gar nicht trägt. Der
+Weg des Probe-Kits ist schon richtig: Seine Ergebnisdatei nennt das Ergebnis des Root-Schritts, und ein gescheiterter
+wird mit seinem Grund abgelehnt.
+
+- **Das Board sagt in derselben Sitzung, wie es ausging.** Nach dem Inhalt bleibt die Sitzung offen, während die Probe
+  den Root-Schritt ausführt. Dann schickt das Board eine weitere versiegelte Nachricht: installiert, oder gescheitert
+  oder übersprungen mit einem Wort als Grund. Erst nach „installiert“ hält das Framework die Host-Schlüssel fest, über
+  denselben Kopplungskern wie bisher, der die beiden anderen mit ihrem Grund ablehnt. Kein zweites Protokoll und keine
+  Kopplung, die hinterher zurückgenommen wird: Was nie gezählt hat, muss niemand entfernen.
+- **Das Framework antwortet.** Seine letzte Nachricht sagt, ob die Kopplung bleibt. Ohne sie behauptet das Board keine:
+  Die Probe sagt der Person, dass der Root-Schritt durchlief, das Framework die Kopplung aber nicht bestätigt hat,
+  schreibt `failed` mit dem Grund `not-heard` in ihr Ergebnis und bittet darum, neu zu koppeln.
+- **Bricht die Verbindung vor dem Ergebnis ab**, gibt es keine Kopplung, und die Person liest, dass sie neu koppeln
+  soll. Eine frühere Kopplung desselben Boards bleibt, wie sie war: Ein Versuch, der nicht gezählt hat, ändert nichts.
+- **Zeit.** Der Root-Schritt hat in der Probe seine Grenze von 300 Sekunden; das Board wartet etwas länger auf ihn und
+  das Framework etwas länger als das Board. Die 10 Minuten des Fensters und die 30 Sekunden des Austauschs gelten weiter
+  für alles bis zum Inhalt, und sobald das Board den Inhalt hat, kündigt es sich nicht mehr an und nimmt keine andere
+  Gegenseite an.
+- **Zwischen der Probe und `llmcf-pair`:** Das Programm schreibt die Datei mit dem Inhalt ganz oder gar nicht und liest
+  dann eine Zeile mit dem Ausgang von seiner Standardeingabe. Endet die ohne eine Zeile, ist die Probe weg, und das
+  Framework erfährt es (`interrupted`).
+- **Das Protokoll wird Version 2.** Niemand hat Version 1 im Einsatz, also spricht sie keine Seite mehr; eine alte und
+  eine neue Seite lehnen einander bei der Begrüßung ab.
+
+Jetzt in: [SSH, Host-Schlüssel und das Paket remote](#ssh-host-schlüssel-und-das-paket-remote) und die
+[Roadmap](ROADMAP_DE.md)
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

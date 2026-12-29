@@ -5790,6 +5790,37 @@ Settled while (5d-2) was built, under the same mandate:
 Now in: [Secrets, sign-in and accounts](#secrets-sign-in-and-accounts) (the row of the account llmcf) and the
 [roadmap](ROADMAP.md)
 
+### Round 167
+
+<a id="decision-round-167"></a>
+Decided 2026-12-29 by the assistant under the maintainer's mandate, before it was built: how a pairing by code learns
+whether the board's root step went through, which [round 57](#decision-round-57) left open. Read from the code before:
+the board confirms the framework's content as soon as it has it, the framework then pins the board's host keys at once,
+and only afterwards does the probe on the board run the root step. Its result stays on the board, so the framework
+trusts a board that may not carry its key line. The probe kit's way is right already: its result file names the root
+step's result, and a failed one is refused with its reason.
+
+- **The board says how it ended, in the same session.** After the content the session stays open while the probe runs
+  the root step. Then the board sends one more sealed message: installed, or failed or skipped with a reason word. Only
+  after "installed" does the framework pin the host keys, through the same pairing core as before, which refuses the
+  other two with their reason. No second protocol and no pairing that is taken back afterwards: what never counted needs
+  no removal.
+- **The framework answers.** Its last message says whether the pairing is kept. Without it the board does not claim one:
+  the probe tells the person that the root step went through but the framework did not confirm the pairing, writes
+  `failed` with the reason `not-heard` into its result, and asks to pair again.
+- **When the connection breaks before the result**, there is no pairing, and the person reads that they should pair
+  again. A pairing of the same board made earlier stays as it was: a try that did not count changes nothing.
+- **Time.** The root step has its limit of 300 seconds in the probe; the board waits a little longer for it and the
+  framework a little longer than the board. The 10 minutes of the window and the 30 seconds of the exchange stay for
+  everything up to the content, and the board stops announcing itself and takes no other peer once it has the content.
+- **Between the probe and `llmcf-pair`:** the program writes the content file complete or not at all, then reads one
+  line with the outcome from its standard input. When that ends without a line, the probe is gone, and the framework is
+  told so (`interrupted`).
+- **The protocol becomes version 2.** Nobody has version 1 in use, so neither side speaks it any more; an old and a new
+  side refuse each other at the greeting.
+
+Now in: [SSH, host keys and the remote package](#ssh-host-keys-and-the-remote-package) and the [roadmap](ROADMAP.md)
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.
