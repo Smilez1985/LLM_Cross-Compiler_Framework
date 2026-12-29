@@ -9,7 +9,8 @@ Secrets... window (W1' of 2026-10-16: every CLI action also by mouse).
 - secret_entries(): the secret names the framework reads (hf_token, qdrant_api_key, the community pack keys) and every
   name stored in the vault, each with "stored" or "not stored" and what it is used for. Never a value.
 - handed_out(): the value of a secret that has to leave the vault for one named use (HANDOUTS: an ACP agent's key in
-  its environment, the doorbell's MQTT password), read from the vault in this process or, for a vault kept in the
+  its environment, the doorbell's MQTT password, the password of llmcf's own account
+  on a board), read from the vault in this process or, for a vault kept in the
   store service llmcf-store, handed out by the service for that use only and recorded there each time (decision
   round 159, part 3d; store_service/secret_store.py).
 
@@ -43,10 +44,12 @@ PROVIDER_PREFIX = "cred/"
 # The named exceptions whose secret leaves the vault (decision round 159): the use, and the names it may take; a
 # name ending in "/" is a prefix (tests/test_store_handouts.py checks them against Core/acp_hosts.SECRET_PREFIX and
 # Core/doorbell.PASSWORD_SECRET).
-USE_ACP_AGENT, USE_DOORBELL = "acp_agent", "doorbell"
+USE_ACP_AGENT, USE_DOORBELL, USE_BOARD_ROOT = "acp_agent", "doorbell", "board_root"
+BOARD_PREFIX = "board/"
 HANDOUTS: Dict[str, str] = {
     USE_ACP_AGENT: "acp/",          # an ACP agent's keys, put into the environment of the agent it starts
     USE_DOORBELL: "mqtt_password",  # the broker's password, on a lasting connection that is not HTTP
+    USE_BOARD_ROOT: BOARD_PREFIX,   # the password of llmcf's own account on a board, for sudo there (round 164)
 }
 KIND_KNOWN, KIND_PROVIDER, KIND_OTHER = "known", "provider", "other"
 

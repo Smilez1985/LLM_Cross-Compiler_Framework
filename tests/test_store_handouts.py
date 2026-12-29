@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from orchestrator.Core.secret_entries import (HANDOUTS, USE_ACP_AGENT, USE_DOORBELL, handed_out,
+from orchestrator.Core.secret_entries import (HANDOUTS, USE_ACP_AGENT, USE_BOARD_ROOT, USE_DOORBELL, handed_out,
                                               handout_allowed)
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.channel import Caller
@@ -50,7 +50,8 @@ def records(folder):
 def test_the_rules_match_the_names_the_framework_uses():
     from orchestrator.Core.acp_hosts import SECRET_PREFIX
     from orchestrator.Core.doorbell import PASSWORD_SECRET
-    assert HANDOUTS == {USE_ACP_AGENT: SECRET_PREFIX, USE_DOORBELL: PASSWORD_SECRET}
+    assert HANDOUTS == {USE_ACP_AGENT: SECRET_PREFIX, USE_DOORBELL: PASSWORD_SECRET,
+                        USE_BOARD_ROOT: "board/"}   # the password of llmcf's own account on a board (round 164)
 
 
 @pytest.mark.parametrize("use,name,allowed", [

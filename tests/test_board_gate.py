@@ -41,6 +41,7 @@ EXPECTED_GATE_OPS = {
     "start-bench-job-setsid", "start-bench-job-setsid-timeout", "start-bench-job-timeout", "start-install",
     "start-status", "status", "thermal", "measure-idle", "start-measure-load", "limits-write",
     "clock-read", "package-facts", "package-root", "package-take", "clock-root",
+    "root-window-open", "root-window-close", "own-password-set", "own-password-check",
 }
 def _signer():
     """A signing key of this test only (the framework's board signer shape)."""
@@ -49,7 +50,8 @@ def _signer():
     return BoardSigner(Ed25519PrivateKey.generate())
 
 
-SETUP_ONLY = {"gate-install", "root-board", "root-setup", "unit-write-legacy", "unit-enable-legacy", "unit-start-legacy"}
+SETUP_ONLY = {"gate-install", "root-board", "root-setup", "unit-write-legacy", "unit-enable-legacy",
+              "unit-start-legacy", "root-board-own", "dropbear-board-own", "own-account-finish", "own-account-remove"}
 
 
 @pytest.fixture
