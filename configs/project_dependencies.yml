@@ -213,9 +213,9 @@ python:
   repository: https://github.com/encode/httpcore
   license: BSD-3-Clause
 - name: httpcore2
-  version: 2.18.1
+  version: 2.18.2
   source: uv.lock
-  registry: https://pypi.org/project/httpcore2/2.18.1/
+  registry: https://pypi.org/project/httpcore2/2.18.2/
   repository: https://github.com/pydantic/httpx2/blob/main/src/httpcore2
   license: BSD-3-Clause
 - name: httpx
@@ -225,9 +225,9 @@ python:
   repository: https://github.com/encode/httpx
   license: BSD-3-Clause
 - name: httpx2
-  version: 2.18.1
+  version: 2.18.2
   source: uv.lock
-  registry: https://pypi.org/project/httpx2/2.18.1/
+  registry: https://pypi.org/project/httpx2/2.18.2/
   repository: https://github.com/pydantic/httpx2
   license: BSD-3-Clause
 - name: httpx2-jsfetch
