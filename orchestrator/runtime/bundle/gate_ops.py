@@ -19,7 +19,7 @@ not take before anything runs (and the signed installer checks them again).
 import re
 from typing import Tuple
 
-from orchestrator.remote import gate
+from orchestrator.remote import gate, own_account
 from orchestrator.remote.gate import define
 from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.installer import SIGNED_FILES
@@ -118,21 +118,28 @@ _FIXED_FNS = "\n".join([
     # llmcf-install at its fixed place is root-owned with its two folders, so the account can never swap it
     'llmcf_fixed_ok() { [ -f "$llmcf_fx" ] && llmcf_rootowned "$llmcf_fx" && llmcf_rootowned "$llmcf_fd" && '
     'llmcf_rootowned "$llmcf_fp"; }',
-    # sudo lets the account run llmcf-install at its fixed place without a password (sudo -n -l never prompts)
-    'llmcf_dropin_ok() { command -v sudo >/dev/null 2>&1 && sudo -n -l "$llmcf_fx" "$1" "$2" >/dev/null 2>&1; }',
+    # sudo lets the account run llmcf-install at its fixed place without a password
+    gate.sudo_free_sh(),
+    'llmcf_dropin_ok() { llmcf_sudo_free "$llmcf_fx" "$@"; }',
+    # llmcf's own account gets root through its root window only: never a lasting rule for llmcf-install
+    f'llmcf_window() {{ [ "$(id -un 2>/dev/null)" = {own_account.ACCOUNT} ] && '
+    f"sudo -n -l {gate.ROOT_HELPER} open-root 1 >/dev/null 2>&1; }}",
 ])
 
 
 def _ready_body(sha: str) -> str:
     """bundle-ready: what llmcf-install needs on this board, read without root and without a password, in fixed
-    words: sudo=yes|no, rootway=nopass|password|none (sudo -n true), signers=root|none, account=ok|bad,
-    helper=same|other|absent|unsafe (llmcf-install at its fixed root-owned place, its sha256 against `sha`),
-    dropin=yes|old|no (old: a rule written before the harness actions, which the setup replaces), and the board's family/dietpi/manager words (gate.SYSTEM_FACTS)."""
+    words: sudo=yes|no, rootway=nopass|password|window|none (sudo -n true; window: llmcf's own account, whose root
+    window the framework opens), signers=root|none, account=ok|bad, helper=same|other|absent|unsafe (llmcf-install at
+    its fixed root-owned place, its sha256 against `sha`), dropin=yes|old|window|no (old: a rule written before the
+    harness actions, which the setup replaces; window: no lasting rule, the root window has it), and the board's
+    family/dietpi/manager words (gate.SYSTEM_FACTS)."""
     return "\n".join([
         gate.signed_sh(),
         places_sh(),
         _FIXED_FNS,
-        "if command -v sudo >/dev/null 2>&1; then echo sudo=yes; if sudo -n true >/dev/null 2>&1; then "
+        "if command -v sudo >/dev/null 2>&1; then echo sudo=yes; if llmcf_window; then echo rootway=window; "
+        "elif sudo -n true >/dev/null 2>&1; then "
         "echo rootway=nopass; else echo rootway=password; fi; else echo sudo=no; echo rootway=none; fi",
         "if command -v su >/dev/null 2>&1; then echo su=yes; else echo su=no; fi",
         "LLMCF_HOME_GATE=; if llmcf_trusted_signers; then echo signers=root; else echo signers=none; fi",
@@ -140,7 +147,9 @@ def _ready_body(sha: str) -> str:
         'case $llmcf_u in ""|root|-*|*[!A-Za-z0-9._-]*) echo account=bad ;; *) echo account=ok ;; esac',
         'if [ ! -e "$llmcf_fx" ]; then echo helper=absent; elif ! llmcf_fixed_ok; then echo helper=unsafe; '
         f'elif [ "$(llmcf_sha "$llmcf_fx")" = {sha} ]; then echo helper=same; else echo helper=other; fi',
-        f"if llmcf_dropin_ok status llmcf-check && llmcf_dropin_ok {_DROPIN_CHECK} llmcf-check; then echo dropin=yes; "
+        "if llmcf_window; then echo dropin=window; "
+        f"elif llmcf_dropin_ok status llmcf-check && llmcf_dropin_ok {_DROPIN_CHECK} llmcf-check; then "
+        "echo dropin=yes; "
         "elif llmcf_dropin_ok status llmcf-check; then echo dropin=old; else echo dropin=no; fi",
         *gate.SYSTEM_FACTS,
     ])
@@ -229,7 +238,9 @@ def _setup_body(via: str, manager: str, bundle: str, sha: str) -> str:
         "  did helper",
         "fi",
         # 4. the sudoers drop-in: only llmcf-install at its fixed place, only its actions, no password
+        # (llmcf's own account never gets a lasting rule: this runs in its root window, whose rules are enough)
         f"if ! {{ llmcf_dropin_ok status {bundle} && llmcf_dropin_ok {_DROPIN_CHECK} {bundle}; }}; then",
+        f'  [ "$llmcf_u" != {own_account.ACCOUNT} ] || no needs-password',
         '  llmcf_v=$(command -v visudo 2>/dev/null || echo /usr/sbin/visudo)',
         '  [ -x "$llmcf_v" ] || no no-visudo',
         '  printf "%s\\n" "# llmcf-install: the board account may run only the framework\'s root helper at its fixed '

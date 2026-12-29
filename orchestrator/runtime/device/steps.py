@@ -290,10 +290,14 @@ class InstallOutcome:
 def install_runtime(shell: Any, *, state_dir: Path, device_id: str, profile: Any, settings: Any, build: Any,
                     packaged: Any, source: Any, arch: str, kv_cache: Optional[str],
                     bench: Optional[BenchChoice] = None, say: Say = lambda _m: None,
-                    signer: Any = None) -> InstallOutcome:
+                    signer: Any = None, models_home: str = "") -> InstallOutcome:
     """Installs the packaged runtime on the board behind `shell` as the deploy settings say, checks the new build in
     its own folder (with the short llama-bench run when `bench` allows it) and activates it only when it passes
-    (design 3.8, P6); then the deployment's record is saved. Every older build stays on the board (round 5 f)."""
+    (design 3.8, P6); then the deployment's record is saved. Every older build stays on the board (round 5 f).
+    `models_home`: the home a relative model path means when it is not the signing-in account's. With llmcf's own
+    account the whole step runs in the board's root window."""
+    from orchestrator.runtime.device.board_ops import ROOT_WINDOW_MAX
+    from orchestrator.runtime.device.board_root import root_on
     from orchestrator.runtime.device.package import DeviceRuntimeStore
     from orchestrator.runtime.device.engine_place import ROOT, RuntimePlace
     from orchestrator.runtime.device.remote import deploy_runtime, verify_on_device
@@ -305,12 +309,13 @@ def install_runtime(shell: Any, *, state_dir: Path, device_id: str, profile: Any
                                 pin_build=source.build_number, pin_commit=source.commit, port=settings.port,
                                 bench_model=bench.path, bench_allowed=bench.allowed,
                                 measure=measure_request(settings, build.build_id, bench.digest),
-                                place=RuntimePlace(home, board, board and settings.engine_runs),
-                                served_model=settings.model_on_device(home))
+                                place=RuntimePlace(home, board, board and settings.engine_runs, settings.own_account),
+                                served_model=settings.model_on_device(models_home or home))
 
-    result = deploy_runtime(shell, tarball=packaged.path, tarball_sha256=packaged.sha256, build_id=build.build_id,
-                            arch=arch, settings=settings, check=check_new_build, say=say, kv_cache=kv_cache,
-                            signer=signer)
+    with root_on(shell, ROOT_WINDOW_MAX):   # an upload and a measurement may take long; the end closes it
+        result = deploy_runtime(shell, tarball=packaged.path, tarball_sha256=packaged.sha256,
+                                build_id=build.build_id, arch=arch, settings=settings, check=check_new_build, say=say,
+                                kv_cache=kv_cache, signer=signer)
     report = result.report
     record_heat(state_dir, device_id, getattr(report, "heat", None))   # for Mojo, also when the checks failed
     record_key_tier(state_dir, device_id, report)
@@ -442,16 +447,18 @@ def deploy_runtime_flow(state_dir: Path, device_id: str, profile: Any, settings:
             hooks.remember(key)
         shell = RemoteShell(session)
         bench = BenchChoice()
-        if hooks.refuse_root or hooks.choose_bench is not None:
+        models_home = ""
+        if hooks.refuse_root or hooks.choose_bench is not None or settings.own_account:
             facts = read_facts(shell)
+            models_home = facts.models_home
             if hooks.refuse_root and facts.uid == 0:
                 raise RootUser("the SSH user on the device is root: the runtime never runs as root")
             if hooks.choose_bench is not None:   # asked before anything changes on the board (decision D23)
-                bench = hooks.choose_bench(shell, facts.home)
+                bench = hooks.choose_bench(shell, models_home)
         hooks.check_cancel()
         outcome = install_runtime(shell, state_dir=state_dir, device_id=device_id, profile=profile, settings=settings,
                                   build=build, packaged=packaged, source=source, arch=arch, kv_cache=kv.kind,
-                                  bench=bench, say=hooks.progress, signer=signer)
+                                  bench=bench, say=hooks.progress, signer=signer, models_home=models_home)
     finally:
         session.close()
     tested = None

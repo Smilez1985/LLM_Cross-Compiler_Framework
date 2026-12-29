@@ -37,9 +37,9 @@ REMOVE_PATHS = (DROPIN, FIXED_HELPER)
 WAYS = ("sudo", "su")
 
 _WORDS = {
-    "sudo": ("yes", "no"), "rootway": ("nopass", "password", "none"), "su": ("yes", "no"),
+    "sudo": ("yes", "no"), "rootway": ("nopass", "password", "window", "none"), "su": ("yes", "no"),
     "signers": ("root", "none"), "account": ("ok", "bad"), "helper": ("same", "other", "absent", "unsafe"),
-    "dropin": ("yes", "old", "no"), "family": ("debian", "fedora", "suse", "arch", "alpine", "unknown"),
+    "dropin": ("yes", "old", "window", "no"), "family": ("debian", "fedora", "suse", "arch", "alpine", "unknown"),
     "dietpi": ("yes", "no"),
 }
 _MANAGERS = ("apt-get", "dnf", "zypper", "pacman", "apk")
@@ -144,7 +144,7 @@ class Readiness:
             out.append("helper-update")
         if self.dropin == "old":
             out.append("dropin-update")
-        elif self.dropin != "yes":
+        elif self.dropin not in ("yes", "window"):
             out.append("dropin")
         return out
 
@@ -159,7 +159,7 @@ class Readiness:
 
     def needs_password(self, mode: Any = "private") -> bool:
         """Whether the setup needs the person's one-time password (root's for su, the account's for sudo)."""
-        return self.way(mode) == "su" or self.rootway != "nopass"
+        return self.way(mode) == "su" or self.rootway not in ("nopass", "window")
 
     def problem(self, mode: Any = "private") -> str:
         """Why the setup cannot run on this board now ("" when it can): the reason in the person's words."""
@@ -195,7 +195,8 @@ def plan_lines(found: Readiness, *, version: str = "", mode: Any = "private") ->
     missing = found.missing()
     if not missing:
         return [f"The board's root readiness is there: sudo, the root-owned signing key, llmcf-install at {FIXED_HELPER} "
-                f"and its sudo rule {DROPIN}."]
+                + ("and the root window of llmcf's own account." if found.dropin == "window" else
+                   f"and its sudo rule {DROPIN}.")]
     way = found.way(mode)
     if "sudo" in missing and way == "su":
         from orchestrator.remote.openssh_switch import INSTALL_COMMANDS, PREPARE_COMMANDS
@@ -222,9 +223,12 @@ def plan_lines(found: Readiness, *, version: str = "", mode: Any = "private") ->
     if way == "sudo":
         out.append("Root is reached once through the board account's sudo"
                    + (" without a password." if found.rootway == "nopass" else
+                      " in a root window, which the framework opens with that account's password from your vault and "
+                      "closes at the end." if found.rootway == "window" else
                       " with your password, typed once and sent on stdin only (never kept)."))
-    out.append("Afterwards the root actions run llmcf-install from that root-owned place only (sudo -n through the "
-               "rule), never from the account's own folders.")
+    out.append("Afterwards the root actions run llmcf-install from that root-owned place only ("
+               + ("in a root window after your yes" if found.dropin == "window" else "sudo -n through the rule")
+               + "), never from the account's own folders.")
     return out
 
 

@@ -32,12 +32,16 @@ BOARD = pytest.mark.skipif(os.name != "posix" or shutil.which("sh") is None or s
                            reason="runs the board's sh scripts and checks a signature")
 TOKEN = "Abcd1234"
 
+OWN = own_account.ACCOUNT
+
 
 class EngineBoard(tdr.FakeDevice):
     """A board with root: llmcf's root helper and sudo rules are there, everything below one folder."""
 
-    def __init__(self, base: Path, *, more_passwd: str = "", nodes=()):
+    def __init__(self, base: Path, *, more_passwd: str = "", nodes=(), own: bool = False):
         super().__init__(base)
+        self.own = own   # llmcf's own account signs in; the person is dietpi, whose home is another one
+        caller = OWN if own else "dietpi"
         self.signer = _signer()
         r = self.fakeroot
         self.paths = EnginePaths(
@@ -50,22 +54,28 @@ class EngineBoard(tdr.FakeDevice):
             (r / folder).mkdir(parents=True, exist_ok=True)
         for node in nodes:
             (r / "dev" / node).touch()
-        Path(self.paths.passwd).write_text(f"dietpi:x:1000:1000::{self.home}:/bin/sh\n{more_passwd}")
+        self.person_home = r / "home" / "dietpi" if own else self.home
+        self.person_home.mkdir(parents=True, exist_ok=True)
+        self.person = r / "etc" / "llmcf" / "person"
+        self.person.write_text("dietpi\n")
+        Path(self.paths.passwd).write_text(f"dietpi:x:1000:1000::{self.person_home}:/bin/sh\n{more_passwd}"
+                                           + (f"{OWN}:x:989:989:own:{self.home}:/bin/sh\n" if own else ""))
         Path(self.paths.group).write_text("")
         Path(self.paths.signers).write_text(self.signer.allowed_signers + "\n")
         self.members = r / "members"
         self.members.touch()
         self.unit = r / "etc" / "systemd" / "system" / launcher.UNIT_NAME
         self.helper = r / "libexec" / "llmcf-root"
-        text = board_ops.render_root_helper(unit_path=str(self.unit), passwd=self.paths.passwd, place=self.paths)
+        text = board_ops.render_root_helper(unit_path=str(self.unit), passwd=self.paths.passwd, place=self.paths,
+                                            person_file=str(self.person))
         self.helper.write_text(self._stubbed(text))
         self.helper.chmod(MODE_755)
         install = shutil.which("install")
         for name, body in {
             "sudo": f'echo "$*" >> "{self.log}/sudo.log"; as=root; while :; do case $1 in -n) shift ;; '
                     f'-u) as=$2; shift 2 ;; *) break ;; esac; done; [ "$1" != true ] || exit 0; '
-                    f'SUDO_USER=dietpi FAKE_AS=$as exec "$@"',
-            "id": f'case $* in -un) echo "${{FAKE_AS:-dietpi}}" ;; -u) echo 1000 ;; '
+                    f'SUDO_USER={caller} FAKE_AS=$as exec "$@"',
+            "id": f'case $* in -un) echo "${{FAKE_AS:-{caller}}}" ;; -u) echo 1000 ;; '
                   f'-nG*) sed -n "s/^$2 //p" "{self.members}" ;; *) exit 0 ;; esac',
             "usermod": f'echo "$4 $3" >> "{self.members}"',
             "groupadd": f'echo "$2:x:990:" >> "{self.paths.group}"',
@@ -104,8 +114,8 @@ class EngineBoard(tdr.FakeDevice):
             board = folder.startswith(ROOT)
             return verify_on_device(RemoteShell(self), home=home, folder=folder, plan_verify=build.plan["verify"],
                                     pin_build=tdr.PIN.build_number, pin_commit=tdr.PIN.commit, port=8080,
-                                    place=RuntimePlace(home, board, board and settings.engine_runs),
-                                    served_model=settings.model_on_device(home), **kw)
+                                    place=RuntimePlace(home, board, board and settings.engine_runs, self.own),
+                                    served_model=settings.model_on_device(str(self.person_home)), **kw)
         return tdr.deploy(self, build, packaged, settings=settings, check=check, signer=self.signer)
 
     def upload(self, packaged, *, sign=True, extra=b""):
@@ -353,7 +363,37 @@ def test_the_key_of_the_engines_home_has_its_groups_mode(tmp_path):
         assert stat.S_IMODE((home / KEY_REL).stat().st_mode) == mode
 
 
-def test_llmcf_deploy_is_never_put_into_the_persons_groups():
-    text = engine_place.root_functions_sh(run_text="#!/bin/sh")
-    assert text.count(f'"$user" != {own_account.ACCOUNT} ] && ! in_group') == 2
+@BOARD
+def test_with_llmcf_deploy_the_rights_go_to_the_person_of_the_pairing(device_base):  # noqa: F811
+    board = EngineBoard(device_base, own=True, nodes=("dri/renderD128",))
+    assert "person=added" in board.op("engine-setup", "yes").out
+    members = board.members.read_text()
+    assert f"dietpi {USERS}" in members and "dietpi render" in members and OWN not in members
+    # a board that does not say whose it is changes nothing and says so
+    for bad in ("", "root\n", OWN + "\n", "nobody-here\n", "a b\n"):
+        board.person.write_text(bad)
+        res = board.op("engine-setup", "no")
+        assert res.status != 0 and "pair it again" in res.err, bad
+
+
+@BOARD
+@pytest.mark.parametrize("server", ["engine", "person"])
+def test_a_deploy_of_llmcf_deploy_never_runs_an_engine_itself(device_base, runtime, server):  # noqa: F811
+    board = EngineBoard(device_base, own=True)
+    board.op("engine-setup", "no")
+    model = Path(board.paths.models, "m.gguf") if server == "engine" else board.person_home / "m.gguf"
+    model.write_text("GGUF")
+    settings = SYSTEMD.changed(ssh_user=OWN, server_account=server, model=str(model))
+    result = board.deploy(*runtime, settings)
+    assert result.activated and result.unit_started and result.root == ROOT
+    assert result.place == RuntimePlace(str(board.home), True, server == "engine", True)
+    assert RuntimePlace.of_record(str(board.home), result.place.facts()) == result.place
+    unit = board.unit.read_text()
+    assert f"User={ENGINE if server == 'engine' else 'dietpi'}\n" in unit and OWN not in unit
+    calls = [c for c in board.sudo_calls() if "llmcf-run" in c]
+    assert calls and all(c.startswith(f"-n -u {ENGINE} ") for c in calls)
+    assert next(c for c in result.report.checks if c.name == "person").ok
+
+
+def test_the_engines_group_reads_both_files_from_one_folder():
     assert LIMITS_REL.startswith(KEY_REL.rsplit("/", 1)[0] + "/"), "the group reads both from one folder"

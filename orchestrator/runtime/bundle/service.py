@@ -385,23 +385,39 @@ def run_root_on_board(open_session: Callable[[], Any], built: gen.BuiltBundle, a
     last clock reading (in `state_dir`) shows no working RTC, `clock keep` within the same yes (root_question says
     so): its line goes into the run's notes."""
     from orchestrator.runtime.bundle.board import run_root
+    from orchestrator.runtime.device.board_ops import ROOT_WINDOW_MAX
+    from orchestrator.runtime.device.board_root import root_on
     from orchestrator.runtime.device.remote import RemoteShell
     session = open_session()
     try:
         shell = RemoteShell(session)
-        done = run_root(shell, built, action, password=password, say=say)
-        if action == "apply" and done.ok and state_dir is not None:
-            from orchestrator.runtime.device import board_clock
-            kept = board_clock.keep_after_apply(
-                lambda script, timeout=None: shell.run(script, timeout=timeout or 60.0, step="bundle"),
-                Path(state_dir), built.manifest.board.device_id, via=via, audit=audit)
-            if kept is not None:
-                done.notes.append(board_clock.keep_line(kept))
+        if action not in ROOT_CHANGING_ACTIONS:   # a plan or the status only reads: no root window for it
+            return run_root(shell, built, action, password=password, say=say)
+        with root_on(shell, ROOT_WINDOW_MAX):
+            done = run_root(shell, built, action, password=password, say=say)
+            if action == "apply" and done.ok and state_dir is not None:
+                from orchestrator.runtime.device import board_clock
+                kept = board_clock.keep_after_apply(
+                    lambda script, timeout=None: shell.run(script, timeout=timeout or 60.0, step="bundle"),
+                    Path(state_dir), built.manifest.board.device_id, via=via, audit=audit)
+                if kept is not None:
+                    done.notes.append(board_clock.keep_line(kept))
         return done
     finally:
         close = getattr(session, "close", None)
         if callable(close):
             close()
+
+
+def _as_root_on_board(open_session: Callable[[], Any], password: str, step: Callable[[Any, str], Any]):
+    """`step(shell, password)` like _on_board, on a board of llmcf's own account in its root window with that
+    account's password, else with the person's one-time `password`."""
+    from orchestrator.runtime.device.board_root import root_on
+
+    def as_root(shell: Any):
+        with root_on(shell) as own:
+            return step(shell, own or password)
+    return _on_board(open_session, as_root)
 
 
 def _on_board(open_session: Callable[[], Any], step: Callable[[Any], Any]):
@@ -432,18 +448,18 @@ def ready_setup_on_board(open_session: Callable[[], Any], built: gen.BuiltBundle
     from orchestrator.runtime.bundle import readiness
     from orchestrator.runtime.bundle.board import helper_sha256
     sha = helper_sha256(built)
-    return _on_board(open_session, lambda shell: readiness.setup(
+    return _as_root_on_board(open_session, password, lambda shell, given: readiness.setup(
         lambda script, stdin=None, timeout=None: shell.run(script, stdin=stdin, timeout=timeout or 1800.0,
                                                            step="bundle"),
-        built.bundle_id, sha, found, mode=mode, password=password))
+        built.bundle_id, sha, found, mode=mode, password=given))
 
 
 def ready_remove_on_board(open_session: Callable[[], Any], found: Any, *, mode: Any, password: str = ""):
     """readiness.remove on a board, only from the person's channels and after the person's separate yes."""
     from orchestrator.runtime.bundle import readiness
-    return _on_board(open_session, lambda shell: readiness.remove(
+    return _as_root_on_board(open_session, password, lambda shell, given: readiness.remove(
         lambda script, stdin=None: shell.run(script, stdin=stdin, step="bundle"), found, mode=mode,
-        password=password))
+        password=given))
 
 
 def root_question(action: str, built: gen.BuiltBundle, board: str, count: int,

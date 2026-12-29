@@ -12640,8 +12640,8 @@ def device_runtime_verify(ctx: FrameworkContext, device_name: str, ssh_user: Opt
         if facts.uid == 0:
             console.print("[red]The SSH user is root; the checks run as the unprivileged user only.[/red]")
             sys.exit(1)
-        model_path, allowed, digest = _bench_choice(ctx, shell, facts.home, bench_model, allow_untrusted_model,
-                                                    device_id, user)
+        model_path, allowed, digest = _bench_choice(ctx, shell, facts.models_home, bench_model,
+                                                    allow_untrusted_model, device_id, user)
         report = steps.check_runtime(shell, state_dir=state_dir, device_id=device_id, home=facts.home, record=record,
                                      plan_verify=plan_verify, source=source, port=settings.port,
                                      bench=steps.BenchChoice(model_path, allowed, digest),
@@ -13163,7 +13163,7 @@ def _bundle_unprepare(ctx: FrameworkContext, built, opener) -> None:
                                                  default=False)):
             console.print("Nothing was removed.")
             return
-        password = "" if found.rootway == "nopass" else _bundle_ready_password(
+        password = "" if found.rootway in ("nopass", "window") else _bundle_ready_password(
             ctx, dataclasses.replace(found, rootway="password"), mode)
         done = service.ready_remove_on_board(open_session, found, mode=mode, password=password)
     except BundleError as e:

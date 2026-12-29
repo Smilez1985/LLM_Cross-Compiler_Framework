@@ -85,6 +85,9 @@ BUNDLE_DROPIN = SUDOERS_DIR + "/llmcf-install"
 KEYS_DIR = "/etc/ssh/llmcf_keys"
 SIGNERS_DIR = "/etc/llmcf"
 SIGNERS = SIGNERS_DIR + "/allowed_signers"
+# The name of the person's account on a board where the framework signs in as its own (own_account.py): root writes it
+# at pairing, so the root steps know whose rights and whose home are meant.
+PERSON_FILE = SIGNERS_DIR + "/person"
 # The same key as a PEM public key, for a board whose ssh-keygen cannot check it (older than OpenSSH 8.1, or none, as
 # on many Dropbear boards): the gate then checks the very same SSHSIG signature with openssl (1.1.1 or later).
 SIGNERS_PEM = SIGNERS_DIR + "/signing_key.pem"
@@ -480,6 +483,30 @@ def verify_sh() -> str:
         ">/dev/null 2>&1; then llmcf_ok=0; fi",
         '  rm -rf "$llmcf_t"',
         '  return "$llmcf_ok"',
+        "}",
+    ])
+
+
+def sudo_free_sh() -> str:
+    """The sh function llmcf_sudo_free PROGRAM WORD...: whether sudo runs that as root without a password. `sudo -n -l
+    COMMAND` does not say it (it also succeeds for a command sudo would ask a password for), so the function reads the
+    whole list (-ll) and takes the last entry that covers the command, as sudo does. A sudo without that list (it
+    prints no entry) is asked the plain way."""
+    return "\n".join([
+        "llmcf_sudo_free() {",
+        "  command -v sudo >/dev/null 2>&1 || return 1",
+        "  llmcf_sp=$1; shift",
+        "  sudo -n -ll 2>/dev/null | awk -v p=\"$llmcf_sp\" -v a=\"$*\" '",
+        "    /^[ \\t]*Sudoers entry/ { free = 0; root = 1; list = 0; next }",
+        "    /^[ \\t]+RunAsUsers:/ { root = ($0 ~ /[ ,](ALL|root)(,|$)/); list = 0; next }",
+        "    /^[ \\t]+Options:/ { free = ($0 ~ /!authenticate/); list = 0; next }",
+        "    /^[ \\t]+Commands:/ { list = 1; seen = 1; next }",
+        "    /^[ \\t]*$/ || /^[^ \\t]/ { list = 0; next }",
+        # a rule covers the command when it is ALL, the bare program, the very words, or ends in * after their start
+        "    list && root { sub(/^[ \\t]+/, \"\"); c = p \" \" a; r = $0",
+        "      if (r == \"ALL\" || r == p || r == c || (sub(/[*]$/, \"\", r) && index(c \" \", r) == 1)) ok = free }",
+        "    END { exit !seen ? 2 : !ok }'",
+        '  case $? in 0) return 0 ;; 2) sudo -n -l "$llmcf_sp" "$@" >/dev/null 2>&1 ;; *) return 1 ;; esac',
         "}",
     ])
 
@@ -903,6 +930,7 @@ class BoardPaths:
     root_window: str = ROOT_WINDOW
     own_home: str = own_account.HOME       # llmcf's own account (remote/own_account.py)
     own_models: str = own_account.MODELS
+    person: str = PERSON_FILE
     passwd: str = "/etc/passwd"
 
     @property
@@ -1026,7 +1054,7 @@ def _own_before_sh(key: str, q: "BoardPaths") -> list:
         "llmcf_p=$llmcf_u",
         # from here on a refusal takes back what this run made (an account that was there before stays as it is)
         f'no() {{ if [ "$own_made" = yes ]; then asroot rm -f {keys} '
-        f'{q.sudoers_dir}/{sudoers_name(own_account.ACCOUNT)} {q.root_window} >/dev/null 2>&1; '
+        f'{q.sudoers_dir}/{sudoers_name(own_account.ACCOUNT)} {q.root_window} {q.person} >/dev/null 2>&1; '
         f'own_drop "$llmcf_p"; fi; echo "{key}=unavailable reason=$1"; exit 0; }}',
     ]
 
@@ -1040,6 +1068,8 @@ def _own_rights_sh(q: "BoardPaths") -> list:
         f'asroot install -m 0440 -o root -g root "$llmcf_d/own-sudoers" '
         f'{q.sudoers_dir}/{sudoers_name(own_account.ACCOUNT)} >/dev/null 2>&1 || no sudo',
         f"asroot rm -f {q.root_window} >/dev/null 2>&1 || no sudo",   # a window an earlier pairing left open
+        'printf "%s\\n" "$llmcf_p" > "$llmcf_d/person"',
+        f'asroot install -m 0644 -o root -g root "$llmcf_d/person" {q.person} >/dev/null 2>&1 || no sudo',
     ]
 
 
@@ -1362,7 +1392,7 @@ def own_remove_script(paths: BoardPaths = BoardPaths()) -> str:
         "llmcf_p=$llmcf_u; llmcf_u=$own_u",
         *_drop_block_sh(q),
         f'asroot rm -f {q.keys_dir}/"$own_u" {q.sudoers_dir}/{sudoers_name(own_account.ACCOUNT)} {q.root_window} '
-        ">/dev/null 2>&1 || no sudo",
+        f"{q.person} >/dev/null 2>&1 || no sudo",
         'own_drop "$llmcf_p" || no own-keep',
         'echo "own-account-remove=installed"',
     ])
@@ -1539,6 +1569,7 @@ def read_tier_facts(run: Callable[..., object], bundle: Optional["GateBundle"] =
 __all__ = ["DROPBEAR_KEEP", "DROPBEAR_PACKAGE", "DROPBEAR_PACKAGE_NAMES", "DROPBEAR_PACKAGES",
            "dropbear_packages_sh", "DROPBEAR_OPTIONS", "DROPBEAR_LATER_OPTIONS", "HOME_SIGNING_REL", "SIGNERS_PEM", "SSHSIG_ED25519_SIZE",
            "dropbear_board_script", "install_dropbear_board", "read_tier_facts", "sshsig_prefix", "verify_sh"]
+__all__ += ["PERSON_FILE", "sudo_free_sh"]
 __all__ += ["BUNDLE_DROPIN", "ROOT_WINDOW", "finish_own_account", "key_files", "own_finish_script", "own_remove_script",
             "remove_own_account"]
 __all__ += ["BoardPaths", "INSTALL_ROOT_REL", "KEYS_DIR", "LIBEXEC_DIR", "ROOT_GATE", "SELFTEST_DATA", "SIGNERS",

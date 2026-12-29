@@ -97,6 +97,27 @@ grep -v "^$1:" "$LLMCF_TEST_ROOT/etc/group" > "$LLMCF_TEST_ROOT/etc/group.new"
 mv "$LLMCF_TEST_ROOT/etc/group.new" "$LLMCF_TEST_ROOT/etc/group"
 "#;
 
+const FAKE_GROUPADD: &str = r#"#!/bin/sh
+for name; do :; done
+echo "groupadd $name" >> "$LLMCF_TEST_ROOT/calls.log"
+echo "$name:x:991:" >> "$LLMCF_TEST_ROOT/etc/group"
+"#;
+
+const FAKE_USERMOD: &str = r#"#!/bin/sh
+# fake usermod -a -G GROUP USER
+echo "usermod $3 $4" >> "$LLMCF_TEST_ROOT/calls.log"
+sed "s/^\($3:x:[0-9]*:\)\(.*\)\$/\1\2,$4/; s/:,/:/" "$LLMCF_TEST_ROOT/etc/group" > "$LLMCF_TEST_ROOT/etc/group.new"
+mv "$LLMCF_TEST_ROOT/etc/group.new" "$LLMCF_TEST_ROOT/etc/group"
+"#;
+
+/// fake su USER -s SHELL -c COMMAND: runs the command, or fails as an account without the right when `su-fails` is
+/// there
+const FAKE_SU: &str = r#"#!/bin/sh
+echo "su $1: $5" >> "$LLMCF_TEST_ROOT/calls.log"
+[ ! -e "$LLMCF_TEST_ROOT/su-fails" ] || exit 1
+exec /bin/sh -c "$5"
+"#;
+
 const FAKE_SYSTEMCTL: &str = r#"#!/bin/sh
 echo "systemctl $*" >> "$LLMCF_TEST_ROOT/calls.log"
 mark="$LLMCF_TEST_ROOT/fake-enabled"
@@ -185,6 +206,9 @@ impl Board {
         for (name, text) in [
             ("usr/sbin/useradd", FAKE_USERADD),
             ("usr/sbin/userdel", FAKE_USERDEL),
+            ("usr/sbin/groupadd", FAKE_GROUPADD),
+            ("usr/sbin/usermod", FAKE_USERMOD),
+            ("usr/bin/su", FAKE_SU),
             ("usr/bin/systemctl", FAKE_SYSTEMCTL),
         ] {
             write_mode(&b.p(name), text.as_bytes(), 0o755);
@@ -264,10 +288,14 @@ impl Board {
     }
 
     fn run(&self, action: &str) -> (i32, String) {
+        self.run_as("board", action)
+    }
+
+    fn run_as(&self, account: &str, action: &str) -> (i32, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_llmcf-install"))
             .args(["--root", self.root.to_str().unwrap(), action, BID])
             .env_clear()
-            .env("SUDO_USER", "board")
+            .env("SUDO_USER", account)
             .run_locked();
         (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned())
     }
@@ -327,7 +355,14 @@ fn plan_apply_again_status_rollback_and_uninstall() {
     let copy = b.p(&format!("var/lib/llmcf/bundle/{BID}/llm"));
     assert_eq!(fs::read(copy.join("model.gguf")).unwrap(), b"GGUF model bytes");
     assert!(copy.join("runtime/0123456789abcdef/llama-server.sh").is_file());
-    assert_eq!(fs::metadata(copy.join("model.gguf")).unwrap().mode() & 0o777, 0o640);
+    assert_eq!(fs::metadata(copy.join("model.gguf")).unwrap().mode() & 0o777, 0o644, "the person may run it too");
+    let conf = b.p("var/lib/llmcf/home/llmcf-engine/.config/llm-framework");
+    let mode = |p: &Path| fs::metadata(p).unwrap().mode() & 0o7777;
+    assert_eq!((mode(&conf), mode(&conf.join("llama-server.key"))), (0o2750, 0o640));
+    assert_eq!(mode(&b.p("var/lib/llmcf/home/llmcf-engine")), 0o750);
+    let group = fs::read_to_string(b.p("etc/group")).unwrap();
+    assert!(group.contains("llmcf-users:x:991:llmcf-engine,board\n"), "{group}");
+    assert!(out.contains("llmcf-bundle: done group llmcf-users"), "{out}");
     assert_eq!(
         fs::read(b.p("var/lib/llmcf/home/llmcf-engine/.config/llm-framework/llama-server.key")).unwrap(),
         b"key-of-the-runtime\n"
@@ -1320,4 +1355,60 @@ fn a_board_preload_is_checked_against_the_signed_lists_and_installed_without_a_s
     let (code, out) = b.package(&["apply", "-", "fake-hwclock"]);
     assert_ne!(code, 0, "{out}");
     assert!(last(&out).contains("archive keyrings"), "{out}");
+}
+
+#[test]
+fn a_deploy_the_person_cannot_use_fails() {
+    let b = Board::new();
+    b.deploy(autostart());
+    write_mode(&b.p("su-fails"), b"", 0o644);
+    let (code, out) = b.run("apply");
+    assert_eq!(code, 5, "{out}");
+    assert!(last(&out).contains("your account on the board cannot read"), "{out}");
+}
+
+#[test]
+fn the_frameworks_own_account_shares_with_the_person_of_the_pairing() {
+    let b = Board::new();
+    // the same board, signed in to as llmcf-deploy: the caller's home and files are that account's
+    let passwd = b.passwd().replace("board:x:", "llmcf-deploy:x:") + "radxa:x:1000:1000::/home/radxa:/bin/sh\n";
+    write_mode(&b.p("etc/passwd"), passwd.as_bytes(), 0o644);
+    b.deploy(autostart());
+    let (code, out) = b.run_as("llmcf-deploy", "apply");
+    assert_eq!(code, 5, "{out}");
+    assert!(last(&out).contains("does not say whose it is"), "{out}");
+    for bad in ["root\n", "llmcf-deploy\n", "nobody-here\n"] {
+        write_mode(&b.p("etc/llmcf/person"), bad.as_bytes(), 0o644);
+        assert_eq!(b.run_as("llmcf-deploy", "apply").0, 5, "{bad}");
+    }
+    write_mode(&b.p("etc/llmcf/person"), b"radxa\n", 0o644);
+    let (code, out) = b.run_as("llmcf-deploy", "apply");
+    assert_eq!(code, 0, "{out}");
+    let group = fs::read_to_string(b.p("etc/group")).unwrap();
+    assert!(group.contains("llmcf-users:x:991:llmcf-engine,radxa\n"), "{group}");
+    assert!(fs::read_to_string(b.p("calls.log")).unwrap().contains("su radxa: test -r"));
+}
+
+#[test]
+fn a_link_in_the_engines_folders_is_never_followed() {
+    for (name, target) in [(".config", "outside"), (".config/llm-framework", "outside")] {
+        let b = Board::new();
+        b.deploy(autostart());
+        fs::create_dir_all(b.p("outside")).unwrap();
+        fs::set_permissions(b.p("outside"), fs::Permissions::from_mode(0o711)).unwrap();
+        // the engines' account of an earlier bundle, whose folders hold a link
+        write_mode(
+            &b.p("etc/passwd"),
+            (b.passwd()
+                + "llmcf-engine:x:990:990:llmcf bundle account:/var/lib/llmcf/home/llmcf-engine:/usr/sbin/nologin\n")
+                .as_bytes(),
+            0o644,
+        );
+        let link = b.p("var/lib/llmcf/home/llmcf-engine").join(name);
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        symlink(b.p(target), &link).unwrap();
+        let (code, out) = b.run("apply");
+        assert_eq!(code, 5, "{out}");
+        assert_eq!(fs::metadata(b.p("outside")).unwrap().mode() & 0o7777, 0o711, "{name}");
+    }
 }

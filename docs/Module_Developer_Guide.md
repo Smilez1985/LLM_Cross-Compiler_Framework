@@ -1932,7 +1932,8 @@ manifest's signature itself against the root-owned signing key of the framework 
 else `/etc/llmcf/signing_key.pem`), reads no environment for its paths, starts no shell and opens no network. Its
 journal is `/var/lib/llmcf/install/<bundle id>/`. When a block's program must read files at start, keep them in the
 component's folder: the unit runs from the root-owned copy under `/var/lib/llmcf/bundle/<bundle id>/` (the service
-account cannot read the deploying account's home), which takes the component's size a second time on the board.
+account cannot read the deploying account's home), which takes the component's size a second time on the board. Every
+account on the board may read and run that copy, so a component's folder never holds a secret.
 
 ### 12.7 How the gateway reaches a block (`reach`)
 

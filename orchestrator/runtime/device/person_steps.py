@@ -1206,11 +1206,13 @@ def set_clock_by_hand(session: Any, state_dir: Path, device_id: str, *, via: str
     whatever the offset, writes the set to the audit log and the board's clock record. board_clock.ClockState with
     set_run (its result says whether it worked)."""
     from orchestrator.runtime.device import board_clock
+    from orchestrator.runtime.device.board_root import SHORT_MINUTES, root_on
     reading = board_clock.read(session.run)
     if reading is not None:
         board_clock.save_record(Path(state_dir), device_id, board_clock.reading_record(reading))
     when = time.time()
-    done = board_clock.set_clock(session.run, when)
+    with root_on(session, SHORT_MINUTES):
+        done = board_clock.set_clock(session.run, when)
     board_clock.record_set(Path(state_dir), device_id, reading, done, via=via, audit=audit, actor="user", when=when,
                            reason="by-hand")
     if done.ok:

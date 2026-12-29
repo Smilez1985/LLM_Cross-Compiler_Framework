@@ -849,7 +849,8 @@ entfernen...**, **Ältere Builds auf dem Board entfernen...**).
   Konto kommt in die Gruppe `llmcf-users`, die den Schlüssel des Servers und die gemessenen Grenzen lesen darf; die
   Modelle aller Konten liegen in `/var/lib/llmcf/models`. Mit deinem Ja (`--device-groups yes`) kommt dein Konto auch
   in die Gruppen von GPU und NPU des Boards. Am Ende seiner Prüfungen meldet sich ein Deployment neu als dein Konto an
-  und scheitert, wenn Programme, Schlüssel oder Modell nicht benutzbar sind.
+  und scheitert, wenn Programme, Schlüssel oder Modell nicht benutzbar sind. Dasselbe gilt für ein Board-Bündel, dessen
+  Engines von selbst starten: Du darfst seine root-eigene Kopie ausführen und seinen Schlüssel lesen.
 - **Prüfungen auf dem Board** (auch `llm-cli device runtime verify`), als das Konto, das den Server ausführt, und nie
   als root: `llama-server --version` und `llama-bench --version` müssen den Pin melden, `llama-bench --list-devices`
   muss die geplanten Geräte zeigen, und `llama-server --tools all` muss abgelehnt werden. Mit `--bench-model` läuft ein

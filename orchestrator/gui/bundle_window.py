@@ -803,7 +803,7 @@ class BundleWindow(BoardSteps, QDialog):
                 self._say(self._t("bundle.unchanged"))
                 return
             pw = ""
-            if found.rootway != "nopass":
+            if found.rootway not in ("nopass", "window"):
                 pw = self._ask_password("bundle.ready.password_sudo")
                 if not pw:
                     self._say(self._t("bundle.unchanged"))

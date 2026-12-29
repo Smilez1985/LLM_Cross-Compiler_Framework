@@ -29,6 +29,7 @@ OTHER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPersonsOwnKeyPersonsOwnKeyPersonsO
 # Every operation the framework sends to a board (characterization: a new command needs its operation here and in
 # board_ops.py; a gated board runs nothing else).
 EXPECTED_GATE_OPS = {
+    "engine-unit-start",
     "bench-stop", "bench-stop-group", "bench-tools", "build-remove", "builds-list", "dir-exists",
     "engine-activate", "start-engine-bench", "engine-can-read", "engine-devices", "engine-install", "engine-keygen",
     "engine-limits-write", "engine-list", "start-engine-measure", "engine-remove", "engine-setup", "engine-stop",

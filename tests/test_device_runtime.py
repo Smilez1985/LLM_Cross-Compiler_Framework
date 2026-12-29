@@ -1040,7 +1040,9 @@ class TestDeploy:
         settings = DeploySettings(install="systemd", ssh_user="dietpi", model="m.gguf", sudo_confirmed_at=CONFIRMED)
         with pytest.raises(RemoteError, match="never asks"):
             deploy(dev, build, packaged, settings=settings)
-        assert not dev.root.exists() and dev.sudo_calls() == ["-n true"]
+        # it asks sudo for its list too (the root helper's exact rules would do); nothing ran as root
+        assert not dev.root.exists() and dev.sudo_calls()[:2] == ["-n true", "-n -ll"]
+        assert all(c.startswith("-n -l") for c in dev.sudo_calls()[1:])
 
     def test_a_device_without_systemd_refuses_the_unit(self, tmp_path, source, device_base):
         build, packaged = packaged_build(tmp_path, source)

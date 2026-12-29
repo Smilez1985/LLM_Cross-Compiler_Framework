@@ -169,6 +169,10 @@ class FrameworkManager:
                 self.logger.critical("Failed to initialize SecretsManager. Aborting for security reasons.")
                 return False
 
+            # The password of the framework's own account on a board opens its root window from this vault.
+            from orchestrator.runtime.device.board_root import use_vault_of
+            use_vault_of(self, self.config.user_state_dir)
+
             # 2. Docker Connectivity (the person's opt-in error report, enable_telemetry, is the crash dialog's:
             #    utils/crash_report.issue_link)
             # Relative data paths (targets, output, cache, models) resolve against the installation path,

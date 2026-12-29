@@ -303,7 +303,8 @@ def test_the_service_benchmark_gives_the_ai_the_reading_and_records_it(tmp_path,
     settings = DeploySettings(ssh_user="dietpi", model="models/q.gguf")
     monkeypatch.setattr(service, "connect", lambda *a, **k: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(remote, "RemoteShell", lambda client: client)
-    monkeypatch.setattr(remote, "read_facts", lambda shell: SimpleNamespace(uid=1000, home="/home/dietpi"))
+    monkeypatch.setattr(remote, "read_facts", lambda shell: SimpleNamespace(
+        uid=1000, home="/home/dietpi", models_home="/home/dietpi"))
     monkeypatch.setattr(remote, "model_sha256", lambda shell, path: "e" * 64)
     monkeypatch.setattr(steps, "catalog_model_digests", lambda: {"e" * 64})
     heat = judged(*thermal.parse(RK_ZONES))

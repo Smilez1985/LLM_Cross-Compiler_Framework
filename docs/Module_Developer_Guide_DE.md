@@ -2029,7 +2029,8 @@ llmcf-install prüft die Signatur des Manifests selbst, nur gegen den root-eigen
 Shell und öffnet kein Netz. Sein Journal liegt in `/var/lib/llmcf/install/<Bündel-ID>/`. Muss das Programm eines
 Bausteins beim Start Dateien lesen, lege sie in den Ordner der Komponente: Die Unit läuft aus der root-eigenen Kopie
 unter `/var/lib/llmcf/bundle/<Bündel-ID>/` (das Dienstkonto kann das Home des ausrollenden Kontos nicht lesen), die
-auf dem Board die Größe der Komponente ein zweites Mal belegt.
+auf dem Board die Größe der Komponente ein zweites Mal belegt. Jedes Konto auf dem Board darf diese Kopie lesen und
+ausführen; im Ordner einer Komponente liegt deshalb nie ein Geheimnis.
 
 ### 12.7 Wie das Gateway einen Baustein erreicht (`reach`)
 

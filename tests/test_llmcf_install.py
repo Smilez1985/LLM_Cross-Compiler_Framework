@@ -182,6 +182,18 @@ FAKE_USERDEL = r'''#!/bin/sh
 grep -v "^$1:" "$LLMCF_TEST_ROOT/etc/passwd" > "$LLMCF_TEST_ROOT/etc/passwd.new"
 mv "$LLMCF_TEST_ROOT/etc/passwd.new" "$LLMCF_TEST_ROOT/etc/passwd"
 '''
+FAKE_GROUPADD = r'''#!/bin/sh
+for name; do :; done
+echo "$name:x:991:" >> "$LLMCF_TEST_ROOT/etc/group"
+'''
+FAKE_USERMOD = r'''#!/bin/sh
+sed "s/^\($3:x:[0-9]*:\)\(.*\)\$/\1\2,$4/; s/:,/:/" "$LLMCF_TEST_ROOT/etc/group" > "$LLMCF_TEST_ROOT/etc/group.new"
+mv "$LLMCF_TEST_ROOT/etc/group.new" "$LLMCF_TEST_ROOT/etc/group"
+'''
+# the board's own su, which llmcf-install runs as root to look as the person's account: su NAME -s SHELL -c TEXT
+FAKE_ROOTS_SU = r'''#!/bin/sh
+exec /bin/sh -c "$5"
+'''
 FAKE_SYSTEMCTL = r'''#!/bin/sh
 echo "systemctl $*" >> "$LLMCF_TEST_ROOT/calls.log"
 mkdir -p "$LLMCF_TEST_ROOT/fake-enabled"
@@ -195,14 +207,21 @@ esac
 # account in SUDO_USER and the test build's --root PREFIX in front (the board's / is the test's folder)
 FAKE_SUDO = r'''#!/bin/sh
 nopass=; list=
-while [ $# -gt 0 ]; do case $1 in -n) nopass=1; shift ;; -S) shift ;; -l) list=1; shift ;; -p) shift 2 ;;
+while [ $# -gt 0 ]; do case $1 in -n) nopass=1; shift ;; -S) shift ;; -l) list=1; shift ;; -ll) list=2; shift ;;
+  -p) shift 2 ;;
   *) break ;; esac; done
 fixed="@ROOT@/usr/local/libexec/llmcf/llmcf-install"; dropin="@ROOT@/etc/sudoers.d/llmcf-install"
 allowed=
 if [ "$1" = "$fixed" ] && [ -f "$dropin" ] && grep -q "NOPASSWD: .*$fixed $2 \*" "$dropin"; then allowed=1; fi
-if [ -n "$list" ]; then
-  [ -n "$allowed" ] && exit 0
-  [ -s "@ROOT@/sudo-password" ] && exit 1
+# as the real one: -l COMMAND says only that a rule covers it (also one that asks for the password), -ll names the rules
+[ "$list" != 1 ] || exit 0
+if [ "$list" = 2 ]; then
+  entry() { printf '\nSudoers entry: /etc/sudoers\n    RunAsUsers: %s\n%s    Commands:\n%s\n' "$1" "$2" "$3"; }
+  free="    Options: !authenticate
+"
+  entry ALL "$([ -s "@ROOT@/sudo-password" ] || echo "$free")
+" "	ALL"
+  [ ! -f "$dropin" ] || entry root "$free" "$(sed -n 's/.*NOPASSWD: //p' "$dropin" | tr ',' '\n' | sed 's/^ */	/')"
   exit 0
 fi
 if [ -z "$allowed" ] && [ -s "@ROOT@/sudo-password" ]; then
@@ -266,6 +285,8 @@ def _root_board(tmp_path, helper_binary, tier="root"):
     (tmp_path / "etc" / "passwd").write_text(f"root:x:0:0:root:/root:/bin/sh\nboard:x:{uid}:{gid}::/home:/bin/sh\n")
     (tmp_path / "etc" / "group").write_text(f"root:x:0:\nboard:x:{gid}:\n")
     for rel, text in (("usr/sbin/useradd", FAKE_USERADD), ("usr/sbin/userdel", FAKE_USERDEL),
+                      ("usr/sbin/groupadd", FAKE_GROUPADD), ("usr/sbin/usermod", FAKE_USERMOD),
+                      ("usr/bin/su", FAKE_ROOTS_SU),
                       ("usr/bin/systemctl", FAKE_SYSTEMCTL), ("usr/sbin/nologin", "#!/bin/sh\nexit 1\n"),
                       ("shim/sudo", FAKE_SUDO.replace("@ROOT@", str(tmp_path))),
                       ("shim/install", FAKE_INSTALL.replace("@INSTALL@", shutil.which("install") or "/usr/bin/install")),

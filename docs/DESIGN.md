@@ -5665,6 +5665,30 @@ Settled while (5c-1) was built, under the same mandate:
 - The root helper of an earlier version counts as none: the deploy installs the new one where it may, else it says that
   the board has to be paired again.
 
+Settled while (5c-2) was built, under the same mandate:
+
+- **The window's rules.** While it is open, the account may also run the fixed actions of the root helper and of
+  `llmcf-install` without giving its password again, with the same deadline. They are the very ones a person's account
+  has after its pairing, so every root step works the same for both. Everything else in the window needs the password,
+  which comes from the vault and never from the person, in enterprise mode too.
+- **What needs no window.** For good the account may restart the server, close the window, read (the older builds, the
+  plans and the status of `llmcf-install`, a harness run's output), stop a harness run, run the check as the person's
+  account and start `llmcf-run` as `llmcf-engine`. It never gets the lasting sudo rule of the bundles' root readiness.
+- **One place opens it** (`runtime/device/board_root.py`), for a deploy, the removal of older builds, a bundle's root
+  steps and its readiness, the start of a harness run and an answer to its installer, the board's clock and its
+  packages. The outermost step opens and closes; on a board of the person's account it does nothing.
+- **Whose board it is** the root step of the pairing writes into `/etc/llmcf/person`, root-owned. The groups, the check
+  as the person, a server that runs as the person and a relative model path mean that account. A board that does not
+  say it changes nothing.
+- **`llmcf-deploy` runs no engine.** With it the runtime always lies in the root-owned place, also with the start
+  script, and checks, benchmark and measurement always run as `llmcf-engine`.
+- **Bundles.** The root-owned copy of a component is readable and runnable by every account; it holds no secret. The
+  engine's key is readable by `llmcf-users`, which the person's account joins. At the end `llmcf-install` signs in anew
+  as the person and fails when the copy or the key cannot be read. With `llmcf-deploy` a component without a unit is
+  refused before anything is sent: it would lie in that account's home, where nobody may run it.
+- **Whether sudo asks for a password** is read from its whole list (`sudo -ll`), the last matching rule deciding.
+  `sudo -l` with a command succeeds for a rule that asks for one too.
+
 Now in: [Secrets, sign-in and accounts](#secrets-sign-in-and-accounts) (the row of the account llmcf) and the
 [roadmap](ROADMAP.md)
 

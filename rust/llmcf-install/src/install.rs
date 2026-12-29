@@ -14,6 +14,7 @@ use sha2::{Digest, Sha256};
 use crate::harness;
 use crate::manifest::{self, is_id, is_package, is_root_file, is_unit, is_user, Component, Manifest, RootAction};
 use crate::package;
+use crate::share;
 use crate::sig;
 use crate::sys::{self, Account, Env};
 
@@ -514,8 +515,9 @@ impl<'a> Ctx<'a> {
     }
 
     /// The root copy of the component's folder (/var/lib/llmcf/bundle/<bid>/<component>): root-owned, readable by
-    /// the unit's account group only, every file of the manifest checked against its sha256 while it is copied.
-    fn make_copy(&mut self, comp: &Component, gid: u32) -> Result<bool, String> {
+    /// every account of the board (it holds no secret; only root may change it), every file of the manifest checked
+    /// against its sha256 while it is copied.
+    fn make_copy(&mut self, comp: &Component) -> Result<bool, String> {
         if self.copy_is_current(comp) {
             return Ok(false);
         }
@@ -550,17 +552,17 @@ impl<'a> Ctx<'a> {
                 }
                 let want = listed.iter().find(|f| f.name == item.rel).map(|f| f.sha256.as_str());
                 copy_file_checked(&p.source.join(&item.rel), &to, self.account.uid, want)?;
-                chown(self.env, &to, root, gid)?;
-                fs::set_permissions(&to, fs::Permissions::from_mode(if item.exec { 0o750 } else { 0o640 }))
+                chown(self.env, &to, root, root)?;
+                fs::set_permissions(&to, fs::Permissions::from_mode(if item.exec { 0o755 } else { 0o644 }))
                     .map_err(|e| e.to_string())?;
             }
             for item in items.iter().filter(|i| i.dir) {
                 let to = tmp.join(&item.rel);
-                chown(self.env, &to, root, gid)?;
-                fs::set_permissions(&to, fs::Permissions::from_mode(0o750)).map_err(|e| e.to_string())?;
+                chown(self.env, &to, root, root)?;
+                fs::set_permissions(&to, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
             }
-            chown(self.env, &tmp, root, gid)?;
-            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o750)).map_err(|e| e.to_string())
+            chown(self.env, &tmp, root, root)?;
+            fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())
         })();
         if let Err(e) = result {
             let _ = fs::remove_dir_all(&tmp);
@@ -609,28 +611,47 @@ impl<'a> Ctx<'a> {
         self.note("tree-made", &[&comp.id, &backup])
     }
 
-    /// The runtime's key file of the board account, copied for the unit's account (its own home, mode 0600), so
-    /// clients keep using the same key; nothing when the account has none (the runtime makes one itself then).
-    fn copy_key(&mut self, user: &Account) -> Result<bool, String> {
-        let Ok(folder) =
-            sys::account_folder(self.env, &self.account.home, &[".config/llm-framework"], self.account.uid)
-        else {
-            return Ok(false);
-        };
-        let Ok(data) = sys::read_checked(&folder.join("llama-server.key"), self.account.uid, 4096) else {
-            return Ok(false);
-        };
-        let home = format!("{}/{}", sys::HOME_BASE, user.name);
-        for dir in [format!("{home}/.config"), format!("{home}/.config/llm-framework")] {
-            let path = self.env.path(&dir);
-            if !exists(&path) {
-                fs::create_dir(&path).map_err(|e| e.to_string())?;
-                chown(self.env, &path, user.uid, user.gid)?;
-                fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+    /// The engine's key and who may read it: the group `llmcf-users` with the person's account (share.rs) and the
+    /// folders down to the key. The runtime's key file of the signing-in account is copied for the unit's account, so
+    /// clients keep using the same key; without one the runtime makes a key itself at its first start.
+    fn share_key(&mut self, user: &Account) -> Result<(), String> {
+        let person = share::person(self.env, &self.account)?;
+        let (gid, joined) = share::users(self.env, user, &person)?;
+        if joined {
+            say("done", "group", &format!("{} (it counts from the account's next sign-in)", share::USERS));
+        }
+        share::open_key_way(self.env, user, gid)?;
+        let rel = format!("var/lib/llmcf/home/{}/{}", user.name, sys::KEY_REL);
+        let own = sys::account_folder(self.env, &self.account.home, &[".config/llm-framework"], self.account.uid)
+            .and_then(|folder| sys::read_checked(&folder.join("llama-server.key"), self.account.uid, 4096));
+        if let Ok(data) = own {
+            self.put_file(&rel, &data, 0o640, (user.uid, gid))?;
+        }
+        share::open_key_way(self.env, user, gid)
+    }
+
+    /// At the end of an apply: the person's account can read what the bundle's units run and their key. A miss fails
+    /// the deploy.
+    fn person_can_use(&self, m: &Manifest) -> Result<(), String> {
+        let mut files = Vec::new();
+        for a in m.root_actions.iter().filter(|a| a.action == "install_unit") {
+            files.push(self.env.path(sys::COPY_BASE).join(&self.bid).join(&a.component).join("start.sh"));
+            let keygen = m.component(&a.component).map(|c| c.keygen).unwrap_or(false);
+            let key = format!("{}/{}/{}", sys::HOME_BASE, a.user.as_deref().unwrap_or(""), sys::KEY_REL);
+            if keygen && exists(&self.env.path(&key)) {
+                files.push(self.env.path(&key));
             }
         }
-        let rel = format!("var/lib/llmcf/home/{}/{}", user.name, sys::KEY_REL);
-        self.put_file(&rel, &data, 0o600, (user.uid, user.gid))
+        if files.is_empty() {
+            return Ok(());
+        }
+        let person = share::person(self.env, &self.account)?;
+        let misses = share::unreadable(self.env, &person, &files)?;
+        if misses.is_empty() {
+            return Ok(());
+        }
+        let names: Vec<String> = misses.iter().map(|p| p.display().to_string()).collect();
+        Err(format!("your account on the board cannot read {}", names.join(", ")))
     }
 }
 
@@ -1247,9 +1268,9 @@ impl<'a> Ctx<'a> {
                 let comp = m.component(&a.component).ok_or("no component")?.clone();
                 let user = a.user.as_deref().unwrap_or("");
                 let acc = sys::account(self.env, user).ok_or_else(|| format!("the account {user} does not exist"))?;
-                self.make_copy(&comp, acc.gid)?;
+                self.make_copy(&comp)?;
                 if comp.keygen {
-                    self.copy_key(&acc)?;
+                    self.share_key(&acc)?;
                 }
                 let unit = a.unit.as_deref().unwrap_or("");
                 let root = self.env.root_uid();
@@ -1653,6 +1674,9 @@ fn apply(ctx: &mut Ctx, m: &Manifest, states: &[State], data: &[u8], signature: 
         } else if touched.contains(unit) {
             let _ = ctx.systemctl_run(&["try-restart", unit]);
         }
+    }
+    if let Err(e) = ctx.person_can_use(m) {
+        return Done::failed(format!("{e}; roll back or run it again"));
     }
     drop(lock);
     if ctx.changed == 0 {

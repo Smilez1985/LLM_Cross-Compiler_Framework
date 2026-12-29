@@ -295,6 +295,7 @@ class RemoteSession:
         # `llmcf-gate VERB ARG...`, uploads through the gate's file operations. Learnt from the gate's refusal of the
         # first command in script form (run()), kept across the logins of this session.
         self.gated = False
+        self.root_window: Any = None   # the open root window of llmcf's own account (runtime/device/board_root.py)
         self._span: Optional[PerfSpan] = None   # the session's duration from its login to its close (round 143)
 
     @classmethod

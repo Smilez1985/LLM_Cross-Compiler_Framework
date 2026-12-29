@@ -32,6 +32,7 @@ mod harness;
 mod install;
 mod manifest;
 mod package;
+mod share;
 mod sig;
 mod sys;
 

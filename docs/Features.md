@@ -782,7 +782,8 @@ board...**).
   account joins the group `llmcf-users`, which may read the server's key and the measured limits; the models of all
   accounts lie in `/var/lib/llmcf/models`. With your yes (`--device-groups yes`) your account also joins the groups of
   the board's GPU and NPU. At the end of its checks a deployment signs in anew as your account and fails when the
-  programs, the key or the model cannot be used.
+  programs, the key or the model cannot be used. The same holds for a board bundle whose engines start by themselves:
+  you may run its root-owned copy and read its key.
 - **Checks on the board** (also `llm-cli device runtime verify`), as the account that runs the server and never as root:
   `llama-server --version` and `llama-bench --version` must report the pin, `llama-bench --list-devices` must show
   the planned devices, and `llama-server --tools all` must be refused. With `--bench-model` a short `llama-bench -p

@@ -436,7 +436,7 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
                                          "only.", code="needs_person",
                                          next="Ask the person to set an unprivileged user in the deploy settings.")
             try:
-                path = check_model_path(settings.model_on_device(facts.home))
+                path = check_model_path(settings.model_on_device(facts.models_home))
             except SettingsError as e:
                 raise DeviceRuntimeError(f"The model path in the deploy settings cannot be used: {e}",
                                          code="needs_person") from None

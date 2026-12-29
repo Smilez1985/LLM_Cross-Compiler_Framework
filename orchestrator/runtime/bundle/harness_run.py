@@ -43,6 +43,7 @@ import hashlib
 import json
 import os
 import re
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -213,7 +214,10 @@ def _call(shell: Any, built: Any, action: str, component: str, run: str, value: 
                               "step": "bundle"}
     if limit is not None:
         kwargs["limit"] = limit
-    res = shell.run(script, **kwargs)
+    from orchestrator.runtime.device.board_root import SHORT_MINUTES, root_on
+    # reading a run and stopping it need no root window of llmcf's own account
+    with root_on(shell, SHORT_MINUTES) if action in ("harness-start", "harness-answer") else nullcontext():
+        res = shell.run(script, **kwargs)
     out = getattr(res, "out", "") or ""
     report = inst.report(out)
     if report.result == "not-ready":

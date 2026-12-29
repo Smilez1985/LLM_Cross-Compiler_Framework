@@ -625,7 +625,8 @@ def runtime_fakes(monkeypatch, record):
     monkeypatch.setattr(person_steps, "connect_stored", connect)
     monkeypatch.setattr(person_steps, "remember_board", lambda *a, **k: record.append(("remember", k["via"])))
     monkeypatch.setattr(remote, "RemoteShell", lambda client: client)
-    monkeypatch.setattr(remote, "read_facts", lambda shell: SimpleNamespace(uid=1000, home="/home/dietpi"))
+    monkeypatch.setattr(remote, "read_facts", lambda shell: SimpleNamespace(
+        uid=1000, home="/home/dietpi", models_home="/home/dietpi"))
 
     def choose(shell, home, model, *, may_run_untrusted, record_consent):
         allowed = may_run_untrusted("/home/dietpi/" + model) if model else False

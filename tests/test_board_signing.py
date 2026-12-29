@@ -559,7 +559,8 @@ def _deploy_flow_signer(tmp_path, monkeypatch, signer_hook):
                               refuse_root=False, signer=signer_hook)
     with pytest.raises(_Stop):
         steps.deploy_runtime_flow(tmp_path, ID16, SimpleNamespace(arch="arm64"),
-                                  SimpleNamespace(kv_choice=lambda _p: SimpleNamespace(kind="f16")), hooks=hooks,
+                                  SimpleNamespace(kv_choice=lambda _p: SimpleNamespace(kind="f16"), own_account=False),
+                                  hooks=hooks,
                                   build=SimpleNamespace(plan={}), packaged=None, source=None, arch="arm64")
     return got, said
 

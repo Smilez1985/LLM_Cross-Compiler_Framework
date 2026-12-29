@@ -205,6 +205,14 @@ def _installed_files(shell: Any, root: str, staging: str, bid: str) -> set:
     return out
 
 
+def _only_for_own_account(built: BuiltBundle) -> List[str]:
+    """The components nobody but llmcf's own account could use when it signs in: llmcf-install gives a component with
+    a unit its root-owned copy, every other one stays in the home of the account that signed in. (A person's harness
+    is root's by design and counts for no one.)"""
+    units = {a.component for a in built.manifest.root_actions if a.action == "install_unit"} if built.needs_root else ()
+    return [c.id for c in built.manifest.components if (c.files or c.start) and c.harness is None and c.id not in units]
+
+
 def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[BundleStore] = None,
                device_id: str = "", say: Callable[[str], None] = lambda _m: None,
                gateway: str = "complete") -> BoardRun:
@@ -218,6 +226,12 @@ def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[B
     facts = _facts(shell, built)
     root = facts.root
     bid = built.bundle_id
+    from orchestrator.runtime.device.board_root import signs_in_as_own
+    closed = _only_for_own_account(built) if action in inst.ACTIONS and signs_in_as_own(shell) else []
+    if closed:
+        raise BundleError(f"the framework signs in to this board as its own account, and {', '.join(closed)} would lie "
+                          "in that account's home, where neither you nor the engines' account may run it: build the "
+                          "bundle with its root actions and autostart for these components. Nothing was changed")
     if action in inst.KEPT_ACTIONS:
         _sweep(shell, store, device_id, bid,
                keep=(store.boards(bid).get(device_id) or {}).get("staging", "") if store is not None and device_id

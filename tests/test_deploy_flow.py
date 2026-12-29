@@ -331,7 +331,7 @@ def runtime_stand_ins(monkeypatch, order, *, uid=1000, ok=True):
 
     def facts(shell):
         order.append("facts")
-        return SimpleNamespace(uid=uid, home="/home/dietpi")
+        return SimpleNamespace(uid=uid, home="/home/dietpi", models_home="/home/dietpi")
 
     def choose(shell, home, model, *, may_run_untrusted, record_consent):
         allowed = bool(model) and may_run_untrusted(f"{home}/{model}")

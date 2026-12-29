@@ -332,9 +332,11 @@ def on_contact(session: Any, state_dir: Path, device_id: str, *, via: str, audit
         logger.warning(text)
         save_record(state_dir, device_id, {"warning": text})
         return ClockState(reading, warning=text)
+    from orchestrator.runtime.device.board_root import SHORT_MINUTES, root_on
     when = now()
     try:
-        done = set_clock(session.run, when)
+        with root_on(session, SHORT_MINUTES):
+            done = set_clock(session.run, when)
     except Exception as e:  # noqa: BLE001 - the contact goes on; the record says it failed
         done = ClockRun("failed", str(e)[:200])
     if audit is None:

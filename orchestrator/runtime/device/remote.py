@@ -216,6 +216,12 @@ class DeviceFacts:
     unit_installed: bool
     sudo: Optional[bool] = None   # `sudo -n true` worked (only asked when the settings choose systemd)
     helper: Optional[bool] = None  # llmcf's root helper is installed (board_ops.ROOT_HELPER; asked with sudo)
+    person_home: str = ""   # llmcf's own account signs in: the home of the person's account
+
+    @property
+    def models_home(self) -> str:
+        """The home a relative model path of the person means."""
+        return self.person_home or self.home
 
     @property
     def root(self) -> str:
@@ -251,10 +257,11 @@ def read_facts(shell: RemoteShell, *, want_sudo: bool = False) -> DeviceFacts:
         raise RemoteError(f"the device reports the machine {machine[:32]!r}, which the device runtime does not "
                           "support (aarch64, x86_64)")
     missing = tuple(t for t in values.get("missing", []) if _RE_TOOL.fullmatch(t))
-    sudo = None if not want_sudo else one("sudo") == "yes"
+    sudo, person = None if not want_sudo else one("sudo") == "yes", one("person_home").rstrip("/")
     return DeviceFacts(uid=int(uid), home=home.rstrip("/"), arch=arch, init="systemd" if one("init") == "systemd"
                        else "other", missing=missing, unit_installed=one("unit") == "yes", sudo=sudo,
-                       helper=None if not want_sudo else one("helper") == "yes")
+                       helper=None if not want_sudo else one("helper") == "yes",
+                       person_home=person if _RE_HOME.fullmatch(person) and ".." not in person.split("/") else "")
 
 
 # --- deployment ---------------------------------------------------------------------------------------------------
@@ -313,7 +320,8 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
         raise RemoteError("a deployment needs the checks of the new build before it becomes current")
     id16 = build_id[:16]
     systemd = settings.install == "systemd"
-    facts = read_facts(shell, want_sudo=systemd)
+    own = settings.own_account   # llmcf's own account signs in: the runtime is always the root-owned one
+    facts = read_facts(shell, want_sudo=systemd or own)
     if facts.uid == 0:
         raise RemoteError("the SSH user on the device is root: the runtime never runs as root. Deploy as an "
                           "unprivileged user (llm-cli device settings DEVICE --user NAME)")
@@ -322,6 +330,8 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
                           "(llm-cli scan --device) and build for it")
     if facts.missing:
         raise RemoteError(f"the device lacks {', '.join(facts.missing)}, which the deployment needs")
+    if own and not (facts.sudo and facts.helper):
+        raise RemoteError(OWN_WITHOUT_ROOT)
     if systemd:
         if facts.init != "systemd":
             raise RemoteError("the deploy settings choose the systemd unit, but the device does not run systemd: "
@@ -345,7 +355,7 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
         facts = replace(facts, helper=True)
     if settings.engine_runs and not facts.helper:
         raise RemoteError(NO_ENGINE_ACCOUNT)
-    if systemd and facts.helper:
+    if (systemd or own) and facts.helper:
         place = _set_up_engine(shell, facts, settings, result)
 
     sweep_leftovers(shell)   # what earlier runs left on the board goes first (DESIGN round 144)
@@ -398,7 +408,7 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
 
     say("creating the API key on the device (umask 077) ...")
     # keygen makes the key only when it is missing
-    res = shell.run(gate.script("engine-keygen", id16) if place.engine else gate.script("keygen", folder, facts.key),
+    res = shell.run(gate.script("engine-keygen", id16) if place.by_engine else gate.script("keygen", folder, facts.key),
                     again=True)
     if res.status != 0:
         _discard(shell, root, id16, active, existed)
@@ -449,8 +459,8 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
     if systemd:
         _install_unit(shell, facts, settings, result, say, kv_cache, place)
     else:
-        result.notes.append("start the server with: " + start_command(facts.home, settings.model_on_device(facts.home),
-                                                                       settings.port, kv_cache)
+        result.notes.append("start the server with: " + start_command(
+            facts.home, settings.model_on_device(facts.models_home), settings.port, kv_cache, place.root)
                             + (f" (KV cache {kv_cache}, from the deploy settings)" if kv_cache_args(kv_cache) else ""))
     if not systemd and facts.unit_installed:
         result.notes.append(f"a systemd unit of an earlier deployment is still installed ({UNIT_PATH}); it starts "
@@ -463,6 +473,9 @@ def deploy_runtime(shell: RemoteShell, *, tarball: Path, tarball_sha256: str, bu
     return result
 
 
+OWN_WITHOUT_ROOT = ("the framework signs in to this board as its own account, but that account has no root for the "
+                    "deploy (its root window or llmcf's root helper is missing): pair the board again with its "
+                    "password. Nothing was changed")
 NO_ENGINE_ACCOUNT = (f"the server is to run as the engines' own account ({ENGINE}), which needs llmcf's root helper on "
                      "the board, and it is not there: pair the board again with its password, or choose your own "
                      "account for the server in the board's deploy settings. Nothing was changed")
@@ -490,9 +503,9 @@ def _set_up_engine(shell: RemoteShell, facts: DeviceFacts, settings: DeploySetti
     if said.get("person-devices") == "missing":
         result.notes.append("your account is not in the groups of the board's GPU or NPU, so a program you start "
                             "yourself may only use the CPU; the board's deploy settings can add it")
-    place = RuntimePlace(facts.home, board=True, engine=settings.engine_runs)
+    place = RuntimePlace(facts.home, board=True, engine=settings.engine_runs, own=settings.own_account)
     result.place, result.root = place, place.root
-    model = settings.model_on_device(facts.home)
+    model = settings.model_on_device(facts.models_home)
     if place.engine and model is not None and not engine_can_read(shell, model) and _model_there(shell, model):
         raise RemoteError(cannot_read(model) + " Nothing of the runtime was changed")
     return place
@@ -573,26 +586,28 @@ def remove_older_builds(shell: RemoteShell, accepted: Any, *, root: str, device_
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a path
         raise RuntimeError("The audit log cannot record the removal; nothing was removed.") from None
+    from orchestrator.runtime.device.board_root import root_on
     result = DeletionResult()
     why = {"active": "it is the active build now", "gone": "it is no longer on the device",
            "inuse": "a running program uses it now"}
-    for item in accepted.plan.items:
-        id16 = item.file_name
-        if not _RE_ID16.fullmatch(id16) or item.full_path != f"{root}/{id16}":
-            result.failed.append((item.speaking_name, "not a build folder of the install folder"))
-            continue
-        try:
-            res = shell.run(gate.script("engine-remove", id16) if root == ROOT else
-                            gate.script("build-remove", root, id16))
-        except RemoteError as e:
-            result.failed.append((item.speaking_name, str(e)))
-            continue
-        word = (res.out.strip().splitlines() or [""])[-1]
-        if res.status == 0 and word == "removed":
-            result.done.append(item.speaking_name)
-            result.freed_bytes += item.size_bytes
-        else:
-            result.failed.append((item.speaking_name, why.get(word, f"the device refused it (exit {res.status})")))
+    with root_on(shell):   # llmcf's own account needs its root window for this
+        for item in accepted.plan.items:
+            id16 = item.file_name
+            if not _RE_ID16.fullmatch(id16) or item.full_path != f"{root}/{id16}":
+                result.failed.append((item.speaking_name, "not a build folder of the install folder"))
+                continue
+            try:
+                res = shell.run(gate.script("engine-remove", id16) if root == ROOT else
+                                gate.script("build-remove", root, id16))
+            except RemoteError as e:
+                result.failed.append((item.speaking_name, str(e)))
+                continue
+            word = (res.out.strip().splitlines() or [""])[-1]
+            if res.status == 0 and word == "removed":
+                result.done.append(item.speaking_name)
+                result.freed_bytes += item.size_bytes
+            else:
+                result.failed.append((item.speaking_name, why.get(word, f"the device refused it (exit {res.status})")))
     try:
         audit.record(accepted.actor, "device_runtime", "external", "person", "error" if result.failed else "ok",
                      approved=True, arguments={"device": device_id, "removed": len(result.done),
@@ -621,7 +636,7 @@ def _install_unit(shell: RemoteShell, facts: DeviceFacts, settings: DeploySettin
                   say: Callable[[str], None], kv_cache: Optional[str] = None,
                   place: Optional[RuntimePlace] = None) -> None:
     user = settings.ssh_user
-    model = settings.model_on_device(facts.home)
+    model = settings.model_on_device(facts.models_home)
     if user is None or model is None:
         raise RemoteError("the systemd unit needs the SSH user and the model path in the deploy settings")
     unit = render_systemd_unit(user=user, home=facts.home, model=model, port=settings.port, kv_cache=kv_cache)
@@ -643,7 +658,8 @@ def _install_unit(shell: RemoteShell, facts: DeviceFacts, settings: DeploySettin
     res = shell.run(gate.script("root-unit-enable" if helper else "unit-enable-legacy"), again=True)
     if res.status != 0:
         raise RemoteError(f"systemctl could not enable {UNIT_NAME} (exit {res.status}): {_tail(res.err or res.out)}")
-    res = shell.run(gate.script("root-unit-start" if helper else "unit-start-legacy", model), again=True)
+    res = shell.run(gate.script("engine-unit-start" if place is not None and place.board else
+                                "root-unit-start" if helper else "unit-start-legacy", model), again=True)
     if res.status != 0:
         raise RemoteError(f"systemctl could not start {UNIT_NAME} (exit {res.status}): {_tail(res.err or res.out)}")
     result.unit_started = "started=yes" in res.out
@@ -843,7 +859,7 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
     build_name = folder.rsplit("/", 1)[1]
     for name in _PROGRAMS:
         r = (shell.run(gate.script("engine-version", build_name, name), timeout=VERSION_TIMEOUT, again=True)
-             if place.engine else
+             if place.by_engine else
              _run_program(shell, home, [_program(folder, name), "--version"], VERSION_TIMEOUT))
         parsed = parse_version(r.out)
         if r.status != 0 or parsed is None:
@@ -861,7 +877,8 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
                                ", ".join(f"{k} {v}" for k, v in found.items()), {"found": found}))
 
     # Devices
-    r = (shell.run(gate.script("engine-devices", build_name), timeout=DEVICES_TIMEOUT, again=True) if place.engine else
+    r = (shell.run(gate.script("engine-devices", build_name), timeout=DEVICES_TIMEOUT, again=True)
+         if place.by_engine else
          _run_program(shell, home, [_program(folder, "llama-bench"), "--list-devices"], DEVICES_TIMEOUT))
     devices = parse_devices(r.out)
     if r.status != 0 or devices is None:
@@ -881,7 +898,7 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
     # with a model path that does not exist, loopback and the key file.
     missing_model = f"{root}/.no-model-{secrets.token_hex(4)}.gguf"
     tools_check_args(_program(folder, "llama-server"), missing_model, port, place.key)   # the rules hold
-    r = shell.run(gate.script("engine-tools-check", build_name, str(int(port))) if place.engine else
+    r = shell.run(gate.script("engine-tools-check", build_name, str(int(port))) if place.by_engine else
                   gate.script("server-tools-check", home, _program(folder, "llama-server"), missing_model,
                               str(int(port)), place.key), timeout=VERSION_TIMEOUT, again=True)
     if r.status != 0 and SERVER_TOOLS_REFUSAL in r.out:
@@ -905,7 +922,7 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
     elif not bench_allowed:
         report.checks.append(Check("smoke", None, "the model is not a catalog model and running it was not "
                                    "allowed; not loaded (decision D23)"))
-    elif place.engine and not engine_can_read(shell, bench_model):
+    elif place.by_engine and not engine_can_read(shell, bench_model):
         bench_model = None   # nothing is measured either
         report.checks.append(Check("smoke", None, cannot_read("of the benchmark")))
     else:
@@ -914,7 +931,7 @@ def verify_on_device(shell: RemoteShell, *, home: str, plan_verify: Mapping[str,
         argv = [_program(folder, "llama-bench"), "-m", bench_model, "-p", "64", "-n", "16", "-r", "1", "-o", "json"]
         if threads:
             argv += ["-t", str(int(threads))]
-        r = (_engine_bench(shell, place, build_name, bench_model, threads) if place.engine else
+        r = (_engine_bench(shell, place, build_name, bench_model, threads) if place.by_engine else
              _run_on_its_own(shell, home, place.work, argv, BENCH_TIMEOUT))
         report.heat = thermal.hotter(report.heat, thermal.read_heat(shell))
         if r.status != 0:
@@ -971,7 +988,7 @@ def _measure_check(shell: RemoteShell, place: RuntimePlace, folder: str, model: 
         return Check("measure", None, "the board was not measured: the short benchmark did not pass")
     try:
         record = measure.measure_on_board(shell, home=place.home, root=place.work, folder=folder, model=model,
-                                          request=request, heat=report.heat, engine=place.engine)
+                                          request=request, heat=report.heat, engine=place.by_engine)
     except (RemoteError, gate.GateRefused) as e:
         if getattr(e, "kind", "") == "stopped":
             raise
@@ -979,7 +996,7 @@ def _measure_check(shell: RemoteShell, place: RuntimePlace, folder: str, model: 
     limits = measure.derive(record, request.kv_chosen)
     # also when the model does not fit (ctx=0: the start script then refuses without -c), so an older file of
     # another measurement never stays
-    written = measure.write_board_limits(shell, place.home, limits, place.engine)
+    written = measure.write_board_limits(shell, place.home, limits, place.by_engine)
     detail = limits.reason + ("" if written else "; the limits could not be written to the board for its start "
                                                  "script")
     return Check("measure", True if limits.fits else None, detail,
@@ -991,10 +1008,11 @@ def start_script_path(home: str) -> str:
 
 
 def start_command(home: str, model: Optional[str] = None, port: int = DEVICE_DEFAULT_PORT,
-                  kv_cache: Optional[str] = None) -> str:
-    """The command that starts the board's server with the start script: the model (MODEL.gguf when the deploy
-    settings name none), the port when it is not the default, and the KV-cache type of the deploy settings."""
-    argv = [start_script_path(home), "start"]
+                  kv_cache: Optional[str] = None, root: Optional[str] = None) -> str:
+    """The command that starts the board's server with the start script (of the install folder `root`): the model
+    (MODEL.gguf when the deploy settings name none), the port when it is not the default, and the KV-cache type of the
+    deploy settings."""
+    argv = [f"{root}/current/{START_SCRIPT}" if root else start_script_path(home), "start"]
     words = ["sh", *(_q(a) for a in argv), _q(model) if model else "MODEL.gguf"]
     if port != DEVICE_DEFAULT_PORT:
         words += ["--port", str(int(port))]

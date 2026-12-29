@@ -60,7 +60,8 @@ class Board:
             signers=str(etc / "llmcf" / "allowed_signers"),
             sshd_config=str(self.config), sudoers_dir=str(self.sudoers), root_uid=os.getuid(),
             root_window=str(self.sudoers / "llmcf-0-root-window"), bundle_dropin=str(self.sudoers / "llmcf-install"),
-            own_home=str(self.own_home), own_models=str(self.models), passwd=str(self.passwd))
+            own_home=str(self.own_home), own_models=str(self.models), passwd=str(self.passwd),
+            person=str(etc / "llmcf" / "person"))
         self.bin = base / "bin"
         self.bin.mkdir()
         self.tmp = base / "tmp"
@@ -130,6 +131,7 @@ def test_the_root_step_makes_the_account_and_leaves_the_persons_alone(tmp_path, 
     assert all((board.own_home / folder).is_dir() for folder in own_account.WORK_DIRS)
     assert (board.own_home / "models").resolve() == board.models.resolve()
     assert (board.sudoers / f"llmcf-{OWN}").read_text() == board_ops.own_sudoers_text()
+    assert Path(board.paths.person).read_text() == "radxa\n", "root wrote whose board it is"
     assert "Chosen-Password-1" not in board.log.read_text(), "a password never stands on a command line"
     assert list(board.tmp.iterdir()) == [], "nothing of the step stays on the board"
 
@@ -185,6 +187,7 @@ def test_finish_ends_the_way_in_through_the_person_and_remove_leaves_no_trace(tm
     assert not (board.sudoers / "llmcf-radxa").exists()
     (board.models / "m.gguf").write_text("model", encoding="utf-8")
     assert gate.remove_own_account(board.run, "admin", paths=board.paths) == (True, "")
+    assert not Path(board.paths.person).exists()
     assert not board.has_account() and not board.own_home.exists() and list(board.sudoers.iterdir()) == []
     assert OWN not in board.config.read_text() and not (Path(board.paths.keys_dir) / OWN).exists()
     assert (board.models / "m.gguf").exists(), "models are never removed with the account"
@@ -231,10 +234,17 @@ class Helper:
 
 
 @POSIX
-def test_the_window_is_one_rule_with_a_deadline(tmp_path):
+def test_the_window_has_a_deadline_on_every_rule(tmp_path):
     helper = Helper(tmp_path)
     assert helper("open-root", "60").stdout == "root-window=open by=sudo\n"
-    assert re.fullmatch(rf"{OWN} ALL=\(root\) NOTAFTER=\d{{14}}Z PASSWD: ALL\n", helper.window.read_text())
+    whole, exact = helper.window.read_text().splitlines()
+    until = rf"{OWN} ALL=\(root\) NOTAFTER=\d{{14}}Z "
+    assert re.fullmatch(until + "PASSWD: ALL", whole)
+    # without the password again: only the fixed actions of llmcf's two root programs
+    assert re.match(until + "NOPASSWD: ", exact)
+    for command in exact.split("NOPASSWD: ")[1].split(", "):
+        assert re.fullmatch(r"/usr/local/libexec/llmcf/(llmcf-root|llmcf-install) [a-z][a-z_-]*( \*)?", command)
+    assert "open-root" not in exact and "set-password" not in exact
     assert helper("close-root").stdout == "root-window=closed\n" and not helper.window.exists()
     assert helper("close-root").returncode == 0, "closing a closed window is no error"
 
@@ -269,6 +279,8 @@ def test_the_accounts_rules_ask_for_the_password_where_root_opens():
     text = board_ops.own_sudoers_text()
     ask, free = (next(line for line in text.splitlines() if word in line) for word in (") PASSWD:", "NOPASSWD:"))
     assert "open-root" in ask and "set-password" in ask and "open-root" not in free and "install-unit" not in text
+    assert "llmcf-install apply" not in text and "harness-start" not in text and "engine-remove" not in text
+    assert text.splitlines()[-1] == f"{OWN} ALL=(llmcf-engine) NOPASSWD: /usr/local/libexec/llmcf/llmcf-run"
     assert "timestamp_timeout=0" in text and ": ALL" not in text
     # sudo takes the last rule that matches: the window's file is read before the exact rules, or it could not be closed
     names = [Path(gate.ROOT_WINDOW).name, gate.sudoers_name(OWN), Path(gate.BUNDLE_DROPIN).name]

@@ -76,10 +76,18 @@ FACTS_SCRIPT = "\n".join([
     'printf "machine=%s\\n" "$(uname -m)"',
     'if [ -d /run/systemd/system ]; then echo init=systemd; else echo init=other; fi',
     f'if [ -f {UNIT_PATH} ]; then echo unit=yes; else echo unit=no; fi',
+    # llmcf's own account signs in: whose board it is, and that account's home
+    f'if [ "$(id -un 2>/dev/null)" = {OWN_ACCOUNT} ]; then '
+    f'awk -F: -v u="$(cat {gate.PERSON_FILE} 2>/dev/null)" \'$1 == u {{ print "person_home=" $6; exit }}\' '
+    "/etc/passwd; fi",
     "for t in " + " ".join(REQUIRED_TOOLS) + '; do command -v "$t" >/dev/null 2>&1 || printf "missing=%s\\n" "$t"; '
     "done",
 ])
-SUDO_SCRIPT = "sudo -n true >/dev/null 2>&1 && echo sudo=yes || echo sudo=no"
+# root for the deploy: the account's own `sudo -n`, or the root helper's exact rules (llmcf's own account has them while
+# its root window is open)
+SUDO_SCRIPT = gate.sudo_free_sh() + "\n" + \
+              f"if sudo -n true >/dev/null 2>&1 || llmcf_sudo_free {ROOT_HELPER} engine-setup yes; " \
+              "then echo sudo=yes; else echo sudo=no; fi"
 # a helper made before the engines' account counts as none: the deploy installs it again
 HELPER_SCRIPT = f"if [ -x {ROOT_HELPER} ] && grep -F engine_setup {ROOT_HELPER} >/dev/null; " \
                 "then echo helper=yes; else echo helper=no; fi"
@@ -189,6 +197,9 @@ define("build-remove", ("root", "id16"), lambda root, id16, rest="": "\n".join([
     f"rm -rf -- {id16} && echo removed",
 ]), doc="one older build the person chose, checked again right before it goes")
 
+_AS_ENGINE = f"sudo -n -u {engine_place.ENGINE} {engine_place.RUN}"
+_AS_ROOT = f"sudo -n {ROOT_HELPER}"
+
 # --- the systemd unit -------------------------------------------------------------------------------------------------
 
 # An unrestricted key with the person's own `sudo -n` (before its next pairing or deploy restricts it): the commands
@@ -225,14 +236,17 @@ define("own-password-check", (), _const(
       'else echo "own-password=wrong"; fi'),
        doc="whether a password (stdin) is the one of llmcf's own account (changes nothing)")
 define("root-unit-enable", (), _const(f"sudo -n {ROOT_HELPER} enable"), doc="daemon-reload and enable the unit")
+define("engine-unit-start", ("path",), lambda model, rest="": (
+    f"if [ \"$({_AS_ROOT} model-there {model})\" = there=yes ]; then sudo -n {ROOT_HELPER} restart && "
+    "echo started=yes; else echo started=no; fi"),
+    doc="restart the unit of the root-owned runtime once the model is on the board (root looks: the person's home may "
+        "be closed to the calling account)")
 define("root-unit-start", ("path",), lambda model, rest="": (
     f"if [ -f {model} ]; then sudo -n {ROOT_HELPER} restart && echo started=yes; else echo started=no; fi"),
     doc="restart the unit once the model is on the board")
 
 # --- the root-owned runtime and the engines' account (engine_place.py) ------------------------------------------------
 
-_AS_ENGINE = f"sudo -n -u {engine_place.ENGINE} {engine_place.RUN}"
-_AS_ROOT = f"sudo -n {ROOT_HELPER}"
 define("engine-setup", ("yesno",), f"{_AS_ROOT} engine-setup {{0}}",
        doc="the engines' account, the group that reads the server's key, llmcf-run (yes: the calling account also "
            "joins the groups of the GPU and the NPU)")
@@ -589,7 +603,7 @@ def _unit_template() -> str:
 
 
 def render_root_helper(*, unit_path: str = UNIT_PATH, passwd: str = "/etc/passwd", systemctl: str = "systemctl",
-                       window: str = gate.ROOT_WINDOW,
+                       window: str = gate.ROOT_WINDOW, person_file: str = gate.PERSON_FILE,
                        place: engine_place.EnginePaths = engine_place.EnginePaths()) -> str:
     """llmcf's root helper (POSIX sh, run with sudo): install-unit MODEL PORT KV writes the one unit for the calling
     account (SUDO_USER, its home from the password file) and the runtime in that home; with engine or person at the
@@ -597,7 +611,8 @@ def render_root_helper(*, unit_path: str = UNIT_PATH, passwd: str = "/etc/passwd
     reloads systemd and enables it, restart restarts it. The actions of engine_place.ROOT_ACTIONS come from there.
     Only for llmcf's own account (remote/own_account.py): open-root MINUTES opens the root window (one sudoers rule
     with a deadline), close-root closes it, set-password takes the account's new password from stdin.
-    Every value is checked; anything else is refused."""
+    When that account calls, the person whose rights, home and check are meant is the one of `person_file`, which root
+    wrote at pairing. Every value is checked; anything else is refused."""
     kv = "|".join(KV_CACHE_TYPES)
     engine = engine_place.root_functions_sh(place, run_text=engine_place.render_run(
         place, bench_pid=BENCH_PID, stale_minutes=BENCH_STALE_MINUTES))
@@ -613,6 +628,15 @@ case $user in ""|root|-*|*[!A-Za-z0-9._-]*) fail "run it with sudo as the framew
 home=$(awk -F: -v u="$user" '$1 == u {{ print $6; exit }}' {passwd})
 case $home in /*) ;; *) fail "the account has no home folder" ;; esac
 case $home in *[!A-Za-z0-9._/-]*|*/../*|*/..) fail "the account's home folder is not a plain path" ;; esac
+person=$user; person_home=$home
+if [ "$user" = {OWN_ACCOUNT} ]; then
+  person=$(cat {person_file} 2>/dev/null) || person=""
+  person_home=$(awk -F: -v u="$person" '$1 == u && $3 != 0 {{ print $6; exit }}' {passwd})
+  case $person in ""|root|{OWN_ACCOUNT}|-*|*[!A-Za-z0-9._-]*) person="" ;; esac
+  case $person_home in /*) ;; *) person="" ;; esac
+  case $person_home in *[!A-Za-z0-9._/-]*|*/../*|*/..) person="" ;; esac
+fi
+the_person() {{ [ -n "$person" ] || fail "the board does not say whose it is: pair it again"; }}
 {engine}
 case ${{1-}} in
 {engine_place.root_cases_sh()}
@@ -620,8 +644,8 @@ case ${{1-}} in
     [ $# -eq 4 ] || [ $# -eq 5 ] || fail "install-unit MODEL PORT KV [engine|person]"
     model=$2; port=$3; kv=$4; root=$home/{INSTALL_REL}
     case ${{5-}} in
-      "") ;;
-      person) root={place.root} ;;
+      "") [ "$user" != {OWN_ACCOUNT} ] || fail "no server runs as llmcf's own account" ;;
+      person) the_person; root={place.root}; user=$person; home=$person_home ;;
       engine) root={place.root}; user={engine_place.ENGINE}; home={place.engine_home} ;;
       *) fail "the server runs as engine or person" ;;
     esac
@@ -681,7 +705,8 @@ end=$(( $(date +%s) + $2 * 60 ))
 until=$(date -u -d "@$end" +%Y%m%d%H%M%SZ 2>/dev/null) || until=""
 # a name with a '.' is skipped by sudo's includedir: the rule is not read before it is checked and moved
 rule() {{
-  (umask 227; printf '%s ALL=(root) %sPASSWD: ALL\\n' "$user" "$1" > "$window.new") &&
+  (umask 227; printf '%s ALL=(root) %sPASSWD: ALL\\n%s ALL=(root) %sNOPASSWD: {_window_actions()}\\n' \\
+    "$user" "$1" "$user" "$1" > "$window.new") &&
     visudo -cf "$window.new" >/dev/null 2>&1
 }}
 by=""
@@ -700,6 +725,16 @@ echo "root-window=open by=$by"
 """
 
 
+def _window_actions() -> str:
+    """What the open root window allows without asking for the password again: the fixed actions of llmcf's two root
+    programs, the very ones the person's account may run after a pairing without an account of llmcf's own."""
+    from orchestrator.runtime.bundle import installer as inst
+    install = f"{gate.LIBEXEC_DIR}/{inst.ROOT_HELPER_FILE}"
+    return ", ".join([*(f"{ROOT_HELPER} {a}" for a in ("install-unit *", "enable", *engine_place.ROOT_ACTIONS)),
+                      *(f"{install} {a} *" for a in (*inst.ROOT_ACTIONS, *inst.HARNESS_ACTIONS, inst.CLOCK_ACTION,
+                                                     inst.PACKAGE_ACTION))])
+
+
 def sudoers_text(user: str) -> str:
     """llmcf's sudoers file for the board account `user`: exactly the root helper's actions for the runtime and its
     unit, and llmcf-run as the engines' account (never as root), no password."""
@@ -714,14 +749,22 @@ def sudoers_text(user: str) -> str:
 
 
 def own_sudoers_text() -> str:
-    """The sudoers file of llmcf's own account: without its password only the server's restart and the closing of the
-    root window; with it the opening of the window and a new password. Every use asks for the password again."""
+    """The sudoers file of llmcf's own account. Without its password: the server's restart, the closing of the window,
+    what only reads (the older builds, the check as the person's account, the plans and the status of llmcf-install, a
+    harness run's output and its stop) and llmcf-run as the engines' account, never as root. With it: the opening of the
+    window and a new password. Every use asks for the password again."""
+    from orchestrator.runtime.bundle import installer as inst
+    install = f"{gate.LIBEXEC_DIR}/{inst.ROOT_HELPER_FILE}"
     ask = ", ".join(f"{ROOT_HELPER} {a}" for a in ("open-root *", "set-password"))
-    free = ", ".join(f"{ROOT_HELPER} {a}" for a in ("restart", "close-root"))
+    free = ", ".join([*(f"{ROOT_HELPER} {a}" for a in ("restart", "close-root", "runtime-list", "person-check *")),
+                      *(f"{install} {a} *" for a in ("plan", "status", "plan-uninstall", "harness-read",
+                                                     "harness-records", "harness-stop",
+                                                     f"{inst.PACKAGE_ACTION} plan"))])
     return (f"# llmcf: what the LLM Cross-Compiler Framework's own account may do as root (generated; nothing else).\n"
             f"Defaults:{OWN_ACCOUNT} timestamp_timeout=0\n"
             f"{OWN_ACCOUNT} ALL=(root) PASSWD: {ask}\n"
-            f"{OWN_ACCOUNT} ALL=(root) NOPASSWD: {free}\n")
+            f"{OWN_ACCOUNT} ALL=(root) NOPASSWD: {free}\n"
+            f"{OWN_ACCOUNT} ALL=({engine_place.ENGINE}) NOPASSWD: {engine_place.RUN}\n")
 
 
 def sudoers_path(user: str) -> str:

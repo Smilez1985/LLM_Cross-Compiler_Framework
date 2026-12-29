@@ -33,7 +33,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional
 
 from orchestrator.remote.address import valid_user
-from orchestrator.remote.own_account import MODELS
+from orchestrator.remote.own_account import ACCOUNT, MODELS
 from orchestrator.runtime.device.launcher import ENGINE_HOME, KEY_REL
 from orchestrator.runtime.server_policy import DEVICE_DEFAULT_PORT, KV_CACHE_TYPES
 
@@ -153,6 +153,11 @@ class DeploySettings:
     def server_key(self) -> str:
         """Where the server's key lies on the board, for the person."""
         return f"{ENGINE_HOME if self.engine_runs else '~'}/{KEY_REL}"
+
+    @property
+    def own_account(self) -> bool:
+        """Whether the framework signs in as its own account (remote/own_account.py)."""
+        return self.ssh_user == ACCOUNT
 
     @property
     def engine_runs(self) -> bool:

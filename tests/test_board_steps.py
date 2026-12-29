@@ -659,7 +659,8 @@ class TestRuntimeSteps:
 
         monkeypatch.setattr(service, "connect", lambda *a, **k: Client())
         monkeypatch.setattr(remote, "RemoteShell", lambda client: client)
-        monkeypatch.setattr(remote, "read_facts", lambda shell: SimpleNamespace(uid=1000, home="/home/dietpi"))
+        monkeypatch.setattr(remote, "read_facts", lambda shell: SimpleNamespace(
+        uid=1000, home="/home/dietpi", models_home="/home/dietpi"))
         monkeypatch.setattr(remote, "model_sha256", lambda shell, path: "e" * 64)
         ran = []
         monkeypatch.setattr(remote, "verify_on_device", lambda shell, **kw: ran.append(kw["bench_model"]) or

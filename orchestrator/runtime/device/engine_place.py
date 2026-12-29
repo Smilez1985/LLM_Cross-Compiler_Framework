@@ -60,10 +60,18 @@ class EnginePaths:
 @dataclass(frozen=True)
 class RuntimePlace:
     """Where a board's runtime lies and who runs it. `home`: the signing-in account's; `board`: the root-owned
-    runtime; `engine`: the engines' account runs the server, the checks and the measurement (only with `board`)."""
+    runtime; `engine`: the engines' account runs the server, the checks and the measurement (only with `board`);
+    `own`: the signing-in account is llmcf's own (remote/own_account.py)."""
     home: str
     board: bool = False
     engine: bool = False
+    own: bool = False
+
+    @property
+    def by_engine(self) -> bool:
+        """Whether the framework's own runs (checks, benchmark, measurement) are the engines' account's: always when
+        llmcf's own account signs in, which runs no engine itself."""
+        return self.board and (self.engine or self.own)
 
     @property
     def root(self) -> str:
@@ -80,17 +88,18 @@ class RuntimePlace:
 
     def facts(self) -> Dict[str, Any]:
         """What the deployment's record keeps of it."""
-        return {"board_place": self.board, "server_account": "engine" if self.engine else "person"}
+        return {"board_place": self.board, "server_account": "engine" if self.engine else "person",
+                "own_account": self.own}
 
     @classmethod
     def of_record(cls, home: str, record: Mapping[str, Any]) -> "RuntimePlace":
         board = record.get("board_place") is True
-        return cls(home, board, board and record.get("server_account") == "engine")
+        return cls(home, board, board and record.get("server_account") == "engine", record.get("own_account") is True)
 
 
 # The root helper's actions of this module, as its sudo rules name them.
 ROOT_ACTIONS: Tuple[str, ...] = ("engine-setup *", "runtime-install *", "runtime-activate *", "runtime-remove *",
-                                 "runtime-list", "person-check *")
+                                 "runtime-list", "person-check *", "model-there *")
 
 
 def _checks_sh() -> str:
@@ -105,8 +114,9 @@ def _checks_sh() -> str:
 
 
 def root_functions_sh(p: EnginePaths = EnginePaths(), *, run_text: str) -> str:
-    """The root helper's functions, one per action of ROOT_ACTIONS. `$user` is the calling account (checked by the
-    helper), `fail` its refusal; `run_text` is render_run's program, which engine-setup installs."""
+    """The root helper's functions, one per action of ROOT_ACTIONS. `$user` is the calling account and `$person` the
+    person's (both checked by the helper), `the_person` refuses without the latter, `fail` is its refusal; `run_text` is
+    render_run's program, which engine-setup installs."""
     forbidden = "|".join(own_account.FORBIDDEN_GROUPS)
     nodes = " ".join(f"{p.dev}/{n}" for n in DEVICE_NODES)
     conf = f"{p.engine_home}/{KEY_REL.rsplit('/', 1)[0]}"
@@ -130,6 +140,7 @@ def root_functions_sh(p: EnginePaths = EnginePaths(), *, run_text: str) -> str:
         f'    while read -r g; do case $g in {forbidden}|*[!a-z0-9_-]*|[!a-z_]*) ;; *) echo "$g" ;; esac; done',
         "}",
         "engine_setup() {",
+        "  the_person",
         f"  if grep \"^{ENGINE}:\" {p.passwd} >/dev/null; then",
         f"    awk -F: -v u={ENGINE} -v h={p.engine_home} -v c='{ENGINE_COMMENT}' "
         "'$1 == u { ok = ($5 == c && $6 == h && $3 != 0); exit } END { exit !ok }' " + p.passwd + " || "
@@ -149,14 +160,14 @@ def root_functions_sh(p: EnginePaths = EnginePaths(), *, run_text: str) -> str:
         '{ echo "engine=unavailable reason=group"; exit 0; }',
         "  fi",
         f"  join_group {ENGINE} {USERS} || {{ echo \"engine=unavailable reason=group\"; exit 0; }}",
-        "  person=member; person_devices=ok; devices=",
-        f'  if [ "$user" != {own_account.ACCOUNT} ] && ! in_group "$user" {USERS}; then',
-        f'    join_group "$user" {USERS} && person=added || person=refused',
+        "  joined=member; person_devices=ok; devices=",
+        f'  if ! in_group "$person" {USERS}; then',
+        f'    join_group "$person" {USERS} && joined=added || joined=refused',
         "  fi",
         "  for g in $(device_groups); do",
         f"    join_group {ENGINE} \"$g\" && devices=\"${{devices:+$devices,}}$g\"",
-        f'    if [ "$user" != {own_account.ACCOUNT} ] && ! in_group "$user" "$g"; then',
-        '      if [ "$1" = yes ] && join_group "$user" "$g"; then person_devices=added; '
+        '    if ! in_group "$person" "$g"; then',
+        '      if [ "$1" = yes ] && join_group "$person" "$g"; then person_devices=added; '
         "elif [ $person_devices = ok ]; then person_devices=missing; fi",
         "    fi",
         "  done",
@@ -166,8 +177,7 @@ def root_functions_sh(p: EnginePaths = EnginePaths(), *, run_text: str) -> str:
         f"  install -d -m 0750 -o {ENGINE} -g {USERS} {p.engine_home} {conf.rsplit('/', 1)[0]}",
         f"  install -d -m 2750 -o {ENGINE} -g {USERS} {conf}",
         *[f"  install -d -m 0700 -o {ENGINE} -g {ENGINE} {p.engine_home}/{d}" for d in _state_folders()],
-        f'  [ -e {p.models} ] || {{ owner=$user; [ "$user" != {own_account.ACCOUNT} ] || owner=root; '
-        f'install -d -m 2775 -o "$owner" -g {USERS} {p.models}; }}',
+        f'  [ -e {p.models} ] || install -d -m 2775 -o "$person" -g {USERS} {p.models}',
         # llmcf-install reads this before it removes the account with a bundle
         f"  install -d -m 0700 -o root -g root {p.journal.rsplit('/', 1)[0]} {p.journal}",
         f"  (umask 077; printf '1\\tuser-used\\t{ENGINE}\\n' > {p.journal}/journal)",
@@ -175,7 +185,7 @@ def root_functions_sh(p: EnginePaths = EnginePaths(), *, run_text: str) -> str:
         run_text.rstrip("\n"),
         "LLMCF_RUN",
         f"  chmod 0755 {p.run}.new; mv -f {p.run}.new {p.run}",
-        '  echo "engine=ready person=$person person-devices=$person_devices devices=${devices:-none}"',
+        '  echo "engine=ready person=$joined person-devices=$person_devices devices=${devices:-none}"',
         "}",
         "in_use() {",
         "  for x in /proc/[0-9]*; do",
@@ -227,8 +237,8 @@ def root_functions_sh(p: EnginePaths = EnginePaths(), *, run_text: str) -> str:
         "}",
         # a new login of the account, so a group it just joined counts here as it will at its next sign-in
         "person_check() {",
-        '  is_build "$1"; build=$1; [ "$2" = none ] || is_file "$2"',
-        '  as_person() { su "$user" -s /bin/sh -c "$1" </dev/null >/dev/null 2>&1; }',
+        '  the_person; is_build "$1"; build=$1; [ "$2" = none ] || is_file "$2"',
+        '  as_person() { su "$person" -s /bin/sh -c "$1" </dev/null >/dev/null 2>&1; }',
         "  programs=no; key=no; model=no",
         '  as_person "' + " && ".join(
             f"env -i PATH={POSIX_CLEARED_PATH} HOME=/ {p.root}/$build/bin/{n} --version"
@@ -238,6 +248,7 @@ def root_functions_sh(p: EnginePaths = EnginePaths(), *, run_text: str) -> str:
         'elif as_person "test -r $2"; then model=yes; fi',
         '  echo "person-check programs=$programs key=$key model=$model"',
         "}",
+        'model_there() { is_file "$1"; if [ -f "$1" ]; then echo there=yes; else echo there=no; fi; }',
     ])
 
 
@@ -246,7 +257,7 @@ def root_cases_sh() -> str:
     rows = (("engine-setup", 2, 'case $2 in yes|no) ;; *) fail "engine-setup yes|no" ;; esac; engine_setup "$2"'),
             ("runtime-install", 4, 'runtime_install "$2" "$3" "$4"'), ("runtime-activate", 2, 'runtime_activate "$2"'),
             ("runtime-remove", 2, 'runtime_remove "$2"'), ("runtime-list", 1, "runtime_list"),
-            ("person-check", 3, 'person_check "$2" "$3"'))
+            ("person-check", 3, 'person_check "$2" "$3"'), ("model-there", 2, 'model_there "$2"'))
     return "\n".join(f'  {verb})\n    [ $# -eq {count} ] || fail "wrong arguments"\n    {body}\n    exit 0 ;;'
                      for verb, count, body in rows)
 

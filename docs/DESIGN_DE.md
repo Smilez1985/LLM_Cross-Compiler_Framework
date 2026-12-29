@@ -6061,6 +6061,33 @@ Beim Bau von (5c-1) festgelegt, unter demselben Mandat:
 - Der Root-Helfer einer früheren Version zählt als keiner: Das Deployment installiert den neuen, wo es darf, sonst sagt
   es, dass das Board neu gekoppelt werden muss.
 
+Beim Bau von (5c-2) festgelegt, unter demselben Mandat:
+
+- **Die Regeln des Fensters.** Solange es offen ist, darf das Konto auch die festen Aktionen des Root-Helfers und von
+  `llmcf-install` ausführen, ohne sein Passwort noch einmal zu geben, mit derselben Frist. Es sind genau die, die das
+  Konto einer Person nach dem Koppeln hat; so arbeitet jeder Root-Schritt für beide gleich. Alles andere im Fenster
+  braucht das Passwort; es kommt aus dem Tresor und nie von der Person, auch im Enterprise-Modus.
+- **Was kein Fenster braucht.** Dauerhaft darf das Konto den Server neu starten, das Fenster schließen, lesen (die
+  älteren Builds, die Pläne und den Status von `llmcf-install`, die Ausgabe eines Harness-Laufs), einen Harness-Lauf
+  anhalten, die Prüfung als Konto der Person ausführen und `llmcf-run` als `llmcf-engine` starten. Die dauerhafte
+  sudo-Regel der Root-Bereitschaft für Bündel bekommt es nie.
+- **Eine Stelle öffnet es** (`runtime/device/board_root.py`): für ein Deployment, das Entfernen älterer Builds, die
+  Root-Schritte eines Bündels und seine Bereitschaft, den Start eines Harness-Laufs und eine Antwort an dessen
+  Installer, die Uhr des Boards und seine Pakete. Der äußerste Schritt öffnet und schließt; auf einem Board mit dem
+  Konto der Person tut sie nichts.
+- **Wessen Board es ist**, schreibt der Root-Schritt des Koppelns nach `/etc/llmcf/person`, im Besitz von root. Die
+  Gruppen, die Prüfung als Person, ein Server unter dem Konto der Person und ein relativer Modellpfad meinen dieses
+  Konto. Ein Board, das es nicht sagt, ändert nichts.
+- **`llmcf-deploy` führt keine Engine aus.** Mit ihm liegt die Runtime immer am Ort im Besitz von root, auch mit dem
+  Startskript, und Prüfungen, Benchmark und Messung laufen immer als `llmcf-engine`.
+- **Bündel.** Die root-eigene Kopie einer Komponente kann jedes Konto lesen und ausführen; sie enthält kein Geheimnis.
+  Den Schlüssel der Engine darf `llmcf-users` lesen, und das Konto der Person kommt in diese Gruppe. Am Ende meldet
+  sich `llmcf-install` neu als die Person an und scheitert, wenn Kopie oder Schlüssel nicht lesbar sind. Mit
+  `llmcf-deploy` wird eine Komponente ohne Unit abgelehnt, bevor etwas gesendet wird: Sie läge im Home dieses Kontos,
+  wo niemand sie ausführen darf.
+- **Ob sudo ein Passwort verlangt**, wird aus seiner ganzen Liste gelesen (`sudo -ll`), die letzte passende Regel
+  entscheidet. `sudo -l` mit einem Befehl gelingt auch bei einer Regel, die eines verlangt.
+
 Jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) (die Zeile des Kontos llmcf) und die
 [Roadmap](ROADMAP_DE.md)
 

@@ -510,8 +510,10 @@ def apply_install(session: Any, state_dir: Path, device_id: str, scope: str, wor
                   audit: Any = None) -> PackageRun:
     """The install after the person's yes to the plan: install_package apply, recorded (audit log and the package
     record), the board's facts read again."""
+    from orchestrator.runtime.device.board_root import root_on
     try:
-        done = run_root(session.run, "apply", scope, words)
+        with root_on(session):
+            done = run_root(session.run, "apply", scope, words)
     except Exception as e:  # noqa: BLE001 - the record says it failed
         done = PackageRun("failed", str(e)[:200])
     record_apply(state_dir, device_id, scope, words, done, via=via,

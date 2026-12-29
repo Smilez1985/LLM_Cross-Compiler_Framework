@@ -2197,7 +2197,7 @@ class BoardsWindow(BoardSteps, QDialog):
                 if facts.uid == 0:
                     raise _Refusal(self._t("boards.verify.root"))
                 bench = steps.choose_bench_model(
-                    shell, facts.home, bench_model, may_run_untrusted=self._may_run_untrusted(user),
+                    shell, facts.models_home, bench_model, may_run_untrusted=self._may_run_untrusted(user),
                     record_consent=lambda digest: person_steps.record_consent(
                         audit, tool, {"device": device_id, "model_sha256": digest}, detail, channel="framework-gui"))
                 self._check_cancel()
