@@ -13,6 +13,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.runtime.bundle import blocks as blk
 from orchestrator.runtime.bundle import generator as gen
+from orchestrator.utils.said import Number, joined, said_of
+from orchestrator.utils.said import say as sentence
 
 
 def component_pin(project: Optional[str] = None):
@@ -22,8 +24,7 @@ def component_pin(project: Optional[str] = None):
     from orchestrator.runtime.catalog import load_catalog
     pin = pin_of(load_catalog(), project)
     if pin is None:
-        raise gen.BundleError(f"configs/llama_runtime.yml names no pinned {project or 'llama.cpp'} source; this "
-                              "installation cannot build it")
+        raise gen.BundleError(sentence("bnd.svc.no_source", project=project or "llama.cpp"))
     return pin
 
 
@@ -46,13 +47,10 @@ def runtime_for(state_dir: Path, device_id: str, profile: Any, source: Optional[
         stored = steps.stored_runtime(Path(state_dir), device_id, profile, source, current_script=current_script) \
             if project is None else steps.stored_runtime(Path(state_dir), device_id, profile, source, project)
     except Exception as e:  # noqa: BLE001 - PlanError, NotBuilt, PackageNeedsSource, PackageError: the plan says so
-        text = str(e) or e.__class__.__name__
+        text = said_of(e) or e.__class__.__name__
         if name == "llama.cpp":
-            return gen.RuntimePackage(missing=f"the board's llama.cpp runtime package is not ready ({text[:200]}); "
-                                              "build the board's runtime first")
-        return gen.RuntimePackage(project=name, missing=f"the board's {name} package is not ready ({text[:200]}); "
-                                                        "the framework builds it for the board when you build the "
-                                                        "bundle, after your yes")
+            return gen.RuntimePackage(missing=sentence("bnd.svc.llama_missing", why=text))
+        return gen.RuntimePackage(project=name, missing=sentence("bnd.svc.package_missing", project=name, why=text))
     packaged, plan = stored.packaged, stored.build.plan
     return gen.RuntimePackage(Path(packaged.path), packaged.sha256, stored.build.build_id, project=name,
                               arch=str((plan.get("target") or {}).get("arch") or ""),
@@ -106,21 +104,21 @@ def build_components(state_dir: Path, device_id: str, profile: Any, projects: It
         pin = component_pin(None if project == "llama.cpp" else project)
         try:
             plan = steps.plan_runtime(profile) if project == "llama.cpp" else steps.plan_runtime(profile, project)
-            say(f"building {project} for board {device_id} in the builder container")
+            say(sentence("bnd.svc.building", project=project, board=device_id))
             steps.build_runtime(Path(state_dir), device_id, profile, plan, pin, mirror=mirror, log=say,
                                 cancelled=cancelled, reuse_package=True, settings=settings, ai_started=ai_started,
-                                on_step=lambda kind, _b, p=project: say(f"fetching the pinned {p} source")
+                                on_step=lambda kind, _b, p=project: say(sentence("bnd.svc.fetching", project=p))
                                 if kind == "fetch" else None)
         except PlanError as e:
-            raise gen.BundleError(f"{project} cannot be planned for this board: {e}") from None
+            raise gen.BundleError(sentence("bnd.svc.no_plan", project=project, why=said_of(e))) from None
         except SourceError as e:
-            raise gen.BundleError(f"the pinned {project} source: {e}") from None
+            raise gen.BundleError(sentence("bnd.svc.source", project=project, why=said_of(e))) from None
         except (BuildFailed, StoreError) as e:
-            raise gen.BundleError(f"{project} could not be built for the board: {e}") from None
+            raise gen.BundleError(sentence("bnd.svc.no_build", project=project, why=said_of(e))) from None
         except PackageError as e:
-            raise gen.BundleError(f"{project} could not be packaged for the board: {e}") from None
+            raise gen.BundleError(sentence("bnd.svc.no_package", project=project, why=said_of(e))) from None
         except steps.BuildCancelled:
-            raise gen.BundleError(f"the build of {project} was cancelled; nothing was built") from None
+            raise gen.BundleError(sentence("bnd.svc.cancelled", project=project)) from None
         out[project] = runtime_for(state_dir, device_id, profile,
                                    project=None if project == "llama.cpp" else project)
     return out
@@ -144,7 +142,7 @@ def device_profile(state_dir: Path, device_id: str):
     from orchestrator.runtime.profile import ProfileStore
     profile = ProfileStore(Path(state_dir)).load_device(device_id)
     if profile is None:
-        raise gen.BundleError(f"board {device_id} has no stored probe; probe it first")
+        raise gen.BundleError(sentence("bnd.svc.no_probe", board=device_id))
     return profile
 
 
@@ -176,8 +174,6 @@ def plan_for_device(state_dir: Path, device_id: str, selection: gen.Selection, *
                            state_dir=state_dir, pack_harness=repack, memory_risk_ok=memory_risk_ok)
 
 
-KEPT_ONLY = ("{name} for the board's architecture is not built on this computer yet; the person's plan in the "
-             "framework's Board bundle window builds it once (an AI's plan only reads)")
 
 
 def engine_client(framework: Any) -> Any:
@@ -199,7 +195,7 @@ def framework_programs(config: Any = None, client: Any = None, say: Callable[[st
     """The resolver of a block's program "from: framework" (llmcf-gateway): the framework's own Rust program for the
     board's architecture, the cached one or built once now (root_helper.ensure_helper with its crate: cargo here or
     the builder image over `client`; offline only a kept one, through the one offline rule). `build` False (an AI's
-    read-only plan): only a kept one, nothing is built, fetched or written (KEPT_ONLY otherwise). (path, sha256)."""
+    read-only plan): only a kept one, nothing is built, fetched or written (HelperMissing otherwise). (path, sha256)."""
     from orchestrator.runtime.bundle import root_helper
     from orchestrator.utils.locality import offline_mode
 
@@ -207,10 +203,10 @@ def framework_programs(config: Any = None, client: Any = None, say: Callable[[st
         cache = _cache_of(config)
         if not build:
             if name not in root_helper.FRAMEWORK_PROGRAMS:
-                raise root_helper.HelperMissing(f"{name} is no program of the framework's Rust workspace")
+                raise root_helper.HelperMissing(sentence("bnd.rh.no_program", program=name))
             kept = root_helper.cached(cache, arch, crate=name)
             if kept is None:
-                raise root_helper.HelperMissing(KEPT_ONLY.format(name=name))
+                raise root_helper.HelperMissing(sentence("bnd.svc.kept_only", program=name))
             return kept.path, kept.sha256
         made = root_helper.ensure_helper(cache, arch, offline=bool(offline_mode(config)), crate=name,
                                          build=root_helper.default_builder(client, log=say, crate=name), log=say)
@@ -227,7 +223,7 @@ def assignments(items: Iterable[str], what: str) -> List[Tuple[str, str, str]]:
     for item in items:
         m = _ASSIGN.fullmatch(item or "")
         if not m:
-            raise gen.BundleError(f"{what} takes COMPONENT.NAME=VALUE, not {item!r}"[:200])
+            raise gen.BundleError(sentence("bnd.svc.assignment", option=what, value=repr(item)[:120]))
         out.append((m.group(1), m.group(2), m.group(3)))
     return out
 
@@ -246,11 +242,11 @@ def selection_from(*, preset: Optional[str] = None, blocks: Iterable[str] = (), 
     elif chosen:
         selection = gen.Selection(blocks=chosen, unprivileged_only=unprivileged_only)
     else:
-        raise gen.BundleError("choose a preset or at least one block")
+        raise gen.BundleError(sentence("bnd.svc.choose"))
     selection.accepted_terms.update(accepted_terms or {})
     if engines is not None:
         if engines not in gen.ENGINE_MODES:
-            raise gen.BundleError(f"the engines run {' or '.join(gen.ENGINE_MODES)}")
+            raise gen.BundleError(sentence("bnd.eng.modes", modes=", ".join(gen.ENGINE_MODES)))
         selection.engines = engines
     for comp, name, value in assignments(sets, "--set"):
         selection.values.setdefault(comp, {})[name] = value
@@ -270,7 +266,7 @@ def selection_from(*, preset: Optional[str] = None, blocks: Iterable[str] = (), 
         choice(comp, role).sha256 = value.strip().lower()
     for comp, role, value in assignments(sizes, "--size"):
         if not value.isdigit():
-            raise gen.BundleError("--size takes a number of bytes")
+            raise gen.BundleError(sentence("bnd.svc.size", option="--size"))
         choice(comp, role).size = int(value)
     for comp, role, value in assignments(licences, "--licence"):
         choice(comp, role).licence = value.strip()
@@ -339,10 +335,11 @@ ROOT_CHANGING_ACTIONS = {"apply": "plan", "uninstall": "plan-uninstall", "rollba
 # What a person is told when sudo on the board asks for a password: private mode may type it (sent once, never kept),
 # enterprise mode runs root actions with sudo -n only.
 PASSWORD_PROMPT = "The board's sudo asks for a password. Type the board account's password for this run (never kept)"
-ENTERPRISE_NO_PASSWORD = ("The board's sudo asks for a password, and enterprise mode runs root actions only with sudo "
-                          "-n (no password): set up the board's root readiness again (Prepare root in the Board bundle "
-                          "window, or the CLI's bundle prepare-root), whose sudo rule lets the board account run "
-                          "llmcf-install with sudo -n, then deploy again. Nothing was changed.")
+
+
+def enterprise_no_password() -> str:
+    """Why nothing ran as root when the board's sudo asks for a password in enterprise mode."""
+    return sentence("bnd.svc.enterprise")
 
 
 def password_allowed(mode: Any) -> bool:
@@ -364,7 +361,7 @@ def helper_for(framework: Any, arch: Optional[str], say: Callable[[str], None] =
         return root_helper.ensure_helper(cache, arch, offline=bool(offline_mode(config)),
                                          build=root_helper.default_builder(client, log=say), log=say)
     except root_helper.HelperMissing as e:
-        raise gen.BundleError(str(e)) from None
+        raise gen.BundleError(said_of(e)) from None
 
 
 def build_for(plan: gen.BundlePlan, store: gen.BundleStore, signer: Any, *, framework: Any = None, ledger: Any = None,
@@ -510,8 +507,7 @@ def revoked_blocks(built: gen.BuiltBundle, app_root: Optional[Path], index: Any)
     out = []
     for comp in built.manifest.components:
         if comp.block_trust != "framework" and blk.block_revoked(app_root, comp.block, comp.block_version, index):
-            out.append(f"block {comp.block} {comp.block_version} of component {comp.id} was revoked in the signed "
-                       "index since the bundle was built; nothing was sent (build the bundle again without it)")
+            out.append(sentence("bnd.svc.revoked", block=comp.block, version=comp.block_version, component=comp.id))
     return out
 
 
@@ -534,8 +530,7 @@ def bundle_rows(store: gen.BundleStore) -> List[Dict[str, Any]]:
     return rows
 
 
-REPORT_WORDS = (("kept", "your changed files kept, the new version beside each as .llmcf-new"),
-                ("would-keep", "your changed files would be kept"), ("failed", "failed"), ("needs-root", "needs root"))
+REPORT_WORDS = ("kept", "would-keep", "failed", "needs-root")   # the kept states, in the order the person reads them
 
 
 def _named(line: dict) -> str:
@@ -553,11 +548,16 @@ def report_text(found: Any) -> str:
         return ""
     lines = [line for line in found.get("lines") or [] if isinstance(line, dict)]
     out = []
-    for state, words in REPORT_WORDS:
+    for state in REPORT_WORDS:
         named = [_named(line) for line in lines if line.get("state") == state]
         if named:
-            out.append(f"{words}: {', '.join(named[:5])}" + (f" (+{len(named) - 5})" if len(named) > 5 else ""))
-    return "; ".join(out)
+            more = f" (+{len(named) - 5})" if len(named) > 5 else ""
+            out.append(sentence(f"bnd.report.{state.replace('-', '_')}", names=", ".join(named[:5]) + more))
+    return joined(out, "semicolon")
+
+
+# The states of a gateway check with words of their own (board.check_gateway writes them; any other stays as it is).
+GATEWAY_STATES = ("ok", "not installed", "not running", "no answer", "certificate changed", "unknown")
 
 
 def gateway_text(found: Any) -> str:
@@ -569,16 +569,16 @@ def gateway_text(found: Any) -> str:
     for comp, facts in sorted(found.items()):
         if not isinstance(facts, dict):
             continue
-        word = str(facts.get("state", "unknown"))
-        parts = [word]
+        state = str(facts.get("state", "unknown"))
+        parts = [sentence(f"bnd.gwstate.{state.replace(' ', '_')}") if state in GATEWAY_STATES else state]
         if facts.get("upstream"):
-            parts.append(f"model {facts['upstream']}")
+            parts.append(sentence("bnd.gwstate.model", state=facts["upstream"]))
         if facts.get("tls") == "yes":
-            parts.append("TLS, pinned" if facts.get("pinned") else "TLS")
+            parts.append(sentence("bnd.gwstate.pinned") if facts.get("pinned") else "TLS")
         if facts.get("tokens_per_s"):
-            parts.append(f"{facts['tokens_per_s']} tokens/s")
-        out.append(f"gateway {comp}: " + ", ".join(parts))
-    return "; ".join(out)
+            parts.append(sentence("bnd.gwstate.speed", speed=Number(facts["tokens_per_s"])))
+        out.append(sentence("bnd.gwstate.line", gateway=comp, state=joined(parts, "comma")))
+    return joined(out, "semicolon")
 
 
 def board_contact(state_dir: Path, device_id: str) -> Tuple[str, int, str, str]:
@@ -592,18 +592,17 @@ def board_contact(state_dir: Path, device_id: str) -> Tuple[str, int, str, str]:
     from orchestrator.runtime.profile import ProfileStore
     store = ProfileStore(Path(state_dir))
     if store.load_device(device_id) is None:
-        raise gen.BundleError(f"board {device_id} has no stored probe; probe it first")
+        raise gen.BundleError(sentence("bnd.svc.no_probe", board=device_id))
     try:
         settings = DeploySettings.from_dict(store.load_deploy_settings(device_id))
     except (SettingsError, ValueError) as e:
-        raise gen.BundleError(f"the deploy settings of board {device_id} cannot be used: {e}") from None
+        raise gen.BundleError(sentence("bnd.svc.settings", board=device_id, why=said_of(e))) from None
     if not settings.ssh_user:
-        raise gen.BundleError(f"No SSH user is set for board {device_id}: set the board's deploy user in its "
-                              "deploy settings first.")
+        raise gen.BundleError(sentence("bnd.svc.no_user", board=device_id))
     try:
         host, port = board_address(store, device_id)
     except ValueError as e:
-        raise gen.BundleError(str(e)) from None
+        raise gen.BundleError(said_of(e)) from None
     label = str(store.device_info(device_id).get("label") or device_id)
     return host, port, settings.ssh_user, label
 
@@ -615,11 +614,11 @@ def question(action: str, built: gen.BuiltBundle, board: str) -> str:
     return text.format(bundle=built.bundle_id, board=board, size=gen._mb(size))
 
 
-__all__ = ["CHANGING_ACTIONS", "COMPONENT_QUESTION", "DEPLOY_QUESTION", "ENTERPRISE_NO_PASSWORD", "KEPT_ONLY",
-           "PASSWORD_PROMPT", "ROLLBACK_QUESTION", "ROOT_CHANGING_ACTIONS", "ROOT_QUESTION",
-           "ROOT_ROLLBACK_QUESTION", "ROOT_UNINSTALL_QUESTION", "UNINSTALL_QUESTION", "accept_terms", "assignments",
-           "board_contact", "build_components", "build_for", "bundle_rows", "catalog_sources", "component_pin",
-           "component_question", "device_profile", "engine_client", "framework_programs", "gateway_text", "report_text",
-           "helper_for", "needed_projects", "needs_current_script", "password_allowed", "plan_for_device", "question", "readiness_on_board",
-           "ready_remove_on_board", "ready_setup_on_board", "revoked_blocks", "root_count", "root_question",
-           "run_on_board", "run_root_on_board", "runtime_for", "selection_from"]
+__all__ = ["CHANGING_ACTIONS", "COMPONENT_QUESTION", "DEPLOY_QUESTION", "PASSWORD_PROMPT", "ROLLBACK_QUESTION",
+           "ROOT_CHANGING_ACTIONS", "ROOT_QUESTION", "ROOT_ROLLBACK_QUESTION", "ROOT_UNINSTALL_QUESTION",
+           "UNINSTALL_QUESTION", "accept_terms", "assignments", "board_contact", "build_components", "build_for",
+           "bundle_rows", "catalog_sources", "component_pin", "component_question", "device_profile", "engine_client",
+           "enterprise_no_password", "framework_programs", "gateway_text", "report_text", "helper_for",
+           "needed_projects", "needs_current_script", "password_allowed", "plan_for_device", "question",
+           "readiness_on_board", "ready_remove_on_board", "ready_setup_on_board", "revoked_blocks", "root_count",
+           "root_question", "run_on_board", "run_root_on_board", "runtime_for", "selection_from"]

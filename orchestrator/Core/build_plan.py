@@ -31,6 +31,7 @@ from orchestrator.Core.disk_plan import state_dir  # noqa: F401
 from orchestrator.Core.hf_lookup import HubLookupError, ModelFacts
 from orchestrator.tools import facts_catalog as catalog
 from orchestrator.tools.spec import CallFacts, CallWarning, Fact
+from orchestrator.utils.said import said_of
 
 REPO_TEXT = "repository text from huggingface.co"
 TARGET_TEXT = "from the target's files"
@@ -877,7 +878,7 @@ def plan_build(service, request, *, look_up_hub: bool = True, ledger=None, stand
         try:
             disk_plan.require(plan.disk)
         except disk_plan.InsufficientSpace as e:
-            plan.problems.append(Problem("insufficient_resources", str(e), e.next, "disk_full"))
+            plan.problems.append(Problem("insufficient_resources", said_of(e), e.next, "disk_full"))
 
     # the pre-flight check before the build (Core/consistency_manager.py), the same as start_build's
     check = getattr(service, "preflight_for", None)

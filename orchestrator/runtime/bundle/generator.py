@@ -55,6 +55,7 @@ from orchestrator.runtime.bundle.manifest import (DONE_ON_ZERO, ENGINE_ACCOUNT, 
                                                   ManifestError, RootAction, StartSpec, dump_manifest, is_engine,
                                                   load_manifest)
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import Number, Said, joined, said_of, say
 
 PRESETS: Dict[str, Tuple[str, ...]] = {
     "llm": ("llm-llama-server",),
@@ -63,12 +64,14 @@ PRESETS: Dict[str, Tuple[str, ...]] = {
 }
 MEMORY_RESERVE_MB = 384
 # What the person can do when the board's memory is short: their own yes, never an AI's (the AI's plan has no switch).
-MEMORY_RISK_NEXT = ("or accept the memory risk yourself (your own yes, never an AI's): the board then swaps and runs "
-                    "much slower")
+MEMORY_RISK_NEXT = "bnd.mem.risk_next"   # a key of utils/l10n_bundle_steps.py
 # How the bundle's engines (llm, stt, vision) share the board's memory: the person's choice, never an AI's. "together":
 # they all run at once and must fit together; "in-turn": the gateway loads them one after another (llmcf-gateway
 # --engines in-turn), so only the largest one must fit next to the rest. The plan always shows both numbers.
 ENGINE_MODES = ("together", "in-turn")
+# The checks of a plan (BundlePlan.checks), and those of one component ("component llm").
+CHECK_NAMES = ("architecture", "init system", "sudo", "offline mode", "memory", "engines")
+COMPONENT_CHECKS = ("component", "vision pair", "model card")
 ROOT_HELPER_RECORD = "llmcf-install.json"
 STORE_DIR = "bundles"
 _MAGIC = {"gguf": (b"GGUF",), "mmproj-gguf": (b"GGUF",), "ggml-whisper": (b"lmgg", b"ggjt", b"ggml"),
@@ -111,7 +114,7 @@ class Selection:
     @classmethod
     def from_preset(cls, name: str, **kw) -> "Selection":
         if name not in PRESETS:
-            raise BundleError(f"no preset {name!r} (presets: {', '.join(PRESETS)})")
+            raise BundleError(say("bnd.no_preset", preset=repr(name), presets=', '.join(PRESETS)))
         return cls(blocks=list(PRESETS[name]), preset=name, **kw)
 
     def as_json(self) -> Dict[str, Any]:
@@ -181,10 +184,9 @@ class BundlePlan:
         """A shortfall of the board's memory: a problem until the person accepts the memory risk, then a warning
         with the same numbers. The check's result ("failed" or "warning")."""
         if self.memory_risk_ok:
-            self.warnings.append(f"{text}; you accepted the memory risk: the board will swap (if it has swap) and "
-                                 "run much slower, or the system may stop the server")
+            self.warnings.append(say("bnd.mem.accepted", what=text))
             return "warning"
-        self.problems.append(f"{text}; {MEMORY_RISK_NEXT}")
+        self.problems.append(joined([text, say(MEMORY_RISK_NEXT)], "semicolon"))
         return "failed"
 
     @property
@@ -228,53 +230,70 @@ class BundlePlan:
 
     def lines(self) -> List[str]:
         """The plan in plain words for the person (CLI and window)."""
-        out = [f"Bundle {self.bundle_id} for board {self.device_id}"]
+        out = [say("bnd.l.head", bundle=self.bundle_id, board=self.device_id)]
         if self.manifest is not None:
             for comp in self.manifest.components:
                 values = ", ".join(f"{k}={v}" for k, v in sorted(comp.variables.items()))
-                out.append(f"  {comp.id}: block {comp.block} {comp.block_version} ({comp.block_trust}); {values}")
+                out.append(say("bnd.l.component", component=comp.id, block=comp.block, version=comp.block_version,
+                               trust=comp.block_trust, values=values))
                 for f in comp.files:
-                    lic = f", licence {f.licence}" if f.licence else ""
-                    out.append(f"    {f.role}: {f.name}, {_mb(f.size)} ({self._source(comp.id, f)}{lic})")
+                    source = self._source(comp.id, f)
+                    if f.licence:
+                        source = joined([source, say("bnd.l.licence", licence=f.licence)], "comma")
+                    out.append(say("bnd.l.file", role=f.role, name=f.name, size=_mb(f.size), source=source))
                 if comp.harness is not None:
                     hp = comp.harness
-                    out.append(f"    harness {hp.id} at {hp.pin[:12]}, tree {hp.tree_sha256}, installer "
-                               f"{hp.installer}" + (f", dry run {' '.join(hp.dry_run_args)}" if hp.dry_run_args
-                                                     else ", no dry run of its own")
-                               + (f", assume yes {hp.assume_yes} (opt-in)" if hp.assume_yes else ""))
+                    said = [say("bnd.l.harness", harness=hp.id, pin=hp.pin[:12], tree=hp.tree_sha256,
+                                installer=hp.installer),
+                            say("bnd.l.dry_run", arguments=" ".join(hp.dry_run_args)) if hp.dry_run_args
+                            else say("bnd.l.no_dry_run")]
+                    if hp.assume_yes:
+                        said.append(say("bnd.l.assume_yes", switch=hp.assume_yes))
+                    out.append(joined(said, "comma"))
             for action in self.manifest.root_actions:
-                out.append(f"  root action: {action.action} for {action.component} (llmcf-install)"
-                           + (f": {', '.join(action.packages)} (the board's own sources, or a board preload taken "
-                              "in for the bundle)" if action.packages else "")
-                           + (", skipped: unprivileged only" if self.manifest.mode == "unprivileged" else ""))
+                line = say("bnd.l.root", action=action.action, component=action.component)
+                if action.packages:
+                    line = say("bnd.l.root_packages", action=line, packages=", ".join(action.packages))
+                if self.manifest.mode == "unprivileged":
+                    line = joined([line, say("bnd.l.skipped")], "comma")
+                out.append(line)
         if self.routes is not None:
-            out.append("  the gateway's routes (from the blocks' reach):")
-            out += [f"    {line}" for line in self.routes.lines()]
-        out.append(f"  memory: about {self.memory_mb} MB needed" + (
-            f" of {self.board_memory_mb} MB usable on the board" if self.board_memory_mb is not None else ""))
-        out.append(f"  sends {_mb(self.size)}")
-        out += [f"  check {c['check']}: {c['result']} - {c['detail']}" for c in self.checks]
-        out += [f"  note: {n}" for n in self.notes]
-        out += [f"  warning: {w}" for w in self.warnings]
-        out += [f"  problem: {p}" for p in self.problems]
+            out.append(say("bnd.l.routes"))
+            out += [say("bnd.l.route", route=line) for line in self.routes.lines()]
+        out.append(say("bnd.l.memory", need=self.memory_mb) if self.board_memory_mb is None else
+                   say("bnd.l.memory_of", need=self.memory_mb, usable=self.board_memory_mb))
+        out.append(say("bnd.l.sends", size=_mb(self.size)))
+        out += [say("bnd.l.check", check=_check_name(c["check"]), result=say(f"bnd.result.{c['result']}"),
+                    detail=c["detail"]) for c in self.checks]
+        out += [say("bnd.l.note", text=n) for n in self.notes]
+        out += [say("bnd.l.warning", text=w) for w in self.warnings]
+        out += [say("bnd.l.problem", text=p) for p in self.problems]
         return out
 
     def _source(self, comp_id: str, entry: FileEntry) -> str:
         """Where a file comes from, for the person (never in labels()): the local file it is copied from, the board's
         runtime package, or the pinned online address."""
         if entry.source == "online":
-            return f"online, pinned: {entry.url}"
+            return say("bnd.src.online", address=entry.url)
         planned = self.files.get((comp_id, entry.name))
-        local = f" {planned.local}" if planned is not None and planned.local is not None else ""
+        local = str(planned.local) if planned is not None and planned.local is not None else ""
         if entry.role == "runtime":
-            return "in the bundle, the board's runtime package" + local
+            return say("bnd.src.runtime_at", path=local) if local else say("bnd.src.runtime")
         if planned is not None and planned.data is not None:
-            return "in the bundle, made from the blocks' reach"
-        return "in the bundle, from" + (local or " the store")
+            return say("bnd.src.made")
+        return say("bnd.src.local", path=local) if local else say("bnd.src.store")
 
 
 def _mb(size: int) -> str:
-    return f"{size / 1048576:.1f} MB" if size >= 1048576 else f"{size} bytes"
+    return Number(f"{size / 1048576:.1f} MB") if size >= 1048576 else say("bnd.bytes", size=size)
+
+
+def _check_name(check: str) -> str:
+    """The name of a plan check for the person: one of CHECK_NAMES, or "<kind> <component id>"."""
+    kind = next((k for k in COMPONENT_CHECKS if check.startswith(k + " ")), "")
+    if kind:
+        return say(f"bnd.check.{kind.replace(' ', '_')}", component=check[len(kind) + 1:])
+    return say(f"bnd.check.{check.replace(' ', '_')}") if check in CHECK_NAMES else check
 
 
 def _scrub(text: str) -> str:
@@ -400,10 +419,10 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
     bid = bundle_id or new_bundle_id(device_id, selection.preset, now)
     plan = BundlePlan(bundle_id=bid, device_id=device_id, selection=selection, memory_risk_ok=bool(memory_risk_ok))
     if not RE_ID.fullmatch(bid):
-        plan.problems.append("the bundle id is lower-case letters, digits, '.', '_' and '-'")
+        plan.problems.append(say("bnd.id"))
         return plan
     if not selection.blocks:
-        plan.problems.append("pick at least one building block")
+        plan.problems.append(say("bnd.no_blocks"))
         return plan
     board_arch = getattr(profile, "arch", None)
     access = profile.access() if hasattr(profile, "access") else None
@@ -414,37 +433,32 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
     for block_id in selection.blocks:
         block = catalog.get(block_id)
         if block is None:
-            plan.problems.append(f"no building block {block_id}")
+            plan.problems.append(say("bnd.no_block", block=block_id))
             continue
         if not block.ready:
-            plan.problems.append(f"block {block.id} is a documented template only, not buildable yet"
-                                 + (f": {block.notes[0]}" if block.notes else ""))
+            plan.problems.append(say("bnd.template_why", block=block.id, why=block.notes[0]) if block.notes
+                                 else say("bnd.template", block=block.id))
             continue
         if mode == "enterprise" and block.trust not in ENTERPRISE_TRUSTS:
-            plan.problems.append(f"block {block.id} is {_trust_words(block.trust)}: enterprise mode takes only the "
-                                 "framework's blocks and blocks installed from the signed community index")
+            plan.problems.append(say("bnd.enterprise", block=block.id, trust=_trust_words(block.trust)))
             continue
         if block.trust == "own":
             plan.own_blocks.append(block.id)
-            plan.warnings.append(f"block {block.id} is your own and not signed; nobody else checked it"
-                                 + ("" if allow_own else " (say yes to use it)"))
+            plan.warnings.append(say("bnd.own" if allow_own else "bnd.own_ask", block=block.id))
             if not allow_own:
-                plan.problems.append(f"block {block.id} is not signed: it is used only after your yes")
+                plan.problems.append(say("bnd.own_yes", block=block.id))
         elif block.trust == "signed":
-            plan.notes.append(f"block {block.id} is signed by its author, installed from a file (not from the "
-                              "signed index)")
+            plan.notes.append(say("bnd.signed_file", block=block.id))
         if block.terms and selection.accepted_terms.get(block.id) != block.terms_sha256:
             # nothing of it is built, sent or fetched before the person read its terms and accepted them
             plan.terms_needed.append(block.id)
-            plan.problems.append(f"block {block.id} brings in parts under their own licence terms "
-                                 f"({', '.join(t.licence for t in block.terms)}"
-                                 + (", not all free licences" if block.opt_in else "")
-                                 + "): read them and accept them first")
+            plan.problems.append(say("bnd.terms_not_free" if block.opt_in else "bnd.terms", block=block.id,
+                                     licences=", ".join(t.licence for t in block.terms)))
         blocks.append(block)
     known = set(selection.blocks)
     for comp_id in set(selection.values) | set(selection.files):
         if comp_id not in _component_ids(blocks) and comp_id not in known:
-            plan.problems.append(f"values or files for {comp_id}, which is no component of this bundle")
+            plan.problems.append(say("bnd.no_component", component=comp_id))
     components: List[Component] = []
     roots: List[RootAction] = []
     ports: Dict[int, str] = {}
@@ -452,7 +466,8 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
     measured_llm = 0          # MiB the llm servers need by the board's measurement
     engine_mem: Dict[str, int] = {}   # MiB of each engine component (every kind but gateway and harness)
     if selection.engines not in ENGINE_MODES:
-        plan.problems.append(f"the engines run {' or '.join(ENGINE_MODES)}, not {selection.engines!r}"[:200])
+        plan.problems.append(say("bnd.eng.modes_not", modes=", ".join(ENGINE_MODES),
+                                 value=repr(selection.engines)[:120]))
     in_turn = selection.engines == "in-turn"
     has_llm = any(b.kind == "llm" for b in blocks)
     # the memory the board's measurement leaves for the bundle (free at rest less the measured reserve), the same
@@ -470,23 +485,23 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
             measured = measured_llm_values(block, given, limits)
             given.update(measured)
             if "ctx_size" in measured:
-                plan.notes.append(f"{comp_id}: context {limits.ctx} tokens from the board's measurement")
+                plan.notes.append(say("bnd.ctx", component=comp_id, ctx=limits.ctx))
             if "kv_cache" in measured:
-                plan.notes.append(f"{comp_id}: KV cache {limits.kv_cache} from the board's measurement")
+                plan.notes.append(say("bnd.kv", component=comp_id, kv=limits.kv_cache))
         plan.accounts[comp_id] = tuple(v.name for v in block.variables if v.type == "user")
         values: Dict[str, Any] = {}
         for var in block.variables:
             raw = given.pop(var.name, var.default)
             if raw is None:
                 if var.required:
-                    plan.problems.append(f"{comp_id}: {var.name} is needed")
+                    plan.problems.append(say("bnd.needed", component=comp_id, name=var.name))
                 continue
             try:
                 values[var.name] = var.check(raw)
             except ManifestError as e:
-                plan.problems.append(f"{comp_id}: {e}")
+                plan.problems.append(say("bnd.reason", component=comp_id, why=said_of(e)))
         for name in sorted(given):
-            plan.problems.append(f"{comp_id}: the block {block.id} has no variable {name}")
+            plan.problems.append(say("bnd.no_variable", component=comp_id, block=block.id, name=name))
         if block.kind == "gateway" and any(f.source == "routes" for f in block.files):
             plan.routes = _route_table(plan, comp_id, values, pairs, selection)
         for var in block.variables:
@@ -494,7 +509,7 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
                                                                    and var.name in GATEWAY_FROM_LLM):
                 other = ports.get(values[var.name])
                 if other:
-                    plan.problems.append(f"{comp_id} and {other} both want port {values[var.name]}")
+                    plan.problems.append(say("bnd.port_twice", first=comp_id, second=other, port=values[var.name]))
                 ports[values[var.name]] = comp_id
         entries: List[FileEntry] = []
         names: Dict[str, str] = {}
@@ -537,10 +552,10 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
             if need.source == "framework":
                 try:
                     if programs is None:
-                        raise BundleError(f"{need.name} is built by the framework, and no builder was given")
+                        raise BundleError(say("bnd.no_builder", name=need.name))
                     path, sha = programs(need.name, board_arch)
                 except Exception as e:  # noqa: BLE001 - HelperMissing or BundleError: the person's words
-                    plan.problems.append(f"{comp_id}: {str(e)[:400]}")
+                    plan.problems.append(say("bnd.reason", component=comp_id, why=said_of(e)))
                     continue
                 entry = FileEntry(name=name, sha256=sha, size=Path(path).stat().st_size, mode=need.mode,
                                   role="program", format="elf")
@@ -552,11 +567,9 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
                 if pkg is None or pkg.path is None:
                     if need.project not in plan.missing_runtimes:
                         plan.missing_runtimes.append(need.project)
-                    plan.problems.append(f"{comp_id}: " + ((pkg.missing if pkg else "") or (
-                        "the board's llama.cpp runtime package is not built yet; build the board's runtime first"
-                        if need.project == "llama.cpp" else
-                        f"the board's {need.project} package is not built yet; the framework builds it for the "
-                        "board when you build the bundle, after your yes")))
+                    plan.problems.append(say("bnd.reason", component=comp_id, why=(pkg.missing if pkg else "") or (
+                        say("bnd.rt.llama") if need.project == "llama.cpp" else
+                        say("bnd.rt.package", project=need.project))))
                     continue
                 comp_runtime = pkg
                 entry = FileEntry(name=name, sha256=pkg.sha256, size=Path(pkg.path).stat().st_size,
@@ -566,33 +579,33 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
                 continue
             choice = choices.get(need.role)
             if choice is None or not (choice.path or choice.url):
-                plan.problems.append(f"{comp_id}: choose the {need.role} file"
-                                     + (f" ({', '.join(need.formats)})" if need.formats else ""))
+                plan.problems.append(say("bnd.choose_format", component=comp_id, role=need.role,
+                                         formats=", ".join(need.formats))
+                                     if need.formats else say("bnd.choose", component=comp_id, role=need.role))
                 continue
             licence = choice.licence
             if licence is not None and not RE_LICENCE.fullmatch(licence):
-                plan.problems.append(f"{comp_id}: the licence of the {need.role} is an SPDX identifier or a short "
-                                     "word")
+                plan.problems.append(say("bnd.licence_form", component=comp_id, role=need.role))
                 licence = None
             if need.licence == "required" and not licence:
-                plan.problems.append(f"{comp_id}: name the licence of the {need.role} (for example apache-2.0, mit, "
-                                     "llama3)")
+                plan.problems.append(say("bnd.licence_name", component=comp_id, role=need.role))
             fmt = need.formats[0] if need.formats else None
             if choice.path:
                 path = Path(choice.path)
                 if not path.is_file():
-                    plan.problems.append(f"{comp_id}: the {need.role} file is not there")
+                    plan.problems.append(say("bnd.file_gone", component=comp_id, role=need.role))
                     continue
                 size = path.stat().st_size
                 if need.formats and not any(detect_format(path, f) for f in need.formats):
-                    plan.problems.append(f"{comp_id}: the {need.role} file is no {' or '.join(need.formats)} file")
+                    plan.problems.append(say("bnd.file_format", component=comp_id, role=need.role,
+                                             formats=' or '.join(need.formats)))
                 if need.role == "program" and "elf" in need.formats:
                     arch = elf_arch(path)
                     if not arch_matches(arch, board_arch):
-                        plan.problems.append(f"{comp_id}: the program is built for {arch or 'no known machine'}, "
-                                             f"the board runs {board_arch or 'an unknown architecture'}")
-                    plan.warnings.append(f"{comp_id}: its program is one you picked: the framework did not build it "
-                                         "from a pinned source and cannot tell what it does beyond its architecture")
+                        plan.problems.append(say("bnd.program_arch", component=comp_id,
+                                                 arch=arch or say("bnd.no_machine"),
+                                                 board=board_arch or say("bnd.unknown_arch")))
+                    plan.warnings.append(say("bnd.own_program", component=comp_id))
                 picked[need.role] = path
                 sha = hasher(path)
                 file_source: FileSource = "bundle"
@@ -600,29 +613,30 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
             else:
                 url, sha, size = choice.url or "", (choice.sha256 or "").lower(), choice.size
                 if not RE_URL.fullmatch(url):
-                    plan.problems.append(f"{comp_id}: the {need.role} address is no plain https address")
+                    plan.problems.append(say("bnd.address", component=comp_id, role=need.role))
                     continue
                 if not re.fullmatch(r"[0-9a-f]{64}", sha) or not isinstance(size, int) or size <= 0:
-                    plan.problems.append(f"{comp_id}: an online {need.role} needs its pinned sha256 and size")
+                    plan.problems.append(say("bnd.online_pin", component=comp_id, role=need.role))
                     continue
                 verdict = check_reach(url, config) if offline else None
                 if offline and not getattr(verdict, "local", False):
-                    plan.problems.append(f"{comp_id}: offline mode: "
-                                         + (verdict.refusal(f"the {need.role}") if verdict is not None else
-                                            "the address is not in the own network"))
+                    plan.problems.append(say("bnd.offline", component=comp_id, why=say("bnd.not_own_network")
+                                             if verdict is None else verdict.said_refusal(say("bnd.the_role",
+                                                                                              role=need.role))))
                     continue
                 if url.startswith("http://") and not getattr(verdict or check_reach(url, None), "local", False):
-                    plan.problems.append(f"{comp_id}: plain http only to an address in the own network; use https")
+                    plan.problems.append(say("bnd.http", component=comp_id))
                     continue
                 file_source, file_url = "online", url
                 path = None
             if need.min_bytes and size < need.min_bytes or need.max_bytes and size > need.max_bytes:
-                plan.problems.append(f"{comp_id}: the {need.role} file has {_mb(size)}, outside what the block takes")
+                plan.problems.append(say("bnd.file_size", component=comp_id, role=need.role, size=_mb(size)))
             try:
                 entry = FileEntry(name=name, sha256=sha, size=size, mode=need.mode, role=need.role, format=fmt,
                                   licence=licence, source=file_source, url=file_url)
             except Exception as e:  # noqa: BLE001 - pydantic's own reason
-                plan.problems.append(f"{comp_id}: the {need.role} file: {str(e).splitlines()[-1][:200]}")
+                plan.problems.append(say("bnd.file_reason", component=comp_id, role=need.role,
+                                         why=str(e).splitlines()[-1][:200]))
                 continue
             entries.append(entry)
             plan.files[(comp_id, name)] = PlannedFile(entry, path)
@@ -631,8 +645,7 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
         if block.kind == "llm" and limits is not None and getattr(limits, "fits", False):
             ctx = int(values.get("ctx_size") or limits.ctx)
             if ctx > limits.ctx:
-                plan.memory_short(f"{comp_id}: a context of {ctx} tokens does not fit: the board's measurement "
-                                  f"leaves room for {limits.ctx} tokens with this model")
+                plan.memory_short(say("bnd.ctx_large", component=comp_id, ctx=ctx, limit=limits.ctx))
             comp_memory = limits.need_for(model_bytes or limits.model_bytes, ctx,
                                           values.get("kv_cache") or limits.kv_cache)
             measured_llm += comp_memory
@@ -657,7 +670,7 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
             try:
                 args = _args(block, values, names)
             except KeyError as e:
-                plan.problems.append(f"{comp_id}: the block's start needs {e} that is not chosen")
+                plan.problems.append(say("bnd.start_needs", component=comp_id, name=said_of(e)))
                 continue
             from orchestrator.runtime.server_policy import PolicyError, check_command, check_whisper_command
             try:
@@ -666,14 +679,12 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
                 elif program.rsplit("/", 1)[-1] == "whisper-server":
                     check_whisper_command(list(args))
             except PolicyError as e:
-                plan.problems.append(f"{comp_id}: {e}")
+                plan.problems.append(say("bnd.reason", component=comp_id, why=said_of(e)))
         if block.kind == "gateway" and values.get("bind") == "lan":
-            plan.notes.append(f"{comp_id}: the local network only with TLS: the board makes the gateway's own "
-                              "certificate on its first start, and the first check over the board's SSH session pins "
-                              "its SHA-256 fingerprint; a client on the network sends the gateway's bearer token")
+            plan.notes.append(say("bnd.lan", component=comp_id))
         if values.get("autostart"):
             if init and init != "systemd":
-                plan.problems.append(f"{comp_id}: autostart needs systemd; the board runs {init}")
+                plan.problems.append(say("bnd.autostart", component=comp_id, init=init))
             user = values.get("user") or ENGINE_ACCOUNT
             unit = f"llmcf-{comp_id}.service"
             roots += [RootAction(action="create_user", component=comp_id, user=user),
@@ -692,7 +703,7 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
                                         start=StartSpec(program=program, args=args)
                                         if program and startable else None, harness=harness_part))
         except Exception as e:  # noqa: BLE001 - pydantic's own reason, never pasted into shell text
-            plan.problems.append(f"{comp_id}: {str(e).splitlines()[-1][:300]}")
+            plan.problems.append(say("bnd.reason", component=comp_id, why=str(e).splitlines()[-1][:300]))
     plan.memory_mb = memory
     # in turn only the largest engine runs at a time next to the rest: the memory checks below take that need
     rest = memory - sum(engine_mem.values())
@@ -700,77 +711,62 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
     _probe_checks(plan, board_arch, init, access, offline, roots)
     ram = profile.int_value("RAM_TOTAL_MB") if hasattr(profile, "int_value") else None
     if not has_llm:
-        plan.notes.append("no language model on the board (your choice): the bundle's parts use a model off the "
-                          "board")
+        plan.notes.append(say("bnd.no_llm"))
     if has_llm and limits is not None and not getattr(limits, "fits", False):
-        result = plan.memory_short(f"the language model does not fit on this board by its measurement: "
-                                   f"{limits.reason}; leave the llm block out to run the model off the board")
-        plan.checks.append({"check": "memory", "result": result, "detail": f"measured: {limits.reason}"})
+        result = plan.memory_short(say("bnd.mem.llm", why=limits.reason))
+        plan.checks.append({"check": "memory", "result": result,
+                            "detail": say("bnd.mem.measured_why", why=limits.reason)})
     elif limits is not None and has_llm:
         usable = int(limits.usable_mib)
         plan.board_memory_mb = usable
         result = "warning" if need > usable * 0.9 else "passed"
         if need > usable:
-            result = plan.memory_short(f"the bundle needs about {need} MB of memory, the board's measurement leaves "
-                                       f"{usable} MB for it ({limits.available_mib} MB free at rest less the measured "
-                                       f"reserve of {limits.reserve_mib} MB); leave the llm block out to run the "
-                                       "model off the board, or choose a smaller model")
+            result = plan.memory_short(say("bnd.mem.short_llm", need=need, usable=usable, free=limits.available_mib,
+                                           reserve=limits.reserve_mib))
         elif need > usable * 0.9:
-            plan.warnings.append(f"the bundle takes about {need} of the {usable} MB the board's measurement leaves: "
-                                 "little room is left")
+            plan.warnings.append(say("bnd.mem.tight", need=need, usable=usable))
         plan.checks.append({"check": "memory", "result": result,
-                            "detail": f"measured: about {need} MB needed ({measured_llm} MB for the language "
-                                      f"model as measured on the board), {usable} MB usable"})
+                            "detail": say("bnd.mem.measured_llm", need=need, llm=measured_llm, usable=usable)})
     elif limits is not None:
         # no language model on the board: the components fit by the board's measured memory all the same
         usable = int(limits.usable_mib)
         plan.board_memory_mb = usable
         result = "warning" if need > usable * 0.9 else "passed"
         if need > usable:
-            result = plan.memory_short(f"the bundle needs about {need} MB of memory, the board's measurement leaves "
-                                       f"{usable} MB for it ({limits.available_mib} MB free at rest less the measured "
-                                       f"reserve of {limits.reserve_mib} MB)")
+            result = plan.memory_short(say("bnd.mem.short", need=need, usable=usable, free=limits.available_mib,
+                                           reserve=limits.reserve_mib))
         elif need > usable * 0.9:
-            plan.warnings.append(f"the bundle takes about {need} of the {usable} MB the board's measurement leaves: "
-                                 "little room is left")
+            plan.warnings.append(say("bnd.mem.tight", need=need, usable=usable))
         plan.checks.append({"check": "memory", "result": result,
-                            "detail": f"measured: about {need} MB needed, {usable} MB usable"})
+                            "detail": say("bnd.mem.measured", need=need, usable=usable)})
     elif has_llm and not unmeasured_ok:
         from orchestrator.runtime.device.measure import NOT_MEASURED
-        plan.problems.append(f"{NOT_MEASURED}; or plan without the measurement after your own yes (the probe's "
-                             "declared memory is used then)")
-        plan.checks.append({"check": "memory", "result": "unknown", "detail": "the board was not measured"})
+        plan.problems.append(joined([say(NOT_MEASURED), say("bnd.mem.or_unmeasured")], "semicolon"))
+        plan.checks.append({"check": "memory", "result": "unknown", "detail": say("bnd.mem.not_measured")})
     elif ram:
         if has_llm:
-            plan.warnings.append("planned without the board's measurement (your yes): the memory check uses the "
-                                 "probe's declared RAM")
+            plan.warnings.append(say("bnd.mem.unmeasured"))
         usable = ram - max(MEMORY_RESERVE_MB, ram // 10)
         plan.board_memory_mb = usable
         result = "warning" if need > usable * 0.8 else "passed"
         if need > usable:
-            result = plan.memory_short(f"the bundle needs about {need} MB of memory, the board has {usable} MB for "
-                                       f"it ({ram} MB with a reserve for the system)")
+            result = plan.memory_short(say("bnd.mem.short_ram", need=need, usable=usable, ram=ram))
         elif need > usable * 0.8:
-            plan.warnings.append(f"the bundle takes about {need} of {usable} MB: little room is left")
+            plan.warnings.append(say("bnd.mem.tight_ram", need=need, usable=usable))
         plan.checks.append({"check": "memory", "result": result,
-                            "detail": f"about {need} MB needed, {usable} MB usable ({ram} MB on the board)"})
+                            "detail": say("bnd.mem.ram", need=need, usable=usable, ram=ram)})
     else:
-        plan.warnings.append("the board's probe does not say its memory; probe it again to check the bundle fits")
+        plan.warnings.append(say("bnd.mem.unknown"))
         plan.checks.append({"check": "memory", "result": "unknown",
-                            "detail": f"about {need} MB needed; the probe does not say the board's memory"})
+                            "detail": say("bnd.mem.unknown_need", need=need)})
     engines_check(plan, engine_mem, rest, limits, ram, selection)
     components = _engine_control(plan, components, roots, selection, engine_mem, rest)
     if roots and not selection.unprivileged_only:
-        plan.notes.append("the root actions run only through llmcf-install, the framework's root helper the bundle "
-                          "carries, after the person's own yes for them in the CLI or the Board bundle window (never "
-                          "through an AI); the installer stops before them (choose the unprivileged-only variant to "
-                          "skip them)")
+        plan.notes.append(say("bnd.root.only"))
         if access is not None and access.sudo == "absent":
-            plan.warnings.append("the board has no sudo: llmcf-install cannot run there; the unprivileged-only "
-                                 "variant still works")
+            plan.warnings.append(say("bnd.root.no_sudo"))
     if access is None:
-        plan.notes.append("the board's probe is older than its access facts (SSH server, sudo, init system); "
-                          "probe it again for a full check")
+        plan.notes.append(say("bnd.old_probe"))
     if plan.problems or not components:
         return plan
     try:
@@ -785,7 +781,7 @@ def plan_bundle(selection: Selection, *, catalog: BlockCatalog, profile: Any, de
             # the packages first: a unit's program may need them when it starts
             "root_actions": [r.model_dump() for r in sorted(roots, key=lambda r: r.action != "install_package")]})
     except Exception as e:  # noqa: BLE001
-        plan.problems.append(f"the manifest: {str(e).splitlines()[-1][:300]}")
+        plan.problems.append(say("bnd.manifest", why=str(e).splitlines()[-1][:300]))
     return plan
 
 
@@ -799,18 +795,18 @@ def _harness_of(plan: BundlePlan, comp_id: str, values: Dict[str, Any], state_di
     if not hid:
         return None   # "harness is needed" is a problem already
     if selection.unprivileged_only:
-        plan.problems.append(f"{comp_id}: a harness runs its own installer as root through llmcf-install; the "
-                             "unprivileged-only variant cannot take it")
+        plan.problems.append(say("bnd.harness.root", component=comp_id))
         return None
     if state_dir is None:
-        plan.problems.append(f"{comp_id}: the harnesses taken in on this computer are not known to this plan")
+        plan.problems.append(say("bnd.harness.unknown", component=comp_id))
         return None
     want = values.get("tree")
     record = next((r for r in hz.stored(Path(state_dir), str(hid))
                    if not want or r.get("tree_sha256") == want), None)
     if record is None:
-        plan.problems.append(f"{comp_id}: no harness {hid}" + (f" with tree {str(want)[:12]}" if want else "")
-                             + " is taken in on this computer; take it in first")
+        plan.problems.append(say("bnd.harness.no_tree", component=comp_id, harness=hid,
+                                 tree=str(want)[:12]) if want else
+                             say("bnd.harness.none", component=comp_id, harness=hid))
         return None
     spec = record.get("spec") or {}
     tree = Path(state_dir) / hz.STORE_DIR / str(hid) / str(record.get("tree_sha256")) / hz.TREE_DIR
@@ -823,18 +819,17 @@ def _harness_of(plan: BundlePlan, comp_id: str, values: Dict[str, Any], state_di
             exit_codes={str(k): v for k, v in (spec.get("exit_codes") or DONE_ON_ZERO).items()},
             assume_yes=spec.get("assume_yes") if values.get("assume_yes") else None))
     except (hz.HarnessError, OSError) as e:
-        plan.problems.append(f"{comp_id}: {str(e)[:300]}")
+        plan.problems.append(say("bnd.reason", component=comp_id, why=said_of(e)))
         return None
     except Exception as e:  # noqa: BLE001 - pydantic's own reason: a record written by another version
-        plan.problems.append(f"{comp_id}: the harness record does not read: {str(e).splitlines()[-1][:200]}")
+        plan.problems.append(say("bnd.harness.record", component=comp_id, why=str(e).splitlines()[-1][:200]))
         return None
     if values.get("assume_yes") and not spec.get("assume_yes"):
-        plan.problems.append(f"{comp_id}: the harness {hid} names no assume-yes switch of its own")
+        plan.problems.append(say("bnd.harness.no_yes", component=comp_id, harness=hid))
         return None
     values["tree"] = part.tree_sha256
-    plan.notes.append(f"{comp_id}: harness {hid} at {part.pin[:12]}, tree {part.tree_sha256[:12]}; its installer runs "
-                      "only on your start (dry run first), as root through llmcf-install"
-                      + ("; its assume-yes switch is in the bundle (your opt-in)" if part.assume_yes else ""))
+    note = say("bnd.harness.in", component=comp_id, harness=hid, pin=part.pin[:12], tree=part.tree_sha256[:12])
+    plan.notes.append(joined([note, say("bnd.harness.assume")], "semicolon") if part.assume_yes else note)
     return part, packed
 
 
@@ -897,8 +892,7 @@ def _route_table(plan: BundlePlan, comp_id: str, values: Dict[str, Any], pairs: 
         found = block_reach(block)
         if found is None:
             if is_engine(block.kind) and not (block.kind == "stt"):
-                plan.notes.append(f"{comp_id}: the gateway has no route to {cid} (block {block.id} says no reach); "
-                                  "it is reached on its own port only")
+                plan.notes.append(say("bnd.gw.no_route", gateway=comp_id, component=cid, block=block.id))
             continue
         given = selection.values.get(cid) or {}
         var = block.variable(found.port)
@@ -921,12 +915,12 @@ def _route_table(plan: BundlePlan, comp_id: str, values: Dict[str, Any], pairs: 
         for route in found.routes:
             routes.append((dataclasses.replace(route, max_body_kb=_effective_kb(route, values)), cid))
     if not routes:
-        plan.problems.append(f"{comp_id}: no block of the bundle says how the gateway reaches it")
+        plan.problems.append(say("bnd.gw.none", gateway=comp_id))
         return None
     try:
         return rc.make_table(engines, routes)
     except rc.ReachError as e:
-        plan.problems.append(f"{comp_id}: the gateway's routes: {e}")
+        plan.problems.append(say("bnd.gw.routes", gateway=comp_id, why=said_of(e)))
         return None
 
 
@@ -952,7 +946,7 @@ def _gateway_from_llm(plan: BundlePlan, comp_id: str, given: Dict[str, Any], pai
     measured_llm_values), set here; a different value the person gave is refused."""
     llm = next(((cid, b) for cid, b in pairs if b.kind == "llm"), None)
     if llm is None:
-        plan.problems.append(f"{comp_id}: the gateway needs the bundle's llm component (block llm-llama-server)")
+        plan.problems.append(say("bnd.gw.needs_llm", gateway=comp_id))
         return
     llm_id, llm_block = llm
     llm_values = dict(selection.values.get(llm_id) or {})
@@ -966,7 +960,7 @@ def _gateway_from_llm(plan: BundlePlan, comp_id: str, given: Dict[str, Any], pai
         except ManifestError:
             continue   # the llm component reports its own value
         if mine in given and str(given[mine]) != str(value):
-            plan.problems.append(f"{comp_id}: {mine} is set by the bundle from {llm_id} ({value})")
+            plan.problems.append(say("bnd.gw.set_by", gateway=comp_id, name=mine, source=llm_id, value=value))
         given[mine] = value
 
 
@@ -981,12 +975,11 @@ def _gateway_from_engines(plan: BundlePlan, comp_id: str, given: Dict[str, Any],
         found = next(((cid, b) for cid, b in pairs if _serves(b, *serves[kind])), None)
         other = next(((cid, b) for cid, b in pairs if b.kind == kind), None)
         if found is None and other is not None and kind == "stt":
-            plan.notes.append(f"{comp_id}: the gateway's speech route reaches an engine whose block declares it (the "
-                              f"whisper blocks do); {other[1].id} declares none, so the speech route answers 501")
+            plan.notes.append(say("bnd.gw.speech", gateway=comp_id, block=other[1].id))
         for mine, theirs in names.items():
             if found is None:
                 if mine.endswith("_port") and str(given.get(mine, 0)) != "0":
-                    plan.problems.append(f"{comp_id}: {mine} is set by the bundle from its {kind} component")
+                    plan.problems.append(say("bnd.gw.set_by_kind", gateway=comp_id, name=mine, kind=kind))
                 given.pop(mine, None)
                 continue
             cid, block = found
@@ -998,7 +991,7 @@ def _gateway_from_engines(plan: BundlePlan, comp_id: str, given: Dict[str, Any],
             except ManifestError:
                 continue   # the component reports its own value
             if mine in given and str(given[mine]) != str(value):
-                plan.problems.append(f"{comp_id}: {mine} is set by the bundle from {cid} ({value})")
+                plan.problems.append(say("bnd.gw.set_by", gateway=comp_id, name=mine, source=cid, value=value))
             given[mine] = value
 
 
@@ -1026,9 +1019,9 @@ def engines_check(plan: BundlePlan, engine_mem: Dict[str, int], rest: int, limit
         return
     in_turn = selection.engines == "in-turn"
     if limits is not None:
-        available, reserve, how = int(limits.available_mib), int(limits.reserve_mib), "measured free"
+        available, reserve, how = int(limits.available_mib), int(limits.reserve_mib), say("bnd.eng.free")
     elif ram:
-        available, reserve, how = ram, max(MEMORY_RESERVE_MB, ram // 10), "declared"
+        available, reserve, how = ram, max(MEMORY_RESERVE_MB, ram // 10), say("bnd.eng.declared")
     else:
         available, reserve, how = None, None, ""
     largest = max(engine_mem, key=lambda c: engine_mem[c])
@@ -1040,30 +1033,27 @@ def engines_check(plan: BundlePlan, engine_mem: Dict[str, int], rest: int, limit
                     "fits_together": None if available is None else together <= available,
                     "fits_in_turn": None if available is None else one <= available}
     parts = " + ".join(f"{c} {mb}" for c, mb in engine_mem.items())
-    choice = "in turn" if in_turn else "all together"
+    choice = say("bnd.eng.in_turn" if in_turn else "bnd.eng.together")
     if available is None:
         plan.checks.append({"check": "engines", "result": "unknown",
-                            "detail": f"all together about {together} MB ({parts} for the engines, {rest} for the "
-                                      f"rest); in turn about {one} MB; the board's memory is not known; your choice: "
-                                      f"{choice}"})
+                            "detail": say("bnd.eng.unknown", together=together, engines=parts, rest=rest, one=one,
+                                          choice=choice)})
         return
     fits_together, fits_one = together <= available, one <= available
-    detail = (f"all together: {parts} MB for the engines + {rest} MB for the rest + {reserve} MB reserve = "
-              f"{together} MB of {available} MB {how}: " + ("fits" if fits_together else "does not fit")
-              + f"; in turn: the largest engine {largest} {engine_mem[largest]} MB + {rest} + {reserve} = {one} MB: "
-              + ("fits" if fits_one else "does not fit") + f"; your choice: {choice}")
+    verdict = {True: say("bnd.eng.fits"), False: say("bnd.eng.no_fit")}
+    detail = say("bnd.eng.numbers", engines=parts, rest=rest, reserve=reserve, together=together, available=available,
+                 how=how, fits_together=verdict[fits_together], largest=largest, mb=engine_mem[largest], one=one,
+                 fits_one=verdict[fits_one], choice=choice)
     ok = fits_one if in_turn else fits_together
     result = "passed" if ok else "warning" if plan.memory_risk_ok else "failed"
     plan.checks.append({"check": "engines", "result": result, "detail": detail})
     if in_turn and not fits_one:
-        plan.memory_short(f"in turn does not fit either: the largest engine, {largest}, needs about "
-                          f"{engine_mem[largest]} MB, with the rest of the bundle ({rest} MB) and the reserve "
-                          f"({reserve} MB) {one} MB of the board's {available} MB; choose a smaller model")
+        plan.memory_short(say("bnd.eng.turn_short", engine=largest, mb=engine_mem[largest], rest=rest, reserve=reserve,
+                              need=one, available=available))
     elif not in_turn and not fits_together and fits_one and len(engine_mem) > 1:
-        plan.notes.append(f"the engines do not fit all together, but one after another they do ({one} of "
-                          f"{available} MB): choose to load the engines in turn")
+        plan.notes.append(say("bnd.eng.one_by_one", need=one, available=available))
     if in_turn and len(engine_mem) < 2:
-        plan.notes.append("in turn changes nothing with one engine")
+        plan.notes.append(say("bnd.eng.one_engine"))
 
 
 def _engine_control(plan: BundlePlan, components: List[Component], roots: List[RootAction],
@@ -1081,8 +1071,7 @@ def _engine_control(plan: BundlePlan, components: List[Component], roots: List[R
     gateway = next((c for c in components if c.kind == "gateway"), None)
     told = _tell_engines(plan, components, roots, selection, engine_mem, rest, gateway)
     if gateway is not None and int(gateway.variables.get("idle_stop_minutes") or 0) > 0 and told is components:
-        plan.problems.append(f"{gateway.id}: idle_stop_minutes stops the engines through their units: it needs the "
-                             "gateway's own unit and the engines' units (autostart)")
+        plan.problems.append(say("bnd.eng.idle", gateway=gateway.id))
     return told
 
 
@@ -1097,21 +1086,15 @@ def _tell_engines(plan: BundlePlan, components: List[Component], roots: List[Roo
     controlled = gateway is not None and own is not None and bool(engines) and not selection.unprivileged_only
     if in_turn and len(engine_mem) > 1:
         if not controlled:
-            plan.problems.append("loading the engines in turn needs the gateway with its own unit and the engines' "
-                                 "units (autostart for the gateway and each engine), not the unprivileged-only "
-                                 "variant")
+            plan.problems.append(say("bnd.eng.turn_needs"))
         elif len(engines) < len(engine_mem):
-            plan.problems.append("in turn the gateway starts and stops each engine through its own unit: give each "
-                                 "engine autostart")
+            plan.problems.append(say("bnd.eng.turn_units"))
         elif any(c.kind != "llm" for c in components if c.id in engines):
-            plan.notes.append("in turn: the gateway starts the speech and vision engines for requests through itself "
-                              "(its speech route and chats with images); a program that calls them on their own ports "
-                              "finds them stopped while another engine runs")
+            plan.notes.append(say("bnd.eng.turn_others"))
     if gateway is None or not engines:
         return components
     if own is None:
-        plan.notes.append(f"{gateway.id}: without its own unit (autostart) the gateway does not start or stop the "
-                          "engines; their units start at boot")
+        plan.notes.append(say("bnd.eng.no_unit", gateway=gateway.id))
         return components
     if selection.unprivileged_only:
         return components
@@ -1123,11 +1106,8 @@ def _tell_engines(plan: BundlePlan, components: List[Component], roots: List[Roo
         for i, action in enumerate(roots):
             if action.action == "install_unit" and action.unit in units:
                 roots[i] = action.model_copy(update={"on_demand": True})
-        plan.notes.append("in turn: the engines' units are installed but not started at boot; the gateway starts the "
-                          "language model at its own start and each other engine when a request needs it")
-    plan.notes.append(f"{gateway.id}: its account may start, stop and restart exactly {', '.join(units)} (a polkit "
-                      "rule through llmcf-install; on a board without polkit's rules a sudoers file with exactly "
-                      "these systemctl commands)")
+        plan.notes.append(say("bnd.eng.turn_boot"))
+    plan.notes.append(say("bnd.eng.may", gateway=gateway.id, units=', '.join(units)))
     if gateway.start is None:
         return components
     by_id = {c.id: c for c in components}
@@ -1165,8 +1145,7 @@ def _cgroup_action(plan: BundlePlan, comp_id: str, block: Block, unit: str, valu
     memory_high: Optional[int] = None
     if not own and block.kind == "llm" and limits is not None and getattr(limits, "fits", False):
         memory_high, memory_max = measure.engine_memory_limits_mib(comp_memory)
-        plan.notes.append(f"{comp_id}: its unit's memory from the board's measurement: slowed above {memory_high} MB, "
-                          f"stopped above {memory_max} MB")
+        plan.notes.append(say("bnd.cg.measured", component=comp_id, high=memory_high, most=memory_max))
     elif not own and block.kind == "gateway":
         images_kb, audio_kb = gateway_upload_kb(values)
         # the uploads of the generic routes (multipart, binary) need the same room as the speech upload
@@ -1177,11 +1156,10 @@ def _cgroup_action(plan: BundlePlan, comp_id: str, block: Block, unit: str, valu
                                                  int(values.get("max_body_kb") or 256), images_kb, audio_kb)
         if derived is not None:
             memory_max = derived
-            plan.notes.append(f"{comp_id}: its unit's memory limit {memory_max} MB from its measurement on the board")
+            plan.notes.append(say("bnd.cg.own", component=comp_id, most=memory_max))
         elif images_kb or audio_kb:
             memory_max = max(memory_max, measure.gateway_fallback_mib(inflight, images_kb, audio_kb))
-            plan.notes.append(f"{comp_id}: its unit's memory limit {memory_max} MB: room for the audio uploads and "
-                              "images of the requests in flight")
+            plan.notes.append(say("bnd.cg.uploads", component=comp_id, most=memory_max))
     return RootAction(action="set_cgroup", component=comp_id, unit=unit, memory_max_mb=memory_max,
                       memory_high_mb=memory_high,
                       oom_score_adj=OOM_SCORE.get(block.kind, OOM_SCORE_ENGINE if is_engine(block.kind) else None))
@@ -1207,8 +1185,7 @@ def _gateway_memory_floor(plan: BundlePlan, comp_id: str, block: Block, given: D
     floor = gateway_memory_floor_mib(limits)
     if floor is not None:
         given["memory_floor_mb"] = floor
-        plan.notes.append(f"{comp_id}: new requests wait while the board has less than {floor} MB free (half the "
-                          "reserve the board's measurement keeps free)")
+        plan.notes.append(say("bnd.cg.floor", component=comp_id, floor=floor))
 
 
 def _probe_checks(plan: BundlePlan, board_arch: Optional[str], init: Optional[str], access: Any, offline: bool,
@@ -1219,25 +1196,23 @@ def _probe_checks(plan: BundlePlan, board_arch: Optional[str], init: Optional[st
         return any(all(w in p for w in words) for p in plan.problems)
     plan.checks.append({"check": "architecture", "result": "unknown" if not board_arch else
                         ("failed" if failed("the program is built for") else "passed"),
-                        "detail": f"the board runs {board_arch or 'an unknown architecture'}; every program of the "
-                                  "bundle must be built for it"})
+                        "detail": say("bnd.chk.arch", arch=board_arch or say("bnd.unknown_arch"))})
     unit = bool(roots)
     plan.checks.append({"check": "init system",
                         "result": "failed" if failed("autostart needs systemd") else
                                   ("unknown" if unit and not init else "passed"),
-                        "detail": f"the board runs {init or 'an init system the probe does not name'}"
-                                  + ("; autostart needs systemd" if unit else "; no component starts by itself")})
+                        "detail": say("bnd.chk.init_unit" if unit else "bnd.chk.init",
+                                      init=init or say("bnd.chk.init_unknown"))})
     sudo = getattr(access, "sudo", None) if access is not None else None
     only = plan.selection.unprivileged_only
     plan.checks.append({"check": "sudo", "result": "passed" if not unit or only else
                         ("warning" if sudo == "absent" else "unknown" if not sudo else "passed"),
-                        "detail": "no root action is needed" if not unit else
-                                  ("the unprivileged-only variant skips the root actions" if only else
-                                   f"sudo on the board: {sudo or 'not in the probe'}; the root actions need "
-                                   "llmcf-install")})
+                        "detail": say("bnd.chk.no_root") if not unit else
+                                  (say("bnd.chk.root_skipped") if only else
+                                   say("bnd.chk.sudo", sudo=sudo or say("bnd.chk.sudo_unknown")))})
     plan.checks.append({"check": "offline mode", "result": "failed" if failed("offline mode") else "passed",
-                        "detail": "on: online items only from the own network" if offline else
-                                  "off: the board fetches pinned online items itself"})
+                        "detail": say("bnd.chk.offline_on") if offline else
+                                  say("bnd.chk.offline_off")})
 
 
 def _component_check(plan: BundlePlan, comp_id: str, block: Block, pkg: Optional[RuntimePackage],
@@ -1246,31 +1221,36 @@ def _component_check(plan: BundlePlan, comp_id: str, block: Block, pkg: Optional
     (llama.cpp, whisper.cpp) was planned from the board's own probe: its architecture must be the board's, and the
     CPU features its build uses are named; its own memory need is named (the bundle's total is the "memory" check).
     A wrong architecture refuses the plan (one rule: arch_matches, as for a program the person picked)."""
-    parts = [f"block {block.id}", f"about {memory_mb} MB"]
+    parts = [say("bnd.chk.block", block=block.id), say("bnd.chk.about", need=memory_mb)]
     result = "passed"
     if measured_usable is not None:
         # the component fits by the board's measurement (its memory free at rest less the measured reserve)
-        parts.append(f"of the {measured_usable} MB the board's measurement leaves")
+        parts.append(say("bnd.chk.of", usable=measured_usable))
         if memory_mb > measured_usable:
-            result = plan.memory_short(f"{comp_id}: it needs about {memory_mb} MB, the board's measurement leaves "
-                                       f"{measured_usable} MB")
+            result = plan.memory_short(say("bnd.mem.component", component=comp_id, need=memory_mb,
+                                           usable=measured_usable))
     if pkg is not None and pkg.path is not None:
-        built_for = pkg.arch or "an architecture its record does not name"
+        built_for = pkg.arch or say("bnd.chk.arch_unnamed")
         if pkg.arch and board_arch and not arch_matches(pkg.arch, board_arch):
-            plan.problems.append(f"{comp_id}: the board's {pkg.project} package is built for {pkg.arch}, the board "
-                                 f"runs {board_arch}; build it again from the board's probe")
+            plan.problems.append(say("bnd.chk.package", component=comp_id, project=pkg.project, arch=pkg.arch,
+                                     board=board_arch))
             result = "failed"
         elif (not pkg.arch or not board_arch) and result != "failed":
             result = "unknown"
-        parts.insert(1, f"{pkg.project} built for {built_for} with the CPU features "
-                        + (", ".join(pkg.cpu_features) if pkg.cpu_features else "of its base level"))
-    plan.checks.append({"check": f"component {comp_id}", "result": result, "detail": "; ".join(parts)})
+        parts.insert(1, say("bnd.chk.built", project=pkg.project, arch=built_for, features=", ".join(pkg.cpu_features))
+                     if pkg.cpu_features else say("bnd.chk.built_base", project=pkg.project, arch=built_for))
+    plan.checks.append({"check": f"component {comp_id}", "result": result,
+                        "detail": joined(parts, "semicolon")})
 
 
 # What a GGUF header holds that the vision pair check reads (bounded: a header is read as llama.cpp's gguf reader
 # reads it, never more than these many keys or bytes per string).
 _GGUF_MAX_KV = 4096
 _GGUF_MAX_STRING = 1 << 20
+
+
+# Why a GGUF header does not read, each with a text that leaves out the file's name (key + "_file").
+GGUF_REASONS = tuple(f"bnd.gguf.{why}" for why in ("short", "string", "array", "none", "version", "keys"))
 
 
 def gguf_header(path: Path) -> Dict[str, Any]:
@@ -1283,7 +1263,7 @@ def gguf_header(path: Path) -> Dict[str, Any]:
     with open(path, "rb") as fh:
         def take(n: int) -> bytes:
             if n < 0 or fh.tell() + n > size:
-                raise BundleError(f"{path.name}: its GGUF header ends early")
+                raise BundleError(say("bnd.gguf.short", file=path.name))
             return fh.read(n)
 
         def unpack(fmt: str):
@@ -1292,7 +1272,7 @@ def gguf_header(path: Path) -> Dict[str, Any]:
         def string() -> str:
             n = unpack("<Q")
             if n > _GGUF_MAX_STRING:
-                raise BundleError(f"{path.name}: a GGUF string is longer than the header allows")
+                raise BundleError(say("bnd.gguf.string", file=path.name))
             return take(n).decode("utf-8", errors="replace")
 
         def value(kind: int, depth: int = 0) -> Any:
@@ -1303,23 +1283,23 @@ def gguf_header(path: Path) -> Dict[str, Any]:
             if kind == 9 and depth == 0:
                 item, count = unpack("<I"), unpack("<Q")
                 if count > size:
-                    raise BundleError(f"{path.name}: a GGUF array is larger than the file")
+                    raise BundleError(say("bnd.gguf.array", file=path.name))
                 if item in scalars:
                     take(count * struct.calcsize(scalars[item]))
                 else:
                     for _ in range(count):
                         value(item, 1)
                 return count
-            raise BundleError(f"{path.name}: a GGUF value of unknown type {kind}")
+            raise BundleError(say("bnd.gguf.type", file=path.name, type=kind))
 
         if take(4) != b"GGUF":
-            raise BundleError(f"{path.name}: no GGUF file")
+            raise BundleError(say("bnd.gguf.none", file=path.name))
         if unpack("<I") not in (2, 3):
-            raise BundleError(f"{path.name}: a GGUF version llama.cpp does not read")
+            raise BundleError(say("bnd.gguf.version", file=path.name))
         unpack("<Q")
         n_kv = unpack("<Q")
         if n_kv > _GGUF_MAX_KV:
-            raise BundleError(f"{path.name}: more GGUF keys than a header has")
+            raise BundleError(say("bnd.gguf.keys", file=path.name))
         meta: Dict[str, Any] = {}
         for _ in range(n_kv):
             key = string()
@@ -1361,19 +1341,17 @@ def _card_checks(plan: BundlePlan, comp_id: str, block: Block, entries: List[Fil
     card_path = picked.get(card_role)
     if model_entry is None or card_path is None:
         if model_entry is not None:
-            plan.notes.append(f"{comp_id}: the model card is not a local file here; the engine checks it against the "
-                              "model when it starts")
+            plan.notes.append(say("bnd.card.not_here", component=comp_id))
         return
     from orchestrator.runtime.bundle.model_card import CardError, check_file
     try:
         card = check_file(card_path, model_entry.sha256)
     except CardError as e:
-        plan.problems.append(f"{comp_id}: the model card: {e}")
-        plan.checks.append({"check": f"model card {comp_id}", "result": "failed", "detail": str(e)[:200]})
+        plan.problems.append(say("bnd.card.bad", component=comp_id, why=said_of(e)))
+        plan.checks.append({"check": f"model card {comp_id}", "result": "failed", "detail": said_of(e)})
         return
     if board_arch and str(board_arch).lower() not in ("aarch64", "arm64"):
-        plan.problems.append(f"{comp_id}: the vision engine runs on aarch64 Rockchip boards, the board is "
-                             f"{board_arch}")
+        plan.problems.append(say("bnd.card.arch", component=comp_id, arch=board_arch))
     plan.checks.append({"check": f"model card {comp_id}", "result": "passed", "detail": card.summary()[:300]})
 
 
@@ -1384,13 +1362,10 @@ def _vision_checks(plan: BundlePlan, comp_id: str, pkg: RuntimePackage, picked: 
     again when it loads them and refuses otherwise)."""
     takes = start_script_takes(Path(pkg.path), "--mmproj") if pkg.path is not None else None
     if takes is False:
-        plan.problems.append(f"{comp_id}: the board's llama.cpp runtime package was packaged before its start script "
-                             "took --mmproj; package it again (the framework does so when the pinned source is "
-                             "cached: build the board's runtime)")
+        plan.problems.append(say("bnd.vis.start", component=comp_id))
     model, mmproj = picked.get("model"), picked.get("mmproj")
     if model is None or mmproj is None:
-        plan.notes.append(f"{comp_id}: the model or its projector is not a local file here; the pair is checked by "
-                          "llama-server on the board when it loads them")
+        plan.notes.append(say("bnd.vis.not_here", component=comp_id))
         return
     before = len(plan.problems)
     headers: Dict[str, Dict[str, Any]] = {}
@@ -1399,42 +1374,37 @@ def _vision_checks(plan: BundlePlan, comp_id: str, pkg: RuntimePackage, picked: 
         try:
             headers[role] = gguf_header(path)
         except BundleError as e:
-            reason = str(e)
-            reason = reason[len(path.name) + 2:] if reason.startswith(path.name + ": ") else reason
-            plan.problems.append(f"{comp_id}: the {role} file: {reason}")
+            reason = say(e.args[0].key + "_file") if isinstance(e.args[0], Said) and e.args[0].key in GGUF_REASONS \
+                else said_of(e)
+            plan.problems.append(say("bnd.file_reason", component=comp_id, role=role, why=reason))
             return
         except OSError as e:
-            plan.problems.append(f"{comp_id}: the {role} file cannot be read ({e.strerror or e.__class__.__name__})")
+            plan.problems.append(say("bnd.file_unread", component=comp_id, role=role,
+                                     error=e.strerror or e.__class__.__name__))
             return
     m, p = headers["model"], headers["mmproj"]
     arch = m.get("general.architecture")
     if arch == "clip" or not isinstance(arch, str):
-        plan.problems.append(f"{comp_id}: the model file is no language model (general.architecture "
-                             f"{arch or 'missing'}); the projector goes into the mmproj file")
+        plan.problems.append(say("bnd.vis.no_model", component=comp_id, arch=arch or say("bnd.vis.missing")))
         return
     if p.get("general.architecture") != "clip" or p.get("clip.has_vision_encoder") is not True:
-        plan.problems.append(f"{comp_id}: the mmproj file is no multimodal projector with a vision encoder "
-                             "(general.architecture clip, clip.has_vision_encoder)")
+        plan.problems.append(say("bnd.vis.no_projector", component=comp_id))
         return
     base_m, base_p = m.get("general.basename"), p.get("general.basename")
     if isinstance(base_m, str) and isinstance(base_p, str) and base_m.strip().lower() != base_p.strip().lower():
-        plan.problems.append(f"{comp_id}: the model ({base_m}) and the projector ({base_p}) are of different bases")
+        plan.problems.append(say("bnd.vis.bases", component=comp_id, model=base_m, projector=base_p))
     width, proj = m.get(f"{arch}.embedding_length"), p.get("clip.vision.projection_dim")
     if isinstance(width, int) and isinstance(proj, int) and width != proj:
-        plan.warnings.append(f"{comp_id}: the projector's width ({proj}) is not the model's embedding width "
-                             f"({width}); llama-server refuses a pair whose widths do not fit")
+        plan.warnings.append(say("bnd.vis.width", component=comp_id, projector=proj, model=width))
     if mmproj.stat().st_size >= model.stat().st_size * 4:
-        plan.warnings.append(f"{comp_id}: the projector is much larger than the model; check that the two files are "
-                             "not swapped")
+        plan.warnings.append(say("bnd.vis.swapped", component=comp_id))
     plan.checks.append({"check": f"vision pair {comp_id}", "result": "failed" if len(plan.problems) > before else
-                        "passed", "detail": f"a {arch} model with its CLIP vision projector"
-                                  + (f" of the same base ({base_m})" if isinstance(base_m, str) and base_m == base_p
-                                     else "")})
+                        "passed", "detail": say("bnd.vis.pair_base", arch=arch, base=base_m)
+                        if isinstance(base_m, str) and base_m == base_p else say("bnd.vis.pair", arch=arch)})
 
 
 def _trust_words(trust: str) -> str:
-    return {"signed": "signed by its author but not from the signed index", "own": "your own and not signed"}.get(
-        trust, trust)
+    return say(f"bnd.trust.{trust}") if trust in ("signed", "own") else trust
 
 
 def _version() -> str:
@@ -1489,7 +1459,7 @@ class BundleStore:
 
     def folder(self, bundle_id: str) -> Path:
         if not RE_ID.fullmatch(bundle_id or ""):
-            raise BundleError("not a bundle id")
+            raise BundleError(say("bnd.st.no_id"))
         return self.root / bundle_id
 
     def get(self, bundle_id: str) -> BuiltBundle:
@@ -1497,13 +1467,13 @@ class BundleStore:
         folder = self.folder(bundle_id)
         path = folder / "manifest.json"
         if not path.is_file():
-            raise BundleError(f"no bundle {bundle_id} in this framework's store")
+            raise BundleError(say("bnd.st.none", bundle=bundle_id))
         from orchestrator.utils.helpers import sha256_bytes
         data = path.read_bytes()
         try:
             manifest = load_manifest(data)
         except ManifestError as e:
-            raise BundleError(f"the manifest of bundle {bundle_id} does not read: {e}") from None
+            raise BundleError(say("bnd.st.manifest", bundle=bundle_id, why=said_of(e))) from None
         return BuiltBundle(folder, manifest, sha256_bytes(data))
 
     def list(self) -> List[BuiltBundle]:
@@ -1524,25 +1494,24 @@ class BundleStore:
         problems = []
         for name, path, entry in built.payload():
             if not path.is_file() or path.stat().st_size != entry.size or sha256_file(path) != entry.sha256:
-                problems.append(f"{name}: missing or changed since the bundle was built")
+                problems.append(say("bnd.st.changed", name=name))
         if (built.path / "install.sh").read_text(encoding="utf-8") != installer_sh():
-            problems.append("install.sh is not this framework's installer (build the bundle again)")
+            problems.append(say("bnd.st.installer"))
         if (built.path / "steps.tsv").read_text(encoding="utf-8") != render_steps(built.manifest,
                                                                                  built.manifest_sha256):
-            problems.append("steps.tsv is not the one of its manifest")
+            problems.append(say("bnd.st.steps"))
         for name in SIGNED_FILES:
             if not (built.path / f"{name}.sig").is_file():
-                problems.append(f"{name} carries no signature of the framework's signing key")
+                problems.append(say("bnd.st.unsigned", name=name))
         if built.needs_root:
             record = built.root_helper
             helper = built.path / ROOT_HELPER_FILE
             if record is None or not helper.is_file():
-                problems.append("the bundle's root actions need llmcf-install, which it does not carry (build it "
-                                "again)")
+                problems.append(say("bnd.st.no_helper"))
             elif sha256_file(helper) != record["sha256"]:
-                problems.append("llmcf-install changed since the bundle was built")
+                problems.append(say("bnd.st.helper_changed"))
             elif not (built.path / f"{ROOT_HELPER_FILE}.sig").is_file():
-                problems.append("llmcf-install carries no signature of the framework's signing key")
+                problems.append(say("bnd.st.unsigned_helper"))
         return problems
 
     def boards(self, bundle_id: str) -> Dict[str, Any]:
@@ -1602,12 +1571,12 @@ class BundleStore:
         from orchestrator.utils.atomic import remove_tree
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person deletes stored bundles, in the GUI or at a terminal.")
+            raise PermissionError(say("bnd.st.person"))
         require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of bundles")
         if accepted.mode == "trash" and trash is None:
-            raise RuntimeError("The trash is not available; nothing was deleted.")
+            raise RuntimeError(say("bnd.st.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so nothing was deleted.")
+            raise RuntimeError(say("bnd.st.no_audit"))
         names = [i.speaking_name for i in accepted.plan.items]
         try:
             audit.record(accepted.actor, "bundle_delete", "framework", "person", "started", approved=True,
@@ -1616,7 +1585,7 @@ class BundleStore:
                                 + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("bnd.st.audit_failed")) from None
         result = DeletionResult()
         for item in accepted.plan.items:
             path = Path(item.full_path)
@@ -1627,7 +1596,7 @@ class BundleStore:
                     result.trash_ids.append(entry.id)
                 else:
                     if path.is_symlink() or not path.is_dir():
-                        raise OSError("not a bundle folder")
+                        raise OSError(say("bnd.st.no_folder"))
                     if note_kept(result, item.speaking_name, path, remove_tree(path)):
                         continue   # something stayed: kept, with its paths for the person
                     result.freed_bytes += item.size_bytes
@@ -1665,23 +1634,22 @@ def build_bundle(plan: BundlePlan, store: BundleStore, signer: Any, *, ledger: A
     from orchestrator.Core.disk_plan import refusal, room
     from orchestrator.utils.helpers import copy_hashed, sha256_bytes
     if not plan.ok:
-        raise BundleError("the bundle cannot be built: " + "; ".join(plan.problems[:5]))
+        raise BundleError(say("bnd.build.problems", why=joined(plan.problems[:5], "semicolon")))
     if signer is None:
-        raise BundleError("the framework's signing key is needed to sign the bundle (its secrets store did not open)")
+        raise BundleError(say("bnd.build.signer"))
     manifest = plan.manifest
     if manifest is None:   # a plan without problems has its manifest (plan_bundle)
-        raise BundleError("the bundle cannot be built: its plan has no manifest")
+        raise BundleError(say("bnd.build.no_manifest"))
     if needs_root(manifest) and helper is None:
-        raise BundleError("the bundle's root actions need llmcf-install for the board's architecture, and none was "
-                          "made; build it again (or choose the unprivileged-only variant)")
+        raise BundleError(say("bnd.build.no_helper"))
     dest = store.folder(manifest.bundle_id)
     if dest.exists():
-        raise BundleError(f"bundle {manifest.bundle_id} exists already")
+        raise BundleError(say("bnd.build.exists", bundle=manifest.bundle_id))
     store.root.mkdir(parents=True, exist_ok=True)
     check = room(store.root, plan.size, label="bundle store", ledger=ledger)
-    refused = refusal([check], "the bundle")
+    refused = refusal([check], say("disk.for.bundle"))
     if refused is not None:
-        raise BundleError(str(refused))
+        raise BundleError(said_of(refused))
     tmp = Path(tempfile.mkdtemp(prefix=f".{manifest.bundle_id}.", dir=store.root))
     try:
         files = tmp / "files"
@@ -1691,13 +1659,13 @@ def build_bundle(plan: BundlePlan, store: BundleStore, signer: Any, *, ledger: A
                 # a file the plan made (the gateway's route table): written as planned, its sha256 in the manifest
                 (files / staged_name(comp_id, name)).write_bytes(planned.data)
                 if sha256_bytes(planned.data) != planned.entry.sha256:
-                    raise BundleError(f"{comp_id}: {name} is not the one of the plan; plan again")
+                    raise BundleError(say("bnd.build.other", component=comp_id, name=name))
                 continue
             if planned.local is None:
                 continue
             got = copy_hashed(planned.local, files / staged_name(comp_id, name))
             if got != planned.entry.sha256:
-                raise BundleError(f"{comp_id}: the {planned.entry.role} file changed since the plan; plan again")
+                raise BundleError(say("bnd.build.changed", component=comp_id, role=planned.entry.role))
         data = dump_manifest(manifest)
         msha = sha256_bytes(data)
         texts = {"manifest.json": data, "steps.tsv": render_steps(manifest, msha).encode("ascii"),
@@ -1708,11 +1676,10 @@ def build_bundle(plan: BundlePlan, store: BundleStore, signer: Any, *, ledger: A
         if needs_root(manifest):
             from orchestrator.runtime.bundle.root_helper import target_of
             if helper.target != target_of(manifest.board.arch):
-                raise BundleError(f"llmcf-install was built for {helper.target}, the board runs "
-                                  f"{manifest.board.arch}")
+                raise BundleError(say("bnd.build.arch", target=helper.target, board=manifest.board.arch))
             got = copy_hashed(Path(helper.path), tmp / ROOT_HELPER_FILE)
             if got != helper.sha256:
-                raise BundleError("llmcf-install changed since it was built; build the bundle again")
+                raise BundleError(say("bnd.build.helper"))
             (tmp / f"{ROOT_HELPER_FILE}.sig").write_text(signer.sign_file(tmp / ROOT_HELPER_FILE), encoding="ascii")
             (tmp / ROOT_HELPER_RECORD).write_text(json.dumps({"version": helper.version, "target": helper.target,
                                                               "sha256": got}, indent=2, sort_keys=True) + "\n",

@@ -15,6 +15,7 @@ from orchestrator.remote import gate
 from orchestrator.runtime.device import board_ops  # noqa: F401 - defines every board operation
 from orchestrator.runtime.device import launcher, measure, steps
 from orchestrator.runtime.device.remote import RemoteShell, verify_on_device
+from orchestrator.utils.said import say
 
 POSIX = pytest.mark.skipif(os.name != "posix", reason="the start script and the fake board need a POSIX shell")
 
@@ -96,7 +97,7 @@ def test_a_model_that_does_not_fit_is_said_plainly():
 
 def test_without_a_measurement_nothing_is_guessed(tmp_path):
     assert measure.board_limits(tmp_path, "0123456789abcdef") is None
-    assert measure.ai_facts(None) == {"measured": False, "reason": measure.NOT_MEASURED}
+    assert measure.ai_facts(None) == {"measured": False, "reason": say(measure.NOT_MEASURED)}
     assert "not been measured" in measure.person_lines(None, "en")[0]
     assert "noch nicht vermessen" in measure.person_lines(None, "de")[0]
 

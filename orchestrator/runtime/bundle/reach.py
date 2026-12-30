@@ -34,6 +34,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from orchestrator.utils.said import say
+
 ROUTES_SCHEMA = "llmcf-gateway-routes/1"
 ROUTES_FILE = "routes.json"
 MAX_TABLE_BYTES = 64 * 1024
@@ -334,9 +336,10 @@ class Table:
 
     def lines(self) -> List[str]:
         """The table for the person: one line per route."""
-        return [f"{r.method} {r.path}" + (f" ({r.match})" if r.match else "")
-                + f" -> {engine} {r.upstream_path} ({r.protocol}, up to {r.max_body_kb} KB, {r.timeout_s} s"
-                + (", stream" if r.stream else "") + ")" for r, engine in self.routes]
+        return [say("bnd.reach.route_stream" if r.stream else "bnd.reach.route",
+                    route=f"{r.method} {r.path}" + (f" ({r.match})" if r.match else ""), engine=engine,
+                    path=r.upstream_path, protocol=r.protocol, limit=r.max_body_kb, seconds=r.timeout_s)
+                for r, engine in self.routes]
 
 
 def make_table(engines: List[Engine], routes: List[Tuple[Route, str]]) -> Table:

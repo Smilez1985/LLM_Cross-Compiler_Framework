@@ -22,6 +22,8 @@ from orchestrator.runtime.bundle import gate_ops  # noqa: F401 - defines bundle-
 from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.generator import BuiltBundle, BundleError, BundleStore
 from orchestrator.runtime.bundle.installer import SIGNED_FILES
+from orchestrator.utils.said import joined
+from orchestrator.utils.said import say as sentence
 
 JOB_TIMEOUT = 4 * 3600      # copying and checking several GB on a slow board
 JOB_POLL = 3.0
@@ -47,11 +49,13 @@ class BoardRun:
 
     def lines(self) -> List[str]:
         out = [f"{line['state']} {line['step']} {line['what']}".strip() for line in self.report.lines]
-        out.append(f"result: {self.report.result or 'no answer'} ({self.report.changed} changed)"
-                   + (f" - {self.report.detail}" if self.report.detail else ""))
+        result = self.report.result or sentence("bnd.gwstate.no_answer")
+        out.append(sentence("bnd.run.result_detail", result=result, changed=self.report.changed,
+                            detail=self.report.detail)
+                   if self.report.detail else sentence("bnd.run.result", result=result, changed=self.report.changed))
         for comp, facts in sorted(self.gateway.items()):
-            out.append(f"gateway {comp}: " + " ".join(f"{k}={v}" for k, v in sorted(facts.items())
-                                                      if k not in ("fingerprint",)))
+            out.append(sentence("bnd.gwstate.line", gateway=comp, state=" ".join(
+                f"{k}={v}" for k, v in sorted(facts.items()) if k != "fingerprint")))
         return out + self.notes
 
 
@@ -102,8 +106,7 @@ def check_gateway(shell: Any, built: BuiltBundle, mode: str = "complete", *, sto
             known = pins.get(comp)
             if known and known != fp:
                 entry["state"] = "certificate changed"
-                notes.append(f"gateway {comp}: its TLS certificate is not the one pinned at the first check; the pin "
-                             "is kept (a board made again needs its pin removed by removing the bundle's record)")
+                notes.append(sentence("bnd.run.certificate", gateway=comp))
             else:
                 pins[comp] = fp
                 entry["pinned"] = True
@@ -120,11 +123,10 @@ def _facts(shell: Any, built: BuiltBundle):
     from orchestrator.runtime.device.remote import RemoteError, read_facts
     facts = read_facts(shell)
     if facts.uid == 0:
-        raise RemoteError("the SSH user on the board is root: the bundle installs as an unprivileged account (root "
-                          "actions go through llmcf-install)")
+        raise RemoteError(sentence("bnd.run.as_root"))
     want = built.manifest.board.arch
     if want != "unknown" and facts.arch and facts.arch != want:
-        raise RemoteError(f"the board runs {facts.arch}, but the bundle is for {want}: plan it again for this board")
+        raise RemoteError(sentence("bnd.run.arch", board=facts.arch, bundle=want))
     return facts
 
 
@@ -133,7 +135,7 @@ def _new_folder(shell: Any, root: str) -> str:
     res = shell.run(gate.script("staging-create", root))
     folder = res.out.strip()
     if res.status != 0 or not folder.startswith(root + "/" + gate.STAGING_PREFIX):
-        raise RemoteError(f"could not make a folder for the bundle on the board (exit {res.status})")
+        raise RemoteError(sentence("bnd.run.no_folder", status=res.status))
     return folder
 
 
@@ -182,7 +184,7 @@ def _send(shell: Any, staging: str, uploads: List[Tuple[str, Path, str]], say: C
         remote = f"{staging}/{name}"
         if _on_board(shell, remote, sha):
             continue
-        say(f"uploading {name} ...")
+        say(sentence("bnd.run.uploading", name=name))
         shell.upload(path, remote, sha)
 
 
@@ -222,41 +224,39 @@ def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[B
     sent. BundleError or RemoteError with the reason; the installer's own refusals are in the report."""
     from orchestrator.utils.helpers import sha256_file
     if action not in inst.ACTIONS + inst.KEPT_ACTIONS:
-        raise BundleError(f"not an installer action: {action}")
+        raise BundleError(sentence("bnd.run.not_action", action=action))
     facts = _facts(shell, built)
     root = facts.root
     bid = built.bundle_id
     from orchestrator.runtime.device.board_root import signs_in_as_own
     closed = _only_for_own_account(built) if action in inst.ACTIONS and signs_in_as_own(shell) else []
     if closed:
-        raise BundleError(f"the framework signs in to this board as its own account, and {', '.join(closed)} would lie "
-                          "in that account's home, where neither you nor the engines' account may run it: build the "
-                          "bundle with its root actions and autostart for these components. Nothing was changed")
+        raise BundleError(sentence("bnd.run.own_account", components=', '.join(closed)))
     if action in inst.KEPT_ACTIONS:
         _sweep(shell, store, device_id, bid,
                keep=(store.boards(bid).get(device_id) or {}).get("staging", "") if store is not None and device_id
                else "")
-        say("asking the installer the board kept ...")
+        say(sentence("bnd.run.asking"))
         folder = _new_folder(shell, root)
         status, log = _job(shell, folder, gate.job("bundle-kept", action, bid), "bundle")
         run = BoardRun(action, status, inst.report(log))
         if action == "status" and gateway_components(built):
-            say("checking the gateway on the board ...")
+            say(sentence("bnd.run.checking"))
             run.gateway, notes = check_gateway(shell, built, gateway, store=store, device_id=device_id)
             run.notes.extend(notes)
         return run
     if store is not None:
         problems = store.check(built)
         if problems:
-            raise BundleError("the stored bundle is not the one that was built: " + "; ".join(problems[:5]))
+            raise BundleError(sentence("bnd.run.changed", why=joined(problems[:5], "semicolon")))
     staging = ""
     known = (store.boards(bid).get(device_id) or {}).get("staging", "") if store is not None and device_id else ""
     if known and posixpath.dirname(known) == root and shell.run(gate.script("dir-exists", known), again=True).status == 0:
         staging = known
-        say("continuing in the upload folder of the last deploy ...")
+        say(sentence("bnd.run.continuing"))
     _sweep(shell, store, device_id, bid, keep=staging)
     if not staging:
-        say("making an upload folder on the board ...")
+        say(sentence("bnd.run.making"))
         staging = _new_folder(shell, root)
     if store is not None and device_id:
         from orchestrator.utils.process_identity import owner_label
@@ -269,7 +269,7 @@ def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[B
         res = shell.run(gate.script("file-write-private", f"{staging}/{name}.sig"), stdin=[sig], again=True)
         if res.status != 0:
             from orchestrator.runtime.device.remote import RemoteError
-            raise RemoteError(f"the signature of {name} could not be written on the board (exit {res.status})")
+            raise RemoteError(sentence("bnd.run.signature", name=name, status=res.status))
     payload = [(name, path, entry.sha256) for name, path, entry in built.payload()]
     if action in ("plan", "apply") and payload:
         # what the board holds in place already (the signed installer's own status, which changes nothing) is not
@@ -277,7 +277,7 @@ def run_bundle(shell: Any, built: BuiltBundle, action: str, *, store: Optional[B
         installed = _installed_files(shell, root, staging, bid)
         payload = [item for item in payload if item[0] not in installed]
     _send(shell, staging, payload, say)
-    say(f"running the installer on the board ({action}) ...")
+    say(sentence("bnd.run.installer", action=action))
     folder = _new_folder(shell, root)
     status, log = _job(shell, folder, gate.job("bundle-run", staging, action, bid), "bundle")
     run = BoardRun(action, status, inst.report(log), staging=staging)
@@ -311,7 +311,7 @@ def helper_sha256(built: BuiltBundle) -> str:
     from orchestrator.utils.helpers import sha256_file
     path = built.file(inst.ROOT_HELPER_FILE)
     if not path.is_file():
-        raise BundleError(f"bundle {built.bundle_id} carries no llmcf-install")
+        raise BundleError(sentence("bnd.run.no_helper", bundle=built.bundle_id))
     return sha256_file(path)
 
 
@@ -326,13 +326,13 @@ def run_root(shell: Any, built: BuiltBundle, action: str, *, password: str = "",
     for a password and nothing ran, not-ready that the board's root readiness (readiness.py) is not there: llmcf-install
     runs only from its fixed root-owned place, with this bundle's sha256 (helper_sha256)."""
     if action not in inst.ROOT_ACTIONS:
-        raise BundleError(f"not an action of llmcf-install: {action}")
+        raise BundleError(sentence("bnd.run.not_root_action", action=action))
     if not built.needs_root:
-        raise BundleError(f"bundle {built.bundle_id} has no root actions (llmcf-install is not part of it)")
+        raise BundleError(sentence("bnd.run.no_root", bundle=built.bundle_id))
     if any(ch in password for ch in "\r\n\0"):
-        raise BundleError("the password holds a character sudo never takes")
+        raise BundleError(sentence("bnd.run.password"))
     _facts(shell, built)
-    say(f"running llmcf-install on the board as root ({action}) ...")
+    say(sentence("bnd.run.root", action=action))
     res = shell.run(gate.script("bundle-root", action, built.bundle_id, helper_sha256(built)),
                     stdin=[(password + "\n").encode("utf-8")], timeout=JOB_TIMEOUT, step="bundle")
     return BoardRun("root-" + action, int(getattr(res, "status", 3)), inst.report(getattr(res, "out", "")))

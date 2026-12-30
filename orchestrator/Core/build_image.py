@@ -45,6 +45,7 @@ from orchestrator.utils.locality import BUILD_SOURCE_SETTINGS
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import said_of, say
 
 # The build arguments that say where the image's sources come from, never what they are: they stay out of the image's
 # INPUTS_LABEL, so an image built online is found offline and the other way round (the pins are in the other args).
@@ -723,7 +724,7 @@ def _room(folder: Path, needed: int, what: str) -> None:
         return
     refused = refusal([check], what)
     if refused is not None:
-        raise ImageTransferError(str(refused), "insufficient_resources", refused.next)
+        raise ImageTransferError(said_of(refused), "insufficient_resources", refused.next)
 
 
 @dataclass(frozen=True)
@@ -761,7 +762,7 @@ def export_image(framework: Any, target: str, dest: Path, *, actor: str, image: 
     if not dest.parent.is_dir():
         raise ImageTransferError("The folder of the file does not exist.", "invalid_value",
                                  "Choose an existing folder.")
-    _room(dest.parent, info.size, "the export of the build container image")
+    _room(dest.parent, info.size, say("disk.for.image_export"))
     partial = dest.with_name(dest.name + ".partial")
     try:
         digest = save_image(client.images.get(info.image_id or info.tags[0]), partial)
@@ -954,7 +955,7 @@ def _docker_room(client: Any, needed: int) -> None:
     except Exception:  # noqa: BLE001
         return
     if root and os.path.isabs(root) and Path(root).exists():
-        _room(Path(root), needed, "the import of the build container image")
+        _room(Path(root), needed, say("disk.for.image_import"))
 
 
 __all__ = ["CONTEXT_SOURCES", "ExportResult", "ImageInfo", "ImagePlan", "ImageSource", "ImageTransferError",

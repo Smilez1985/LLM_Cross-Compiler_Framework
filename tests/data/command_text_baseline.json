@@ -29,7 +29,7 @@
  },
  "orchestrator/Core/disk_plan.py": {
   "command": 2,
-  "menu_path": 1
+  "menu_path": 0
  },
  "orchestrator/Core/ditto_manager.py": {
   "command": 4,

@@ -842,3 +842,117 @@ def test_a_pasted_key_a_wrong_code_and_a_failed_scan_say_why_in_german():
     assert "hat sich GEÄNDERT" in german(HostKeyChanged("board", 22))
     scan = DeviceScanError(say("pair.scan.probe", host="board", error=say("pair.probe.timeout", seconds="30")), "probe")
     assert german(scan) == "Die Probe auf board schlug fehl: keine Antwort innerhalb von 30 s"
+
+
+def test_every_reason_and_missing_piece_of_the_root_readiness_is_german():
+    from orchestrator.runtime.bundle import readiness as rd
+    told = {f"why {word}": rd.reason_text(word) for word in rd.REASONS}
+    told.update({f"missing {piece}": rd.missing_text(piece) for piece in rd.MISSING_PIECES})
+    for word, text in told.items():
+        shown = in_language(text, "de")
+        assert not text.startswith("harn.") and shown != text and "{" not in text + shown, word
+    assert rd.reason_text("a-newer-word") == "the board gave no answer the framework knows"
+    assert rd.FIXED_HELPER in rd.missing_text("helper-update") and rd.DROPIN in rd.missing_text("dropin")
+
+
+def test_the_plan_and_the_result_of_the_root_readiness_are_german():
+    from orchestrator.runtime.bundle import readiness as rd
+    bare = rd.Readiness(sudo="no", rootway="none", su="yes", signers="none", account="ok", helper="absent", dropin="no",
+                        family="debian", managers=("apt-get",))
+    plan = rd.plan_lines(bare, version="1.0.0")
+    assert "Install sudo with the board's package manager" in plan[0]
+    assert plan and all(in_language(line, "de") != line for line in plan)
+    done = rd.SetupDone(False, "sudoers", ("sudo", "helper"), ("helper",))
+    assert done.text() == ("The board's root readiness could not be set up: visudo did not accept the sudo rule; it "
+                           "was not moved in. Done before it stopped: sudo installed, llmcf-install at "
+                           f"{rd.FIXED_HELPER} replaced.")
+    assert in_language(done.text(), "de") == (
+        "Die Root-Bereitschaft des Boards ließ sich nicht einrichten: visudo hat die sudo-Regel nicht angenommen; sie "
+        f"wurde nicht abgelegt. Vor dem Abbruch erledigt: sudo installiert, llmcf-install unter {rd.FIXED_HELPER} "
+        "ersetzt.")
+    gone = rd.RemoveDone(True, removed=("dropin", "helper"))
+    assert in_language(gone.text(), "de") == f"Entfernt: {rd.DROPIN}, {rd.FIXED_HELPER}."
+    declined = in_language(rd.declined_text("voice", "board", bare), "de")
+    assert declined.startswith("Nichts wurde eingerichtet.") and "das Board hat kein sudo" in declined
+
+
+def test_a_refused_harness_and_its_archive_say_why_in_german(tmp_path):
+    from orchestrator.runtime.bundle import harness as hz
+    from orchestrator.utils import archives
+    from orchestrator.utils.ext4_read import Ext4, Ext4Error
+    with pytest.raises(hz.HarnessError) as wrong:
+        hz.check_spec(hz.HarnessSpec(id="X", title="Demo", kind="folder", location=str(tmp_path), installer="i.sh"))
+    assert german(wrong.value).startswith("id: 2 bis 40 Kleinbuchstaben")
+    with pytest.raises(archives.UnsafeArchive) as outside:
+        archives.relative("a/../../b")
+    assert str(outside.value) == "Security: a path out of the folder in the archive: a/../../b"
+    assert german(outside.value) == "Sicherheit: ein Pfad im Archiv, der aus dem Ordner hinausführt: a/../../b"
+    assert german(archives.PasswordNeeded(wrong=True)) == "das Passwort stimmt nicht"
+    image = tmp_path / "x.img"
+    image.write_bytes(bytes(4096))
+    with pytest.raises(Ext4Error) as empty:
+        Ext4(image, 0, 4096)
+    assert german(empty.value) == "dort ist kein Dateisystem ext2/3/4"
+
+
+def test_the_head_of_a_harness_report_is_in_the_window_s_language():
+    from orchestrator.runtime.bundle import harness_run as hr
+    state = hr.RunState(bundle_id="voice", component="agent", harness="demo", run="r1", mode="dry",
+                        tree_sha256="0" * 64, status="ended", exit_code=0)
+    assert hr.report_lines(state, None) == [
+        "Harness demo (dry) run r1 of bundle voice, component agent: ended, exit code 0"]
+    assert hr.report_lines(state, None, "de") == [
+        "Harness demo (dry), Lauf r1 von Bundle voice, Bestandteil agent: beendet, Exit-Code 0"]
+
+
+def test_a_call_that_does_not_fit_on_the_disk_is_refused_in_german():
+    from orchestrator.Core.disk_plan import DiskCheck, refusal
+    gb = 1000 ** 3
+    check = DiskCheck(["bundle store"], 8 * gb, int(1.5 * gb), 100 * gb, 2 * gb, 3 * gb, "disk", [], gb)
+    refused = refusal([check], say("disk.for.bundle"))
+    assert refused is not None and str(refused).startswith("Not enough disk space for the bundle: bundle store disk: ")
+    shown = german(refused)
+    assert shown.startswith("Nicht genug Speicherplatz für das Bundle: Festplatte (")
+    assert "1,5 GB frei" in shown and "von anderen Aufrufen reserviert" in shown
+    assert "Papierkorb" in shown and "llm-cli trash empty" in shown and "{" not in shown
+
+
+def test_the_plan_of_a_board_bundle_is_german_line_by_line(tmp_path):
+    import test_board_bundle as tbb
+    plan = tbb._plan(tmp_path)
+    english = plan.lines()
+    shown = [in_language(line, "de") for line in english]
+    assert all(isinstance(line, Said) for line in english)
+    assert shown[0] == f"Bundle {plan.bundle_id} für Board {plan.device_id}"
+    assert any(line.startswith("  Speicher: etwa ") for line in shown)
+    assert any(line.startswith("  Prüfung Architektur: bestanden - auf dem Board läuft ") for line in shown)
+    text = "\n".join(shown)
+    assert "  check " not in text and "  note: " not in text and " needed" not in text and "{" not in text
+
+
+def test_why_a_bundle_cannot_be_planned_or_built_is_german(tmp_path):
+    import test_board_bundle as tbb
+
+    from orchestrator.runtime.bundle import generator as gen
+    from orchestrator.runtime.bundle import service
+    from orchestrator.runtime.bundle.manifest import ManifestError, check_value
+    plan = tbb._plan(tmp_path, gen.Selection(blocks=["llm-llama-server"]))
+    assert plan.problems and all(isinstance(problem, Said) for problem in plan.problems)
+    assert any("Wähle die Datei für model" in in_language(problem, "de") for problem in plan.problems)
+    with pytest.raises(ManifestError) as wrong:
+        check_value("port", "abc", name="port")
+    assert german(wrong.value) == "port: port muss eine ganze Zahl sein, nicht 'abc'"
+    with pytest.raises(gen.BundleError) as missing:
+        service.device_profile(tmp_path, "0123456789abcdef")
+    assert german(missing.value) == "Board 0123456789abcdef hat keine gespeicherte Probe; probe es zuerst"
+
+
+def test_what_a_board_bundle_s_last_run_left_is_german():
+    from orchestrator.runtime.bundle import service
+    record = {"lines": [{"state": "failed", "step": "service", "what": "llm"},
+                        {"state": "needs-root", "step": "clock", "what": "llm"}]}
+    assert in_language(service.report_text(record), "de") == "fehlgeschlagen: llm service; braucht root: llm clock"
+    gateway = service.gateway_text({"gateway": {"state": "not running", "tls": "yes", "pinned": True,
+                                                "tokens_per_s": "1.5"}})
+    assert str(gateway) == "gateway gateway: not running, TLS, pinned, 1.5 tokens/s"
+    assert in_language(gateway, "de") == "Gateway gateway: läuft nicht, TLS, festgehalten, 1,5 Token/s"

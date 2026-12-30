@@ -1191,7 +1191,7 @@ class LocalLLMRuntime:
                 with self._lock():
                     for leftover in leftovers():
                         remove_tree(leftover)
-            self._ensure_space(self.root, 2 * asset.download_size, what="unpacking")
+            self._ensure_space(self.root, 2 * asset.download_size, what=say("disk.for.unpacking"))
             archives = fetch_all()
         with self._lock():
             current = up_to_date()  # possibly installed by another process in the meantime
@@ -1311,7 +1311,7 @@ class LocalLLMRuntime:
         from orchestrator.security.http import local_only_session
         return local_only_session(self.settings, "the download")
 
-    def _ensure_space(self, folder: Path, needed: int, what: str = "the download") -> None:
+    def _ensure_space(self, folder: Path, needed: int, what: str = "") -> None:
         self._downloads().ensure_space(folder, needed, what)
 
     def _fetch(self, url: str, dest: Path, size: Optional[int], sha256: Optional[str],

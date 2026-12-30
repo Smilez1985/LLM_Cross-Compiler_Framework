@@ -60,6 +60,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple
 
 from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
+from orchestrator.utils.said import Number, joined, said_of, say
 
 SCHEMA = "llmcf-harness/1"
 KINDS = ("git", "archive", "folder")
@@ -111,41 +112,41 @@ class HarnessSpec:
 def check_spec(spec: HarnessSpec) -> HarnessSpec:
     """The spec, or HarnessError naming the field."""
     if not RE_ID.fullmatch(spec.id or ""):
-        raise HarnessError("id: 2 to 40 lower-case letters, digits and hyphens, starting with a letter")
+        raise HarnessError(say("harn.f.id"))
     if not spec.title or len(spec.title) > 80 or not spec.title.isprintable():
-        raise HarnessError("title: 1 to 80 printable characters")
+        raise HarnessError(say("harn.f.title"))
     if spec.kind not in KINDS:
-        raise HarnessError(f"kind is one of {', '.join(KINDS)}")
+        raise HarnessError(say("harn.f.kind", kinds=', '.join(KINDS)))
     if spec.kind == "git":
         if not RE_GIT_URL.fullmatch(spec.location or "") or "@" in spec.location or ".." in spec.location:
-            raise HarnessError("location: an https link to the repository, without a user name or password")
+            raise HarnessError(say("harn.f.location"))
         if spec.pin is not None and not RE_COMMIT.fullmatch(spec.pin):
-            raise HarnessError("pin: the full 40-character commit")
+            raise HarnessError(say("harn.f.pin_commit"))
         if spec.ref is not None and (not RE_REF.fullmatch(spec.ref) or ".." in spec.ref):
-            raise HarnessError("ref: a branch or tag name")
+            raise HarnessError(say("harn.f.ref"))
     else:
         if spec.ref is not None:
-            raise HarnessError("ref is for a git repository only")
+            raise HarnessError(say("harn.f.ref_git"))
         if spec.kind == "archive" and spec.pin is not None and not RE_SHA256.fullmatch(spec.pin):
-            raise HarnessError("pin: the archive's sha256 (64 hex characters)")
+            raise HarnessError(say("harn.f.pin_sha"))
         if spec.kind == "folder" and spec.pin is not None:
-            raise HarnessError("a folder has no pin; its tree checksum is taken at intake")
+            raise HarnessError(say("harn.f.pin_folder"))
     if spec.image_partition is not None and (spec.kind != "archive" or isinstance(spec.image_partition, bool)
                                              or not isinstance(spec.image_partition, int)
                                              or not 0 <= spec.image_partition < MAX_PARTITIONS):
-        raise HarnessError("image_partition: for a disk image only, the partition's number (0 the first)")
+        raise HarnessError(say("harn.f.partition"))
     if spec.image_path is not None:
         if spec.kind != "archive":
-            raise HarnessError("image_path: for a disk image only, the harness's folder inside the partition")
+            raise HarnessError(say("harn.f.image_path"))
         _check_relative(spec.image_path, "image_path")
     _check_relative(spec.installer, "installer")
     if len(spec.dry_run_args) > MAX_ARGS or not all(RE_ARG.fullmatch(a) for a in spec.dry_run_args):
-        raise HarnessError("dry_run_args: up to 8 options such as --dry-run")
+        raise HarnessError(say("harn.f.dry_run"))
     if spec.assume_yes is not None and not RE_ENV.fullmatch(spec.assume_yes):
-        raise HarnessError("assume_yes: NAME=value, such as CHIMERA_ASSUME_YES=1")
+        raise HarnessError(say("harn.f.assume_yes"))
     if not spec.exit_codes or any(not isinstance(c, int) or not 0 <= c <= 255 or o not in OUTCOMES
                                   for c, o in spec.exit_codes.items()):
-        raise HarnessError("exit_codes: codes 0 to 255, each meaning done or findings")
+        raise HarnessError(say("harn.f.exit_codes"))
     return spec
 
 
@@ -155,7 +156,7 @@ RE_REL = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*")
 def _check_relative(path: str, what: str) -> None:
     p = PurePosixPath(path or "")
     if not RE_REL.fullmatch(path or "") or p.is_absolute() or ".." in p.parts:
-        raise HarnessError(f"{what}: a path inside the harness, such as installer/install.sh")
+        raise HarnessError(say("harn.f.relative", field=what))
 
 
 @dataclass(frozen=True)
@@ -254,28 +255,28 @@ def tree_listing(root: Path, modes: Optional[Modes] = None) -> List[Tuple[str, s
             if stat.S_ISLNK(st.st_mode):
                 target = os.readlink(full)
                 if os.path.isabs(target) or not (full.parent / target).resolve().is_relative_to(root.resolve()):
-                    raise HarnessError(f"{rel}: a link that leaves the harness")
+                    raise HarnessError(say("harn.link_leaves", path=rel))
                 rows.append((rel, "l", target.replace(os.sep, "/") if modes is not None else target))
             elif stat.S_ISREG(st.st_mode) and rel in links:
                 rows.append((rel, "l", links[rel]))
             elif stat.S_ISREG(st.st_mode):
                 size += st.st_size
                 if size > MAX_BYTES:
-                    raise HarnessError(f"the harness is larger than {MAX_BYTES // (1024 * 1024)} MB")
+                    raise HarnessError(say("harn.too_large", mb=MAX_BYTES // (1024 * 1024)))
                 kind = ("x" if rel in executable else "f") if modes is not None else \
                     ("x" if st.st_mode & 0o111 else "f")
                 rows.append((rel, kind, _sha256_file(full)))
             else:
-                raise HarnessError(f"{rel}: not a file (a device or another special file)")
+                raise HarnessError(say("harn.no_file", path=rel))
             if len(rows) > MAX_FILES:
-                raise HarnessError(f"the harness has more than {MAX_FILES} files")
+                raise HarnessError(say("harn.too_many", count=MAX_FILES))
     seen = {r[0] for r in rows}
     for rel, target in links.items():   # a link the host could not write at all
         if rel not in seen and not os.path.lexists(root / rel):
             rows.append((rel, "l", target))
     for rel, kind, target in rows:
         if kind == "l" and rel in links and not _link_inside(rel, target):
-            raise HarnessError(f"{rel}: a link that leaves the harness")
+            raise HarnessError(say("harn.link_leaves", path=rel))
     return sorted(rows)
 
 
@@ -311,7 +312,7 @@ def pack(tree: Path, tree_sha: str, *, make: bool = True) -> Tuple[Path, str, in
     tree = Path(tree)
     rows = stored_listing(tree)
     if tree_sha256(rows) != tree_sha:
-        raise HarnessError("the stored tree does not match what was taken in; take the harness in again")
+        raise HarnessError(say("harn.tree_retake"))
     out = tree.parent / PACK_FILE
     record = tree.parent / (PACK_FILE + ".sha256")
     if out.is_file() and record.is_file():
@@ -319,7 +320,7 @@ def pack(tree: Path, tree_sha: str, *, make: bool = True) -> Tuple[Path, str, in
         if RE_SHA256.fullmatch(known) and _sha256_file(out) == known:
             return out, known, out.stat().st_size
     if not make:
-        raise HarnessError("the harness is not packed for a bundle yet; the person's own plan packs it")
+        raise HarnessError(say("harn.not_packed"))
     tmp = tree.parent / f".{PACK_FILE}.{os.getpid()}.tmp"
     try:
         with tarfile.open(tmp, "w", format=tarfile.USTAR_FORMAT) as tf:
@@ -339,7 +340,7 @@ def pack(tree: Path, tree_sha: str, *, make: bool = True) -> Tuple[Path, str, in
                     tf.addfile(info, fh)
     except ValueError as e:   # a name or a link target longer than a plain tar header takes
         tmp.unlink(missing_ok=True)
-        raise HarnessError(f"the harness cannot be packed for the board: {e}") from None
+        raise HarnessError(say("harn.cannot_pack", error=said_of(e))) from None
     sha = _sha256_file(tmp)
     os.replace(tmp, out)
     record.write_text(sha + "\n", encoding="ascii")
@@ -396,21 +397,21 @@ def _set_mode(path: Path, executable: bool) -> None:
 
 def _caps(files: int, size: int) -> None:
     if files > MAX_FILES:
-        raise HarnessError(f"the harness has more than {MAX_FILES} files")
+        raise HarnessError(say("harn.too_many", count=MAX_FILES))
     if size > MAX_BYTES:
-        raise HarnessError(f"the harness is larger than {MAX_BYTES // (1024 * 1024)} MB")
+        raise HarnessError(say("harn.too_large", mb=MAX_BYTES // (1024 * 1024)))
 
 
-def _room(folder: Path, need: int, state_dir: Path, what: str = "the harness take-in") -> None:
+def _room(folder: Path, need: int, state_dir: Path, what: str = "") -> None:
     """The one disk rule for what an extraction writes; HarnessError with its plain reason when it does not fit."""
     from orchestrator.Core.disk_plan import ReservationLedger, refusal, room
     try:
         check = room(folder, need, label="harness take-in", ledger=ReservationLedger(Path(state_dir)))
     except OSError:
         return
-    refused = refusal([check], what)
+    refused = refusal([check], what or say("disk.for.harness"))
     if refused is not None:
-        raise HarnessError(str(refused))
+        raise HarnessError(said_of(refused))
 
 
 def _materialise(dest: Path, path: str, target: str) -> None:
@@ -418,7 +419,7 @@ def _materialise(dest: Path, path: str, target: str) -> None:
     checksum and llmcf-install know no hard links)."""
     full, source = dest / path, dest / target
     if not source.is_file() or source.is_symlink():
-        raise HarnessError(f"{path}: a hard link to an entry that is not a file")
+        raise HarnessError(say("harn.hard_no_file", path=path))
     full.parent.mkdir(parents=True, exist_ok=True)
     tmp = full.with_name(f".{full.name}.llmcf-copy")
     shutil.copyfile(source, tmp)
@@ -434,7 +435,7 @@ def _extract(archive: Path, dest: Path, spec: HarnessSpec, state_dir: Path, pass
     try:
         kind = ar.sniff(archive)
     except OSError as e:
-        raise HarnessError(f"archive: it cannot be read: {e}") from None
+        raise HarnessError(say("harn.arch.unread", error=said_of(e))) from None
     try:
         if kind == "zip":
             if _zip_encrypted(archive) and ar.find_7zip() is not None:
@@ -453,7 +454,7 @@ def _extract(archive: Path, dest: Path, spec: HarnessSpec, state_dir: Path, pass
     except ar.PasswordNeeded as e:
         raise PasswordNeeded(e.wrong) from None
     except (UnsafeArchive, Ext4Error, zipfile.BadZipFile, tarfile.TarError, EOFError, OSError) as e:
-        raise HarnessError(f"the archive cannot be taken in: {e}") from None
+        raise HarnessError(say("harn.arch.not_taken", error=said_of(e))) from None
     raise HarnessError(NOT_READ)
 
 
@@ -477,7 +478,7 @@ def _extract_tar(archive: Path, dest: Path, kind: str) -> _Found:
         regular = {_member(m.name): m.size for m in members if m.isfile()}
         for m in members:
             if m.islnk() and _member(m.linkname) not in regular:
-                raise HarnessError(f"{_member(m.name)}: a hard link to an entry the archive does not have")
+                raise HarnessError(say("harn.arch.hard_missing", path=_member(m.name)))
         _caps(sum(1 for m in members if not m.isdir()),
               sum(m.size if m.isfile() else regular.get(_member(m.linkname), 0) for m in members
                   if m.isfile() or m.islnk()))
@@ -520,9 +521,9 @@ def _extract_zip(archive: Path, dest: Path, password: Optional[str] = None) -> _
         for info in infos:
             target = (dest / info.filename).resolve()
             if info.filename.startswith(("/", "\\")) or not target.is_relative_to(root):
-                raise HarnessError(f"{info.filename}: an archive entry outside the harness")
+                raise HarnessError(say("harn.arch.outside", path=info.filename))
             if stat.S_ISLNK(info.external_attr >> 16):
-                raise HarnessError(f"{info.filename}: a link in a zip archive")
+                raise HarnessError(say("harn.arch.zip_link", path=info.filename))
         if any(i.flag_bits & 0x1 for i in infos):
             if any(i.compress_type == 99 for i in infos):   # WinZip AES
                 raise HarnessError(missing_text("An AES-encrypted zip archive"))
@@ -563,10 +564,9 @@ def _one_file(archive: Path, dest: Path, spec: HarnessSpec, kind: str, *, decomp
     from orchestrator.utils.archives import is_program
     name = _one_file_name(archive) if decompress else archive.name
     if not RE_REL.fullmatch(name) or "/" in name or name in (".", ".."):
-        raise HarnessError(f"a harness of one file keeps its file's name, and {name!r} is not one the framework "
-                           "takes: rename the file to letters, digits, '.', '_' and '-'")
+        raise HarnessError(say("harn.one.name", name=repr(name)))
     if spec.installer != name:
-        raise HarnessError(f"installer: a harness of one file is that file itself: give the installer {name}")
+        raise HarnessError(say("harn.one.installer", name=name))
     if archive.stat().st_size > MAX_BYTES:
         _caps(1, archive.stat().st_size)
     dest.mkdir(parents=True, exist_ok=True)
@@ -574,7 +574,7 @@ def _one_file(archive: Path, dest: Path, spec: HarnessSpec, kind: str, *, decomp
     if decompress:
         _decompress(archive, kind, target)
         if not is_program(target):
-            raise HarnessError("archive: a compressed file that holds neither a tar archive nor a script or a program")
+            raise HarnessError(say("harn.one.neither"))
     else:
         shutil.copyfile(archive, target)
     _set_mode(target, True)
@@ -622,13 +622,12 @@ def _extract_7zip(archive: Path, dest: Path, spec: HarnessSpec, kind: str, state
             listed = ar.list_archive(exe, archive, password)
         except UnsafeArchive as e:
             if kind == "zstd":
-                raise HarnessError(f"a zstd-compressed file: {e} (this Python reads zstd from 3.14 on; a newer 7-Zip "
-                                   "reads it too)") from None
+                raise HarnessError(say("harn.arch.zstd", error=said_of(e))) from None
             raise
     if ar.is_partition_listing(listed):
-        raise HarnessError("archive: a disk image inside this file, which is not read this way")
+        raise HarnessError(say("harn.img.inside"))
     if spec.image_partition not in (None, 0) and kind != "disk":
-        raise HarnessError("image_partition: this file has one file system and no partitions to choose from")
+        raise HarnessError(say("harn.img.one_fs"))
     total = ar.check_caps(listed, max_files=MAX_FILES, max_bytes=MAX_BYTES)
     _room(dest.parent, total, state_dir)
     if kind == "zstd":   # one stream: a tar inside, or the harness's one file
@@ -636,18 +635,17 @@ def _extract_7zip(archive: Path, dest: Path, spec: HarnessSpec, kind: str, state
         ar.extract(exe, archive, stream, listed, password=password)
         files = [e for e in listed if e.kind == "file"]
         if len(files) != 1:
-            raise HarnessError("archive: a zstd file that holds more than one stream")
+            raise HarnessError(say("harn.arch.zstd_streams"))
         inner = stream / files[0].path
         if _holds_tar(inner):
             return replace(_extract_tar(inner, dest, "tar"), format="tar+zstd")
         name = _one_file_name(archive)
         if not RE_REL.fullmatch(name) or "/" in name:
-            raise HarnessError(f"a harness of one file keeps its file's name, and {name!r} is not one the "
-                               "framework takes: rename the file to letters, digits, '.', '_' and '-'")
+            raise HarnessError(say("harn.one.name", name=repr(name)))
         if spec.installer != name:
-            raise HarnessError(f"installer: a harness of one file is that file itself: give the installer {name}")
+            raise HarnessError(say("harn.one.installer", name=name))
         if not ar.is_program(inner):
-            raise HarnessError("archive: a compressed file that holds neither a tar archive nor a script or a program")
+            raise HarnessError(say("harn.one.neither"))
         dest.mkdir(parents=True, exist_ok=True)
         os.replace(inner, dest / name)
         _set_mode(dest / name, True)
@@ -667,7 +665,7 @@ def _extract_7zip(archive: Path, dest: Path, spec: HarnessSpec, kind: str, state
                     with open(full, "rb") as fh:
                         target = fh.read(4096).decode("utf-8", errors="replace")
             if not ar.link_inside(entry.path, target):
-                raise HarnessError(f"{entry.path}: a link that leaves the harness")
+                raise HarnessError(say("harn.link_leaves", path=entry.path))
             links[entry.path] = target
         elif entry.kind in ("file", "hardlink"):
             if entry.kind == "hardlink":
@@ -714,10 +712,10 @@ def _extract_disk(archive: Path, dest: Path, spec: HarnessSpec, state_dir: Path,
             found = _extract_7zip(archive, dest, spec, "disk", state_dir, password)
             return replace(found, read=whole, whole=whole)
     if len(parts) > MAX_PARTITIONS:
-        raise HarnessError(f"the disk image has more than {MAX_PARTITIONS} partitions")
+        raise HarnessError(say("harn.img.many", count=MAX_PARTITIONS))
     if spec.image_partition is not None:
         if spec.image_partition >= len(parts):
-            raise HarnessError(f"image_partition: the image has {len(parts)} partitions (0 to {len(parts) - 1})")
+            raise HarnessError(say("harn.img.count", count=len(parts), last=len(parts) - 1))
         parts = [parts[spec.image_partition]]
     read = 0
     matches: List[Tuple[Any, str]] = []
@@ -729,9 +727,8 @@ def _extract_disk(archive: Path, dest: Path, spec: HarnessSpec, state_dir: Path,
                 matches.append((part, root))
             read += fs.read_bytes
     if len(matches) > 1:
-        where = "; ".join(f"partition {p.number}, folder {r or '/'}" for p, r in matches[:5])
-        raise HarnessError(f"the disk image holds {spec.installer} more than once ({where}); name the partition "
-                           "(image_partition) and the folder (image_path) to take")
+        where = joined([say("harn.img.place", number=p.number, folder=r or "/") for p, r in matches[:5]], "semicolon")
+        raise HarnessError(say("harn.img.several", installer=spec.installer, where=where))
     if matches:
         part, root = matches[0]
         with e4.Ext4(archive, part.offset, part.size) as fs:
@@ -740,8 +737,7 @@ def _extract_disk(archive: Path, dest: Path, spec: HarnessSpec, state_dir: Path,
         return replace(found, read=read, whole=whole, format="disk:ext")
     others = [p for p in parts if not e4.is_ext(archive, p.offset)]
     if not others:
-        raise HarnessError(f"no partition of the disk image holds {spec.installer} (it has "
-                           f"{len(e4.partitions(archive)) or 1})")
+        raise HarnessError(say("harn.img.none", installer=spec.installer, count=len(e4.partitions(archive)) or 1))
     return _seven_partition(archive, dest, spec, state_dir, password, others, read, whole)
 
 
@@ -755,11 +751,12 @@ def _ext_roots(fs, spec: HarnessSpec, number: int) -> List[str]:
             inst = fs.lookup(f"{spec.image_path}/{spec.installer}")
         except Ext4Error:
             if spec.image_partition is not None:
-                raise HarnessError(f"image_path: {spec.image_path}/{spec.installer} is not a file in partition "
-                                   f"{number} of the disk image") from None
+                raise HarnessError(say("harn.img.path", folder=spec.image_path, installer=spec.installer,
+                                       number=number)) from None
             return []
         if folder.kind != "dir" or inst.kind != "file":
-            raise HarnessError(f"image_path: {spec.image_path}/{spec.installer} is not a file in partition {number}")
+            raise HarnessError(say("harn.img.path_part", folder=spec.image_path, installer=spec.installer,
+                                   number=number))
         return [spec.image_path]
     first = spec.installer.split("/", 1)[0]
     found: List[str] = []
@@ -771,8 +768,7 @@ def _ext_roots(fs, spec: HarnessSpec, number: int) -> List[str]:
             continue
         seen.add(number_ino)
         if len(seen) > MAX_SEARCH_DIRS:
-            raise HarnessError(f"the search for {spec.installer} read {MAX_SEARCH_DIRS} folders of partition {number}"
-                               " without an end; name the folder (image_path)")
+            raise HarnessError(say("harn.img.search", installer=spec.installer, count=MAX_SEARCH_DIRS, number=number))
         entries = fs.entries(fs.inode(number_ino))
         names = {name for name, _n, _t in entries}
         if first in names:
@@ -800,11 +796,11 @@ def _ext_tree(fs, root: str, dest: Path, state_dir: Path) -> _Found:
     while stack:
         rel, ino = stack.pop()
         if ino.number in seen:
-            raise HarnessError(f"{rel}: a folder reached twice (a damaged or crafted image)")
+            raise HarnessError(say("harn.img.twice", path=rel))
         seen.add(ino.number)
         for name, number, _ftype in sorted(fs.entries(ino)):
             if "/" in name or "\\" in name or "\0" in name:
-                raise HarnessError(f"{rel}/{name}: a name this framework does not take")
+                raise HarnessError(say("harn.img.name", folder=rel, name=name))
             path = f"{rel}/{name}" if rel else name
             if not rel and name == "lost+found" and not root:
                 continue
@@ -814,13 +810,13 @@ def _ext_tree(fs, root: str, dest: Path, state_dir: Path) -> _Found:
             elif child.kind == "link":
                 target = fs.link_target(child)
                 if not link_inside(path, target):
-                    raise HarnessError(f"{path}: a link that leaves the harness")
+                    raise HarnessError(say("harn.link_leaves", path=path))
                 links[path] = target
             elif child.kind == "file":
                 plan.append((path, child))
                 total += child.size
             else:
-                raise HarnessError(f"{path}: not a file (a device or another special file)")
+                raise HarnessError(say("harn.no_file", path=path))
             _caps(len(plan) + len(links), total)
     _room(dest.parent, total, state_dir)
     dest.mkdir(parents=True, exist_ok=True)
@@ -836,7 +832,7 @@ def _ext_tree(fs, root: str, dest: Path, state_dir: Path) -> _Found:
                 executable.append(path)
             _set_mode(full, bit)
     except Ext4Error as e:
-        raise HarnessError(f"the disk image cannot be read: {e}") from None
+        raise HarnessError(say("harn.img.unread", error=said_of(e))) from None
     if not NO_EXEC_BIT:
         for path, target in links.items():
             (dest / path).parent.mkdir(parents=True, exist_ok=True)
@@ -869,7 +865,7 @@ def _seven_partition(archive: Path, dest: Path, spec: HarnessSpec, state_dir: Pa
             unread.append(f"{part.number} (7-Zip does not list it)")
             continue
         _room(dest.parent, part.size, state_dir,
-              f"reading partition {part.number} of the disk image ({format_size(part.size, 'en')})")
+              say("disk.for.partition", number=part.number, size=Number(format_size(part.size, "en"))))
         folder = dest.parent / f"partition-{part.number}"
         ar.extract(exe, archive, folder, listed, only=[entry.raw], password=password)
         read += part.size
@@ -877,19 +873,18 @@ def _seven_partition(archive: Path, dest: Path, spec: HarnessSpec, state_dir: Pa
             inner = ar.list_archive(exe, folder / entry.path)
         except UnsafeArchive as e:
             if spec.image_partition is not None:
-                raise HarnessError(f"partition {part.number} of the disk image cannot be taken in: {e}") from None
-            unread.append(f"{part.number} ({e})")
+                raise HarnessError(say("harn.img.not_taken", number=part.number, error=said_of(e))) from None
+            unread.append(say("harn.img.unread_one", number=part.number, error=said_of(e)))
             inner = None
         if inner is not None and (spec.image_partition is not None or _holds_installer(inner, spec.installer)):
             if chosen is not None:
-                raise HarnessError(f"image_partition: partitions {chosen[0]} and {part.number} of the disk image "
-                                   f"both hold {spec.installer}; name the one to take (its number, 0 the first)")
+                raise HarnessError(say("harn.img.both", first=chosen[0], second=part.number, installer=spec.installer))
             chosen = (part.number, folder / entry.path, inner)
         else:
             remove_tree(folder, label="a partition of the disk image")
     if chosen is None:
-        more = f"; partitions that could not be read: {', '.join(unread)}" if unread else ""
-        raise HarnessError(f"no partition of the disk image holds {spec.installer}{more}")
+        more = say("harn.img.unread_more", parts=joined(unread, "comma")) if unread else ""
+        raise HarnessError(say("harn.img.no_part", installer=spec.installer, more=more))
     found = _extract_7zip(chosen[1], dest, spec, "disk", state_dir, password, listed=chosen[2])
     return replace(found, read=read, whole=whole, format="disk")
 
@@ -910,7 +905,7 @@ def _git_modes(git, folder: Path, args: List[str]) -> Modes:
     try:
         out = git(args, cwd=folder).stdout
     except SourceError as e:
-        raise HarnessError(f"the modes of the harness's files cannot be read from git: {e}") from None
+        raise HarnessError(say("harn.git.modes", error=said_of(e))) from None
     executable: List[str] = []
     links: Dict[str, str] = {}
     for entry in (out or "").split("\0"):
@@ -925,7 +920,7 @@ def _git_modes(git, folder: Path, args: List[str]) -> Modes:
             try:
                 links[path] = os.readlink(full) if os.path.islink(full) else full.read_text(encoding="utf-8")
             except OSError:
-                raise HarnessError(f"{path}: a link in the repository that cannot be read") from None
+                raise HarnessError(say("harn.git.link", path=path)) from None
     return Modes(tuple(executable), links)
 
 
@@ -950,15 +945,15 @@ def _fetch_git(spec: HarnessSpec, staging: Path, git, offline: bool) -> str:
             ref = spec.ref or "HEAD"
             out = git(["ls-remote", spec.location, ref], timeout=120, offline=offline).stdout.split()
             if not out or not RE_COMMIT.fullmatch(out[0]):
-                raise HarnessError(f"{spec.location} has no branch or tag {ref}")
+                raise HarnessError(say("harn.git.no_ref", repository=spec.location, ref=ref))
             want = out[0]
         git(["fetch", "--quiet", "--depth", "1", spec.location, want], cwd=staging, timeout=600, offline=offline)
         git(["checkout", "--quiet", "--detach", want], cwd=staging)
         head = git(["rev-parse", "HEAD"], cwd=staging).stdout.strip()
     except SourceError as e:
-        raise HarnessError(f"the repository cannot be taken in: {e}") from None
+        raise HarnessError(say("harn.git.not_taken", error=said_of(e))) from None
     if head != want:
-        raise HarnessError(f"the repository gave commit {head[:12]}, not {want[:12]}")
+        raise HarnessError(say("harn.git.other", got=head[:12], want=want[:12]))
     return want
 
 
@@ -985,15 +980,15 @@ def take_in(spec: HarnessSpec, state_dir: Path, *, git=None, offline: bool = Fal
             modes = _git_modes(git, staging, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"])
             from orchestrator.utils.atomic import remove_tree
             if remove_tree(staging / ".git", label="the harness checkout's git folder"):
-                raise HarnessError("the git folder of the harness's checkout could not be removed")
+                raise HarnessError(say("harn.git.folder"))
             tree = staging
         elif spec.kind == "archive":
             archive = Path(spec.location)
             if not archive.is_file():
-                raise HarnessError("archive: the file is not there")
+                raise HarnessError(say("harn.arch.missing"))
             pin = _sha256_file(archive)
             if spec.pin and pin != spec.pin:
-                raise HarnessError("archive: its sha256 is not the one given")
+                raise HarnessError(say("harn.arch.sha"))
             quarantine = staging / "q"
             found = _extract(archive, quarantine, spec, Path(state_dir), password)
             image_read, image_size = found.read, found.whole
@@ -1011,7 +1006,7 @@ def take_in(spec: HarnessSpec, state_dir: Path, *, git=None, offline: bool = Fal
         else:
             folder = Path(spec.location)
             if not folder.is_dir():
-                raise HarnessError("folder: it is not there")
+                raise HarnessError(say("harn.no_folder"))
             shutil.copytree(folder, staging / "t", symlinks=True, ignore=shutil.ignore_patterns(".git"))
             tree = staging / "t"
             modes = None
@@ -1029,7 +1024,7 @@ def take_in(spec: HarnessSpec, state_dir: Path, *, git=None, offline: bool = Fal
         rows = tree_listing(tree, used)
         installer = next((r for r in rows if r[0] == spec.installer), None)
         if installer is None or installer[1] == "l":
-            raise HarnessError(f"installer: {spec.installer} is not a file in the harness")
+            raise HarnessError(say("harn.no_installer", installer=spec.installer))
         digest = tree_sha256(rows)
         pin = pin or digest
         size = sum((tree / r[0]).stat().st_size for r in rows if r[1] != "l")
@@ -1041,7 +1036,7 @@ def take_in(spec: HarnessSpec, state_dir: Path, *, git=None, offline: bool = Fal
             (final / MODES_FILE).write_text(json.dumps(modes.record(), indent=2, sort_keys=True) + "\n",
                                             encoding="utf-8")
         if tree_sha256(tree_listing(final / TREE_DIR, used)) != digest:
-            raise HarnessError("the stored tree does not match what was taken in")
+            raise HarnessError(say("harn.tree"))
         taken = TakenIn(spec=spec, pin=pin, tree_sha256=digest, files=len(rows), size=size, path=final / TREE_DIR,
                         derived=derived, content_rule=content_rule, format=fmt, image_read=image_read,
                         image_size=image_size)

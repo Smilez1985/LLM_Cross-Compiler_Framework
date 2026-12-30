@@ -41,6 +41,7 @@ from orchestrator.utils.logging import get_logger
 from orchestrator.utils.logtext import clean_lines
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.fields import dict_field, list_field
+from orchestrator.utils.said import say
 
 MODEL_NEXT = ("Give a Hugging Face repo id (owner/name), or a local model file or a folder with config.json as "
               "<label>:<relative path>.")
@@ -2398,7 +2399,7 @@ class BuildService:
             reservation, _ = ledger.reserve(needs, owner or "person", f"tuning of {plan.model}",
                                             disk_usage=self.disk_usage)
         else:
-            disk_plan.require(disk_plan.check_disk(needs, disk_usage=self.disk_usage), "this tuning run")
+            disk_plan.require(disk_plan.check_disk(needs, disk_usage=self.disk_usage), say("disk.for.tuning"))
         _req, inputs = self._validated(req, local_paths)
         build_request = BuildRequest(
             request_id="", workflow_type=WorkflowType.SIMPLE_CONVERSION, priority=self._priority(priority),

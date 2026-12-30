@@ -35,6 +35,7 @@ from typing import Any, Callable, Dict, List, Optional
 from orchestrator.remote import gate
 from orchestrator.remote.gate import define
 from orchestrator.utils.actors import confirm_channel
+from orchestrator.utils.said import say
 
 logger = logging.getLogger(__name__)
 
@@ -396,17 +397,11 @@ def keep_after_apply(run: Callable[..., Any], state_dir: Optional[Path], device_
 def keep_line(done: ClockRun) -> str:
     """One line for the person about `clock keep`."""
     keep = done.values.get("keep", "")
-    if done.ok and keep == "fake-hwclock":
-        return "The board keeps its last known time across a restart now (fake-hwclock)."
-    if done.ok and keep == "timesyncd":
-        return "The board keeps its last known time across a restart now (systemd-timesyncd's clock file)."
     if done.ok:
-        return "The board has a working clock of its own; nothing to set up."
+        return say({"fake-hwclock": "bnd.clock.hwclock", "timesyncd": "bnd.clock.timesyncd"}.get(keep, "bnd.clock.own"))
     if done.result == "unavailable":
-        return ("The board cannot keep its time across a restart: neither fake-hwclock nor systemd-timesyncd is "
-                "there (llmcf-install's install_package brings fake-hwclock after your yes: the board's packages, from "
-                "its own sources or a board preload).")
-    return f"Keeping the board's time across a restart was not set up: {done.result or 'no answer'} {done.detail}"
+        return say("bnd.clock.cannot")
+    return say("bnd.clock.not_set_up", result=done.result or say("bnd.gwstate.no_answer"), detail=done.detail)
 
 
 def clock_state(state_dir: Path, device_id: str) -> Dict[str, Any]:

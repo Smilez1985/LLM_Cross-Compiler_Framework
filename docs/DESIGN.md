@@ -6056,6 +6056,29 @@ Settled while the sentences of the pairing were built, under the same mandate:
 - **The other ways are named in the same order everywhere:** the offer lists what each choice does once, and the
   refusal takes its lines from there.
 
+Settled while the sentences of the harnesses and the root readiness were built, under the same mandate:
+
+- **The plan of the root readiness is read line by line in the person's language** before their yes, and its result
+  names what was done even when it stopped half way.
+- **An archive or a disk image says why it is refused in the same words everywhere:** the readers
+  (`orchestrator/utils/archives.py`, `orchestrator/utils/ext4_read.py`) carry their own sentences, and the harness only
+  says what it was doing.
+- **What the installer prints stays as it is:** the framework's own lines between its output are in the person's
+  language.
+
+Settled while the refusal for missing disk space and the sentences of the board bundles were built, under the same
+mandate:
+
+- **The one disk rule names the call and the folder as sentences of their own** (`orchestrator/Core/disk_plan.py`): a
+  build, a download, a bundle or a snapshot says in the same words what it needs, what is free and what must stay free,
+  and the trash is named only where emptying it helps.
+- **A bundle's plan is one list of sentences:** its components, checks, notes, warnings and problems are read in the
+  window's language; an AI and the command line get the same plan in English, and an AI's plan still names no path, no
+  address and no account.
+- **A result kept with a board is a state, not a sentence:** the words are chosen when it is shown, so a bundle that ran
+  before the language was changed is read in the new one.
+- **What the installer on the board reports stays as it is**, as with the harnesses.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

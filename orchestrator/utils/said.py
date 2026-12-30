@@ -94,7 +94,8 @@ def unpack(value: Any) -> str:
     values = {str(name): unpack(item) for name, item in kept.items()} if isinstance(kept, dict) else {}
     from orchestrator.utils.localization import placeholders, ui_text
     english = ui_text(key, "en")
-    if english == key or placeholders(english) != placeholders("".join(f"{{{name}}}" for name in values)):
+    wanted = {p for p in placeholders(english) if not (p.startswith("path!:") and p != "path!:")}   # {path:<object>}
+    if english == key or wanted != placeholders("".join(f"{{{name}}}" for name in values)):
         return ""
     return say(key, **values)
 

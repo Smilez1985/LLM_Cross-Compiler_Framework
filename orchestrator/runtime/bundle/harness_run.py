@@ -56,6 +56,8 @@ from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.harness_report import HarnessReport, read_report
 from orchestrator.runtime.bundle.manifest import Component, HarnessPart
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import in_language, said_of
+from orchestrator.utils.said import say as sentence
 
 RUNS_DIR = "runs"
 STATE_FILE = "run.json"
@@ -85,8 +87,6 @@ RUN_QUESTION = ("Run the installer of harness {harness} on board {board} now, as
 DRY_QUESTION = ("Start the dry run of harness {harness} on board {board} (its own {args}), as root through "
                 "llmcf-install? A dry run should change nothing; the framework watches it all the same.")
 STOP_QUESTION = "Stop the installer of harness {harness} on board {board} now? What it did so far stays."
-NOT_READY_NEXT = ("Set up the board's root readiness for bundle {bundle} first (its Prepare root step), then apply "
-                  "the bundle's root actions, which place the harness.")
 READY_QUESTION = ("Set up the root readiness of board {board} for bundle {bundle} now, as listed above? The harness "
                   "runs only through it. It changes only what is missing, as root once; nothing else on the board is "
                   "changed.")
@@ -179,23 +179,22 @@ def harness_component(built: Any, component: Optional[str] = None) -> Component:
     if component:
         comps = [c for c in comps if c.id == component]
     if not comps:
-        raise HarnessRunError(f"bundle {built.bundle_id} has no harness component"
-                              + (f" {component}" if component else ""),
-                              "Build a bundle with the block harness-agent and its variable harness set to the "
-                              "harness's id.")
+        raise HarnessRunError(sentence("harn.run.no_component_named", bundle=built.bundle_id, component=component)
+                              if component else sentence("harn.run.no_component", bundle=built.bundle_id),
+                              sentence("harn.run.no_component_next"))
     if len(comps) > 1:
-        raise HarnessRunError(f"bundle {built.bundle_id} has several harness components; name one: "
-                              + ", ".join(c.id for c in comps))
+        raise HarnessRunError(sentence("harn.run.several", bundle=built.bundle_id,
+                                       names=", ".join(c.id for c in comps)))
     if built.manifest.mode != "full" or not any(a.action == "run_harness" and a.component == comps[0].id
                                                 for a in built.manifest.root_actions):
-        raise HarnessRunError(f"bundle {built.bundle_id} lets no harness run (no root action run_harness)")
+        raise HarnessRunError(sentence("harn.run.not_allowed", bundle=built.bundle_id))
     return comps[0]
 
 
 def harness_part(comp: Component) -> HarnessPart:
     """The harness of a component harness_component found (DESIGN round 140): it chose only components with one."""
     if comp.harness is None:
-        raise HarnessRunError(f"component {comp.id} carries no harness")
+        raise HarnessRunError(sentence("harn.run.no_harness", component=comp.id))
     return comp.harness
 
 
@@ -221,10 +220,10 @@ def _call(shell: Any, built: Any, action: str, component: str, run: str, value: 
     out = getattr(res, "out", "") or ""
     report = inst.report(out)
     if report.result == "not-ready":
-        raise HarnessRunError(report.detail or "the board's root readiness is not set up",
-                              NOT_READY_NEXT.format(bundle=built.bundle_id), "not-ready")
+        raise HarnessRunError(report.detail or sentence("harn.run.not_ready"),
+                              sentence("harn.run.not_ready_next", bundle=built.bundle_id), "not-ready")
     if report.result in ("refused", "failed") or (report.result == "" and getattr(res, "status", 1) != 0):
-        raise HarnessRunError(report.detail or f"llmcf-install did not answer (exit {getattr(res, 'status', '?')})",
+        raise HarnessRunError(report.detail or sentence("harn.run.silent", status=getattr(res, "status", "?")),
                               "", report.result or "failed")
     return report, out
 
@@ -250,15 +249,13 @@ def start_run(shell: Any, built: Any, component: Optional[str], mode: str, *, st
     """Starts the harness installer on the board (harness-start, after the person's yes in the CLI or the window):
     the run's state is kept on this computer first, so it can always be attached to again."""
     if mode not in inst.HARNESS_MODES:
-        raise HarnessRunError(f"not a mode of a harness run: {mode} (dry, run or run-yes)")
+        raise HarnessRunError(sentence("harn.run.mode", mode=mode))
     comp = harness_component(built, component)
     part = harness_part(comp)
     if mode == "dry" and not part.dry_run_args:
-        raise HarnessRunError(f"harness {part.id} names no dry run of its own; the report before is what the bundle "
-                              "says about it")
+        raise HarnessRunError(sentence("harn.run.no_dry", harness=part.id))
     if mode == "run-yes" and not part.assume_yes:
-        raise HarnessRunError(f"bundle {built.bundle_id} carries no assume-yes switch of harness {part.id} (that is "
-                              "the person's opt-in when the bundle is built); its questions are answered live")
+        raise HarnessRunError(sentence("harn.run.no_yes", bundle=built.bundle_id, harness=part.id))
     state = RunState(bundle_id=built.bundle_id, component=comp.id, run=run_name(mode, now), mode=mode,
                      harness=part.id, tree_sha256=part.tree_sha256, device_id=device_id, started=_now())
     save_state(state_dir, state)
@@ -297,15 +294,15 @@ class Follower:
             elif line.startswith("llmcf-harness: data"):
                 data = line[len("llmcf-harness: data"):].strip()
         if status is None:
-            raise HarnessRunError("the board's answer to reading the installer's output did not read")
+            raise HarnessRunError(sentence("harn.run.output"))
         try:
             chunk = base64.b64decode(data or "", validate=True)
         except ValueError:
-            raise HarnessRunError("the installer's output came back damaged; attach again") from None
+            raise HarnessRunError(sentence("harn.run.damaged")) from None
         new_offset = int(status.group(3))
         if len(chunk) != int(status.group(4)) or new_offset != self.state.offset + len(chunk):
             # (an offset the board clamped: a log that is shorter than what was read before, never in a real run)
-            raise HarnessRunError("the installer's output on the board does not continue where it was read")
+            raise HarnessRunError(sentence("harn.run.gap"))
         if chunk:
             self.log.parent.mkdir(parents=True, exist_ok=True)
             with open(self.log, "ab") as fh:
@@ -332,7 +329,7 @@ def answer_run(shell: Any, built: Any, state: RunState, line: str) -> None:
     argument; never kept, never in the audit log)."""
     if len(line) > MAX_ANSWER or any(ch in line for ch in "\r\n\0") or \
             any(ord(ch) < 32 and ch != "\t" for ch in line):
-        raise HarnessRunError("an answer is one line of plain text")
+        raise HarnessRunError(sentence("harn.run.answer"))
     _call(shell, built, "harness-answer", state.component, state.run, stdin=[(line + "\n").encode("utf-8")],
           again=False)
 
@@ -365,10 +362,10 @@ def records_index(shell: Any, built: Any, state: RunState) -> List[RecordFile]:
         if line.startswith("llmcf-harness: record "):
             m = _RE_RECORD.fullmatch(line[len("llmcf-harness: "):].strip())
             if m is None or m.group(2) not in _RECORD_NAMES:
-                raise HarnessRunError("the board's index of the records did not read")
+                raise HarnessRunError(sentence("harn.run.index"))
             files.append(RecordFile(int(m.group(1)), m.group(2), int(m.group(3)), m.group(4)))
     if not files or len({f.name for f in files}) != len(files) or len({f.number for f in files}) != len(files):
-        raise HarnessRunError("the board's index of the records did not read")
+        raise HarnessRunError(sentence("harn.run.index"))
     return files
 
 
@@ -404,15 +401,15 @@ def _part(shell: Any, built: Any, state: RunState, rec: RecordFile, offset: int,
         elif line.startswith("llmcf-harness: data"):
             data = line[len("llmcf-harness: data"):].strip()
     if head is None:
-        raise HarnessRunError("the board's answer to reading a part of the records did not read")
+        raise HarnessRunError(sentence("harn.run.part"))
     try:
         chunk = base64.b64decode(data or "", validate=True)
     except ValueError:
-        raise HarnessRunError("a part of the records came back damaged; read the report again") from None
+        raise HarnessRunError(sentence("harn.run.part_damaged")) from None
     if (int(head.group(1)), int(head.group(2))) != (rec.number, offset) or not chunk or \
             len(chunk) != int(head.group(3)) or len(chunk) > length or \
             hashlib.sha256(chunk).hexdigest() != head.group(4):
-        raise HarnessRunError("a part of the records came back damaged; read the report again")
+        raise HarnessRunError(sentence("harn.run.part_damaged"))
     return chunk
 
 
@@ -445,10 +442,9 @@ def fetch_records(shell: Any, built: Any, state: RunState, *, state_dir: Path, p
                          disk_usage=disk_usage)
         except OSError:
             check = None
-        refused = refusal([check], "the harness run's records") if check is not None else None
+        refused = refusal([check], sentence("disk.for.records")) if check is not None else None
         if refused is not None:
-            raise HarnessRunError(str(refused), "Free space on this computer, then read the report again: what "
-                                                "arrived stays and the rest is read on from there.", "disk")
+            raise HarnessRunError(said_of(refused), sentence("harn.run.disk_next"), "disk")
     for rec in files:
         path = folder / rec.name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -466,8 +462,7 @@ def fetch_records(shell: Any, built: Any, state: RunState, *, state_dir: Path, p
             with open(folder / rec.name, "wb"):
                 pass
             _save_index(folder, files, complete=False)
-            raise HarnessRunError(f"the record {rec.name} did not arrive whole (its sha256 differs); read the report "
-                                  "again: it is read anew")
+            raise HarnessRunError(sentence("harn.run.record", name=rec.name))
     _save_index(folder, files, complete=True)
     return folder
 
@@ -514,8 +509,7 @@ def report_on_board(open_session: Callable[[], Any], built: Any, state: RunState
             if tries >= reconnects or getattr(e, "kind", "") == "stopped":
                 raise
             tries += 1
-            say(f"the connection to the board dropped while the records came; reading on from what arrived "
-                f"({tries}/{reconnects})")
+            say(sentence("harn.run.dropped_records", tries=tries, most=reconnects))
         finally:
             close = getattr(session, "close", None)
             if callable(close):
@@ -576,8 +570,7 @@ def follow_on_board(open_session: Callable[[], Any], built: Any, state: RunState
             if cancelled() or tries >= reconnects or getattr(e, "kind", "") == "stopped":
                 raise
             tries += 1
-            say(f"the connection to the board dropped; attaching again from byte {state.offset} "
-                f"({tries}/{reconnects}) - the installer goes on there")
+            say(sentence("harn.run.dropped", offset=state.offset, tries=tries, most=reconnects))
         finally:
             close = getattr(session, "close", None)
             if callable(close):
@@ -624,8 +617,8 @@ def ready_plan(open_session: Callable[[], Any], built: Any, *, mode: Any = "priv
     from orchestrator.runtime.bundle import readiness, service
     found = service.readiness_on_board(open_session, built)
     version = str((getattr(built, "root_helper", None) or {}).get("version", ""))
-    problem = "" if found.ready else (found.problem(mode) or (readiness.REASONS["no-signer"]
-                                                                if "signers" in found.missing() else ""))
+    problem = "" if found.ready else (found.problem(mode) or (readiness.reason_text("no-signer")
+                                                    if "signers" in found.missing() else ""))
     return ReadyPlan(found, tuple(readiness.plan_lines(found, version=version, mode=mode)), problem)
 
 
@@ -654,7 +647,7 @@ def ready_setup(open_session: Callable[[], Any], built: Any, plan: ReadyPlan, *,
         _audit_ready(audit, actor, built, plan, "unchanged", READY_THERE)
         return readiness.SetupDone(True)
     if plan.problem:
-        raise HarnessRunError(f"The board's root readiness cannot be set up here: {plan.problem}.",
+        raise HarnessRunError(sentence("harn.run.no_ready", problem=plan.problem),
                               readiness.declined_text(built.bundle_id, built.manifest.board.device_id, plan.found))
     _audit_ready(audit, actor, built, plan, "approved" if approved else "declined",
                  "the person's answer to setting up the board's root readiness for a harness run: "
@@ -682,13 +675,14 @@ def plain_output(chunk: bytes) -> str:
 def report_lines(state: RunState, rep: Optional[HarnessReport], lang: str = "en") -> List[str]:
     """The run for the person: its state, then the report (harness_report.render) when it was read."""
     from orchestrator.runtime.bundle.harness_report import render
-    head = (f"Harness {state.harness} ({state.mode}) run {state.run} of bundle {state.bundle_id}, component "
-            f"{state.component}: {state.status}" + (f", exit code {state.exit_code}" if state.exit_code is not None
-                                                      else ""))
-    return [head] + (render(rep, lang).splitlines() if rep is not None else [])
+    head = sentence("harn.run.head", harness=state.harness, mode=state.mode, run=state.run, bundle=state.bundle_id,
+                    component=state.component, status=sentence(f"harn.run.is_{state.status}"))
+    if state.exit_code is not None:
+        head = sentence("harn.run.head_code", head=head, code=state.exit_code)
+    return [in_language(head, lang)] + (render(rep, lang).splitlines() if rep is not None else [])
 
 
-__all__ = ["DRY_QUESTION", "Follower", "HarnessRunError", "NOT_READY_NEXT", "PART_SIZE", "PERSON_ONLY",
+__all__ = ["DRY_QUESTION", "Follower", "HarnessRunError", "PART_SIZE", "PERSON_ONLY",
            "READY_AFTER", "READY_DECLINED", "READY_QUESTION", "READY_THERE", "RUN_QUESTION", "ReadyPlan", "RecordFile",
            "RunState", "STOP_QUESTION", "answer_run", "collect_report", "fetch_records", "follow_on_board",
            "harness_component", "list_runs", "load_state", "on_board", "plain_output", "ready_plan", "ready_setup",

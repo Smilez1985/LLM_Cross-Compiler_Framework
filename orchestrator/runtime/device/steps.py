@@ -533,7 +533,7 @@ def limits_facts(report: Any) -> Dict[str, Any]:
     data = getattr(check, "data", None) if check is not None else None
     if isinstance(data, dict) and isinstance(data.get("limits"), dict):
         return dict(data["limits"])
-    return {"measured": False, "reason": getattr(check, "detail", "") or NOT_MEASURED}
+    return {"measured": False, "reason": getattr(check, "detail", "") or say(NOT_MEASURED)}
 
 
 def record_heat(state_dir: Path, device_id: str, heat: Any) -> None:

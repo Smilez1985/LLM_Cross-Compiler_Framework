@@ -6483,6 +6483,28 @@ Beim Bau der Sätze des Koppelns unter demselben Mandat festgelegt:
 - **Die anderen Wege stehen überall in derselben Reihenfolge:** Das Angebot sagt einmal, was jede Wahl tut, und die
   Ablehnung nimmt ihre Zeilen von dort.
 
+Beim Bau der Sätze der Harnesse und der Root-Bereitschaft unter demselben Mandat festgelegt:
+
+- **Den Plan der Root-Bereitschaft liest die Person Zeile für Zeile in ihrer Sprache**, bevor sie Ja sagt, und sein
+  Ergebnis nennt, was erledigt wurde, auch wenn es auf halbem Weg anhielt.
+- **Ein Archiv oder Disk-Image sagt überall mit denselben Worten, warum es abgelehnt wird:** Die Leser
+  (`orchestrator/utils/archives.py`, `orchestrator/utils/ext4_read.py`) tragen ihre eigenen Sätze, und der Harness sagt
+  nur, was er gerade tat.
+- **Was der Installer ausgibt, bleibt, wie es ist:** Die eigenen Zeilen des Frameworks zwischen seiner Ausgabe stehen
+  in der Sprache der Person.
+
+Beim Bau der Ablehnung bei fehlendem Speicherplatz und der Sätze der Board-Bundles unter demselben Mandat festgelegt:
+
+- **Die eine Speicherplatz-Regel nennt Aufruf und Ordner als eigene Sätze** (`orchestrator/Core/disk_plan.py`): Ein
+  Build, ein Download, ein Bundle oder ein Schnappschuss sagt mit denselben Worten, was er braucht, was frei ist und was
+  frei bleiben muss, und der Papierkorb wird nur genannt, wo sein Leeren hilft.
+- **Der Plan eines Bundles ist eine Liste von Sätzen:** Seine Bestandteile, Prüfungen, Hinweise, Warnungen und Probleme
+  stehen in der Sprache des Fensters; eine KI und die Kommandozeile bekommen denselben Plan auf Englisch, und der Plan
+  einer KI nennt weiterhin keinen Pfad, keine Adresse und kein Konto.
+- **Ein Ergebnis, das bei einem Board aufgehoben wird, ist ein Zustand, kein Satz:** Die Worte entstehen erst beim
+  Anzeigen, so steht auch ein Bundle, das vor dem Wechsel der Sprache lief, in der neuen.
+- **Was der Installer auf dem Board meldet, bleibt, wie es ist**, wie bei den Harnessen.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

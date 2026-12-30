@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from orchestrator.gui.boards_window import BoardSteps, _exec, _form_dialog
 from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language, joined
 
 if TYPE_CHECKING:
     from orchestrator.runtime.bundle.blocks import BlockCatalog
@@ -296,8 +297,9 @@ class BundleWindow(BoardSteps, QDialog):
         chosen = self.selected_bundle()
         self.tbl_store.setRowCount(len(self.rows))
         for r, row in enumerate(self.rows):
-            last = "; ".join(f"{d}: {b['last']}" + (f" ({b['gateway']})" if b.get("gateway") else "")
-                             + (f" [{b['report']}]" if b.get("report") else "")
+            last = "; ".join(f"{d}: {b['last']}"
+                             + (f" ({in_language(b['gateway'], self.lang)})" if b.get("gateway") else "")
+                             + (f" [{in_language(b['report'], self.lang)}]" if b.get("report") else "")
                              for d, b in row["boards"].items()) or self._t("boards.dash")
             cells = (row["bundle_id"], row["device_id"],
                      ", ".join(f"{c['id']} ({c['block']})" for c in row["components"]), row["mode"],
@@ -478,10 +480,14 @@ class BundleWindow(BoardSteps, QDialog):
             return plan
         return work
 
+    def _lines(self, lines: List[str]) -> str:
+        """The core's lines in the window's language."""
+        return "\n".join(in_language(line, self.lang) for line in lines)
+
     def _show_plan(self, plan: Any) -> None:
         from orchestrator.runtime.bundle import service
         self.output.clear()
-        self._say("\n".join(plan.lines() + service.engines_lines(plan, self.lang)))
+        self._say(self._lines(plan.lines()) + "\n" + "\n".join(service.engines_lines(plan, self.lang)))
 
     def _on_plan(self) -> None:
         work = self._plan_step()
@@ -595,7 +601,7 @@ class BundleWindow(BoardSteps, QDialog):
         if action == "apply" or (then is not None and action == service.CHANGING_ACTIONS["apply"]):
             revoked = service.revoked_blocks(built, *self._sources())   # nothing is sent (service.revoked_blocks)
             if revoked:
-                self._info(self._t("bundle.revoked", reason=one_line("; ".join(revoked))), "warning")
+                self._info(self._t("bundle.revoked", reason=one_line(joined(revoked, "semicolon"))), "warning")
                 return
         opener = self._opener(built)
         if opener is None:
@@ -608,7 +614,7 @@ class BundleWindow(BoardSteps, QDialog):
                                         say=self._progress, gateway=gateway)
 
         def done(run: Any) -> None:
-            self._say("\n".join(run.lines()))
+            self._say(self._lines(run.lines()))
             if run.staging and action == "apply":
                 self._say(self._t("bundle.staging"))
             self.reload()
@@ -650,7 +656,7 @@ class BundleWindow(BoardSteps, QDialog):
             def done(run: Any) -> None:
                 if run.report.result == "not-ready":
                     # llmcf-install runs only from its fixed root-owned place: the board's root readiness first
-                    self._say("\n".join(run.lines()))
+                    self._say(self._lines(run.lines()))
                     if not ask_first:
                         # the read-only status never sets anything up (the CLI's status: a note only)
                         self._say(self._t("bundle.ready.status_unread"))
@@ -664,7 +670,7 @@ class BundleWindow(BoardSteps, QDialog):
                     return
                 if run.report.needs_password and not pw:
                     if not service.password_allowed(self._mode()):
-                        self._info(service.ENTERPRISE_NO_PASSWORD, "warning")
+                        self._info(one_line(service.enterprise_no_password()), "warning")
                         return
                     typed = self._ask_password()
                     if not typed:
@@ -672,7 +678,7 @@ class BundleWindow(BoardSteps, QDialog):
                         return
                     run_step(what, typed, after)
                     return
-                self._say("\n".join(run.lines()))
+                self._say(self._lines(run.lines()))
                 after(run, pw)
 
             self._start(self._t("bundle.root.running", action=what), work, done,
@@ -726,12 +732,14 @@ class BundleWindow(BoardSteps, QDialog):
 
         def checked(found: Any) -> None:
             version = str((built.root_helper or {}).get("version", ""))
-            self._say("\n".join(readiness.plan_lines(found, version=version, mode=mode)))
+            self._say("\n".join(in_language(line, self.lang)
+                                for line in readiness.plan_lines(found, version=version, mode=mode)))
             if found.ready:
                 if then is not None:
                     then()
                 return
-            why = found.problem(mode) or ("" if "signers" not in found.missing() else readiness.REASONS["no-signer"])
+            why = found.problem(mode) or (readiness.reason_text("no-signer") if "signers" in found.missing()
+                                              else "")
             if why:
                 self._info(self._t("bundle.ready.cannot", reason=one_line(why)), "warning")
                 return

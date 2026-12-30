@@ -49,6 +49,7 @@ from orchestrator.utils.atomic import remove_tree, replace_file
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.modes import SHARED_READ
+from orchestrator.utils.said import say
 
 FORMAT = "llmcf-model/1"
 KIND = "model"
@@ -425,7 +426,7 @@ def write_archive(framework: Any, plan: ArchivePlan, dest: Path, *, licence_conf
     if need:
         checks.append(room(copy, need, label="models",
                            what="download the model for its archive", ledger=ledger, disk_usage=disk_usage))
-    problem = refusal(checks, "the model archive")
+    problem = refusal(checks, say("disk.for.model_archive"))
     if problem is not None:
         raise problem
     token = HubClient(framework).token() if framework is not None else None
@@ -634,7 +635,8 @@ def prepare_take(framework: Any, path: Path, *, sha256: str = "", trusted: Seque
                                code="exists")
         root = store_root(models)
         problem = refusal([room(root, manifest.total_bytes, label="models", what="take in the model archive",
-                                ledger=_ledger(framework), disk_usage=disk_usage)], "the model archive")
+                                ledger=_ledger(framework), disk_usage=disk_usage)],
+                          say("disk.for.model_archive"))
         if problem is not None:
             raise problem
         holder = root / QUARANTINE

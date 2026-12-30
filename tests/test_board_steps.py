@@ -21,6 +21,7 @@ from orchestrator.runtime.device import measure, person_steps, steps
 from orchestrator.runtime.device.settings import DeploySettings, SettingsError
 from orchestrator.runtime.device.trusted import TrustedDevice
 from orchestrator.runtime.profile import ProfileStore
+from orchestrator.utils.said import say
 from test_device_runtime import (DEVUAN, HOST, LICENCE, PIN, POSIX, RK3566, BoardAudit, FakeDevice,
                                  FakeDeviceExecutor, FakeHostKey, FormatOnlyVerifier, board_builds, plan_for)
 from tests.audit_double import taken
@@ -555,7 +556,7 @@ class TestRuntimeSteps:
         status = steps.runtime_status(tmp_path, "0123456789abcdef", plan)
         assert status == {"device_id": "0123456789abcdef", "planned_build_id": plan.build_id, "built": False,
                           "deployed": None, "current": False,
-                          "limits": {"measured": False, "reason": measure.NOT_MEASURED}}
+                          "limits": {"measured": False, "reason": say(measure.NOT_MEASURED)}}
         DeviceRuntimeStore(tmp_path, "0123456789abcdef").save_record({"build_id": plan.build_id, "install": "user"})
         status = steps.runtime_status(tmp_path, "0123456789abcdef", plan)
         assert status["current"] is True and status["deployed"]["install"] == "user"

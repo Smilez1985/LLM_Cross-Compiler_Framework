@@ -258,11 +258,12 @@ def take_over(models_dir: Path, files: List[OldFile], *, ledger: Any = None, sto
             result.skipped.append((file, "conflict"))
     need = sum(f.size for f in todo)
     problem = refusal([room(models_dir, need, label="models", what=WHAT, ledger=ledger, disk_usage=disk_usage)],
-                      "the take-over")
+                      say("disk.for.take_over"))
     if problem is not None:
         raise problem
     reservation = reserve_space(ledger, models_dir, need, owner, "Hugging Face take-over", need_label="models",
-                                what=WHAT, key=f"take-over/{models_dir}", disk_usage=disk_usage, call="the take-over")
+                                what=WHAT, key=f"take-over/{models_dir}", disk_usage=disk_usage, 
+                                call=say("disk.for.take_over"))
     listed: Dict[Tuple[str, str], Any] = {}
     try:
         for index, file in enumerate(todo):

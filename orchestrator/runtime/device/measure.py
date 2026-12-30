@@ -49,6 +49,7 @@ from orchestrator.remote.gate import define
 from orchestrator.runtime.device.launcher import LIMITS_REL
 from orchestrator.runtime.server_policy import (KV_CACHE_TYPES, LOOPBACK, POSIX_CLEARED_PATH, SERVER_FIXED,
                                                 check_server_command, posix_cleared_env)
+from orchestrator.utils.said import in_language, say
 
 SCHEMA = "llm-framework.board-limits/1"
 MEASURE_VERSION = 1
@@ -395,13 +396,11 @@ def derive(m: Measurement, kv_chosen: Optional[str] = None) -> BoardLimits:
                                               f"{total} MiB RAM (at least {RESERVE_MIN_MIB} MiB) plus the measured "
                                               f"swing of the free memory at rest ({swing} MiB)"}
     if not total or not available:
-        return BoardLimits(False, "the board did not show its memory", reasons=reasons, **common)
+        return BoardLimits(False, say("bnd.meas.no_memory"), reasons=reasons, **common)
     per_kib = _kib_per_token(m.steps)
     if per_kib is None:
         started = [s.ctx for s in m.steps if s.up]
-        why = ("the server did not start with this model on the board" if not started else
-               "the server started at one context step only")
-        return BoardLimits(False, why + f" ({usable} MiB usable): try a smaller model or quantization",
+        return BoardLimits(False, say("bnd.meas.one_step" if started else "bnd.meas.no_start", usable=usable),
                            reasons=reasons, **common)
     first = next(s for s in m.steps if s.up)
     measured_factor = KV_TYPE_FACTORS[m.kv_measured]
@@ -435,10 +434,8 @@ def derive(m: Measurement, kv_chosen: Optional[str] = None) -> BoardLimits:
     limits = BoardLimits(ctx >= CTX_MIN, "", base_mib=base, kv_bytes_per_token=int(per_token),
                          f16_bytes_per_token=int(f16_per_token), kv_cache=kind, kv_why=kv_why, ctx=ctx,
                          cache_ram_mib=cache, need_mib=need, reasons=reasons, **common)
-    limits.reason = (f"{ctx} tokens fit next to the model ({base} MiB), {kind} KV cache, {cache} MiB prompt cache, "
-                     f"{reserve} MiB kept free" if limits.fits else
-                     f"the model ({base} MiB) leaves room for only {ctx} tokens of the {usable} MiB usable: try a "
-                     "smaller model or quantization")
+    limits.reason = (say("bnd.meas.fits", ctx=ctx, model=base, kv=kind, cache=cache, reserve=reserve) if limits.fits
+                     else say("bnd.meas.no_fit", model=base, ctx=ctx, usable=usable))
     return limits
 
 
@@ -565,23 +562,21 @@ def board_limits(state_dir: Path, device_id: str, kv_chosen: Optional[str] = Non
     return derive(m, kv_chosen) if m is not None else None
 
 
-NOT_MEASURED = ("this board has not been measured yet: run the benchmark on the board once (it measures the board's "
-                "memory with the model); no board limit is ever guessed")
+NOT_MEASURED = "bnd.meas.not_measured"   # a key of utils/l10n_bundle_steps.py: no board limit is ever guessed
 
 
 def person_lines(limits: Optional[BoardLimits], lang: Optional[str] = None) -> List[str]:
     """The measured limits in plain words for the person (English or German)."""
     de = (lang or "").lower().startswith("de")
     if limits is None:
-        return [("Dieses Board ist noch nicht vermessen: lass einmal den Benchmark auf dem Board laufen (er misst den "
-                 "Speicher des Boards mit dem Modell); ein Board-Grenzwert wird nie geraten.") if de else
-                NOT_MEASURED[0].upper() + NOT_MEASURED[1:] + "."]
+        text = in_language(say(NOT_MEASURED), "de" if de else "en")
+        return [text[0].upper() + text[1:] + "."]
     if de:
         lines = [f"Gemessen am {limits.measured_at}: {limits.total_mib} MiB RAM, {limits.available_mib} MiB frei in "
                  f"Ruhe, {limits.reserve_mib} MiB bleiben frei (Reserve), {limits.usable_mib} MiB nutzbar."]
         lines.append(f"Kontext {limits.ctx} Token, KV-Cache {limits.kv_cache}, Prompt-Cache {limits.cache_ram_mib} "
                      f"MiB, der Server braucht {limits.need_mib} MiB." if limits.fits else
-                     f"Das Modell passt nicht: {limits.reason}")
+                     f"Das Modell passt nicht: {in_language(limits.reason, 'de')}")
         if limits.throttled:
             lines.append("Das Board hat unter Last den Takt gesenkt (Hitze oder Strom).")
         return lines
@@ -596,7 +591,7 @@ def person_lines(limits: Optional[BoardLimits], lang: Optional[str] = None) -> L
 
 
 def ai_facts(limits: Optional[BoardLimits]) -> Dict[str, Any]:
-    return limits.ai_facts() if limits is not None else {"measured": False, "reason": NOT_MEASURED}
+    return limits.ai_facts() if limits is not None else {"measured": False, "reason": say(NOT_MEASURED)}
 
 
 __all__ = ["BoardLimits", "CTX_STEPS", "Idle", "LIMITS_REL", "MEASURE_VERSION", "MeasureRequest", "Measurement",

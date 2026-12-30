@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.utils.file_lock import file_lock
-from orchestrator.utils.said import in_language, said_of
+from orchestrator.utils.said import Number, in_language, joined, said_of, say
 
 if TYPE_CHECKING:
     from orchestrator.utils.next_steps import NextStep
@@ -108,6 +108,26 @@ def gb(value: float) -> str:
     return f"{value / GB:.1f} GB"
 
 
+def _size(value: float) -> str:
+    """gb() for a sentence: with the decimal sign of the language it is read in."""
+    return Number(gb(value))
+
+
+# The words a check is labelled with (DiskNeed.label, room's `label`); their names in a sentence are disk.at.<word>.
+PLACES = ("cache", "output", "models", "download", "archive", "target", "destination", "build", "packs",
+          "knowledge snapshots", "bundle store", "harness take-in", "harness records")
+
+
+def _where(labels: List[str]) -> str:
+    """The folders a check stands for, as the person reads them ("cache and output")."""
+    names = [say(f"disk.at.{label.replace(' ', '_').replace('-', '_')}") if label in PLACES else label
+             for label in labels]
+    where = names[0] if names else ""
+    for name in names[1:]:
+        where = say("disk.at.two", first=where, second=name)
+    return where
+
+
 def reserve_for(disk_total: int, standing: bool = False) -> int:
     if standing:
         return max(STANDING_RESERVE_MIN, int(disk_total * STANDING_RESERVE_SHARE))
@@ -172,13 +192,18 @@ class DiskCheck:
         return "tight" if self.after < 2 * self.reserve else "enough"
 
     def sentence(self) -> str:
-        where = " and ".join(self.labels)
-        others = f", {gb(self.reserved_by_others)} reserved by other calls" if self.reserved_by_others else ""
-        verdict = {"enough": "enough", "tight": "enough, but tight",
-                   "does_not_fit": "not enough"}[self.verdict]
-        trash = f" ({gb(self.trash_bytes)} more after emptying the trash)" if self.trash_bytes else ""
-        return (f"needs about {gb(self.needed)} on the {where} disk (estimate); {gb(self.free)} free{trash}{others}, "
-                f"{gb(self.reserve)} kept free: {verdict}")
+        return say("disk.rule.sentence", needed=_size(self.needed), where=_where(self.labels), free=_size(self.free),
+                   trash=say("disk.rule.more_from_trash", size=_size(self.trash_bytes)) if self.trash_bytes else "",
+                   others=self._others(), reserve=_size(self.reserve), verdict=say(f"disk.rule.{self.verdict}"))
+
+    def short(self, estimate: bool = False) -> str:
+        """The numbers of a disk that cannot hold its part (`estimate`: its size is an estimate)."""
+        return say("disk.rule.short", where=_where(self.labels),
+                   needed=say("disk.rule.needed_estimate" if estimate else "disk.rule.needed", size=_size(self.needed)),
+                   free=_size(self.free), others=self._others(), reserve=_size(self.reserve))
+
+    def _others(self) -> str:
+        return say("disk.rule.others", size=_size(self.reserved_by_others)) if self.reserved_by_others else ""
 
     @property
     def fits_after_emptying_the_trash(self) -> bool:
@@ -395,15 +420,14 @@ def refusal(checks: List[DiskCheck], what: str, estimate: bool = False) -> Optio
     try:
         require(checks, what=what, estimate=estimate)
     except InsufficientSpace as e:
-        from orchestrator.utils.localization import ui_text
         short = [c for c in checks if not c.fits]
         others = [c for c in short if held_by_others(c)]
         if others:
             reserved = gb(sum(c.reserved_by_others for c in others))
-            e.args = (f"{e} {ui_text('disk.no_room.reserved', 'en', reserved=reserved)}",)
+            e.args = (joined([said_of(e), say("disk.no_room.reserved", reserved=Number(reserved))]),)
             e.next = RESERVED_NEXT_AI.format(reserved=reserved)
         else:
-            e.args = (f"{e} {ui_text('action.free_disk', 'en')}",)
+            e.args = (joined([said_of(e), say("action.free_disk")]),)
         from orchestrator.utils.next_steps import as_next_steps
         e.steps = as_next_steps((["build.history"] if others else [])
                                 + (["trash.show"] if any(c.trash_bytes for c in short) else []))
@@ -449,22 +473,19 @@ def person_reason(error: BaseException, lang: Optional[str] = None) -> str:
     return person_text(checks, lang) if checks else in_language(said_of(error), lang)
 
 
-def require(checks: List[DiskCheck], what: str = "this build", estimate: bool = True) -> None:
+def require(checks: List[DiskCheck], what: str = "", estimate: bool = True) -> None:
     """InsufficientSpace with the numbers when a file system cannot hold its part plus the reserve; `what` names the
-    call in the message ("this build", "the download"); `estimate` marks the sizes as estimates (a build's are)."""
+    call in the message ("the download"; "": this build); `estimate` marks the sizes as estimates (a build's are)."""
     short = [c for c in checks if not c.fits]
     if short:
-        detail = "; ".join(f"{' and '.join(c.labels)} disk: {gb(c.needed)} needed"
-                           + (" (estimate)" if estimate else "") + f", {gb(c.free)} free"
-                           + (f", {gb(c.reserved_by_others)} reserved by other calls" if c.reserved_by_others else "")
-                           + f", {gb(c.reserve)} must stay free" for c in short)
+        text = say("disk.rule.refused", what=what or say("disk.for.build"),
+                   detail=joined([c.short(estimate) for c in short], "semicolon"))
         trash = [c for c in short if c.trash_bytes]
         if trash:
             fits = all(c.fits_after_emptying_the_trash for c in short)
-            detail += (f". The trash holds {gb(sum(c.trash_bytes for c in trash))} there"
-                       + (": emptying it would make room" if fits else "")
-                       + " (only the person empties it: File > Trash... or 'llm-cli trash empty')")
-        raise InsufficientSpace(f"Not enough disk space for {what}: {detail}.", checks)
+            text = joined([text, say("disk.rule.trash_fits" if fits else "disk.rule.trash",
+                                     size=_size(sum(c.trash_bytes for c in trash)), command="llm-cli trash empty")])
+        raise InsufficientSpace(text, checks)
 
 
 # --- the reservation ledger ----------------------------------------------------------------------------------------

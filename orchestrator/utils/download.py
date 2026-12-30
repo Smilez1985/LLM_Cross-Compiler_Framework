@@ -168,10 +168,11 @@ class PinnedDownloader:
             self._session = requests.Session()
         return self._session
 
-    def ensure_space(self, folder: Path, needed: int, what: str = "the download") -> None:
+    def ensure_space(self, folder: Path, needed: int, what: str = "") -> None:
         """Makes `folder` and raises self.error when `needed` more bytes do not fit there: by the caller's disk rule
         (`space`; the refusal's reason code, next step, steps and disk checks go with the error), else SPACE_MARGIN."""
         folder.mkdir(parents=True, exist_ok=True)
+        what = what or say("buildplan.dl.the_download")
         if self.space is not None:
             refusal = self.space(folder, int(needed), what)
             if refusal is not None:

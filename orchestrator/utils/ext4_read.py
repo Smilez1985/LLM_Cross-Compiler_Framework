@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Dict, Iterator, List, Optional, Tuple
 
+from orchestrator.utils.said import say
+
 EXT_MAGIC = 0xEF53
 SECTOR = 512
 
@@ -109,7 +111,7 @@ def partitions(image: Path) -> List[Partition]:
                 continue
             offset, length = start * SECTOR, count * SECTOR
             if offset + length > size or offset == 0:
-                raise Ext4Error("the disk image's partition table names a partition beyond the end of the file")
+                raise Ext4Error(say("harn.ext.table"))
             found.append(Partition(len(found), offset, length, f"0x{kind:02x}"))
         if found and _boot_sector_only(mbr):
             return []   # a FAT file system alone: its boot sector carries 55 AA too
@@ -123,7 +125,7 @@ def _boot_sector_only(mbr: bytes) -> bool:
 def _gpt(fh: BinaryIO, head: bytes, size: int) -> List[Partition]:
     lba, number, entry_size = struct.unpack("<QII", head[72:88])
     if not 128 <= entry_size <= 4096 or number > 1024:
-        raise Ext4Error("the disk image's GPT header is not one this framework reads")
+        raise Ext4Error(say("harn.ext.gpt_header"))
     fh.seek(lba * SECTOR)
     table = fh.read(number * entry_size)
     found: List[Partition] = []
@@ -134,7 +136,7 @@ def _gpt(fh: BinaryIO, head: bytes, size: int) -> List[Partition]:
         first, last = struct.unpack("<QQ", e[32:48])
         offset, length = first * SECTOR, (last - first + 1) * SECTOR
         if last < first or offset + length > size:
-            raise Ext4Error("the disk image's GPT names a partition beyond the end of the file")
+            raise Ext4Error(say("harn.ext.gpt"))
         guid = e[:16]
         text = "%08x-%04x-%04x-%s-%s" % (struct.unpack("<I", guid[:4])[0], struct.unpack("<H", guid[4:6])[0],
                                          struct.unpack("<H", guid[6:8])[0], guid[8:10].hex(), guid[10:16].hex())
@@ -178,21 +180,21 @@ class Ext4:
 
     def _read(self, at: int, size: int) -> bytes:
         if at < 0 or size < 0 or at + size > self.length:
-            raise Ext4Error("the file system points beyond its partition (a damaged or crafted image)")
+            raise Ext4Error(say("harn.ext.beyond"))
         self.fh.seek(self.offset + at)
         data = self.fh.read(size)
         if len(data) != size:
-            raise Ext4Error("the image ends inside the file system")
+            raise Ext4Error(say("harn.ext.ends"))
         self.read_bytes += size
         return data
 
     def _superblock(self) -> None:
         sb = self._read(1024, 1024)
         if struct.unpack_from("<H", sb, 0x38)[0] != EXT_MAGIC:
-            raise Ext4Error("no ext2/3/4 file system there")
+            raise Ext4Error(say("harn.ext.no_fs"))
         log = struct.unpack_from("<I", sb, 0x18)[0]
         if log > 6:
-            raise Ext4Error("the file system's block size is not one this framework reads")
+            raise Ext4Error(say("harn.ext.block_size"))
         self.block_size = 1024 << log
         self.first_data_block = struct.unpack_from("<I", sb, 0x14)[0]
         self.inodes_per_group = struct.unpack_from("<I", sb, 0x28)[0]
@@ -203,8 +205,7 @@ class Ext4:
         missing = [name for bit, name in NOT_READ.items() if self.incompat & bit]
         unknown = self.incompat & ~(READABLE | sum(NOT_READ))
         if missing or unknown:
-            raise Ext4Error("the ext file system uses " + (", ".join(missing) or f"features 0x{unknown:x}")
-                            + ", which this framework does not read")
+            raise Ext4Error(say("harn.ext.features", features=", ".join(missing) or f"0x{unknown:x}"))
         self.is64 = bool(self.incompat & INCOMPAT_64BIT)
         self.desc_size = (struct.unpack_from("<H", sb, 0xFE)[0] or 64) if self.is64 else 32
         blocks = struct.unpack_from("<I", sb, 0x04)[0]
@@ -213,7 +214,7 @@ class Ext4:
         self.blocks_count = blocks
         if not self.inodes_per_group or self.inode_size < 128 or self.desc_size < 32 \
                 or self.inode_size > self.block_size:
-            raise Ext4Error("the ext file system's superblock is damaged")
+            raise Ext4Error(say("harn.ext.superblock"))
         self.groups = (self.inodes_count + self.inodes_per_group - 1) // self.inodes_per_group
         self._tables: Dict[int, int] = {}
 
@@ -229,14 +230,14 @@ class Ext4:
 
     def inode(self, number: int) -> Inode:
         if not 1 <= number <= self.inodes_count:
-            raise Ext4Error(f"an inode number out of range ({number})")
+            raise Ext4Error(say("harn.ext.inode", number=number))
         group, index = divmod(number - 1, self.inodes_per_group)
         raw = self._read(self._inode_table(group) * self.block_size + index * self.inode_size, 128)
         mode = struct.unpack_from("<H", raw, 0)[0]
         size = struct.unpack_from("<I", raw, 0x4)[0] | (struct.unpack_from("<I", raw, 0x6C)[0] << 32)
         flags = struct.unpack_from("<I", raw, 0x20)[0]
         if flags & FL_INLINE_DATA:
-            raise Ext4Error("a file stored inline in its inode, which this framework does not read")
+            raise Ext4Error(say("harn.ext.inline"))
         return Inode(number, mode, size, flags, raw[0x28:0x28 + 60])
 
     # --- the file's blocks --------------------------------------------------------------------------------------------
@@ -250,10 +251,10 @@ class Ext4:
 
     def _extents(self, node: bytes, depth: int) -> List[Tuple[int, int, int]]:
         if depth > MAX_EXTENT_DEPTH:
-            raise Ext4Error("an extent tree deeper than ext4 allows (a damaged or crafted image)")
+            raise Ext4Error(say("harn.ext.extents_deep"))
         magic, entries, _max, tree_depth = struct.unpack_from("<HHHH", node, 0)
         if magic != EXTENT_MAGIC or entries * 12 + 12 > len(node):
-            raise Ext4Error("a damaged extent tree")
+            raise Ext4Error(say("harn.ext.extents"))
         out: List[Tuple[int, int, int]] = []
         for i in range(entries):
             at = 12 + 12 * i
@@ -283,7 +284,7 @@ class Ext4:
                 yield logical, 0, span
                 return
             if p in seen:
-                raise Ext4Error("a block map that points to itself (a damaged or crafted image)")
+                raise Ext4Error(say("harn.ext.block_map"))
             seen.add(p)
             table = struct.unpack(f"<{per}I", self._read(p * self.block_size, self.block_size))
             for i, q in enumerate(table):
@@ -298,7 +299,7 @@ class Ext4:
     def read_data(self, ino: Inode, out: Optional[BinaryIO] = None, limit: int = MAX_DIR_BYTES) -> bytes:
         """The file's bytes (written to `out` when given, else returned; at most `limit`)."""
         if ino.size > limit:
-            raise Ext4Error(f"a file larger than {limit // (1024 * 1024)} MB")
+            raise Ext4Error(say("harn.ext.file_large", mb=limit // (1024 * 1024)))
         left = ino.size
         pos = 0
         chunks: List[bytes] = []
@@ -338,14 +339,14 @@ class Ext4:
         """A directory's (name, inode number, file type) entries, "." and ".." left out; the file type is the
         entry's own (2 a directory, 0 when the file system records none)."""
         if ino.kind != "dir":
-            raise Ext4Error("not a directory")
+            raise Ext4Error(say("harn.ext.no_dir"))
         data = self.read_data(ino)
         found: List[Tuple[str, int, int]] = []
         at = 0
         while at + 8 <= len(data):
             number, rec_len, name_len, ftype = struct.unpack_from("<IHBB", data, at)
             if rec_len < 8 or at + rec_len > len(data) or name_len > rec_len - 8:
-                raise Ext4Error("a damaged directory")
+                raise Ext4Error(say("harn.ext.dir"))
             if number:
                 name = data[at + 8:at + 8 + name_len].decode("utf-8", errors="surrogateescape")
                 if name not in (".", ".."):
@@ -365,10 +366,10 @@ class Ext4:
         ino = self.inode(ROOT_INO)
         for part in [p for p in path.split("/") if p not in ("", ".")]:
             if ino.kind != "dir":
-                raise Ext4Error(f"{path}: not there in the file system")
+                raise Ext4Error(say("harn.ext.not_there", path=path))
             match = [n for name, n, _t in self.entries(ino) if name == part]
             if not match:
-                raise Ext4Error(f"{path}: not there in the file system")
+                raise Ext4Error(say("harn.ext.not_there", path=path))
             ino = self.inode(match[0])
         return ino
 

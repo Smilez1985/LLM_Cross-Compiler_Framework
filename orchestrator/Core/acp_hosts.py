@@ -558,7 +558,7 @@ class AgentStore:
             self._record(actor, "started", {"agent": entry.id, "kind": entry.kind, "version": entry.version},
                          f"ACP agent {entry.name} added ({entry.kind})")
             if entry.kind in ("npx", "uvx"):
-                self._check_space(RUNNER_ESTIMATE, f"the first start of {entry.name}")
+                self._check_space(RUNNER_ESTIMATE, say("disk.for.agent_start", name=entry.name))
             if entry.kind == "binary":
                 entry.command = str(self._install_binary(entry, preview, fetcher, progress))
             entry.added_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -570,7 +570,7 @@ class AgentStore:
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         refusal = download_rule(ledger=ReservationLedger(self.state_dir))(self.root, int(needed), what)
         if refusal is not None:
-            raise AgentError(str(refusal), "no_space")
+            raise AgentError(said_of(refusal), "no_space")
 
     def _install_binary(self, entry: AgentEntry, preview: AddPreview, fetcher: Any,
                         progress: Optional[Callable[[str, int, Optional[int]], None]]) -> Path:
@@ -584,7 +584,7 @@ class AgentStore:
         downloader = fetcher or AgentDownloader(state_dir=self.state_dir)
         try:
             size = downloader.remote_size(preview.download)
-            self._check_space(size * 3, f"the download of {entry.name}")
+            self._check_space(size * 3, say("disk.for.agent_download", name=entry.name))
             archive = downloader.fetch(preview.download, self.root / "downloads" / archive_name, size, preview.sha256,
                                        progress=progress)
         except DownloadError as e:

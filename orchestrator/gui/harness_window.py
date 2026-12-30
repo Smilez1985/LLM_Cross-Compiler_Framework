@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
 from orchestrator.gui.boards_window import BoardSteps, _exec, _form_dialog
 from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 # object name -> (text key, slot, what it needs: "" nothing, "bundle" a harness bundle, "run" a chosen run)
 BUTTONS = (
@@ -250,7 +251,7 @@ class HarnessWindow(BoardSteps, QDialog):
     def _failed_text(self, error: BaseException) -> Optional[str]:
         from orchestrator.runtime.bundle import harness_run as hr
         if isinstance(error, hr.HarnessRunError):
-            return error_text(error) + (f"\n\n{error.next_step}" if error.next_step else "")
+            return error_text(error) + ("\n\n" + in_language(error.next_step, self.lang) if error.next_step else "")
         return None
 
     def _harness_ready(self, built: Any, opener: Any, then=None) -> None:
@@ -268,7 +269,8 @@ class HarnessWindow(BoardSteps, QDialog):
                 if then is not None:
                     then()
                 return
-            self._say(self._t("harness.ready.missing") + "\n" + "\n".join(plan.lines))
+            self._say("\n".join([self._t("harness.ready.missing"),
+                                 *(in_language(line, self.lang) for line in plan.lines)]))
             if plan.problem:
                 self._info(self._t("harness.ready.cannot", reason=one_line(plan.problem)), "warning")
                 return
@@ -341,7 +343,8 @@ class HarnessWindow(BoardSteps, QDialog):
         super()._finished(token, result)
 
     def _say(self, text: str) -> None:
-        """A line of the window between the installer's output: on a line of its own."""
+        """A line of the window between the installer's output: on a line of its own, in the window's language."""
+        text = in_language(text, self.lang)
         self.output.moveCursor(QTextCursor.MoveOperation.End)
         current = self.output.toPlainText()
         if current and not current.endswith("\n"):

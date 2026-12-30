@@ -25,6 +25,8 @@ from typing import Any, Dict, List, Literal, Optional, Tuple, get_args
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from orchestrator.utils.said import say
+
 SCHEMA = "llmcf-bundle/1"
 MAX_MANIFEST_BYTES = 1 << 20
 MAX_COMPONENTS = 16
@@ -139,20 +141,20 @@ def check_value(kind: str, value: Any, *, choices: Tuple[str, ...] = (), low: Op
     ManifestError otherwise. Text values come from a person, a block or an AI: quotes, newlines, `$(...)`, `../` and
     every other character outside the type's set are refused, never escaped."""
     if kind not in VARIABLE_TYPES:
-        raise ManifestError(f"{name}: unknown variable type {kind!r}")
+        raise ManifestError(say("bnd.var.type", name=name, type=repr(kind)))
     if kind in _BOUNDS:
         lo, hi = _BOUNDS[kind]
         lo = lo if low is None else max(lo, int(low))
         hi = hi if high is None else min(hi, int(high))
         if isinstance(value, bool):
-            raise ManifestError(f"{name}: a {kind} is a number, not yes/no")
+            raise ManifestError(say("bnd.var.no_yes_no", name=name, type=kind))
         if isinstance(value, str):
             text = value.strip()
             if not re.fullmatch(r"[0-9]{1,10}", text, re.ASCII):
-                raise ManifestError(f"{name}: {kind} must be a whole number, not {value!r}"[:200])
+                raise ManifestError(say("bnd.var.whole", name=name, type=kind, value=repr(value)[:120]))
             value = int(text)
         if not isinstance(value, int) or not lo <= value <= hi:
-            raise ManifestError(f"{name}: {kind} must be from {lo} to {hi}")
+            raise ManifestError(say("bnd.var.range", name=name, type=kind, low=lo, high=hi))
         return int(value)
     if kind == "bool":
         if isinstance(value, bool):
@@ -162,22 +164,21 @@ def check_value(kind: str, value: Any, *, choices: Tuple[str, ...] = (), low: Op
             return True
         if text in ("no", "false", "off", "0"):
             return False
-        raise ManifestError(f"{name}: yes or no, not {value!r}"[:200])
+        raise ManifestError(say("bnd.var.yes_no", name=name, value=repr(value)[:120]))
     if not isinstance(value, str):
-        raise ManifestError(f"{name}: a {kind} is text")
+        raise ManifestError(say("bnd.var.text", name=name, type=kind))
     if kind == "user":   # the one account check (remote/address.valid_user), lower-case as useradd takes it
         from orchestrator.remote.address import valid_user
         if not valid_user(value) or value != value.lower():
-            raise ManifestError(f"{name}: an account name (lower-case letters, digits, '_', '.', '-'; never root)")
+            raise ManifestError(say("bnd.var.account", name=name))
         return value
     if kind == "choice":
         if value not in choices:
-            raise ManifestError(f"{name}: one of {', '.join(choices)}")
+            raise ManifestError(say("bnd.var.choice", name=name, choices=', '.join(choices)))
         return value
     pattern = RE_FILE if kind == "file" else RE_WORD
     if not pattern.fullmatch(value) or value in (".", ".."):
-        raise ManifestError(f"{name}: only letters, digits, '.', '_' and '-' (not starting with '.' or '-'), not "
-                            f"{value!r}"[:200])
+        raise ManifestError(say("bnd.var.word", name=name, value=repr(value)[:120]))
     return value
 
 

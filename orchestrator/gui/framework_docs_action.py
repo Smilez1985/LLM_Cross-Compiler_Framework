@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QCheckBox, QMessageBox
 from orchestrator.gui.plain import plain_box
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import ui_text
-from orchestrator.utils.said import in_language
+from orchestrator.utils.said import in_language, joined
 
 
 
@@ -72,12 +72,13 @@ class FrameworkDocsAction(QObject):
         short = [c for c in checks if not c.fits]
         if short:  # no snapshot, no index: never "continue anyway"
             plain_box(self.window, "warning", title(),
-                      ui_text("fwdocs.no_space", why="; ".join(c.sentence() for c in short)))
+                      ui_text("fwdocs.no_space",
+                              why=in_language(joined([c.sentence() for c in short], "semicolon"), None)))
             return False
         box = QMessageBox(QMessageBox.Icon.Question, title(), "", QMessageBox.StandardButton.Yes
                           | QMessageBox.StandardButton.No, self.window)
         box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setText(question_text(docs, code, "; ".join(c.sentence() for c in checks)))
+        box.setText(question_text(docs, code, in_language(joined([c.sentence() for c in checks], "semicolon"), None)))
         check = QCheckBox(ui_text("fwdocs.code"), box)
         box.setCheckBox(check)
         box.setDefaultButton(QMessageBox.StandardButton.No)

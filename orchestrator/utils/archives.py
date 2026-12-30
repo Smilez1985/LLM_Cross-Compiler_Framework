@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
 from orchestrator.utils.helpers import UnsafeArchive, windowless_flags
+from orchestrator.utils.said import say
 
 SEVEN_ZIP_NAMES = ("7zz", "7z", "7za")
 LIST_TIMEOUT = 300
@@ -66,7 +67,7 @@ class PasswordNeeded(Exception):
     """The archive is encrypted: it needs the person's password (`wrong`: the one given was not right)."""
 
     def __init__(self, wrong: bool = False):
-        super().__init__("the password is not right" if wrong else "the archive is encrypted and needs its password")
+        super().__init__(say("harn.arc.wrong_password" if wrong else "harn.arc.encrypted"))
         self.wrong = wrong
 
 
@@ -198,7 +199,7 @@ def parse_blocks(text: str) -> List[Dict[str, str]]:
         if not line.strip():
             if current:
                 if "Path" not in current:
-                    raise UnsafeArchive("Security: an entry of the archive's listing has no path")
+                    raise UnsafeArchive(say("harn.arc.no_path"))
                 blocks.append(current)
                 current = {}
             continue
@@ -206,10 +207,9 @@ def parse_blocks(text: str) -> List[Dict[str, str]]:
         if not sep:
             key, sep, value = line.rstrip().partition(" =")
         if not sep:
-            raise UnsafeArchive(f"Security: a line of the archive's listing that is no field: {line[:80]!r}")
+            raise UnsafeArchive(say("harn.arc.no_field", line=repr(line[:80])))
         if key in current:
-            raise UnsafeArchive(f"Security: an entry of the archive's listing names {key} twice (a name with a line "
-                                "break?)")
+            raise UnsafeArchive(say("harn.arc.twice", field=key))
         current[key] = value
     return blocks
 
@@ -246,10 +246,10 @@ def relative(path: str) -> str:
     drive, ".." or a NUL."""
     p = path.replace("\\", "/")
     if p.startswith("/") or re.match(r"[A-Za-z]:", p) or "\0" in p:
-        raise UnsafeArchive(f"Security: an absolute path in the archive: {path}")
+        raise UnsafeArchive(say("harn.arc.absolute", path=path))
     parts = [x for x in p.split("/") if x not in ("", ".")]
     if ".." in parts:
-        raise UnsafeArchive(f"Security: a path out of the folder in the archive: {path}")
+        raise UnsafeArchive(say("harn.arc.outside", path=path))
     return "/".join(parts)
 
 
@@ -290,18 +290,17 @@ def entries(blocks: Sequence[Dict[str, str]]) -> List[Entry]:
             try:
                 hard_target = relative(hard)
             except UnsafeArchive:
-                raise UnsafeArchive(f"Security: a hard link out of the folder in the archive: {rel} -> "
-                                    f"{hard}") from None
+                raise UnsafeArchive(say("harn.arc.hard_out", path=rel, target=hard)) from None
             if hard_target not in files:
-                raise UnsafeArchive(f"Security: a hard link to an entry the archive does not have: {rel} -> {hard}")
+                raise UnsafeArchive(say("harn.arc.hard_missing", path=rel, target=hard))
             found.append(Entry(rel, raw, "hardlink", 0, mode, hard_target, dict(block)))
             continue
         if letter in ("c", "b", "p", "s"):
-            raise UnsafeArchive(f"Security: a device, FIFO or socket in the archive: {rel}")
+            raise UnsafeArchive(say("harn.arc.special", path=rel))
         if letter == "l" or target:
             kind = "link"
             if target is not None and not link_inside(rel, target.replace("\\", "/") if os.name == "nt" else target):
-                raise UnsafeArchive(f"Security: a link out of the folder in the archive: {rel} -> {target}")
+                raise UnsafeArchive(say("harn.arc.link_out", path=rel, target=target))
         elif letter == "d" or block.get("Folder") == "+" or "D" in attrs:
             kind = "dir"
         else:
@@ -318,11 +317,11 @@ def check_caps(found: Sequence[Entry], *, max_files: int, max_bytes: int) -> int
     """The bytes the entries unpack to; UnsafeArchive above the caller's caps."""
     files = [e for e in found if e.kind != "dir"]
     if len(files) > max_files:
-        raise UnsafeArchive(f"the archive has more than {max_files} files")
+        raise UnsafeArchive(say("harn.arc.many", count=max_files))
     sizes = {e.path: e.size for e in files if e.kind == "file"}
     total = sum(sizes.get(e.link or "", 0) if e.kind == "hardlink" else e.size for e in files)
     if total > max_bytes:
-        raise UnsafeArchive(f"the archive unpacks to more than {max_bytes // (1024 * 1024)} MB")
+        raise UnsafeArchive(say("harn.arc.large", mb=max_bytes // (1024 * 1024)))
     return total
 
 
@@ -340,7 +339,7 @@ def list_archive(exe: str, archive: Path, password: Optional[str] = None) -> Lis
         if _wrong_password(out + err):
             raise PasswordNeeded(wrong=password is not None)
         reason = (err or out).strip().splitlines()
-        raise UnsafeArchive(f"7-Zip cannot read it: {reason[-1] if reason else f'exit code {code}'}")
+        raise UnsafeArchive(say("harn.arc.unread", why=reason[-1] if reason else say("harn.arc.code", code=code)))
     if password is not None:   # 7-Zip's own prompt, printed although the password came on stdin
         out = "\n".join(line for line in out.splitlines() if not line.startswith("Enter password"))
     blocks = parse_blocks(out)
@@ -361,7 +360,8 @@ def extract(exe: str, archive: Path, dest: Path, listed: Sequence[Entry], *, onl
         if _wrong_password(out + err):
             raise PasswordNeeded(wrong=password is not None)
         reason = (err or out).strip().splitlines()
-        raise UnsafeArchive(f"7-Zip could not extract it: {reason[-1] if reason else f'exit code {code}'}")
+        raise UnsafeArchive(say("harn.arc.not_extracted",
+                                why=reason[-1] if reason else say("harn.arc.code", code=code)))
     wanted = {e.path for e in listed if not only or e.raw in only}
     allowed = set(wanted)
     for p in wanted:
@@ -371,7 +371,7 @@ def extract(exe: str, archive: Path, dest: Path, listed: Sequence[Entry], *, onl
         for name in filenames + dirnames:
             rel = (Path(dirpath) / name).relative_to(dest).as_posix()
             if rel not in allowed:
-                raise UnsafeArchive(f"Security: 7-Zip wrote what the listing did not name: {rel}")
+                raise UnsafeArchive(say("harn.arc.unlisted", path=rel))
 
 
 __all__ = ["COMPRESSED", "Entry", "PROGRAMS", "PasswordNeeded", "SEVEN_ZIP_KINDS", "SevenZipMissing", "ZSTD_STDLIB",

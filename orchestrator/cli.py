@@ -13248,7 +13248,7 @@ def _bundle_root(ctx: FrameworkContext, built, action: str, opener=None, *, ask:
             if not ask:
                 return unread("the board's sudo asks for a password, and enterprise mode runs llmcf-install only "
                               "with sudo -n.")
-            console.print(f"[red]{escape(service.ENTERPRISE_NO_PASSWORD)}[/red]")
+            console.print(f"[red]{escape(service.enterprise_no_password())}[/red]")
             sys.exit(1)
         if not _interactive():
             if not ask:
@@ -13335,7 +13335,7 @@ def _bundle_prepare(ctx: FrameworkContext, built, opener):
         console.print(escape(line))
     if found.ready:
         return found
-    why = found.problem(mode) or ("" if "signers" not in found.missing() else readiness.REASONS["no-signer"])
+    why = found.problem(mode) or ("" if "signers" not in found.missing() else readiness.reason_text("no-signer"))
     if why:
         console.print(f"[red]The board's root readiness cannot be set up here: {escape(why)}.[/red]")
         console.print(f"[red]{escape(readiness.declined_text(built.bundle_id, label, found))}[/red]")

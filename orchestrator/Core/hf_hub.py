@@ -757,7 +757,7 @@ def fetch_snapshot(cache_dir: Path, repo: str, required: Any, optional: Any = ()
     need = _still_to_write(folder, [files[n] for n in names])
     what = f"download the knowledge base model {repo}"
     problem = refusal([room(Path(cache_dir), need, label="models", what=what, ledger=ledger,
-                            disk_usage=disk_usage)], "the download") if need else None
+                            disk_usage=disk_usage)], say("buildplan.dl.the_download")) if need else None
     if problem is not None:
         raise problem
     reservation = reserve_space(ledger, Path(cache_dir), need, owner, repo, need_label="models", what=what,
@@ -843,13 +843,13 @@ class LedgerReservation:
 
 
 def reserve_space(ledger: Any, folder: Path, size: int, owner: str, label: str, *, need_label: str, what: str,
-                  key: str, standing: bool = False, disk_usage: Any = None, call: str = "the download",
+                  key: str, standing: bool = False, disk_usage: Any = None, call: str = "",
                   estimate: bool = False):
     """The space an accepted call (a download, a package) will write into `folder`, held until it ends: in the ledger
     (checked again under its lock, so two calls prepared together cannot both take the same space; a call under a
     standing approval must leave the larger reserve), or, without a ledger or bytes, this process's Reservation under
     `key`. Released with release(). When the space is gone meanwhile: disk_plan.InsufficientSpace as the one disk
-    rule refuses (disk_plan.refusal): `call` named ("the download", "the deployment package"), its size marked as an
+    rule refuses (disk_plan.refusal): `call` named ("the deployment package"; "": the download), its size marked as an
     estimate with `estimate`, the plain next step in the message and as `next`, and the person's `steps`."""
     if ledger is None or not size:
         return Reservation(key, int(size))
@@ -858,7 +858,7 @@ def reserve_space(ledger: Any, folder: Path, size: int, owner: str, label: str, 
         rid, _ = ledger.reserve([DiskNeed(need_label, Path(folder), int(size), what)], owner, label,
                                 standing=standing, disk_usage=disk_usage)
     except InsufficientSpace as e:
-        raise (refusal(e.checks, call, estimate=estimate) or e) from None
+        raise (refusal(e.checks, call or say("buildplan.dl.the_download"), estimate=estimate) or e) from None
     return LedgerReservation(ledger, rid)
 
 
@@ -932,7 +932,7 @@ def download_for_person(models_dir: Path, repo: str, filename: str, *, api: Any,
     what = f"download {filename}"
     # Nothing to write (the file is there complete and only checked): nothing for the disk rule to refuse.
     problem = refusal([room(Path(models_dir), need, label="models", what=what, ledger=ledger,
-                            disk_usage=disk_usage)], "the download") if need else None
+                            disk_usage=disk_usage)], say("buildplan.dl.the_download")) if need else None
     if problem is not None:
         raise problem
     reservation = reserve_space(ledger, Path(models_dir), need, owner, f"{repo}/{filename}", need_label="models",

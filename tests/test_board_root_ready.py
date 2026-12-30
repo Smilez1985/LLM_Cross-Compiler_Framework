@@ -123,7 +123,7 @@ def test_an_unknown_distribution_without_sudo_is_refused_before_anything_runs(bo
     _no_sudo_path(tmp_path, monkeypatch)
     (tmp_path / "shim" / "apk").unlink()
     found = dataclasses.replace(_check(board), family="unknown", managers=())
-    assert found.problem() == readiness.REASONS["no-manager"]
+    assert found.problem() == readiness.reason_text("no-manager")
 
 
 @POSIX

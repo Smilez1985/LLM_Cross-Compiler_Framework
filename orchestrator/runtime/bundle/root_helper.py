@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from orchestrator.utils.modes import SHARED_RUN
+from orchestrator.utils.said import say
 
 RUST_DIR = Path(__file__).resolve().parents[3] / "rust"
 CRATE = "llmcf-install"
@@ -79,19 +80,10 @@ CARGO_ZIGBUILD_VERSION = "0.19.8"
 # Crates that compile a little C for the board (ring): clang cross-compiles it (CC_<target>, CFLAGS_<target>).
 CC_CRATES = ("llmcf-gateway",)
 
-WAYS_TEXT = ("llmcf-install is built on this computer with cargo (the pinned Rust toolchain of rust/"
-             "rust-toolchain.toml) or in the framework's builder image over the container engine; it is kept and "
-             "used offline afterwards.")
-OFFLINE_REFUSAL = ("The bundle is not built: its root actions need llmcf-install for the board's architecture, and "
-                   "offline mode is on with none kept on this computer (building it fetches the pinned Rust crates). "
-                   + WAYS_TEXT + " Build it once online, or choose the unprivileged-only variant.")
-NO_BUILDER = ("The bundle is not built: its root actions need llmcf-install for the board's architecture, and neither "
-              "cargo nor a container engine is there to build it. " + WAYS_TEXT
-              + " Or choose the unprivileged-only variant.")
-
 
 def _ways(crate: str) -> str:
-    return WAYS_TEXT if crate == CRATE else WAYS_TEXT.replace("llmcf-install", crate)
+    """How the framework makes the program `crate`."""
+    return say("bnd.rh.ways", program=crate)
 
 
 class HelperMissing(RuntimeError):
@@ -143,13 +135,11 @@ def target_of(arch: Optional[str], crate: str = CRATE) -> str:
     if crate in GNU_PROGRAMS:
         found = GNU_PROGRAMS[crate].get(str(arch or "").strip().lower())
         if not found:
-            raise HelperMissing(f"{crate} is built for aarch64 boards with glibc (Rockchip's NPU runtime exists only "
-                                f"there), not for {arch or 'an unknown architecture'}")
+            raise HelperMissing(say("bnd.rh.gnu_arch", program=crate, arch=arch or say("bnd.unknown_arch")))
         return found[0]
     target = TARGETS.get(str(arch or "").strip().lower())
     if not target:
-        raise HelperMissing(f"llmcf-install is built for x86_64, aarch64 and armv7 boards, not for "
-                            f"{arch or 'an unknown architecture'}; choose the unprivileged-only variant")
+        raise HelperMissing(say("bnd.rh.arch", arch=arch or say("bnd.unknown_arch")))
     return target
 
 
@@ -283,8 +273,8 @@ def keep(cache_dir: Path, target: str, made: Path, way: str, rust_dir: Path = RU
     from orchestrator.utils.helpers import sha256_file
     data = Path(made).read_bytes()
     if not is_program_for(data, target, crate):
-        kind = "a glibc program within its baseline" if crate in GNU_PROGRAMS else "a static program"
-        raise HelperMissing(f"the built {crate} is not {kind} for {target}, so it was not kept. " + _ways(crate))
+        raise HelperMissing(say("bnd.rh.not_glibc" if crate in GNU_PROGRAMS else "bnd.rh.not_static", program=crate,
+                                target=target, ways=_ways(crate)))
     folder = cache_folder(cache_dir, target, crate)
     folder.mkdir(parents=True, exist_ok=True)
     tmp = folder / f".{crate}.tmp"
@@ -328,9 +318,8 @@ def host_builder(cargo: str, rust_dir: Path = RUST_DIR, crate: str = CRATE) -> C
         env.update(cc_env(crate, target))
         if crate in GNU_PROGRAMS:
             if not (shutil.which("cargo-zigbuild") and shutil.which("zig")):
-                raise HelperMissing(f"{crate} is linked for {zigbuild_target(crate, target)} by zig {ZIG_VERSION} "
-                                    f"through cargo-zigbuild {CARGO_ZIGBUILD_VERSION}, and they are not on this "
-                                    "computer; the framework's builder image has them")
+                raise HelperMissing(say("bnd.rh.zig", program=crate, target=zigbuild_target(crate, target),
+                                        zig=ZIG_VERSION, zigbuild=CARGO_ZIGBUILD_VERSION))
             argv = [cargo, "zigbuild", "--release", "--locked", "-p", crate, "--target",
                     zigbuild_target(crate, target), "--manifest-path", str(rust_dir / "Cargo.toml")]
         else:
@@ -341,7 +330,7 @@ def host_builder(cargo: str, rust_dir: Path = RUST_DIR, crate: str = CRATE) -> C
             cwd=str(rust_dir), env=env, capture_output=True, text=True, timeout=BUILD_TIMEOUT)
         if done.returncode != 0:
             tail = (done.stderr or done.stdout or "").strip().splitlines()[-3:]
-            raise HelperMissing(f"cargo could not build {crate}: " + " / ".join(tail)[:400])
+            raise HelperMissing(say("bnd.rh.cargo", program=crate, why=" / ".join(tail)[:400]))
         return Path(work) / "target" / target / "release" / crate
     return build
 
@@ -354,7 +343,7 @@ def engine_builder(client: Any, rust_dir: Path = RUST_DIR,
         context = Path(work) / "context"
         shutil.copytree(rust_dir, context, ignore=shutil.ignore_patterns("target"))
         shutil.copyfile(BUILDER_DOCKERFILE, context / "Dockerfile")
-        log(f"{crate}: building the builder image (pinned Rust image, the framework's sources) ...")
+        log(say("bnd.rh.image", program=crate))
         tag = f"{BUILDER_TAG}-{target}" if crate == CRATE else f"llm-framework/{crate}-builder:1-{target}"
         image, _logs = client.images.build(path=str(context), tag=tag, rm=True, pull=False,
                                            buildargs={"TARGET": target, "CRATE": crate})
@@ -396,40 +385,37 @@ def ensure_helper(cache_dir: Path, arch: Optional[str], *, offline: bool,
                   crate: str = CRATE) -> HelperBuild:
     """The program of `crate` (llmcf-install, or one of FRAMEWORK_PROGRAMS) for `arch`: the cached one, else made now
     (`build(work, target)` gives the built program; default_builder when None). Offline with nothing cached:
-    HelperMissing (OFFLINE_REFUSAL for llmcf-install)."""
+    HelperMissing."""
     if crate != CRATE and crate not in FRAMEWORK_PROGRAMS:
-        raise HelperMissing(f"{crate} is no program of the framework's Rust workspace")
+        raise HelperMissing(say("bnd.rh.no_program", program=crate))
     target = target_of(arch, crate)
     found = cached(cache_dir, arch, rust_dir, crate)
     if found is not None:
         return found
     if offline:
-        raise HelperMissing(OFFLINE_REFUSAL if crate == CRATE else
-                            f"{crate} for the board's architecture is not kept on this computer, and offline mode is "
-                            "on (building it fetches the pinned Rust crates). " + _ways(crate)
-                            + " Build it once online.")
+        raise HelperMissing(say("bnd.rh.offline_install", ways=_ways(crate)) if crate == CRATE else
+                            say("bnd.rh.offline", program=crate, ways=_ways(crate)))
     if build is None:
         build = default_builder(rust_dir=rust_dir, log=log, crate=crate)
         if build is None:
-            raise HelperMissing(NO_BUILDER if crate == CRATE else
-                                f"{crate} is not built: neither cargo nor a container engine is there. "
-                                + _ways(crate))
+            raise HelperMissing(say("bnd.rh.no_builder_install", ways=_ways(crate)) if crate == CRATE else
+                                say("bnd.rh.no_builder", program=crate, ways=_ways(crate)))
     from orchestrator.utils.atomic import remove_tree
     work = Path(cache_dir) / (CACHE_REL if crate == CRATE else crate) / "work"
     remove_tree(work, label=f"{crate}'s working folder")
     work.mkdir(parents=True, exist_ok=True)
     try:
-        log(f"{crate}: building " + ("the root helper" if crate == CRATE else "it")
-            + f" for {target} (once; kept for later bundles) ...")
+        log(say("bnd.rh.building", program=crate, target=target))
         made = build(work, target)
         return keep(cache_dir, target, made, way, rust_dir, crate)
     except (OSError, subprocess.SubprocessError) as e:
-        raise HelperMissing(f"{crate} could not be built: {type(e).__name__}. " + _ways(crate)) from None
+        raise HelperMissing(say("bnd.rh.failed", program=crate, error=type(e).__name__, ways=_ways(crate))) from None
     finally:
         remove_tree(work, label=f"{crate}'s working folder")
 
 
 __all__ = ["BUILDER_DOCKERFILE", "CARGO_ZIGBUILD_VERSION", "CC_CRATES", "FRAMEWORK_PROGRAMS", "GLIBC_NEEDED",
-           "GNU_PROGRAMS", "ZIG_VERSION", "is_glibc_elf_for", "is_program_for", "zigbuild_target", "cc_env", "HelperBuild", "HelperMissing", "NO_BUILDER", "OFFLINE_REFUSAL", "PROGRAM", "RECORD",
+           "GNU_PROGRAMS", "ZIG_VERSION", "is_glibc_elf_for", "is_program_for", "zigbuild_target", "cc_env",
+           "HelperBuild", "HelperMissing", "PROGRAM", "RECORD",
            "RUST_DIR", "TARGETS", "cached", "default_builder", "engine_builder", "ensure_helper", "helper_version",
            "host_builder", "is_static_elf_for", "keep", "source_sha256", "target_of"]
