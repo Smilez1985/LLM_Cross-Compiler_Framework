@@ -421,6 +421,31 @@ class TestSignInOverview:
         assert dialog.lbl_state.text().startswith("Checked: ")
         assert OPENAI_KEY not in widget_texts(dialog)
 
+    def test_the_balance_tab_reads_the_signed_in_providers_off_the_gui_thread(self, qapp, tmp_path, home,
+                                                                               monkeypatch):
+        from orchestrator.Core import account_balance, ecb_rates
+        dialog, service = overview(tmp_path, open_vault(home))
+        asked = []
+
+        def read(framework, actor, signin, provider=None, *, refresh=False):
+            asked.append((actor, signin is service, refresh, threading.current_thread() is threading.main_thread()))
+            return [account_balance.Balance("failed", "DeepSeek", reason="HTTP 401")] if len(asked) > 1 else []
+
+        monkeypatch.setattr(account_balance, "signed_in_balances", read)
+        monkeypatch.setattr(ecb_rates, "rates_for", lambda *a, **k: ecb_rates.Rates({}, ""))
+        assert asked == [], "nothing is read before the tab is opened"
+        dialog.tabs.setCurrentWidget(dialog.balance_tab)
+        assert wait_for(qapp, lambda: not dialog.busy and asked)
+        assert "not signed in to a cloud provider" in dialog.txt_balance.toPlainText()
+        dialog.btn_balance_refresh.click()
+        assert wait_for(qapp, lambda: not dialog.busy and len(asked) == 2)
+        assert dialog.txt_balance.toPlainText() == "Balance (DeepSeek): HTTP 401"
+        assert asked == [("gui", True, False, False), ("gui", True, True, False)]
+        monkeypatch.setattr(account_balance, "signed_in_balances", lambda *a, **k: 1 / 0)
+        dialog.btn_balance_refresh.click()
+        assert wait_for(qapp, lambda: not dialog.busy)
+        assert dialog.txt_balance.toPlainText().startswith("The balances could not be read: ")
+
     def test_the_methods_with_their_environment_variables_and_notes(self, qapp, tmp_path, home):
         vault = open_vault(home)
         dialog, _ = overview(tmp_path, vault)
@@ -525,7 +550,7 @@ class TestSignInOverview:
         assert dialog.windowTitle() == "Anmeldeübersicht" and dialog.btn_check_all.text() == "Alle prüfen"
         dialog.select_provider("ollama")
         assert dialog.panel.forms["none"].btn_forget.text() == "Vergessen"
-        assert dialog.tabs.tabText(0) == "Bei Ollama (local) anmelden"
+        assert dialog.tabs.tabText(0) == "Bei Ollama (lokal) anmelden"
         assert wait_for(qapp, lambda: not dialog.panel.busy)
 
 

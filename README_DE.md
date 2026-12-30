@@ -868,6 +868,7 @@ der `config.yml` (oder die Umgebungsvariable `LLM_FRAMEWORK_AI_PROVIDER`).
 | `anthropic` | Anthropic-Claude-API | API-Schlüssel (ein Profil aus `ant auth login` als erweiterte Möglichkeit) | `llm-cli ditto login anthropic` |
 | `openai` | OpenAI (Responses API) | API-Schlüssel | `llm-cli ditto login openai` |
 | `google` | Google Gemini (OpenAI-kompatibler Endpunkt) | API-Schlüssel | `llm-cli ditto login google` |
+| `deepseek` | DeepSeek (die eigene API, OpenAI-Format) | API-Schlüssel | `llm-cli ditto login deepseek` |
 | `openrouter` | OpenRouter (viele Modelle hinter einem Schlüssel) | API-Schlüssel | `llm-cli ditto login openrouter` |
 | `ollama` | Ollama auf diesem Rechner oder in deinem Netz | keine | `llm-cli ditto login ollama --base-url URL` |
 | `local` | der verwaltete lokale Modellserver (siehe [Offline-Modus](#offline-modus-das-verwaltete-lokale-modell)) | keine (ein Schlüssel pro Start wird automatisch verwaltet) | – |
@@ -885,15 +886,20 @@ der `config.yml` (oder die Umgebungsvariable `LLM_FRAMEWORK_AI_PROVIDER`).
 - Strukturierte Antworten (Healing-Analyse, Modulvorschlag, Build-Empfehlung) müssen einer festen Struktur
   entsprechen und werden geprüft; eine ungültige Antwort ist ein Fehler und wird nie angewendet. Ein Vorschlag mit
   einem gefährlichen Befehl (zum Beispiel einem Download, der direkt in eine Shell geleitet wird) wird verworfen.
-- **Anmeldung pro Anbieter:** **Anmelden...** in den KI-Einstellungen und `llm-cli ditto login` nehmen einen
-  Schlüssel aus einem verdeckten Feld, von stdin oder aus der Umgebungsvariable des Anbieters, prüfen ihn kostenlos,
-  bevor sie ihn speichern, und zeigen nur seine letzten vier Zeichen; `llm-cli ditto auth status` listet die
-  Anmeldung jedes Anbieters. Anmeldung im Browser (OAuth) und Cloud-Plattformen kommen später. Bei `anthropic` hat der gespeicherte API-Schlüssel immer Vorrang; ein Profil aus
-  `ant auth login` wird nur genutzt, wenn du es auswählst (Einstellung `ai_auth_anthropic: ant_profile`).
-  Admin-API-Schlüssel von Claude (`sk-ant-admin01-`) werden abgelehnt. Ohne gespeicherten Schlüssel wird ein
-  Schlüssel aus `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` oder `OPENROUTER_API_KEY` genutzt, und die
-  KI-Einstellungen nennen die Variable. Ein Schlüssel eines `custom`-Servers gehört zu der Adresse, für die er
-  gespeichert wurde, und geht nach einer Änderung der Basis-URL nicht mehr mit.
+- **Anmeldung pro Anbieter:** **Anmelden...** in den KI-Einstellungen und `llm-cli ditto login` nehmen einen Schlüssel
+  aus einem verdeckten Feld, von stdin oder aus der Umgebungsvariable des Anbieters, prüfen ihn kostenlos, bevor sie
+  ihn speichern, und zeigen nur seine letzten vier Zeichen; `llm-cli ditto auth status` listet die Anmeldung jedes
+  Anbieters. Anmeldung im Browser (OAuth) und Cloud-Plattformen kommen später. Bei `anthropic` hat der gespeicherte
+  API-Schlüssel immer Vorrang; ein Profil aus `ant auth login` wird nur genutzt, wenn du es auswählst (Einstellung
+  `ai_auth_anthropic: ant_profile`). Admin-API-Schlüssel von Claude (`sk-ant-admin01-`) werden abgelehnt. Ohne
+  gespeicherten Schlüssel wird ein Schlüssel aus `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+  `DEEPSEEK_API_KEY` oder `OPENROUTER_API_KEY` genutzt, und die KI-Einstellungen nennen die Variable. Ein Schlüssel
+  eines `custom`-Servers gehört zu der Adresse, für die er gespeichert wurde, und geht nach einer Änderung der
+  Basis-URL nicht mehr mit.
+- **Guthaben:** Der Reiter **Guthaben** in **Security > Anmeldeübersicht...** und `llm-cli ditto auth balance` zeigen,
+  was auf dem Konto jedes Cloud-Anbieters übrig ist, bei dem du angemeldet bist, wo der Anbieter es über seine API
+  nennt, mit dem Euro-Wert in Klammern. DeepSeeks Anmeldekarte sagt, wo DeepSeek deine Daten verarbeitet, mit seiner
+  Erklärung als Quelle.
 - Einen Anbieter für ein Claude-Abo gibt es nicht: Anthropic erlaubt Drittanbieter-Apps nicht, Abo-Limits zu nutzen.
   Ein gespeicherter Anbieter `claude_code` bricht mit einer Meldung ab, die die Alternativen nennt; nutze MCP oder
   einen API-Schlüssel wie [oben](#schnellstart-ki-clients-über-mcp-claude-code-claude-desktop-vs-code) beschrieben.

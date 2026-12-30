@@ -570,8 +570,8 @@ class ConfigManager:
 
             # AI Agent (Ditto) Selection
             ConfigSchema("ai_provider", str, False, "OpenAI",
-                         "AI provider id from configs/llm_providers.yml (anthropic, openai, google, openrouter, "
-                         "ollama, local, custom); older names such as OpenAI still work"),
+                         "AI provider id from configs/llm_providers.yml (anthropic, openai, google, deepseek, "
+                         "openrouter, ollama, local, custom); older names such as OpenAI still work"),
             ConfigSchema("ai_auth_anthropic", str, False, None,
                          "Claude sign-in: empty or api_key = the stored API key; ant_profile = an `ant auth login` "
                          "profile (never picked automatically)"),

@@ -85,6 +85,9 @@ Felder einer Vorlage:
 | `efforts`, `effort_map`, `reasoning` | Vorgabe-Aufwand je Aufgabe, Übersetzung der Aufwandsstufen für diesen Anbieter und wie der Aufwand übergeben wird (`none`, `reasoning_effort`, `reasoning_object`). |
 | `server_fallback_models`, `no_effort_models` | Modelle mit serverseitigem Fallback und Modelle, die keine Aufwandseinstellung annehmen (Anthropic). |
 | `no_tools_with_response_format` | `true`, wenn der Server Tools ignoriert, sobald ein JSON-Schema gesetzt ist (llama-server). |
+| `json_object_only` | `true`, wenn `response_format` `json_object` und kein JSON-Schema kennt (DeepSeek): Das Schema steht im Systemtext, und `json_object` wird nur ohne Werkzeuge verlangt. |
+| `strict_tools` | `false`, wenn der Server `strict` in der Definition eines Werkzeugs unter `base_url` nicht versteht (Vorgabe `true`). |
+| `reasoning_passback` | `true`, wenn mit Werkzeugen jede frühere Antwort ihr `reasoning_content` tragen muss (DeepSeek); eine Antwort ohne eines bekommt ein leeres. |
 | `headers`, `docs_url` | Zusätzliche Anfrage-Header und ein Dokumentationslink. |
 
 Felder eines Anmeldeverfahrens (Eintrag in `auth`):
@@ -102,7 +105,7 @@ Felder eines Anmeldeverfahrens (Eintrag in `auth`):
 | `cli`, `oauth`, `sources` | Installationsseite und Befehle zum An- und Abmelden der Kommandozeile des Anbieters, die Endpunkte eines späteren Anmeldeablaufs und die Primärquellen zu den Angaben des Verfahrens. |
 
 Vorlagen in der Datei: `anthropic`, `openai`, `google` (Gemini über seinen OpenAI-kompatiblen Endpunkt),
-`openrouter`, `ollama`, `local` (der verwaltete llama-server) und `custom` (jeder OpenAI-kompatible Server).
+`deepseek`, `openrouter`, `ollama`, `local` (der verwaltete llama-server) und `custom` (jeder OpenAI-kompatible Server).
 
 Angaben zu einer Anmeldung, die nicht geheim sind (Konto oder Workspace, die letzten vier Zeichen eines
 Schlüssels, die Felder, Zeitpunkt der Prüfung), liegen in `auth.json` neben dem Tresor (`~/.llm-framework` oder

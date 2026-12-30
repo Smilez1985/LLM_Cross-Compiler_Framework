@@ -114,6 +114,38 @@ TEXTS = {
         "signin.overview.tab_sign_in": "Sign in to {provider}",
         "signin.overview.tab_methods": "All sign-in methods",
         "signin.overview.pick": "Select a provider above.",
+        # the names and notes of configs/llm_providers.yml, word for word (found by sign_in.catalog_text)
+        "signin.catalog.gemini": "Google Gemini (OpenAI-compatible endpoint)",
+        "signin.catalog.ollama": "Ollama (local)",
+        "signin.catalog.local": "Local model (managed llama-server)",
+        "signin.catalog.custom": "Custom OpenAI-compatible server (vLLM, LM Studio, ...)",
+        "signin.catalog.api_key": "API key",
+        "signin.catalog.ant_profile": "Anthropic CLI profile (advanced)",
+        "signin.catalog.gemini_key": "Gemini API key (AI Studio)",
+        "signin.catalog.deepseek_key": "DeepSeek API key",
+        "signin.catalog.no_key_needed": "No key needed",
+        "signin.catalog.runtime_key": "Key of the managed server (automatic)",
+        "signin.catalog.server_key": "API key of the server",
+        "signin.catalog.no_key": "No key",
+        "signin.catalog.workspace": "Workspace ID (only for keys valid in all workspaces)",
+        "signin.catalog.organization": "Organization ID (optional)",
+        "signin.catalog.project": "Project ID (optional)",
+        "signin.catalog.ant_note":
+            "Uses the profile of Anthropic's own `ant` CLI (sign in there with `ant auth login`). Anthropic has not "
+            "confirmed that other apps may use these profiles; it is never picked automatically.",
+        "signin.catalog.deepseek_note":
+            "DeepSeek's privacy policy says that it processes and stores personal data in the People's Republic of "
+            "China and uses it to improve its models (policy of 2026-02-10: "
+            "https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html). The privacy filter applies as for "
+            "every cloud provider.",
+        "signin.balance.tab": "Balance",
+        "signin.balance.intro": "What is left on the account of every cloud provider you are signed in to, as the "
+                                "provider's own API tells it. A provider without such an endpoint is named with the "
+                                "page that shows the balance.",
+        "signin.balance.refresh": "Refresh balances",
+        "signin.balance.reading": "Reading the balances...",
+        "signin.balance.none": "You are not signed in to a cloud provider, so there is no balance to read.",
+        "signin.balance.failed": "The balances could not be read: {reason}",
         "signin.source.vault": "credential vault",
         "signin.source.env": "environment variable {name}",
         "signin.source.profile": "ant profile {name}",
@@ -282,6 +314,38 @@ TEXTS = {
         "signin.overview.tab_sign_in": "Bei {provider} anmelden",
         "signin.overview.tab_methods": "Alle Anmeldeverfahren",
         "signin.overview.pick": "Wähle oben einen Anbieter.",
+        # the names and notes of configs/llm_providers.yml
+        "signin.catalog.gemini": "Google Gemini (OpenAI-kompatibler Endpunkt)",
+        "signin.catalog.ollama": "Ollama (lokal)",
+        "signin.catalog.local": "Lokales Modell (verwalteter llama-server)",
+        "signin.catalog.custom": "Eigener OpenAI-kompatibler Server (vLLM, LM Studio, ...)",
+        "signin.catalog.api_key": "API-Schlüssel",
+        "signin.catalog.ant_profile": "Profil der Anthropic-CLI (erweitert)",
+        "signin.catalog.gemini_key": "Gemini-API-Schlüssel (AI Studio)",
+        "signin.catalog.deepseek_key": "DeepSeek-API-Schlüssel",
+        "signin.catalog.no_key_needed": "Kein Schlüssel nötig",
+        "signin.catalog.runtime_key": "Schlüssel des verwalteten Servers (automatisch)",
+        "signin.catalog.server_key": "API-Schlüssel des Servers",
+        "signin.catalog.no_key": "Kein Schlüssel",
+        "signin.catalog.workspace": "Workspace-ID (nur für Schlüssel, die in allen Workspaces gelten)",
+        "signin.catalog.organization": "Organisations-ID (optional)",
+        "signin.catalog.project": "Projekt-ID (optional)",
+        "signin.catalog.ant_note":
+            "Nutzt das Profil von Anthropics eigener CLI `ant` (die Anmeldung dort: `ant auth login`). Anthropic hat "
+            "nicht bestätigt, dass andere Programme diese Profile nutzen dürfen; es wird nie automatisch gewählt.",
+        "signin.catalog.deepseek_note":
+            "DeepSeeks Datenschutzerklärung sagt, dass persönliche Daten in der Volksrepublik China verarbeitet und "
+            "gespeichert und zum Verbessern der Modelle genutzt werden (Fassung vom 10.02.2026: "
+            "https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html). Der Datenschutzfilter gilt wie bei"
+            " jedem Cloud-Anbieter.",
+        "signin.balance.tab": "Guthaben",
+        "signin.balance.intro": "Was auf dem Konto jedes Cloud-Anbieters übrig ist, bei dem du angemeldet bist, so "
+                                "wie es seine eigene API sagt. Ein Anbieter ohne eine solche Abfrage steht mit der "
+                                "Seite da, die das Guthaben zeigt.",
+        "signin.balance.refresh": "Guthaben aktualisieren",
+        "signin.balance.reading": "Die Guthaben werden gelesen...",
+        "signin.balance.none": "Du bist bei keinem Cloud-Anbieter angemeldet, also gibt es kein Guthaben zu lesen.",
+        "signin.balance.failed": "Die Guthaben konnten nicht gelesen werden: {reason}",
         "signin.source.vault": "Tresor für Zugangsdaten",
         "signin.source.env": "Umgebungsvariable {name}",
         "signin.source.profile": "ant-Profil {name}",

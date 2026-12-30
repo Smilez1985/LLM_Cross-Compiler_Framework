@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer
 from orchestrator.Core.self_healing_manager import AUTOMATIC_STRATEGIES
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.sign_in import catalog_text
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.gui.settings_pages import embedded, page_done
 from orchestrator.llm.auth.store import display_origin
@@ -214,7 +215,7 @@ class AIConfigurationDialog(QDialog):
 
         self.cb_provider = QComboBox()
         for preset in self.catalog.providers.values():
-            self.cb_provider.addItem(preset.label, preset.id)
+            self.cb_provider.addItem(catalog_text(preset.label), preset.id)
         self.cb_provider.currentIndexChanged.connect(self._on_provider_changed)
         form.addRow("AI Provider:", self.cb_provider)
 

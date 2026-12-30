@@ -35,6 +35,7 @@ from orchestrator.llm.auth.signin import (STORAGE, EnvKeyError, SignIn, method_i
 from orchestrator.llm.auth.spec import KEY_TYPES, TYPE_LABELS
 from orchestrator.llm.auth.store import display_origin
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.l10n_signin import TEXTS as SIGNIN_TEXTS
 from orchestrator.utils.localization import get_instance as get_i18n
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
@@ -55,6 +56,16 @@ def _t(key: str, default: str, **values: Any) -> str:
 
 def _translate(key: str, default: str) -> str:
     return _t(key, default)
+
+
+def catalog_text(text: Optional[str], lang: Optional[str] = None) -> str:
+    """A name or note of configs/llm_providers.yml in the window's language, found by its English text; a text of the
+    person's own llm_providers.yml, which no translation knows, stays as it is."""
+    if not text:
+        return ""
+    key = next((k for k, english in SIGNIN_TEXTS["en"].items() if k.startswith("signin.catalog.") and english == text),
+               None)
+    return ui_text(key, lang) if key else text
 
 
 class Worker(QObject):
@@ -126,7 +137,7 @@ class MethodCard(QFrame):
         self.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 6, 8, 6)
-        self.radio = QRadioButton(info.spec.label)
+        self.radio = QRadioButton(catalog_text(info.spec.label))
         self.radio.setObjectName("rb_signin_method")
         self.radio.setEnabled(info.built)
         layout.addWidget(self.radio)
@@ -174,7 +185,7 @@ class KeyForm(MethodForm):
         self.lbl_env = plain_label(ui_text("signin.env_names", lang, names=", ".join(spec.env)) if spec.env else "")
         self.lbl_env.setVisible(bool(spec.env))
         layout.addWidget(self.lbl_env)
-        self.lbl_note = plain_label(spec.note or "")
+        self.lbl_note = plain_label(catalog_text(spec.note, lang))
         self.lbl_note.setStyleSheet("color: #ff9800;")
         self.lbl_note.setVisible(bool(spec.note))
         layout.addWidget(self.lbl_note)
@@ -193,8 +204,8 @@ class KeyForm(MethodForm):
         for item in spec.fields:
             edit = QLineEdit()
             edit.setPlaceholderText(field_example(item.pattern))
-            edit.setToolTip(item.label)
-            form.addRow(item.label + ":", edit)
+            edit.setToolTip(catalog_text(item.label, lang))
+            form.addRow(catalog_text(item.label, lang) + ":", edit)
             self.fields[item.id] = edit
         layout.addLayout(form)
         buttons = QHBoxLayout()
@@ -308,7 +319,7 @@ class CliSessionForm(MethodForm):
         self.spec = spec
         layout = QVBoxLayout(self)
         if spec.note:
-            note = QLabel(spec.note)
+            note = QLabel(catalog_text(spec.note))
             note.setWordWrap(True)
             note.setStyleSheet("color: #ff9800;")
             layout.addWidget(note)
@@ -549,7 +560,7 @@ class SignInPanel(QWidget):
         self.cards: Dict[str, MethodCard] = {}
 
         layout = QVBoxLayout(self)
-        title = QLabel(_t("signin.title", "Sign in to {provider}", provider=preset.label))
+        title = QLabel(_t("signin.title", "Sign in to {provider}", provider=catalog_text(preset.label)))
         title.setStyleSheet("font-weight: bold; font-size: 14px;")
         layout.addWidget(title)
         if address_field and preset.base_url_configurable and not preset.runtime_endpoint:
@@ -877,11 +888,11 @@ class SignInPanel(QWidget):
         spec = self._spec(method_id)
         if spec.type == "none":  # Forget: the remembered address and method of a server without sign-in
             title = ui_text("signin.forget", self.lang)
-            question = ui_text("signin.confirm_forget", self.lang, provider=self.preset.label)
+            question = ui_text("signin.confirm_forget", self.lang, provider=catalog_text(self.preset.label))
         else:
             title = _t("signin.sign_out", "Sign out")
             question = _t("signin.confirm_sign_out", "Delete the stored sign-in of {provider} from this computer?",
-                          provider=self.preset.label)
+                          provider=catalog_text(self.preset.label))
         if confirm and QMessageBox.question(self, title, question, QMessageBox.StandardButton.Yes
                                             | QMessageBox.StandardButton.No,
                                             QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
@@ -896,7 +907,7 @@ class SignInPanel(QWidget):
             return
         if result.type == "none":
             self._show(ui_text("signin.forgotten" if result.deleted else "signin.nothing_remembered", self.lang,
-                               provider=self.preset.label), True)
+                               provider=catalog_text(self.preset.label)), True)
             self.changed.emit()
             self.refresh()
             return
@@ -935,7 +946,7 @@ class SignInDialog(QDialog):
 
     def __init__(self, framework, preset, *, base_url: Optional[str] = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(_t("signin.title", "Sign in to {provider}", provider=preset.label))
+        self.setWindowTitle(_t("signin.title", "Sign in to {provider}", provider=catalog_text(preset.label)))
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
         self.panel = SignInPanel(framework, preset, base_url=base_url, parent=self)

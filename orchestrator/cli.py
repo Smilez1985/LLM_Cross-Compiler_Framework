@@ -6371,12 +6371,17 @@ def ditto_archive_ask_expert(ctx: FrameworkContext, entry_id: str, max_output: i
 def ditto_archive_balance(ctx: FrameworkContext, refresh: bool, as_json: bool):
     """The balance of the expert's account, as its provider's API tells it, with the euro value from the ECB's rate;
     a provider without a balance endpoint is named with the page that shows it"""
+    from orchestrator.Core import account_balance
+    ctx.require_framework()
+    fm = ctx.framework_manager
+    _print_balances(fm, account_balance.balances_for(fm, "cli", refresh=refresh), refresh, as_json)
+
+
+def _print_balances(fm: Any, balances: List[Any], refresh: bool, as_json: bool) -> None:
+    """The balances with their euro value (`ditto archive balance`, `ditto auth balance`), as text or JSON."""
     from orchestrator.Core import account_balance, ecb_rates
     from orchestrator.Core.model_ranking import state_dir_of
     from orchestrator.tools.confirmation import visible
-    ctx.require_framework()
-    fm = ctx.framework_manager
-    balances = account_balance.balances_for(fm, "cli", refresh=refresh)
     rates = ecb_rates.rates_for(state_dir_of(fm), account_balance.currencies_of(balances),
                                 config=getattr(fm, "config", None), refresh=refresh)
     if as_json:
@@ -7049,7 +7054,7 @@ def _primary_hint(service, preset) -> None:
 def ditto_login(ctx: FrameworkContext, provider: str, method_id: Optional[str], with_token: bool, from_env: bool,
                 base_url: Optional[str], workspace_id: Optional[str], organization: Optional[str],
                 project: Optional[str], profile: Optional[str], insecure_storage: bool, no_check: bool, yes: bool):
-    """Sign Ditto in to PROVIDER (anthropic, openai, google, openrouter, ollama, custom, ...).
+    """Sign Ditto in to PROVIDER (anthropic, openai, google, deepseek, openrouter, ollama, custom, ...).
 
     A key is never taken from the command line: it comes from a hidden prompt, from stdin (--with-token) or from
     the provider's environment variable (--from-env). It is checked for free before it is stored in the
@@ -7317,6 +7322,27 @@ def auth_methods(ctx: FrameworkContext, provider: Optional[str], as_json: bool):
                 _say("     options: " + ", ".join(f"{options.get(f.id, f.id)} ({f.label})" for f in spec.fields))
             if spec.note:
                 _say(f"     note: {spec.note}")
+
+
+@ditto_auth.command('balance')
+@click.argument('provider', required=False)
+@click.option('--refresh', is_flag=True, help='Read the balances now, not the ones kept for up to 10 minutes')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def auth_balance(ctx: FrameworkContext, provider: Optional[str], refresh: bool, as_json: bool):
+    """The balance of every cloud provider you are signed in to, or of PROVIDER, as the provider's API tells it, with
+    the euro value from the ECB's rate; a provider without a balance endpoint is named with the page that shows it"""
+    from types import SimpleNamespace
+    from orchestrator.Core import account_balance
+    service = _auth_service(ctx)
+    preset = _auth_preset(service.catalog, provider) if provider else None
+    framework = SimpleNamespace(config=service.config, secrets_manager=service.secrets)
+    balances = account_balance.signed_in_balances(framework, "cli", service, preset.id if preset else None,
+                                                  refresh=refresh)
+    if not balances and not as_json:
+        _say("You are not signed in to a cloud provider, so there is no balance to read.")
+        return
+    _print_balances(framework, balances, refresh, as_json)
 
 
 @ditto_auth.command('storage')

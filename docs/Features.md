@@ -1065,6 +1065,7 @@ its support level is community.
 | `anthropic` | Anthropic Claude API | cloud | API key (`cred/anthropic/api_key`, or `ANTHROPIC_API_KEY`) |
 | `openai` | OpenAI Responses API | cloud | API key (`cred/openai/api_key`, or `OPENAI_API_KEY`) |
 | `google` | Gemini, OpenAI-compatible endpoint | cloud | API key (`cred/google/api_key`, or `GEMINI_API_KEY`) |
+| `deepseek` | DeepSeek's own API, OpenAI format | cloud | API key (`cred/deepseek/api_key`, or `DEEPSEEK_API_KEY`) |
 | `openrouter` | OpenRouter | cloud | API key (`cred/openrouter/api_key`, or `OPENROUTER_API_KEY`) |
 | `ollama` | Ollama | local (base URL configurable) | none |
 | `local` | managed llama-server | local | per-start key, handled for you |
@@ -1082,6 +1083,15 @@ its support level is community.
   workspace or key name it belongs to and how many models it can use. Sign-in details that are not secret
   (account or workspace, the last four characters of a key, when it was checked) are kept in `auth.json` next to
   the credential vault.
+- **The balance** of every cloud provider you are signed in to stands in the tab **Balance** of **Security > Sign-in
+  Overview...** and in `llm-cli ditto auth balance`, read from the provider's own API: each currency on its own, the
+  euro value in brackets with the rate's date, the source of every number, an old state as old, and a reason instead of
+  a 0. A provider without such an endpoint is named with its page. Only you read it; no AI has a tool for it.
+- **DeepSeek (`deepseek`):** the models `deepseek-flash` (default) and `deepseek-v4-pro`. DeepSeek caches the repeated
+  start by itself; a rejected key names the key page and an empty balance the page to top it up. Its privacy policy
+  says that personal data are processed and stored in the People's Republic of China and used to improve its models:
+  the sign-in card shows this with the source, and the privacy filter applies as for every cloud provider. You can
+  change to DeepSeek in the middle of a conversation with tools.
 - The model list in the settings is loaded live from the provider; any model name can also be typed.
 - A file `llm_providers.yml` in your settings folder adds or replaces providers by ID, so a new
   OpenAI-compatible server needs no code change.
@@ -1262,14 +1272,14 @@ migrated. `llm-cli ditto ask` does not use the history.
 
 ### The context window, counting and compaction
 
-Every turn fits the real context window of the model Ditto talks to. **The window** comes from the model's own
-server where it tells: Ditto's local server reports the context it was started with (`/props`; the context is what
-the measured memory leaves next to the model), Claude's Models API names each model's window, and OpenRouter, Ollama
-(the loaded model), LM Studio, vLLM and llama.cpp servers name theirs. An answer is kept for 24 hours. Where the
-server does not tell (OpenAI, Gemini), a table in the repository with its source and date is used, else a
-conservative default of 32768 tokens that says it is one (Ditto's tool definitions alone take about 20,000
-tokens; a question that seems too long for a guessed window is sent anyway, with everything earlier summarized). The setting `ai_context_window` sets the window of such a
-model yourself (it never goes above what a server reports).
+Every turn fits the real context window of the model Ditto talks to. **The window** comes from the model's own server
+where it tells: Ditto's local server reports the context it was started with (`/props`; the context is what the
+measured memory leaves next to the model), Claude's Models API names each model's window, and OpenRouter, DeepSeek,
+Ollama (the loaded model), LM Studio, vLLM and llama.cpp servers name theirs. An answer is kept for 24 hours. Where
+the server does not tell (OpenAI, Gemini), a table in the repository with its source and date is used, else a
+conservative default of 32768 tokens that says it is one (Ditto's tool definitions alone take about 20,000 tokens; a
+question that seems too long for a guessed window is sent anyway, with everything earlier summarized). The setting
+`ai_context_window` sets the window of such a model yourself (it never goes above what a server reports).
 
 **Counting**: the tokens are estimated per model family with a ratio measured on llama.cpp's tokenizers, and every
 answer's own token numbers correct the estimate. When a turn reaches half of the window, the exact count is asked
@@ -1291,18 +1301,19 @@ model > Context window) shows the window, its source, the counting and the compa
 **Undo Compaction...**; the same on the command line: `llm-cli ditto context`, `ditto context original`, `ditto
 context undo`. AI apps read the window, read-only, in `get_status`.
 
-**The cloud cache**: every request starts with the same tools and system text, and a provider that caches charges
-much less for that repeated start. Ditto does it the provider's own way: Claude gets cache points on the system text
-and on the conversation's newest block, as Anthropic's guide places them (also an `anthropic/...` model through
-OpenRouter); OpenAI, Google and every other OpenRouter upstream cache by themselves and get nothing extra; a local
-engine has no cloud cache. The tools stay sorted and the system text holds no time stamp, so that start stays the same
-from turn to turn, and a compaction changes only the conversation behind it. The cache lives 5 minutes by default,
-renewed at no cost by every hit; `ai_cache_ttl = 1h` keeps it an hour, at twice the input price per write. Every turn
-adds a line to the Ditto console with the tokens read from the cache, written and not cached, and the token counting
-learns from them. `ai_cache_cost_limit` (1.00 US dollars by default; 0 is off) is a soft cap on the estimated cache
-writes of one conversation: crossing it brings a notice with the numbers and your choices (the shorter lifetime, Clear
-chat, a higher limit), and caching goes on. The **Cloud cache** box below the context window, `llm-cli ditto context
-cache --ttl ... --cost-limit ...` and `llmcf config set` set both; AI apps read them in `get_status`, never change them.
+**The cloud cache**: every request starts with the same tools and system text, and a provider that caches charges much
+less for that repeated start. Ditto does it the provider's own way: Claude gets cache points on the system text and on
+the conversation's newest block, as Anthropic's guide places them (also an `anthropic/...` model through OpenRouter);
+OpenAI, Google, DeepSeek and every other OpenRouter upstream cache by themselves and get nothing extra; a local engine
+has no cloud cache. The tools stay sorted and the system text holds no time stamp, so that start stays the same from
+turn to turn, and a compaction changes only the conversation behind it. The cache lives 5 minutes by default, renewed
+at no cost by every hit; `ai_cache_ttl = 1h` keeps it an hour, at twice the input price per write. Every turn adds a
+line to the Ditto console with the tokens read from the cache, written and not cached, and the token counting learns
+from them. `ai_cache_cost_limit` (1.00 US dollars by default; 0 is off) is a soft cap on the estimated cache writes of
+one conversation: crossing it brings a notice with the numbers and your choices (the shorter lifetime, Clear chat, a
+higher limit), and caching goes on. The **Cloud cache** box below the context window,
+`llm-cli ditto context cache --ttl ... --cost-limit ...` and `llmcf config set` set both; AI apps read them in
+`get_status`, never change them.
 
 ### The projects Ditto can look up
 

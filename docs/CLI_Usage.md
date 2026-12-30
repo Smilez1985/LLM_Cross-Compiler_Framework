@@ -162,7 +162,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `deploy list-artifacts` / `deploy package` / `deploy run` | List finished builds / pack a build into a ZIP / upload and install it on a board |
 | `deploy ssh-config show/edit/import` | The framework's own OpenSSH settings file (read instead of `~/.ssh/config`): show it, set a board's block, copy one block from `~/.ssh/config` |
 | `ditto login` / `ditto logout` | Sign Ditto in to a provider (the key from a hidden prompt, stdin or an environment variable, checked before it is stored) / sign out |
-| `ditto auth status/methods/storage/rotate-key` | Sign-in state of every provider / the sign-in methods / how the credential vault is protected / a new vault key |
+| `ditto auth status/methods/balance/storage/rotate-key` | Sign-in state of every provider / the sign-in methods / what is left on the accounts / how the credential vault is protected / a new vault key |
 | `ditto setup` | Set the tool permissions (the same choices as the GUI's first-start dialog) |
 | `ditto ask` | Ask Ditto one question |
 | `ditto console` | What Ditto and AI apps type and do, as the Ditto console beside the chat shows it; `--follow` keeps printing |
@@ -1677,8 +1677,8 @@ llm-cli ditto login PROVIDER [--method ID] [--with-token] [--from-env] [--base-u
                     [--organization ID] [--project ID] [--profile NAME] [--insecure-storage] [--no-check] [--yes]
 ```
 
-Signs Ditto in to a provider (`anthropic`, `openai`, `google`, `openrouter`, `ollama`, `custom`;
-[`llm-cli ditto auth methods`](#ditto-auth-methods) lists them with their methods). A key never comes from the
+Signs Ditto in to a provider (`anthropic`, `openai`, `google`, `deepseek`, `openrouter`, `ollama`,
+`custom`; [`llm-cli ditto auth methods`](#ditto-auth-methods) lists them with their methods). A key never comes from the
 command line, where the shell history and the process list would keep it: it is asked with a hidden prompt, read
 from stdin (`--with-token`) or copied once from the provider's documented environment variable (`--from-env`).
 Before it is stored in the credential vault, a free request checks it (the model list; OpenRouter's key endpoint),
@@ -1792,6 +1792,28 @@ methods, methods that come in a later version, the key page, the environment var
 In the GUI: **Security > Sign-in Overview...**, tab **All sign-in methods** (every provider's methods with their
 tags, environment variables, key page, where to find the key, options and notes); each key card names its
 environment variables and note too.
+
+### ditto auth balance
+
+```
+llm-cli ditto auth balance [PROVIDER] [--refresh] [--json]
+```
+
+What is left on the account of every cloud provider you are signed in to, or of `PROVIDER`, as the provider's own API
+tells it: each currency on its own, the euro value in brackets from the ECB's reference rate with its date, the source
+of every number, an old state as old. A provider that offers no balance over its API is named with the page that says
+so; where a number cannot be read, the reason stands there, never a 0. Which providers can be read, and the four that
+need a secret of their own, is listed at `balance` of [`llm-cli ditto archive`](#ditto-archive), which shows the same
+for the expert's account.
+
+| Option | Meaning |
+|---|---|
+| `--refresh` | Read the balances now. Without it a balance is kept for 10 minutes; after a failure it is read again at the earliest 60 seconds later, or after the provider's Retry-After. |
+| `--json` | Machine-readable output. |
+
+No model is called and nothing is billed. Never in offline mode. Only you can ask for it: no AI has a tool for it.
+
+In the GUI: **Security > Sign-in Overview...**, tab **Balance** with **Refresh balances**.
 
 ### ditto auth storage
 
@@ -1925,12 +1947,12 @@ llm-cli ditto context undo [--yes]
 llm-cli ditto context cache [--ttl 5m|1h] [--cost-limit USD] [--json]
 ```
 
-Shows the context window of the model Ditto's chat uses and where the number comes from: the local server's own
-report (`/props`, with the `-c` it was started with), the provider's server (Claude's Models API; the model list of
-OpenRouter or vLLM; Ollama's loaded model; LM Studio), the pinned table with its source and date, a conservative
-default, or your setting `ai_context_window`. Then how tokens are counted for that model (the estimate of its family,
-calibrated on the provider's own numbers, or its tokenizer), the saved chat conversation against the turn budget,
-and the compactions kept with their originals; last, the cloud cache (below).
+Shows the context window of the model Ditto's chat uses and where the number comes from: the local server's own report
+(`/props`, with the `-c` it was started with), the provider's server (Claude's Models API; the model list of
+OpenRouter, DeepSeek or vLLM; Ollama's loaded model; LM Studio), the pinned table with its source and date, a
+conservative default, or your setting `ai_context_window`. Then how tokens are counted for that model (the estimate of
+its family, calibrated on the provider's own numbers, or its tokenizer), the saved chat conversation against the turn
+budget, and the compactions kept with their originals; last, the cloud cache (below).
 
 | Option | Meaning |
 |---|---|
@@ -1951,7 +1973,7 @@ llm-cli ditto context undo
 
 `ditto context cache` shows how the provider of Ditto's chat model caches the repeated start of every request: Claude
 gets cache points on the system text and on the conversation's newest block, as Anthropic's guide places them; through
-OpenRouter an `anthropic/...` model gets the same; OpenAI, Google and every other OpenRouter upstream cache by
+OpenRouter an `anthropic/...` model gets the same; OpenAI, Google, DeepSeek and every other OpenRouter upstream cache by
 themselves and get nothing extra; a local engine has no cloud cache. It also shows the model's minimum cacheable
 length, your lifetime and soft cap, and the saved conversation's numbers (tokens read from the cache, written, not
 cached, and the estimated cost of the writes). No request goes to the provider for it.
@@ -3158,7 +3180,7 @@ Names the framework uses:
 
 | Name | Used for |
 |---|---|
-| `cred/anthropic/api_key`, `cred/openai/api_key`, `cred/google/api_key`, `cred/openrouter/api_key`, `cred/custom/api_key` | Ditto's providers (better: `llm-cli ditto login <provider>`) |
+| `cred/anthropic/api_key`, `cred/openai/api_key`, `cred/google/api_key`, `cred/deepseek/api_key`, `cred/openrouter/api_key`, `cred/custom/api_key` | Ditto's providers (better: `llm-cli ditto login <provider>`) |
 | `hf_token` | Gated Hugging Face models in builds, and the Hugging Face tools of AI clients (`get_hf_model_info`, `download_hf_file`): read inside the framework only, never passed to an AI; without it they send no token at all (never one from `HF_TOKEN` or the Hugging Face home folder) |
 | `qdrant_api_key` | A remote Qdrant server for the knowledge base (setting `qdrant_url`) |
 | `community_signing_key`, `community_age_identity` | Your keys for community packs, created on first use by [`llm-cli zoo`](#zoo-keys) or the GUI's community export and import; do not set them by hand |

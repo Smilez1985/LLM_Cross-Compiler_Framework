@@ -31,6 +31,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
+from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import pack, said_of, say, unpack
+
 API = "https://data-api.ecb.europa.eu/service/data/EXR/D.{currencies}.EUR.SP00.A?lastNObservations=1&format=csvdata"
 SOURCE_PAGE = "https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html"
 RATES_FILE = "ecb_rates.json"
@@ -82,12 +85,16 @@ class Rates:
         rate = self.rates.get(to)
         return euro * rate.per_euro if rate is not None else None
 
-    def note(self, currency: str) -> str:
-        """The source line of the euro value of `currency` ("" for EUR)."""
+    def note(self, currency: str, lang: str = "en") -> str:
+        """The source line of the euro value of `currency` in `lang` ("" for EUR)."""
         rate = self.rates.get(currency)
         if currency == "EUR" or rate is None:
             return ""
-        return f"ECB reference rate of {rate.date}: 1 EUR = {rate.per_euro} {currency}" + (" (old)" if self.old else "")
+        day, per_euro = rate.date, str(rate.per_euro)
+        if lang == "de":
+            day, per_euro = ".".join(reversed(day.split("-"))), per_euro.replace(".", ",")
+        return (ui_text("balance.said.rate", lang, date=day, rate=per_euro, currency=currency)
+                + (ui_text("balance.said.old", lang) if self.old else ""))
 
 
 def parse(text: str, wanted: Iterable[str], today: Optional[date] = None) -> Dict[str, Rate]:
@@ -185,7 +192,7 @@ def rates_for(state_dir: Path, currencies: Iterable[str], *, config: Any = None,
         return Rates()
     from orchestrator.utils.locality import check_reach, offline_mode
     if offline_mode(config) and not check_reach(API, config).local:
-        return Rates(problem="Offline mode: no exchange rate is fetched, so no euro value is shown.")
+        return Rates(problem=say("balance.said.rate_offline"))
     data = _load(state_dir)
     kept = _kept(data)
     fetched, tried = _when(data.get("fetched")), _when(data.get("tried"))
@@ -193,7 +200,7 @@ def rates_for(state_dir: Path, currencies: Iterable[str], *, config: Any = None,
     missing = [c for c in wanted if c not in kept]
     stale = fetched is None or now - fetched >= FRESH
     due = bool(missing) or stale or (refresh and (tried is None or now - tried >= REFRESH_EVERY))
-    problem = str(data.get("problem") or "")
+    problem = unpack(data.get("problem"))
     if due and (retry_at is None or now >= retry_at):
         url = API.format(currencies="+".join(sorted(set(wanted) | set(kept))))
         data["tried"] = now.isoformat(timespec="seconds")
@@ -201,11 +208,11 @@ def rates_for(state_dir: Path, currencies: Iterable[str], *, config: Any = None,
             raw = (get or _download)(url)
             found = parse(raw.decode("utf-8", errors="replace"), set(wanted) | set(kept), now.date())
             if not found:
-                raise RatesError("The ECB's answer held no usable rate.")
+                raise RatesError(say("balance.said.rate_none"))
         except RatesError as e:
-            problem = f"The ECB's rates could not be fetched now ({e})."
+            problem = say("balance.said.rate_failed", reason=said_of(e))
             data["retry_at"] = (now + _wait_of(e.retry_after)).isoformat(timespec="seconds")
-            data["problem"] = problem
+            data["problem"] = pack(problem)
         else:
             kept.update(found)
             fetched, problem = now, ""
@@ -213,12 +220,12 @@ def rates_for(state_dir: Path, currencies: Iterable[str], *, config: Any = None,
                          "fetched": now.isoformat(timespec="seconds"), "problem": "", "retry_at": ""})
         _save(state_dir, data)
     elif due and retry_at is not None:
-        problem = problem or "The ECB's rates could not be fetched a moment ago."
+        problem = problem or say("balance.said.rate_failed_before")
     rates = {c: kept[c] for c in wanted if c in kept}
     old = fetched is None or now - fetched >= FRESH or bool(problem)
     unknown = [c for c in wanted if c not in rates]
     if unknown and not problem:
-        problem = f"The ECB gives no reference rate for {', '.join(unknown)}."
+        problem = say("balance.said.rate_unknown", currencies=", ".join(unknown))
     return Rates(rates, fetched.isoformat(timespec="seconds") if fetched else "", old and bool(rates), problem)
 
 

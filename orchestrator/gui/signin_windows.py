@@ -32,18 +32,18 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox,
-                               QHBoxLayout, QHeaderView, QLineEdit, QPushButton, QScrollArea, QTableWidget,
-                               QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
+                               QHBoxLayout, QHeaderView, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea,
+                               QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget)
 
 from orchestrator.Core.secret_entries import (KIND_KNOWN, KIND_PROVIDER, KNOWN_SECRETS, SecretNotStored,
                                               SecretsUnavailable, secret_entries, store_secret)
 from orchestrator.gui.plain import ask, button_text, editable_field, one_line, plain_label
 from orchestrator.gui.settings_pages import page_done
 from orchestrator.gui.sign_in import (ERROR_STYLE, OK_STYLE, KeyForm, SignInPanel, StorageChooser, Worker,
-                                      error_text)
+                                      catalog_text, error_text)
 from orchestrator.llm.auth.signin import STORAGE, SignIn, method_infos, status_line
 from orchestrator.llm.auth.spec import TYPE_LABELS
-from orchestrator.utils.localization import ui_text
+from orchestrator.utils.localization import current_language, ui_text
 
 SECRET_COLUMNS = ("secrets.col.name", "secrets.col.state", "secrets.col.what")
 STATUS_COLUMNS = ("signin.overview.col.provider", "signin.overview.col.method", "signin.overview.col.source",
@@ -339,7 +339,7 @@ class SignInOverviewWindow(_Window):
         self.table = _table(STATUS_COLUMNS, lang, "tbl_signin_status", self)
         self.table.setRowCount(len(self.presets))
         for row, preset in enumerate(self.presets):
-            self.table.setItem(row, 0, _item(preset.label, preset.id))
+            self.table.setItem(row, 0, _item(catalog_text(preset.label, self.lang), preset.id))
             for column in range(1, len(STATUS_COLUMNS)):
                 self.table.setItem(row, column, _item("-"))
         self.table.itemSelectionChanged.connect(self._row_selected)
@@ -367,12 +367,24 @@ class SignInOverviewWindow(_Window):
         self.tabs.addTab(self.panel_scroll, self._t("signin.overview.tab_sign_in", provider="-"))
         self.methods = _table(METHOD_COLUMNS, lang, "tbl_signin_methods", self.tabs)
         self.tabs.addTab(self.methods, self._t("signin.overview.tab_methods"))
+        self.balance_tab = QWidget(self.tabs)
+        balance_layout = QVBoxLayout(self.balance_tab)
+        balance_layout.addWidget(plain_label(self._t("signin.balance.intro")))
+        self.txt_balance = QPlainTextEdit(self.balance_tab)
+        self.txt_balance.setObjectName("txt_signin_balance")
+        self.txt_balance.setReadOnly(True)
+        balance_layout.addWidget(self.txt_balance, 1)
+        self.btn_balance_refresh = _button(self._t("signin.balance.refresh"), "btn_signin_balance_refresh", self)
+        self.btn_balance_refresh.clicked.connect(lambda: self.show_balances(refresh=True))
+        balance_layout.addWidget(self.btn_balance_refresh, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.tabs.addTab(self.balance_tab, self._t("signin.balance.tab"))
+        self.tabs.currentChanged.connect(self._tab_changed)
         layout.addWidget(self.tabs, 1)
         self._close_row(layout)
         self._fill_methods()
 
     def _action_buttons(self) -> List[QPushButton]:
-        return [self.btn_check_all, self.btn_refresh]
+        return [self.btn_check_all, self.btn_refresh, self.btn_balance_refresh]
 
     def _secret_fields(self) -> List[QLineEdit]:
         if self.panel is None:
@@ -392,14 +404,42 @@ class SignInOverviewWindow(_Window):
                     tags.append(self._translate("signin.advanced", "Advanced: only when chosen"))
                 if not info.built:
                     tags.append(self._translate("signin.not_built", "Not available in this version"))
-                rows.append((f"{preset.label} [{preset.id}]", f"{spec.label} [{spec.id}]",
+                rows.append((f"{catalog_text(preset.label, self.lang)} [{preset.id}]",
+                             f"{catalog_text(spec.label, self.lang)} [{spec.id}]",
                              self._translate(f"signin.type.{spec.type}", TYPE_LABELS.get(spec.type, spec.type)),
                              ", ".join(tags), ", ".join(spec.env), spec.key_page or "", spec.where or "",
-                             ", ".join(f.label for f in spec.fields), spec.note or ""))
+                             ", ".join(catalog_text(f.label, self.lang) for f in spec.fields),
+                             catalog_text(spec.note, self.lang)))
         self.methods.setRowCount(len(rows))
         for row, values in enumerate(rows):
             for column, value in enumerate(values):
                 self.methods.setItem(row, column, _item(value))
+
+    # --- the balances (`llmcf ditto auth balance`) -----------------------------------------------------------
+    def _tab_changed(self, index: int) -> None:
+        if self.tabs.widget(index) is self.balance_tab:
+            self.show_balances()
+
+    def show_balances(self, refresh: bool = False) -> None:
+        """The balance of every cloud provider the person is signed in to, with its euro value, read in a worker when
+        the tab is opened; Refresh asks for fresh ones, at most as often as the rules of account_balance allow."""
+        from orchestrator.Core import account_balance, ecb_rates
+        from orchestrator.Core.model_ranking import state_dir_of
+        framework, service, lang = self.framework, self.service, self.lang or current_language()
+        self.txt_balance.setPlainText(self._t("signin.balance.reading"))
+
+        def read() -> List[str]:
+            balances = account_balance.signed_in_balances(framework, "gui", service, refresh=refresh)
+            rates = ecb_rates.rates_for(state_dir_of(framework), account_balance.currencies_of(balances),
+                                        config=getattr(framework, "config", None), refresh=refresh)
+            return account_balance.lines(balances, rates, lang) if balances else []
+
+        def finished(result: Any, error: Optional[BaseException]) -> None:
+            if error is not None:
+                self.txt_balance.setPlainText(self._t("signin.balance.failed", reason=error_text(error)))
+            else:
+                self.txt_balance.setPlainText("\n".join(result) or self._t("signin.balance.none"))
+        self.worker.run("balance", read, finished)
 
     # --- the status of every provider ------------------------------------------------------------------------
     def reload(self) -> None:
@@ -475,7 +515,8 @@ class SignInOverviewWindow(_Window):
             else:
                 last = self._checked.get(preset.id)
                 checked = last[1] if last is not None and last[0] == credential else "-"
-            values = (("* " if st.primary else "") + st.label, st.method_label or "-", self._source(st), key or "-",
+            values = (("* " if st.primary else "") + catalog_text(st.label, self.lang),
+                      catalog_text(st.method_label, self.lang) or "-", self._source(st), key or "-",
                       state, checked)
             for column, value in enumerate(values):
                 self.table.setItem(row, column, _item(value, preset.id if column == 0 else None))
@@ -527,7 +568,7 @@ class SignInOverviewWindow(_Window):
             old.deleteLater()
         self.panel = panel
         self.panel_scroll.setWidget(panel)
-        self.tabs.setTabText(0, self._t("signin.overview.tab_sign_in", provider=preset.label))
+        self.tabs.setTabText(0, self._t("signin.overview.tab_sign_in", provider=catalog_text(preset.label, self.lang)))
         self.tabs.setCurrentIndex(0)
 
 

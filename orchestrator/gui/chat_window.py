@@ -22,6 +22,7 @@ from PySide6.QtCore import QThread, Signal
 
 from orchestrator.Core.ditto_manager import DittoError
 from orchestrator.gui.chat_panel.panel import ChatPanel
+from orchestrator.gui.sign_in import catalog_text
 from orchestrator.llm.auth.signin import access_text
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
@@ -64,7 +65,10 @@ def describe_access(ditto, translate=None) -> str:
     if ditto is None:
         return ""
     try:
-        return access_text(ditto.describe("chat"), translate)
+        info = dict(ditto.describe("chat"))
+        for name in ("auth_label",) if info.get("local") else ("label", "auth_label"):   # a local engine's name is cut
+            info[name] = catalog_text(info.get(name))
+        return access_text(info, translate)
     except Exception:  # not set up (DittoError) or a broken setting: the chat itself explains it
         return translate("chat.access.not_set_up", "AI not set up") if translate else "AI not set up"
 

@@ -290,7 +290,7 @@ class LLMClient:
 
     def _foreign_model(self, preset: ProviderPreset, model: str) -> bool:
         """A model id that is a known default of another fixed-catalog provider (left over after switching)."""
-        if preset.adapter == "openai_compat" and preset.id not in ("google",):
+        if preset.adapter == "openai_compat" and preset.id not in ("google", "deepseek"):
             return False  # routers and local servers take any id
         if model in preset.suggested_models or model in preset.models.values():
             return False

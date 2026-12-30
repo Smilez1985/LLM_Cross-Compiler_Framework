@@ -81,6 +81,9 @@ Fields of a preset:
 | `efforts`, `effort_map`, `reasoning` | Default effort per task, translation of the effort levels for this provider, and how effort is sent (`none`, `reasoning_effort`, `reasoning_object`). |
 | `server_fallback_models`, `no_effort_models` | Models with a server-side fallback, and models that do not accept an effort setting (Anthropic). |
 | `no_tools_with_response_format` | `true` if the server ignores tools when a JSON schema is set (llama-server). |
+| `json_object_only` | `true` if `response_format` knows `json_object` and no JSON schema (DeepSeek): the schema goes into the system text, and `json_object` is asked for only without tools. |
+| `strict_tools` | `false` if the server does not understand `strict` in a tool's definition at `base_url` (default `true`). |
+| `reasoning_passback` | `true` if with tools every earlier answer must carry its `reasoning_content` (DeepSeek); an answer without one gets an empty one. |
 | `headers`, `docs_url` | Extra request headers and a documentation link. |
 
 Fields of a sign-in method (`auth` entry):
@@ -98,7 +101,7 @@ Fields of a sign-in method (`auth` entry):
 | `cli`, `oauth`, `sources` | The vendor CLI's install page and login/logout commands, the endpoints of a later sign-in flow, and the primary sources of the method's facts. |
 
 Presets in the file: `anthropic`, `openai`, `google` (Gemini through its OpenAI-compatible endpoint),
-`openrouter`, `ollama`, `local` (the managed llama-server) and `custom` (any OpenAI-compatible server).
+`deepseek`, `openrouter`, `ollama`, `local` (the managed llama-server) and `custom` (any OpenAI-compatible server).
 
 Sign-in details that are not secret (the account or workspace, the last four characters of a key, the fields,
 when it was checked) are kept in `auth.json` next to the credential vault (`~/.llm-framework` or

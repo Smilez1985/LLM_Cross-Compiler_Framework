@@ -823,6 +823,7 @@ provider's sign-in methods with Check, Save and Sign out. On a headless machine,
 | `anthropic` | Anthropic Claude API | API key (an `ant auth login` profile as an advanced option) | `llm-cli ditto login anthropic` |
 | `openai` | OpenAI (Responses API) | API key | `llm-cli ditto login openai` |
 | `google` | Google Gemini (OpenAI-compatible endpoint) | API key | `llm-cli ditto login google` |
+| `deepseek` | DeepSeek (its own API, OpenAI format) | API key | `llm-cli ditto login deepseek` |
 | `openrouter` | OpenRouter (many models behind one key) | API key | `llm-cli ditto login openrouter` |
 | `ollama` | Ollama on this computer or your network | none | `llm-cli ditto login ollama --base-url URL` |
 | `local` | the managed local model server (see [Offline mode](#offline-mode-the-managed-local-model)) | none (a key per start is handled for you) | – |
@@ -840,13 +841,17 @@ provider's sign-in methods with Check, Save and Sign out. On a headless machine,
   are checked; an invalid answer is an error and is never applied. A proposal that contains a
   dangerous command (for example a download piped into a shell) is discarded.
 - **Sign-in per provider:** **Sign in...** in the AI settings and `llm-cli ditto login` take a key from a hidden
-  field, stdin or the provider's environment variable, check it for free before storing it and show it only as
-  its last four characters; `llm-cli ditto auth status` lists the sign-in of every provider. Browser sign-in
-  (OAuth) and cloud platforms come later. For `anthropic` the stored API key always comes first; an `ant auth login` profile is used
-  only when you choose it (setting `ai_auth_anthropic: ant_profile`). Claude Admin API keys (`sk-ant-admin01-`)
-  are refused. Without a stored key, a key in `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` or
-  `OPENROUTER_API_KEY` is used, and the AI settings name the variable. A key of a `custom` server belongs to the
-  address it was saved for and is not sent after the base URL changes.
+  field, stdin or the provider's environment variable, check it for free before storing it and show it only as its
+  last four characters; `llm-cli ditto auth status` lists the sign-in of every provider. Browser sign-in (OAuth) and
+  cloud platforms come later. For `anthropic` the stored API key always comes first; an `ant auth login` profile is
+  used only when you choose it (setting `ai_auth_anthropic: ant_profile`). Claude Admin API keys (`sk-ant-admin01-`)
+  are refused. Without a stored key, a key in `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`,
+  `DEEPSEEK_API_KEY` or `OPENROUTER_API_KEY` is used, and the AI settings name the variable. A key of a `custom`
+  server belongs to the address it was saved for and is not sent after the base URL changes.
+- **Balance:** the tab **Balance** of **Security > Sign-in Overview...** and `llm-cli ditto auth balance` show what is
+  left on the account of every cloud provider you are signed in to, where the provider tells it over its API, with the
+  euro value in brackets. DeepSeek's sign-in card says where DeepSeek processes your data, with its policy as the
+  source.
 - There is no provider for a Claude subscription: Anthropic does not allow third-party apps to use subscription
   limits. A saved `claude_code` provider stops with a message that names the alternatives; use MCP or an API key
   as described [above](#quick-start-ai-clients-over-mcp-claude-code-claude-desktop-vs-code).

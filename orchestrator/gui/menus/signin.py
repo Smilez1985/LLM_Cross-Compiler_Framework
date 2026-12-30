@@ -54,6 +54,8 @@ CLI_PATHS: Dict[str, str] = {
     "ditto auth status": ACT_OVERVIEW,                 # the table of every provider and the vault line
     "ditto auth status --check": "btn_signin_check_all",
     "ditto auth methods": "tbl_signin_methods",        # the tab All sign-in methods
+    "ditto auth balance": "txt_signin_balance",        # the tab Balance: every provider you are signed in to
+    "ditto auth balance --refresh": "btn_signin_balance_refresh",
     "ditto auth storage": ACT_KEY_STORAGE,             # protection, whether it works, the vault file
     "ditto auth storage --use": "btn_storage_use",     # keyring, helper, passphrase, insecure
     "ditto auth storage --helper": "txt_storage_helper",
@@ -68,7 +70,7 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "tbl_signin_status": ACT_OVERVIEW, "btn_signin_check_all": ACT_OVERVIEW, "tbl_signin_methods": ACT_OVERVIEW,
     "btn_signin_save": ACT_OVERVIEW, "rb_signin_method": ACT_OVERVIEW, "btn_signin_from_env": ACT_OVERVIEW,
     "txt_signin_base_url": ACT_OVERVIEW, "btn_signin_use_profile": ACT_OVERVIEW, "btn_signin_sign_out": ACT_OVERVIEW,
-    "btn_signin_forget": ACT_OVERVIEW,
+    "btn_signin_forget": ACT_OVERVIEW, "txt_signin_balance": ACT_OVERVIEW, "btn_signin_balance_refresh": ACT_OVERVIEW,
     "btn_storage_use": ACT_KEY_STORAGE, "txt_storage_helper": ACT_KEY_STORAGE, "btn_keystore_rotate": ACT_KEY_STORAGE,
 }
 # The sign-in panel of the Sign-in Overview shows the selected provider's forms only: the provider to select so that
@@ -86,6 +88,7 @@ MACHINE_ONLY: Dict[str, str] = {
     "ditto login --yes": "script switch: the window asks the plain-http and key-file questions instead",
     "ditto auth status --json": "machine-readable output; the Sign-in Overview shows the same rows",
     "ditto auth methods --json": "machine-readable output; the tab All sign-in methods shows the same rows",
+    "ditto auth balance --json": "machine-readable output; the tab Balance shows the same balances",
     "ditto auth storage --yes": "script switch: the window asks the key-file question instead",
 }
 

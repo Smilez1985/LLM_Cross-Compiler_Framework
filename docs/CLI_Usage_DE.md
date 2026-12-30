@@ -163,7 +163,7 @@ liefert 1, wenn ein Lauf unter dem angegebenen Anteil bleibt.
 | `deploy list-artifacts` / `deploy package` / `deploy run` | Fertige Builds auflisten / einen Build in eine ZIP-Datei packen / sie auf ein Board laden und installieren |
 | `deploy ssh-config show/edit/import` | Die eigene OpenSSH-Einstellungsdatei des Frameworks (gelesen statt `~/.ssh/config`): zeigen, den Block eines Boards setzen, einen Block aus `~/.ssh/config` übernehmen |
 | `ditto login` / `ditto logout` | Ditto bei einem Anbieter anmelden (der Schlüssel verdeckt abgefragt, von stdin oder aus einer Umgebungsvariable, vor dem Speichern geprüft) / abmelden |
-| `ditto auth status/methods/storage/rotate-key` | Anmeldestand aller Anbieter / die Anmeldeverfahren / wie der Tresor geschützt ist / ein neuer Schlüssel für den Tresor |
+| `ditto auth status/methods/balance/storage/rotate-key` | Anmeldestand aller Anbieter / die Anmeldeverfahren / was auf den Konten übrig ist / wie der Tresor geschützt ist / ein neuer Schlüssel für den Tresor |
 | `ditto setup` | Die Tool-Berechtigungen festlegen (dieselbe Auswahl wie im Dialog beim ersten Start der GUI) |
 | `ditto ask` | Ditto eine Frage stellen |
 | `ditto console` | Was Ditto und KI-Apps tippen und tun, wie die Ditto-Konsole neben dem Chat es zeigt; `--follow` druckt weiter |
@@ -1751,15 +1751,15 @@ llm-cli ditto login ANBIETER [--method ID] [--with-token] [--from-env] [--base-u
                     [--organization ID] [--project ID] [--profile NAME] [--insecure-storage] [--no-check] [--yes]
 ```
 
-Meldet Ditto bei einem Anbieter an (`anthropic`, `openai`, `google`, `openrouter`, `ollama`, `custom`;
+Meldet Ditto bei einem Anbieter an (`anthropic`, `openai`, `google`, `deepseek`, `openrouter`, `ollama`, `custom`;
 [`llm-cli ditto auth methods`](#ditto-auth-methods) listet sie mit ihren Verfahren). Ein Schlüssel kommt nie von der
 Kommandozeile, wo ihn der Shell-Verlauf und die Prozessliste behalten würden: Er wird verdeckt abgefragt, von stdin
-gelesen (`--with-token`) oder einmal aus der dokumentierten Umgebungsvariable des Anbieters übernommen
-(`--from-env`). Bevor er im Tresor gespeichert wird, prüft ihn eine kostenlose Anfrage (die Modellliste, bei
-OpenRouter der Schlüssel-Endpunkt); ein abgelehnter Schlüssel wird nicht gespeichert. Ein Schlüssel mit einem
-Leerzeichen, einem Zeilenumbruch oder einem unsichtbaren Zeichen darin wird abgelehnt, bevor etwas gesendet wird. Das
-Verfahren wird als `ai_auth_<anbieter>` gemerkt. Die Ausgabe zeigt höchstens die letzten vier Zeichen eines
-Schlüssels, auch wenn ein Fehlertext des Servers ihn wiederholt.
+gelesen (`--with-token`) oder einmal aus der dokumentierten Umgebungsvariable des Anbieters übernommen (`--from-env`).
+Bevor er im Tresor gespeichert wird, prüft ihn eine kostenlose Anfrage (die Modellliste, bei OpenRouter der
+Schlüssel-Endpunkt); ein abgelehnter Schlüssel wird nicht gespeichert. Ein Schlüssel mit einem Leerzeichen, einem
+Zeilenumbruch oder einem unsichtbaren Zeichen darin wird abgelehnt, bevor etwas gesendet wird. Das Verfahren wird als
+`ai_auth_<anbieter>` gemerkt. Die Ausgabe zeigt höchstens die letzten vier Zeichen eines Schlüssels, auch wenn ein
+Fehlertext des Servers ihn wiederholt.
 
 | Art des Verfahrens | Was `ditto login` tut |
 |---|---|
@@ -1871,6 +1871,29 @@ und Hinweise zu den Nutzungsbedingungen. Braucht weder den Tresor noch das Netz.
 In der GUI: **Security > Anmeldeübersicht...**, Reiter **Alle Anmeldeverfahren** (die Verfahren jedes Anbieters mit
 ihren Hinweisen, Umgebungsvariablen, Schlüsselseite, wo du den Schlüssel findest, Optionen und Anmerkungen); jede
 Schlüsselkarte nennt ihre Umgebungsvariablen und ihre Anmerkung ebenfalls.
+
+### ditto auth balance
+
+```
+llm-cli ditto auth balance [ANBIETER] [--refresh] [--json]
+```
+
+Was auf dem Konto jedes Cloud-Anbieters übrig ist, bei dem du angemeldet bist, oder auf dem von `ANBIETER`, so wie es
+die eigene API des Anbieters nennt: jede Währung für sich, der Euro-Wert in Klammern nach dem Referenzkurs der EZB mit
+Datum, die Quelle jeder Zahl, ein alter Stand als alt. Ein Anbieter, der kein Guthaben über seine API nennt, steht mit
+der Seite da, die das sagt; wo sich eine Zahl nicht lesen lässt, steht der Grund, nie eine 0. Welche Anbieter lesbar
+sind und welche vier ein eigenes Geheimnis brauchen, steht bei `balance` von
+[`llm-cli ditto archive`](#ditto-archive), das dasselbe für das Konto des Experten zeigt.
+
+| Option | Bedeutung |
+|---|---|
+| `--refresh` | Liest die Guthaben jetzt. Ohne die Option gilt ein Guthaben 10 Minuten; nach einem Fehler wird es frühestens 60 Sekunden später wieder gelesen oder nach dem Retry-After des Anbieters. |
+| `--json` | Maschinenlesbare Ausgabe. |
+
+Kein Modell wird aufgerufen und nichts berechnet. Nie im Offline-Modus. Nur du kannst danach fragen: Keine KI hat ein
+Werkzeug dafür.
+
+In der GUI: **Security > Anmeldeübersicht...**, Reiter **Guthaben** mit **Guthaben aktualisieren**.
 
 ### ditto auth storage
 
@@ -2008,10 +2031,10 @@ llm-cli ditto context cache [--ttl 5m|1h] [--cost-limit USD] [--json]
 ```
 
 Zeigt das Kontextfenster des Modells, das Dittos Chat nutzt, und woher die Zahl kommt: der eigene Bericht des lokalen
-Servers (`/props`, mit dem `-c`, mit dem er gestartet wurde), der Server des Anbieters (die Models-API von Claude;
-die Modellliste von OpenRouter oder vLLM; das geladene Modell von Ollama; LM Studio), die festgehaltene Tabelle mit
-Quelle und Datum, eine vorsichtige Vorgabe oder deine Einstellung `ai_context_window`. Dann, wie die Token für dieses
-Modell gezählt werden (die Schätzung seiner Familie, kalibriert an den eigenen Zahlen des Anbieters, oder sein
+Servers (`/props`, mit dem `-c`, mit dem er gestartet wurde), der Server des Anbieters (die Models-API von Claude; die
+Modellliste von OpenRouter, DeepSeek oder vLLM; das geladene Modell von Ollama; LM Studio), die festgehaltene Tabelle
+mit Quelle und Datum, eine vorsichtige Vorgabe oder deine Einstellung `ai_context_window`. Dann, wie die Token für
+dieses Modell gezählt werden (die Schätzung seiner Familie, kalibriert an den eigenen Zahlen des Anbieters, oder sein
 Tokenizer), das gespeicherte Chat-Gespräch gemessen am Budget eines Turns und die Verdichtungen, die mit ihrem
 Original gespeichert sind; zuletzt der Cloud-Cache (unten).
 
@@ -2034,8 +2057,8 @@ llm-cli ditto context undo
 
 `ditto context cache` zeigt, wie der Anbieter von Dittos Chat-Modell den wiederkehrenden Anfang jeder Anfrage cacht:
 Claude bekommt Cache-Punkte auf dem Systemtext und auf dem neuesten Block des Gesprächs, wie Anthropics Anleitung sie
-setzt; über OpenRouter bekommt ein Modell `anthropic/...` dasselbe; OpenAI, Google und jeder andere Upstream von
-OpenRouter cachen von selbst und bekommen nichts zusätzlich; eine lokale Engine hat keinen Cloud-Cache. Dazu die
+setzt; über OpenRouter bekommt ein Modell `anthropic/...` dasselbe; OpenAI, Google, DeepSeek und jeder andere Upstream
+von OpenRouter cachen von selbst und bekommen nichts zusätzlich; eine lokale Engine hat keinen Cloud-Cache. Dazu die
 Mindestlänge, ab der das Modell cacht, deine Lebensdauer und weiche Obergrenze und die Zahlen des gespeicherten
 Gesprächs (aus dem Cache gelesene, geschriebene und nicht gecachte Token und die geschätzten Kosten der
 Schreibvorgänge). Dafür geht keine Anfrage an den Anbieter.
@@ -3301,7 +3324,7 @@ Namen, die das Framework verwendet:
 
 | Name | Wofür |
 |---|---|
-| `cred/anthropic/api_key`, `cred/openai/api_key`, `cred/google/api_key`, `cred/openrouter/api_key`, `cred/custom/api_key` | Dittos Anbieter (besser: `llm-cli ditto login <anbieter>`) |
+| `cred/anthropic/api_key`, `cred/openai/api_key`, `cred/google/api_key`, `cred/deepseek/api_key`, `cred/openrouter/api_key`, `cred/custom/api_key` | Dittos Anbieter (besser: `llm-cli ditto login <anbieter>`) |
 | `hf_token` | Zugangsbeschränkte Hugging-Face-Modelle in Builds und die Hugging-Face-Tools der KI-Clients (`get_hf_model_info`, `download_hf_file`): nur im Framework gelesen, nie an eine KI weitergegeben; ohne es senden sie gar kein Token (nie eins aus `HF_TOKEN` oder dem Hugging-Face-Home-Ordner) |
 | `qdrant_api_key` | Ein entfernter Qdrant-Server für die Wissensbasis (Einstellung `qdrant_url`) |
 | `community_signing_key`, `community_age_identity` | Deine Schlüssel für Community-Pakete, beim ersten Mal von [`llm-cli zoo`](#zoo-keys) oder vom Community-Export und -Import der GUI angelegt; nicht von Hand setzen |

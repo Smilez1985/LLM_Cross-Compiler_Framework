@@ -15,6 +15,10 @@
 # efforts     default effort per task when the request does not set one
 # effort_map  our level -> the value this provider understands (missing = sent unchanged)
 # reasoning   how effort is sent: none | reasoning_effort (top level) | reasoning_object ({"reasoning": {...}})
+# json_object_only    true: response_format knows json_object and no JSON schema; the schema goes into the system text
+# strict_tools        false: `strict` in a tool's definition is not sent (default true)
+# reasoning_passback  true: with tools every earlier answer goes back with its reasoning_content (an empty one when it
+#                     has none)
 #
 # auth        sign-in methods in preferred order; the first usable one is picked unless ai_auth_<provider> names
 #             one. Schema 1 lists names (auth: [api_key, none]); schema 2 lists mappings:
@@ -155,6 +159,40 @@ providers:
     docs_url: https://ai.google.dev/gemini-api/docs/openai
     # No web_search: Gemini's google_search tool belongs to Google's own API, not to the OpenAI-compatible endpoint
     # the framework uses (https://ai.google.dev/gemini-api/docs/google-search, checked 2026-11-29).
+
+  deepseek:   # https://api-docs.deepseek.com, read on 2026-12-30 (docs/DESIGN.md, decision round 169)
+    label: "DeepSeek"
+    prompt_caching: automatic    # by prefix, on DeepSeek's side; there is no cache parameter
+    group: deepseek
+    category: cloud_api
+    adapter: openai_compat
+    base_url: https://api.deepseek.com
+    location: cloud
+    auth:
+      - id: api_key
+        type: api_key
+        label: "DeepSeek API key"
+        key_page: https://platform.deepseek.com/api_keys
+        env: [DEEPSEEK_API_KEY]
+        validate: {path: /models}
+        note: "DeepSeek's privacy policy says that it processes and stores personal data in the People's Republic of
+          China and uses it to improve its models (policy of 2026-02-10:
+          https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html). The privacy filter applies as for every
+          cloud provider."
+        sources: [https://api-docs.deepseek.com/, https://api-docs.deepseek.com/api/list-models,
+                  https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html]
+    models:
+      default: deepseek-flash
+    suggested_models: [deepseek-flash, deepseek-v4-pro]
+    efforts: {json: low}         # without one DeepSeek thinks at high
+    reasoning: reasoning_effort  # low, high, max; medium and xhigh are high there
+    effort_map: {medium: high, xhigh: high}
+    json_object_only: true
+    strict_tools: false          # strict tools need the beta address
+    reasoning_passback: true
+    docs_url: https://api-docs.deepseek.com/
+    # No web_search: Ditto has its own web search. user_id is not sent, and no price is pinned (it changes with the
+    # time of day).
 
   openrouter:
     label: "OpenRouter"

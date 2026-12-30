@@ -465,7 +465,7 @@ class DittoArchiveWindow(QDialog):
         the ECB); Refresh is the person's request for a fresh one, at most as often as the rules allow."""
         from orchestrator.Core import account_balance, ecb_rates
         from orchestrator.Core.model_ranking import state_dir_of
-        framework = self.framework
+        framework, lang = self.framework, self.lang or current_language()
         self.btn_balance_refresh.setEnabled(False)
         self.lbl_balance.setText(self._t("archive.balance.reading"))
 
@@ -473,7 +473,7 @@ class DittoArchiveWindow(QDialog):
             balances = account_balance.balances_for(framework, "gui", refresh=refresh)
             rates = ecb_rates.rates_for(state_dir_of(framework), account_balance.currencies_of(balances),
                                         config=getattr(framework, "config", None), refresh=refresh)
-            return account_balance.lines(balances, rates)
+            return account_balance.lines(balances, rates, lang)
 
         def finished(ok: bool, value: Any) -> None:
             self.btn_balance_refresh.setEnabled(True)

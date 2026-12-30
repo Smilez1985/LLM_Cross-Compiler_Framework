@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 OpenAI-compatible servers through the openai SDK (Chat Completions): llama-server, Ollama (/v1), vLLM,
-LM Studio, OpenRouter and Google Gemini's OpenAI-compatible endpoint.
+LM Studio, OpenRouter, DeepSeek and Google Gemini's OpenAI-compatible endpoint.
 
 - tools in function format with tool_choice "auto"; JSON answers via response_format json_schema (strict when
   the schema allows it), validated locally with one repair attempt.
@@ -13,6 +13,10 @@ LM Studio, OpenRouter and Google Gemini's OpenAI-compatible endpoint.
   usage.prompt_tokens_details (cached_tokens, cache_write_tokens) and taken out of prompt_tokens.
 - llama-server takes the schema branch when tools and response_format arrive together and ignores the tools,
   so for presets with no_tools_with_response_format the schema moves into the system prompt while tools are on.
+- DeepSeek (preset fields, DESIGN decision round 169): json_object_only (the schema goes into the system prompt, and
+  json_object is asked for without tools only: DeepSeek replaces an answer that is no JSON with spaces), strict_tools
+  off, reasoning_passback (with tools an earlier answer without reasoning_content is refused, so one that has none,
+  from another provider for example, gets an empty one), and an answer it broke off is an error that is tried again.
 - the SDK's environment fallbacks (OPENAI_API_KEY, OPENAI_ORG_ID, OPENAI_PROJECT_ID, OPENAI_BASE_URL) never
   reach third-party servers: key and URL are passed explicitly, organization and project are cleared, and the
   Authorization header is set explicitly, so an Authorization line in OPENAI_CUSTOM_HEADERS cannot replace it.
@@ -23,7 +27,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from orchestrator.llm.errors import NotConfigured, Refused, map_openai_error
+from orchestrator.llm.errors import NotConfigured, ProviderUnavailable, Refused, map_openai_error
 from orchestrator.llm.providers.base import (DEFAULT_MAX_TOKENS, ProviderAdapter, json_dumps, schema_name,
                                              strict_object_schema)
 from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, StopReason, TokenCount,
@@ -32,6 +36,7 @@ from orchestrator.utils.fields import dict_field
 
 _STOP: Dict[str, StopReason] = {"stop": "end", "tool_calls": "tool_use", "function_call": "tool_use",
                                 "length": "max_tokens", "content_filter": "refusal"}
+_BROKEN_OFF = ("insufficient_system_resource", "aborted")   # DeepSeek: the answer ended before it was complete
 _PASSTHROUGH = ("reasoning_content", "reasoning_details")  # reasoning some servers want back (llama-server, OpenRouter)
 NO_KEY = "not-needed"  # local servers ignore the key, but the SDK requires a value
 
@@ -125,10 +130,12 @@ class OpenAICompatAdapter(ProviderAdapter):
         schema_param = None
         if request.output_model is not None:
             schema, strict = prepare_schema(request.output_model.model_json_schema(), True)
-            if request.tools and self.preset.no_tools_with_response_format:
+            if self.preset.json_object_only or (request.tools and self.preset.no_tools_with_response_format):
                 system = (system + "\n\n" if system else "") + (
                     "When you give your final answer (after any tool calls), reply with only JSON that matches "
                     f"this JSON schema, nothing else:\n{json_dumps(schema)}")
+                if self.preset.json_object_only and not request.tools:
+                    schema_param = {"type": "json_object"}
             else:
                 schema_param = {"type": "json_schema",
                                 "json_schema": {"name": schema_name(request.output_model), "schema": schema,
@@ -138,10 +145,14 @@ class OpenAICompatAdapter(ProviderAdapter):
             "messages": render_messages(system, request.messages, self.family),
             "max_tokens": request.max_tokens or DEFAULT_MAX_TOKENS,
         }
+        if request.tools and self.preset.reasoning_passback:
+            params["messages"] = [{**m, "reasoning_content": ""} if m["role"] == "assistant"
+                                  and not isinstance(m.get("reasoning_content"), str) else m
+                                  for m in params["messages"]]   # a copy: the kept message stays as it was
         if request.tools:
             tools = []
             for t in request.tools:
-                schema, strict = prepare_schema(t.input_schema, t.strict)
+                schema, strict = prepare_schema(t.input_schema, t.strict and self.preset.strict_tools)
                 fn: Dict[str, Any] = {"name": t.name, "description": t.description, "parameters": schema}
                 if strict:
                     fn["strict"] = True
@@ -183,6 +194,9 @@ class OpenAICompatAdapter(ProviderAdapter):
             raise map_openai_error(RuntimeError("the server returned no answer"), label=self.label,
                                    provider=self.provider)
         choice = response.choices[0]
+        if choice.finish_reason in _BROKEN_OFF:
+            raise ProviderUnavailable(f"{self.label} broke the answer off before it was complete "
+                                      f"({choice.finish_reason}).", provider=self.provider)
         msg = choice.message
         text = msg.content or ""
         calls: List[ToolCall] = []
@@ -207,7 +221,10 @@ class OpenAICompatAdapter(ProviderAdapter):
             stop = "tool_use"  # some servers report "stop" together with tool calls
         usage = getattr(response, "usage", None)
         details = getattr(usage, "prompt_tokens_details", None) if usage else None
-        cached = _count(getattr(details, "cached_tokens", None))
+        hits = getattr(details, "cached_tokens", None)
+        if hits is None:   # DeepSeek documents both fields as the same number
+            hits = getattr(usage, "prompt_cache_hit_tokens", None)
+        cached = _count(hits)
         # OpenRouter names the tokens written to the cache (only where the upstream charges for writes); the SDK keeps
         # the field it does not type among the extras
         written = _count(getattr(details, "cache_write_tokens", None)
@@ -377,20 +394,18 @@ class OpenAICompatAdapter(ProviderAdapter):
             for m in page:
                 extra = m.model_extra or {}
                 model_id = m.id[len("models/"):] if m.id.startswith("models/") else m.id  # Gemini lists models/<id>
-                length, field = extra.get("context_length"), "context_length"
-                if not (isinstance(length, int) and not isinstance(length, bool)):
-                    length, field = extra.get("max_model_len"), "max_model_len"   # vLLM, when it sends it
-                if not (isinstance(length, int) and not isinstance(length, bool) and length > 0):
-                    length, field = None, ""
-                top = dict_field(extra, "top_provider")
-                most = top.get("max_completion_tokens")
+                # OpenRouter, vLLM (when it sends it), DeepSeek
+                field = next((f for f in ("context_length", "max_model_len", "context_window")
+                              if self._int(extra.get(f))), "")
+                length = self._int(extra.get(field)) if field else None
+                most = self._int(dict_field(extra, "top_provider").get("max_completion_tokens")) \
+                    or self._int(extra.get("max_output_tokens"))
                 caps = {k: extra[k] for k in ("supported_parameters",) if k in extra}
                 if field:
                     caps["length_field"] = field
                 models.append(ModelInfo(id=model_id, display_name=str(extra.get("name") or model_id),
                                         max_input_tokens=length, capabilities=caps,
-                                        max_tokens=most if isinstance(most, int) and not isinstance(most, bool)
-                                        else None))
+                                        max_tokens=most))
             return models
         except Exception as e:
             raise map_openai_error(e, label=self.label, provider=self.provider, preset=self.preset,

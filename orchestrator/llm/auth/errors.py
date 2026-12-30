@@ -108,6 +108,8 @@ OPENAI_KEYS = "https://platform.openai.com/settings/organization/api-keys"
 OPENAI_BILLING = "https://platform.openai.com/settings/organization/billing/overview"
 AI_STUDIO_KEYS = "https://aistudio.google.com/apikey"
 OPENROUTER_KEYS = "https://openrouter.ai/keys"
+DEEPSEEK_KEYS = "https://platform.deepseek.com/api_keys"
+DEEPSEEK_TOP_UP = "https://platform.deepseek.com/top_up"
 
 OPEN_KEY_PAGE = AuthAction("open_key_page", "Open key page", url="{key_page}")
 EDIT_WORKSPACE = AuthAction("edit_workspace_id", "Edit workspace ID")
@@ -148,6 +150,10 @@ ERRORS: Dict[str, ErrorSpec] = {
         "Cloud console.", (AuthAction("open_ai_studio", "Open AI Studio", url=AI_STUDIO_KEYS),), "auth_failed"),
     "openrouter.key_limit": ErrorSpec("This OpenRouter key reached its credit limit.",
                                       (AuthAction("open_key_page", "Open key page", url=OPENROUTER_KEYS),), "billing"),
+    "deepseek.auth": ErrorSpec("DeepSeek rejected the key: it is wrong or was deleted.",
+                               (AuthAction("open_key_page", "Open key page", url=DEEPSEEK_KEYS),), "auth_failed"),
+    "deepseek.balance": ErrorSpec("The balance of this DeepSeek account is used up. Top it up to go on.",
+                                  (AuthAction("open_billing", "Open top-up page", url=DEEPSEEK_TOP_UP),), "billing"),
     "local.not_running": ErrorSpec("Nothing is listening on {url}. Start {engine}{hint}.",
                                    (AuthAction("detect_again", "Detect again"),), "unavailable", EXIT_NETWORK),
     "local.key_needed": ErrorSpec("{engine} requires an API key{where}.", (AuthAction("enter_key", "Enter key"),),
@@ -242,6 +248,7 @@ _WORKSPACE_NOT_FOUND = re.compile(r"workspace\s+`?([A-Za-z0-9_-]+)`?\s+not found
 OPENAI_HOSTS = ("api.openai.com",)
 GEMINI_HOSTS = ("generativelanguage.googleapis.com",)
 OPENROUTER_HOSTS = ("openrouter.ai",)
+DEEPSEEK_HOSTS = ("api.deepseek.com",)
 OLLAMA_SIGNIN_HOSTS = ("ollama.com", "www.ollama.com")
 
 
@@ -250,7 +257,7 @@ def _host(url: Optional[str]) -> str:
 
 
 def vendor_of(preset: Any, base_url: Optional[str] = None) -> str:
-    """anthropic | openai | gemini | openrouter | local | other: whose error texts apply."""
+    """anthropic | openai | gemini | openrouter | deepseek | local | other: whose error texts apply."""
     url = base_url or getattr(preset, "base_url", None)
     host = _host(url)
     if getattr(preset, "adapter", "") == "anthropic":
@@ -261,6 +268,8 @@ def vendor_of(preset: Any, base_url: Optional[str] = None) -> str:
         return "gemini"
     if host in OPENROUTER_HOSTS:
         return "openrouter"
+    if host in DEEPSEEK_HOSTS:
+        return "deepseek"
     is_local = getattr(preset, "is_local", None)
     if callable(is_local) and is_local(url):
         return "local"
@@ -352,6 +361,12 @@ def classify(preset: Any, status: int, detail: str = "", body: Any = None, *, he
             return "openrouter.key_limit", {}
         if status == 401:
             return "auth.rejected", {}
+        return None
+    if vendor == "deepseek":
+        if status == 401:
+            return "deepseek.auth", {}
+        if status == 402:
+            return "deepseek.balance", {}
         return None
     if vendor == "local":
         if status == 401:

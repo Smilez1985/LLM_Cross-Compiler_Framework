@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-The balance of the account the expert's call is billed to (DESIGN, Ditto as the pilot in the module wizard, step 3d;
+The balance of a provider's account: of the account the expert's call is billed to (balances_for), and of every provider
+the person is signed in to (signed_in_balances; DESIGN, decision round 169). First built for the expert
+(DESIGN, Ditto as the pilot in the module wizard, step 3d;
 decisions of 2026-11-23 and 2026-12-02; research: docs/recherche/Balance.md).
 
 Every provider whose documentation has a balance endpoint is read the way its page says, matched by the expert's
@@ -29,6 +31,8 @@ from urllib.parse import urlparse
 
 from orchestrator.utils.actors import require_person
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import in_language, pack, said_of, say, unpack
 
 BALANCE_FILE = "account_balance.json"
 FRESH = timedelta(seconds=600)
@@ -88,15 +92,15 @@ def _data(raw: bytes) -> Dict[str, Any]:
     try:
         data = json.loads(raw.decode("utf-8", errors="replace"))
     except ValueError:
-        raise BalanceRefused("the answer is no JSON") from None
+        raise BalanceRefused(say("balance.said.no_json")) from None
     if not isinstance(data, dict):
-        raise BalanceRefused("the answer is no JSON object")
+        raise BalanceRefused(say("balance.said.no_json_object"))
     return data
 
 
 def _need(value: Optional[Decimal], what: str) -> Decimal:
     if value is None:
-        raise BalanceRefused(f"the answer has no {what}")
+        raise BalanceRefused(say("balance.said.no_field", what=what))
     return value
 
 
@@ -108,13 +112,14 @@ def _deepseek(raw: bytes) -> List[Amount]:
         if not isinstance(info, dict) or info.get("currency") not in ("CNY", "USD"):
             continue
         total = _need(_dec(info.get("total_balance")), "total_balance")
-        out.append(Amount(info["currency"], total, "total (granted and topped up)"))
-        for key, label in (("granted_balance", "granted"), ("topped_up_balance", "topped up")):
+        out.append(Amount(info["currency"], total, say("balance.said.total_granted")))
+        for key, label in (("granted_balance", say("balance.said.granted")),
+                           ("topped_up_balance", say("balance.said.topped_up"))):
             part = _dec(info.get(key))
             if part is not None:
                 out.append(Amount(info["currency"], part, label, spendable=False))
     if not out:
-        raise BalanceRefused("the answer names no balance")
+        raise BalanceRefused(say("balance.said.names_none"))
     return out
 
 
@@ -123,15 +128,15 @@ def _openrouter_key(raw: bytes) -> List[Amount]:
     budget = data.get("effective_budget") if isinstance(data.get("effective_budget"), dict) else None
     out = []
     if budget and (remaining := _dec(budget.get("remaining_usd"))) is not None:
-        out.append(Amount("USD", remaining, f"this key's binding budget ({budget.get('scope')})"))
+        out.append(Amount("USD", remaining, say("balance.said.key_budget", scope=str(budget.get("scope")))))
     elif (left := _dec(data.get("limit_remaining"))) is not None:
-        out.append(Amount("USD", left, "this key's remaining limit"))
+        out.append(Amount("USD", left, say("balance.said.key_limit")))
     usage = _dec(data.get("usage"))
     if usage is not None:
-        out.append(Amount("USD", usage, "this key's usage so far", spendable=False))
+        out.append(Amount("USD", usage, say("balance.said.key_usage"), spendable=False))
     if not any(a.spendable for a in out):
-        out.append(Amount("USD", Decimal(0), "this key has no limit of its own", spendable=False,
-                          uncertain="the key's limit does not say what the account holds"))
+        out.append(Amount("USD", Decimal(0), say("balance.said.key_no_limit"), spendable=False,
+                          uncertain=say("balance.said.key_no_limit_why")))
     return out
 
 
@@ -139,15 +144,15 @@ def _openrouter_account(raw: bytes) -> List[Amount]:
     data = _data(raw).get("data") or {}
     total = _need(_dec(data.get("total_credits")), "total_credits")
     used = _need(_dec(data.get("total_usage")), "total_usage")
-    return [Amount("USD", total - used, "the account's credits less its usage", spendable=False,
-                   uncertain="OpenRouter's page names no unit for total_credits and total_usage")]
+    return [Amount("USD", total - used, say("balance.said.credits_less_usage"), spendable=False,
+                   uncertain=say("balance.said.openrouter_unit"))]
 
 
 def _moonshot(raw: bytes) -> List[Amount]:
     data = _data(raw).get("data") or {}
     out = [Amount("USD", _need(_dec(data.get("available_balance")), "available_balance"),
-                  "available (cash and vouchers)")]
-    for key, label in (("cash_balance", "cash"), ("voucher_balance", "vouchers")):
+                  say("balance.said.available"))]
+    for key, label in (("cash_balance", say("balance.said.cash")), ("voucher_balance", say("balance.said.vouchers"))):
         if (part := _dec(data.get(key))) is not None:
             out.append(Amount("USD", part, label, spendable=False))
     return out
@@ -156,17 +161,17 @@ def _moonshot(raw: bytes) -> List[Amount]:
 def _siliconflow(raw: bytes) -> List[Amount]:
     data = _data(raw).get("data") or {}
     total = _need(_dec(data.get("totalBalance")), "totalBalance")
-    out = [Amount("", total, "total balance", spendable=False,
-                  uncertain="SiliconFlow's page names no currency and does not say what totalBalance counts")]
+    out = [Amount("", total, say("balance.said.total"), spendable=False,
+                  uncertain=say("balance.said.siliconflow_total"))]
     if (charged := _dec(data.get("chargeBalance"))) is not None:
-        out.append(Amount("", charged, "charged balance", spendable=False,
-                          uncertain="SiliconFlow's page does not say how chargeBalance differs from totalBalance"))
+        out.append(Amount("", charged, say("balance.said.charged"), spendable=False,
+                          uncertain=say("balance.said.siliconflow_charged")))
     return out
 
 
 def _novita(raw: bytes) -> List[Amount]:
     credit = _need(_dec(_data(raw).get("credit_balance")), "credit_balance")
-    return [Amount("USD", credit / Decimal(10_000), "credit balance")]
+    return [Amount("USD", credit / Decimal(10_000), say("balance.said.credit"))]
 
 
 def _venice(raw: bytes) -> List[Amount]:
@@ -174,44 +179,45 @@ def _venice(raw: bytes) -> List[Amount]:
     balances = data.get("balances") or {}
     out = []
     if (usd := _dec(balances.get("usd"))) is not None:
-        out.append(Amount("USD", usd, "USD balance (net of pending holds)"))
-    for key, label in (("diem", "DIEM"), ("bundledCredits", "bundled credits"), ("earnedCredits", "earned credits")):
+        out.append(Amount("USD", usd, say("balance.said.usd_net")))
+    for key, label in (("diem", "DIEM"), ("bundledCredits", say("balance.said.bundled_credits")),
+                       ("earnedCredits", say("balance.said.earned_credits"))):
         if (part := _dec(balances.get(key))) is not None:
             out.append(Amount(label, part, label, spendable=False))
     if not out:
-        raise BalanceRefused("the answer names no balance")
+        raise BalanceRefused(say("balance.said.names_none"))
     return out
 
 
 def _aimlapi(raw: bytes) -> List[Amount]:
     data = _data(raw)
     if str(data.get("currency") or "USD") != "USD":
-        raise BalanceRefused("the answer names another currency than USD")
-    return [Amount("USD", _need(_dec(data.get("current_balance")), "current_balance"), "current balance")]
+        raise BalanceRefused(say("balance.said.other_currency"))
+    return [Amount("USD", _need(_dec(data.get("current_balance")), "current_balance"), say("balance.said.current"))]
 
 
 def _hyperbolic(raw: bytes) -> List[Amount]:
     cents = _need(_dec(_data(raw).get("balanceCents")), "balanceCents")
-    return [Amount("USD", cents / 100, "balance")]
+    return [Amount("USD", cents / 100, say("balance.said.plain"))]
 
 
 def _deepinfra(raw: bytes) -> List[Amount]:
     stripe = _need(_dec(_data(raw).get("stripe_balance")), "stripe_balance")
-    return [Amount("USD", -stripe, "funds ready to spend (stripe_balance, negated)", spendable=False,
-                   uncertain="DeepInfra's page names no unit for stripe_balance")]
+    return [Amount("USD", -stripe, say("balance.said.deepinfra_ready"), spendable=False,
+                   uncertain=say("balance.said.deepinfra_unit"))]
 
 
 def _xai(raw: bytes) -> List[Amount]:
     total = (_data(raw).get("total") or {})
     cents = _need(_dec(total.get("val") if isinstance(total, dict) else None), "total.val")
-    return [Amount("USD", cents / 100, "prepaid total", spendable=False,
-                   uncertain="xAI's page does not say which sign the total of a prepaid balance has")]
+    return [Amount("USD", cents / 100, say("balance.said.prepaid"), spendable=False,
+                   uncertain=say("balance.said.xai_sign"))]
 
 
 def _cloudflare(raw: bytes) -> List[Amount]:
     result = _data(raw).get("result") or {}
-    cents = _need(_dec(result.get("balance") if isinstance(result, dict) else None), "result.balance")
-    return [Amount("USD", cents / 100, "credit balance")]
+    cents = _need(_dec(result.get(say("balance.said.plain")) if isinstance(result, dict) else None), "result.balance")
+    return [Amount("USD", cents / 100, say("balance.said.credit"))]
 
 
 @dataclass(frozen=True)
@@ -225,7 +231,12 @@ class Way:
     docs: str
     key: str = CALL_KEY           # CALL_KEY, or the name of a secret of its own
     optional_key: bool = False    # the secret may be missing: the call's key is tried instead
-    refused_hint: str = ""        # what a 401/403 most likely means for this way
+    refused_hint: str = ""        # the key of the text that says what a 401/403 most likely means for this way
+    whole_account: bool = False   # beside the way of the call's own key: named as the whole account
+
+    @property
+    def name(self) -> str:
+        return say("balance.said.whole_account", provider=self.provider) if self.whole_account else self.provider
 
 
 WAYS: Tuple[Way, ...] = (
@@ -233,10 +244,10 @@ WAYS: Tuple[Way, ...] = (
         "https://api-docs.deepseek.com/api/get-user-balance"),
     Way("openrouter_key", "OpenRouter", ("openrouter.ai",), "https://openrouter.ai/api/v1/key", _openrouter_key,
         "https://openrouter.ai/docs/api/api-reference/api-keys/get-current-api-key"),
-    Way("openrouter_account", "OpenRouter (the whole account)", ("openrouter.ai",),
+    Way("openrouter_account", "OpenRouter", ("openrouter.ai",),
         "https://openrouter.ai/api/v1/credits", _openrouter_account,
         "https://openrouter.ai/docs/api/api-reference/credits/get-credits", key="openrouter_management_key",
-        refused_hint="the account's credits need an OpenRouter management key"),
+        refused_hint="balance.said.hint_openrouter", whole_account=True),
     Way("moonshot", "Moonshot / Kimi", ("api.moonshot.ai",), "https://api.moonshot.ai/v1/users/me/balance", _moonshot,
         "https://platform.kimi.ai/docs/api/balance"),
     Way("siliconflow", "SiliconFlow", ("api.siliconflow.com",), "https://api.siliconflow.com/v1/user/info",
@@ -254,16 +265,15 @@ WAYS: Tuple[Way, ...] = (
         "https://hyperbolic.ai/docs/api-reference/balances/get-the-current-user-or-organization-accounts-balance.md"),
     Way("deepinfra", "DeepInfra", ("api.deepinfra.com",), "https://api.deepinfra.com/payment/checklist", _deepinfra,
         "https://docs.deepinfra.com/api-reference/billing/get-checklist.md", key="deepinfra_billing_token",
-        optional_key=True, refused_hint="reading the balance needs a DeepInfra token with the scope billing:read "
-                                       "(the secret deepinfra_billing_token)"),
+        optional_key=True, refused_hint="balance.said.hint_deepinfra"),
     Way("xai", "xAI", ("api.x.ai",), "https://management-api.x.ai/v1/billing/teams/{team}/prepaid/balance", _xai,
         "https://docs.grok.com/developers/rest-api-reference/management/billing", key="xai_management_key",
-        refused_hint="xAI's balance needs a management key (the secret xai_management_key)"),
+        refused_hint="balance.said.hint_xai"),
     Way("cloudflare", "Cloudflare AI Gateway", ("gateway.ai.cloudflare.com",),
         "https://api.cloudflare.com/client/v4/accounts/{account}/ai-gateway/billing/credit-balance", _cloudflare,
         "https://developers.cloudflare.com/api/resources/ai_gateway/subresources/billing/methods/credit_balance",
         key="cloudflare_api_token",
-        refused_hint="the balance needs a Cloudflare API token with an AI Gateway read permission"),
+        refused_hint="balance.said.hint_cloudflare"),
 )
 
 SECRETS = tuple(sorted({w.key for w in WAYS if w.key}))
@@ -352,8 +362,8 @@ def _amounts_of(items: Any) -> List[Amount]:
     for item in items or []:
         value = _dec(item.get("value")) if isinstance(item, dict) else None
         if value is not None:
-            out.append(Amount(str(item.get("currency") or ""), value, str(item.get("label") or ""),
-                              bool(item.get("spendable")), str(item.get("uncertain") or "")))
+            out.append(Amount(unpack(item.get("currency")), value, unpack(item.get("label")),
+                              bool(item.get("spendable")), unpack(item.get("uncertain"))))
     return out
 
 
@@ -367,13 +377,12 @@ def _wait_of(retry_after: Optional[str]) -> timedelta:
 
 def _refusal(way: Way, error: Exception) -> str:
     status = getattr(error, "status", None)
-    if status == 401:
-        return "the key is wrong, expired or blocked (HTTP 401)" + (f"; {way.refused_hint}" if way.refused_hint else "")
-    if status == 403:
-        return "the key may not read the balance (HTTP 403)" + (f"; {way.refused_hint}" if way.refused_hint else "")
+    if status in (401, 403):
+        what = say("balance.said.http_401" if status == 401 else "balance.said.http_403")
+        return say("balance.said.with_hint", what=what, hint=say(way.refused_hint)) if way.refused_hint else what
     if status == 429:
-        return "the provider asks to wait (HTTP 429)"
-    return str(error)
+        return say("balance.said.http_429")
+    return said_of(error)
 
 
 def _download(url: str, key: str) -> bytes:
@@ -394,9 +403,9 @@ def read_way(state_dir: Path, way: Way, key: str, *, account: str = "", team: st
     url = way.url.format(account=account, team=team)
     source = f"GET {url}"
     if not key:
-        missing = f"the secret {way.key}" if way.key else "the call's API key"
-        return Balance("needs_key", way.provider, source=source, docs=way.docs,
-                       reason=f"Not read: {missing} is not stored among the framework's secrets.")
+        missing = say("balance.said.the_secret", name=way.key) if way.key else say("balance.said.the_call_key")
+        return Balance("needs_key", way.name, source=source, docs=way.docs,
+                       reason=say("balance.said.not_stored", what=missing))
     slot = f"{way.id}:{url}"   # the way and its address; nothing of the key (DESIGN, Secrets)
     data = _load(state_dir)
     kept = dict_field(data, slot)
@@ -407,29 +416,30 @@ def read_way(state_dir: Path, way: Way, key: str, *, account: str = "", team: st
     fetched, retry_at = _when(kept.get("fetched")), _when(kept.get("retry_at"))
     amounts = _amounts_of(kept.get("amounts"))
     due = fetched is None or refresh or other_key or now - fetched >= FRESH
-    problem = str(kept.get("problem") or "")
+    problem = unpack(kept.get("problem"))
     if due and (retry_at is None or now >= retry_at):
         kept["tried"] = now.isoformat(timespec="seconds")
         _READ_WITH[where] = key
         try:
             amounts = way.parse((get or _download)(url, key))
         except Exception as e:  # noqa: BLE001 - a download error or a refused answer: named, never a 0
-            problem = f"The balance could not be read now: {_refusal(way, e)}."
+            problem = say("balance.said.not_read_now", reason=_refusal(way, e))
             kept["retry_at"] = (now + _wait_of(getattr(e, "retry_after", None))).isoformat(timespec="seconds")
         else:
             fetched, problem = now, ""
             kept.update({"fetched": now.isoformat(timespec="seconds"), "retry_at": "",
-                         "amounts": [{"currency": a.currency, "value": str(a.value), "label": a.label,
-                                      "spendable": a.spendable, "uncertain": a.uncertain} for a in amounts]})
-        kept["problem"] = problem
+                         "amounts": [{"currency": pack(a.currency), "value": str(a.value), "label": pack(a.label),
+                                      "spendable": a.spendable, "uncertain": pack(a.uncertain)} for a in amounts]})
+        kept["problem"] = pack(problem)
         data[slot] = kept
         _save(state_dir, data)
     elif due and retry_at is not None:
-        problem = problem or "The balance could not be read a moment ago."
+        problem = problem or say("balance.said.not_read_before")
     if not amounts:
-        return Balance("failed", way.provider, source=source, docs=way.docs, reason=problem or "No balance read.")
+        return Balance("failed", way.name, source=source, docs=way.docs,
+                       reason=problem or say("balance.said.none_read"))
     old = bool(problem) or fetched is None or now - fetched >= FRESH
-    return Balance("ok", way.provider, amounts, source, way.docs, problem,
+    return Balance("ok", way.name, amounts, source, way.docs, problem,
                    fetched.isoformat(timespec="seconds") if fetched else "", old)
 
 
@@ -484,10 +494,9 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
     require_person(actor, "Reading the expert's balance")
     from orchestrator.Core import archive_expert
     from orchestrator.Core.archive_expert_call import _expert_client
-    from orchestrator.Core.model_ranking import state_dir_of
     check = archive_expert.check_for(framework)
     if not check.expert:
-        return [Balance("unknown", "", reason="No expert is set (archive_expert).")]
+        return [Balance("unknown", "", reason=say("balance.said.no_expert"))]
     provider, model = check.expert.split(":", 1)
     config = getattr(framework, "config", None)
     try:
@@ -496,21 +505,65 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
     except Exception as e:  # noqa: BLE001 - offline mode or a provider not set up: said as such
         from orchestrator.utils.locality import offline_mode
         state = "offline" if offline_mode(config) else "failed"
-        return [Balance(state, provider, reason=f"The expert's provider cannot be reached: {e}")]
+        return [Balance(state, provider, reason=say("balance.said.expert_unreachable", reason=said_of(e)))]
+    balances = _balances_of(framework, client, target, refresh=refresh, now=now, get=get)
+    for balance in balances:
+        if balance.state == "no_endpoint":
+            balance.reason = say("balance.said.ask_anyway", what=balance.reason)
+    return balances
+
+
+def signed_in_balances(framework: Any, actor: str, signin: Any, provider: Optional[str] = None, *,
+                       refresh: bool = False, now: Optional[datetime] = None,
+                       get: Optional[Callable[[str, str], bytes]] = None) -> List[Balance]:
+    """The balances of the providers the person is signed in to, their request (`actor` gui or cli): every cloud
+    provider of the catalog with a credential, or only `provider` (its preset id; then also the reason why there is no
+    number). `signin` is the sign-in service (llm/auth/signin.SignIn), whose method and address a call would use."""
+    require_person(actor, "Reading a provider's balance")
+    from orchestrator.llm.auth.signin import SIGNED_IN, STORAGE
+    from orchestrator.llm.client import Target
+    presets = [signin.catalog.get(provider)] if provider else list(signin.catalog.providers.values())
+    out: List[Balance] = []
+    for preset in presets:
+        if preset is None:
+            raise ValueError(f"Unknown AI provider '{provider}'.")
+        try:
+            status = signin.status(preset)
+            url = signin.endpoint(preset)
+            local = preset.is_local(url)
+            if provider is None and (local or status.state != SIGNED_IN):
+                continue
+            if status.state == STORAGE:
+                raise ValueError(str(status.error))
+            target = Target(preset=preset, model="", base_url=url, auth=status.method or "", local=local)
+        except Exception as e:  # noqa: BLE001 - one provider that cannot be read never hides the others
+            if provider is not None:
+                out.append(Balance("failed", preset.label, reason=say("balance.said.sign_in_unreadable",
+                                                                      reason=said_of(e))))
+            continue
+        out += _balances_of(framework, signin.client, target, refresh=refresh, now=now, get=get)
+    return out
+
+
+def _balances_of(framework: Any, client: Any, target: Any, *, refresh: bool, now: Optional[datetime],
+                 get: Optional[Callable[[str, str], bytes]]) -> List[Balance]:
+    """The balances of the account a call to `target` is billed to: one per documented way, or one that says why there
+    is none."""
+    from orchestrator.Core.model_ranking import state_dir_of
+    config = getattr(framework, "config", None)
     if target.local:
-        return [Balance("local", target.preset.label, reason="A local provider needs no balance.")]
+        return [Balance("local", target.preset.label, reason=say("balance.said.local"))]
     from orchestrator.utils.locality import offline_mode
     if offline_mode(config):
-        return [Balance("offline", target.preset.label, reason="Offline mode: no balance is read.")]
+        return [Balance("offline", target.preset.label, reason=say("balance.said.offline"))]
     ways = ways_for(target.provider, target.base_url)
     if not ways:
         none = no_endpoint_of(target.provider, target.base_url)
         if none is not None:
             return [Balance("no_endpoint", none[0], docs=none[1],
-                            reason=f"{none[0]} offers no balance over its API (its documentation shows the balance in "
-                                   f"its web console only). Asking the expert is possible without a balance check.")]
-        return [Balance("unknown", target.preset.label,
-                        reason=f"The framework knows no balance endpoint of {host_of(target.base_url) or provider}.")]
+                            reason=say("balance.said.no_endpoint", provider=none[0]))]
+        where = host_of(target.base_url) or target.provider
+        return [Balance("unknown", target.preset.label, reason=say("balance.said.unknown", where=where))]
     from orchestrator.security.redaction import reveal
     call_secret = ""   # the name in the store service of the call's own key when it is kept there (part 3e-2c)
     try:
@@ -531,8 +584,8 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
         if way.id == "openrouter_account" and not key:
             continue   # optional: only with the person's management key
         if "{team}" in way.url and not team:
-            out.append(Balance("needs_key", way.provider, docs=way.docs,
-                               reason=f"Not read: the setting {XAI_TEAM_SETTING} (xAI's team id) is not set."))
+            out.append(Balance("needs_key", way.name, docs=way.docs,
+                               reason=say("balance.said.no_team", setting=XAI_TEAM_SETTING)))
             continue
         way_get = get
         if get is None and key.startswith(SERVICE_KEY):
@@ -544,41 +597,54 @@ def balances_for(framework: Any, actor: str, *, refresh: bool = False, now: Opti
 
 # --- what the dialog and the commands show ----------------------------------------------------------------------------
 
-def _money(value: Decimal) -> str:
-    return f"{value.quantize(Decimal('0.01'))}" if abs(value) >= Decimal("0.01") or value == 0 else f"{value:.6f}"
+def _money(value: Decimal, lang: str = "en") -> str:
+    text = f"{value.quantize(Decimal('0.01'))}" if abs(value) >= Decimal("0.01") or value == 0 else f"{value:.6f}"
+    return text.replace(".", ",") if lang == "de" else text
 
 
-def lines(balances: List[Balance], rates: Any = None) -> List[str]:
-    """The balances as the person reads them: the amount in its currency, the euro in brackets from the ECB's rate,
-    the source of every number, an old state as old, and a provider without an endpoint with its page."""
+def _moment(iso: str, lang: str) -> str:
+    """When a balance was read: as kept (ISO, UTC), in German the local date and time of this computer."""
+    when = _when(iso) if lang == "de" else None
+    return when.astimezone().strftime("%d.%m.%Y, %H:%M Uhr") if when else iso
+
+
+def lines(balances: List[Balance], rates: Any = None, lang: str = "en") -> List[str]:
+    """The balances as the person reads them, in `lang` (the commands: English): the amount in its currency, the euro in
+    brackets from the ECB's rate, the source of every number, an old state as old, and a provider without an endpoint
+    with its page."""
+    def text(key: str, **values: Any) -> str:
+        return ui_text(f"balance.said.{key}", lang, **values)
+
     out: List[str] = []
     euro_sum, summed = Decimal(0), False
     for b in balances:
+        provider = in_language(b.provider, lang) or text("the_expert")
         if b.state != "ok":
-            line = f"Balance ({b.provider or 'the expert'}): {b.reason}"
-            out.append(line + (f" Source: {b.docs}" if b.docs else ""))
+            out.append(text("line_without", provider=provider, reason=in_language(b.reason, lang))
+                       + (text("line_source", docs=b.docs) if b.docs else ""))
             continue
-        out.append(f"Balance ({b.provider}), {b.source}, documented at {b.docs}"
-                   + (f", as of {b.fetched}" if b.fetched else "") + (" (old)" if b.old else "") + ":")
+        out.append(text("line_head", provider=provider, source=b.source, docs=b.docs)
+                   + (text("line_as_of", when=_moment(b.fetched, lang)) if b.fetched else "")
+                   + (text("old") if b.old else "") + ":")
         for a in b.amounts:
             euro = rates.to_euro(a.value, a.currency) if rates is not None and a.currency else None
-            text = f"  {a.label}: {_money(a.value)} {a.currency or '(currency not stated)'}"
+            line = f"  {in_language(a.label, lang)}: {_money(a.value, lang)} "
+            line += in_language(a.currency, lang) or text("no_currency")
             if euro is not None and a.currency != "EUR":
-                text += f" (about {_money(euro)} EUR)"
+                line += text("about_euro", amount=_money(euro, lang))
             if a.uncertain:
-                text += f" [uncertain: {a.uncertain}]"
-            out.append(text)
+                line += text("uncertain", reason=in_language(a.uncertain, lang))
+            out.append(line)
             if a.spendable and not a.uncertain and euro is not None:
                 euro_sum, summed = euro_sum + euro, True
         if b.reason:
-            out.append(f"  {b.reason}")
+            out.append(f"  {in_language(b.reason, lang)}")
     if summed and rates is not None:
-        out.append(f"Spendable in all, about {_money(euro_sum)} EUR.")
-    notes = sorted({rates.note(a.currency) for b in balances for a in b.amounts if rates is not None and a.currency}
-                   - {""}) if rates is not None else []
-    out += notes
-    if rates is not None and getattr(rates, "problem", ""):
-        out.append(rates.problem)
+        out.append(text("spendable", amount=_money(euro_sum, lang)))
+    if rates is not None:
+        out += sorted({rates.note(a.currency, lang) for b in balances for a in b.amounts if a.currency} - {""})
+        if getattr(rates, "problem", ""):
+            out.append(in_language(rates.problem, lang))
     return out
 
 
@@ -614,4 +680,4 @@ def coverage(balances: List[Balance], estimate_usd: Optional[float], rates: Any 
 
 __all__ = ["Amount", "BALANCE_FILE", "Balance", "NO_ENDPOINT", "SECRETS", "STATES", "WAYS", "Way", "XAI_TEAM_SETTING",
            "balance_file", "balances_for", "coverage", "currencies_of", "host_of", "lines", "no_endpoint_of",
-           "read_way", "ways_for"]
+           "read_way", "signed_in_balances", "ways_for"]

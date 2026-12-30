@@ -91,6 +91,10 @@ class ProviderPreset(BaseModel):
     server_fallback_models: List[str] = Field(default_factory=list)
     no_effort_models: List[str] = Field(default_factory=list)
     no_tools_with_response_format: bool = False
+    # What an OpenAI-compatible provider does differently (llm/providers/openai_compat.py; DESIGN, decision round 169):
+    json_object_only: bool = False       # response_format knows json_object, no JSON schema (it goes into the prompt)
+    strict_tools: bool = True            # `strict` in a tool's definition is understood at base_url
+    reasoning_passback: bool = False     # with tools every earlier answer must carry its reasoning_content
     headers: Dict[str, str] = Field(default_factory=dict)
     live_models: bool = True
     docs_url: Optional[str] = None

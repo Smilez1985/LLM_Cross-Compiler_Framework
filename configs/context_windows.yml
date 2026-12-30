@@ -56,6 +56,10 @@ windows:
      source: "https://platform.claude.com/docs/en/about-claude/models/overview", checked: "2026-11-12"}
   - {provider: anthropic, model: "claude-haiku-4-5*", tokens: 200000, max_output: 64000,
      source: "https://platform.claude.com/docs/en/about-claude/models/overview", checked: "2026-11-12"}
+  - {provider: deepseek, model: "deepseek-flash", tokens: 1048576, max_output: 393216,
+     source: "https://api-docs.deepseek.com/api/list-models", checked: "2026-12-30"}
+  - {provider: deepseek, model: "deepseek-v4-pro", tokens: 1048576, max_output: 393216,
+     source: "https://api-docs.deepseek.com/api/list-models", checked: "2026-12-30"}
 
 estimates:
   fallback: {chars_per_token: 2.5, source: "the smallest ratio of this table (no measurement for the family)"}

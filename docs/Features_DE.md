@@ -1163,6 +1163,7 @@ die Annahmen; seine Unterstützungsstufe ist community.
 | `anthropic` | Anthropic-Claude-API | Cloud | API-Schlüssel (`cred/anthropic/api_key` oder `ANTHROPIC_API_KEY`) |
 | `openai` | OpenAI Responses API | Cloud | API-Schlüssel (`cred/openai/api_key` oder `OPENAI_API_KEY`) |
 | `google` | Gemini, OpenAI-kompatibler Endpunkt | Cloud | API-Schlüssel (`cred/google/api_key` oder `GEMINI_API_KEY`) |
+| `deepseek` | DeepSeeks eigene API, OpenAI-Format | Cloud | API-Schlüssel (`cred/deepseek/api_key` oder `DEEPSEEK_API_KEY`) |
 | `openrouter` | OpenRouter | Cloud | API-Schlüssel (`cred/openrouter/api_key` oder `OPENROUTER_API_KEY`) |
 | `ollama` | Ollama | lokal (Basis-URL einstellbar) | keine |
 | `local` | verwalteter llama-server | lokal | Schlüssel pro Start, wird automatisch verwaltet |
@@ -1182,6 +1183,17 @@ die Annahmen; seine Unterstützungsstufe ist community.
   gespeicherte Schlüssel funktioniert, zu welchem Workspace oder Schlüsselnamen er gehört und wie viele Modelle er
   nutzen kann. Angaben zu einer Anmeldung, die nicht geheim sind (Konto oder Workspace, die letzten vier Zeichen
   eines Schlüssels, Zeitpunkt der Prüfung), liegen in `auth.json` neben dem Tresor.
+- **Das Guthaben** jedes Cloud-Anbieters, bei dem du angemeldet bist, steht im Reiter **Guthaben** von **Security >
+  Anmeldeübersicht...** und in `llm-cli ditto auth balance`, gelesen aus der eigenen API des Anbieters: jede Währung für
+  sich, der Euro-Wert in Klammern mit dem Datum des Kurses, die Quelle jeder Zahl, ein alter Stand als alt und ein Grund
+  statt einer 0. Ein Anbieter ohne eine solche Abfrage steht mit seiner Seite da. Nur du liest es; keine KI hat ein
+  Werkzeug dafür.
+- **DeepSeek (`deepseek`):** die Modelle `deepseek-flash` (Vorgabe) und `deepseek-v4-pro`. DeepSeek cacht den
+  wiederkehrenden Anfang von selbst; ein abgelehnter Schlüssel nennt die Schlüsselseite, ein leeres Guthaben die Seite
+  zum Aufladen. Seine Datenschutzerklärung sagt, dass persönliche Daten in der Volksrepublik China verarbeitet und
+  gespeichert und zum Verbessern der Modelle genutzt werden: Die Anmeldekarte zeigt das mit der Quelle, und der
+  Datenschutzfilter gilt wie bei jedem Cloud-Anbieter. Du kannst mitten in einem Gespräch mit Werkzeugen zu DeepSeek
+  wechseln.
 - Die Modellliste in den Einstellungen wird live beim Anbieter abgefragt; jeder Modellname lässt sich auch
   eintippen.
 - Eine Datei `llm_providers.yml` in deinem Einstellungsordner ergänzt oder ersetzt Anbieter anhand ihrer ID; ein
@@ -1387,8 +1399,8 @@ früherer Versionen werden übernommen. `llm-cli ditto ask` nutzt den Verlauf ni
 Jeder Turn passt ins echte Kontextfenster des Modells, mit dem Ditto spricht. **Das Fenster** kommt vom eigenen
 Server des Modells, wo er es sagt: Dittos lokaler Server meldet den Kontext, mit dem er gestartet wurde (`/props`;
 der Kontext ist, was der gemessene Speicher neben dem Modell übrig lässt), die Models-API von Claude nennt das
-Fenster jedes Modells, und Server von OpenRouter, Ollama (das geladene Modell), LM Studio, vLLM und llama.cpp nennen
-ihres. Eine Antwort wird 24 Stunden gemerkt. Wo der Server es nicht sagt (OpenAI, Gemini), gilt eine Tabelle im
+Fenster jedes Modells, und Server von OpenRouter, DeepSeek, Ollama (das geladene Modell), LM Studio, vLLM und llama.cpp
+nennen ihres. Eine Antwort wird 24 Stunden gemerkt. Wo der Server es nicht sagt (OpenAI, Gemini), gilt eine Tabelle im
 Repository mit Quelle und Datum, sonst eine vorsichtige Vorgabe von 32768 Token, die sagt, dass sie eine ist (die Tool-Definitionen
 von Ditto allein brauchen etwa 20.000 Token; eine Frage, die für ein geschätztes Fenster zu lang scheint, geht trotzdem
 hinaus, mit allem Früheren zusammengefasst). Mit der
@@ -1420,16 +1432,16 @@ die Verdichtungen, mit **Original zeigen...** und **Verdichtung rückgängig...*
 **Der Cloud-Cache**: Jede Anfrage beginnt mit denselben Tools und demselben Systemtext, und ein Anbieter, der cacht,
 berechnet für diesen wiederkehrenden Anfang viel weniger. Ditto macht es auf die eigene Art des Anbieters: Claude
 bekommt Cache-Punkte auf dem Systemtext und auf dem neuesten Block des Gesprächs, wie Anthropics Anleitung sie setzt
-(auch ein Modell `anthropic/...` über OpenRouter); OpenAI, Google und jeder andere Upstream von OpenRouter cachen von
-selbst und bekommen nichts zusätzlich; eine lokale Engine hat keinen Cloud-Cache. Die Tools bleiben sortiert und der
-Systemtext enthält keinen Zeitstempel, so bleibt dieser Anfang von Turn zu Turn gleich, und eine Verdichtung ändert nur
-das Gespräch dahinter. Der Cache lebt als Vorgabe 5 Minuten, von jedem Treffer kostenlos erneuert; `ai_cache_ttl = 1h`
-hält ihn eine Stunde, zum doppelten Eingabepreis je Schreibvorgang. Jeder Turn schreibt eine Zeile in die
-Ditto-Konsole mit den aus dem Cache gelesenen, geschriebenen und nicht gecachten Token, und das Zählen der Token lernt
-daraus. `ai_cache_cost_limit` (Vorgabe 1,00 US-Dollar; 0 ist aus) ist eine weiche Obergrenze für die geschätzten
-Cache-Schreibvorgänge eines Gesprächs: Wird sie überschritten, kommt ein Hinweis mit den Zahlen und deinen
-Möglichkeiten (die kürzere Lebensdauer, Chat leeren, eine höhere Grenze), und das Caching geht weiter. Der Kasten
-**Cloud-Cache** unter dem Kontextfenster, `llm-cli ditto context cache --ttl ... --cost-limit ...` und
+(auch ein Modell `anthropic/...` über OpenRouter); OpenAI, Google, DeepSeek und jeder andere Upstream von OpenRouter
+cachen von selbst und bekommen nichts zusätzlich; eine lokale Engine hat keinen Cloud-Cache. Die Tools bleiben
+sortiert und der Systemtext enthält keinen Zeitstempel, so bleibt dieser Anfang von Turn zu Turn gleich, und eine
+Verdichtung ändert nur das Gespräch dahinter. Der Cache lebt als Vorgabe 5 Minuten, von jedem Treffer kostenlos
+erneuert; `ai_cache_ttl = 1h` hält ihn eine Stunde, zum doppelten Eingabepreis je Schreibvorgang. Jeder Turn schreibt
+eine Zeile in die Ditto-Konsole mit den aus dem Cache gelesenen, geschriebenen und nicht gecachten Token, und das
+Zählen der Token lernt daraus. `ai_cache_cost_limit` (Vorgabe 1,00 US-Dollar; 0 ist aus) ist eine weiche Obergrenze
+für die geschätzten Cache-Schreibvorgänge eines Gesprächs: Wird sie überschritten, kommt ein Hinweis mit den Zahlen
+und deinen Möglichkeiten (die kürzere Lebensdauer, Chat leeren, eine höhere Grenze), und das Caching geht weiter. Der
+Kasten **Cloud-Cache** unter dem Kontextfenster, `llm-cli ditto context cache --ttl ... --cost-limit ...` und
 `llmcf config set` setzen beides; KI-Apps lesen es in `get_status` und ändern es nie.
 
 ### Die Projekte, die Ditto nachschlagen kann

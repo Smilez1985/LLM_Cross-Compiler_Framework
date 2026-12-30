@@ -115,8 +115,9 @@ def test_an_unreachable_server_falls_back_to_the_table_then_the_default(tmp_path
 
 def test_the_table_names_its_source_and_date_for_every_entry():
     table = load_table()
+    read = {"anthropic": "2026-11-12", "deepseek": "2026-12-30"}   # when each provider's page was read
     for entry in table["windows"]:
-        assert entry["source"].startswith("https://") and entry["checked"] == "2026-11-12", entry
+        assert entry["source"].startswith("https://") and entry["checked"] == read[entry["provider"]], entry
         assert entry["tokens"] >= entry["max_output"] > 0
     sonnet = pinned_window("anthropic", "claude-sonnet-4-5-20250929")
     opus = pinned_window("anthropic", "claude-opus-5-5")

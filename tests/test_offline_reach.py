@@ -49,7 +49,7 @@ def test_the_local_and_cloud_labels_of_the_bundled_presets_do_not_change():
     labels = {pid: (p.location, p.is_local()) for pid, p in catalog.providers.items()}
     assert labels == {"anthropic": ("cloud", False), "openai": ("cloud", False), "google": ("cloud", False),
                       "openrouter": ("cloud", False), "ollama": ("local", True), "local": ("local", True),
-                      "custom": ("auto", False)}
+                      "deepseek": ("cloud", False), "custom": ("auto", False)}
     # a configurable local engine keeps its label whatever its address; offline mode judges the address on its own
     ollama = catalog.get("ollama")
     assert ollama is not None and ollama.is_local("https://ollama.example.com/v1") is True
