@@ -6284,7 +6284,8 @@ Beim Bau unter demselben Mandat festgelegt:
 
 - *Die Sicherung* wird mit den Rechten von root gelesen, weil die Dateien jemand anderem gehören können, und mit
   denen der Person geschrieben, in einem Kindprozess: In einem Home kann der Besitzer jeden Ordner gegen einen Link
-  tauschen, dort darf root nicht schreiben. Ein Link wird als Link kopiert, nie das, worauf er zeigt.
+  tauschen, dort darf root nicht schreiben. Jeder Eintrag wird vor dem Schreiben geprüft: nur Dateien, Ordner und
+  Links, und nur unterhalb des neuen Ordners. Ein Link wird als Link kopiert, nie das, worauf er zeigt.
 - *Behalten* lässt die Dateien der Person, wo sie sind, mit den Ordnern darüber, und sonst nichts.
 - *Was das Framework nur für die Person eingerichtet hat* (die Suchmaschine der Websuche), wird auch angeboten, wenn die
   Installation bleibt, und mit den Rechten der Person entfernt.

@@ -3,11 +3,13 @@ by scripts/uninstall.sh; decision round 168): nothing goes without an answer, wh
 and can be backed up or kept, the launcher and the menu entry go only when they are this installation's, the person's
 folder has its own question, the group goes only when nobody is left in it, and what did not go is said."""
 
+import io
 import json
 import os
 import shutil
 import stat
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -370,6 +372,25 @@ def test_what_happens_in_a_home_happens_with_the_persons_rights(open_folder):
     assert left and (kept / "file").exists()
     with pytest.raises(OSError, match="Permission denied"):
         ui.as_person(person, lambda: os.unlink(kept / "file") or "")
+
+
+@pytest.mark.parametrize("name,kind,refused", [
+    ("output/model.gguf", tarfile.REGTYPE, ""), ("output", tarfile.DIRTYPE, ""), ("output/link", tarfile.SYMTYPE, ""),
+    ("/etc/shadow", tarfile.REGTYPE, "außerhalb"), ("output/../../x", tarfile.REGTYPE, "außerhalb"),
+    ("output/pipe", tarfile.FIFOTYPE, "weder Datei"), ("output/disk", tarfile.BLKTYPE, "weder Datei")])
+def test_every_entry_of_a_backup_is_checked_before_it_is_unpacked(name, kind, refused):
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        member = tarfile.TarInfo(name)
+        member.type, member.linkname = kind, "/etc/hostname" if kind == tarfile.SYMTYPE else ""
+        archive.addfile(member)
+    stream.seek(0)
+    with tarfile.open(fileobj=stream) as archive:
+        if refused:
+            with pytest.raises(OSError, match=refused):
+                list(ui._checked(archive))
+        else:
+            assert [m.name for m in ui._checked(archive)] == [name]
 
 
 @pytest.fixture

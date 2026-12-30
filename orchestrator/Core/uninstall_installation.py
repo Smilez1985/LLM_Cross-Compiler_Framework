@@ -32,7 +32,7 @@ import tarfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Callable, Iterable, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from orchestrator.Core import uninstall_components as components
 from orchestrator.utils import atomic, launcher
@@ -305,6 +305,18 @@ def _copy_here(root: Path, own: Sequence[str], home: Path) -> str:
     return str(target)
 
 
+def _checked(archive: tarfile.TarFile) -> Iterator[tarfile.TarInfo]:
+    """The entries of a backup's stream, each one checked before it is unpacked: files, folders and links below the new
+    folder. Where a link points to is not checked, because the backup keeps the person's links as they are."""
+    for member in archive:
+        parts = Path(member.name).parts
+        if os.path.isabs(member.name) or ".." in parts:
+            raise OSError(f"{shown(member.name)} läge außerhalb der Sicherung")
+        if not (member.isreg() or member.isdir() or member.issym() or member.islnk()):
+            raise OSError(f"{shown(member.name)} ist weder Datei noch Ordner noch Link")
+        yield member
+
+
 def back_up(root: Path, own: Sequence[str], person: Optional[Person]) -> Path:
     """Copies the person's files of the installation into a new folder of theirs. A link is copied as a link. Raises
     OSError (shutil.Error is one) when anything could not be copied. The files may belong to other accounts, so root
@@ -319,7 +331,7 @@ def back_up(root: Path, own: Sequence[str], person: Optional[Person]) -> Path:
         os.close(writer)
         target = new_backup_folder(home)
         with os.fdopen(reader, "rb") as source, tarfile.open(fileobj=source, mode="r|", errorlevel=2) as archive:
-            archive.extractall(target, filter="tar")
+            archive.extractall(target, members=_checked(archive), filter="tar")
         return str(target)
 
     def pack() -> None:   # with root's rights, here

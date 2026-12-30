@@ -5867,8 +5867,9 @@ belong to one person each.
 Settled while it was built, under the same mandate:
 
 - *The backup* is read with root's rights, because the files may belong to somebody else, and written with the person's,
-  in a child process: in a home its owner can swap any folder for a link, and root must not write there. A link is
-  copied as a link, never what it points to.
+  in a child process: in a home its owner can swap any folder for a link, and root must not write there. Every
+  entry is checked before it is written: only files, folders and links, and only below the new folder. A link is copied
+  as a link, never what it points to.
 - *Keeping* leaves the person's files where they are, with the folders above them, and nothing else.
 - *What the framework set up for the person alone* (the search engine of the web search) is offered also when the
   installation stays, and is removed with the person's rights.
