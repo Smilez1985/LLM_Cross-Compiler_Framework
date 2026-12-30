@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 
 from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import say
 
 # the order of knowledge_sources.COLUMNS (the CLI's list): the topic or target is the third column on both
 COLUMNS = ("sources.col.source", "sources.col.kind", "sources.col.topic", "sources.col.removed", "sources.col.licence",
@@ -292,7 +293,7 @@ class KnowledgeSourcesDialog(QDialog):
             from orchestrator.Core.rag_manager import OWN_HOLDER
             rag = knowledge_sources.knowledge_base(framework)
             if not rag.release_holder(OWN_HOLDER, sources=lambda name: name == label):
-                raise RuntimeError(str(rag.last_error or "It could not be removed."))
+                raise RuntimeError(rag.last_error or say("kb.sources.not_removed"))
             return label
 
         def then(ok: bool, value: Any) -> None:

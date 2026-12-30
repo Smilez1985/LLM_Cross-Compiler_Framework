@@ -35,6 +35,7 @@ from orchestrator.remote.trust import device_id_for as device_id_for_fp
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.actors import confirm_channel, is_person
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import say
 
 DEVICES_FILE = "devices.json"
 DEPLOYS_FILE = "device_deploys.json"
@@ -73,7 +74,7 @@ def clean_label(label: Any) -> str:
     """A person's name for a device: 1-64 printable characters, spaces collapsed."""
     text = " ".join(str(label or "").split())
     if not text or len(text) > 64 or not text.isprintable():
-        raise DeviceStoreError("a device label has 1 to 64 printable characters")
+        raise DeviceStoreError(say("brd.rec.label"))
     return text
 
 
@@ -101,22 +102,22 @@ class TrustedDevice:
     def check(self) -> "TrustedDevice":
         from orchestrator.runtime.profile import device_id_for_host_key
         if not DEVICE_ID_RE.fullmatch(self.device_id):
-            raise DeviceStoreError("a device id is 16 lower-case hex characters")
+            raise DeviceStoreError(say("brd.rec.id"))
         if not _FINGERPRINT.fullmatch(self.fingerprint) or device_id_for_host_key(self.fingerprint) != self.device_id:
-            raise DeviceStoreError("the fingerprint does not belong to the device id")
+            raise DeviceStoreError(say("brd.rec.fingerprint"))
         if not host_shaped(self.host):
-            raise DeviceStoreError("the host is not a host name or an IP address")
+            raise DeviceStoreError(say("brd.rec.host"))
         if not valid_port(self.port):
-            raise DeviceStoreError("the port is not between 1 and 65535")
+            raise DeviceStoreError(say("brd.rec.port"))
         if not valid_user(self.user, allow_root=True):
-            raise DeviceStoreError("the user is not an account name")
+            raise DeviceStoreError(say("brd.rec.user"))
         if not _KEY_TYPE.fullmatch(self.key_type):
-            raise DeviceStoreError("the key type is not an SSH key type")
+            raise DeviceStoreError(say("brd.rec.type"))
         clean_label(self.label)
         if not is_person(self.trusted_via) or not _STAMP.fullmatch(self.trusted_at):
-            raise DeviceStoreError("the record does not say when and where the person trusted the device")
+            raise DeviceStoreError(say("brd.rec.when"))
         if not isinstance(self.paired, bool):
-            raise DeviceStoreError("paired is true or false")
+            raise DeviceStoreError(say("brd.rec.paired"))
         return self
 
 
@@ -219,7 +220,7 @@ class TrustedDevices:
             row.pop("device_id")
             rows[device_id] = row
             if len(rows) > MAX_DEVICES:
-                raise DeviceStoreError(f"at most {MAX_DEVICES} devices are kept; remove one first")
+                raise DeviceStoreError(say("brd.rec.most", most=MAX_DEVICES))
             self._write(self.path, rows)
         return device
 
@@ -236,7 +237,7 @@ class TrustedDevices:
         with file_lock(self.state_dir / ".devices.lock"):
             rows = self._read(self.path)
             if device_id != old_id and device_id in rows:
-                raise DeviceStoreError("the new host key belongs to another trusted device")
+                raise DeviceStoreError(say("brd.rec.other"))
             rows.pop(old_id, None)
             device = TrustedDevice(device_id=device_id, label=clean_label(label), host=host, port=int(port),
                                    user=user, key_type=key.get_name(), fingerprint=fp, paired=bool(paired),
@@ -455,7 +456,7 @@ class TrustedDevices:
             rows[new_id] = dict(row)
             self._write(self.deploys_path, rows)
             if self._read(self.deploys_path).get(new_id) != row:
-                raise ValueError("the copied deploy record does not read back")
+                raise ValueError(say("brd.rec.copy"))
         return "copied"
 
     def drop_deploys(self, device_id: str, *, only: Optional[Dict[str, Any]] = None) -> bool:
@@ -482,7 +483,7 @@ class TrustedDevices:
         from orchestrator.utils.atomic import write_private
         text = json.dumps(rows, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
         if len(text) > MAX_BYTES:
-            raise DeviceStoreError("the device records are too large")
+            raise DeviceStoreError(say("brd.rec.large"))
         write_private(path, text)
 
 

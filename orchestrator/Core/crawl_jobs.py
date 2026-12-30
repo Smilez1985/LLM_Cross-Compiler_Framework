@@ -31,6 +31,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
 
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import said_of, say
 
 MAX_START_URLS = 5
 MAX_URL_CHARS = 2048
@@ -198,7 +199,7 @@ class CrawlJobService:
         room = self.snapshot_room()
         if room is not None and not room.fits:  # no snapshot, no crawl: there is no "continue anyway"
             from orchestrator.Core.knowledge_snapshots import FREE_SPACE_STEP, SnapshotNoRoom
-            raise CrawlRefused(str(SnapshotNoRoom(room, "the Deep Ingest")), code="insufficient_resources",
+            raise CrawlRefused(said_of(SnapshotNoRoom(room, say("kb.room.the_ingest"))), code="insufficient_resources",
                                next=FREE_SPACE_STEP, blocker="snapshot_no_room")
         urls = list(dict.fromkeys(u.strip() for u in start_urls))
         if not 1 <= len(urls) <= MAX_START_URLS:

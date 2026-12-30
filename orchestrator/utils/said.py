@@ -4,13 +4,13 @@ A sentence the core says, in English for the command line, the log and JSON, tha
 (DESIGN, decision round 169). `say(key, **values)` gives the English text of `key` (the l10n modules, utils/
 localization) as a `Said`: a str that remembers its key and values, which may be sentences themselves. `in_language`
 gives the same sentence in another language; a plain str, a server's own message for example, stays as it is. `pack` and
-`unpack` keep one in a JSON file by its key, so a kept state can be shown in either language too.
+`unpack` keep one in a JSON file by its key, so a kept state can be shown in either language too. The language tables
+are read with the first sentence made, never by importing this module: a size or a plan needs none of them.
 """
 
 from typing import Any, Dict, Iterable, Optional
 
 from orchestrator.utils.helpers import redact_secrets
-from orchestrator.utils.localization import current_language, placeholders, ui_text
 
 
 class Said(str):
@@ -20,6 +20,7 @@ class Said(str):
 
 
 def say(key: str, **values: Any) -> Said:
+    from orchestrator.utils.localization import ui_text
     said = Said(ui_text(key, "en", **values))
     said.key, said.values = key, values
     return said
@@ -45,6 +46,7 @@ def joined(parts: Iterable[str], by: str = "") -> str:
 def in_language(text: Any, lang: Optional[str]) -> str:
     """`text` in `lang` (None: the UI language) when it is a Said, else as it is (a Number with the language's decimal
     sign)."""
+    from orchestrator.utils.localization import current_language, ui_text
     if isinstance(text, Number):
         return text.replace(".", ",") if (lang or current_language()) == "de" else str(text)
     if not isinstance(text, Said):
@@ -90,6 +92,7 @@ def unpack(value: Any) -> str:
         return ""
     key, kept = value["say"], value.get("with")
     values = {str(name): unpack(item) for name, item in kept.items()} if isinstance(kept, dict) else {}
+    from orchestrator.utils.localization import placeholders, ui_text
     english = ui_text(key, "en")
     if english == key or placeholders(english) != placeholders("".join(f"{{{name}}}" for name in values)):
         return ""

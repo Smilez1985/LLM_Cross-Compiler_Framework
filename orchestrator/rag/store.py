@@ -33,6 +33,7 @@ import numpy as np
 
 from orchestrator.rag.embeddings import SparseVec, model_slug
 from orchestrator.rag.errors import KnowledgeBaseError
+from orchestrator.utils.said import say
 
 DENSE = "dense"
 SPARSE = "bm25"
@@ -127,10 +128,9 @@ class KnowledgeStore:
         """The messages of a collection that does not fit the model (the same for every backend)."""
         if dim is not None and dim != self.dim:
             raise KnowledgeBaseError(
-                f"Collection {self.collection} stores {dim}-dimensional vectors, but {self.model_id} "
-                f"produces {self.dim}. Choose the model the knowledge base was built with or clear it.")
+                say("kb.coll.dim", name=self.collection, there=dim, model=self.model_id, dim=self.dim))
         if built_with and built_with != self.model_id:
-            raise KnowledgeBaseError(f"Collection {self.collection} was built with {built_with}, not {self.model_id}.")
+            raise KnowledgeBaseError(say("kb.coll.model", name=self.collection, there=built_with, model=self.model_id))
 
     # --- what a backend implements ---
 
@@ -248,40 +248,37 @@ class KnowledgeStore:
         with gzip.open(path, "rt", encoding="utf-8") as f:
             header = json.loads(f.readline() or "{}")
             if not isinstance(header, dict) or header.get("format") != SNAPSHOT_FORMAT:
-                raise KnowledgeBaseError(f"{path.name} is not a knowledge base snapshot.")
+                raise KnowledgeBaseError(say("kb.snap.foreign", name=path.name))
             version = header.get("version", 1)
             if version not in SNAPSHOT_VERSIONS:
-                raise KnowledgeBaseError(f"{path.name} was written by a newer framework version (snapshot format "
-                                         f"{version}); update the framework to restore it.")
+                raise KnowledgeBaseError(say("kb.snap.newer", name=path.name, format=version))
             words_only = not self.dim   # the Markdown vault (rag/vault_store.py): it keeps no vectors
             if words_only:
                 pass   # any snapshot restores into the vault: the fields and texts are taken, the vectors left out
             elif header.get("store") == "vault" or not header.get("dim"):
-                raise KnowledgeBaseError(f"{path.name} is a snapshot of the Markdown vault and holds no vectors; it "
-                                         "restores into the vault only. Change the store to take its points over "
-                                         "into Qdrant Edge.")
+                raise KnowledgeBaseError(say("kb.snap.vault", name=path.name))
             elif header.get("embedding_model") != self.model_id or header.get("dim") != self.dim:
-                raise KnowledgeBaseError(f"{path.name} was made with {header.get('embedding_model')}, "
-                                         f"the active model is {self.model_id}.")
+                raise KnowledgeBaseError(say("kb.snap.model", name=path.name, there=header.get('embedding_model'),
+                                             model=self.model_id))
             for line in f:
                 item = json.loads(line)
                 if words_only:
                     if not isinstance(item, dict) or not isinstance(item.get("payload", {}), dict):
-                        raise KnowledgeBaseError(f"{path.name} contains a broken point.")
+                        raise KnowledgeBaseError(say("kb.snap.point", name=path.name))
                     payload = dict(item.get("payload") or {})
                     payload["embedding_model"] = self.model_id
                     points.append(self.point(str(item["id"]), [], None, payload))
                     continue
                 if "dense" not in item:
-                    raise KnowledgeBaseError(f"{path.name} contains a point without its vector.")
+                    raise KnowledgeBaseError(say("kb.snap.no_vector", name=path.name))
                 dense = np.frombuffer(base64.b64decode(item["dense"]), dtype="<f4")
                 if dense.shape != (self.dim,):
-                    raise KnowledgeBaseError(f"{path.name} contains a vector of the wrong dimension.")
+                    raise KnowledgeBaseError(say("kb.snap.dim", name=path.name))
                 raw = item.get("sparse") or {}
                 sparse = SparseVec(indices=[int(i) for i in raw.get("indices") or []],
                                    values=[float(v) for v in raw.get("values") or []])
                 if len(sparse.indices) != len(sparse.values):
-                    raise KnowledgeBaseError(f"{path.name} contains a broken keyword vector.")
+                    raise KnowledgeBaseError(say("kb.snap.sparse", name=path.name))
                 points.append(self.point(str(item["id"]), dense.tolist(), sparse, item.get("payload") or {}))
         return points
 

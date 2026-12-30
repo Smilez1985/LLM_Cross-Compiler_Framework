@@ -42,6 +42,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import said_of, say
 
 OLD_FOLDER = "qdrant"
 EDGE_FOLDER = "qdrant_edge"
@@ -207,26 +208,22 @@ def _check_room(state_dir: Path, need: int, disk_usage: Any = None) -> None:
     except OSError:
         return
     if not check.fits:
-        others = (f", {gb(check.reserved_by_others)} of them reserved by running builds or downloads"
-                  if check.reserved_by_others else "")
-        raise ConversionFailed(f"Not enough disk space to convert the knowledge base to Qdrant Edge: it needs about "
-                               f"{gb(need)} beside the old storage and {gb(check.reserve)} left free, "
-                               f"{gb(check.free)} are free{others}. It keeps working in the old storage; the "
-                               "conversion is tried again on the next start.", code="disk_space")
+        free = (say("kb.convert.reserved", free=gb(check.free), reserved=gb(check.reserved_by_others))
+                if check.reserved_by_others else say("kb.convert.space_free", free=gb(check.free)))
+        raise ConversionFailed(say("kb.convert.space", need=gb(need), reserve=gb(check.reserve), free=free),
+                               code="disk_space")
 
 
 def _open_old(folder: Path):
     try:
         from qdrant_client import QdrantClient
     except ImportError:
-        raise ConversionFailed("Reading the old knowledge base storage needs the package qdrant-client, which is not "
-                               "installed.", code="error") from None
+        raise ConversionFailed(say("kb.convert.package"), code="error") from None
     try:
         return QdrantClient(path=str(folder), force_disable_check_same_thread=True)
     except RuntimeError as e:
         if "already accessed" in str(e):
-            raise ConversionFailed("The old knowledge base storage is in use by another program (an older framework "
-                                   "version?); the conversion is tried again on the next start.",
+            raise ConversionFailed(say("kb.convert.busy"),
                                    code="busy") from None
         raise ConversionFailed(_unreadable(e), code="unreadable") from None
     except Exception as e:  # noqa: BLE001 - a broken old store is a recorded failure, never a crash of run()
@@ -251,8 +248,7 @@ def _old_collections(client) -> List[Tuple[str, int, Optional[str]]]:
         vectors = config.params.vectors
         dense = vectors.get(DENSE) if isinstance(vectors, dict) else None
         if dense is None:
-            raise ConversionFailed(f"The old collection {c.name} has no '{DENSE}' vector; it was not made by this "
-                                   "framework and cannot be converted.", code="unreadable")
+            raise ConversionFailed(say("kb.convert.foreign", name=c.name, vector=DENSE), code="unreadable")
         model = (config.metadata or {}).get("embedding_model")
         if not model:
             spec = spec_for_slug(c.name.split("__", 1)[-1])
@@ -318,15 +314,13 @@ def _verify(client, name: str, store, samples: List[Any]) -> Tuple[int, int]:
     searches = keyword_searches = 0
     for sample in samples:
         if not _same_point(sample, by_id.get(str(sample.id))):
-            raise ConversionFailed(f"The converted collection {name} does not hold point {sample.id} exactly as the "
-                                   "old store does.", code="verify_mismatch")
+            raise ConversionFailed(say("kb.convert.point", name=name, point=sample.id), code="verify_mismatch")
         dense = [float(x) for x in sample.vector[DENSE]]
         old_hits = client.query_points(name, query=dense, using=DENSE, limit=VERIFY_TOP).points  # always exact
         new_hits = store._shard.query(qe.QueryRequest(limit=VERIFY_TOP, query=qe.Query.Nearest(dense, using=DENSE),
                                                       params=qe.SearchParams(exact=True)))
         if not same_ranking([(str(h.id), h.score) for h in old_hits], [(str(h.id), h.score) for h in new_hits]):
-            raise ConversionFailed(f"A search in the converted collection {name} did not give the same results as in "
-                                   "the old store.", code="verify_mismatch")
+            raise ConversionFailed(say("kb.convert.search", name=name), code="verify_mismatch")
         searches += 1
         sparse = sparse_of(sample.vector)
         if sparse is not None and sparse.indices and keyword_searches < VERIFY_KEYWORD_SEARCHES:
@@ -337,8 +331,7 @@ def _verify(client, name: str, store, samples: List[Any]) -> Tuple[int, int]:
             new_hits = store._shard.query(qe.QueryRequest(limit=VERIFY_TOP, query=qe.Query.Nearest(
                 qe.SparseVector(indices=sparse.indices, values=sparse.values), using=SPARSE)))
             if not same_ranking([(str(h.id), h.score) for h in old_hits], [(str(h.id), h.score) for h in new_hits]):
-                raise ConversionFailed(f"A keyword search in the converted collection {name} did not give the same "
-                                       "results as in the old store.", code="verify_mismatch")
+                raise ConversionFailed(say("kb.convert.keywords", name=name), code="verify_mismatch")
             searches += 1
     return len(samples), searches
 
@@ -362,7 +355,7 @@ def _copy_collection(client, name: str, dim: int, model: Optional[str], storage,
         for record in records:
             vector = record.vector or {}
             if vector.get(DENSE) is None:
-                raise ConversionFailed(f"A point of the old collection {name} has no vector.", code="unreadable")
+                raise ConversionFailed(say("kb.convert.no_vector", name=name), code="unreadable")
             points.append(store.point(record.id, vector[DENSE], sparse_of(vector), record.payload))
             if copied % step == 0 and len(samples) < VERIFY_SAMPLES:
                 samples.append(record)
@@ -375,7 +368,7 @@ def _copy_collection(client, name: str, dim: int, model: Optional[str], storage,
     store.optimize()
     count = store.count()
     if count != expected or copied != expected:
-        raise ConversionFailed(f"The converted collection {name} holds {count} points, the old one {expected}.",
+        raise ConversionFailed(say("kb.convert.count", name=name, count=count, expected=expected),
                                code="verify_mismatch")
     compared, searches = _verify(client, name, store, samples)
     if log:
@@ -397,13 +390,12 @@ def convert(state_dir: Path, log: Log = None, disk_usage: Any = None) -> Convers
     try:
         import qdrant_edge  # noqa: F401 - the engine must be there before anything is copied
     except ImportError:
-        raise ConversionFailed("The Qdrant Edge engine (package qdrant-edge-py) is not installed.",
+        raise ConversionFailed(say("kb.convert.engine"),
                                code="error") from None
     # the half-built copy of an attempt that was cut off (never the person's data); one that cannot be removed would
     # mix into this conversion
     if work.exists() and remove_tree(work):
-        raise ConversionFailed("The half-built copy of an earlier conversion could not be removed (a file in it is "
-                               "still open); the old store stays in use.", code="error")
+        raise ConversionFailed(say("kb.convert.half"), code="error")
     client = _open_old(old)
     storage = EdgeStorage(work)
     result = Conversion()
@@ -432,8 +424,8 @@ def convert(state_dir: Path, log: Log = None, disk_usage: Any = None) -> Convers
     except Exception as e:  # noqa: BLE001 - any other error: the old store stays in use, the reason is recorded
         _discard(storage, work)
         from orchestrator.utils.helpers import redact_secrets
-        raise ConversionFailed(f"Converting the knowledge base failed: {type(e).__name__}: "
-                               f"{redact_secrets(str(e))[:300]}", code="error") from None
+        raise ConversionFailed(say("kb.convert.failed", kind=type(e).__name__,
+                                   why=redact_secrets(str(e))[:300]), code="error") from None
     finally:
         try:
             client.close()
@@ -465,7 +457,7 @@ def _move_into_place(work: Path, final: Path, collections: str, aliases: str) ->
         for item in sorted((work / collections).iterdir()):
             target = final / collections / item.name
             if target.exists():
-                raise KnowledgeBaseError(f"The Qdrant Edge storage already holds {item.name}.")
+                raise KnowledgeBaseError(say("kb.convert.there", name=item.name))
             os.replace(item, target)
             moved.append((item, target))
         if (work / aliases).is_file():
@@ -541,7 +533,7 @@ def run(state_dir: Path, force: bool = False, log: Log = None, disk_usage: Any =
                                       "llm-cli knowledge storage convert")}, log)
         if log:
             log(f"The knowledge base was not converted and keeps working in the old storage: {e}")
-        return "old", str(e)
+        return "old", said_of(e)
     _record(state_dir, {"state": "converted", "converted_at": now, "old_folder": str(old_folder(state_dir)),
                         "old_folder_kept": True, "collections": done.collections, "points": done.points,
                         "verified": {"counts": True, "points_compared": done.checked_points,
@@ -600,20 +592,19 @@ def delete_old_store(state_dir: Path, accepted: Any, trash: Any = None, audit: A
     from orchestrator.rag.storage_lock import storage_lock
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes the old knowledge base storage, in the GUI or at a terminal.")
+        raise PermissionError(say("kb.old.person"))
     state_dir = Path(state_dir)
     require_same(accepted, old_store_plan(state_dir), "the old knowledge base storage")
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_audit"))
     lock = storage_lock(edge_folder(state_dir))
     from filelock import Timeout
     try:
         lock.acquire(timeout=lock_wait)
     except Timeout:
-        raise RuntimeError("The knowledge base is in use by another framework process; nothing was deleted. Try "
-                           "again shortly.") from None
+        raise RuntimeError(say("kb.old.busy")) from None
     try:
         item = accepted.plan.items[0]
         try:
@@ -623,7 +614,7 @@ def delete_old_store(state_dir: Path, accepted: Any, trash: Any = None, audit: A
                                                                      else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("kb.del.unrecorded")) from None
         result = OldStoreDeletion()
         folder = Path(item.full_path)
         try:
@@ -633,7 +624,7 @@ def delete_old_store(state_dir: Path, accepted: Any, trash: Any = None, audit: A
                 result.trash_id = entry.id
             else:
                 if folder.is_symlink() or not folder.is_dir():
-                    raise OSError("not a plain folder")
+                    raise OSError(say("kb.not_folder"))
                 from orchestrator.Core.deletion import kept_reason
                 from orchestrator.rag.storage_lock import remove_tree
                 left = remove_tree(folder)
@@ -643,7 +634,7 @@ def delete_old_store(state_dir: Path, accepted: Any, trash: Any = None, audit: A
                     return result
                 result.freed_bytes = item.size_bytes
         except Exception as e:  # noqa: BLE001 - a TrashError or an OSError: the folder stays and is reported
-            result.problem = type(e).__name__ if isinstance(e, OSError) else str(e)
+            result.problem = type(e).__name__ if isinstance(e, OSError) else said_of(e)
             return result
         result.done = True
         record = read_record(state_dir)
@@ -757,7 +748,7 @@ def storage_status(state_dir: Path, info: Optional[Dict[str, Any]] = None, used:
             use, reason = current(state_dir)
             used = "qdrant-edge" if use == "edge" else "old-local"
         except KnowledgeBaseError as e:
-            used, reason, code = "", str(e), "edge_unavailable"
+            used, reason, code = "", said_of(e), "edge_unavailable"
     folder = {"qdrant-edge": str(edge_folder(state_dir)), "old-local": str(old_folder(state_dir))}.get(used, "")
     return StorageStatus(
         used=used, reason=reason, reason_code=code or _reason_code(reason, state), folder=folder, state=state,

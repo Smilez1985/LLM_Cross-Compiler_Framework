@@ -45,6 +45,7 @@ from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain
 from orchestrator.remote.session import CancelToken
 from orchestrator.gui.worker_relay import WorkerQuestion, ask_from_worker
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 COLUMNS = ("boards.col.board", "boards.col.id", "boards.col.address", "boards.col.user", "boards.col.key",
            "boards.col.paired", "boards.col.trusted", "boards.col.last", "boards.col.system", "boards.col.settings",
@@ -249,7 +250,7 @@ class BoardSteps:
         from orchestrator.gui.worker_relay import worker_relay
         token = self._progress_token
         if token is not None:
-            worker_relay().done.emit(token, str(text))
+            worker_relay().done.emit(token, in_language(text, self.lang))
 
     def _ask_from_worker(self, title: str, text: str) -> bool:
         """A yes/no question the running step needs answered before it goes on (the CLI asks it at that point too):
@@ -330,7 +331,7 @@ class BoardSteps:
             simple = {"no_paramiko": t("boards.err.no_paramiko"),
                       "not_trusted": t("boards.err.not_trusted", address=address),
                       "other_device": t("boards.err.other_device", address=address, device_id=device_id),
-                      "key_install": t("boards.err.key_install", reason=str(error.error or error))}
+                      "key_install": t("boards.err.key_install", reason=error_text(error.error or error, self.lang))}
             if error.kind in simple:
                 return simple[error.kind]
             if error.kind == "weaker_tier":   # enterprise mode refuses the board's weaker key tier at every use
@@ -341,10 +342,10 @@ class BoardSteps:
             if error.kind == "own_account":   # made in this step's pairing: the step ran as the person and stopped
                 return t("boards.err.own_account", account=error.facts.get("account", ""))
             if error.kind == "unreachable":
-                return t("boards.err.unreachable", address=address, reason=str(error.error or error))
+                return t("boards.err.unreachable", address=address, reason=error_text(error.error or error, self.lang))
             if error.kind == "login_failed":
-                return t("boards.err.login_failed", user=user, address=address, reason=str(error.error or error)) \
-                    + "\n\n" + t("boards.err.pair")
+                return t("boards.err.login_failed", user=user, address=address,
+                         reason=error_text(error.error or error, self.lang)) + "\n\n" + t("boards.err.pair")
         return t("boards.err.failed", reason=error_text(error))
 
     def _show_error(self, error: BaseException, **where: Any) -> None:
@@ -2144,7 +2145,7 @@ class BoardsWindow(BoardSteps, QDialog):
                 if on_board:
                     return board_packages.take_on_board(client, state, device_id, path, scope, via="gui", audit=audit)
                 return board_packages.take_preload(client, state, device_id, Path(path), scope, via="gui",
-                                                   audit=audit, say=self._progress)
+                                                   audit=audit, tell=self._progress)
             finally:
                 client.close()
 

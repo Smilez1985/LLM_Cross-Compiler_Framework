@@ -47,6 +47,7 @@ def _job(line: str) -> Dict[str, Any]:
 def run(stdin: TextIO, stdout: TextIO) -> int:
     """Reads the job from `stdin`, crawls, writes progress and the result to `stdout`."""
     from orchestrator.Core.rag_manager import deep_ingest
+    from orchestrator.store_service import protocol
     from orchestrator.store_service.knowledge import plain
     from orchestrator.store_service.knowledge_client import ServiceKnowledge
     lock = threading.Lock()
@@ -73,7 +74,7 @@ def run(stdin: TextIO, stdout: TextIO) -> int:
     result = deep_ingest(kb, framework, job["url"], job.get("options") or {}, stop,
                          lambda page, pages, url: emit({"progress": [int(page), int(pages), str(url)]}),
                          actor=str(job.get("actor") or ""), topic=str(job.get("topic") or ""))
-    emit({"result": plain(result)})
+    emit({"result": plain({**result, **protocol.why(result.get("message"), "message")})})
     return 0
 
 

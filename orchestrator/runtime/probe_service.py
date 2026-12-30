@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple, Union
 from orchestrator.runtime.profile import (PROFILE_FILE_NAME, HardwareProfile, ProfileError, ProfileStore,
                                           default_state_dir, new_device_id, parse_profile, read_profile)
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import said_of, say
 
 PROBE_TIMEOUT = 120.0            # seconds for a whole local probe
 MAX_PROBE_FILE = 256 * 1024      # an imported probe file (a real one is a few KiB)
@@ -209,7 +210,7 @@ class HardwareProbes:
     def check_id(probe_id: str) -> str:
         probe_id = str(probe_id or "").strip()
         if not PROBE_ID_RE.fullmatch(probe_id):
-            raise ProbeError(f"'{probe_id[:40]}' is not a probe id (a probe id is 'local' or 16 hex characters).",
+            raise ProbeError(say("brd.probe.id", id=probe_id[:40]),
                              code="invalid_value", next="Call get_hardware_probe without probe_id for the probes there are.")
         return probe_id
 
@@ -219,10 +220,10 @@ class HardwareProbes:
         try:
             profile = self.store.load_local() if probe_id == LOCAL_ID else self.store.load_device(probe_id)
         except (ProfileError, OSError, ValueError):
-            raise ProbeError(f"The stored probe {probe_id} is damaged and cannot be read.", code="failed",
+            raise ProbeError(say("brd.probe.damaged", id=probe_id), code="failed",
                              next="Probe the hardware again (" + IMPORT_NEXT + ")") from None
         if profile is None:
-            raise ProbeError(f"There is no probe {probe_id}.", code="unknown_id",
+            raise ProbeError(say("brd.probe.none", id=probe_id), code="unknown_id",
                              next="Call get_hardware_probe without probe_id for the probes there are. " + IMPORT_NEXT)
         return profile
 
@@ -280,12 +281,12 @@ class HardwareProbes:
         if isinstance(data, HardwareProfile):
             return data
         if len(data) > MAX_PROBE_FILE:
-            raise ProbeError(f"The probe file is larger than {MAX_PROBE_FILE // 1024} KiB; it is not a probe file.",
+            raise ProbeError(say("brd.probe.large", limit=MAX_PROBE_FILE // 1024),
                              code="invalid_value", next="Import the target_hardware_config.txt the probe wrote.")
         try:
             return parse_profile(data)
         except (ProfileError, ValueError) as e:
-            raise ProbeError(f"The file is not a hardware probe the framework can read: {e}", code="invalid_value",
+            raise ProbeError(say("brd.probe.file", why=said_of(e)), code="invalid_value",
                              next="Run the probe on the board (scripts/hardware_probe.sh or llm-cli scan) and import "
                                   "the file it wrote.") from None
 
@@ -300,7 +301,7 @@ class HardwareProbes:
         if device_id is not None:
             self.check_id(device_id)
             if device_id == LOCAL_ID:
-                raise ProbeError("A board's probe cannot be stored as this computer's.", code="invalid_value")
+                raise ProbeError(say("brd.probe.board_local"), code="invalid_value")
             if not self.store.device_path(device_id).exists():
                 label = label or profile.get("BOARD_MODEL") or "imported board"
         else:
@@ -311,7 +312,7 @@ class HardwareProbes:
         try:
             self.store.save_device(device_id, profile, label=label[:64] if label else None)
         except ValueError as e:
-            raise ProbeError(f"The probe could not be stored: {e}", code="invalid_value",
+            raise ProbeError(say("brd.probe.store", why=said_of(e)), code="invalid_value",
                              next="Give a label of 1 to 64 printable characters.") from None
         return device_id
 
@@ -323,7 +324,7 @@ class HardwareProbes:
             with open(Path(path), "rb") as f:
                 return f.read(MAX_PROBE_FILE + 1)
         except OSError as e:
-            raise ProbeError(f"The probe file cannot be read: {e.strerror or e}", code="invalid_value",
+            raise ProbeError(say("brd.probe.unread", why=e.strerror or e), code="invalid_value",
                              next="Check the file name.") from None
 
     def import_file(self, path: Union[str, Path], label: Optional[str] = None) -> str:
@@ -342,21 +343,23 @@ class HardwareProbes:
             try:
                 profile = self._python_probe(probe, timeout)
             except ProbeError as e:
-                problem = str(e)
-                self.notes.append(f"{e}{' (' + e.detail + ')' if e.detail else ''} Using the fallback script.")
+                problem = said_of(e)
+                self.notes.append(say("brd.probe.fallback_detail", why=problem, detail=e.detail) if e.detail
+                                  else say("brd.probe.fallback", why=problem))
         if profile is None:
             how = "fallback script"
             try:
                 profile = self._script_probe(timeout, output)
             except ProbeError as e:
-                raise ProbeError(f"{problem} {e}".strip(), code=e.code, next=e.next) from None
+                both = say("brd.probe.both", first=problem, second=said_of(e)) if problem else said_of(e)
+                raise ProbeError(both, code=e.code, next=e.next) from None
         try:
             self.store.save_local(profile)
         except (OSError, ValueError) as e:
             # The reason without the per-user folder's path (the message reaches AI clients through the probe job);
             # the full text stays in `detail` for the person's terminal.
             reason = e.strerror if isinstance(e, OSError) and e.strerror else e.__class__.__name__
-            raise ProbeError(f"The probe ran, but storing it as this computer's probe failed ({reason}).",
+            raise ProbeError(say("brd.probe.store_local", why=reason),
                              code="failed", next="Check the per-user folder with run_mojo_oracle (or 'llmcf mojo' in "
                                                  "a terminal).",
                              detail=str(e)[:300]) from None
@@ -381,10 +384,10 @@ class HardwareProbes:
         worker.start()
         worker.join(timeout)
         if worker.is_alive():
-            raise ProbeError(f"The Python probe did not finish within {int(timeout)} s.", code="failed",
+            raise ProbeError(say("brd.probe.py_slow", seconds=int(timeout)), code="failed",
                              next="Run 'llm-cli scan' in a terminal to see which step hangs.")
         if "error" in box:
-            raise ProbeError(f"The Python probe failed ({box['error'].__class__.__name__}).", code="failed",
+            raise ProbeError(say("brd.probe.py_failed", error=box['error'].__class__.__name__), code="failed",
                              next="Run 'llm-cli scan' in a terminal for details.", detail=str(box["error"])[:300])
         return box["profile"]
 
@@ -398,7 +401,7 @@ class HardwareProbes:
         windows = platform.system() == "Windows"
         script = self.scripts_dir / ("hardware_probe.ps1" if windows else "hardware_probe.sh")
         if not script.is_file():
-            raise ProbeError("The fallback probe script is missing from this installation.", code="failed",
+            raise ProbeError(say("brd.probe.no_script"), code="failed",
                              next="Reinstall the framework or run the Python probe.")
         work = self.work_dir()
         out = Path(output) if output is not None else work / PROFILE_FILE_NAME
@@ -412,17 +415,17 @@ class HardwareProbes:
             subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=work,
                            env=env, timeout=timeout, check=True)  # nosec B603
         except subprocess.TimeoutExpired:
-            raise ProbeError(f"The probe script did not finish within {int(timeout)} s.", code="failed",
+            raise ProbeError(say("brd.probe.slow", seconds=int(timeout)), code="failed",
                              next="Run the script in a terminal to see which step hangs.") from None
         except (subprocess.CalledProcessError, OSError) as e:
-            raise ProbeError(f"The probe script failed ({e.__class__.__name__}).", code="failed",
+            raise ProbeError(say("brd.probe.failed", error=e.__class__.__name__), code="failed",
                              next="Run 'llm-cli scan --script' in a terminal for details.") from None
         if not out.is_file():
-            raise ProbeError("The probe script ran but wrote no file.", code="failed",
+            raise ProbeError(say("brd.probe.no_file"), code="failed",
                              next="Run 'llm-cli scan --script' in a terminal for details.")
         try:
             return read_profile(out)
         except (ProfileError, ValueError) as e:
-            raise ProbeError(f"The probe script wrote a file the framework cannot read: {e}", code="failed",
+            raise ProbeError(say("brd.probe.unreadable", why=said_of(e)), code="failed",
                              next="Run 'llm-cli scan' again.") from None
 

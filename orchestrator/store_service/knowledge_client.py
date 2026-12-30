@@ -92,6 +92,12 @@ class ServiceSnapshotNoRoom(SnapshotNoRoom):
         self.next = FREE_SPACE_STEP
 
 
+def _with_message(result: Dict[str, Any]) -> Dict[str, Any]:
+    """A crawl's or an indexing's result as this process gets it: its message as a sentence again (protocol.why)."""
+    said = result.pop("said", None)
+    return {**result, "message": protocol.told(result.get("message"), said)} if said is not None else result
+
+
 class ServicePlanChanged(PlanChanged):
     """The service's answer `plan_changed`: PlanChanged with the service's text."""
 
@@ -319,7 +325,7 @@ class ServiceKnowledge:
         with self._job(stop.is_set if stop is not None else None) as job:
             reply = self._request("knowledge.index_docs", timeout=WRITE_SECONDS, on_progress=on_progress,
                                   include_code=include_code, job=job)
-        return dict(reply.get("result") or {})
+        return _with_message(dict(reply.get("result") or {}))
 
     @contextmanager
     def _job(self, cancelled: Optional[Callable[[], bool]]) -> Generator[str, None, None]:
@@ -512,7 +518,7 @@ class ServiceKnowledge:
                           target_points={str(k): int(v) for k, v in dict(plan.get("target_points") or {}).items()},
                           model=str(plan.get("model") or ""),
                           model_download_gb=float(plan.get("model_download_gb") or 0.0),
-                          need_bytes=int(plan.get("need_bytes") or 0), refusal=str(plan.get("refusal") or ""))
+                          need_bytes=int(plan.get("need_bytes") or 0), refusal=protocol.why_told(plan, "refusal"))
 
     def store_switch(self, target: str, *, actor: str, progress: Optional[Callable[[str, int, int], None]] = None,
                      save: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
@@ -860,7 +866,7 @@ def _follow_child(child: Any, job: Dict[str, Any], stop: Optional[threading.Even
             if progress is not None and isinstance(step, list) and len(step) == 3:
                 progress(int(step[0]), int(step[1]), str(step[2]))
             if isinstance(message.get("result"), dict):
-                result = message["result"]
+                result = _with_message(message["result"])
     except (OSError, ValueError):
         pass
     finally:

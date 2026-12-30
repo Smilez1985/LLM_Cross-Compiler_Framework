@@ -45,6 +45,7 @@ from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.sizes import format_size
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import said_of, say
 
 
 def _size(n: int) -> str:
@@ -60,15 +61,12 @@ KEEPING_NOTE = ("There is no limit: the framework keeps as many snapshots as the
                 "choose (they go to the trash first, where you can restore them).")
 
 # What a snapshot is, by the prefix the framework gives its name.
-_WHAT = (("pre_ingest_", "backup of the knowledge base taken before a Deep Ingest"),
-         ("pre_codebase_", "backup of the knowledge base taken before the framework's own documents were indexed"),
-         ("pre_restore_", "backup of the knowledge base taken before an earlier snapshot was restored"),
-         ("pre_pack_", "backup of the knowledge base taken before a knowledge pack was imported"))
+_WHAT = (("pre_ingest_", say("kb.snap.what_ingest")),
+         ("pre_codebase_", say("kb.snap.what_docs")),
+         ("pre_restore_", say("kb.snap.what_restore")),
+         ("pre_pack_", say("kb.snap.what_pack")))
 # What the person can do when a snapshot does not fit (the CLI, the GUI and the AI's refusal say the same).
-FREE_SPACE_STEP = ("Free space first: delete or export the knowledge snapshots you no longer need (Tools > Knowledge "
-                   "Snapshots... in the GUI, 'llm-cli knowledge snapshots prune' or 'llm-cli knowledge snapshots "
-                   "export NAME --to FOLDER' in a terminal), or free space on that disk otherwise. Nothing is deleted "
-                   "by itself.")
+FREE_SPACE_STEP = say("kb.room.step", place=say("kb.room.place"), command="llm-cli knowledge snapshots")
 
 
 @dataclass(frozen=True)
@@ -85,7 +83,7 @@ class SnapshotFile:
 
     @property
     def what(self) -> str:
-        return next((what for prefix, what in _WHAT if self.name.startswith(prefix)), "snapshot of the knowledge base")
+        return next((what for prefix, what in _WHAT if self.name.startswith(prefix)), say("kb.snap.what"))
 
     @property
     def taken(self) -> str:
@@ -149,14 +147,17 @@ class SnapshotRoom:
     def sentence(self) -> str:
         """The numbers in one plain sentence, without a path (it reaches AI callers too)."""
         if self.check is None:
-            return f"the snapshot needs about {_size(self.estimate)} (estimate)"
+            return say("kb.room.estimate", need=_size(self.estimate))
         c = self.check
-        others = f", {_size(c.reserved_by_others)} reserved by other calls" if c.reserved_by_others else ""
-        trash = f", {_size(c.trash_bytes)} of it in the trash" if c.trash_bytes else ""
-        verdict = {"enough": "enough", "tight": "enough, but tight", "does_not_fit": "not enough"}[c.verdict]
-        return (f"the snapshot needs about {_size(self.estimate)} (estimate); {_size(c.free)} free on that "
-                f"disk{trash}{others}, {_size(c.reserve)} must stay free: {verdict}. The snapshots there use "
-                f"{_size(self.folder_bytes)}")
+        free = say("kb.room.free", free=_size(c.free))
+        if c.trash_bytes:
+            free = say("kb.room.trash", free=free, size=_size(c.trash_bytes))
+        if c.reserved_by_others:
+            free = say("kb.room.reserved", free=free, size=_size(c.reserved_by_others))
+        verdict = {"enough": say("kb.room.enough"), "tight": say("kb.room.tight"),
+                   "does_not_fit": say("kb.room.not_enough")}[c.verdict]
+        return say("kb.room.sentence", need=_size(self.estimate), free=free, reserve=_size(c.reserve), verdict=verdict,
+                   used=_size(self.folder_bytes))
 
 
 class SnapshotNoRoom(WithSteps, KnowledgeBaseError):
@@ -164,11 +165,10 @@ class SnapshotNoRoom(WithSteps, KnowledgeBaseError):
     (there is no "continue anyway"). Blocker `snapshot_no_room`; the message names no path."""
     blocker = "snapshot_no_room"
 
-    def __init__(self, room: SnapshotRoom, what: str = "the change"):
+    def __init__(self, room: SnapshotRoom, what: str = say("kb.room.change")):
         self.room = room
         self.next = FREE_SPACE_STEP
-        super().__init__(f"Not enough disk space for the knowledge snapshot taken before {what}: {room.sentence()}. "
-                         f"No snapshot was made and nothing was changed. {FREE_SPACE_STEP}")
+        super().__init__(say("kb.room.none", what=what, room=room.sentence(), step=FREE_SPACE_STEP))
 
 
 def folder_bytes(folder: Path) -> int:
@@ -259,7 +259,7 @@ def snapshot_disk(state_dir: Any, total: Optional[int] = None, disk_usage: Any =
     return SnapshotDisk(total=room.folder_bytes if total is None else int(total), room=room)
 
 
-def require_room(room: SnapshotRoom, what: str = "the change") -> SnapshotRoom:
+def require_room(room: SnapshotRoom, what: str = say("kb.room.change")) -> SnapshotRoom:
     """SnapshotNoRoom when the snapshot does not fit; the room otherwise (its verdict may be tight)."""
     if not room.fits:
         raise SnapshotNoRoom(room, what)
@@ -278,7 +278,7 @@ def snapshot_plan(folder: Path, names: Optional[Iterable[str]] = None):
     wanted = list(snapshots) if names is None else list(dict.fromkeys(names))
     unknown = [n for n in wanted if n not in snapshots]
     if unknown:
-        raise ValueError(f"No such knowledge snapshot: {', '.join(unknown[:5])}.")
+        raise ValueError(say("kb.snap.none", names=', '.join(unknown[:5])))
     items = [DeletionItem(kind="knowledge_snapshot", speaking_name=s.name, full_path=str(s.path),
                           file_name=s.file_name, size_bytes=s.size_bytes, what=f"{s.what} (taken {s.taken})")
              for s in sorted((snapshots[n] for n in wanted), key=lambda s: (s.modified, s.name))]
@@ -305,7 +305,7 @@ def delete_snapshots(folder: Path, accepted: Any, trash: Any = None, audit: Any 
     from orchestrator.Core.deletion import require_person, require_same
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes knowledge snapshots, in the GUI or at a terminal.")
+        raise PermissionError(say("kb.snap.person"))
     folder = Path(folder)
     names = [i.speaking_name for i in accepted.plan.items]
     try:
@@ -314,9 +314,9 @@ def delete_snapshots(folder: Path, accepted: Any, trash: Any = None, audit: Any 
         current = None
     require_same(accepted, current, "the list of knowledge snapshots")
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; no snapshot was deleted.")
+        raise RuntimeError(say("kb.snap.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so no snapshot was deleted.")
+        raise RuntimeError(say("kb.snap.no_audit"))
     try:
         audit.record(accepted.actor, "knowledge", "framework", "person", "snapshots_pruned", approved=True,
                      arguments={"snapshots": names, "bytes": accepted.plan.total_bytes, "mode": accepted.mode},
@@ -324,7 +324,7 @@ def delete_snapshots(folder: Path, accepted: Any, trash: Any = None, audit: Any 
                             + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; no snapshot was deleted.") from None
+        raise RuntimeError(say("kb.snap.unrecorded")) from None
     result = SnapshotDeletion()
     state_dir = folder.parent
     for item in accepted.plan.items:
@@ -336,14 +336,14 @@ def delete_snapshots(folder: Path, accepted: Any, trash: Any = None, audit: Any 
                 result.trash_ids.append(entry.id)
             else:
                 if path.is_symlink() or not path.is_file():
-                    raise OSError("not a plain file")
+                    raise OSError(say("kb.not_file"))
                 from orchestrator.Core.deletion import note_kept
                 from orchestrator.utils.atomic import remove_tree
                 if note_kept(result, item.speaking_name, path, remove_tree(path)):
                     continue   # it stays: kept, with its path for the person
                 result.freed_bytes += item.size_bytes
         except Exception as e:  # noqa: BLE001 - a TrashError or an OSError: that snapshot stays and is reported
-            result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else str(e)))
+            result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else said_of(e)))
             continue
         result.done.append(item.speaking_name)
     return result
@@ -433,7 +433,7 @@ def _copy_checked(chunks: Iterable[bytes], target: Path, original: str) -> str:
             os.fsync(dst.fileno())
         copied = _sha256(partial)
         if copied != original:
-            raise ValueError("the copy does not match the original (sha256); it was removed again")
+            raise ValueError(say("kb.snap.copy"))
         try:
             os.link(partial, target)   # never replaces a file that appeared meanwhile
         except FileExistsError:
@@ -468,17 +468,17 @@ def export_snapshots(folder: Path, names: Iterable[str], destination: Path,
     wanted = list(dict.fromkeys(names))
     unknown = [n for n in wanted if n not in snapshots]
     if unknown:
-        raise ValueError(f"No such knowledge snapshot: {', '.join(unknown[:5])}.")
+        raise ValueError(say("kb.snap.none", names=', '.join(unknown[:5])))
     if not wanted:
-        raise ValueError("Choose at least one snapshot to export.")
+        raise ValueError(say("kb.snap.choose"))
     if not destination.is_dir():
-        raise ValueError(f"{destination} is not a folder.")
+        raise ValueError(say("kb.no_folder", folder=destination))
     try:
         same = destination.resolve() == folder.resolve()
     except OSError:
         same = False
     if same:
-        raise ValueError("Choose a folder other than the snapshots' own folder.")
+        raise ValueError(say("kb.snap.own_folder"))
     needed = sum(snapshots[n].size_bytes for n in wanted if not os.path.lexists(destination / snapshots[n].file_name))
     # the one disk rule (A4): the reserve stays free there beside what running builds and downloads reserved
     from orchestrator.Core.disk_plan import ReservationLedger, room
@@ -489,10 +489,10 @@ def export_snapshots(folder: Path, names: Iterable[str], destination: Path,
     except OSError:
         check = None
     if check is not None and not check.fits:
-        others = (f", {_size(check.reserved_by_others)} of it reserved by running builds or downloads"
-                  if check.reserved_by_others else "")
-        raise ValueError(f"{destination} has {_size(check.free)} free{others}; the export needs "
-                         f"{_size(needed)} and {_size(check.reserve)} must stay free there.")
+        free = (say("kb.snap.room_reserved", free=_size(check.free), reserved=_size(check.reserved_by_others))
+                if check.reserved_by_others else say("kb.snap.room_free", free=_size(check.free)))
+        raise ValueError(say("kb.snap.export_room", folder=destination, free=free, need=_size(needed),
+                             reserve=_size(check.reserve)))
     results = []
     for name in wanted:
         snap = snapshots[name]
@@ -514,7 +514,7 @@ def export_snapshots(folder: Path, names: Iterable[str], destination: Path,
         except FileExistsError:
             result.problem = "a different file of that name is there already; nothing was overwritten"
         except ValueError as e:
-            result.problem = str(e)
+            result.problem = said_of(e)
         except OSError as e:
             result.problem = f"could not be copied ({type(e).__name__}: {e.strerror or e})"
     return results

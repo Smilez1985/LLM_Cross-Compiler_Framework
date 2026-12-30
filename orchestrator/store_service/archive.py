@@ -63,6 +63,7 @@ checks (archive_client.py). The failure `archive` is DittoArchive's ArchiveError
 import math
 from typing import Any, Callable, Dict, List, Tuple
 
+from orchestrator.store_service import protocol
 from orchestrator.store_service.knowledge import (MAX_LIMIT, MAX_SOURCE, BadRequest, _fingerprint, _flag,
                                                   _number, _text)
 
@@ -138,7 +139,7 @@ def serve(op: str, archive: Any, request: Dict[str, Any]) -> Dict[str, Any]:
         return {"hits": [{"entry": entry_fields(h.entry),
                           "score": float(h.score) if math.isfinite(float(h.score)) else 0.0} for h in hits]}
     if op == "archive.export_check":
-        return {"refusal": str(archive.export_refusal() or "")}
+        return protocol.why(archive.export_refusal(), "refusal")
     raise BadRequest(f"the archive knows no request {op[:40]!r}")
 
 

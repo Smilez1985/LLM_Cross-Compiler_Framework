@@ -41,6 +41,7 @@ from orchestrator.rag.embeddings import SparseVec
 from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.rag.store import DENSE, SPARSE, KnowledgeStore, ScoredHit, StoredRecord
 from orchestrator.rag.words import DENSE_MODEL, Bm25Index, term_counts
+from orchestrator.utils.said import said_of, say
 
 FORMAT_VAULT = "vault"
 VAULT_FORMAT = "llmcf-vault"
@@ -141,7 +142,7 @@ def parse_file(text: str) -> List[Tuple[str, Dict[str, Any]]]:
     """The points of one vault file: [(id, payload)]. ValueError when the file is not one llmcf wrote."""
     lines = text.split("\n")
     if not lines or lines[0] != "---" or f"llmcf-vault: {VAULT_VERSION}" not in lines[:4]:
-        raise ValueError("it is not a file of the framework's vault (its first lines)")
+        raise ValueError(say("kb.vault.foreign"))
     points: List[Tuple[str, Dict[str, Any]]] = []
     pending: Optional[Dict[str, Any]] = None
     i = 0
@@ -153,25 +154,25 @@ def parse_file(text: str) -> List[Tuple[str, Dict[str, Any]]]:
         fence, info = match.group(1), match.group(2).strip()
         end = next((j for j in range(i + 1, len(lines)) if lines[j] == fence), None)
         if end is None:
-            raise ValueError(f"a block opened in line {i + 1} is not closed")
+            raise ValueError(say("kb.vault.block", line=i + 1))
         body = "\n".join(lines[i + 1:end])
         if info == POINT_INFO:
             if pending is not None:
-                raise ValueError(f"the fields in line {i + 1} follow fields without their text")
+                raise ValueError(say("kb.vault.follow", line=i + 1))
             fields = json.loads(body)
             if not isinstance(fields, dict) or not isinstance(fields.get("id"), str) or not fields["id"]:
-                raise ValueError(f"the fields in line {i + 1} have no id")
+                raise ValueError(say("kb.vault.no_id", line=i + 1))
             pending = fields
         elif info == TEXT_INFO:
             if pending is None:
-                raise ValueError(f"the text in line {i + 1} has no fields before it")
+                raise ValueError(say("kb.vault.no_fields", line=i + 1))
             point_id = pending.pop("id")
             pending["content"] = body
             points.append((point_id, pending))
             pending = None
         i = end + 1
     if pending is not None:
-        raise ValueError("the last fields have no text")
+        raise ValueError(say("kb.vault.last"))
     return points
 
 
@@ -241,11 +242,11 @@ def _refresh(folder: Path, data: _Folder) -> None:
         try:
             points = parse_file((folder / rel).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, ValueError) as e:
-            data.problems[rel] = str(e)
+            data.problems[rel] = said_of(e)
             continue
         for point_id, payload in points:
             if point_id in data.points:   # the same id in two files: the first one read stays
-                data.problems[rel] = f"it holds the point {point_id}, which another file holds too"
+                data.problems[rel] = say("kb.vault.twice", point=point_id)
                 continue
             _remember(data, rel, point_id, payload)
 
@@ -266,16 +267,15 @@ class VaultStorage:
         try:
             data = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, ValueError) as e:
-            return f"The vault's {MANIFEST} cannot be read ({e})."
+            return say("kb.vault.manifest", file=MANIFEST, why=said_of(e))
         if not isinstance(data, dict) or data.get("format") != VAULT_FORMAT:
-            return f"{self.root} is not a vault of the framework ({MANIFEST})."
+            return say("kb.vault.not_ours", folder=self.root, file=MANIFEST)
         try:
             version = int(data.get("version") or 0)
         except (TypeError, ValueError):
-            return f"The vault's {MANIFEST} names no version this framework reads."
+            return say("kb.vault.version", file=MANIFEST)
         if version > VAULT_VERSION:
-            return (f"The vault {self.root} was written by a newer framework version (vault format {version}); "
-                    "update the framework to open it.")
+            return say("kb.vault.newer", folder=self.root, format=version)
         return ""
 
     def ensure(self) -> None:
@@ -292,7 +292,7 @@ class VaultStorage:
     def folder(self, alias: str) -> Path:
         name = FOLDERS.get(alias)
         if name is None:
-            raise KnowledgeBaseError(f"The vault holds no collection {alias}.")
+            raise KnowledgeBaseError(say("kb.vault.none", name=alias))
         return self.root / name
 
     @staticmethod
@@ -314,7 +314,7 @@ class VaultKnowledgeStore(KnowledgeStore):
     def __init__(self, client: VaultStorage, alias: str, model_id: str = DENSE_MODEL, dim: int = 0,
                  server_mode: bool = False):
         if model_id != DENSE_MODEL or dim:
-            raise KnowledgeBaseError("The vault searches by words: it holds no vectors of an embedding model.")
+            raise KnowledgeBaseError(say("kb.vault.words"))
         super().__init__(client, alias, DENSE_MODEL, 0, server_mode=False)
         self.folder = client.folder(alias)
         self._group: Callable[[Dict[str, Any]], str] = topic_file if FOLDERS[alias] == ARCHIVE_DIR else page_path
@@ -373,9 +373,8 @@ class VaultKnowledgeStore(KnowledgeStore):
     def _refuse_broken(self, data: _Folder, files: Sequence[str]) -> None:
         broken = [f for f in files if f in data.problems]
         if broken:
-            raise KnowledgeBaseError(f"The vault file {self.folder / broken[0]} cannot be read "
-                                     f"({data.problems[broken[0]]}), so nothing is written into it. Repair or move "
-                                     "it, then try again.")
+            raise KnowledgeBaseError(say("kb.vault.unread", file=self.folder / broken[0],
+                                         why=data.problems[broken[0]]))
 
     # --- the store layer's methods ---
 
@@ -400,8 +399,7 @@ class VaultKnowledgeStore(KnowledgeStore):
         for rel in list(data.seen):
             _forget(data, rel)
         if left:
-            raise KnowledgeBaseError(f"The vault's folder {self.folder} could not be removed completely "
-                                     f"({len(left)} file(s) left); close the program that holds them and try again.")
+            raise KnowledgeBaseError(say("kb.vault.left", folder=self.folder, count=len(left)))
 
     @staticmethod
     def point(point_id: str, dense: List[float], sparse: Optional[SparseVec], payload: dict) -> StoredRecord:

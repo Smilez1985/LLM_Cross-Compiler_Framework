@@ -43,6 +43,7 @@ from orchestrator.utils.helpers import read_sha256_sidecar, sha256sums_text, wri
 from orchestrator.utils.helpers import sha256_bytes as _sha256_bytes
 from orchestrator.utils.helpers import sha256_file as _sha256_file
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import joined, said_of, say
 
 LICENCE_NAME = "LICENSE-llama.cpp"
 SUMS_NAME = "SHA256SUMS"
@@ -80,13 +81,11 @@ def plan_device_runtime(profile: HardwareProfile, *, catalog: RuntimeCatalog, ho
     beats the CPU build (decision D8), and CUDA cross builds are not offered. `project` (projects.py; None:
     llama.cpp): whisper.cpp gets the same plan for the board, through the same recipe."""
     if not isinstance(profile, HardwareProfile):
-        raise PlanError("expected a parsed HardwareProfile of the device")
+        raise PlanError(say("brd.pk.profile"))
     if profile.os != "linux":
-        raise PlanError(f"the device runtime is deployed to Linux devices; this profile describes {profile.os}. A "
-                        "Windows PC builds its own runtime (native build on that PC)")
+        raise PlanError(say("brd.pk.os", os=profile.os))
     if backend != "cpu":
-        raise PlanError("the device runtime is a CPU build for now (Vulkan on a board only after llama-bench shows "
-                        "it beats the CPU build, decision D8; no CUDA cross builds)")
+        raise PlanError(say("brd.pk.cpu"))
     return plan_build(profile, purpose="device-runtime", placement="cross", backend=backend, catalog=catalog,
                       toolchain=device_toolchain(host), project=project or LLAMA_CPP)
 
@@ -94,7 +93,7 @@ def plan_device_runtime(profile: HardwareProfile, *, catalog: RuntimeCatalog, ho
 def tarball_name(build: StoredBuild) -> str:
     arch = str((build.plan.get("target") or {}).get("arch") or "")
     if arch not in ("x86_64", "arm64"):
-        raise PackageError(f"the build is for {arch or 'an unknown architecture'}, not a device architecture")
+        raise PackageError(say("brd.pk.arch", arch=arch or say("brd.pk.arch_unknown")))
     return f"{project_of(build).package_prefix}-{arch}-{build.build_id[:16]}.tar.gz"
 
 
@@ -116,18 +115,19 @@ class PackagedRuntime:
 def _check_build(store: BuildStore, build: StoredBuild) -> Mapping[str, Any]:
     plan = build.plan
     if plan.get("purpose") != "device-runtime":
-        raise PackageError(f"build {build.build_id[:16]} is a {plan.get('purpose')} build, not a device runtime")
+        raise PackageError(say("brd.pk.purpose", build=build.build_id[:16], purpose=plan.get('purpose')))
     if (plan.get("target") or {}).get("os") != "linux":
-        raise PackageError("device tarballs hold Linux builds")
+        raise PackageError(say("brd.pk.linux"))
     report = build.manifest.get("verification") or {}
     if not report.get("ok"):
-        raise PackageError(f"build {build.build_id[:16]} did not pass its checks; it is never packaged")
+        raise PackageError(say("brd.pk.unchecked", build=build.build_id[:16]))
     problems = store.check_files(build)
     if problems:
-        raise PackageError(f"build {build.build_id[:16]} does not match its manifest: {'; '.join(problems[:3])}")
+        raise PackageError(say("brd.pk.manifest", build=build.build_id[:16],
+                               problems=joined(problems[:3], by="semicolon")))
     for name in (plan.get("verify") or {}).get("binaries") or []:
         if name not in (build.manifest.get("files") or {}):
-            raise PackageError(f"build {build.build_id[:16]} lacks {name}")
+            raise PackageError(say("brd.pk.lacks", build=build.build_id[:16], name=name))
     return plan
 
 
@@ -138,18 +138,16 @@ def package_runtime(store: BuildStore, build: StoredBuild, *, licence: Path, out
     try:
         licence_text = Path(licence).read_bytes()
     except OSError as e:
-        raise PackageError(f"{proj.name}'s licence text cannot be read from the pinned source ({e.strerror or e}); "
-                           "fetch the source again") from None
+        raise PackageError(say("brd.pk.licence_read", project=proj.name, why=e.strerror or e)) from None
     if not licence_text or len(licence_text) > MAX_LICENCE_BYTES or b"MIT License" not in licence_text:
-        raise PackageError(f"the licence file of the source is not {proj.name}'s MIT licence text")
+        raise PackageError(say("brd.pk.licence", project=proj.name))
     runtime_libs = set((plan.get("verify") or {}).get("runtime_libs") or [])
     top = build.build_id[:16]
     files: Mapping[str, str] = build.manifest.get("files") or {}
     links: Mapping[str, str] = build.manifest.get("links") or {}
     missing_libs = runtime_libs - set(files)
     if missing_libs:
-        raise PackageError(f"the build lacks {', '.join(sorted(missing_libs))}, which its programs need on the "
-                           "device; build it again")
+        raise PackageError(say("brd.pk.libs", libs=', '.join(sorted(missing_libs))))
 
     entries: List[Tuple[str, Union[bytes, Path, str], int]] = []  # (path in the folder, content or link target, mode)
     for name in sorted(files):
@@ -239,7 +237,7 @@ class DeviceRuntimeStore:
 
     def __init__(self, state_dir: Union[str, Path], device_id: str, project: Optional[str] = None):
         if not isinstance(device_id, str) or not DEVICE_ID.fullmatch(device_id):
-            raise PackageError("a device ID is 16 lower-case hex characters")
+            raise PackageError(say("brd.id"))
         self.device_id = device_id
         self.project = _project(project).name   # another project's packages: <state>/runtime/<its folder>/device/
         self._re_tarball = _tarball_re(self.project)
@@ -299,12 +297,12 @@ class DeviceRuntimeStore:
         from orchestrator.Core.deletion import DeletionResult, require_person, require_same, same_items
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person deletes device runtime packages, in the GUI or at a terminal.")
+            raise PermissionError(say("brd.pk.person"))
         require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), "the list of runtime packages")
         if accepted.mode == "trash" and trash is None:
-            raise RuntimeError("The trash is not available; nothing was deleted.")
+            raise RuntimeError(say("brd.no_trash_deleted"))
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so nothing was deleted.")
+            raise RuntimeError(say("brd.no_audit_deleted"))
         names = [i.file_name for i in accepted.plan.items]
         try:
             audit.record(accepted.actor, "device_runtime", "framework", "person", "started", approved=True,
@@ -314,7 +312,7 @@ class DeviceRuntimeStore:
                                 + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("brd.audit_deletion")) from None
         result = DeletionResult()
         for item in accepted.plan.items:
             path = Path(item.full_path)
@@ -325,14 +323,14 @@ class DeviceRuntimeStore:
                     result.trash_ids.append(entry.id)
                 else:
                     if path.is_symlink() or not path.is_file():
-                        raise OSError("not a plain file")
+                        raise OSError(say("brd.not_plain"))
                     from orchestrator.Core.deletion import note_kept
                     from orchestrator.utils.atomic import remove_tree
                     if note_kept(result, item.speaking_name, path, remove_tree(path)):
                         continue   # it stays: kept, with its path for the person
                     result.freed_bytes += item.size_bytes
             except Exception as e:  # noqa: BLE001 - a TrashError or an OSError: that file stays and is reported
-                result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else str(e)))
+                result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else said_of(e)))
                 continue
             result.done.append(item.speaking_name)
         return result
@@ -355,7 +353,7 @@ class DeviceRuntimeStore:
         from orchestrator.utils.atomic import write_private
         record = {"format": RECORD_FORMAT, **dict(data)}
         if not _RE_ID.fullmatch(str(record.get("build_id") or "")):
-            raise PackageError("a deployment record needs the build ID")
+            raise PackageError(say("brd.pk.record"))
         self.root.mkdir(parents=True, exist_ok=True)
         write_private(self.record_file, json.dumps(record, indent=2, sort_keys=True) + "\n")
         return self.record_file

@@ -162,7 +162,7 @@ class ServiceArchive:
 
     def export_refusal(self) -> str:
         """Why the archive is not exported as Markdown ("" when it is), as the service answers it."""
-        return str(self._request("archive.export_check").get("refusal") or "")
+        return protocol.why_told(self._request("archive.export_check"), "refusal")
 
     def export_markdown(self, destination: Any) -> Any:
         """The archive's export in its Markdown form, written here into a new folder inside `destination` with the

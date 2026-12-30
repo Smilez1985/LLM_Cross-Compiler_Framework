@@ -251,17 +251,18 @@ class SSHProbeWorker(QThread):
                 text = ui_text("deploy.bad_user")
             elif e.kind == "login":
                 text = (reasons.person_text(e.reason, address=self.ip, port=int(self.port), error=e.error)
-                        if e.reason in reasons.CODES else ui_text("deploy.remote.login_failed", reason=str(e.error)))
+                        if e.reason in reasons.CODES
+                        else ui_text("deploy.remote.login_failed", reason=error_text(e.error or e)))
             elif e.kind == "probe":
-                text = ui_text("deploy.remote.probe_failed", address=self.ip, reason=str(e.error))
+                text = ui_text("deploy.remote.probe_failed", address=self.ip, reason=error_text(e.error or e))
             elif e.kind == "weaker_tier":   # enterprise mode refuses the board's weaker key tier (nothing ran there)
                 text = ui_text("boards.err.weaker_tier")
             else:
-                text = ui_text("deploy.remote.save_failed", reason=str(e.error))
+                text = ui_text("deploy.remote.save_failed", reason=error_text(e.error or e))
             self.scanned.emit(False, text, "")
             return
         except Exception as e:
-            self.scanned.emit(False, ui_text("builder.ssh.error", reason=e), "")
+            self.scanned.emit(False, ui_text("builder.ssh.error", reason=error_text(e)), "")
             return
         tool = ui_text(f"deploy.remote.tool.{'python' if scan.tool == 'python' else 'sh'}")
         lines = [ui_text("deploy.remote.done", address=self.ip, tool=tool, device_id=scan.device_id)]

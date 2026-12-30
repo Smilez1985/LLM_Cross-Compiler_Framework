@@ -6455,6 +6455,34 @@ Beim Bau der Sätze des Speicherdienstes unter demselben Mandat festgelegt:
 - **Eine Anfrage, die der Dienst nicht lesen kann, beantwortet er englisch:** Nur ein fehlerhaftes Programm schickt
   so eine.
 
+Beim Bau der Sätze der Wissensbasis unter demselben Mandat festgelegt:
+
+- **Ein Ergebnis, das einen Prozess verlässt, behält seinen Schlüssel:** Der Prozess des Crawlers und der Dienst
+  schicken `said` neben der Meldung eines Crawls oder einer Aufnahme, wie neben einer Ablehnung.
+- **Ein Satz entsteht aus ganzen Sätzen,** nie durch ein abgeschnittenes Wort eines anderen: Ein Eintrag, der sich
+  nicht speichern lässt, sagt jetzt auf Englisch „cannot be stored: it holds a path“.
+- **Eine Liste, die sich geändert hat, nennt sich in Klammern** („Was gelöscht würde, hat sich geändert, seit es
+  gezeigt wurde (der Papierkorb)“), damit ihr Name im Deutschen keinen Fall braucht.
+- **Was eine Datei festhält, bleibt englisch:** der Grund einer gescheiterten Umwandlung in ihrer Aufzeichnung.
+
+Beim Bau der Sätze der Schritte an einem Board unter demselben Mandat festgelegt:
+
+- **Ein Schritt nennt sich mit einem ganzen Ausdruck** („Das Deployment wurde abgebrochen.“): Der Ausdruck ist ein
+  eigener Satz mit seinem deutschen, damit kein Aufrufer ein englisches Wort in einen deutschen Satz schreibt.
+- **Die Ausgabe nimmt einen Satz, nicht seinen Text:** Eine Zeile des Fortschritts behält ihren Schlüssel, bis die
+  Ausgabe sie zeigt.
+- **Was das Board ausgibt, bleibt, wie es ist:** Seine Antwort steht unverändert hinter dem Satz des Frameworks.
+
+Beim Bau der Sätze des Koppelns unter demselben Mandat festgelegt:
+
+- **Ein Grundwort hat einen Satz:** Ein Wort, mit dem ein Board antwortet, wird an einer Stelle nachgeschlagen
+  (`gate.reason_text`, `openssh_switch.switch_text`), für die Kommandozeile, ein Fenster und eine Notiz nach einem
+  Deployment gleichermaßen. Ein Wort, das dieses Framework nicht kennt, wird gezeigt, wie es kam.
+- **Der Plan, zu dem die Person Ja sagt, steht in ihrer Sprache:** jede Zeile der Umstellung auf OpenSSH und des
+  Entfernens von Dropbear, mit unveränderten Befehlen und Paketnamen.
+- **Die anderen Wege stehen überall in derselben Reihenfolge:** Das Angebot sagt einmal, was jede Wahl tut, und die
+  Ablehnung nimmt ihre Zeilen von dort.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

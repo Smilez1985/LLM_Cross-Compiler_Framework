@@ -40,7 +40,7 @@ from orchestrator.tools.confirmation import visible
 from orchestrator.utils import input_history
 from orchestrator.utils.announce import announce
 from orchestrator.utils.localization import current_language, ui_text
-from orchestrator.utils.said import in_language, said_of
+from orchestrator.utils.said import said_of, in_language
 
 # The Docker page's packages before anything is imported (a probe import puts them back after Ditto's proposal).
 DEFAULT_PACKAGES = "build-essential cmake git python3-pip"
@@ -179,7 +179,7 @@ class CrawlWorker(QThread):
                 result = self.rag_manager.ingest_url(url, self.options, stop=self._stop, progress=self.page.emit,
                                                      actor="gui", **({"topic": self.topic} if self.topic else {}))
                 if result.get("blocker") == "snapshot_no_room":  # no snapshot, no crawl: nothing more is read
-                    self.no_room = str(result.get("message") or "")
+                    self.no_room = in_language(result.get("message") or "", self.lang)
                     outcomes.append("failure")
                     break
                 room = getattr(self.rag_manager, "last_snapshot_room", None)

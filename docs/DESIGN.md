@@ -6029,6 +6029,33 @@ Settled while the sentences of the store service were built, under the same mand
 - **The code of a trash error is a field of its own** (`case`), no longer a word before the message.
 - **A request the service cannot read is answered in English:** only a faulty program sends one.
 
+Settled while the sentences of the knowledge base were built, under the same mandate:
+
+- **A result that crosses a process keeps its key:** the crawler's process and the service send `said` beside the
+  message of a crawl or an indexing, as beside a refusal.
+- **A sentence is put together from whole sentences,** never by cutting a word off another one: an entry that cannot
+  be stored now says "cannot be stored: it holds a path".
+- **A list that changed names itself in brackets** ("What would be deleted changed since it was shown (the trash)"),
+  so its name needs no grammatical case in German.
+- **What a file's record keeps stays English:** the reason a conversion failed, in the record of the conversion.
+
+Settled while the sentences of a board's steps were built, under the same mandate:
+
+- **A step names itself as a whole phrase** ("The deploy was cancelled."): the phrase is a sentence of its own with
+  its German one, so no caller writes an English word into a German sentence.
+- **The output pane takes a sentence, not its text:** a line of progress keeps its key until the pane shows it.
+- **What the board prints stays as it is:** its answer stands behind the framework's sentence, unchanged.
+
+Settled while the sentences of the pairing were built, under the same mandate:
+
+- **A reason word has one sentence:** a word a board answers with is looked up in one place (`gate.reason_text`,
+  `openssh_switch.switch_text`), for the command line, a window and a note after a deployment alike. A word this
+  framework does not know is shown as it came.
+- **The plan the person says yes to is in their language:** each line of the switch to OpenSSH and of the removal of
+  Dropbear, with the commands and package names unchanged.
+- **The other ways are named in the same order everywhere:** the offer lists what each choice does once, and the
+  refusal takes its lines from there.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

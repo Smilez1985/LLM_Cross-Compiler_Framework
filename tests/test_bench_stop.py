@@ -23,11 +23,13 @@ from orchestrator.runtime.device.remote import RemoteShell, verify_on_device
 POSIX = tdr.POSIX
 
 # A llama-bench that loads a model whose file says SLOW for a long time: it records its own PID and the PID of the
-# child it waits for next to the model, so the test sees that both end (a process group, not only one PID).
+# child it waits for next to the model, so the test sees that both end (a process group, not only one PID). A model file
+# that says LIMIT ends it with the status of `timeout`, as if the board's own limit had stopped it.
 SLOW_BENCH = tdr.FAKE_BENCH.replace(
     '-m) [ -f "$2" ] || { echo "error: failed to load model $2" >&2; exit 1; }',
     '-m) [ -f "$2" ] || { echo "error: failed to load model $2" >&2; exit 1; }\n'
-    '      if grep -q SLOW "$2"; then echo $$ > "$2.bench"; sleep 300 & echo $! > "$2.child"; wait; fi')
+    '      if grep -q SLOW "$2"; then echo $$ > "$2.bench"; sleep 300 & echo $! > "$2.child"; wait; fi\n'
+    '      if grep -q LIMIT "$2"; then exit 124; fi')
 
 
 def alive(pid: int) -> bool:
@@ -174,8 +176,15 @@ def test_a_board_without_setsid_or_timeout_still_runs_it_and_stops_the_recorded_
     assert 'kill -TERM -"$p"' in bench_stop_command("/x/.bench.Ab12Cd34", group=True)
 
 
-def test_the_board_s_time_limit_is_named_in_the_check():
+@POSIX
+def test_the_board_s_time_limit_is_named_in_the_check(slow_board):
     """timeout's exit status 124 says that the board's own limit stopped llama-bench."""
-    from orchestrator.runtime.device import remote
-    source = open(remote.__file__, encoding="utf-8").read()
-    assert "TIMED_OUT = 124" in source and "the board's time limit of" in source
+    from orchestrator.runtime.device.remote import BENCH_TIMEOUT
+    from orchestrator.utils.said import in_language
+    board, session, build, _model = slow_board
+    stopped = board.home / "models" / "stopped.gguf"
+    stopped.write_text("LIMIT")
+    check = bench(session, board, build, stopped).check("smoke")
+    assert check.ok is False
+    assert f"(exit 124); the board's time limit of {int(BENCH_TIMEOUT)} s stopped it" in check.detail
+    assert f"die Zeitgrenze des Boards von {int(BENCH_TIMEOUT)} s" in in_language(check.detail, "de")

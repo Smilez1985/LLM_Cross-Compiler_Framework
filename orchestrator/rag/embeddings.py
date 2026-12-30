@@ -27,7 +27,7 @@ from typing import (Callable, Dict, Iterable, List, Literal, Optional, Protocol,
 from pydantic import BaseModel, ConfigDict
 
 from orchestrator.rag.errors import EmbeddingError, EmbeddingModelNotCached
-from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.said import redacted, said_of, say
 
 # Conservative for multilingual subword tokenizers (EN/DE text averages closer to 4 characters per token),
 # so chunks sized with it stay below the model's context.
@@ -150,8 +150,7 @@ def resolve_spec(model_id: str) -> EmbeddingModelSpec:
                                       chunk_tokens=max(32, min(384, max_tokens * 3 // 4)),
                                       size_gb=float(desc.get("size_in_GB") or 0),
                                       license=str(desc.get("license") or ""))
-    raise EmbeddingError(f"Unknown embedding model '{model_id}'. Use one of {', '.join(MODEL_REGISTRY)} "
-                         "or a model listed by fastembed.TextEmbedding.list_supported_models().")
+    raise EmbeddingError(say("kb.embed.unknown", model=model_id, known=', '.join(MODEL_REGISTRY)))
 
 
 def machine_resources(providers: Optional[Sequence[str]] = None,
@@ -191,12 +190,12 @@ def check_vectors(vectors: Iterable, expected: int, dim: int, model_id: str) -> 
     for vector in vectors:
         arr = np.asarray(vector, dtype=np.float32)
         if arr.ndim != 1 or arr.shape[0] != dim:
-            raise EmbeddingError(f"{model_id} returned a vector of shape {arr.shape}, expected ({dim},).")
+            raise EmbeddingError(say("kb.embed.shape", model=model_id, shape=arr.shape, dim=dim))
         if not np.isfinite(arr).all():
-            raise EmbeddingError(f"{model_id} returned a vector with NaN or infinite values.")
+            raise EmbeddingError(say("kb.embed.nan", model=model_id))
         out.append(arr.tolist())
     if len(out) != expected:
-        raise EmbeddingError(f"{model_id} returned {len(out)} vectors for {expected} texts.")
+        raise EmbeddingError(say("kb.embed.count", model=model_id, got=len(out), expected=expected))
     return out
 
 
@@ -268,7 +267,7 @@ class _LocalFiles(TypedDict, total=False):
 
 
 class _FastEmbedBase:
-    kind = "embedding model"  # for messages
+    kind = say("kb.embed.kind")  # for messages
 
     def __init__(self, model_id: str, cache_dir: Path, offline: Callable[[], bool], size_gb: float,
                  fetch: Optional[Fetch] = None):
@@ -313,7 +312,7 @@ class _FastEmbedBase:
             try:
                 import fastembed  # noqa: F401
             except ImportError as e:
-                raise EmbeddingError("Local embeddings need the 'fastembed' package.") from e
+                raise EmbeddingError(say("kb.embed.package")) from e
             _quiet_fastembed()
             # Read at load time: once loaded, the model is in memory and never downloads again.
             offline = bool(self._offline())
@@ -326,10 +325,10 @@ class _FastEmbedBase:
             except Exception as e:
                 if offline:
                     raise EmbeddingModelNotCached(
-                        f"The {self.kind} {self.model_id} is not in {self.cache_dir} and offline mode is on. "
-                        f"Turn offline mode off once to download it (about {self._size_gb:.2f} GB).") from e
-                raise EmbeddingError(f"Could not load the {self.kind} {self.model_id}: "
-                                     f"{redact_secrets(str(e))}") from e
+                        say("kb.embed.offline", kind=self.kind, model=self.model_id, folder=self.cache_dir,
+                            size=f"{self._size_gb:.2f}")) from e
+                raise EmbeddingError(say("kb.embed.load", kind=self.kind, model=self.model_id,
+                                         why=redacted(said_of(e)))) from e
             return self._model
 
     def prepare(self) -> None:

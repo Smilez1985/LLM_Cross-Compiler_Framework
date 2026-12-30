@@ -43,6 +43,7 @@ from orchestrator.runtime.device import thermal
 from orchestrator.runtime.device.launcher import (INSTALL_REL, KEY_REL, START_SCRIPT, UNIT_NAME, UNIT_PATH,
                                                   render_systemd_unit)
 from orchestrator.runtime.server_policy import KV_CACHE_TYPES, POSIX_CLEARED_PATH, posix_cleared_env
+from orchestrator.utils.said import say
 
 ROOT_HELPER = gate.ROOT_HELPER
 ROOT_WINDOW_MAX = 240   # minutes the root window of llmcf's own account may be open at most
@@ -780,7 +781,7 @@ def sudoers_path(user: str) -> str:
     return f"{SUDOERS_DIR}/{gate.sudoers_name(user)}"
 
 
-# The reason a pairing path without a framework gives when the state folder's store gave no signer (gate.SETUP_REASONS).
+# The reason a pairing path without a framework gives when the state folder's store gave no signer (gate.reason_text).
 NO_FRAMEWORK_STORE = "no-signer-store"
 
 
@@ -887,7 +888,7 @@ def restrict_key(shell, *, sudo_user: str = "", signer=None) -> list:
     if getattr(session, "gated", False):
         _restricted, version = key_state(shell)
         if version and version != package.version:
-            return [OLDER_GATE_NOTE]
+            return [say("pair.older_gate", how=_own_login())]
         return []
     notes = []
     run = shell.run if hasattr(shell, "lost") else session.run
@@ -904,45 +905,29 @@ def restrict_key(shell, *, sudo_user: str = "", signer=None) -> list:
         if not root_ok:
             # a restricted key without the helper could never write the unit again (it never runs the earlier sudo
             # commands, and cannot install the helper): the key stays as it was, and the person reads why
-            return ["The framework's key on this board is NOT restricted yet: the deploy setting systemd needs "
-                    "llmcf's root helper and its exact sudo rules first, and they could not be installed ("
-                    + gate.SETUP_REASONS.get(why, why) + "). The key still runs anything this account may run; fix "
-                    "that on the board and deploy again, or switch the deploy settings to the start script "
-                    "(--install user) and deploy again to restrict it."]
-        notes.append("llmcf's root helper and its exact sudo rules are installed on the board (the systemd unit "
-                     "needs no other sudo rights).")
+            return [say("pair.not_restricted_yet", why=gate.reason_text(why))]
+        notes.append(say("pair.helper_there"))
     try:
         # the root step with the account's own `sudo -n`: the gate, the key's line and the signing key root-owned
         ok, reason, _home = gate.install_root_board(call, ssh_trust.client_key(state_dir)[1], package)
     except Exception as e:  # noqa: BLE001 - the deploy goes on; the note says what happened
         ok, reason = False, getattr(e, "kind", "") or "unknown"
     if ok:
-        notes.append(KEY_ROOT_NOTE)
+        notes.append(say("pair.key_root"))
     elif reason != "gated":   # "gated": the key already runs only the gate (nothing to say beyond verify's line)
-        notes.append("The framework's key on this board is NOT restricted: its line and llmcf's signing key could not "
-                     "be put in root-owned places (" + gate.SETUP_REASONS.get(reason, reason) + "). It still runs "
-                     "anything this account may run; fix that on the board and pair it again with the board's "
-                     "password.")
+        notes.append(say("pair.not_restricted", why=gate.reason_text(reason)))
     return notes
-
-
-KEY_ROOT_NOTE = ("The framework's key on this board now runs only llmcf's operations (its command gate), its line "
-                 "lives in a root-owned file the account cannot change, and the board runs only runtimes and packages "
-                 "signed with the framework's key; the account's own login and its other keys stay as they were.")
 
 
 # A restricted key cannot rewrite its own gate; pairing again with the password does (remote/pairing.py pair). A board
 # that takes no password over SSH needs the account's own login.
-_OWN_LOGIN = ("remove the framework key's line with your own login on the board as root (the file "
-              f"{gate.KEYS_DIR}/ACCOUNT, and on a board paired before 3.3.0 its line ending in "
-              "llm-cross-compiler-framework in ~/.ssh/authorized_keys), then pair the board again with its password")
-OLDER_GATE_NOTE = ("llmcf's command gate on this board is older than this framework's; operations the old gate does "
-                   "not know are refused there. A restricted key cannot update its own gate: pair the board again "
-                   "with its password. If the board takes no password over SSH, first " + _OWN_LOGIN + ".")
-NO_ROOT_HELPER = ("the deploy settings choose the systemd unit, but llmcf's root helper and its exact sudo rules are "
-                  "not on the board, and the framework's key runs only llmcf's operations, which cannot install them. "
-                  "Switch the deploy settings to the start script (--install user), or " + _OWN_LOGIN
-                  + " (the account's sudo -n must work then). Nothing was changed")
+def _own_login() -> str:
+    return say("pair.own_login", folder=gate.KEYS_DIR)
+
+
+def no_root_helper() -> str:
+    """Why a deployment with the systemd unit stops on a board whose restricted key has no root helper."""
+    return say("pair.no_root_helper", how=_own_login())
 
 
 def gate_path(home: str) -> str:
@@ -952,7 +937,8 @@ def gate_path(home: str) -> str:
 
 __all__ = ["BENCH_PID", "FACTS_SCRIPT", "INSTALL_LOG", "LEFTOVERS_SCRIPT", "NO_FRAMEWORK_STORE", "OLD_SIDECAR",
            "REQUIRED_TOOLS",
-           "ROOT_HELPER", "SUDO_SCRIPT", "bench_stop_command", "bundle", "gate_path", "old_sidecar_check",
+           "ROOT_HELPER", "SUDO_SCRIPT", "bench_stop_command", "bundle", "gate_path", "no_root_helper",
+           "old_sidecar_check",
            "render_root_helper", "key_facts", "key_state", "framework_signer", "pairing_bundle", "resolve_signer",
            "forbidden_refusal", "restrict_key", "sudoers_path", "sudoers_text", "sweep_leftovers"]
 

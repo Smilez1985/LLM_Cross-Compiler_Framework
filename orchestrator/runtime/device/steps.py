@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from orchestrator.utils.said import say
+
 Say = Callable[[str], None]
 
 
@@ -439,8 +441,8 @@ def deploy_runtime_flow(state_dir: Path, device_id: str, profile: Any, settings:
     from orchestrator.runtime.device import board_ops
     signer, missing = board_ops.resolve_signer(hooks.signer, state_dir)
     if missing == board_ops.NO_FRAMEWORK_STORE:   # said plainly, never a silent unsigned tarball
-        from orchestrator.remote.gate import SETUP_REASONS
-        hooks.progress(f"The runtime is sent unsigned: {SETUP_REASONS[missing]}.")
+        from orchestrator.remote.gate import reason_text
+        hooks.progress(say("brd.do.unsigned", why=reason_text(missing)))
     session, key = hooks.open_board()
     try:
         if hooks.remember is not None:

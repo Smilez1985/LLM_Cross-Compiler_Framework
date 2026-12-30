@@ -21,6 +21,7 @@ from orchestrator.gui.worker_relay import WorkerQuestion, ask_from_worker, put_t
 from orchestrator.remote import key_tiers
 from orchestrator.remote.pairing import TierChooser
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import in_language
 
 
 def show_password(parent: Optional[QWidget], title: str, text: str, password: str) -> bool:
@@ -80,8 +81,8 @@ class GuiTierChooser(TierChooser):
         return ask_from_worker(self.token, ui_text("deploy.tier.title"), ui_text(key, **values), stop=self.stop)
 
     def choose(self, offer: Any) -> str:
-        from orchestrator.remote.gate import SETUP_REASONS
-        reason = SETUP_REASONS.get(offer.reason, offer.reason)
+        from orchestrator.remote.gate import reason_text
+        reason = reason_text(offer.reason)
         if offer.refused:
             self.tell([ui_text("deploy.tier.enterprise")])
         if getattr(offer, "note", ""):
@@ -96,7 +97,7 @@ class GuiTierChooser(TierChooser):
 
     def confirm(self, title: str, lines: Any) -> bool:
         key = "deploy.tier.ask.dropbear_off" if title == "dropbear" else "deploy.tier.ask.plan"
-        return self._ask(key, plan="\n".join(str(line) for line in lines))
+        return self._ask(key, plan="\n".join(in_language(line, None) for line in lines))
 
     def trust_key(self, check: Any) -> bool:
         return self._ask("deploy.tier.ask.host_key", key_type=check.key_type, fingerprint=check.fingerprint)
@@ -104,7 +105,7 @@ class GuiTierChooser(TierChooser):
     def tell(self, lines: Any) -> None:
         if self._tell is not None:
             for line in lines:
-                self._tell(str(line))
+                self._tell(in_language(line, None))
 
 
     def agree(self, text: str) -> bool:

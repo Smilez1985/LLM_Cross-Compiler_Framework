@@ -32,7 +32,7 @@ class SetUpFailed(Exception):
     """The board's record keeps the person's account; `reason` is a word of gate.SETUP_REASONS."""
 
     def __init__(self, reason: str):
-        super().__init__(gate.SETUP_REASONS.get(reason, reason))
+        super().__init__(gate.reason_text(reason))
         self.reason = reason
 
 

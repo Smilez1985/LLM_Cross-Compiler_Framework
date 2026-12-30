@@ -20,7 +20,7 @@ the distribution's own package manager, known package names per family, a plan s
   dropbear-bin, dropbear-run as installed; Arch, Fedora, openSUSE: dropbear; gate.DROPBEAR_PACKAGES), with remove,
   never purge and never autoremove, so its configuration stays. Alpine is disable-only: apk del would also remove
   the libraries only Dropbear pulled in, so Dropbear is stopped and switched off there and its packages (dropbear,
-  dropbear-openrc) stay, refused with the reason dependents and a plain note (ALPINE_NOTE).
+  dropbear-openrc) stay, refused with the reason dependents and a plain note (alpine_note).
   dropbear-initramfs (the disk unlock at boot) is never removed, and the dropbear-bin it needs stays with it. The
   removal is refused, with nothing removed, when the package manager would take any other package with them (apt's
   simulation, rpm's test) or when it fails; a board without a package manager the switch knows gets the init
@@ -40,6 +40,7 @@ from typing import Any, Callable, Tuple
 
 from orchestrator.remote import gate
 from orchestrator.remote.gate import define
+from orchestrator.utils.said import say
 
 SWITCH_PORT = 2222
 WAIT_SECONDS = 60.0
@@ -93,44 +94,26 @@ class SwitchUnavailable(ValueError):
         self.reason = reason
 
 
-SWITCH_REASONS = {
-    "no-manager": "the board has no package manager the switch knows (apt, dnf, zypper, pacman, apk)",
-    "install": "the package manager could not install OpenSSH (its output stays on the board)",
-    "lists": "the package manager could not read its package lists (apt-get update or apk update failed; its output "
-             "stays on the board)",
-    "no-package-db": "pacman has no package database yet: update the board's system first (sudo pacman -Syu), then "
-                     "pair again; the framework never runs pacman -Sy itself (a partial upgrade, which Arch does not "
-                     "support)",
-    "install-timeout": "the installation of OpenSSH gave no answer in time; it may still be running on the board, so "
-                       "wait for it to end, then pair the board again",
-    "host-key": "you did not trust the new sshd's host key; it keeps running on its port next to Dropbear",
-    "selinux": "SELinux keeps sshd from the switch's port, and semanage (package policycoreutils-python-utils) could "
-               "not allow it",
-    "no-sshd": "OpenSSH's sshd is not there after the installation",
-    "sshd-config": "sshd did not accept its configuration (sshd -t); it was not started",
-    "start": "sshd could not be started",
-    "no-answer": "the new sshd did not answer on its port in time; the current session stays as it is",
-    # the removal of Dropbear after the person's separate yes (remove_dropbear; no-manager above as well): Dropbear
-    # is stopped and disabled then, only its packages stay
-    "no-packages": "no package of the board's package manager provides Dropbear (it may have been installed by "
-                   "hand), so nothing was removed",
-    "remove": "the package manager did not remove Dropbear's packages (its output stays on the board); they stay "
-              "installed",
-    "dependents": "removing Dropbear's packages would also remove other packages, so nothing was removed",
-    "remove-timeout": "the removal of Dropbear gave no answer in time; it may still be running on the board",
-}
-# Alpine is disable-only (the maintainer's decision): `apk del` removes every package that only the removed ones
-# pulled in, so it would also take libraries Dropbear brought; the framework never runs it, Dropbear is stopped and
-# switched off, and the person reads why in plain words.
-ALPINE_NOTE = ("on Alpine, Dropbear is stopped and switched off but not removed: apk would also remove the libraries "
-               "that only Dropbear pulled in, so its packages stay installed")
-# What the person reads about a removal that stopped and disabled Dropbear but did not remove its packages
-REMOVAL_NOTES = {
-    "no-manager": "the board has no package manager the framework knows, so Dropbear's program stays installed",
-    "no-packages": SWITCH_REASONS["no-packages"],
-    "remove": SWITCH_REASONS["remove"],
-    "dependents": SWITCH_REASONS["dependents"],
-}
+# The last ones belong to the removal of Dropbear after the person's separate yes (remove_dropbear; no-manager as well):
+# Dropbear is stopped and disabled then, only its packages stay.
+SWITCH_REASONS = ("no-manager", "install", "lists", "no-package-db", "install-timeout", "host-key", "selinux",
+                  "no-sshd", "sshd-config", "start", "no-answer", "no-packages", "remove", "dependents",
+                  "remove-timeout")
+# The removals that stopped and disabled Dropbear but did not remove its packages
+REMOVAL_NOTES = ("no-manager", "no-packages", "remove", "dependents")
+
+
+def switch_text(word: str) -> str:
+    """What a reason word of the switch or of Dropbear's removal means, in the person's words; a word of the setup
+    steps has its own there (gate.reason_text)."""
+    return say(f"pair.switch.{word}") if word in SWITCH_REASONS else gate.reason_text(word)
+
+
+def alpine_note() -> str:
+    """Alpine is disable-only (the maintainer's decision): `apk del` removes every package that only the removed ones
+    pulled in, so it would also take libraries Dropbear brought; the framework never runs it, Dropbear is stopped and
+    switched off, and the person reads why in plain words."""
+    return say("pair.alpine")
 
 
 def manager_for(facts: Any) -> str:
@@ -178,45 +161,34 @@ def removable_packages(installed) -> Tuple[str, ...]:
 def plan(facts: Any, port: int = SWITCH_PORT) -> SwitchPlan:
     """The plan of the switch for a board with `facts` (key_tiers.TierFacts); SwitchUnavailable when it cannot run."""
     if not getattr(facts, "sudo_ok", False):
-        raise SwitchUnavailable("no-sudo", gate.SETUP_REASONS["no-sudo"] + " (the switch needs sudo once)")
+        raise SwitchUnavailable("no-sudo", say("pair.switch.needs_sudo", why=gate.reason_text("no-sudo")))
     manager = manager_for(facts)
     if not manager:
-        raise SwitchUnavailable("no-manager", SWITCH_REASONS["no-manager"])
+        raise SwitchUnavailable("no-manager", switch_text("no-manager"))
     present = getattr(facts, "openssh", "") == "yes"
     packages = () if present else PACKAGES[manager]
     dietpi = getattr(facts, "dietpi", "") == "yes"
     lines = []
     if packages:
         prepare = PREPARE_COMMANDS.get(manager, "")
-        lines.append("Install OpenSSH with the board's package manager, once with sudo: "
-                     + (f"{prepare}, then " if prepare else "") + f"{INSTALL_COMMANDS[manager]} "
-                     + " ".join(packages) + ".")
+        install = f"{INSTALL_COMMANDS[manager]} " + " ".join(packages)
+        lines.append(say("pair.plan.install", commands=say("pair.plan.prepare", first=prepare, second=install)
+                         if prepare else install))
     else:
-        lines.append("OpenSSH's sshd is installed on the board already: nothing is installed.")
-    lines += [f"Let sshd answer on port {port} next to Dropbear (llmcf's file {DROPIN}), make missing host keys "
-              "(ssh-keygen -A), check the configuration (sshd -t) and start sshd.",
-              "Your current session stays open until the new sshd answers on its port.",
-              f"The new sshd has host keys of its own: you confirm its fingerprint like a new board's, then the board "
-              f"is paired there with the root-owned key line, and it is reached on port {port} from then on.",
-              "Dropbear stays as it is; removing it is a separate question afterwards."]
+        lines.append(say("pair.plan.there"))
+    lines += [say("pair.plan.start", port=port, file=DROPIN), say("pair.plan.session"),
+              say("pair.plan.key", port=port), say("pair.plan.dropbear")]
     installed = tuple(getattr(facts, "dropbear_packages", ()) or ())
     going = removable_packages(installed)
     if manager == "apk":
-        lines.append("Only if you say yes to that question: the init system stops and switches off Dropbear. On Alpine "
-                     "it is not removed: apk would also remove the libraries that only Dropbear pulled in, so its "
-                     "packages stay installed.")
+        lines.append(say("pair.plan.alpine"))
         return SwitchPlan(manager=manager, packages=packages, port=int(port), dietpi=dietpi, lines=tuple(lines),
                           dropbear_packages=installed)
-    lines.append("Only if you say yes to that question: the init system stops and disables Dropbear, then the board's "
-                 "package manager removes only the packages that provide it"
-                 + (f" ({', '.join(going)})" if going else "")
-                 + " with remove, never purge or autoremove, so its configuration stays.")
+    lines.append(say("pair.plan.remove", going=f" ({', '.join(going)})" if going else ""))
     if set(gate.DROPBEAR_KEEP) & set(installed):
-        lines.append("dropbear-initramfs stays installed (it unlocks an encrypted disk at boot), and with it "
-                     "dropbear-bin, which it needs.")
+        lines.append(say("pair.plan.initramfs"))
     if dietpi:
-        lines.append("On DietPi, both steps use apt, DietPi's package manager underneath, like on any Debian system; "
-                     "DietPi's own software list is not used or changed.")
+        lines.append(say("pair.plan.dietpi"))
     return SwitchPlan(manager=manager, packages=packages, port=int(port), dietpi=dietpi, lines=tuple(lines),
                       dropbear_packages=installed)
 
@@ -335,7 +307,7 @@ DROPBEAR_DISABLE = "\n".join([
     "  pacman)",
     f"    asroot {REMOVE_COMMANDS['pacman']} $llmcf_rm >/dev/null 2>&1 || off disabled refused remove "
     '"$llmcf_list" ;;',
-    # Alpine is disable-only: apk del would also remove the libraries only Dropbear pulled in (ALPINE_NOTE)
+    # Alpine is disable-only: apk del would also remove the libraries only Dropbear pulled in (alpine_note)
     '  apk) off disabled refused dependents "$llmcf_list" ;;',
     # rpm's test removal fails when another package needs one of them; dnf or zypper then remove only these
     "  rpm)",
@@ -418,18 +390,18 @@ def remove_dropbear(run: Callable[..., object], password: str = "") -> DropbearR
 def removal_text(done: DropbearRemoval) -> str:
     """What the person reads after the separate yes (the CLI's and the GUI's report of the switch)."""
     if done.reason == "remove-timeout":   # its disable comes first, so Dropbear may already be stopped
-        return ("The removal of Dropbear gave no answer in time; it may still be running on the board, so Dropbear "
-                "may already be stopped and its packages removed. OpenSSH keeps running.")
+        return say("pair.off.timeout")
     if not done.ok:
-        return (f"Dropbear could not be turned off ({SWITCH_REASONS.get(done.reason, done.reason)}); it keeps "
-                "running next to OpenSSH.")
+        return say("pair.off.failed", why=switch_text(done.reason))
     if done.removed:
-        return (f"Dropbear is off: stopped, disabled, and its packages ({', '.join(done.packages)}) removed with the "
-                "board's package manager; their configuration files stay on the board.")
+        return say("pair.off.removed", packages=", ".join(done.packages))
     if done.tool == "apk":
-        return f"Dropbear is off: {ALPINE_NOTE}."
-    note = REMOVAL_NOTES.get(done.reason, SWITCH_REASONS.get(done.reason, done.reason or "nothing was removed"))
-    return f"Dropbear is off (stopped and disabled by the init system); {note}."
+        return say("pair.off.alpine", note=alpine_note())
+    if done.reason == "no-manager":
+        note = say("pair.off.no-manager")
+    else:
+        note = switch_text(done.reason) if done.reason else say("pair.off.nothing")
+    return say("pair.off.stays", note=note)
 
 
 def _answer(text: str, key: str) -> Tuple[bool, str, str]:
@@ -483,9 +455,9 @@ def wait_until_answers(host: str, port: int, *, seconds: float = WAIT_SECONDS, b
         sleep(1.0)
 
 
-__all__ = ["ALPINE_NOTE", "DROPIN", "DropbearRemoval", "REMOVAL_NOTES", "REMOVE_COMMANDS", "FAMILY_MANAGER", "SSH_SOCKET",
+__all__ = ["DROPIN", "DropbearRemoval", "REMOVAL_NOTES", "REMOVE_COMMANDS", "FAMILY_MANAGER", "SSH_SOCKET",
            "INSTALL_COMMANDS", "INSTALL_TIMEOUT", "PACKAGES", "PACMAN_SYNC_DIR",
-           "PREPARE_COMMANDS", "SWITCH_PORT", "SWITCH_REASONS", "SwitchPlan",
+           "PREPARE_COMMANDS", "SWITCH_PORT", "SWITCH_REASONS", "alpine_note", "switch_text", "SwitchPlan",
            "SwitchUnavailable", "banner_of", "install", "manager_for", "plan",
            "remove_dropbear", "removable_packages", "removal_text",
            "wait_until_answers"]

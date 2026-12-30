@@ -30,6 +30,7 @@ from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple
 
 from orchestrator.tools.spec import DeletionItem, DeletionMode, DeletionPlan
 from orchestrator.utils.actors import PERSON_ACTORS, confirm_channel
+from orchestrator.utils.said import say
 
 # Who accepts a deletion: the person, in the GUI or at a terminal, or in the framework's own window the tool registry
 # asked in for an AI's request (Ditto's dialog or prompt, a pending approval decided in the GUI or CLI: "framework").
@@ -42,9 +43,8 @@ MODES: Tuple[DeletionMode, ...] = ("trash", "permanent")
 class PlanChanged(RuntimeError):
     """What would be deleted changed since the person saw the list: nothing was deleted."""
 
-    def __init__(self, what: str = "the list"):
-        super().__init__(f"{what[:1].upper()}{what[1:]} changed since it was shown; nothing was deleted. Look at the "
-                         "new list and confirm it again.")
+    def __init__(self, what: str = ""):
+        super().__init__(say("kb.del.changed", what=what or say("kb.del.list")))
 
 
 def person_actor(actor: Any) -> TypeGuard[AcceptingActor]:
@@ -67,7 +67,7 @@ class AcceptedDeletion:
         """`actor` as one of the accepting actors (checked when the deletion was accepted)."""
         actor = self.actor
         if not person_actor(actor):
-            raise PermissionError("Only the person accepts a deletion, in the GUI or at a terminal.")
+            raise PermissionError(say("kb.del.person"))
         return actor
 
     def __post_init__(self):
@@ -75,13 +75,13 @@ class AcceptedDeletion:
         if not isinstance(self.plan, DeletionPlan):
             raise TypeError("an accepted deletion carries a DeletionPlan")
         if not person_actor(self.actor):
-            raise PermissionError("Only the person accepts a deletion, in the GUI or at a terminal.")
+            raise PermissionError(say("kb.del.person"))
         if self.mode not in MODES or self.mode not in self.plan.mode_offered:
-            raise ValueError(f"the mode {self.mode!r} was not offered for this plan")
+            raise ValueError(say("kb.del.mode", mode=repr(self.mode)))
         if not self.channel:
             object.__setattr__(self, "channel", confirm_channel(self.actor))
         if not person_confirmed(self.channel):
-            raise PermissionError("Only the person accepts a deletion, in the framework's own window.")
+            raise PermissionError(say("kb.del.window"))
 
     @property
     def sha256(self) -> str:
@@ -117,12 +117,12 @@ def kept_reason(root: Any, left: Sequence[Any]) -> str:
     for p in left:
         p = Path(p)
         try:
-            names.append(p.relative_to(root).as_posix() if p != root else "the item itself")
+            names.append(p.relative_to(root).as_posix() if p != root else str(say("kb.del.itself")))
         except ValueError:
-            names.append(p.name or "the item itself")
+            names.append(p.name or str(say("kb.del.itself")))
     n = len(names)
     shown = ", ".join(names[:KEPT_SHOWN]) + (", ..." if n > KEPT_SHOWN else "")
-    return f"kept: could not remove {n} item{'' if n == 1 else 's'} ({shown})"
+    return say("kb.del.kept_one" if n == 1 else "kb.del.kept", count=n, shown=shown)
 
 
 def note_kept(result: Any, name: str, root: Any, left: Sequence[Any]) -> bool:
@@ -171,14 +171,13 @@ def require_person(accepted: Any) -> AcceptedDeletion:
     """`accepted` when it is the person's accepted plan; PermissionError for anything else (an AI's request, a plain
     list, a plan nobody accepted)."""
     if not isinstance(accepted, AcceptedDeletion) or not person_actor(accepted.actor):
-        raise PermissionError("Nothing is deleted without the person's yes to the full list in the framework's own "
-                              "window.")
+        raise PermissionError(say("kb.del.whole_list"))
     return accepted
 
 
-def require_same(accepted: AcceptedDeletion, current: Optional[DeletionPlan], what: str = "the list") -> DeletionPlan:
+def require_same(accepted: AcceptedDeletion, current: Optional[DeletionPlan], what: str = "") -> DeletionPlan:
     """`current` (the plan built again from what is on disk now) when it is exactly the accepted plan; PlanChanged
-    otherwise."""
+    otherwise (`what` names the plan, "": the list)."""
     if current is None or current.sha256() != accepted.sha256:
         raise PlanChanged(what)
     return current
@@ -202,7 +201,7 @@ def choose(plan: DeletionPlan, ticked: Iterable[int]) -> Optional[DeletionPlan]:
     order); None when nothing is ticked. A position outside the list is refused."""
     positions = sorted(set(int(i) for i in ticked))
     if any(i < 0 or i >= len(plan.items) for i in positions):
-        raise ValueError("a ticked item is not on the list")
+        raise ValueError(say("kb.del.not_listed"))
     return plan_of([plan.items[i] for i in positions], plan.mode_offered)
 
 

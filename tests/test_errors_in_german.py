@@ -685,3 +685,160 @@ def test_a_moves_progress_and_what_was_left_out_are_german():
     assert left == "your builds with their logs: 2, your jobs: 1 [b1 (too large)]"
     assert in_language(left, "de") == "deine Builds mit ihren Logs: 2, deine Jobs: 1 [b1 (too large)]"
     assert records_move_flow.not_taken_text({"refused": {"job": 0}}) == ""
+
+
+def test_the_room_for_a_snapshot_and_its_step_are_german():
+    from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom, SnapshotRoom
+    check = SimpleNamespace(verdict="does_not_fit", free=5_000_000, reserve=2_000_000, trash_bytes=1_000_000,
+                            reserved_by_others=0)
+    error = SnapshotNoRoom(SnapshotRoom(estimate=4_000_000, folder_bytes=9_000_000, check=check))
+    assert str(error).startswith("Not enough disk space for the knowledge snapshot taken before the change: ")
+    assert "5.0 MB free on that disk, 1.0 MB of it in the trash, 2.0 MB must stay free: not enough" in str(error)
+    shown = german(error)
+    assert "nicht genug" in shown and "davon 1.0 MB im Papierkorb" in shown and "Lösche oder exportiere" in shown
+    assert "Not enough" not in shown and "llm-cli knowledge snapshots prune" in shown
+
+
+def test_the_result_of_a_crawl_is_german_and_survives_the_crawlers_process():
+    from orchestrator.Core.rag_manager import RAGManager
+    from orchestrator.store_service import protocol
+    from orchestrator.store_service.knowledge import plain
+    from orchestrator.store_service.knowledge_client import _with_message
+    crawler = SimpleNamespace(skipped=[], failed=[], stopped=True)
+    result = RAGManager._crawl_result(crawler, 3, 9, "the disk is full")
+    assert result["message"] == "Ingested 3 pages (9 chunks), stopped on request; then: the disk is full"
+    there = _with_message(plain({**result, **protocol.why(result["message"], "message")}))
+    assert there["message"] == result["message"] and "said" not in there
+    assert in_language(there["message"], "de") == \
+        "3 Seiten aufgenommen (9 Auszüge), auf Wunsch angehalten; dann: the disk is full"
+
+
+def test_a_change_of_store_and_a_correction_say_why_not_in_german():
+    from orchestrator.Core.knowledge_corrections import CorrectionError, check_words
+    from orchestrator.Core.store_switch import STORE_VAULT, SwitchFailed, store_name
+    failed = SwitchFailed(say("kb.switch.failed", store=store_name(STORE_VAULT), why="x", old="Qdrant Edge"))
+    assert "Ziel: der Markdown-Vault" in german(failed) and "the Markdown vault" in str(failed)
+    with pytest.raises(CorrectionError) as caught:
+        check_words("wrong", "see /home/user/notes.txt", "it is old")
+    assert german(caught.value).startswith("Der richtige Text: es steht ")
+    assert str(caught.value).startswith("The corrected text cannot be stored: it holds ")
+
+
+def test_a_changed_list_and_the_trash_say_it_in_german():
+    from orchestrator.Core.deletion import PlanChanged, kept_reason
+    from orchestrator.Core.trash import TrashError
+    changed = PlanChanged(say("kb.del.list_trash"))
+    assert "(the trash)" in str(changed) and "(der Papierkorb)" in german(changed)
+    left = kept_reason("/data/x", ["/data/x/a", "/data/x/b"])
+    assert left == "kept: could not remove 2 items (a, b)"
+    assert in_language(left, "de") == "behalten: 2 Einträge ließen sich nicht entfernen (a, b)"
+    assert "gibt es im Papierkorb nicht" in german(TrashError(say("kb.trash.none")))
+
+
+def test_a_board_that_does_not_answer_and_its_settings_say_why_in_german():
+    from orchestrator.remote.session import SessionFailure, failed_because
+    from orchestrator.runtime.device.person_steps import not_known_error
+    from orchestrator.runtime.device.settings import SettingsError, check_ssh_user
+    because = failed_because("", OSError("no route"))
+    failure = SessionFailure(say("brd.ses.key_read", host="board", because=because), "key_read")
+    assert str(failure) == "Could not read the host key of board: no route"
+    assert german(failure) == "Der Host-Schlüssel von board ließ sich nicht lesen: no route"
+    unknown = not_known_error("board", 22, "new")
+    assert "Trust it with 'llm-cli deploy run' or 'llm-cli scan --device'" in str(unknown)
+    assert german(unknown).startswith("board:22 ist noch nicht vertraut")
+    with pytest.raises(SettingsError) as caught:
+        check_ssh_user("root")
+    assert str(caught.value).startswith("the runtime never runs as root") and "nie als root" in german(caught.value)
+
+
+def test_a_step_of_the_runtime_on_a_board_names_itself_in_german():
+    from orchestrator.runtime.device.remote import cannot_read
+    from orchestrator.runtime.device.service import Stopped
+    stopped = Stopped(say("brd.what.build"))
+    assert (str(stopped), german(stopped)) == ("The build was cancelled.", "Der Build wurde abgebrochen.")
+    assert str(Stopped()) == "The step was cancelled."
+    unread = cannot_read("m.gguf")
+    assert "cannot read the model m.gguf: put it into" in unread
+    assert "kann das Modell m.gguf nicht lesen" in in_language(unread, "de")
+
+
+def test_a_board_without_an_answer_and_the_probe_are_german():
+    from orchestrator.remote.text import one_line
+    from orchestrator.runtime.probe_service import ProbeError
+    assert one_line("") == "no output" and in_language(one_line(None), "de") == "keine Ausgabe"
+    slow, failed = say("brd.probe.py_slow", seconds=5), say("brd.probe.no_file")
+    both = ProbeError(say("brd.probe.both", first=slow, second=failed))
+    assert str(both) == ("The Python probe did not finish within 5 s. The probe script ran but wrote no file.")
+    assert german(both) == ("Die Python-Probe wurde nicht innerhalb von 5 s fertig. Das Probenskript ist gelaufen, hat "
+                            "aber keine Datei geschrieben.")
+
+
+def test_every_reason_of_the_pairing_has_its_sentence_in_both_languages():
+    from orchestrator.remote import gate, key_tiers, openssh_switch
+    told = {word: gate.reason_text(word) for word in gate.SETUP_REASONS}
+    told.update({f"switch {word}": openssh_switch.switch_text(word) for word in openssh_switch.SWITCH_REASONS})
+    told.update({f"tier {tier}": key_tiers.tier_text(tier) for tier in key_tiers.TIERS})
+    told.update({f"choice {choice}": key_tiers.choice_text(choice) for choice in key_tiers.CHOICES})
+    for word, text in told.items():
+        shown = in_language(text, "de")
+        assert not text.startswith("pair.") and shown != text and "{" not in text + shown, word
+    assert gate.reason_text("a-newer-word") == "a-newer-word"
+    assert set(openssh_switch.REMOVAL_NOTES) <= set(openssh_switch.SWITCH_REASONS)
+
+
+def test_a_board_that_cannot_take_the_key_says_why_and_what_else_works_in_german():
+    from orchestrator.remote import key_tiers
+    from orchestrator.utils.ssh_trust import GateUnavailable
+    facts = key_tiers.TierFacts(server="dropbear", sudo="nopass", family="debian", managers=("apt-get",))
+    offer = key_tiers.TierOffer("no-sshd", facts, ("openssh", "password"), proposed="openssh")
+    refused = GateUnavailable("no-sshd", offer)
+    assert "(the board's SSH server is not OpenSSH (sshd)" in str(refused)
+    assert "with its password: switch the board to OpenSSH" in str(refused)
+    shown = german(refused)
+    assert "der SSH-Server des Boards ist nicht OpenSSH" in shown and "weiter mit dem Passwort anmelden." in shown
+    assert "(Vorschlag aus der Probe des Boards)" in shown and "board's" not in shown
+    stopped = GateUnavailable("install", switch=True)
+    assert "nothing on the board changed" not in str(stopped)
+    assert german(stopped).startswith("Die Umstellung dieses Boards auf OpenSSH hielt an (die Paketverwaltung ")
+
+
+def test_the_plan_of_the_switch_to_openssh_is_german_line_by_line():
+    from orchestrator.remote import key_tiers, openssh_switch
+    for family, manager in (("debian", "apt-get"), ("alpine", "apk")):
+        plan = openssh_switch.plan(key_tiers.TierFacts(sudo="nopass", family=family, managers=(manager,)))
+        assert plan.lines and all(in_language(line, "de") != line for line in plan.lines)
+        assert "einmal mit sudo: " in in_language(plan.lines[0], "de")
+    done = openssh_switch.removal_text(openssh_switch.DropbearRemoval(False, reason="sudo"))
+    assert "sudo refused" in done and "sudo hat abgelehnt" in in_language(done, "de")
+
+
+def test_the_windows_chooser_shows_the_switch_and_its_report_in_german(monkeypatch):
+    pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+    from orchestrator.gui import key_tier_ask
+    from orchestrator.utils import localization
+    monkeypatch.setattr(localization, "_instance", SimpleNamespace(current_lang="de"))
+    asked, told = [], []
+    monkeypatch.setattr(key_tier_ask, "ask_from_worker", lambda token, title, text, stop=None: asked.append(text))
+    chooser = key_tier_ask.GuiTierChooser(object(), tell=told.append)
+    chooser.confirm("switch", [say("pair.plan.session"), say("pair.plan.dropbear")])
+    chooser.tell([say("pair.ask.kept")])
+    assert "Deine laufende Sitzung bleibt offen" in asked[0] and "Dropbear stays" not in asked[0]
+    assert told == ["Dropbear läuft neben OpenSSH weiter; du kannst es später entfernen."]
+
+
+def test_a_pasted_key_a_wrong_code_and_a_failed_scan_say_why_in_german():
+    from orchestrator.remote import pair_pake
+    from orchestrator.remote.trust import HostKeyChanged, KeyTextError, parse_public_key
+    from orchestrator.runtime.scan_steps import DeviceScanError
+    with pytest.raises(KeyTextError) as caught:
+        parse_public_key("")
+    assert (str(caught.value), german(caught.value)) == ("No host key was pasted.",
+                                                         "Es wurde kein Host-Schlüssel eingefügt.")
+    with pytest.raises(pair_pake.PakeError) as code:
+        pair_pake.normal_code("12")
+    assert code.value.kind == "code" and german(code.value).startswith("Der Code sind die 8 Ziffern")
+    lost = pair_pake.PakeError(say("pair.code.closed"), "network")
+    assert "Das Board hat die Verbindung geschlossen" in lost.text("de") + german(lost)
+    assert "hat sich GEÄNDERT" in german(HostKeyChanged("board", 22))
+    scan = DeviceScanError(say("pair.scan.probe", host="board", error=say("pair.probe.timeout", seconds="30")), "probe")
+    assert german(scan) == "Die Probe auf board schlug fehl: keine Antwort innerhalb von 30 s"

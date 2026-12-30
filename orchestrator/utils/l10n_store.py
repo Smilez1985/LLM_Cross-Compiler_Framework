@@ -552,7 +552,7 @@ TEXTS = {
             "Der Text des Auszugs hat sich geändert, seit er gezeigt wurde; nichts wurde korrigiert.",
         "storesvc.entry_changed": "Der Archiv-Eintrag hat sich geändert, seit er gezeigt wurde; nichts wurde geändert.",
         "storesvc.switch_person": "Nur die Person wechselt den Speicher, in der GUI oder an einem Terminal.",
-        "storesvc.no_change_waiting": "Kein Wechsel zu {store} wartet auf die Einstellung.",
+        "storesvc.no_change_waiting": "Kein Wechsel des Speichers wartet auf die Einstellung (Ziel: {store}).",
         "storesvc.no_snapshot": "Diesen Schnappschuss der Wissensbasis gibt es nicht: {name}.",
         "storesvc.crawler_ended":
             "Der Crawler endete unerwartet (Rückgabewert {code}); die gespeicherten Seiten bleiben",

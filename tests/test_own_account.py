@@ -473,7 +473,7 @@ def test_a_failed_step_keeps_the_persons_account_in_use(steps, change, reason, o
     vault = Vault()
     with pytest.raises(own_sign_in.SetUpFailed) as failed:
         go(vault)
-    assert failed.value.reason == reason and did == order and str(failed.value) == gate.SETUP_REASONS[reason]
+    assert failed.value.reason == reason and did == order and str(failed.value) == gate.reason_text(reason)
     assert (vault.kept == {}) is (reason != "own-keep"), "an account that stays keeps its password known"
 
 

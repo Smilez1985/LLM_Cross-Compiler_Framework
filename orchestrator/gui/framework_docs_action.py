@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QCheckBox, QMessageBox
 from orchestrator.gui.plain import plain_box
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import in_language
 
 
 
@@ -107,7 +108,7 @@ class FrameworkDocsAction(QObject):
             return
         self._token = None
         result = result if isinstance(result, dict) else {}
-        text = str(result.get("message") or ui_text("fwdocs.no_result"))
+        text = in_language(result.get("message") or ui_text("fwdocs.no_result"), None)
         if result.get("snapshot"):
             text += "\n\n" + ui_text("fwdocs.snapshot", name=result["snapshot"])
         plain_box(self.window, "information" if result.get("success") else "warning", title(), text)

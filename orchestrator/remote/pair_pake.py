@@ -40,6 +40,7 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import in_language, said_of, say
 
 # --- the protocol's constants (rust/llmcf-pair/src/proto.rs and mdns.rs) -----------------------------------------------
 
@@ -84,7 +85,8 @@ class PakeError(Exception):
         """The failure in the person's language (utils/l10n_boards.py boards.pair.err.<kind>; `lang` None: the UI
         language), what the CLI prints and the GUI shows; str(self) stays the English detail it quotes."""
         from orchestrator.utils.localization import ui_text
-        return ui_text(f"boards.pair.err.{self.kind}", lang, reason=" ".join(str(self).split())[:200])
+        reason = " ".join(in_language(said_of(self), lang).split())[:200]
+        return ui_text(f"boards.pair.err.{self.kind}", lang, reason=reason)
 
 
 # --- the code ----------------------------------------------------------------------------------------------------------
@@ -94,7 +96,7 @@ def normal_code(text: Any) -> str:
     PakeError(code) for anything else."""
     digits = "".join(ch for ch in str(text or "") if ch not in " -\t")
     if len(digits) != CODE_DIGITS or not digits.isascii() or not digits.isdigit():
-        raise PakeError("The code is the 8 digits the board shows on its console.", "code")
+        raise PakeError(say("pair.code.digits"), "code")
     return digits
 
 
@@ -104,7 +106,7 @@ def _nacl():
     try:
         from nacl import bindings
     except ImportError as e:  # pragma: no cover - PyNaCl is a dependency
-        raise PakeError("Pairing by code needs the 'pynacl' package.", "protocol") from e
+        raise PakeError(say("pair.code.no_pynacl"), "protocol") from e
     return bindings
 
 
@@ -139,14 +141,14 @@ class Spake2B:
             yg = self._b.crypto_scalarmult_ed25519_base_noclamp(self._y)
             self._Y = self._b.crypto_core_ed25519_add(yg, self._b.crypto_scalarmult_ed25519_noclamp(self._pw, _N))
         except Exception as e:  # noqa: BLE001 - libsodium refuses a degenerate scalar
-            raise PakeError("The pairing could not start (SPAKE2).", "protocol") from e
+            raise PakeError(say("pair.code.start"), "protocol") from e
 
     def message(self) -> bytes:
         return b"B" + self._Y
 
     def finish(self, message_a: bytes) -> bytes:
         if len(message_a) != 33 or message_a[:1] != b"A":
-            raise PakeError("The board's SPAKE2 message is not one of side A.", "protocol")
+            raise PakeError(say("pair.code.side"), "protocol")
         X = message_a[1:]
         try:
             if not self._b.crypto_core_ed25519_is_valid_point(X):
@@ -154,7 +156,7 @@ class Spake2B:
             unblinded = self._b.crypto_core_ed25519_sub(X, self._b.crypto_scalarmult_ed25519_noclamp(self._pw, _M))
             K = self._b.crypto_scalarmult_ed25519_noclamp(self._y, unblinded)
         except Exception as e:  # noqa: BLE001 - a message that is no point of the group, or the identity
-            raise PakeError("The board's SPAKE2 message is not valid.", "protocol") from e
+            raise PakeError(say("pair.code.message"), "protocol") from e
         transcript = b"".join([hashlib.sha256(self._code).digest(), hashlib.sha256(ID_A).digest(),
                                hashlib.sha256(ID_B).digest(), X, self._Y, K])
         return hashlib.sha256(transcript).digest()
@@ -191,7 +193,7 @@ class Keys:
         try:
             return ChaCha20Poly1305(self._board_to_host).decrypt(self._nonce(counter), sealed, self.transcript)
         except InvalidTag:
-            raise PakeError("A sealed message of the board does not open.", "protocol") from None
+            raise PakeError(say("pair.code.sealed"), "protocol") from None
 
 
 # --- frames ------------------------------------------------------------------------------------------------------------
@@ -201,7 +203,7 @@ def _read_exact(sock: Any, n: int) -> bytes:
     while len(data) < n:
         chunk = sock.recv(n - len(data))
         if not chunk:
-            raise PakeError("The board closed the connection.", "network")
+            raise PakeError(say("pair.code.closed"), "network")
         data += chunk
     return data
 
@@ -209,13 +211,13 @@ def _read_exact(sock: Any, n: int) -> bytes:
 def read_frame(sock: Any) -> bytes:
     (n,) = struct.unpack(">I", _read_exact(sock, 4))
     if n > MAX_FRAME:
-        raise PakeError("The board sent a frame that is too large.", "protocol")
+        raise PakeError(say("pair.code.large"), "protocol")
     return _read_exact(sock, n)
 
 
 def write_frame(sock: Any, data: bytes) -> None:
     if len(data) > MAX_FRAME:
-        raise PakeError("The pairing content is too large.", "protocol")
+        raise PakeError(say("pair.code.content"), "protocol")
     sock.sendall(struct.pack(">I", len(data)) + data)
 
 
@@ -225,7 +227,7 @@ def _json_object(data: bytes) -> Dict[str, Any]:
     except (UnicodeDecodeError, ValueError):
         value = None
     if not isinstance(value, dict):
-        raise PakeError("The board's answer is not a JSON object.", "protocol")
+        raise PakeError(say("pair.code.no_json"), "protocol")
     return value
 
 
@@ -387,7 +389,7 @@ def _step_result(facts: PakeResult, value: Dict[str, Any]) -> PakeResult:
     from orchestrator.remote.pairing import PAIR_STATES, REASON_RE
     state, reason = value.get("state"), value.get("reason")
     if state not in PAIR_STATES:
-        raise PakeError("The board did not say how its root step ended.", "protocol")
+        raise PakeError(say("pair.code.no_end"), "protocol")
     if state == "installed":
         return replace(facts, state="installed", reason="")
     return replace(facts, state=str(state),
@@ -406,7 +408,7 @@ def _await_step(raw: Any, keys: Keys, facts: PakeResult, settle: Optional[Callab
     except PakeError as e:
         if e.kind != "network":
             raise
-        raise PakeError(str(e), "no_result") from None
+        raise PakeError(said_of(e), "no_result") from None
     kept = False
     try:
         if settle is not None:
@@ -436,13 +438,11 @@ def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: 
     loopback-as-link mode); `connect` is the tests' stand-in for the TCP connection."""
     code = normal_code(code)
     if not _address_allowed(board.address, allow_loopback):
-        raise PakeError("The board's address is not on a local link; pairing by code works only over a cable, the "
-                        "computer's or the board's WLAN, or the own network.", "not_local")
+        raise PakeError(say("pair.code.not_local"), "not_local")
     try:
         sock = (connect or _connect)(board, timeout)
     except OSError as e:
-        raise PakeError(f"The board does not answer on its pairing port ({e.__class__.__name__}).",
-                        "network") from None
+        raise PakeError(say("pair.code.no_answer", error=e.__class__.__name__), "network") from None
     ending = _Ending()
     raw, sock = sock, _Bounded(sock, timeout, ending)
     if on_session is not None:
@@ -450,7 +450,7 @@ def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: 
     try:
         hello = read_frame(sock)
         if len(hello) != len(MAGIC) + 33 or hello[:len(MAGIC)] != MAGIC:
-            raise PakeError("The other side is not a pairing board of this framework.", "protocol")
+            raise PakeError(say("pair.code.other"), "protocol")
         msg_a = hello[len(MAGIC):]
         side = Spake2B(code)
         msg_b = side.message()
@@ -458,16 +458,15 @@ def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: 
         write_frame(sock, msg_b + keys.host_confirmation())
         welcome = read_frame(sock)
         if welcome == WRONG or len(welcome) < 32 or not keys.board_confirmation_ok(welcome[:32]):
-            raise PakeError("The code was wrong: the board did not accept it (each wrong code uses one of its "
-                            "three tries).", "wrong_code")
+            raise PakeError(say("pair.code.wrong"), "wrong_code")
         facts = _json_object(keys.open_board(0, welcome[32:]))
         write_frame(sock, keys.seal_host(0, json.dumps(content, sort_keys=True).encode("utf-8")))
         done = _json_object(keys.open_board(1, read_frame(sock)))
         if done.get("received") is not True:
-            raise PakeError("The board did not take the pairing content.", "protocol")
+            raise PakeError(say("pair.code.refused"), "protocol")
         return _await_step(raw, keys, _facts(board, facts), settle, result_timeout, ending)
     except (OSError, struct.error) as e:
-        raise PakeError(f"The connection to the board broke ({e.__class__.__name__}).", "network") from None
+        raise PakeError(say("pair.code.broke", error=e.__class__.__name__), "network") from None
     finally:
         try:
             raw.close()

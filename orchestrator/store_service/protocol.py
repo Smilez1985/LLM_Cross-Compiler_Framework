@@ -170,15 +170,16 @@ def failure(error: str, message: str, **fields: Any) -> Dict[str, Any]:
     return {"protocol": PROTOCOL, "ok": False, "error": error, "message": str(message), **said, **fields}
 
 
-def why(problem: Any) -> Dict[str, Any]:
-    """The field `problem` of an answer that is no failure, with the sentence's key ("said") when it has one."""
+def why(problem: Any, field: str = "problem") -> Dict[str, Any]:
+    """The field `problem` (or `field`) of an answer that is no failure, with the sentence's key ("said") when it has
+    one."""
     text = problem or ""
-    return {"problem": str(text), **({"said": pack(text)} if isinstance(text, Said) else {})}
+    return {field: str(text), **({"said": pack(text)} if isinstance(text, Said) else {})}
 
 
-def why_told(reply: Dict[str, Any]) -> str:
+def why_told(reply: Dict[str, Any], field: str = "problem") -> str:
     """What why() put into an answer, as a sentence in either language ("" for no problem)."""
-    return told(reply.get("problem"), reply.get("said"))
+    return told(reply.get(field), reply.get("said"))
 
 
 def told(message: Any, said: Any) -> str:

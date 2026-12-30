@@ -24,6 +24,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.schemas.archive import ArchiveEntry
 from orchestrator.utils.atomic import remove_tree
+from orchestrator.utils.said import say
 
 PREFIX = "ditto-archive-"
 PART = ".part"
@@ -146,7 +147,7 @@ def write_markdown(entries: Iterable[ArchiveEntry], destination: Path, *,
     `.part` folder is removed again, nothing else is touched)."""
     destination = Path(destination)
     if not destination.is_dir():
-        raise ValueError(f"{destination} is not a folder.")
+        raise ValueError(say("kb.no_folder", folder=destination))
     moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     stamp = moment.strftime("%Y-%m-%dT%H:%M:%SZ")
     everything = list(entries)

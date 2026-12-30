@@ -25,30 +25,9 @@ MODELS = BASE + "/models"
 WORK_DIRS = (".config/llm-framework", ".local/share/llm-framework", ".local/state/llm-framework")
 FORBIDDEN_GROUPS = ("root", "sudo", "wheel", "admin", "docker", "adm", "disk", "shadow", "lxd", "podman")
 
-# What the reason words of these lines mean (gate.SETUP_REASONS takes them in).
-REASONS = {
-    "own-foreign": f"the board already has an account or a group named {ACCOUNT} that the framework did not "
-                   "make; it is never taken over",
-    "own-tools": "the board lacks what an account is made with (useradd or adduser, chpasswd, mkfifo)",
-    "own-password": f"the board did not take the password of {ACCOUNT}; what was made was removed again",
-    "own-make": f"the board could not make the account {ACCOUNT}; what was made was removed again",
-    "own-groups": f"the account {ACCOUNT} belongs to a group with more rights than it may have (sudo, docker or the "
-                  "like)",
-    "own-other-key": f"{ACCOUNT} on this board already carries the key of another framework; replacing it ends that "
-                     "framework's access",
-    "own-vault": f"the password of {ACCOUNT} could not be kept in the vault, so the account was removed again; your "
-                 "own board account stays in use",
-    "own-no-vault": "the vault that would keep the account's password is not open; nothing was changed on the board",
-    "own-person": "the board did not take your account and its password over SSH; nothing was changed on the board",
-    "own-audit": "your answer could not be written to the audit log; nothing was changed on the board",
-    "own-login": f"the framework could not sign in as {ACCOUNT} with its key (an AllowUsers or AllowGroups line of "
-                 "the board's sshd that leaves the account out is the usual cause); the account was removed again and "
-                 "your own board account stays in use",
-    "own-keep": f"the account {ACCOUNT} could not be removed from the board; a program of it may still run",
-    "own-tier": f"the account {ACCOUNT} needs root on the board once (OpenSSH or Dropbear with sudo)",
-    "own-gated": "the board let the framework in with its key only, not with your password, so the root step could "
-                 "not run; your own board account stays in use",
-}
+# The reason words of these lines (their sentences: gate.reason_text).
+REASONS = ("own-foreign", "own-tools", "own-password", "own-make", "own-groups", "own-other-key", "own-vault",
+           "own-no-vault", "own-person", "own-audit", "own-login", "own-keep", "own-tier", "own-gated")
 
 
 def functions_sh(*, passwd: str = "/etc/passwd", home: str = HOME, models: str = MODELS) -> str:

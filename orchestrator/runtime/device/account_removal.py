@@ -28,6 +28,7 @@ from orchestrator.runtime.device.engine_place import ENGINE, MODELS as MODELS_FO
 from orchestrator.utils import ssh_trust
 from orchestrator.utils.actors import require_person
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import said_of, say
 
 logger = logging.getLogger(__name__)
 ACCOUNT = own_account.ACCOUNT
@@ -54,7 +55,7 @@ class RemovalRefused(Exception):
             return ui_text(f"boards.accounts.refused.{self.kind}", lang, account=ACCOUNT, engine=ENGINE,
                            user=self.user, bundles=", ".join(self.bundles), reason=self.reason)
         return ui_text("boards.accounts.refused.board", lang,
-                       reason=gate.SETUP_REASONS.get(self.kind, self.kind))
+                       reason=gate.reason_text(self.kind))
 
 
 @dataclass(frozen=True)
@@ -168,13 +169,13 @@ class BoardRemoval:
                 raise BoardStepError(str(ssh_trust.HostKeyChanged(self.host, self.port)), "host_key_changed",
                                      reason=code) from None
             if isinstance(e, ssh_trust.HostKeyError):
-                raise BoardStepError(str(e), "not_trusted") from None
+                raise BoardStepError(said_of(e), "not_trusted") from None
             raise unreachable_error(e, self.host, self.port) from None
         key = client.get_transport().get_remote_server_key()
         if device_id_for_host_key(ssh_trust.fingerprint(key)) != self.device_id:
             client.close()
-            raise BoardStepError(f"{self.host}:{self.port} answers with the host key of another device than "
-                                 f"{self.device_id}.", "other_device")
+            raise BoardStepError(say("brd.other_device_short", host=self.host, port=self.port,
+                                     device=self.device_id), "other_device")
         if self.on_client is not None:
             self.on_client(client)
         return client
@@ -217,10 +218,10 @@ class BoardRemoval:
         try:
             plan = self._plan(what, self._facts(client))
             if what == MODELS:
-                deletion.require_same(accepted, deletion.same_items(plan, accepted.plan), "the list of models")
+                deletion.require_same(accepted, deletion.same_items(plan, accepted.plan), say("kb.del.list_models"))
             elif [deletion.item_key(i) for i in plan.items] != [deletion.item_key(i) for i in accepted.plan.items]:
                 # a running engine changes the size of its folder all the time: the pieces count, not their sizes
-                raise deletion.PlanChanged("the list of what goes from the board")
+                raise deletion.PlanChanged(say("kb.del.list_board"))
             self._record(what, accepted, "started")
             run = ParamikoTransport(client).run
             act = {DEPLOY: self._remove_deploy, ENGINE_ACCOUNT: self._remove_engine, MODELS: self._remove_models}[what]
@@ -278,9 +279,9 @@ class BoardRemoval:
                                   via=self.via, host=self.host, port=self.port, user=self.user, switch=False,
                                   access=stored_access(self.state_dir, self.device_id))
         except ssh_trust.HostKeyError as e:
-            raise RemovalRefused("pairing", reason=str(e)) from None
+            raise RemovalRefused("pairing", reason=said_of(e)) from None
         if paired.tier not in own_sign_in.TIERS:
-            raise RemovalRefused("pairing", reason=gate.SETUP_REASONS["declined"])
+            raise RemovalRefused("pairing", reason=gate.reason_text("declined"))
         if not own_sign_in.signs_in(self.host, self.port, self.state_dir, user=self.user):
             self._take_back(run)
             raise RemovalRefused("sign-in", user=self.user)

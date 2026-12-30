@@ -82,6 +82,7 @@ from orchestrator.remote.transport import (COMMAND_TIMEOUT, HASH_TIMEOUT, KEEPAL
                                            ParamikoTransport, Result, Transport, timed_out)
 from orchestrator.utils.helpers import sha256_fileobj
 from orchestrator.utils.logging import PerfSpan, get_logger
+from orchestrator.utils.said import joined, said_of, say
 
 # A session whose network drops (a Wi-Fi board) waits this long for the board to answer again (N5), trying every
 # WAIT_INTERVAL seconds, and continues at most MAX_RESUMES times.
@@ -206,7 +207,7 @@ def _close_quietly(item: Any) -> None:
 class Stopped(RemoteFailure):
     """The session was cancelled."""
 
-    def __init__(self, message: str = "The session was cancelled."):
+    def __init__(self, message: str = say("brd.ses.cancelled")):
         super().__init__(message, "stopped")
 
 
@@ -234,8 +235,8 @@ def failed_because(code: str, error: BaseException) -> str:
     file's name, never its folder), or the error itself when it is none of them."""
     from orchestrator.remote import reasons
     if code == reasons.LOCAL_PROBLEM:
-        return f": a problem on this computer, not on the board ({reasons.local_detail(error)}; {code})."
-    return f" ({code})." if code else f": {error}"
+        return say("brd.ses.because_local", detail=reasons.local_detail(error), code=code)
+    return f" ({code})." if code else joined([":", said_of(error)])
 
 
 def hash_timeout(size: int) -> float:
@@ -348,22 +349,22 @@ class RemoteSession:
             check = TrustStore(self.state_dir).check(self.endpoint, **expect)
         except Exception as e:  # noqa: BLE001 - unreachable, no SSH server, no paramiko, a damaged known_hosts
             code = reasons.reach_code(e, while_waiting=waiting)
-            raise SessionFailure(f"Could not read the host key of {self.host}" + failed_because(code, e), "key_read",
+            raise SessionFailure(say("brd.ses.key_read", host=self.host, because=failed_because(code, e)), "key_read",
                                  code, e) from None
         self.last_check = check
         if check.status == "unknown":
-            raise SessionFailure(f"The device {self.host} is not trusted yet: confirm its host key fingerprint first.",
+            raise SessionFailure(say("brd.ses.not_trusted", host=self.host),
                                  "not_trusted")
         if check.status == "changed":
-            raise SessionFailure(str(HostKeyChanged(self.host, self.port)), "key_changed",
+            raise SessionFailure(said_of(HostKeyChanged(self.host, self.port)), "key_changed",
                                  reasons.HOST_KEY_CHANGED)
         if check.other_device:
-            raise SessionFailure(f"{self.endpoint.display} answers with the host key of another device than "
-                                 f"{self.expect_device_id}.", "other_device")
+            raise SessionFailure(say("brd.other_device_short_at", address=self.endpoint.display,
+                                     device=self.expect_device_id), "other_device")
         fp = check.fingerprint
         if check.fingerprint_differs:
-            raise SessionFailure(f"The device {self.host} now presents another host key than the one shown ({fp}, "
-                                 f"not {self.expect_fingerprint})", "other_key", reasons.HOST_KEY_CHANGED)
+            raise SessionFailure(say("brd.ses.other_key", host=self.host, found=fp,
+                                     shown=self.expect_fingerprint), "other_key", reasons.HOST_KEY_CHANGED)
         self.fingerprint, self.key = fp, check.key
         if self.cancel.cancelled:
             raise Stopped()
@@ -372,7 +373,8 @@ class RemoteSession:
                                             password=self.credentials.password)
         except Exception as e:  # noqa: BLE001 - authentication, network, a host key that changed meanwhile
             code = reasons.reach_code(e, while_waiting=waiting)
-            raise SessionFailure(f"SSH login to {self.user}@{self.host} failed" + failed_because(code, e), "login",
+            raise SessionFailure(say("brd.ses.login", user=self.user, host=self.host,
+                                     because=failed_because(code, e)), "login",
                                  code, e) from None
         self.transport = self._factory(self.client)
         self._login_key_is_the_checked_key()
@@ -398,8 +400,7 @@ class RemoteSession:
             return
         checked = self.fingerprint
         self._disconnect()
-        raise SessionFailure(f"The device {self.host} answered the login with another host key ({login_fp}) than the "
-                             f"one checked just before ({checked}): the login was closed.", "other_key",
+        raise SessionFailure(say("brd.ses.login_key", host=self.host, found=login_fp, checked=checked), "other_key",
                              reasons.HOST_KEY_CHANGED)
 
     def _proxy_through_openssh(self) -> None:
@@ -413,15 +414,13 @@ class RemoteSession:
             return
         why = ""
         if shutil.which("ssh") is None:
-            why = "this computer has no OpenSSH client (ssh), and paramiko reads no SSH settings file"
+            why = say("brd.ses.via_none")
         elif isinstance(self.credentials, OneTimePassword):
-            why = "OpenSSH never asks for a password: log in with the framework key (pair the board first)"
+            why = say("brd.ses.via_password")
         elif self.expect_fingerprint or self.expect_device_id is not None:
-            why = ("OpenSSH checks the host key against the framework's known_hosts only, so this step, which is "
-                   "bound to the fingerprint or the board shown, cannot go through it")
+            why = say("brd.ses.via_bound")
         if why:
-            raise SessionFailure(f"The framework's SSH settings reach {self.host} through a jump host or a proxy "
-                                 f"command, which only the OpenSSH client can do, and {why}.", "needs_openssh")
+            raise SessionFailure(say("brd.ses.via", host=self.host, why=why), "needs_openssh")
         from orchestrator.remote.transport import SystemSshTransport
         self.openssh = SystemSshTransport
 
@@ -435,11 +434,9 @@ class RemoteSession:
         from orchestrator.remote.trust import HostKeyChanged
         from orchestrator.remote.transport import SshFailed
         if self.expect_fingerprint:
-            raise SessionFailure(f"Checking the host key of {self.host} against the fingerprint shown needs the "
-                                 "'paramiko' package (OpenSSH checks it against known_hosts only).", "needs_paramiko")
+            raise SessionFailure(say("brd.ses.fp_paramiko", host=self.host), "needs_paramiko")
         if self.expect_device_id is not None:   # the board the caller means: OpenSSH cannot tell another board's key
-            raise SessionFailure(f"Checking that {self.host} is the board meant needs the 'paramiko' package (OpenSSH "
-                                 "checks the host key against known_hosts only).", "needs_paramiko")
+            raise SessionFailure(say("brd.ses.id_paramiko", host=self.host), "needs_paramiko")
         if self.cancel.cancelled:
             raise Stopped()
         transport = openssh(self.endpoint, self.user, self.state_dir)
@@ -449,18 +446,20 @@ class RemoteSession:
             transport.close()
             output = e.output[-OUTPUT_LINES:]
             if e.reason == reasons.HOST_KEY_CHANGED:
-                raise SessionFailure(str(HostKeyChanged(self.host, self.port)), "key_changed", e.reason, e,
+                raise SessionFailure(said_of(HostKeyChanged(self.host, self.port)), "key_changed", e.reason, e,
                                      output=output) from None
             if e.unknown_key:
-                raise SessionFailure(f"The device {self.host} is not trusted yet: confirm its host key fingerprint "
-                                     "first.", "not_trusted", output=output) from None
+                raise SessionFailure(say("brd.ses.not_trusted",
+                                         host=self.host), "not_trusted", output=output) from None
             code = reasons.reach_code(e, while_waiting=waiting)
-            raise SessionFailure(f"SSH login to {self.user}@{self.host} failed" + failed_because(code, e), "login",
+            raise SessionFailure(say("brd.ses.login", user=self.user, host=self.host,
+                                     because=failed_because(code, e)), "login",
                                  code, e, output=output) from None
         except Exception as e:  # noqa: BLE001 - no OpenSSH here, a login that gave no answer in time
             transport.close()
             code = reasons.reach_code(e, while_waiting=waiting)
-            raise SessionFailure(f"SSH login to {self.user}@{self.host} failed" + failed_because(code, e), "login",
+            raise SessionFailure(say("brd.ses.login", user=self.user, host=self.host,
+                                     because=failed_because(code, e)), "login",
                                  code, e) from None
         self.transport, self.client = transport, None
         self._begin()
@@ -553,7 +552,7 @@ class RemoteSession:
         """The logged-in session's transport; a step on a session that is not logged in, or no longer (closed),
         raises SessionFailure "not_connected" (nothing is sent)."""
         if self.transport is None:
-            raise SessionFailure(f"There is no connection to {self.host}: the session is not logged in.",
+            raise SessionFailure(say("brd.ses.not_connected", host=self.host),
                                  "not_connected")
         return self.transport
 
@@ -566,12 +565,11 @@ class RemoteSession:
         if not self.gated:
             return script
         if not isinstance(script, gate.GateScript):
-            raise SessionFailure("The framework's key on this board runs only llmcf's operations; only llmcf's "
-                                 "operations reach a board whose key runs only the gate.", "not_an_operation")
+            raise SessionFailure(say("brd.ses.gated"), "not_an_operation")
         try:
             return gate.gate_call(script)
         except gate.GateRefused as e:
-            raise SessionFailure(f"The framework's key on this board runs only llmcf's operations; {e}.",
+            raise SessionFailure(say("brd.ses.gated_why", why=said_of(e)),
                                  "not_an_operation") from None
 
     def refused(self, script: str, status: int, err: str) -> bool:
@@ -596,8 +594,7 @@ class RemoteSession:
         result = transport.run(self.wire(script), stdin=stdin, timeout=timeout, limit=limit)
         if self.refused(script, result.status, result.err):
             if stdin is not None and not isinstance(stdin, (list, tuple)):
-                raise SessionFailure("The framework's key on this board runs only llmcf's operations; this step "
-                                     "could not be sent again. Try it once more.", "gated_retry")
+                raise SessionFailure(say("brd.ses.gated_again"), "gated_retry")
             result = transport.run(self.wire(script), stdin=stdin, timeout=timeout, limit=limit)
         return result
 
@@ -609,7 +606,7 @@ class RemoteSession:
         folder = result.out.strip()
         exact = re.compile(re.escape(f"{parent}/{prefix}.") + r"[A-Za-z0-9]{8}", re.ASCII)
         if result.status != 0 or not exact.fullmatch(folder):
-            raise SessionFailure("Could not create a folder on the device (its answer is in the device output).",
+            raise SessionFailure(say("brd.ses.folder"),
                                  "private_dir", output=result.err.splitlines()[-OUTPUT_LINES:])
         return folder
 
@@ -664,7 +661,7 @@ class RemoteSession:
             if elapsed >= self.wait_seconds:
                 self.waited += elapsed
                 code = code or reasons.check_port(self.host, self.port) or reasons.HOST_DOWN
-                raise SessionFailure(f"The board did not answer again within {int(self.wait_seconds)} s ({code})",
+                raise SessionFailure(say("brd.ses.wait", seconds=int(self.wait_seconds), code=code),
                                      "wait", code, state="unknown" if step in JOB_STEPS else "ok", step=step)
             self.pause(min(WAIT_INTERVAL, max(0.1, self.wait_seconds - elapsed)))
 
@@ -714,8 +711,7 @@ class RemoteSession:
                 self.wait_for_host(step)
                 self.resumed += 1
                 if not again:
-                    raise SessionFailure("The connection to the board dropped during this step. The board answers "
-                                         "again, but whether the step ran there is unknown, so it is not repeated.",
+                    raise SessionFailure(say("brd.ses.unknown"),
                                          "dropped", error=e, state="unknown", step=step) from None
                 self.on_event(RemoteEvent("back", step=step))
 
@@ -759,9 +755,9 @@ class RemoteSession:
                     result = self.run(gate.script("file-move", part, remote_path))
                     if result.status == 0:
                         return
-                    raise SessionFailure("The file arrived, but could not be renamed on the device.", "rename")
+                    raise SessionFailure(say("brd.ses.rename"), "rename")
                 if restarted:
-                    raise SessionFailure("The file arrived damaged twice (its sha256 on the device differs).",
+                    raise SessionFailure(say("brd.ses.damaged"),
                                          "upload_damaged")
                 restarted = True
                 self.run(gate.script("file-remove", part))
@@ -771,14 +767,14 @@ class RemoteSession:
                 if self.cancel.cancelled or self.ended:
                     raise Stopped() from None
                 if not self.dropped(e):
-                    raise SessionFailure(f"The upload to {self.host} failed: {e}", "upload_failed", error=e) from None
+                    raise SessionFailure(say("brd.ses.upload", host=self.host,
+                                             why=said_of(e)), "upload_failed", error=e) from None
                 self._say_dropped("upload")
                 self.wait_for_host("upload")
                 self.resumed += 1
                 if self.run(gate.script("dir-exists", folder)).status != 0:
                     # the board restarted and its /tmp is empty: nothing of the file is left there
-                    raise SessionFailure("The board answers again, but the upload folder is gone (the board "
-                                         "restarted).", "folder_gone")
+                    raise SessionFailure(say("brd.ses.folder_gone"), "folder_gone")
 
     def _resume_offset(self, fh: Any, part: str, size: int) -> int:
         """How many bytes of the file are on the board and match it (0: start from the beginning)."""
@@ -805,7 +801,7 @@ class RemoteSession:
             return None
         if result.status == 0 and answer.isdigit():
             return int(answer)
-        raise OSError(f"the device did not say the size of the file (exit {result.status})")
+        raise OSError(say("brd.ses.size", status=result.status))
 
     def _send(self, fh: Any, part: str, offset: int, size: int, private: bool = False) -> None:
         if private and not offset:
@@ -844,7 +840,7 @@ class RemoteSession:
         result = self.live_transport().run(self.wire(gate.script(verb, part)), stdin=chunks(),
                                            timeout=max(COMMAND_TIMEOUT, hash_timeout(size - offset)))
         if result.status != 0:
-            raise OSError(f"the device could not write the file (exit {result.status})")
+            raise OSError(say("brd.ses.write", status=result.status))
 
     # --- a job that runs on the board on its own ---
 
@@ -900,20 +896,18 @@ class RemoteSession:
                     if result.status != 0 or "started=" not in result.out:
                         output = result.err.splitlines()[-OUTPUT_LINES:]
                         if first:
-                            raise SessionFailure("The job could not be started on the device (its answer is in the "
-                                                 "device output).", "not_started", output=output)
-                        raise SessionFailure("The board answers again, but the job cannot be followed (its answer is "
-                                             "in the device output).", "cannot_follow", output=output, state="unknown")
+                            raise SessionFailure(say("brd.ses.job_start"), "not_started", output=output)
+                        raise SessionFailure(say("brd.ses.job_follow"), "cannot_follow", output=output, state="unknown")
                     pending = None
                 result = self.run(self._poll(folder))
                 answer = result.out.strip()
                 if result.status == 0 and answer.isdigit():
                     return int(answer)
                 if answer == "gone":
-                    raise SessionFailure("The board restarted during the job (its folder is gone).", "job_gone",
+                    raise SessionFailure(say("brd.ses.job_gone"), "job_gone",
                                          state="unknown")
                 if self._clock() - started_at > timeout:
-                    raise SessionFailure(f"The job did not finish on the device within {int(timeout)} s.",
+                    raise SessionFailure(say("brd.ses.job_slow", seconds=int(timeout)),
                                          "job_timeout", state="unknown")
                 if self.cancel.cancelled or self.ended:
                     raise Stopped()
@@ -924,7 +918,7 @@ class RemoteSession:
                 if self.cancel.cancelled or self.ended:
                     raise Stopped() from None
                 if not self.dropped(e):
-                    raise SessionFailure(f"The job on {self.host} could not be followed: {e}", "job_lost", error=e,
+                    raise SessionFailure(say("brd.ses.job_lost", host=self.host, why=said_of(e)), "job_lost", error=e,
                                          state="unknown" if self.detached_sent else "ok") from None
                 self._say_dropped(step)
                 self.wait_for_host(step)

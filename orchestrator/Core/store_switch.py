@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.rag.errors import KnowledgeBaseError
+from orchestrator.utils.said import redacted, said_of, say
 
 STORE_EDGE = "qdrant-edge"
 STORE_VAULT = "vault"
@@ -48,7 +49,7 @@ VERIFY_TOP = 20
 EMBED_BATCH = 64
 UNUSED_STORE_NAME = "knowledge base store not in use"
 Progress = Optional[Callable[[str, int, int], None]]
-NAMES = {STORE_EDGE: "Qdrant Edge", STORE_VAULT: "the Markdown vault"}
+NAMES = {STORE_EDGE: "Qdrant Edge", STORE_VAULT: say("kb.store.vault")}
 
 
 class SwitchFailed(KnowledgeBaseError):
@@ -186,7 +187,7 @@ def _with_setting(rag: Any, store: str, operation: Callable[[], Any]) -> Any:
     before = config.get(SETTING, STORE_EDGE)
     rag._close_client()
     if not config.set(SETTING, store):
-        raise SwitchFailed(f"The setting {SETTING} cannot be set to {store}.")
+        raise SwitchFailed(say("kb.switch.setting", setting=SETTING, store=store))
     try:
         return operation()
     finally:
@@ -204,14 +205,13 @@ def plan(rag: Any, target: str) -> SwitchPlan:
     source = current_store(rag.config)
     result = SwitchPlan(source=source, target=target)
     if target not in STORES:
-        result.refusal = f"{target or '(none)'} is no store of the knowledge base (qdrant-edge or vault)."
+        result.refusal = say("kb.switch.unknown", store=target or "(none)")
         return result
     if target == source:
-        result.refusal = f"The knowledge base is kept in {store_name(source)} already."
+        result.refusal = say("kb.switch.same", store=store_name(source))
         return result
     if str(rag.config.get("qdrant_url", "") or "").strip() and source == STORE_EDGE:
-        result.refusal = ("The knowledge base uses a Qdrant server (setting qdrant_url); a change of store is made for "
-                          "the local storage only. Remove qdrant_url first.")
+        result.refusal = say("kb.switch.server")
         return result
     with rag._lock:
         try:
@@ -231,7 +231,7 @@ def plan(rag: Any, target: str) -> SwitchPlan:
             result.target_points, result.model, result.model_download_gb = _with_setting(rag, target, target_side)
         except KnowledgeBaseError as e:
             if target == STORE_EDGE and "not on this computer" not in str(e).lower():
-                result.refusal = f"{store_name(target)} cannot be opened: {e}"
+                result.refusal = say("kb.switch.closed", store=store_name(target), why=said_of(e))
     result.need_bytes = _need(rag, result)
     return result
 
@@ -250,9 +250,7 @@ def _check_room(state_dir: Path, need: int) -> None:
     except OSError:
         return
     if not check.fits:
-        raise SwitchFailed(f"Not enough disk space for the change of store: it needs about {gb(need)} beside the "
-                           f"store in use and {gb(check.reserve)} left free, {gb(check.free)} are free. Nothing was "
-                           "changed.")
+        raise SwitchFailed(say("kb.switch.space", need=gb(need), reserve=gb(check.reserve), free=gb(check.free)))
 
 
 def _write(rag: Any, target: str, points: Dict[str, List[Tuple[str, Dict[str, Any]]]], progress: Progress) -> None:
@@ -292,12 +290,12 @@ def verify_points(rag: Any, target: str, points: Dict[str, List[Tuple[str, Dict[
 
         def check(store: Any, alias=alias, wanted=wanted) -> None:
             if store.count() != len(wanted):
-                raise SwitchFailed(f"{store_name(target)} holds {store.count()} points of {alias}, not "
-                                   f"{len(wanted)}.")
+                raise SwitchFailed(say("kb.switch.count", store=store_name(target), count=store.count(), name=alias,
+                                       wanted=len(wanted)))
             found = {r.id: dict(r.payload or {}) for r in store.records(False)}
             for pid, payload in wanted.items():
                 if pid not in found or not _same(payload, found[pid]):
-                    raise SwitchFailed(f"The point {pid} of {alias} was not taken over as it was.")
+                    raise SwitchFailed(say("kb.switch.point", point=pid, name=alias))
             checked["points"] += len(wanted)
             embedder, sparse = rag.models()
             for pid in rng.sample(sorted(wanted), min(VERIFY_SAMPLES, len(wanted))):
@@ -308,8 +306,7 @@ def verify_points(rag: Any, target: str, points: Dict[str, List[Tuple[str, Dict[
                 same = {h.id for h in hits} | {str((h.payload or {}).get("chunk_hash") or "") for h in hits}
                 own = str(wanted[pid].get("chunk_hash") or "")
                 if pid not in same and not (own and own in same):
-                    raise SwitchFailed(f"The point {pid} of {alias} is not found again by its own text in "
-                                       f"{store_name(target)}.")
+                    raise SwitchFailed(say("kb.switch.found", point=pid, name=alias, store=store_name(target)))
                 checked["searched"] += 1
         rag.with_collection(alias, check)
     return checked
@@ -340,21 +337,19 @@ def switch(rag: Any, target: str, *, progress: Progress = None,
         except SwitchFailed:
             raise
         except KnowledgeBaseError as e:
-            raise SwitchFailed(f"The change to {store_name(target)} failed: {e}. "
-                               f"{store_name(p.source)} stays in use.") from e
+            raise SwitchFailed(say("kb.switch.failed", store=store_name(target), why=said_of(e),
+                                   old=store_name(p.source))) from e
         except Exception as e:  # noqa: BLE001 - whatever failed, the store in use stays as it was
-            from orchestrator.utils.helpers import redact_secrets
-            raise SwitchFailed(f"The change to {store_name(target)} failed ({type(e).__name__}: "
-                               f"{redact_secrets(str(e))}). {store_name(p.source)} stays in use.") from e
+            raise SwitchFailed(say("kb.switch.broke", store=store_name(target), kind=type(e).__name__,
+                                   why=redacted(said_of(e)), old=store_name(p.source))) from e
         rag._close_client()
         if settle:
             if not rag.config.set(SETTING, target):
-                raise SwitchFailed(f"The setting {SETTING} cannot be set to {target}.")
+                raise SwitchFailed(say("kb.switch.setting", setting=SETTING, store=target))
             saver = save or getattr(rag.config, "save_user_config", None)
             if callable(saver) and saver() is False:
                 rag.config.set(SETTING, p.source)
-                raise SwitchFailed("The setting could not be saved to config.yml; "
-                                   f"{store_name(p.source)} stays in use.")
+                raise SwitchFailed(say("kb.switch.unsaved_stays", store=store_name(p.source)))
     record = {"switched_at": datetime.now().isoformat(timespec="seconds"), "from": p.source, "to": target,
               "points": {a: len(v) for a, v in points.items()}, "checked": checked,
               "seconds": round(time.monotonic() - started, 1), "model": p.model, "unused_kept": True}
@@ -429,19 +424,19 @@ def delete_unused_store(rag: Any, accepted: Any, trash: Any = None, audit: Any =
     from orchestrator.utils.actors import is_person
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes the store not in use, in the GUI or at a terminal.")
+        raise PermissionError(say("kb.switch.person"))
     require_same(accepted, unused_store_plan(rag), "the store not in use")
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_audit"))
     item = accepted.plan.items[0]
     folder = Path(item.full_path)
     lock = storage_lock(folder)
     try:
         lock.acquire(timeout=lock_wait)
     except Timeout:
-        raise RuntimeError("The store is in use by another framework process; nothing was deleted.") from None
+        raise RuntimeError(say("kb.switch.busy")) from None
     try:
         try:
             audit.record(accepted.actor, "knowledge", "framework", "person", "unused_store_deleted", approved=True,
@@ -450,7 +445,7 @@ def delete_unused_store(rag: Any, accepted: Any, trash: Any = None, audit: Any =
                                                                           "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("kb.del.unrecorded")) from None
         result = UnusedStoreDeletion()
         state_dir = _state_dir(rag)
         try:
@@ -467,7 +462,7 @@ def delete_unused_store(rag: Any, accepted: Any, trash: Any = None, audit: Any =
                     return result
                 result.freed_bytes = item.size_bytes
         except Exception as e:  # noqa: BLE001 - a TrashError or an OSError: the folder stays and is reported
-            result.problem = type(e).__name__ if isinstance(e, OSError) else str(e)
+            result.problem = type(e).__name__ if isinstance(e, OSError) else said_of(e)
             return result
         if folder.name == "vault":
             from orchestrator.rag.vault_store import forget_cached
@@ -523,17 +518,16 @@ def set_without_data(config: Any, state_dir: Path, store: str, save: Optional[Ca
     saved to config.yml and the choice is recorded. SwitchFailed when either store has a folder here (then the
     change goes through `switch`, with everything taken over and checked) or the setting cannot be saved."""
     if store not in STORES:
-        raise SwitchFailed(f"{store or '(none)'} is no store of the knowledge base (qdrant-edge or vault).")
+        raise SwitchFailed(say("kb.switch.unknown", store=store or '(none)'))
     if has_data(state_dir):
-        raise SwitchFailed("The knowledge base has a store here already; a change of store takes everything over "
-                           "and checks it.")
+        raise SwitchFailed(say("kb.switch.there"))
     before = current_store(config)
     if not config.set(SETTING, store):
-        raise SwitchFailed(f"The setting {SETTING} cannot be set to {store}.")
+        raise SwitchFailed(say("kb.switch.setting", setting=SETTING, store=store))
     saver = save or getattr(config, "save_user_config", None)
     if callable(saver) and saver() is False:
         config.set(SETTING, before)
-        raise SwitchFailed("The setting could not be saved to config.yml.")
+        raise SwitchFailed(say("kb.switch.unsaved"))
     record_choice(state_dir, store, "set")
 
 

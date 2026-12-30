@@ -4901,7 +4901,7 @@ kann sie sehen, ausfüllen oder drücken. Auf der Kommandozeile gibt es keine so
 **Fenster in deiner Sprache:** Jedes Fenster, seine Meldungen, seine Dateidialoge und die Statusleiste sind in der
 Sprache, die du gewählt hast. Begriffe, die überall verstanden werden (Build, Target, Token, die Namen von Formaten und
 Lizenzen), bleiben, wie sie sind, ebenso die eigenen Worte eines Servers oder Werkzeugs. Einige Fehler, die aus dem Kern
-des Frameworks kommen, sind noch englisch, zum Beispiel die der Wissensbasis, eines Board-Pakets und des
+des Frameworks kommen, sind noch englisch, zum Beispiel die des Build-Service, eines Board-Bundles und des
 Modell-Archivs.
 
 **Fehler in deiner Sprache:** Ein Fehler erscheint mit einer verständlichen Zusammenfassung in deiner Sprache, dem

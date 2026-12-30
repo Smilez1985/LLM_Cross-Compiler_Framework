@@ -36,6 +36,7 @@ from orchestrator.remote.address import valid_user
 from orchestrator.remote.own_account import ACCOUNT, MODELS
 from orchestrator.runtime.device.launcher import ENGINE_HOME, KEY_REL
 from orchestrator.runtime.server_policy import DEVICE_DEFAULT_PORT, KV_CACHE_TYPES
+from orchestrator.utils.said import say
 
 INSTALL_MODES = ("user", "systemd")
 PORT_RANGE = (1024, 65535)
@@ -58,20 +59,18 @@ class SettingsError(ValueError):
 def check_ssh_user(user: Any) -> str:
     """An account name on the device (no option, no shell character); root is refused."""
     if not valid_user(user, allow_root=True):
-        raise SettingsError("the SSH user must be an account name (letters, digits, '_', '.', '-'; at most 32)")
+        raise SettingsError(say("brd.set.user"))
     if user == "root":
-        raise SettingsError("the runtime never runs as root: use an unprivileged account on the device (on DietPi, "
-                            "for example, dietpi)")
+        raise SettingsError(say("brd.set.root"))
     return user
 
 
 def check_model_path(path: Any) -> str:
     """A model path on the device: letters, digits and ._+/- only, no '..' component, not starting with '-'."""
     if not isinstance(path, str) or not _RE_MODEL.fullmatch(path) or path.startswith("-"):
-        raise SettingsError("the model path on the device may contain letters, digits and ._+/- only and must not "
-                            "start with '-'")
+        raise SettingsError(say("brd.set.model"))
     if ".." in path.split("/") or "//" in path or path.endswith("/"):
-        raise SettingsError("the model path on the device must name a file without '..' or empty parts")
+        raise SettingsError(say("brd.set.model_file"))
     return path
 
 
@@ -114,28 +113,28 @@ class DeploySettings:
 
     def __post_init__(self) -> None:
         if self.install not in INSTALL_MODES:
-            raise SettingsError(f"install must be one of {', '.join(INSTALL_MODES)}")
+            raise SettingsError(say("brd.set.install", known=', '.join(INSTALL_MODES)))
         if self.ssh_user is not None:
             check_ssh_user(self.ssh_user)
         if not isinstance(self.port, int) or isinstance(self.port, bool) or \
                 not PORT_RANGE[0] <= self.port <= PORT_RANGE[1]:
-            raise SettingsError(f"the port must be a number from {PORT_RANGE[0]} to {PORT_RANGE[1]}")
+            raise SettingsError(say("brd.set.port", low=PORT_RANGE[0], high=PORT_RANGE[1]))
         if self.model is not None:
             check_model_path(self.model)
         if self.sudo_confirmed_at is not None and (not isinstance(self.sudo_confirmed_at, str)
                                                    or not _RE_TIMESTAMP.fullmatch(self.sudo_confirmed_at)):
-            raise SettingsError("sudo_confirmed_at must be a UTC time stamp")
+            raise SettingsError(say("brd.set.stamp"))
         if self.kv_cache is not None and self.kv_cache not in KV_CACHE_TYPES:
-            raise SettingsError(f"the KV cache must be one of {', '.join(KV_CACHE_TYPES)} (or automatic)")
+            raise SettingsError(say("brd.set.kv", known=', '.join(KV_CACHE_TYPES)))
         if self.clock_from_pc is not None and self.clock_from_pc not in CLOCK_ANSWERS:
-            raise SettingsError("clock_from_pc must be yes or no")
+            raise SettingsError(say("brd.set.clock"))
         if self.server_account is not None and self.server_account not in SERVER_ACCOUNTS:
-            raise SettingsError(f"the server's account must be one of {', '.join(SERVER_ACCOUNTS)}")
+            raise SettingsError(say("brd.set.account", known=', '.join(SERVER_ACCOUNTS)))
         if self.device_groups is not None and self.device_groups not in CLOCK_ANSWERS:
-            raise SettingsError("device_groups must be yes or no")
+            raise SettingsError(say("brd.set.groups"))
         if self.clock_answered_at is not None and (not isinstance(self.clock_answered_at, str)
                                                    or not _RE_TIMESTAMP.fullmatch(self.clock_answered_at)):
-            raise SettingsError("clock_answered_at must be a UTC time stamp")
+            raise SettingsError(say("brd.set.clock_stamp"))
 
     @property
     def clock_yes(self) -> bool:
@@ -170,10 +169,10 @@ class DeploySettings:
         if not data:
             return cls()
         if not isinstance(data, Mapping):
-            raise SettingsError("the deploy settings are not a mapping")
+            raise SettingsError(say("brd.set.mapping"))
         unknown = sorted(str(k)[:40] for k in data if k not in _FIELDS)
         if unknown:
-            raise SettingsError(f"the deploy settings have unknown fields: {', '.join(unknown)}")
+            raise SettingsError(say("brd.set.unknown", fields=', '.join(unknown)))
         return cls(**{k: data[k] for k in _FIELDS if k in data and data[k] is not None})
 
     def as_dict(self) -> Dict[str, Any]:
@@ -194,14 +193,11 @@ class DeploySettings:
         if self.install == "systemd":
             init = profile.get("INIT_SYSTEM") if profile is not None else None
             if init != "systemd":
-                found.append("the systemd unit needs a device whose probe reports INIT_SYSTEM=systemd (this one "
-                             f"reports {init or 'no init system'}); use the start script (install user) or probe the "
-                             "device again")
+                found.append(say("brd.set.needs_systemd", init=init or say("brd.no_init")))
             if self.sudo_confirmed_at is None:
-                found.append("the systemd unit is written with sudo on the device, which needs your explicit "
-                             "confirmation in the deploy settings (llm-cli device settings ... --install systemd)")
+                found.append(say("brd.set.needs_yes", command="llm-cli device settings ... --install systemd"))
             if self.model is None:
-                found.append("the systemd unit serves one model: set its path on the device with --model")
+                found.append(say("brd.set.needs_model"))
         return found
 
     def kv_choice(self, profile: Any, model_bytes: Optional[int] = None, limits: Any = None) -> KvChoice:

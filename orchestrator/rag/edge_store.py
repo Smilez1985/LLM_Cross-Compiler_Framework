@@ -31,6 +31,7 @@ from orchestrator.utils.helpers import safe_json_load
 from orchestrator.rag.storage_lock import LOCK_SUFFIX, lock_path, remove_tree, storage_lock, try_lock  # noqa: F401
 from orchestrator.rag.store import (DENSE, FORMAT_EDGE, RRF_K, SCHEMA_VERSION, SPARSE, KnowledgeStore, ScoredHit,
                                     StoredRecord)
+from orchestrator.utils.said import say
 
 COLLECTIONS = "collections"
 ALIASES = "aliases.json"
@@ -88,7 +89,7 @@ class EdgeStorage:
 
     def _path(self, name: str) -> Path:
         if not name or "/" in name or "\\" in name or name in (".", "..") or name.startswith("."):
-            raise KnowledgeBaseError(f"'{name}' is not a collection name of this framework.")
+            raise KnowledgeBaseError(say("kb.coll.name", name=name))
         return self.collections_dir / name
 
     def _meta_path(self, name: str) -> Path:
@@ -126,13 +127,12 @@ class EdgeStorage:
         if shard is None:
             path = self._path(name)
             if not path.is_dir():
-                raise KnowledgeBaseError(f"Collection {name} does not exist.")
+                raise KnowledgeBaseError(say("kb.coll.none", name=name))
             try:
                 shard = qe.EdgeShard.load(str(path))
             except Exception as e:
                 if _busy(e):
-                    raise StorageBusy(f"The knowledge base storage {self.root} is in use by another framework "
-                                      "process (GUI, CLI or MCP server). Try again shortly.") from None
+                    raise StorageBusy(say("kb.busy", folder=self.root)) from None
                 raise
             self._shards[name] = shard
         return shard
@@ -141,7 +141,7 @@ class EdgeStorage:
         """Creates a collection (an empty shard with the dense and the BM25 vector and the payload indexes)."""
         path = self._path(name)
         if path.exists():
-            raise KnowledgeBaseError(f"Collection {name} exists already.")
+            raise KnowledgeBaseError(say("kb.coll.exists", name=name))
         path.mkdir(parents=True)
         try:
             shard = qe.EdgeShard.create(str(path), edge_config(dim))
@@ -169,8 +169,7 @@ class EdgeStorage:
         if path.exists():
             remove_tree(path)
         if path.exists():
-            raise KnowledgeBaseError(f"The stored vectors of {name} could not be deleted (a file in their folder is "
-                                     "still open, for example by another program). Close it and try again.")
+            raise KnowledgeBaseError(say("kb.coll.open", name=name))
         try:
             self._meta_path(name).unlink()
         except FileNotFoundError:

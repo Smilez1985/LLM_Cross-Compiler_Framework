@@ -534,7 +534,7 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
         room = knowledge_room() if inp.kind == "knowledge" else None
         if room is not None and not room.fits:  # N13: no snapshot before the import, no import
             from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
-            error = SnapshotNoRoom(room, "the knowledge pack is imported")
+            error = SnapshotNoRoom(room, say("kb.room.pack"))
             raise blocked("snapshot_no_room", str(error), error.next)
         disk = pack_disk(inp.kind, entry.size)
         if disk is not None and not disk.fits:

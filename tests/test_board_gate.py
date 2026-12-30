@@ -21,6 +21,7 @@ from orchestrator.remote.transport import Result, Transport
 from orchestrator.runtime.device import account_removal_sh
 from orchestrator.runtime.device import board_ops, engine_place  # noqa: F401 - defines every board operation
 from orchestrator.runtime.device.launcher import render_systemd_unit
+from orchestrator.utils.said import say
 
 POSIX = pytest.mark.skipif(os.name == "nt" or shutil.which("sh") is None,
                            reason="the gate is a POSIX sh program; Windows runners have no /bin/sh to run it")
@@ -365,7 +366,7 @@ def test_the_upgrade_installs_the_root_helper_also_when_every_command_is_a_login
     monkeypatch.setattr(gate, "install_root_board", root_board)
     notes = board_ops.restrict_key(session, sudo_user="radxa", signer=_signer())
     assert any("root helper and its exact sudo rules are installed" in n for n in notes), notes
-    assert board_ops.KEY_ROOT_NOTE in notes, notes
+    assert say("pair.key_root") in notes, notes
     assert order == [("root-board", True, True)]   # the helper first, then the key's line in its root-owned place
 
 

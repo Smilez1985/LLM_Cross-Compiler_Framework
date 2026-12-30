@@ -21,7 +21,7 @@ from orchestrator.rag.chunking import _FENCE_OPEN
 from orchestrator.rag.embeddings import (FASTEMBED_EXTRA_FILES, Fetch, _FastEmbedBase, approx_tokens,
                                          fastembed_source, machine_resources, register_model)
 from orchestrator.rag.errors import EmbeddingError
-from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.said import redacted, said_of, say
 
 DEFAULT_MIN_SCORE = 0.2  # for cross-encoders without a calibrated floor
 CUT_MARK = "\n[…]"
@@ -71,8 +71,7 @@ def resolve_reranker(model_id: str) -> RerankerSpec:
         if desc["model"].lower() == key.lower():
             return RerankerSpec(model_id=desc["model"], model_file=desc.get("model_file") or "onnx/model.onnx",
                                 size_gb=float(desc.get("size_in_GB") or 0), license=str(desc.get("license") or ""))
-    raise EmbeddingError(f"Unknown reranker '{model_id}'. Use auto, off, one of {', '.join(RERANKER_REGISTRY)} "
-                         "or a model listed by fastembed.TextCrossEncoder.list_supported_models().")
+    raise EmbeddingError(say("kb.rerank.unknown", model=model_id, known=', '.join(RERANKER_REGISTRY)))
 
 
 def select_reranker(setting: str = "auto", providers: Optional[Sequence[str]] = None,
@@ -99,7 +98,7 @@ def select_reranker(setting: str = "auto", providers: Optional[Sequence[str]] = 
 class FastEmbedReranker(_FastEmbedBase):
     """Cross-encoder relevance with FastEmbed's TextCrossEncoder; scores are cached per (model, query, text)."""
 
-    kind = "reranking model"
+    kind = say("kb.rerank.kind")
     # FastEmbed's default of 64 pairs of up to 512 tokens is a memory spike on a 4 GB PC.
     BATCH_SIZE = 8
     CACHE_SIZE = 2048
@@ -147,9 +146,9 @@ class FastEmbedReranker(_FastEmbedBase):
             try:
                 logits = [float(x) for x in model.rerank(query, list(todo.values()), batch_size=self.BATCH_SIZE)]
             except Exception as e:
-                raise EmbeddingError(f"The reranking model {self.model_id} failed: {redact_secrets(str(e))}") from e
+                raise EmbeddingError(say("kb.rerank.failed", model=self.model_id, why=redacted(said_of(e)))) from e
             if len(logits) != len(todo) or not all(math.isfinite(x) for x in logits):
-                raise EmbeddingError(f"{self.model_id} returned unusable rerank scores.")
+                raise EmbeddingError(say("kb.rerank.scores", model=self.model_id))
             with self._cache_lock:
                 for key, logit in zip(todo, logits):
                     known[key] = self._scores[key] = relevance(logit)

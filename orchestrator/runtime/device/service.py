@@ -21,6 +21,7 @@ from orchestrator.remote.errors import RemoteFailure
 from orchestrator.runtime.device.trusted import TrustedDevice
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import joined, said_of, say as sentence
 
 _log = get_logger("DeviceRuntime")
 
@@ -55,7 +56,7 @@ def unreachable(device: TrustedDevice, reason: str, state_dir: Optional[Path] = 
     from orchestrator.remote import reasons
     if state_dir is not None:
         note_reach(state_dir, device, step, reason)
-    return DeviceRuntimeError(f"The device {device.label} cannot be used now ({reason}).",
+    return DeviceRuntimeError(sentence("brd.unusable", label=device.label, reason=reason),
                               code=reasons.TOOL_CODES[reason], next=reasons.AI_NEXT[reason], reason=reason,
                               error=error)
 
@@ -78,13 +79,13 @@ def by_label(text: str, device: TrustedDevice) -> str:
 def _device_said(what: str, device: TrustedDevice, error: Exception) -> DeviceRuntimeError:
     """A failed remote step: the framework's sentence as the message, the device's words (inside the remote error's
     text) as external text, the board named there by its label only (by_label)."""
-    return DeviceRuntimeError(f"{what} on {device.label} failed; the details from the device are kept apart as "
-                              "external text.", code="failed", external_text=[by_label(str(error), device)[:2000]])
+    return DeviceRuntimeError(sentence("brd.device_said", what=what, label=device.label), code="failed",
+                              external_text=[by_label(str(error), device)[:2000]])
 
 
 class Stopped(DeviceRuntimeError):
-    def __init__(self, what: str = "The step"):
-        super().__init__(f"{what} was cancelled.", code="failed")
+    def __init__(self, what: str = sentence("brd.what.step")):
+        super().__init__(sentence("brd.stopped", what=what), code="failed")
 
 
 Say = Callable[[str], None]
@@ -94,7 +95,7 @@ def pinned_source():
     from orchestrator.runtime.catalog import load_catalog
     source = load_catalog().llama_cpp.source
     if source is None:
-        raise DeviceRuntimeError("configs/llama_runtime.yml has no llama_cpp.source (the pinned commit).",
+        raise DeviceRuntimeError(sentence("brd.no_pin"),
                                  code="not_supported", next="Tell the person the installation lacks the pin.")
     return source
 
@@ -111,14 +112,13 @@ def read_key(device: TrustedDevice, state_dir: Path, step: str = "") -> str:
         reason = reasons.reach_code(e)
         if reason:
             raise unreachable(device, reason, state_dir, step, e) from None
-        raise DeviceRuntimeError(f"The host key of {device.label} could not be read ({e.__class__.__name__}).",
+        raise DeviceRuntimeError(sentence("brd.key_read", label=device.label, error=e.__class__.__name__),
                                  code="failed", next="Tell the person; the framework's log has the details.") from None
     fp = check.fingerprint
     if check.status == "changed":
         raise unreachable(device, reasons.HOST_KEY_CHANGED, state_dir, step)
     if not check.known or fp != device.fingerprint:
-        raise DeviceRuntimeError(f"The host key of {device.label} is not the one the person trusted ({fp}); nothing "
-                                 "was done.", code="needs_person",
+        raise DeviceRuntimeError(sentence("brd.key_other", label=device.label, fingerprint=fp), code="needs_person",
                                  next="Tell the person: they must check the device and trust it again in the GUI or "
                                       "the CLI. No tool can accept a changed key.")
     return fp
@@ -150,21 +150,21 @@ def connect(device: TrustedDevice, state_dir: Path, user: str, expect_fingerprin
     if expect_fingerprint != device.fingerprint:
         # the person was shown another key than the one the record holds now: refused after one key read, no login
         read_key(device, state_dir, step)   # refuses a key that is not the trusted one
-        raise DeviceRuntimeError(f"The device {device.label} presents another host key than the one shown; nothing "
-                                 "was done.", code="needs_person", next="Call the tool again.")
+        raise DeviceRuntimeError(sentence("brd.key_shown",
+                                     label=device.label), code="needs_person", next="Call the tool again.")
     options: Dict[str, Any] = {} if wait_seconds is None else {"wait_seconds": wait_seconds}
     session = RemoteSession(Endpoint(device.host, device.port), user, Path(state_dir), credentials=KeyOnly(),
                             expect_fingerprint=expect_fingerprint, cancel=cancel, on_event=on_event, **options)
     try:
         session.open()
     except SessionStopped:
-        raise Stopped("The contact with the device") from None
+        raise Stopped(sentence("brd.what.contact")) from None
     except SessionFailure as failed:
         check, e = session.last_check, failed.error
         if failed.kind == "key_read":   # unreachable, no SSH server, no paramiko
             if failed.reason:
                 raise unreachable(device, failed.reason, state_dir, step, e) from None
-            raise DeviceRuntimeError(f"The host key of {device.label} could not be read ({e.__class__.__name__}).",
+            raise DeviceRuntimeError(sentence("brd.key_read", label=device.label, error=e.__class__.__name__),
                                      code="failed", next="Tell the person; the framework's log has the details.") \
                 from None
         if failed.kind == "key_changed":
@@ -175,8 +175,8 @@ def connect(device: TrustedDevice, state_dir: Path, user: str, expect_fingerprin
         if reason is not None and reason != reasons.AUTH_FAILED:
             raise unreachable(device, reason, state_dir, step, e) from None
         note_reach(state_dir, device, step, reasons.AUTH_FAILED)
-        raise DeviceRuntimeError(f"The framework's SSH key does not log in to {device.label} as {user} "
-                                 f"({(e or failed).__class__.__name__}).", code="needs_person",
+        raise DeviceRuntimeError(sentence("brd.key_login", label=device.label, user=user,
+                                     error=(e or failed).__class__.__name__), code="needs_person",
                                  reason=reasons.AUTH_FAILED,
                                  next="Ask the person to pair the device once with 'llm-cli deploy run' or "
                                       "'llm-cli scan --device' (they enter the password there).") from None
@@ -226,9 +226,9 @@ def probe(device: TrustedDevice, state_dir: Path, expect_fingerprint: str, *,
         try:
             result = probe_over_ssh(session)
         except RemoteProbeError as e:
-            raise _device_said("The probe", device, e) from None
+            raise _device_said(sentence("brd.what.probe"), device, e) from None
         except (SessionFailure, SessionStopped) as e:
-            raise _session_failed(device, e, state_dir, "probe", "The probe", cancel) from None
+            raise _session_failed(device, e, state_dir, "probe", sentence("brd.what.probe"), cancel) from None
     finally:
         session.close()
     store = ProfileStore(state_dir)
@@ -257,8 +257,7 @@ def device_profile(state_dir: Path, device: TrustedDevice):
     except ProfileError:
         profile = None
     if profile is None:
-        raise DeviceRuntimeError(f"There is no hardware probe of {device.label} yet, so its runtime cannot be "
-                                 "planned.", code="missing_information",
+        raise DeviceRuntimeError(sentence("brd.no_probe", label=device.label), code="missing_information",
                                  next="Probe it first with probe_remote_device (or the person runs 'llm-cli scan "
                                       "--device').")
     return profile
@@ -271,16 +270,17 @@ def deploy_settings(state_dir: Path, device: TrustedDevice, profile: Any):
     try:
         settings = DeploySettings.from_dict(ProfileStore(state_dir).load_deploy_settings(device.device_id))
     except (SettingsError, ValueError) as e:
-        raise DeviceRuntimeError(f"The deploy settings of {device.label} cannot be used: {e}", code="needs_person",
+        raise DeviceRuntimeError(sentence("brd.settings_bad", label=device.label, why=said_of(e)), code="needs_person",
                                  next="Ask the person to set them again with 'llm-cli device settings'.") from None
     if settings.ssh_user is None:
         settings = settings.changed(ssh_user=device.user) if device.user != "root" else settings
     if settings.ssh_user is None:
-        raise DeviceRuntimeError(f"No unprivileged SSH user is set for {device.label}.", code="needs_person",
+        raise DeviceRuntimeError(sentence("brd.no_user", label=device.label), code="needs_person",
                                  next="Ask the person to set one with 'llm-cli device settings DEVICE --user NAME'.")
     problems = settings.problems(profile)
     if problems:
-        raise DeviceRuntimeError(f"The deploy settings of {device.label} cannot be deployed: " + "; ".join(problems),
+        raise DeviceRuntimeError(sentence("brd.settings_undeployable", label=device.label,
+                                     why=joined(problems, by="semicolon")),
                                  code="needs_person", next="Ask the person to change them with 'llm-cli device "
                                                            "settings'.")
     return settings
@@ -294,7 +294,7 @@ def plan_facts(state_dir: Path, profile: Any) -> DevicePlanFacts:
     try:
         plan = plan_runtime(profile)
     except PlanError as e:
-        raise DeviceRuntimeError(f"No device runtime can be planned for this device: {e}", code="not_supported") \
+        raise DeviceRuntimeError(sentence("brd.no_plan", why=said_of(e)), code="not_supported") \
             from None
     return DevicePlanFacts(build_id=plan.build_id, built=BuildStore(state_dir).find(plan) is not None,
                            source_cached=cached_source(pinned_source(), state_dir) is not None,
@@ -318,27 +318,26 @@ def ensure_build(state_dir: Path, device: TrustedDevice, profile: Any, expect_bu
     from orchestrator.runtime.device.package import PackageError
     plan = steps.plan_runtime(profile)
     if plan.build_id != expect_build_id:
-        raise DeviceRuntimeError("The device's runtime plan changed after the person was asked (its probe, the pin or "
-                                 "the recipe changed); nothing was done.", code="failed", next="Call the tool again.")
+        raise DeviceRuntimeError(sentence("brd.plan_changed"), code="failed", next="Call the tool again.")
 
     def on_step(kind: str, _build: Any) -> None:
         if kind == "fetch":
-            say("fetching the pinned llama.cpp source")
+            say(sentence("brd.do.source"))
         elif kind == "build":
-            say(f"building llama.cpp for {device.label} in the builder container")
+            say(sentence("brd.do.build", label=device.label))
 
     try:
         built = steps.build_runtime(state_dir, device.device_id, profile, plan, pinned_source(), jobs=jobs,
                                     mirror=mirror, on_step=on_step, log=say, cancelled=cancelled, reuse_package=True,
                                     settings=config, ai_started=ai_started)
     except SourceError as e:
-        raise DeviceRuntimeError(f"The pinned llama.cpp source: {e}", code="failed") from None
+        raise DeviceRuntimeError(sentence("brd.source", why=said_of(e)), code="failed") from None
     except (BuildFailed, StoreError) as e:
-        raise DeviceRuntimeError(f"The device runtime could not be built: {e}", code="failed") from None
+        raise DeviceRuntimeError(sentence("brd.build", why=said_of(e)), code="failed") from None
     except PackageError as e:
-        raise DeviceRuntimeError(f"The device runtime could not be packaged: {e}", code="failed") from None
+        raise DeviceRuntimeError(sentence("brd.pack", why=said_of(e)), code="failed") from None
     except steps.BuildCancelled:
-        raise Stopped("The build") from None
+        raise Stopped(sentence("brd.what.build")) from None
     return built.builds, built.build, built.packaged
 
 
@@ -372,7 +371,7 @@ def deploy(state_dir: Path, device: TrustedDevice, profile: Any, settings: Any, 
 
     def check_cancel() -> None:
         if cancelled():
-            raise Stopped("The deploy")
+            raise Stopped(sentence("brd.what.deploy"))
 
     # the AI's hooks: its own login only; the root refusal stays deploy_runtime's (the device's words, as before)
     # signer: the framework's board signer (board_ops.resolve_signer: a BoardSigner or a callable that looks it up),
@@ -384,7 +383,7 @@ def deploy(state_dir: Path, device: TrustedDevice, profile: Any, settings: Any, 
                                          packaged=packaged, source=source,
                                          arch=str(build.plan.get("target", {}).get("arch") or profile.arch))
     except RemoteError as e:
-        raise _session_failed(device, e, state_dir, "runtime_deploy", "The deploy", cancel) from None
+        raise _session_failed(device, e, state_dir, "runtime_deploy", sentence("brd.what.deploy"), cancel) from None
     outcome = flow.outcome
     result, report, ok = outcome.result, outcome.report, outcome.ok
     # every older build stays on the board (round 5 f): only their number reaches the caller, never their folders
@@ -417,10 +416,10 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
     devices = DeviceRuntimeStore(state_dir, device.device_id)
     record = devices.record()
     if not record:
-        raise DeviceRuntimeError(f"No runtime is deployed to {device.label} yet.", code="missing_information",
+        raise DeviceRuntimeError(sentence("brd.not_deployed", label=device.label), code="missing_information",
                                  next="Deploy it first with deploy_device_runtime.")
     if settings.model is None:
-        raise DeviceRuntimeError(f"No model on {device.label} is named for the benchmark.", code="needs_person",
+        raise DeviceRuntimeError(sentence("brd.no_model", label=device.label), code="needs_person",
                                  next="Ask the person to name one with 'llm-cli device settings DEVICE --model PATH'.")
     stored = BuildStore(state_dir).get(record["build_id"])
     plan_verify = (stored.plan.get("verify") if stored else None) or {}
@@ -432,25 +431,22 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
         try:
             facts = read_facts(shell)
             if facts.uid == 0:
-                raise DeviceRuntimeError("The SSH user on the device is root; the checks run as an unprivileged user "
-                                         "only.", code="needs_person",
+                raise DeviceRuntimeError(sentence("brd.root_checks"), code="needs_person",
                                          next="Ask the person to set an unprivileged user in the deploy settings.")
             try:
                 path = check_model_path(settings.model_on_device(facts.models_home))
             except SettingsError as e:
-                raise DeviceRuntimeError(f"The model path in the deploy settings cannot be used: {e}",
+                raise DeviceRuntimeError(sentence("brd.model_bad", why=said_of(e)),
                                          code="needs_person") from None
             digest = model_sha256(shell, path)
             if digest is None:
-                raise DeviceRuntimeError(f"There is no readable model at the path the deploy settings name on "
-                                         f"{device.label}.", code="missing_information",
+                raise DeviceRuntimeError(sentence("brd.model_unread", label=device.label), code="missing_information",
                                          next="Ask the person to copy the model there or change the setting.")
             # the same catalog check as the CLI's and the Boards window's benchmark (steps.choose_bench_model)
             trusted = digest in steps.catalog_model_digests()
             if not trusted:
                 if not allow_untrusted:
-                    raise DeviceRuntimeError("The model on the device is not a catalog model and running it was not "
-                                             "approved; nothing was loaded.", code="declined")
+                    raise DeviceRuntimeError(sentence("brd.model_untrusted"), code="declined")
                 if consent is not None:
                     consent(digest)  # raises when the consent cannot be written: nothing runs then
             report = verify_on_device(shell, home=facts.home, plan_verify=plan_verify,
@@ -459,7 +455,7 @@ def benchmark(state_dir: Path, device: TrustedDevice, profile: Any, settings: An
                                       measure=steps.measure_request(settings, record["build_id"], digest),
                                       place=RuntimePlace.of_record(facts.home, record), served_model=path)
         except RemoteError as e:
-            raise _session_failed(device, e, state_dir, "benchmark", "The checks", cancel) from None
+            raise _session_failed(device, e, state_dir, "benchmark", sentence("brd.what.checks"), cancel) from None
     finally:
         client.close()
     record.update({"verification": report.as_dict(), "verified_at": report_time()})

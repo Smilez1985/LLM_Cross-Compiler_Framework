@@ -26,6 +26,7 @@ from orchestrator.runtime.device.own_sign_in import OwnSignIn, SetUpFailed
 from orchestrator.utils import ssh_trust
 from orchestrator.utils.actors import confirm_channel
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import said_of
 
 logger = logging.getLogger(__name__)
 ACCOUNT = own_account.ACCOUNT
@@ -127,7 +128,7 @@ def _make(state_dir: Path, bundle: gate.GateBundle, *, tier: str, host: str, por
     try:
         own = steps()
     except SetUpFailed as failed:
-        _say(chooser, "pairing.own.failed", account=ACCOUNT, user=user, reason=str(failed))
+        _say(chooser, "pairing.own.failed", account=ACCOUNT, user=user, reason=said_of(failed))
         return None
     text = ui_text("pairing.own.password", chooser.lang, account=ACCOUNT)
     if own.memory_only:
@@ -135,7 +136,7 @@ def _make(state_dir: Path, bundle: gate.GateBundle, *, tier: str, host: str, por
     chooser.show_password(text, own.password)
     _say(chooser, "pairing.own.done", account=ACCOUNT, user=user)
     if own.left:
-        _say(chooser, "pairing.own.left", user=user, reason=gate.SETUP_REASONS.get(own.left, own.left))
+        _say(chooser, "pairing.own.left", user=user, reason=gate.reason_text(own.left))
     return own
 
 

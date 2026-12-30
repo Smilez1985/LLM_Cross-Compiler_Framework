@@ -33,6 +33,7 @@ from typing import Any, Callable, Dict, List, Literal, Optional
 from orchestrator.rag.corrections import CORRECTED_MAX, GROUND_MAX, WRONG_MAX
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.file_lock import file_lock
+from orchestrator.utils.said import said_of, say
 
 FILE_NAME = "knowledge_corrections.json"
 MAX_RECORDS = 2000
@@ -93,8 +94,7 @@ def _private(text: str, what: str) -> None:
     from orchestrator.Core.ditto_archive import private_reason
     reason = private_reason(text)
     if reason:
-        raise CorrectionError(f"The {what} {reason[3:]}; nothing is stored that names this computer, a person or a "
-                              "secret.")
+        raise CorrectionError(say("kb.fix.private", what=what, why=reason))
 
 
 def check_words(wrong: Any, corrected: Any, ground: Any) -> tuple:
@@ -103,21 +103,21 @@ def check_words(wrong: Any, corrected: Any, ground: Any) -> tuple:
     wrong, corrected = str(wrong or ""), str(corrected or "")
     ground = _one_line(ground, GROUND_MAX + 1)
     if not wrong.strip():
-        raise CorrectionError("The wrong words are empty: copy them exactly from the excerpt.")
+        raise CorrectionError(say("kb.fix.wrong_empty"))
     if not corrected.strip():
-        raise CorrectionError("The corrected words are empty.")
+        raise CorrectionError(say("kb.fix.right_empty"))
     if wrong == corrected:
-        raise CorrectionError("The corrected words are the same as the wrong ones.")
+        raise CorrectionError(say("kb.fix.same"))
     if len(wrong) > WRONG_MAX:
-        raise CorrectionError(f"The wrong words are longer than {WRONG_MAX} characters: name the one wrong statement.")
+        raise CorrectionError(say("kb.fix.wrong_long", max=WRONG_MAX))
     if len(corrected) > CORRECTED_MAX:
-        raise CorrectionError(f"The corrected words are longer than {CORRECTED_MAX} characters.")
+        raise CorrectionError(say("kb.fix.right_long", max=CORRECTED_MAX))
     if not ground:
-        raise CorrectionError("A correction needs its ground: why the statement is wrong.")
+        raise CorrectionError(say("kb.fix.ground"))
     if len(ground) > GROUND_MAX:
-        raise CorrectionError(f"The ground is longer than {GROUND_MAX} characters: one or two sentences.")
-    _private(corrected, "corrected text")
-    _private(ground, "ground")
+        raise CorrectionError(say("kb.fix.ground_long", max=GROUND_MAX))
+    _private(corrected, say("kb.fix.what_corrected"))
+    _private(ground, say("kb.fix.what_ground"))
     return wrong, corrected, ground
 
 
@@ -159,7 +159,7 @@ class KnowledgeCorrections:
         except FileNotFoundError:
             return []
         except (OSError, ValueError) as e:
-            raise CorrectionError(f"The list of corrections cannot be read ({type(e).__name__}); nothing changed.") \
+            raise CorrectionError(say("kb.fix.list", error=type(e).__name__)) \
                 from None
         items = data.get("corrections") if isinstance(data, dict) else None
         return [r for r in items if isinstance(r, dict) and str(r.get("id", "")).startswith(ID_PREFIX)] \
@@ -200,14 +200,13 @@ class KnowledgeCorrections:
     def _rag(self) -> Any:
         rag = self._rag_source()
         if rag is None:
-            raise CorrectionError("The knowledge base is switched off (setting enable_rag_knowledge); nothing can be "
-                                  "corrected in it.")
+            raise CorrectionError(say("kb.fix.off"))
         return rag
 
     def _archive(self) -> Any:
         archive = self._archive_source()
         if archive is None:
-            raise CorrectionError("Ditto's archive is not available.")
+            raise CorrectionError(say("kb.fix.no_archive"))
         return archive
 
     # --- an excerpt ----------------------------------------------------------------------------------------------
@@ -219,16 +218,14 @@ class KnowledgeCorrections:
         rag = self._rag()
         entry = rag.find_source(source_id)
         if entry is None:
-            raise CorrectionError(f"There is no knowledge source '{source_id}'.")
+            raise CorrectionError(say("kb.fix.no_source", id=source_id))
         found = rag.excerpt(entry["source"], int(chunk_index))
         if found is None:
-            raise CorrectionError(f"The source has no excerpt {chunk_index}; read it with read_knowledge_source.")
+            raise CorrectionError(say("kb.fix.no_excerpt", index=chunk_index))
         if found["correction"]:
-            raise CorrectionError(f"This excerpt carries a correction already ({found['correction'].get('id', '')}); "
-                                  "the person undoes it first, then propose the whole correction.")
+            raise CorrectionError(say("kb.fix.there_person", id=found['correction'].get('id', '')))
         if wrong not in found["content"]:
-            raise CorrectionError("The excerpt does not hold the wrong words exactly as given: copy them from the "
-                                  "excerpt (read_knowledge_source).")
+            raise CorrectionError(say("kb.fix.not_exact"))
         return ExcerptPlan(entry["source"], int(chunk_index), found["point_id"], found["section"], found["content"],
                            wrong, corrected, ground)
 
@@ -243,7 +240,7 @@ class KnowledgeCorrections:
         try:
             self._rag().correct_excerpt(plan.point_id, plan.content, correction)
         except KnowledgeBaseError as e:
-            raise CorrectionError(str(e)) from None
+            raise CorrectionError(said_of(e)) from None
         record = {"id": cid, "kind": "excerpt", "state": "applied", "source": plan.source,
                   "chunk_index": plan.chunk_index, "point_id": plan.point_id, "section": plan.section,
                   "wrong": plan.wrong, "corrected": plan.corrected, "ground": plan.ground, "entry": entry_id,
@@ -268,31 +265,30 @@ class KnowledgeCorrections:
         from orchestrator.rag.errors import KnowledgeBaseError
         from orchestrator.schemas.archive import valid_evidence
         if action not in ARCHIVE_ACTIONS:
-            raise CorrectionError("An archive entry is deleted or corrected (action delete or correct).")
+            raise CorrectionError(say("kb.fix.action"))
         ground = _one_line(ground, GROUND_MAX + 1)
         if not ground:
-            raise CorrectionError("A correction needs its ground: why the entry is wrong.")
+            raise CorrectionError(say("kb.fix.ground_entry"))
         if len(ground) > GROUND_MAX:
-            raise CorrectionError(f"The ground is longer than {GROUND_MAX} characters: one or two sentences.")
-        _private(ground, "ground")
+            raise CorrectionError(say("kb.fix.ground_long", max=GROUND_MAX))
+        _private(ground, say("kb.fix.what_ground"))
         archive = self._archive()
         try:
             entry = archive.get(archive.resolve_id(str(entry_id or "")))
         except (ArchiveError, KnowledgeBaseError) as e:
-            raise CorrectionError(f"The archive cannot be read: {e}") from None
+            raise CorrectionError(say("kb.fix.archive_unread", why=said_of(e))) from None
         if entry is None or entry.kind != "entry":
-            raise CorrectionError(f"There is no archive entry '{entry_id}' (a copy is not corrected; the person "
-                                  "undoes a replacement in the archive window).")
+            raise CorrectionError(say("kb.fix.no_entry", id=entry_id))
         if action == "delete":
             return ArchivePlan(entry, action, ground=ground)
         text = _one_line(sentence, 1000)
         if not str(value or "").strip() or not text:
-            raise CorrectionError("A corrected entry needs its value and one plain sentence that states it.")
-        _private(text, "sentence")
+            raise CorrectionError(say("kb.fix.value"))
+        _private(text, say("kb.fix.what_sentence"))
         public = tuple(s for s in dict.fromkeys(sources or []) if isinstance(s, str) and s.startswith("https://")
                        and valid_evidence(s))
         if not public:
-            raise CorrectionError("A corrected entry needs at least one public https source for its value.")
+            raise CorrectionError(say("kb.fix.source"))
         return ArchivePlan(entry, action, str(value).strip(), text, public, ground)
 
     def apply_archive(self, plan: ArchivePlan, proposed_by: str) -> Dict[str, Any]:
@@ -304,7 +300,7 @@ class KnowledgeCorrections:
         archive, now, cid = self._archive(), self._clock(), self.new_id()
         current = archive.get(plan.entry.id)
         if current is None or current.model_dump() != plan.entry.model_dump():
-            raise CorrectionError("The archive entry changed since it was shown; nothing was changed.")
+            raise CorrectionError(say("kb.fix.entry_changed"))
         record = {"id": cid, "kind": "archive", "state": "applied", "action": plan.action,
                   "entry_id": plan.entry.id, "key": plan.entry.key, "wrong": plan.entry.text,
                   "corrected": plan.sentence, "value": plan.value, "sources": list(plan.sources),
@@ -320,7 +316,7 @@ class KnowledgeCorrections:
             made = sorted(c.id for c in archive.copies(plan.entry.key) if c.id not in copies)
         except (ArchiveError, KnowledgeBaseError) as e:
             self._drop(cid)
-            raise CorrectionError(str(e)) from None
+            raise CorrectionError(said_of(e)) from None
         if made:   # the copy of the person's confirmed text the correction kept: Undo removes it again
             self._set(cid, copies=made)
             record["copies"] = made
@@ -360,28 +356,28 @@ class KnowledgeCorrections:
         from orchestrator.Core.ditto_archive import ArchiveError
         from orchestrator.rag.errors import KnowledgeBaseError
         if not is_person(actor):
-            raise PermissionError("Only the person undoes a correction, in the GUI or at a terminal.")
+            raise PermissionError(say("kb.fix.undo_person"))
         record = self.get(correction_id)
         if record is None:
-            raise CorrectionError(f"There is no correction '{correction_id}'.")
+            raise CorrectionError(say("kb.fix.none", id=correction_id))
         if record.get("state") != "applied":
-            raise CorrectionError(f"The correction is {record.get('state')}: there is nothing to undo.")
+            raise CorrectionError(say("kb.fix.state", state=record.get('state')))
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so the correction was not undone.")
+            raise RuntimeError(say("kb.fix.undo_no_audit"))
         try:
             audit.record(actor, UNDO_EVENT, "framework", "person", "ok", approved=True,
                          arguments={"correction": correction_id, "kind": record.get("kind"),
                                     "where": record.get("source") or record.get("key") or ""},
                          detail="The person undid a correction of the knowledge base or the archive.")
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the undo; the correction was not undone.") from None
+            raise RuntimeError(say("kb.fix.undo_unrecorded")) from None
         try:
             if record.get("kind") == "excerpt":
                 self._rag().undo_excerpt_correction(str(record.get("point_id") or ""), correction_id)
             else:
                 self._archive().restore(record.get("before") or {}, copies=list(record.get("copies") or []))
         except (ArchiveError, KnowledgeBaseError) as e:
-            raise CorrectionError(str(e)) from None
+            raise CorrectionError(said_of(e)) from None
         self._set(correction_id, state="undone", undone_at=self._clock(), undone_by=actor)
         return {**record, "state": "undone"}
 

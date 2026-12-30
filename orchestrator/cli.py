@@ -41,6 +41,7 @@ if TYPE_CHECKING:  # annotations only: imported where first used (see _LAZY)
 # ============================================================================
 
 from orchestrator import __version__  # noqa: E402
+from orchestrator.utils.said import say
 
 # Lazy loading: the framework, the build engine and the other managers are imported where a command first uses
 # them, not here, so `llm-cli --help` and the commands that need no framework start fast. The names stay
@@ -9101,7 +9102,7 @@ def knowledge_remove_private(ctx: FrameworkContext, source: str, yes: bool):
         console.print("Nothing was changed.")
         return
     if not rag.release_holder(OWN_HOLDER, sources=lambda name: name == label):
-        console.print(f"[red]{escape(str(rag.last_error or 'It could not be removed.'))}[/red]")
+        console.print(f"[red]{escape(str(rag.last_error or say('kb.sources.not_removed')))}[/red]")
         sys.exit(1)
     console.print("[green]Removed. The file you saved was not touched.[/green]")
 
@@ -9637,7 +9638,7 @@ def library_delete(ctx: FrameworkContext, names):
         for row in [r for r in rows if r.kind == "archive"]:
             plan = lib.archive_deletion(fm, row)
             if plan is None:
-                raise PlanChanged("the list of model archives")
+                raise PlanChanged(say("kb.del.list_archives"))
             accepted = confirm_deletion(plan, title="Delete a model archive", again="llm-cli models delete")
             if accepted is not None:
                 from orchestrator.Core import model_archive
@@ -9646,7 +9647,7 @@ def library_delete(ctx: FrameworkContext, names):
         for row in [r for r in rows if r.kind == "f16"]:
             plan = lib.f16_deletion(fm, row)
             if plan is None:
-                raise PlanChanged("the list of F16 intermediates")
+                raise PlanChanged(say("kb.del.list_f16"))
             accepted = confirm_deletion(plan, title="Delete a kept F16 intermediate", again="llm-cli models delete")
             if accepted is not None:
                 from orchestrator.Core.f16_cache import F16Cache
@@ -11688,7 +11689,7 @@ def _tier_chooser(ctx: Optional[FrameworkContext] = None):
                                   default=len(offer.choices))
             choice = offer.choices[number - 1]
             if key_tiers.is_weaker(choice):
-                console.print(f"[yellow]Weaker protection: {escape(key_tiers.TIER_TEXTS[choice])}.[/yellow]")
+                console.print(f"[yellow]Weaker protection: {escape(key_tiers.tier_text(choice))}.[/yellow]")
                 if not click.confirm("Use it anyway?", default=False):
                     return key_tiers.TIER_PLAIN_LOGIN
             return choice
@@ -11727,8 +11728,8 @@ def _tier_chooser(ctx: Optional[FrameworkContext] = None):
 
 
 def _setup_reason(word: str) -> str:
-    from orchestrator.remote.gate import SETUP_REASONS
-    return SETUP_REASONS.get(word, word)
+    from orchestrator.remote.gate import reason_text
+    return reason_text(word)
 
 
 def _open_device(state_dir: Path, device_id: str, host: str, port: int, user: str, password: Optional[str],
@@ -12463,7 +12464,7 @@ def device_package_preload_take(ctx: FrameworkContext, device_name: str, archive
         else:
             manifest = board_packages.take_preload(session, state_dir, device_id, Path(archive), scope, via="cli",
                                                    audit=_device_audit(ctx, state_dir),
-                                                   say=lambda text: console.print(escape(text)))
+                                                   tell=lambda text: console.print(escape(text)))
     except (board_packages.PackageError, OSError) as e:
         console.print(f"[red]{escape(str(e))}[/red]")
         sys.exit(1)

@@ -628,7 +628,7 @@ def test_the_switch_never_runs_pacman_sy_and_says_when_the_database_is_missing()
     body = str(gate.script("openssh-install", "pacman", "2222"))
     assert "pacman -Sy" not in body and "no no-package-db" in body
     assert body.index("no-package-db") < body.index(openssh_switch.INSTALL_COMMANDS["pacman"])
-    assert "pacman -Syu" in openssh_switch.SWITCH_REASONS["no-package-db"]
+    assert "pacman -Syu" in openssh_switch.switch_text("no-package-db")
 
 
 def test_the_install_may_run_long_and_a_silent_board_is_told_plainly():
@@ -665,7 +665,7 @@ def test_a_failed_switch_names_its_own_reason_and_does_not_claim_nothing_changed
                          host="board.example.com", user="dietpi")
         text = str(failed.value)
         assert failed.value.reason == reason
-        assert openssh_switch.SWITCH_REASONS[reason] in text, text
+        assert openssh_switch.switch_text(reason) in text, text
         assert "Match block" not in text and "nothing on the board changed" not in text
         assert "Dropbear" in text
 

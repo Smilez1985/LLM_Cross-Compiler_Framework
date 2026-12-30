@@ -25,6 +25,7 @@ from orchestrator.remote import gate
 from orchestrator.remote.transport import read_limited as _read_limited, sh_command
 from orchestrator.runtime.device import board_ops  # noqa: F401 - defines the probe's operations
 from orchestrator.runtime.profile import HardwareProfile, ProfileError, load_schema, parse_profile
+from orchestrator.utils.said import said_of, say
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts"
 # The Python probe also ships inside the package (a byte-identical copy of scripts/hardware_probe.py).
@@ -82,7 +83,7 @@ def _exec_once(client, command: str, stdin_data: Optional[bytes], timeout: float
     data = _read_limited(stdout, limit)
     if len(data) > limit:
         stdout.channel.close()
-        raise RemoteProbeError(f"the device sent more than {limit} bytes")
+        raise RemoteProbeError(say("pair.probe.too_much", limit=limit))
     status = stdout.channel.recv_exit_status()
     if verb and status == gate.REFUSED_STATUS and stderr is not None:
         try:
@@ -104,9 +105,9 @@ def _exec(target, command: str, stdin_data: Optional[bytes], timeout: float, lim
         # the client of the session's current login, looked up at each try
         return session.resumable(lambda: _exec_once(session.client, command, stdin_data, timeout, limit, session))
     except (socket.timeout, TimeoutError):
-        raise RemoteProbeError(f"no answer within {timeout:.0f} s") from None
+        raise RemoteProbeError(say("pair.probe.timeout", seconds=f"{timeout:.0f}")) from None
     except (OSError, EOFError) as e:
-        raise RemoteProbeError(f"the SSH connection failed: {e}") from None
+        raise RemoteProbeError(say("pair.probe.lost", error=said_of(e))) from None
 
 
 def device_python(client, timeout: float = 30.0) -> Optional[Tuple[int, int]]:
@@ -122,14 +123,14 @@ def _run_probe(client, command: str, script: Path, timeout: float, limit: int) -
     try:
         source = script.read_bytes()
     except OSError as e:
-        raise RemoteProbeError(f"{script.name} is missing from this installation: {e.strerror or e}") from None
+        raise RemoteProbeError(say("pair.probe.missing", script=script.name, error=e.strerror or e)) from None
     status, out = _exec(client, command, source, timeout, limit)
     if status != 0:
-        raise RemoteProbeError(f"{script.name} exited with status {status}")
+        raise RemoteProbeError(say("pair.probe.status", script=script.name, status=status))
     try:
         return parse_profile(out)
     except ProfileError as e:
-        raise RemoteProbeError(f"{script.name} sent a file the framework cannot read: {e}") from None
+        raise RemoteProbeError(say("pair.probe.unreadable", script=script.name, error=said_of(e))) from None
 
 
 def probe_over_ssh(client, scripts_dir: Optional[Path] = None, timeout: float = 180.0) -> RemoteProbeResult:

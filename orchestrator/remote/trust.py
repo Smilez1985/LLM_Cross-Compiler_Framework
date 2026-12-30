@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from orchestrator.remote.address import Endpoint
+from orchestrator.utils.said import say
 
 # A host key fingerprint as fingerprint() prints it (the device ID derives from it).
 FINGERPRINT = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$", re.ASCII)
@@ -78,10 +79,7 @@ class UnknownHostKey(HostKeyError):
 
 class HostKeyChanged(HostKeyError):
     def __init__(self, host: str, port: int):
-        super().__init__(
-            f"The host key of {Endpoint(host, port).display} has CHANGED. This can be a reinstalled device - or "
-            f"someone in between. Check the device, then remove its line from the framework's known_hosts file to "
-            f"trust it again.")
+        super().__init__(say("pair.host_key_changed", address=Endpoint(host, port).display))
 
 
 class KeyTextError(ValueError):
@@ -278,7 +276,7 @@ def presented_key_through_openssh(state_dir: Path, endpoint: Endpoint, *, progra
     import tempfile
     from orchestrator.remote import transport
     if shutil.which(program) is None:
-        raise OSError("this computer has no OpenSSH client (ssh), which a board behind a jump host needs")
+        raise OSError(say("pair.key.no_client"))
     with tempfile.TemporaryDirectory(prefix="llmcf-keyscan-") as scratch:
         known = Path(scratch) / "known_hosts"
         known.touch()
@@ -296,8 +294,7 @@ def presented_key_through_openssh(state_dir: Path, endpoint: Endpoint, *, progra
         return key
     if "Host key verification failed" in said:
         raise JumpHostNotTrusted(endpoint.host)
-    raise OSError(f"the key of {endpoint.host} could not be read through its jump host "
-                  "(the jump host or the board cannot be reached)")
+    raise OSError(say("pair.key.jump", host=endpoint.host))
 
 
 def _first_key(text: str) -> Any:
@@ -317,29 +314,28 @@ def parse_public_key(text: str) -> Any:
     authorized_keys options or commands in front of it. KeyTextError otherwise."""
     text = text if isinstance(text, str) else ""
     if len(text) > MAX_KEY_TEXT:
-        raise KeyTextError("The pasted text is too long for a host key.", "not_a_key")
+        raise KeyTextError(say("pair.key.long"), "not_a_key")
     lines = [line.strip() for line in text.splitlines()]
     lines = [line for line in lines if line and not line.startswith("#")]
     if not lines:
-        raise KeyTextError("No host key was pasted.", "empty")
+        raise KeyTextError(say("pair.key.empty"), "empty")
     if len(lines) > 1:
-        raise KeyTextError("The pasted text holds more than one line; paste the one key line.", "several")
+        raise KeyTextError(say("pair.key.lines"), "several")
     found = _KEY_LINE.fullmatch(lines[0])
     if found is None:
-        raise KeyTextError("The pasted text is not an SSH host key line (for example the line of the board's "
-                           "/etc/ssh/ssh_host_ed25519_key.pub).", "not_a_key")
+        raise KeyTextError(say("pair.key.no_line"), "not_a_key")
     if found["comment"] and _SECOND_KEY.search(found["comment"]):
-        raise KeyTextError("The pasted line holds more than one key; paste the one key line.", "several")
+        raise KeyTextError(say("pair.key.several"), "several")
     from orchestrator.remote import transport
     paramiko = transport.paramiko_module()
     if paramiko is None:
-        raise KeyTextError("Reading a host key needs the 'paramiko' package.", "no_paramiko")
+        raise KeyTextError(say("pair.key.no_paramiko"), "no_paramiko")
     try:
         key = paramiko.PKey.from_type_string(found["type"], base64.b64decode(found["blob"], validate=True))
     except (binascii.Error, Exception) as e:  # noqa: BLE001 - bad base64, or whatever the key parser raises
-        raise KeyTextError(f"The pasted host key cannot be read ({e.__class__.__name__}).", "not_a_key") from None
+        raise KeyTextError(say("pair.key.unreadable", error=e.__class__.__name__), "not_a_key") from None
     if key.get_name() != found["type"]:
-        raise KeyTextError("The pasted key data is of another type than its line says.", "not_a_key")
+        raise KeyTextError(say("pair.key.other_type"), "not_a_key")
     return key
 
 

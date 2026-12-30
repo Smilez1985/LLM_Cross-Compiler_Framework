@@ -101,22 +101,22 @@ def _weaker_keys(store, boards, mode: str = "private") -> List[Finding]:
     an unrestricted key from an earlier pairing, or no key at all), from the tier recorded at their pairing or last
     verify: named with what it means and the way up. Mojo reads only the record. In enterprise `mode` a tier that mode
     refuses (a board paired in private mode before the person switched) is a warning that says so."""
-    from orchestrator.remote.key_tiers import (TIER_PLAIN_LOGIN, TIER_TEXTS, TIER_UNRESTRICTED, UPGRADE_TEXT, allowed,
-                                               is_weaker)
+    from orchestrator.remote.key_tiers import (TIER_PLAIN_LOGIN, TIER_UNRESTRICTED, allowed, is_weaker, tier_text,
+                                               upgrade_text)
     findings = []
     for device in boards:
         tier = store.key_tier(device.device_id)
         if not (is_weaker(tier) or tier == TIER_PLAIN_LOGIN):
             continue
         refused = not allowed(tier, mode)
-        message = f"Board {device.label}: {TIER_TEXTS[tier]}."
+        message = f"Board {device.label}: {tier_text(tier)}."
         if refused:
             message += (" The framework runs in enterprise mode now, which refuses this tier as too insecure: pair the "
                         "board again (the switch to OpenSSH) or remove it from the trusted boards.")
         findings.append(Finding(
             "devices", f"devices.{device.device_id}.key_tier",
             Severity.WARN if tier == TIER_UNRESTRICTED or refused else Severity.INFO,
-            f"{message} {NO_CONTACT}", UPGRADE_TEXT, where=device.address,
+            f"{message} {NO_CONTACT}", upgrade_text(), where=device.address,
             why="The root-owned key line keeps the framework's key, its gate and its signing key out of the board "
                 "account's reach; a weaker tier protects against a stolen key, not against the account itself.",
             cannot="person"))

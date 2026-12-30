@@ -25,6 +25,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional, Tuple
 
+from orchestrator.utils.said import joined, say
+
 TIER_ROOT = "root"
 TIER_DROPBEAR = "dropbear"
 TIER_HOME = "home"
@@ -40,27 +42,20 @@ MODE_PRIVATE = "private"
 MODE_ENTERPRISE = "enterprise"
 MODES = (MODE_PRIVATE, MODE_ENTERPRISE)
 
-# What each tier means, in the person's words (English; the GUI's texts are in utils/l10n_deploy.py).
-TIER_TEXTS = {
-    TIER_ROOT: "root-owned key line (OpenSSH with sudo): the board account cannot change the framework's key line, "
-               "its gate or its signing key",
-    TIER_DROPBEAR: "Dropbear tier, one step weaker: the gate and the signing key are root-owned, but the key line is "
-                   "in the account's own authorized_keys, so the account itself could edit it (a stolen key cannot)",
-    TIER_HOME: "home gate, weaker protection: no sudo, so the gate and the signing key live in the account's home; a "
-               "stolen key still runs only llmcf's operations, but anything running as the account could change them",
-    TIER_PLAIN_LOGIN: "no framework key: the board is reached with your password each time",
-    TIER_UNRESTRICTED: "unrestricted key from an earlier pairing: it runs anything the account may run",
-}
-CHOICE_TEXTS = {
-    CHOICE_OPENSSH: "switch the board to OpenSSH (installed with sudo if it is not there; Dropbear stays until you say "
-                    "so separately), then pair with the root-owned key line",
-    TIER_DROPBEAR: "use the Dropbear tier (one step weaker than OpenSSH)",
-    TIER_HOME: "use the home gate (weaker protection, no sudo)",
-    TIER_PLAIN_LOGIN: "use no framework key: keep logging in with the password",
-}
-UPGRADE_TEXT = ("To reach the root-owned key line, pair the board again with its password (a scan of the board "
-                "with its password, in the CLI or the GUI) and choose the switch to OpenSSH; "
-                "the board account needs sudo.")
+
+def tier_text(tier: str) -> str:
+    """What a tier means, in the person's words (English; a window shows it in its own language)."""
+    return say(f"pair.tier.{tier}")
+
+
+def choice_text(choice: str) -> str:
+    """What a choice of an offer does, in the person's words."""
+    return say(f"pair.choice.{choice}")
+
+
+def upgrade_text() -> str:
+    """The way from a weaker tier to the root-owned key line."""
+    return say("pair.upgrade")
 
 
 def normal_mode(value: object) -> str:
@@ -78,24 +73,15 @@ def is_weaker(tier: str) -> bool:
     return tier in WEAKER
 
 
-# The ways on for a board enterprise mode refuses to use (the person's channels and the AI's next step read it; the
-# Boards window and the Builder tab's scan show their own words, boards.err.weaker_tier of utils/l10n_boards.py).
-USE_WAYS = ("pair the board again with its password and choose the switch to OpenSSH (the board account needs sudo), "
-            "which gives it the root-owned key line; or choose password login at that pairing; or switch the "
-            "framework to private mode in its settings (only you can)")
-
-
+# The Boards window and the Builder tab's scan show their own words for it (boards.err.weaker_tier).
 def use_problem(tier: str, mode: str) -> str:
     """Why a board whose framework key sits on `tier` may not be used in `mode` ("" when it may): enterprise mode
     refuses the Dropbear tier and the home gate whenever a step uses the board (a deploy, a verify, a probe, a
-    benchmark), not only when it is paired, and names the ways on (USE_WAYS). An unrestricted key from before the
+    benchmark), not only when it is paired, and names the ways on. An unrestricted key from before the
     gate is not refused here: a deploy restricts it, and Mojo warns about it."""
     if allowed(tier, mode):
         return ""
-    name = TIER_TEXTS[tier].split(":")[0]
-    return (f"Enterprise mode refuses to use this board: the framework's key there is the {name}, which enterprise "
-            f"mode counts as too insecure (it needs OpenSSH with sudo and the root-owned key line). Nothing was done "
-            f"on the board. Ways on: {USE_WAYS}.")
+    return say("pair.use_refused", name=say(f"pair.tier_name.{tier}"))
 
 
 def tier_of_status(words: Dict[str, str]) -> str:
@@ -208,14 +194,17 @@ class TierOffer:
         """The offer as the CLI shows it (English; the GUI asks the same choices in its own texts)."""
         out = []
         if self.refused:
-            out.append("Enterprise mode refuses " + " and ".join(TIER_TEXTS[t].split(":")[0] for t in self.refused)
-                       + ": they count as too insecure there; enterprise mode needs OpenSSH with sudo.")
+            out.append(say("pair.offer.refused",
+                           names=joined([say(f"pair.tier_name.{t}") for t in self.refused], "comma")))
         if self.note:
             out.append(self.note)
-        for n, choice in enumerate(self.choices, 1):
-            mark = " (proposed from the board's probe)" if choice == self.proposed else ""
-            out.append(f"{n}. {CHOICE_TEXTS[choice]}{mark}")
+        out += [say("pair.offer.line", number=n, text=text) for n, text in enumerate(self.ways(), 1)]
         return tuple(out)
+
+    def ways(self) -> Tuple[str, ...]:
+        """What each choice does, in the order of `choices`, the proposed one marked."""
+        return tuple(say("pair.offer.proposed", text=choice_text(c)) if c == self.proposed else choice_text(c)
+                     for c in self.choices)
 
     def in_order(self) -> Tuple[str, ...]:
         """The choices with the proposed one first (the GUI asks them one by one in this order); "password" stays
@@ -248,8 +237,6 @@ def offer(reason: str, facts: TierFacts, mode: str = MODE_PRIVATE) -> TierOffer:
     return TierOffer(reason=reason, facts=facts, choices=tuple(choices), mode=mode, refused=tuple(refused))
 
 
-_NAMES = {TIER_ROOT: "root-owned key line", TIER_DROPBEAR: "Dropbear tier", TIER_HOME: "home gate",
-          TIER_PLAIN_LOGIN: "password login", CHOICE_OPENSSH: "switch to OpenSSH"}
 _PROBE_SUDO = ("root", "nopasswd", "password")   # AccessFacts.sudo words with which sudo can be used once
 
 
@@ -281,25 +268,25 @@ def with_proposal(the_offer: TierOffer, access: Any) -> TierOffer:
         return the_offer
     if wanted in the_offer.choices:
         return replace(the_offer, proposed=wanted)
-    return replace(the_offer, note=f"The board's stored probe proposed the {_NAMES.get(wanted, wanted)}, but the "
-                                   "board says otherwise now; the choices follow what the board says now.")
+    return replace(the_offer, note=say("pair.offer.disagrees", name=say(f"pair.name.{wanted}")))
 
 
 def choice_problem(choice: str, the_offer: Optional[TierOffer], mode: str) -> str:
     """Why `choice` cannot be taken ("" when it can): not a choice, not offered for this board, or refused in this
     mode (the person is told why)."""
     if choice not in CHOICES:
-        return f"{choice!r} is not a way to put the framework's key on a board"
+        return say("pair.choice_unknown", choice=repr(choice))
     if not allowed(choice, mode):
-        from orchestrator.remote.gate import SETUP_REASONS
-        return SETUP_REASONS["enterprise"]
+        from orchestrator.remote.gate import reason_text
+        return reason_text("enterprise")
     if the_offer is not None and choice not in the_offer.choices:
-        return f"this board does not offer {choice!r} ({CHOICE_TEXTS.get(choice, choice)})"
+        return say("pair.choice_not_offered", choice=repr(choice), text=choice_text(choice))
     return ""
 
 
-__all__ = ["CHOICES", "CHOICE_OPENSSH", "CHOICE_TEXTS", "MANAGERS", "MODES", "MODE_ENTERPRISE", "MODE_PRIVATE",
-           "TIERS", "TIER_DROPBEAR", "TIER_HOME", "TIER_PLAIN_LOGIN", "TIER_ROOT", "TIER_TEXTS", "TIER_UNRESTRICTED",
-           "TierFacts", "TierOffer", "UPGRADE_TEXT", "USE_WAYS", "WEAKER", "allowed", "choice_problem", "is_weaker",
-           "normal_mode", "offer", "proposal", "server_of_banner", "tier_of_status", "use_problem",
+__all__ = ["CHOICES", "CHOICE_OPENSSH", "MANAGERS", "MODES", "MODE_ENTERPRISE", "MODE_PRIVATE",
+           "TIERS", "TIER_DROPBEAR", "TIER_HOME", "TIER_PLAIN_LOGIN", "TIER_ROOT", "TIER_UNRESTRICTED",
+           "TierFacts", "TierOffer", "WEAKER", "allowed", "choice_problem", "choice_text", "is_weaker",
+           "normal_mode", "offer", "proposal", "server_of_banner", "tier_of_status", "tier_text", "upgrade_text",
+           "use_problem",
            "with_proposal"]

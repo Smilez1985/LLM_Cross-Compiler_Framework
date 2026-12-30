@@ -17,6 +17,7 @@ from orchestrator.rag.embeddings import SparseVec
 from orchestrator.rag.errors import KnowledgeBaseError
 from orchestrator.rag.store import (DENSE, FORMAT_OLD_LOCAL, FORMAT_SERVER, SCHEMA_VERSION, SPARSE,
                                     KnowledgeStore, ScoredHit, StoredRecord)
+from orchestrator.utils.said import say
 
 
 def _record(record) -> StoredRecord:
@@ -72,12 +73,10 @@ class ClientKnowledgeStore(KnowledgeStore):
         vectors = config.params.vectors
         dense = vectors.get(DENSE) if isinstance(vectors, dict) else None
         if dense is None:
-            raise KnowledgeBaseError(f"Collection {self.collection} has no '{DENSE}' vector, so it was not created "
-                                     "by this framework version. Clear the knowledge base to rebuild it.")
+            raise KnowledgeBaseError(say("kb.coll.no_vector", name=self.collection, vector=DENSE))
         sparse = (config.params.sparse_vectors or {}).get(SPARSE)
         if dense.size == self.dim and (sparse is None or sparse.modifier != models.Modifier.IDF):
-            raise KnowledgeBaseError(f"Collection {self.collection} lacks the BM25 sparse vector with IDF. "
-                                     "Clear the knowledge base to rebuild it.")
+            raise KnowledgeBaseError(say("kb.coll.no_sparse", name=self.collection))
         self._check_built_with(dense.size, (config.metadata or {}).get("embedding_model"))
 
     def _point_alias(self) -> None:
@@ -200,5 +199,4 @@ class ClientKnowledgeStore(KnowledgeStore):
         where = getattr(local, "_collection_path", None)
         folder = where(name) if callable(where) else None
         if isinstance(folder, (str, Path)) and os.path.exists(folder):
-            raise KnowledgeBaseError(f"The stored vectors of {name} could not be deleted (a file in their folder is "
-                                     "still open, for example by another program). Close it and try again.")
+            raise KnowledgeBaseError(say("kb.coll.open", name=name))

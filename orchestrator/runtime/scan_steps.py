@@ -20,6 +20,7 @@ from orchestrator.remote.errors import RemoteFailure
 from orchestrator.remote.reasons import reach_code  # noqa: F401 - the SSH reason code, also under this module's name
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import said_of, say
 
 LABEL_HINT = "1 to 64 printable characters"
 # The refusal of an SSH user that is not an account name (the CLI's words; the GUI shows deploy.bad_user).
@@ -282,9 +283,7 @@ def export_probe_kit(state_dir: Path, folder: Path, *, pair: bool = True, signer
     scripts = Path(scripts_dir) if scripts_dir is not None else SCRIPTS_DIR
     foreign = _foreign_files(folder)
     if foreign:   # a person's own files are never replaced (nothing written, no offer made)
-        raise FileExistsError(f"The folder already holds files of yours the probe kit would replace: "
-                              f"{', '.join(foreign)}. Choose an empty folder (or the folder of an earlier probe kit); "
-                              "nothing was written.")
+        raise FileExistsError(say("pair.kit.foreign", files=", ".join(foreign)))
     folder.mkdir(parents=True, exist_ok=True)
     files: List[str] = []
 
@@ -313,8 +312,7 @@ def export_probe_kit(state_dir: Path, folder: Path, *, pair: bool = True, signer
         try:
             step = gate.probe_kit_root_step(public_line, bundle)
         except ValueError as e:
-            problem = ("Pairing is not in this kit: " + gate.SETUP_REASONS.get(str(e), str(e)) + ". The probe kit "
-                       "reads the hardware only.")
+            problem = say("pair.kit.unpaired", why=gate.reason_text(str(e)))
         else:
             offer = pairing.create_offer(state_dir, public_line=public_line, signers=bundle.signers, pem=bundle.pem,
                                          via=via, audit=audit, actor=actor)
@@ -375,7 +373,7 @@ def _adopt(state_dir: Path, old_id: str, host: str, user: str, paired: Any, *, v
         return adopt_switched_board(state_dir, old_id, host, user, paired, via=via, audit=audit, actor=actor or via,
                                     label=label).device
     except BoardStepError as e:
-        raise DeviceScanError(str(e), "save", error=e) from None
+        raise DeviceScanError(said_of(e), "save", error=e) from None
 
 
 def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = None, *, password: Optional[str] = None,
@@ -431,8 +429,8 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
         code = reach_code(e)
         if code:
             _note_reach(state_dir, host, port, code)
-        raise DeviceScanError(f"Could not log in to {user}@{host}:{port}: {e}", "login", reason=code,
-                              error=e) from None
+        raise DeviceScanError(say("pair.scan.login", board=f"{user}@{host}:{port}", error=said_of(e)), "login",
+                              reason=code, error=e) from None
     _note_reach(state_dir, host, port, "")
     if on_client is not None:
         on_client(client)
@@ -492,15 +490,15 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
                            via=via or "cli", audit=audit_log)
     except (RemoteProbeError, ssh_trust.HostKeyError) as e:
         if session.cancel.cancelled:   # the Cancel closed the session under the running probe
-            raise DeviceScanError(f"The scan of {host} was cancelled.", "cancelled", error=e) from None
-        raise DeviceScanError(f"The probe on {host} failed: {e}", "probe", error=e) from None
+            raise DeviceScanError(say("pair.scan.cancelled", host=host), "cancelled", error=e) from None
+        raise DeviceScanError(say("pair.scan.probe", host=host, error=said_of(e)), "probe", error=e) from None
     except (SessionFailure, Stopped) as e:   # the board did not answer again after a drop, or a cancel
         if session.cancel.cancelled or isinstance(e, Stopped):
-            raise DeviceScanError(f"The scan of {host} was cancelled.", "cancelled", error=e) from None
+            raise DeviceScanError(say("pair.scan.cancelled", host=host), "cancelled", error=e) from None
         if getattr(e, "reason", ""):
             _note_reach(state_dir, host, port, e.reason)
-        raise DeviceScanError(f"The probe on {host} failed: {e}", "probe", reason=getattr(e, "reason", ""),
-                              error=e) from None
+        raise DeviceScanError(say("pair.scan.probe", host=host, error=said_of(e)), "probe",
+                              reason=getattr(e, "reason", ""), error=e) from None
     finally:
         if cancel is not None:
             cancel.release(session)
@@ -514,7 +512,7 @@ def scan_device(state_dir: Path, host: str, port: int, user: str, key: Any = Non
             write_profile_file(result.profile, Path(output_file), as_json)
         stored = store.save_device(device_id, result.profile, label=label, address=store_address(host, port))
     except (OSError, ValueError) as e:
-        raise DeviceScanError(f"Could not save the profile: {e}", "save", error=e) from None
+        raise DeviceScanError(say("pair.scan.save", error=said_of(e)), "save", error=e) from None
     remember_ssh_user(store, device_id, user)  # the deploy user for `device runtime deploy` (never root)
     if record and not switched:
         if audit is None and audit_factory is not None:

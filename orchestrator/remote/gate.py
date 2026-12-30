@@ -816,44 +816,23 @@ def _answer(text: str, key: str) -> Tuple[bool, str]:
     return False, "unknown"
 
 
-# What a reason word of the setup steps means, in the person's words.
-SETUP_REASONS = {
-    "account": "the board account is root or its name is not a plain account name",
-    "no-signer": "the framework has no signing key to give the board (its secrets store is not available)",
-    "no-signer-store": "the framework has no signing key to give the board: this step ran without the framework's "
-                       "settings, so it could open the secrets store only as a keyring store (secret_storage keyring); "
-                       "a store protected with a passphrase or a credential helper (secret_storage passphrase or "
-                       "helper) cannot be opened there",
-    "no-sshd": "the board's SSH server is not OpenSSH (sshd), which a root-owned key line needs (Match User)",
-    "no-keygen": "the board has no ssh-keygen to check the framework's signature",
-    "old-ssh": "the board's ssh-keygen cannot check the framework's signature (OpenSSH 8.1 or later needed) and "
-               "openssl (1.1.1 or later) could not check it either",
-    "no-verifier": "the board can check the framework's signature neither with ssh-keygen (OpenSSH 8.1 or later) nor "
-                   "with openssl (1.1.1 or later); install one of them on the board, or switch it to OpenSSH",
-    "home-writable": "the account's home folder or its .config folder can be written by others, so a signing key "
-                     "kept there could be changed",
-    "not-root-owned": "llmcf's files were installed, but a folder on their way is not root-owned or can be written "
-                      "by others; the framework's key was not installed",
-    "enterprise": "this framework runs in enterprise mode, which takes only OpenSSH with sudo (the root-owned key "
-                  "line): the weaker Dropbear tier and the home gate are refused as too insecure there",
-    "declined": "you declined every way of putting the framework's key on this board; it keeps using your password",
-    "sshd-config": "sshd did not accept its configuration with llmcf's Match block (sshd -t); nothing was changed",
-    "sshd-match": "sshd's configuration already names another key file for this account; nothing was changed",
-    "reload": "sshd could not be reloaded; its earlier configuration was put back",
-    "no-sh": "the board has no /bin/sh",
-    "home": "the account's home folder is not a plain path",
-    "read-only": "the account's home folder or its ~/.ssh cannot be written (a read-only system)",
-    "sh": "the board's /bin/sh cannot read the gate",
-    "tmp": "the board cannot make a private temporary folder",
-    "no-sudo": "the board has no sudo",
-    "not-root": "the probe did not run with sudo, so it could not put the framework's key and signing key in place",
-    "no-visudo": "the board has no visudo to check the sudo rules",
-    "sudoers": "visudo did not accept the sudo rules",
-    "sudo": "sudo refused (it needs a password the framework was not given, or the account may not use it)",
-    "gated": "the framework's key on this board already runs only llmcf's gate, which never runs a setup step",
-    "unknown": "the board gave no answer the framework knows",
-    **own_account.REASONS,
-}
+# The reason words of the setup steps.
+SETUP_REASONS = ("account", "no-signer", "no-signer-store", "no-sshd", "no-keygen", "old-ssh", "no-verifier",
+                 "home-writable", "not-root-owned", "enterprise", "declined", "sshd-config", "sshd-match", "reload",
+                 "no-sh", "home", "read-only", "sh", "tmp", "no-sudo", "not-root", "no-visudo", "sudoers", "sudo",
+                 "gated", "unknown",
+                 *own_account.REASONS)
+
+
+def reason_text(word: str) -> str:
+    """What a reason word of the setup steps means, in the person's words (utils/l10n_pair_steps.py; English, a window
+    shows it in its own language); a word that is none of SETUP_REASONS stays as it is."""
+    from orchestrator.utils.localization import ui_text
+    from orchestrator.utils.said import say
+    if word not in SETUP_REASONS:
+        return word
+    key = f"pair.why.{word}"
+    return say(key, account=own_account.ACCOUNT) if "{account}" in ui_text(key, "en") else say(key)
 
 
 def _assignments(bundle: "GateBundle", **more: str) -> str:
@@ -1612,4 +1591,4 @@ __all__ += ["BoardPaths", "INSTALL_ROOT_REL", "KEYS_DIR", "LIBEXEC_DIR", "ROOT_G
            "PLACE_TMP_PREFIX", "REFUSAL_PREFIX", "REFUSED_STATUS", "ROOT_HELPER", "ROOT_KEY_OPTIONS", "SETUP_REASONS",
            "SUDOERS_DIR", "define", "detached_command", "gate_call", "gate_operations", "gate_version", "install_gate",
            "install_root", "is_refusal", "is_restricted_line", "job", "key_options", "operation", "poll_command",
-           "refusal_text", "root_key_line", "render_gate", "restricted_line", "script", "sudoers_name"]
+           "reason_text", "refusal_text", "root_key_line", "render_gate", "restricted_line", "script", "sudoers_name"]

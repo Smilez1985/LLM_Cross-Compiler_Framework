@@ -54,6 +54,7 @@ from orchestrator.security import personal_data, secret_patterns
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils import archive_sources
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import say
 
 ENTRY_NAMESPACE = uuid.UUID("5d6c3c43-9a0e-4a52-9a43-5f0f5c6f1d77")
 # Which ground wins when the same sentence arrives with another one (the strongest stays the entry's ground).
@@ -149,9 +150,9 @@ def set_level(config: Any, level: Any, *, save: bool = True) -> bool:
     saved (the value holds for this run). The person's alone: no tool of an AI calls it."""
     word = str(level or "").strip().lower()
     if word not in LEVELS:
-        raise ValueError(f"{SETTING} is low, mid or high, not '{level}'.")
+        raise ValueError(say("kb.arch.level", setting=SETTING, level=level))
     if config.set(SETTING, word) is False:
-        raise ValueError(f"{SETTING} cannot be '{level}'.")
+        raise ValueError(say("kb.arch.level_unset", setting=SETTING, level=level))
     saver = getattr(config, "save_user_config", None)
     return bool(saver()) if save and callable(saver) else True
 
@@ -165,11 +166,11 @@ def private_reason(text: str) -> str:
     secret (a web address is part of an entry and is not looked at as a path)."""
     for line in text.splitlines() or [text]:
         if personal_data.find_personal_data(line, personal_data.BLUEPRINT):
-            return "it holds an address, an e-mail address or a home folder"
+            return say("kb.private.address")
         if secret_patterns.find_secrets(line) or secret_patterns.find_exact_formats(line):
-            return "it holds a secret"
+            return say("kb.private.secret")
         if _PATH.search(_URL.sub(" ", line)):
-            return "it holds a path"
+            return say("kb.private.path")
     return ""
 
 
@@ -212,11 +213,9 @@ class DittoArchive:
     def _rag(self) -> Any:
         rag = self._rag_source()
         if rag is None:
-            raise KnowledgeBaseError("The knowledge base is switched off (setting enable_rag_knowledge), so the "
-                                     "archive cannot be opened.")
+            raise KnowledgeBaseError(say("kb.arch.off"))
         if not callable(getattr(rag, "with_collection", None)):   # the framework followed the move into llmcf-store
-            raise KnowledgeBaseError("The knowledge base moved into the store service llmcf-store; Ditto's archive is "
-                                     "kept there now.")
+            raise KnowledgeBaseError(say("kb.arch.moved"))
         return rag
 
     def _run(self, operation: Callable[[Any], Any]) -> Any:
@@ -545,12 +544,12 @@ class DittoArchive:
         if is_id(text):
             return text
         if len(text) < 6:
-            raise ArchiveError("An id is at least six characters long (the first ones of the id the list shows).")
+            raise ArchiveError(say("kb.arch.id_short"))
         found = [e.id for e in self.entries(kind="") if e.id.startswith(text)]
         if not found:
-            raise ArchiveError(f"There is no archive entry or copy whose id begins with {text}.")
+            raise ArchiveError(say("kb.arch.id_none", id=text))
         if len(found) > 1:
-            raise ArchiveError(f"{len(found)} archive entries begin with {text}; give more characters of the id.")
+            raise ArchiveError(say("kb.arch.id_many", count=len(found), id=text))
         return found[0]
 
     def copies(self, key: str) -> List[ArchiveEntry]:
@@ -595,8 +594,7 @@ class DittoArchive:
         (the store service answers this to the person's process, which writes the export itself)."""
         rag = self._rag()
         if getattr(rag, "vault_mode", lambda: False)():
-            return (f"The archive is kept in the Markdown vault, which is Markdown already: read it in "
-                    f"{rag.vault_dir / 'archive'} (Obsidian or any editor). A copy of it is a copy of that folder.")
+            return say("kb.arch.markdown", folder=rag.vault_dir / "archive")
         return ""
 
     def overview(self) -> Dict[str, Any]:
@@ -615,7 +613,7 @@ class DittoArchive:
         def write(store: Any) -> ArchiveEntry:
             found = store.retrieve([str(entry_id_)], with_vectors=False) if is_id(entry_id_) else []
             if not found or not (found[0].payload or {}).get("key"):
-                raise ArchiveError(f"There is no archive entry {entry_id_}.")
+                raise ArchiveError(say("kb.arch.none", id=entry_id_))
             entry = change(self._entry(found[0]))
             entry = entry.model_copy(update={"updated": self._clock(),
                                              "independent_sources": self.independent(entry.evidence)})
@@ -627,7 +625,7 @@ class DittoArchive:
         """The person confirms an entry (whatever its ground and its sources)."""
         def apply(entry: ArchiveEntry) -> ArchiveEntry:
             if entry.kind != "entry":
-                raise ArchiveError("A copy cannot be confirmed; undo the replacement to bring its text back.")
+                raise ArchiveError(say("kb.arch.copy"))
             return entry.model_copy(update={"status": "confirmed", "confirmed_by": "person"})
         return self._change(entry_id_, apply)
 
@@ -635,7 +633,7 @@ class DittoArchive:
         """The person takes a confirmation back (the entry stays, unconfirmed)."""
         def apply(entry: ArchiveEntry) -> ArchiveEntry:
             if entry.kind != "entry":
-                raise ArchiveError("A copy has no confirmation to take back.")
+                raise ArchiveError(say("kb.arch.copy_undo"))
             return entry.model_copy(update={"status": "unconfirmed", "confirmed_by": None})
         return self._change(entry_id_, apply)
 
@@ -664,21 +662,21 @@ class DittoArchive:
         def write(store: Any) -> ArchiveEntry:
             found = store.retrieve([str(entry_id_)], with_vectors=False) if is_id(entry_id_) else []
             if not found or not (found[0].payload or {}).get("key") or (found[0].payload or {}).get("kind") == "copy":
-                raise ArchiveError(f"There is no archive entry {entry_id_}.")
+                raise ArchiveError(say("kb.arch.none", id=entry_id_))
             old, now = self._entry(found[0]), self._clock()
             normal = normalize_value(old.value_type or "text", value) if value not in (None, "") else None
             if value not in (None, "") and normal is None:
-                raise ArchiveError(f"The corrected value is no {old.value_type or 'text'} value.")
+                raise ArchiveError(say("kb.arch.type", type=old.value_type or 'text'))
             if normal is None or normal == old.value:
                 evidence = list(dict.fromkeys(old.evidence + public))[:EVIDENCE_MAX]
                 entry = old.model_copy(update={"evidence": evidence, "status": "confirmed", "confirmed_by": "person"})
             else:
                 sentence = " ".join(str(text or "").split())
                 if not sentence or private_reason(sentence):
-                    raise ArchiveError("The corrected sentence " + (private_reason(sentence)[3:] if sentence else
-                                                                     "is empty") + "; nothing changed.")
+                    raise ArchiveError(say("kb.arch.sentence_private", why=private_reason(sentence)) if sentence
+                                       else say("kb.arch.sentence_empty"))
                 if not public:
-                    raise ArchiveError("A corrected value needs at least one public https source; nothing changed.")
+                    raise ArchiveError(say("kb.arch.source"))
                 if old.status == "confirmed" and old.confirmed_by == "person":
                     copy = old.model_copy(update={"id": entry_id(old.key, now), "kind": "copy", "copied_from": old.id,
                                                   "copied_at": now})
@@ -700,9 +698,9 @@ class DittoArchive:
         try:
             old = ArchiveEntry.model_validate(entry)
         except (TypeError, ValueError):
-            raise ArchiveError("The entry to restore is not a valid archive entry; nothing changed.") from None
+            raise ArchiveError(say("kb.arch.invalid")) from None
         if old.kind != "entry" or old.id != entry_id(old.key):
-            raise ArchiveError("Only an entry under its own id can be restored; nothing changed.")
+            raise ArchiveError(say("kb.arch.restore_own"))
         rag = self._rag()
 
         def write(store: Any) -> ArchiveEntry:
@@ -728,7 +726,7 @@ class DittoArchive:
                              if (r.payload or {}).get("key") == key and (r.payload or {}).get("kind") == "copy"),
                             key=lambda e: e.copied_at or "", reverse=True)
             if not copies:
-                raise ArchiveError(f"There is nothing to undo for {key}.")
+                raise ArchiveError(say("kb.arch.no_undo", entry=key))
             copy, now = copies[0], self._clock()
             pid = entry_id(key)
             found = store.retrieve([pid], with_vectors=False)

@@ -38,6 +38,7 @@ from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.gate_ops import _FIXED_FNS, places_sh
 from orchestrator.utils.actors import confirm_channel
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import said_of, say
 
 logger = logging.getLogger(__name__)
 
@@ -77,20 +78,20 @@ def check_words(words: Sequence[str]) -> Tuple[str, ...]:
     """The package words (NAME or NAME=VERSION by the distribution's rules), 1 to MAX_PACKAGES, each name once."""
     words = tuple(str(w) for w in words)
     if not 1 <= len(words) <= MAX_PACKAGES:
-        raise PackageError(f"1 to {MAX_PACKAGES} packages")
+        raise PackageError(say("brd.bp.count", most=MAX_PACKAGES))
     bad = [w for w in words if not RE_PACKAGE.fullmatch(w)]
     if bad:
-        raise PackageError(f"not a package of the distribution (NAME or NAME=VERSION): {bad[0]!r}")
+        raise PackageError(say("brd.bp.name", name=repr(bad[0])))
     names = [package_name(w) for w in words]
     if len(set(names)) != len(names):
-        raise PackageError("a package twice")
+        raise PackageError(say("brd.bp.twice"))
     return words
 
 
 def check_scope(scope: str) -> str:
     """A bundle id, or "board" (the packages outside a bundle: the clock keeper)."""
     if not RE_SCOPE.fullmatch(scope or ""):
-        raise PackageError(f"not a bundle id: {scope!r}")
+        raise PackageError(say("brd.bp.scope", scope=repr(scope)))
     return scope
 
 
@@ -202,7 +203,7 @@ def read_facts(run: Callable[..., Any]) -> PackageFacts:
     """package-facts over `run` (a board session's run)."""
     result = run(gate.script("package-facts"), timeout=FACTS_TIMEOUT)
     if int(getattr(result, "status", 1)) != 0:
-        raise PackageError("the board did not answer its package facts (an older gate: pair it again)")
+        raise PackageError(say("brd.bp.facts"))
     return parse_facts(getattr(result, "out", ""))
 
 
@@ -249,7 +250,7 @@ def bundle_packages(state_dir: Path, bundle_id: str) -> Tuple[str, ...]:
     try:
         manifest = load_manifest(path.read_bytes())
     except (OSError, ManifestError, ValueError) as e:
-        raise PackageError(f"no bundle {bundle_id} in this framework's store, or its manifest does not read: {e}")
+        raise PackageError(say("brd.bp.bundle", bundle=bundle_id, why=said_of(e)))
     words: List[str] = []
     for action in manifest.root_actions:
         if action.action == inst.PACKAGE_ACTION:
@@ -277,15 +278,14 @@ def scope_words(state_dir: Path, scope: str, words: Sequence[str]) -> Tuple[str,
     if scope == BOARD_SCOPE:
         words = check_words(words or SELF_PACKAGES)
         if any(w not in SELF_PACKAGES for w in words):
-            raise PackageError("without a bundle only the clock keeper fake-hwclock is installed (a bundle names its "
-                               "own packages: its blocks' system_packages)")
+            raise PackageError(say("brd.bp.clock"))
         return scope, words
     listed = bundle_packages(state_dir, scope)
     if not listed:
-        raise PackageError(f"bundle {scope} names no system packages")
+        raise PackageError(say("brd.bp.none", scope=scope))
     words = check_words(words or listed)
     if any(w not in listed for w in words):
-        raise PackageError(f"bundle {scope} names only {', '.join(listed)}")
+        raise PackageError(say("brd.bp.only", scope=scope, names=', '.join(listed)))
     return scope, words
 
 
@@ -497,8 +497,7 @@ def plan_install(session: Any, state_dir: Path, device_id: str, scope: str, word
     facts = read_facts(session.run)
     record_facts(state_dir, device_id, facts)
     if facts.manager not in ("apt", ""):
-        raise PackageError(f"this board's package manager is {facts.manager}; llmcf-install installs packages only "
-                           "with apt and dpkg (Debian, Ubuntu, Raspberry Pi OS, Armbian, DietPi)")
+        raise PackageError(say("brd.bp.manager", manager=facts.manager))
     if scope not in facts.taken:
         problem = online_problem(facts, config)
         if problem:
@@ -563,20 +562,18 @@ def recipe_for(state_dir: Path, device_id: str, scope: str, words: Sequence[str]
     mod = deb_preload()
     if facts is not None and not (distribution or release or arch):
         if not (facts.distribution and facts.codename and facts.arch):
-            raise PackageError("the board's last package reading names no Debian-family distribution, release and "
-                               "architecture; name them (--distribution, --release, --arch)")
+            raise PackageError(say("brd.bp.family"))
         distribution, release, arch = facts.distribution, facts.codename, facts.arch
         archives = archives or facts.archives
         installed: Optional[Dict[str, str]] = facts.installed or None
     else:
         if not (distribution and release and arch):
-            raise PackageError("the board's packages were never read: name its distribution, release and architecture "
-                               "(--distribution, --release, --arch), or reach the board once")
+            raise PackageError(say("brd.bp.never"))
         installed = None
     try:
         return mod.make_recipe(scope, distribution, release, arch, check_words(words), archives, installed)
     except mod.PreloadError as e:
-        raise PackageError(str(e)) from None
+        raise PackageError(said_of(e)) from None
 
 
 def write_preload(recipe: dict, out: Path) -> Tuple[Path, Path, str]:
@@ -585,7 +582,7 @@ def write_preload(recipe: dict, out: Path) -> Tuple[Path, Path, str]:
     try:
         return mod.write_scripts(recipe, Path(out))
     except mod.PreloadError as e:
-        raise PackageError(str(e)) from None
+        raise PackageError(said_of(e)) from None
 
 
 def check_preload(archive: Path, *, release: str = "", arch: str = "", expected: str = "") -> Dict[str, str]:
@@ -597,18 +594,18 @@ def check_preload(archive: Path, *, release: str = "", arch: str = "", expected:
     try:
         manifest = mod.check_archive(Path(archive), work, expected)
     except mod.PreloadError as e:
-        raise PackageError(str(e)) from None
+        raise PackageError(said_of(e)) from None
     finally:
         remove_tree(work)
     for key, want in (("release", release), ("arch", arch)):
         if want and manifest.get(key) != want:
-            raise PackageError(f"this board preload is for {manifest.get('release')} on {manifest.get('arch')}; the "
-                               f"board runs {release or '?'} on {arch or '?'}")
+            raise PackageError(say("brd.bp.other_board", release=manifest.get('release'), arch=manifest.get('arch'),
+                                   board_release=release or '?', board_arch=arch or '?'))
     return {k: v for k, v in manifest.items() if k != "folder"}
 
 
 def take_preload(session: Any, state_dir: Path, device_id: str, archive: Path, scope: str, *, via: str,
-                 audit: Any = None, say: Callable[[str], None] = lambda _t: None) -> Dict[str, str]:
+                 audit: Any = None, tell: Callable[[str], None] = lambda _t: None) -> Dict[str, str]:
     """Checks the board preload `archive` on the PC and copies it to the board over `session` (into an upload folder
     of the install folder, then package-take): the board account's packages/<scope>/ holds it afterwards."""
     from orchestrator.runtime.device.remote import RemoteShell, sweep_leftovers
@@ -617,17 +614,17 @@ def take_preload(session: Any, state_dir: Path, device_id: str, archive: Path, s
     facts = stored_facts(state_dir, device_id)
     manifest = check_preload(archive, release=facts.codename if facts else "", arch=facts.arch if facts else "")
     if manifest.get("scope") not in (scope, None):
-        say(f"The preload was made for {manifest.get('scope')}; it is taken in for {scope}.")
+        tell(say("brd.do.preload_scope", made=manifest.get("scope"), scope=scope))
     shell = session if hasattr(session, "session") else RemoteShell(session)
     root = device_facts(shell).root
     sweep_leftovers(shell)   # what earlier runs left on the board goes first (DESIGN round 144)
     res = shell.run(gate.script("staging-create", root))
     staging = res.out.strip()
     if res.status != 0 or not staging.startswith(root + "/" + gate.STAGING_PREFIX):
-        raise PackageError("no upload folder could be made on the board")
+        raise PackageError(say("brd.bp.folder"))
     remote = f"{staging}/packages.tar.gz"
     try:
-        say(f"Copying the board preload ({Path(archive).stat().st_size // 1024} KiB) to the board...")
+        tell(say("brd.do.preload_copy", size=Path(archive).stat().st_size // 1024))
         shell.upload(Path(archive), remote, manifest["archive_sha256"])
         taken = _take(shell.run, remote, scope)
     finally:
@@ -655,12 +652,12 @@ def _take(run: Callable[..., Any], path: str, scope: str) -> str:
     if "taken=yes" in out:
         return "yes"
     reason = re.search(r"reason=([a-z-]+)", out)
-    why = {"not-in-home": "the file is not in the board account's home", "no-file": "there is no such file",
-           "not-tar": "it is not a readable .tar.gz", "entry": "it holds an entry a board preload never has",
-           "unpack": "it could not be unpacked", "kind": "it is not a board preload of packages",
-           "damaged": "a file does not match its SHA256SUMS (copy it again)"}.get(
-        reason.group(1) if reason else "", "the board did not take it")
-    raise PackageError(f"The board preload was not taken in: {why}.")
+    why = {"not-in-home": say("brd.take.not_in_home"), "no-file": say("brd.take.no_file"),
+           "not-tar": say("brd.take.not_tar"), "entry": say("brd.take.entry"),
+           "unpack": say("brd.take.unpack"), "kind": say("brd.take.kind"),
+           "damaged": say("brd.take.damaged")}.get(
+        reason.group(1) if reason else "", say("brd.take.no"))
+    raise PackageError(say("brd.bp.taken", why=why))
 
 
 def _record_take(state_dir: Path, device_id: str, scope: str, manifest: Dict[str, str], taken: str, *, via: str,

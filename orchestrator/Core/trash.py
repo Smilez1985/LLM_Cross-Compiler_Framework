@@ -46,6 +46,7 @@ from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.helpers import try_sha256_file as file_sha256  # None for a link, a non-file, OSError
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import Said, said_of, say
 
 TRASH_FOLDER = ".trash"
 INDEX_FILE = "tool_trash.json"
@@ -244,16 +245,16 @@ class Trash:
     def _load(self) -> Tuple[Dict[str, TrashEntry], List[str]]:
         try:
             if self.path.is_symlink():
-                raise ValueError("it is a symbolic link")
+                raise ValueError(say("kb.trash.link"))
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             data = verify(KIND, raw, self.key, self.refuse_unkeyed)
         except FileNotFoundError:
             self.problem = None
             return {}, []
         except (OSError, ValueError, RecursionError, SignatureError) as e:
-            first = (str(e).splitlines() or [type(e).__name__])[0][:200]
-            self.problem = (f"The trash's list ({INDEX_FILE}) cannot be used ({first}); nothing is restored or "
-                            "emptied from it. The moved items are still in the .trash folders.")
+            why = said_of(e)
+            first = why if isinstance(why, Said) else (why.splitlines() or [type(e).__name__])[0][:200]
+            self.problem = say("kb.trash.unusable", file=INDEX_FILE, why=first)
             raise TrashError(self.problem) from None
         self.problem = None
         entries: Dict[str, TrashEntry] = {}
@@ -321,25 +322,25 @@ class Trash:
         in the trash already or another file system would need a copy (nothing is moved then)."""
         accepted = require_person(accepted)
         if accepted.mode != "trash":
-            raise TrashError("The person chose to delete for good, not to move to the trash.")
+            raise TrashError(say("kb.trash.for_good"))
         if kind not in WHAT:
-            raise TrashError(f"The trash does not take a {kind}.")
+            raise TrashError(say("kb.trash.kind", kind=kind))
         path = Path(path)
         try:
             real_root = Path(root).resolve(strict=True)
             if path.is_symlink():
-                raise TrashError(f"{label} is a link; links are not moved to the trash.")
+                raise TrashError(say("kb.trash.no_links", label=label))
             real = path.parent.resolve(strict=True) / path.name
             if not os.path.lexists(real):
-                raise TrashError(f"{label} is no longer there; nothing was moved.", code="unknown_id")
+                raise TrashError(say("kb.trash.gone", label=label), code="unknown_id")
         except OSError:
-            raise TrashError(f"{label} or its folder is no longer there; nothing was moved.",
+            raise TrashError(say("kb.trash.gone_folder", label=label),
                              code="unknown_id") from None
         if real == real_root or real_root not in real.parents:
-            raise TrashError(f"{label} does not lie inside its data folder; it is not moved.")
+            raise TrashError(say("kb.trash.outside", label=label))
         relative = real.relative_to(real_root)
         if relative.parts[0] == TRASH_FOLDER:
-            raise TrashError(f"{label} is in the trash already.")
+            raise TrashError(say("kb.trash.there", label=label))
         is_dir = real.is_dir()
         size = tree_size(real)
         digest = None if is_dir else file_sha256(real)
@@ -354,14 +355,14 @@ class Trash:
         with self._lock():
             entries, roots = self._load()
             if len(entries) >= MAX_ENTRIES:
-                raise TrashError("The trash is full (too many entries); empty it first.")
+                raise TrashError(say("kb.trash.full"))
             if str(real_root) not in roots:   # recorded before anything lands in it: no AI ever reaches it
                 roots.append(str(real_root))
                 self._save(entries, roots)
             folder = real_root / TRASH_FOLDER
             folder.mkdir(mode=0o700, exist_ok=True)
             if folder.is_symlink() or not folder.is_dir():
-                raise TrashError("The trash folder is not a plain folder; nothing was moved.")
+                raise TrashError(say("kb.trash.not_plain"))
             target = folder / entry_id
             target.mkdir(mode=0o700)
             try:
@@ -369,16 +370,15 @@ class Trash:
             except OSError as e:
                 target.rmdir()
                 if e.errno == errno.EXDEV:
-                    raise TrashError(f"{label} lies on another disk than its trash; it is not copied. Delete it for "
-                                     "good instead, or move it yourself.") from None
-                raise TrashError(f"{label} could not be moved to the trash ({type(e).__name__}).") from None
+                    raise TrashError(say("kb.trash.disk", label=label)) from None
+                raise TrashError(say("kb.trash.unmoved", label=label, error=type(e).__name__)) from None
             entries[entry_id] = entry
             try:
                 self._save(entries, roots)
             except OSError:
                 os.rename(target / real.name, real)   # without its entry it would be lost to the person
                 target.rmdir()
-                raise TrashError("The trash's list cannot be written; nothing was moved.") from None
+                raise TrashError(say("kb.trash.list")) from None
         return entry
 
     # --- restoring ------------------------------------------------------------------------------------------------
@@ -391,39 +391,37 @@ class Trash:
             entries, roots = self._load()
             entry = entries.get(entry_id) if isinstance(entry_id, str) else None
             if entry is None:
-                raise TrashError("There is no such item in the trash.", code="trash_unknown")
+                raise TrashError(say("kb.trash.none"), code="trash_unknown")
             if not is_person(actor) and entry.deleted_by != actor:
-                raise TrashError("The person deleted this, so only the person restores it (File > Trash... or "
-                                 "'llm-cli trash restore').", code="trash_not_yours")
+                raise TrashError(say("kb.trash.not_yours", place=say("kb.trash.window"),
+                                     command="llm-cli trash restore"), code="trash_not_yours")
             stored = entry.stored()
             if not os.path.lexists(stored):
-                raise TrashError(f"{entry.label} is no longer in the trash folder.", code="trash_unknown")
+                raise TrashError(say("kb.trash.left", label=entry.label), code="trash_unknown")
             root = Path(entry.root)
             relative = Path(entry.relative)
             if relative.is_absolute() or not relative.parts or any(p in ("", ".", "..") for p in relative.parts):
-                raise TrashError(f"The place of {entry.label} is not inside its data folder; nothing was restored.")
+                raise TrashError(say("kb.trash.place", label=entry.label))
             dest = root / relative
             try:
                 if root.is_symlink() or root.resolve(strict=True) != root:
-                    raise TrashError(f"The data folder of {entry.label} changed (it is a link now); nothing was "
-                                     "restored.")
+                    raise TrashError(say("kb.trash.now_link", label=entry.label))
                 folder = root
                 for part in relative.parts[:-1]:   # every folder on the way is a plain folder, or made as one
                     folder = folder / part
                     if not os.path.lexists(folder):
                         folder.mkdir(mode=0o700)
                     elif folder.is_symlink() or not folder.is_dir():
-                        raise TrashError(f"The place of {entry.label} is a link or not a folder now; nothing was "
-                                         "restored.")
+                        raise TrashError(say("kb.trash.place_link", label=entry.label))
                 if os.path.lexists(dest):
                     dest = dest.with_name(restored_name(dest.name, _now().strftime("%Y%m%d_%H%M%S")))
                     if os.path.lexists(dest):
-                        raise TrashError(f"The place of {entry.label} is taken; try again in a second.")
+                        raise TrashError(say("kb.trash.taken", label=entry.label))
                 os.rename(stored, dest)
             except TrashError:
                 raise
             except OSError as e:
-                raise TrashError(f"{entry.label} could not be restored ({type(e).__name__}).") from None
+                raise TrashError(say("kb.trash.unrestored", label=entry.label, error=type(e).__name__)) from None
             del entries[entry.id]
             try:
                 self._save(entries, roots)
@@ -441,7 +439,7 @@ class Trash:
         nothing. Returns how many entries were changed."""
         from orchestrator.Core.deletion import person_actor
         if not person_actor(actor) or actor == "framework":
-            raise PermissionError("Only the person changes the trash's reminders.")
+            raise PermissionError(say("kb.trash.reminders"))
         wanted = set(entry_ids)
         later = (_now() + timedelta(days=self.retention_days)).isoformat()
         with self._lock():
@@ -481,28 +479,28 @@ class Trash:
         deleted when the audit cannot be written."""
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person empties the trash, in the trash window or at a terminal.")
+            raise PermissionError(say("kb.trash.person"))
         ids = [Path(i.full_path).parent.name for i in accepted.plan.items]
         if any(not _ENTRY_ID.fullmatch(i) for i in ids):
-            raise PlanChanged("the trash")
+            raise PlanChanged(say("kb.del.list_trash"))
         result = EmptyResult()
         with self._lock():
             require_same(accepted, self.plan(ids), "the trash")
             if self.audit is None or not callable(getattr(self.audit, "record", None)):
-                raise RuntimeError("The audit log is not available, so the trash was not emptied.")
+                raise RuntimeError(say("kb.trash.no_audit"))
             try:
                 self.audit.record(accepted.actor, "trash", "framework", "person", "trash_emptied", approved=True,
                                   arguments={"entries": len(ids), "bytes": accepted.plan.total_bytes},
                                   detail=f"emptying {len(ids)} trash entries for good", extra=accepted.audit_extra())
             except Exception:  # noqa: BLE001 - the reason could name a host path
-                raise RuntimeError("The audit log cannot record the emptying; nothing was deleted.") from None
+                raise RuntimeError(say("kb.trash.unrecorded")) from None
             entries, roots = self._load()
             for item, entry_id in zip(accepted.plan.items, ids):
                 entry = entries.get(entry_id)
                 folder = Path(item.full_path).parent
                 try:
                     if folder.is_symlink():
-                        raise OSError("the entry's folder is a link")
+                        raise OSError(say("kb.trash.entry_link"))
                     left = remove_tree(folder)   # never follows a link inside the folder
                 except OSError as e:
                     result.failed.append((item.speaking_name, type(e).__name__))

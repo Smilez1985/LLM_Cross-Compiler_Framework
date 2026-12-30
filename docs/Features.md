@@ -4426,7 +4426,7 @@ On the command line there is no such question: the same step is printed as "Next
 **Windows in your language:** every window, its messages, its file dialogs and the status bar are in the language you
 chose. Terms understood everywhere (Build, Target, Token, the names of formats and licences) stay as they are, and so
 do a server's or a tool's own words. Some errors that come from the framework's core are still English, for example
-those of the knowledge base, of a board's package and of the model archive.
+those of the build service, of a board's bundle and of the model archive.
 
 **Errors in your language:** an error is shown with a plain summary in your language, the next step, and the English
 technical detail to expand and copy (Ditto reads the English detail and explains it to you).

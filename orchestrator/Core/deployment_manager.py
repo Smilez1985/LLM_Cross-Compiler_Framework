@@ -1140,8 +1140,8 @@ class _BoardSession:
             (lambda: board_ops.framework_signer(framework)) if framework is not None else None,
             self.manager._state_dir())
         if missing == board_ops.NO_FRAMEWORK_STORE:
-            from orchestrator.remote.gate import SETUP_REASONS
-            self.logger.warning(f"The package cannot be signed: {SETUP_REASONS[missing]}.")
+            from orchestrator.remote.gate import reason_text
+            self.logger.warning(f"The package cannot be signed: {reason_text(missing)}.")
         from orchestrator.Core.config_manager import framework_mode
         from orchestrator.runtime.device.trusted import record_key_tier, tier_refusal
         from orchestrator.runtime.profile import device_id_for_host_key

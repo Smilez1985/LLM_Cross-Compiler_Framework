@@ -49,6 +49,7 @@ from typing import Any, Callable, Dict, Optional, Set, Tuple
 from orchestrator.remote.address import Endpoint, stored_address, valid_host, valid_port
 from orchestrator.remote.trust import PAIRING_WAYS, KeyCheck, TrustStore, device_id_for, host_entry, load_host_keys
 from orchestrator.utils.actors import PERSON_ACTORS, confirm_channel, is_person
+from orchestrator.utils.said import said_of, say
 
 _LOCK = ".known_hosts.lock"
 
@@ -216,12 +217,6 @@ class TierChooser:
         """Shows the new password of llmcf's own account to the person, once; it never goes into a log."""
 
 
-def _reason_text(word: str) -> str:
-    from orchestrator.remote.gate import SETUP_REASONS
-    text = SETUP_REASONS.get(word, word)
-    return text[:1].upper() + text[1:] + "."
-
-
 def _step(audit: Any, via: str, tool: str, arguments: Dict[str, Any], status: str = "ok", detail: str = "") -> None:
     """One step of the key tiers in the audit log (actor `via`, fixed words only: no host, no account, no path)."""
     log = _open_audit(audit)
@@ -258,7 +253,7 @@ def pair(client: Any, state_dir: Path, bundle: Any = None, *, allow_unrestricted
         renewed = _pair_over(fresh, state_dir, bundle, **options)[0]
     except ssh_trust.GateUnavailable as e:
         if chooser is not None:
-            chooser.tell([str(e)])
+            chooser.tell([said_of(e)])
         return got
     finally:
         fresh.close()
@@ -309,7 +304,7 @@ def _pair_over(client: Any, state_dir: Path, bundle: Any, *, allow_unrestricted:
                                                  "refused": list(offer.refused), "proposed": offer.proposed,
                                                  "probe_disagrees": bool(offer.note), **facts})
     if offer.refused:
-        chooser.tell([_reason_text("enterprise")])
+        chooser.tell([say("pair.told.enterprise")])
     if offer.note:
         chooser.tell([offer.note])
     choice = chooser.choose(offer)
@@ -319,7 +314,7 @@ def _pair_over(client: Any, state_dir: Path, bundle: Any, *, allow_unrestricted:
     if problem:
         raise ssh_trust.GateUnavailable("enterprise" if not key_tiers.allowed(choice, mode) else "declined", offer)
     if choice == key_tiers.TIER_PLAIN_LOGIN:
-        chooser.tell([_reason_text("declined")])
+        chooser.tell([say("pair.told.declined")])
         return PairOutcome("password"), False
     if choice in (key_tiers.TIER_DROPBEAR, key_tiers.TIER_HOME):
         try:
@@ -328,7 +323,7 @@ def _pair_over(client: Any, state_dir: Path, bundle: Any, *, allow_unrestricted:
             _step(audit, via, "board_key_tier_installed", {"tier": choice}, "error", failed.reason)
             raise
         _step(audit, via, "board_key_tier_installed", {"tier": choice})
-        chooser.tell([key_tiers.TIER_TEXTS[choice] + ".", key_tiers.UPGRADE_TEXT])
+        chooser.tell([say("pair.sentence", text=key_tiers.tier_text(choice)), key_tiers.upgrade_text()])
         return PairOutcome(got, tier=choice), False
     return _switch_to_openssh(client, state_dir, bundle, line, offer, chooser, password=password, mode=mode,
                               audit=audit, via=via, host=host, port=port, user=user), False
@@ -382,25 +377,19 @@ def _switch_to_openssh(client: Any, state_dir: Path, bundle: Any, line: str, off
             _step(audit, via, "board_key_tier_installed", {"tier": "root", "port": plan.port}, "error", failed.reason)
             raise ssh_trust.GateUnavailable(failed.reason, offer, switch=True) from None
         _step(audit, via, "board_key_tier_installed", {"tier": "root", "port": plan.port})
-        report = [f"OpenSSH answers on port {plan.port} and the framework's key is paired there with the root-owned "
-                  "key line."]
+        report = [say("pair.ask.done", port=plan.port)]
         going = plan.removable()
-        how = ("Its service is stopped and switched off; " + openssh_switch.ALPINE_NOTE + "."
-               if plan.manager == "apk" else
-               "Its service is stopped and disabled first, then the board's package manager removes only the "
-               "packages that provide it" + (f" ({', '.join(going)})" if going else "")
-               + "; nothing is purged or autoremoved.")
-        if chooser.confirm("dropbear", [
-                ("Turn Dropbear off now?" if plan.manager == "apk" else "Remove Dropbear now?")
-                + f" The board is then reached only through OpenSSH on port {plan.port}; your current session ends "
-                "when Dropbear stops.", how]):
+        alpine = plan.manager == "apk"   # disabled only, never removed there
+        how = (say("pair.ask.off_how", note=openssh_switch.alpine_note()) if alpine else
+               say("pair.ask.remove_how", going=f" ({', '.join(going)})" if going else ""))
+        if chooser.confirm("dropbear", [say("pair.ask.off" if alpine else "pair.ask.remove", port=plan.port), how]):
             done = openssh_switch.remove_dropbear(transport.ParamikoTransport(fresh).run, password)
             _step(audit, via, "board_dropbear_disabled", {"dietpi": plan.dietpi, **done.as_dict()},
                   "ok" if done.ok else "error", done.reason)
             report.append(openssh_switch.removal_text(done))
         else:
             _step(audit, via, "board_dropbear_disabled", {"dietpi": plan.dietpi}, "error", "declined")
-            report.append("Dropbear keeps running next to OpenSSH; you can remove it later.")
+            report.append(say("pair.ask.kept"))
         chooser.tell(report)
     finally:
         try:
@@ -467,13 +456,11 @@ def plan_replacement(store: TrustStore, record: Any, new_endpoint: Optional[Endp
     old = Endpoint(record.host, int(record.port))
     new = new_endpoint if new_endpoint is not None else old
     if not valid_host(new.host) or not valid_port(new.port):
-        raise KeyReplaceError("The new address is not a host name or an IP address with a port from 1 to 65535.",
-                              "address")
+        raise KeyReplaceError(say("pair.move.address"), "address")
     if new_key is None:
         stored = store.keys_at(old).get(record.key_type)
         if stored is None or ssh_trust.fingerprint(stored) != record.fingerprint:
-            raise KeyReplaceError("The framework's known_hosts no longer holds the board's trusted key for its "
-                                  "address; paste the board's host key or read it from the board.", "no_key")
+            raise KeyReplaceError(say("pair.move.no_key"), "no_key")
         new_key = stored
     new_fp = ssh_trust.fingerprint(new_key)
     held = store.keys_at(new).get(new_key.get_name())
@@ -485,8 +472,7 @@ def plan_replacement(store: TrustStore, record: Any, new_endpoint: Optional[Endp
     plan = KeyReplacement(old=old, new=new, old_key_type=record.key_type, old_fingerprint=record.fingerprint,
                           new_key=new_key, new_fingerprint=new_fp, displaced=displaced)
     if not plan.address_changed and not plan.key_changed:
-        raise KeyReplaceError("Nothing would change: the board already has this address and this host key.",
-                              "unchanged")
+        raise KeyReplaceError(say("pair.move.same"), "unchanged")
     return plan
 
 
@@ -510,7 +496,7 @@ def replace_key(store: TrustStore, plan: KeyReplacement, *, via: str, audit: Any
     from orchestrator.utils import ssh_trust   # looked up now: tests replace save_host_keys and fingerprint there
     log = _open_audit(audit)
     if log is None or not callable(getattr(log, "record", None)):
-        raise KeyReplaceError("The change could not be written to the audit log; nothing was changed.", "audit")
+        raise KeyReplaceError(say("pair.move.no_audit"), "audit")
     old_entry, new_entry = host_entry(plan.old.host, plan.old.port), host_entry(plan.new.host, plan.new.port)
     arguments = {"old_device_id": plan.old_device_id, "new_device_id": plan.new_device_id,
                  "old_fingerprint": plan.old_fingerprint, "new_fingerprint": plan.new_fingerprint,
@@ -524,14 +510,12 @@ def replace_key(store: TrustStore, plan: KeyReplacement, *, via: str, audit: Any
         if new_now is not None and plan.address_changed:
             stale = stale or ssh_trust.fingerprint(new_now) not in (plan.displaced, plan.new_fingerprint)
         if stale:
-            raise KeyReplaceError("The framework's known_hosts changed since the change was shown; nothing was "
-                                  "changed. Look at the board again.", "stale")
+            raise KeyReplaceError(say("pair.move.stale"), "stale")
         try:
             log.record(actor or via, "host_key_replaced", "external", "ask", "ok", arguments=arguments,
                        approved=True, extra={"confirm_channel": confirm_channel(via), "answer": "accepted"})
         except Exception as e:  # noqa: BLE001 - without its record there is no change
-            raise KeyReplaceError(f"The change could not be written to the audit log ({e.__class__.__name__}); "
-                                  "nothing was changed.", "audit") from None
+            raise KeyReplaceError(say("pair.move.audit", error=e.__class__.__name__), "audit") from None
         # the board's old key leaves its old entry; the new address keeps no other key of the new key's type
         changed = _rebuilt(keys, {(old_entry, plan.old_key_type), (new_entry, plan.new_key_type)})
         changed.add(new_entry, plan.new_key_type, plan.new_key)
@@ -544,8 +528,7 @@ def replace_key(store: TrustStore, plan: KeyReplacement, *, via: str, audit: Any
                            extra={"confirm_channel": confirm_channel(via), "answer": "accepted"})
             except Exception:  # noqa: BLE001 - logged by the audit log itself
                 pass
-            raise KeyReplaceError(f"The framework's known_hosts could not be written ({e.__class__.__name__}).",
-                                  "not_saved") from None
+            raise KeyReplaceError(say("pair.move.not_saved", error=e.__class__.__name__), "not_saved") from None
     return plan
 
 
@@ -585,7 +568,7 @@ BOARD_REASONS = {
     "not-written": "the board could not write the framework's pairing content to its temporary folder",
 }
 # The words the root step itself answers (gate.probe_kit_root_step), in the person's language under pairing.board.<word>
-# too; their English meaning is gate.SETUP_REASONS.
+# too; their English meaning is gate.reason_text.
 ROOT_STEP_REASONS = ("no-signer", "no-sshd", "no-verifier", "old-ssh", "reload", "sh", "sshd-config", "sshd-match",
                      "sudo", "tmp")
 
@@ -845,7 +828,8 @@ def complete_pairing(state_dir: Path, result: PairingResult, *, via: str, audit:
     if problem:
         raise PairingRefused(f"The pairing in this result cannot be used: {problem}.", "invalid")
     if result.state != "installed":
-        why = BOARD_REASONS.get(result.reason) or _reason_text(result.reason or "unknown")
+        from orchestrator.remote.gate import reason_text
+        why = BOARD_REASONS.get(result.reason) or reason_text(result.reason or "unknown")
         raise PairingRefused(f"The board did not pair: {why.rstrip('.')}.", result.state, result.reason)
     stamp = _now_stamp(now)
     want = _nonce_hash(result.nonce)

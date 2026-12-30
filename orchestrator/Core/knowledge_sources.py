@@ -14,6 +14,7 @@ RAGManager.list_sources reads payload fields only, never the chunk text.
 from typing import Any, Callable, Dict, List, Optional, Tuple, get_args
 
 from orchestrator.schemas.knowledge_kinds import SourceKind
+from orchestrator.utils.said import say
 
 # The kinds of a source (rag_manager.source_kind), and the filter's choices.
 KINDS = get_args(SourceKind)
@@ -58,7 +59,7 @@ def sources(rag: Any, kind: str = "any", topic: Optional[str] = None) -> List[Di
     that belong to that topic or target (DESIGN round 23 item 1; ignoring case). Raises KnowledgeBaseError when the
     knowledge base cannot be read, ValueError for an unknown kind."""
     if kind not in KIND_CHOICES:
-        raise ValueError(f"Unknown kind {kind!r}; one of {', '.join(KIND_CHOICES)}.")
+        raise ValueError(say("kb.sources.kind", kind=repr(kind), known=', '.join(KIND_CHOICES)))
     return [e for e in rag.list_sources() if kind in ("any", e.get("kind")) and belongs_to(e, topic)]
 
 

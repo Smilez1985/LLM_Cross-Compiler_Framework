@@ -65,6 +65,7 @@ def _crawler_class() -> Any:
     return globals()["CrawlerManager"] if "CrawlerManager" in globals() else __getattr__("CrawlerManager")
 
 from orchestrator.rag.private import PRIVATE_FIELD, is_private, private_label  # noqa: E402 - the private pages' one marker
+from orchestrator.utils.said import redacted, said_of, say
 
 
 @dataclass
@@ -332,7 +333,7 @@ def fetch_model_files(cache_dir: Path, repo: str, required, optional=(), *, offl
     try:
         return fetch_snapshot(cache_dir, repo, required, optional, offline=offline, ledger=ledger)
     except InsufficientSpace as e:
-        raise EmbeddingError(str(e)) from None
+        raise EmbeddingError(said_of(e)) from None
 
 
 def _fetch_with(ledger: Any):
@@ -453,14 +454,14 @@ def deep_ingest(kb: Any, framework: Any, url: str, crawler_options: Optional[Dic
     log = getattr(kb, "logger", None) or get_logger("RAGManager")
     crawler_class = _crawler_class()
     if not crawler_class:
-        return {"success": False, "outcome": "failure", "message": "Crawler module missing"}
+        return {"success": False, "outcome": "failure", "message": say("kb.crawl.module")}
     if not kb.ready():
         return {"success": False, "outcome": "failure",
-                "message": f"Knowledge base unavailable: {kb.last_error}"}
+                "message": say("kb.open.unavailable", why=kb.last_error)}
     try:
-        snapshot = kb.create_snapshot(f"pre_ingest_{int(time.time())}", "a Deep Ingest")  # None while empty
+        snapshot = kb.create_snapshot(f"pre_ingest_{int(time.time())}", say("kb.room.ingest"))  # None while empty
     except SnapshotNoRoom as e:  # no snapshot, so no crawl either: there is no "continue anyway"
-        return dict(RAGManager._crawl_result(None, 0, 0, str(e)), snapshot=None, blocker=e.blocker)
+        return dict(RAGManager._crawl_result(None, 0, 0, said_of(e)), snapshot=None, blocker=e.blocker)
 
     crawler, pages, chunks, error = None, 0, 0, None
     try:
@@ -476,7 +477,7 @@ def deep_ingest(kb: Any, framework: Any, url: str, crawler_options: Optional[Dic
                 chunks += added
                 stored.add(str((getattr(doc, "metadata", None) or {}).get("source") or url))
     except KnowledgeBaseError as e:
-        kb.last_error = redact_secrets(str(e))
+        kb.last_error = redacted(said_of(e))
         log.warning(f"Knowledge base: {kb.last_error}")
         error = kb.last_error
     except Exception as e:
@@ -489,8 +490,7 @@ def deep_ingest(kb: Any, framework: Any, url: str, crawler_options: Optional[Dic
         if kb.release_holder(f"{CRAWL_HOLDER}{url}", sources=lambda s: s not in seen):
             result["removed"] = list(kb.last_released)
             if kb.last_released:
-                gone = f"; {len(kb.last_released)} page(s) no longer on the site were removed"
-                result["message"] = f"{result['message']}{gone}"
+                result["message"] = say("kb.crawl.removed", result=result["message"], count=len(kb.last_released))
     return result
 
 
@@ -622,21 +622,20 @@ class RAGManager:
         parsed = urlparse(url)
         host = (parsed.hostname or "").lower()
         if parsed.scheme not in ("http", "https") or not host:
-            raise KnowledgeBaseError("qdrant_url must be an http(s) URL such as https://qdrant.example:6333.")
+            raise KnowledgeBaseError(say("kb.url.form"))
         if parsed.username is not None or parsed.password is not None:
             # The URL is stored in the plain configuration file and appears in connection errors.
-            raise KnowledgeBaseError("qdrant_url must not contain credentials; store the API key as the secret "
-                                     "'qdrant_api_key'.")
+            raise KnowledgeBaseError(say("kb.url.credentials"))
         try:
             _ = parsed.port  # raises for a non-numeric or out-of-range port
         except ValueError:
-            raise KnowledgeBaseError("qdrant_url has an invalid port.") from None
+            raise KnowledgeBaseError(say("kb.url.port")) from None
         try:
             ip = ipaddress.ip_address(host)
         except ValueError:
             ip = None
         if ip is not None and ip.is_unspecified:
-            raise KnowledgeBaseError("qdrant_url must name the server, not the listen address 0.0.0.0 / ::.")
+            raise KnowledgeBaseError(say("kb.url.listen"))
         key = None
         secrets_manager = getattr(self.framework, "secrets_manager", None)
         if secrets_manager is not None:
@@ -650,11 +649,9 @@ class RAGManager:
                 key = None
         if not (host == "localhost" or (ip is not None and ip.is_loopback)):
             if not key:
-                raise KnowledgeBaseError(f"The Qdrant server at {host} needs an API key: store it as the secret "
-                                         "'qdrant_api_key'. Only a server on this machine is used without one.")
+                raise KnowledgeBaseError(say("kb.url.key", host=host))
             if parsed.scheme != "https":
-                raise KnowledgeBaseError(f"Use https for the Qdrant server at {host}, so the API key is not "
-                                         "sent in clear text.")
+                raise KnowledgeBaseError(say("kb.url.https", host=host))
         return key or None
 
     def _server_options(self, url: str, key: Optional[str]) -> Dict[str, Any]:
@@ -733,10 +730,8 @@ class RAGManager:
         if place.place != SERVICE:
             return
         when = str(place.marker.get("moved_at") or "")[:16].replace("T", " ")
-        raise KnowledgeBaseError(
-            "Your knowledge base moved into the store service llmcf-store" + (f" on {when}" if when else "") +
-            f"; your old copy in {folder} is not opened any more. Start this program again to use the knowledge base "
-            "there.")
+        raise KnowledgeBaseError(say("kb.open.moved_on", when=when, folder=folder) if when
+                                 else say("kb.open.moved", folder=folder))
 
     def _wait_for(self, folder: Path):
         """The cross-process lock of the local storage folder `folder`, taken: another framework process releases it
@@ -776,8 +771,7 @@ class RAGManager:
                 try:
                     from qdrant_client import QdrantClient
                 except ImportError:
-                    raise KnowledgeBaseError("The knowledge base is in the storage of earlier versions, which needs "
-                                             "the 'qdrant-client' package.") from None
+                    raise KnowledgeBaseError(say("kb.open.old")) from None
 
                 from orchestrator.rag.client_store import ClientKnowledgeStore
                 try:
@@ -856,9 +850,9 @@ class RAGManager:
                 raise
             except ImportError as e:
                 package = "qdrant-client" if self._server_url() else "qdrant-edge-py"
-                raise KnowledgeBaseError(f"The knowledge base needs the '{package}' package.") from e
+                raise KnowledgeBaseError(say("kb.open.package", package=package)) from e
             except Exception as e:
-                raise KnowledgeBaseError(f"Could not open the knowledge base: {redact_secrets(str(e))}") from e
+                raise KnowledgeBaseError(say("kb.open.failed", why=redacted(said_of(e)))) from e
             try:
                 self._models_for(store_cls)
                 if self._embedder is None:
@@ -880,7 +874,7 @@ class RAGManager:
                 self._release_file_lock()
                 if isinstance(e, KnowledgeBaseError):
                     raise
-                raise KnowledgeBaseError(f"Could not prepare the knowledge base: {redact_secrets(str(e))}") from e
+                raise KnowledgeBaseError(say("kb.open.prepare", why=redacted(said_of(e)))) from e
             self.client, self._store, self._connected, self._server_mode = client, store, True, server
             self._server_offline = self._offline_now() if server else None   # how the Qdrant server was opened
             self.storage_format = store.store_format
@@ -934,13 +928,13 @@ class RAGManager:
                 except KnowledgeBaseError:
                     raise
                 except Exception as e:
-                    raise KnowledgeBaseError(f"Could not open the collection {alias}: {redact_secrets(str(e))}") from e
+                    raise KnowledgeBaseError(say("kb.open.collection", name=alias, why=redacted(said_of(e)))) from e
             try:
                 return operation(store)
             except KnowledgeBaseError:
                 raise
             except Exception as e:
-                raise KnowledgeBaseError(f"Knowledge base operation failed: {redact_secrets(str(e))}") from e
+                raise KnowledgeBaseError(say("kb.open.operation", why=redacted(said_of(e)))) from e
             finally:
                 self._schedule_idle_close()
 
@@ -1044,7 +1038,7 @@ class RAGManager:
             return False
 
     def _fail(self, error: Exception) -> None:
-        self.last_error = redact_secrets(str(error))
+        self.last_error = redacted(said_of(error))
         self.logger.warning(f"Knowledge base: {self.last_error}")
 
     def _models(self) -> Tuple[DenseEmbedder, SparseEmbedder]:
@@ -1272,7 +1266,8 @@ class RAGManager:
         dense = check_vectors(embedder.embed_passages(texts), len(texts), embedder.dim, embedder.model_id)
         sparse_vectors = list(sparse.embed_passages(texts))
         if len(sparse_vectors) != len(texts):
-            raise EmbeddingError(f"{sparse.model_id} returned {len(sparse_vectors)} vectors for {len(texts)} texts.")
+            raise EmbeddingError(say("kb.embed.count", model=sparse.model_id, got=len(sparse_vectors),
+                                     expected=len(texts)))
         now = datetime.now().isoformat(timespec="seconds")
         payloads = []
         for chunk in items:
@@ -1356,7 +1351,7 @@ class RAGManager:
         def write(store: "KnowledgeStore") -> Dict[str, Any]:
             found = store.retrieve([pid], with_vectors=False)
             if not found or not (found[0].payload or {}).get("source"):
-                raise KnowledgeBaseError("The excerpt is not in the knowledge base any more.")
+                raise KnowledgeBaseError(say("kb.fix.gone"))
             payload = change(dict(found[0].payload or {}))
             stated = requirements.find(str(payload.get("content") or ""))
             payload.pop(REQUIREMENTS_FIELD, None)
@@ -1379,18 +1374,17 @@ class RAGManager:
         changes. Returns the new payload."""
         wrong, right = str(correction.get("wrong") or ""), str(correction.get("corrected") or "")
         if not wrong or not right or wrong == right:
-            raise KnowledgeBaseError("A correction needs the wrong words and other, corrected words.")
+            raise KnowledgeBaseError(say("kb.fix.words"))
 
         def change(payload: Dict[str, Any]) -> Dict[str, Any]:
             earlier = correction_of(payload)
             if earlier:
-                raise KnowledgeBaseError(f"The excerpt carries a correction already ({earlier.get('id', '')}); undo "
-                                         "it first.")
+                raise KnowledgeBaseError(say("kb.fix.there", id=earlier.get('id', '')))
             content = str(payload.get("content") or "")
             if content != expected:
-                raise KnowledgeBaseError("The excerpt's text changed since it was shown; nothing was corrected.")
+                raise KnowledgeBaseError(say("kb.fix.changed"))
             if wrong not in content:
-                raise KnowledgeBaseError("The excerpt does not hold the wrong words; nothing was corrected.")
+                raise KnowledgeBaseError(say("kb.fix.absent"))
             payload["content"] = corrected_text(content, wrong, right)
             payload[CORRECTION_FIELD] = {**{k: v for k, v in correction.items() if isinstance(v, str)},
                                          "original": content}
@@ -1403,7 +1397,7 @@ class RAGManager:
         def change(payload: Dict[str, Any]) -> Dict[str, Any]:
             found = correction_of(payload)
             if not found or found.get("id") != correction_id:
-                raise KnowledgeBaseError("The excerpt does not carry this correction; nothing was undone.")
+                raise KnowledgeBaseError(say("kb.fix.other"))
             payload["content"] = str(found["original"])
             payload.pop(CORRECTION_FIELD, None)
             return payload
@@ -1453,17 +1447,23 @@ class RAGManager:
         skipped = [asdict(page) for page in getattr(crawler, "skipped", [])]
         failed = [asdict(page) for page in getattr(crawler, "failed", [])]
         stopped = bool(getattr(crawler, "stopped", False))
-        notes = [f"{len(skipped)} pages skipped"] if skipped else []
-        notes += [f"{len(failed)} failed"] if failed else []
-        note = f", {', '.join(notes)} (see the log)" if notes else ""
-        note += ", stopped on request" if stopped else ""
         if not pages:
             outcome = "failure"
-            message = (error or ("Stopped before a page was stored" if stopped else "No documents found")) + note
+            message = error or (say("kb.crawl.stopped_first") if stopped else say("kb.crawl.none"))
         else:
             reserved = any(page["opt_out"] for page in skipped)
             outcome = "partial" if (error or failed or reserved or stopped) else "success"
-            message = f"Ingested {pages} pages ({chunks} chunks){note}" + (f"; then: {error}" if error else "")
+            message = say("kb.crawl.pages", pages=pages, chunks=chunks)
+        if skipped and failed:
+            message = say("kb.crawl.skipped_failed", result=message, skipped=len(skipped), failed=len(failed))
+        elif skipped:
+            message = say("kb.crawl.skipped", result=message, count=len(skipped))
+        elif failed:
+            message = say("kb.crawl.failed", result=message, count=len(failed))
+        if stopped:
+            message = say("kb.crawl.stopped", result=message)
+        if pages and error:
+            message = say("kb.crawl.then", result=message, why=error)
         return {"success": outcome != "failure", "outcome": outcome, "message": message, "count": chunks,
                 "documents": pages, "skipped": skipped, "failed": failed, "stopped": stopped}
 
@@ -1481,29 +1481,27 @@ class RAGManager:
         files, relative path)."""
         root = Path(root_path) if root_path else self.app_root
         if not root.is_dir():
-            return {"success": False, "message": "The framework's folder was not found.", "count": 0}
+            return {"success": False, "message": say("kb.docs.no_folder"), "count": 0}
         docs, code = framework_documents(root, include_code)
         files = docs + code
         if not files:
-            return {"success": False, "message": "No documentation was found in the framework's folder.", "count": 0}
+            return {"success": False, "message": say("kb.docs.none"), "count": 0}
         if not self._connect():
-            return {"success": False, "message": f"Knowledge base unavailable: {self.last_error}", "count": 0}
+            return {"success": False, "message": say("kb.open.unavailable", why=self.last_error), "count": 0}
         try:
             held = self.chunk_count()
         except KnowledgeBaseError as e:
             self._fail(e)
-            return {"success": False, "message": str(e), "count": 0}
+            return {"success": False, "message": said_of(e), "count": 0}
         try:  # None while the base is empty
-            snapshot = self.create_snapshot(f"pre_codebase_{int(time.time())}", "the framework's own documents are "
-                                                                                  "indexed")
+            snapshot = self.create_snapshot(f"pre_codebase_{int(time.time())}", say("kb.room.docs"))
         except SnapshotNoRoom as e:  # no room for the undo point on the disk: nothing is indexed (eighth round, 2)
             return {"success": False, "count": 0, "chunks": 0, "files": len(files), "snapshot": None,
-                    "snapshot_failed": True, "stopped": False, "message": str(e), "blocker": e.blocker}
+                    "snapshot_failed": True, "stopped": False, "message": said_of(e), "blocker": e.blocker}
         if held and not snapshot:  # no undo point (not written): nothing is indexed, never "continue anyway"
             return {"success": False, "count": 0, "chunks": 0, "files": len(files), "snapshot": None,
                     "snapshot_failed": True, "stopped": False,
-                    "message": "The snapshot of the knowledge base taken first could not be made, so nothing was "
-                               f"indexed ({self.last_error or 'see the log'}). Free disk space and try again."}
+                    "message": say("kb.docs.no_snapshot", why=self.last_error or say("kb.see_log"))}
         self.logger.info(f"Indexing the framework's own documents: {len(docs)} documentation files, "
                          f"{len(code)} code files.")
         stored = chunks = 0
@@ -1532,21 +1530,24 @@ class RAGManager:
                     not_indexed.append({"file": rel_path, "reason": "no text to store"})
             except KnowledgeBaseError as e:
                 self._fail(e)
-                return {"success": False, "message": str(e), "count": stored, "chunks": chunks, "files": len(files),
+                return {"success": False, "message": said_of(e), "count": stored, "chunks": chunks, "files": len(files),
                         "snapshot": snapshot, "stopped": False, "not_indexed": not_indexed}
             except Exception as e:
                 self.logger.warning(f"Failed to index {rel_path}: {type(e).__name__}")
                 not_indexed.append({"file": rel_path, "reason": type(e).__name__})
-        what = "documentation and code files" if include_code else "documentation files"
-        msg = f"Indexed {stored} of {len(files)} {what} ({chunks} excerpts)"
+        msg = say("kb.docs.indexed_code" if include_code else "kb.docs.indexed", stored=stored, files=len(files),
+                  chunks=chunks)
         if not_indexed:
             shown = ", ".join(f"{item['file']} ({item['reason']})" for item in not_indexed[:5])
-            msg += f"; not indexed: {shown}" + (f" and {len(not_indexed) - 5} more" if len(not_indexed) > 5 else "")
+            if len(not_indexed) > 5:
+                msg = say("kb.docs.left_more", result=msg, shown=shown, more=len(not_indexed) - 5)
+            else:
+                msg = say("kb.docs.left", result=msg, shown=shown)
         if stopped:
-            msg += f"; then stopped, {len(files) - n + 1} files were not read"
+            msg = say("kb.docs.stopped", result=msg, count=len(files) - n + 1)
         self.logger.info(msg)
-        return {"success": True, "message": msg + ".", "count": stored, "chunks": chunks, "files": len(files),
-                "snapshot": snapshot, "stopped": stopped, "not_indexed": not_indexed}
+        return {"success": True, "message": say("kb.docs.sentence", result=msg), "count": stored, "chunks": chunks,
+                "files": len(files), "snapshot": snapshot, "stopped": stopped, "not_indexed": not_indexed}
 
     # --- SNAPSHOT & ROLLBACK ---
 
@@ -1630,34 +1631,34 @@ class RAGManager:
         path = self.snapshot_dir / f"{sanitize_filename(snapshot_name)}.jsonl.gz"
         if not path.is_file():
             self.logger.error(f"Snapshot {snapshot_name} not found.")
-            self.last_restore_problem = "the snapshot does not exist"
+            self.last_restore_problem = say("kb.restore.none")
             return False
         try:
             current = self._with_store(lambda store: store.count())
         except KnowledgeBaseError as e:
             self._fail(e)
-            self.last_restore_problem = "the knowledge base could not be read"
+            self.last_restore_problem = say("kb.restore.unread")
             return False
         if current:
             name = backup or f"pre_restore_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             try:
-                self.last_backup = self.create_snapshot(name, "the restore")
+                self.last_backup = self.create_snapshot(name, say("kb.room.restore"))
             except SnapshotNoRoom as e:
-                self.last_restore_problem, self.last_restore_blocker = str(e), e.blocker
+                self.last_restore_problem, self.last_restore_blocker = said_of(e), e.blocker
                 return False
             if not self.last_backup:
-                self.last_restore_problem = "the backup of the current knowledge base could not be written"
+                self.last_restore_problem = say("kb.restore.backup")
                 self.logger.error(f"Snapshot {snapshot_name} not restored: {self.last_restore_problem}.")
                 return False
         if proceed is not None and not proceed():
-            self.last_restore_problem = "cancelled before the knowledge base was replaced"
+            self.last_restore_problem = say("kb.restore.cancelled")
             return False
         try:
             self._sources = None
             count = self._with_store(lambda store: store.restore_file(path))
         except (KnowledgeBaseError, OSError, ValueError) as e:
             self._fail(e)
-            self.last_restore_problem = "the snapshot could not be read into the knowledge base"
+            self.last_restore_problem = say("kb.restore.snapshot")
             return False
         self.last_restored_chunks = int(count or 0)
         self.logger.warning(f"Knowledge base restored from snapshot {snapshot_name} ({count} chunks; backup "
@@ -1929,15 +1930,15 @@ class RAGManager:
         from orchestrator.Core.deletion import require_person, require_same
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person empties the knowledge base, in the GUI or at a terminal.")
+            raise PermissionError(say("kb.clear.person"))
         try:
             current = self.clear_plan()
         except KnowledgeBaseError as e:
             self._fail(e)
-            return KnowledgeCleared(False, problem="the knowledge base could not be read")
+            return KnowledgeCleared(False, problem=say("kb.restore.unread"))
         require_same(accepted, current, "the list of the knowledge base's collections")
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so the knowledge base was not emptied.")
+            raise RuntimeError(say("kb.clear.no_audit"))
         snapshot = self.create_snapshot(f"pre_clear_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "emptying the "
                                         "knowledge base")   # SnapshotNoRoom: nothing is emptied
         active = [i for i in accepted.plan.items if "active collection" in i.what]
@@ -1950,7 +1951,7 @@ class RAGManager:
                          detail=f"{len(names)} collections of the knowledge base emptied",
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the emptying; the knowledge base was not emptied.") \
+            raise RuntimeError(say("kb.clear.unrecorded")) \
                 from None
         try:
             self._sources = None

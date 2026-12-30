@@ -22,6 +22,8 @@ A board's words and the state of a running deploy as text.
 
 from typing import Any, Callable, List, Optional
 
+from orchestrator.utils.said import say
+
 OUTPUT_LINES = 100     # lines of a board's output a deploy keeps for its result (the rest is in the log)
 LINE_CHARS = 500
 
@@ -29,7 +31,7 @@ LINE_CHARS = 500
 def one_line(text: Optional[str], limit: int = 300) -> str:
     """`text` on one plain line, its last `limit` characters; "no output" when there is nothing."""
     clean = " ".join("".join(ch if ch.isprintable() else " " for ch in (text or "")).split())
-    return clean[-limit:] if clean else "no output"
+    return clean[-limit:] if clean else say("brd.no_output")
 
 
 def keep_tail(lines: List[str], line: Any, *, max_lines: int = OUTPUT_LINES, max_chars: int = LINE_CHARS) -> None:

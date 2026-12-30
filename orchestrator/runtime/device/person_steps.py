@@ -79,14 +79,14 @@ def unreachable_error(error: BaseException, host: str, port: int, *, state_dir: 
     code = reasons.reach_code(error)
     if code and state_dir is not None and device_id:
         _note(state_dir, device_id, step, code)
-    return BoardStepError(f"Could not reach {host}:{port}: {error}", "unreachable", reason=code, error=error)
+    return BoardStepError(say("brd.reach", host=host, port=port, why=error), "unreachable", reason=code, error=error)
 
 
 def _need_paramiko() -> None:
     """BoardStepError no_paramiko when SSH does not work here (remote/transport.py available(): a real import)."""
     from orchestrator.remote import transport
     if not transport.available()[0]:
-        raise BoardStepError("Reaching a device needs the 'paramiko' package.", "no_paramiko")
+        raise BoardStepError(say("brd.paramiko"), "no_paramiko")
 
 
 # --- trusted boards (deploy devices list|add|remove) -------------------------------------------------------------
@@ -157,13 +157,13 @@ def remove_board_files(state_dir: Path, device_id: str, accepted: Any, trash: An
     from orchestrator.runtime.profile import ProfileStore
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person removes a board's stored files, in the GUI or at a terminal.")
+        raise PermissionError(say("brd.files_person"))
     state_dir = Path(state_dir)
     require_same(accepted, board_files_plan(state_dir, device_id), "the list of the board's files")
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was removed.")
+        raise RuntimeError(say("brd.no_trash_removed"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was removed.")
+        raise RuntimeError(say("brd.no_audit_removed"))
     names = [i.file_name for i in accepted.plan.items]
     try:
         audit.record(accepted.actor, "device_files_removed", "framework", "person", "started", approved=True,
@@ -173,7 +173,7 @@ def remove_board_files(state_dir: Path, device_id: str, accepted: Any, trash: An
                             + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the removal; nothing was removed.") from None
+        raise RuntimeError(say("brd.audit_removal")) from None
     result = DeletionResult()
     if accepted.mode == "permanent":
         ProfileStore(state_dir).remove_device(device_id)
@@ -189,7 +189,7 @@ def remove_board_files(state_dir: Path, device_id: str, accepted: Any, trash: An
             entry = trash.move("board_files", Path(item.full_path), state_dir, "state", item.speaking_name, accepted,
                                accepted.actor)
         except Exception as e:  # noqa: BLE001 - a TrashError: that file stays and is reported
-            result.failed.append((item.speaking_name, str(e)))
+            result.failed.append((item.speaking_name, said_of(e)))
             continue
         result.trash_ids.append(entry.id)
         result.done.append(item.speaking_name)
@@ -202,14 +202,13 @@ def check_board_entry(host: str, user: str, label: Optional[str]) -> Optional[st
     from orchestrator.remote.address import valid_host, valid_user
     from orchestrator.runtime.device.trusted import DeviceStoreError, clean_label
     if not valid_host(host) or not valid_user(user, allow_root=True):
-        raise BoardStepError("HOST must be an address or a host name (e.g. 192.168.1.50, fe80::1 without brackets or "
-                             "myboard.local) and the user an account name", "host_user")
+        raise BoardStepError(say("brd.host_user"), "host_user")
     if label is None:
         return None
     try:
         return clean_label(label)
     except DeviceStoreError as e:
-        raise BoardStepError(str(e), "label") from None
+        raise BoardStepError(said_of(e), "label") from None
 
 
 def read_host_key(state_dir: Path, host: str, port: int) -> Tuple[Any, str, str]:
@@ -227,8 +226,7 @@ def read_host_key(state_dir: Path, host: str, port: int) -> Tuple[Any, str, str]
 
 def not_known_error(host: str, port: int, status: str) -> BoardStepError:
     """The refusal of `deploy devices add` for a board whose key the person did not trust before."""
-    return BoardStepError(f"{host}:{port} is not trusted yet (its host key is {status}). Trust it with 'llm-cli deploy "
-                          "run' or 'llm-cli scan --device', which show the fingerprint for you to compare.",
+    return BoardStepError(say("brd.not_known", host=host, port=port, status=status, command="llm-cli"),
                           "not_known", status=status)
 
 
@@ -283,12 +281,11 @@ def plan_board_change(state_dir: Path, device_id: str, *, host: Optional[str] = 
     state_dir = Path(state_dir)
     device = TrustedDevices(state_dir).get(str(device_id or "").strip())
     if device is None:
-        raise BoardStepError(f"There is no trusted board {device_id}.", "no_board")
+        raise BoardStepError(say("brd.no_board", device=device_id), "no_board")
     new_host = (host or "").strip() or device.host
     new_port = device.port if port is None else port
     if not valid_host(new_host) or not valid_port(new_port):
-        raise BoardStepError("The new address must be an address or a host name (e.g. 192.168.1.50, fe80::1 without "
-                             "brackets or myboard.local) and the port a number from 1 to 65535.", "address")
+        raise BoardStepError(say("brd.address"), "address")
     endpoint = Endpoint(new_host, int(new_port))
     store = TrustStore(state_dir)
     key = None
@@ -296,7 +293,7 @@ def plan_board_change(state_dir: Path, device_id: str, *, host: Optional[str] = 
         try:
             key = parse_public_key(key_text)
         except KeyTextError as e:
-            raise BoardStepError(str(e), "key_text", detail=e.kind) from None
+            raise BoardStepError(said_of(e), "key_text", detail=e.kind) from None
     elif read_key:
         _need_paramiko()
         try:
@@ -306,14 +303,13 @@ def plan_board_change(state_dir: Path, device_id: str, *, host: Optional[str] = 
     try:
         plan = pairing.plan_replacement(store, device, endpoint, key)
     except pairing.KeyReplaceError as e:
-        raise BoardStepError(str(e), e.kind) from None
+        raise BoardStepError(said_of(e), e.kind) from None
     if plan.key_changed and plan.new_device_id != device.device_id:
         # the new key is another trusted board's: its record would be overwritten with this board's name, user and
         # address without a word, so the change is refused and names that board
         other = TrustedDevices(state_dir).get(plan.new_device_id)
         if other is not None:
-            raise BoardStepError(f"The new host key is the key of the trusted board {other.label} "
-                                 f"({other.device_id}); nothing was changed. Change or remove that board instead.",
+            raise BoardStepError(say("brd.other_board", label=other.label, device=other.device_id),
                                  "other_board", label=other.label, device_id=other.device_id)
     return BoardChange(device=device, plan=plan)
 
@@ -382,13 +378,13 @@ def change_board(state_dir: Path, change: BoardChange, *, via: str, audit: Any, 
         try:
             move.stage()
         except BoardMoveError as e:
-            raise BoardStepError(str(e), "not_moved", what=e.what) from None
+            raise BoardStepError(said_of(e), "not_moved", what=e.what) from None
     try:
         pairing.replace_key(TrustStore(state_dir), plan, via=via, audit=audit, actor=actor)
     except pairing.KeyReplaceError as e:
         if move is not None:
             move.undo()   # nothing changed: the board's data stays where it was
-        raise BoardStepError(str(e), e.kind) from None
+        raise BoardStepError(said_of(e), e.kind) from None
     except BaseException:
         if move is not None:
             move.undo()   # known_hosts' lock held elsewhere, a Ctrl+C: no change, so no copies stay either
@@ -475,6 +471,7 @@ def boards_overview(state_dir: Path) -> List[Dict[str, Any]]:
 # A person's consent in the audit log (actor "user"; RuntimeError when it cannot be written: without its record there
 # is no consent, and the caller changes nothing): the one writer of orchestrator/remote/pairing.py.
 from orchestrator.remote.pairing import record_consent  # noqa: E402 - kept under this module's name
+from orchestrator.utils.said import joined, said_of, say
 
 
 def load_settings(store: Any, device_id: str):
@@ -493,14 +490,14 @@ def settings_to_change(store: Any, device_id: str, *, may_replace: Callable[[str
     try:
         return load_settings(store, device_id), False
     except (SettingsError, ValueError) as e:
-        reason = str(e)
+        reason = said_of(e)
     path = Path(store.deploy_settings_path(device_id))
     try:
         size = size_text(path.stat().st_size)
     except OSError:
         size = "?"
     if not may_replace(reason, str(path), size):
-        raise BoardStepError(f"The deploy settings of device {device_id} cannot be used: {reason}", "damaged",
+        raise BoardStepError(say("brd.settings_damaged", device=device_id, why=reason), "damaged",
                              detail=reason)
     return DeploySettings(), True
 
@@ -521,30 +518,27 @@ def change_settings(store: Any, device_id: str, profile: Any, current: Any, chan
     new = current.changed(**changes)   # SettingsError for a value that does not pass
     if new.clock_from_pc != current.clock_from_pc and new.clock_from_pc is not None:
         if record_clock_answer is None:
-            raise BoardStepError("The answer for the board's clock is the person's; it was not changed.",
+            raise BoardStepError(say("brd.clock_person"),
                                  "clock_unrecorded")
         record_clock_answer(new.clock_from_pc)
         new = replace(new, clock_answered_at=stamp())
     if new.device_groups != current.device_groups and new.device_groups is not None:
         if record_groups_answer is None:
-            raise BoardStepError("The answer for the groups of the board's GPU and NPU is the person's; it was not "
-                                 "changed.", "groups_unrecorded")
+            raise BoardStepError(say("brd.groups_person"), "groups_unrecorded")
         record_groups_answer(new.device_groups)
     if new.install == "systemd" and new.sudo_confirmed_at is None:
         init = profile.get("INIT_SYSTEM") if profile is not None else None
         if init != "systemd":
-            raise BoardStepError(f"Device {device_id} does not run systemd (its probe reports "
-                                 f"{init or 'no init system'}); the start script is the way to run the runtime "
-                                 "there. The settings were not changed.", "no_systemd", init=init or "")
+            raise BoardStepError(say("brd.device_no_systemd", device=device_id,
+                                     init=init or say("brd.no_init")), "no_systemd", init=init or "")
         if not may_use_sudo():
-            raise BoardStepError("The systemd unit needs your confirmation that deployments may use sudo on the "
-                                 "device; the settings were not changed.", "sudo_declined")
+            raise BoardStepError(say("brd.unit_confirm"), "sudo_declined")
         record_sudo_consent()
         new = replace(new, sudo_confirmed_at=stamp())
     try:
         store.save_deploy_settings(device_id, new.as_dict())
     except (OSError, ValueError) as e:
-        raise BoardStepError(f"Could not save the deploy settings: {e}", "not_saved", error=e) from None
+        raise BoardStepError(say("brd.not_saved", why=said_of(e)), "not_saved", error=e) from None
     return new
 
 
@@ -594,7 +588,7 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
     try:
         session.open()
     except Stopped:
-        raise BoardStepError("The contact with the board was cancelled.", "cancelled") from None
+        raise BoardStepError(say("brd.contact_cancelled"), "cancelled") from None
     except SessionFailure as failed:
         e = failed.error
         if failed.kind == "key_read":   # unreachable, no SSH server, a broken known_hosts file
@@ -606,11 +600,11 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
             raise BoardStepError(str(ssh_trust.HostKeyChanged(host, port)), "host_key_changed",
                                  reason=reasons.HOST_KEY_CHANGED) from None
         if failed.kind == "not_trusted":
-            raise BoardStepError(f"{host}:{port} is not trusted yet: probe it first with llm-cli scan --device {host} "
-                                 "--user USER.", "not_trusted") from None
+            raise BoardStepError(say("brd.not_trusted", host=host, port=port,
+                                     command="llm-cli scan"), "not_trusted") from None
         if failed.kind == "other_device":
-            raise BoardStepError(f"{host}:{port} answers with the host key of another device than {device_id}; probe "
-                                 "it again before deploying to it.", "other_device") from None
+            raise BoardStepError(say("brd.other_device", host=host, port=port,
+                                     device=device_id), "other_device") from None
         # the login: authentication, network, a host key that changed meanwhile
         code = reasons.classify(e) if e is not None else None
         if e is not None and code not in (None, reasons.AUTH_FAILED):
@@ -618,7 +612,8 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
         if code == reasons.AUTH_FAILED:
             _note(state_dir, device_id, step, reasons.AUTH_FAILED)
         # none of the four reasons: shown as it is, never relabelled as a refused login
-        raise BoardStepError(f"SSH login to {user}@{host} failed: {e if e is not None else failed}", "login_failed",
+        raise BoardStepError(say("brd.login", user=user, host=host,
+                                 why=e if e is not None else failed), "login_failed",
                              reason=code or "", error=e) from None
     if on_client is not None:
         on_client(session)
@@ -640,7 +635,7 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
                 record_key_tier(state_dir, device_id, getattr(paired, "tier", ""))
         except ssh_trust.HostKeyError as e:
             session.close()
-            raise BoardStepError(str(e), "key_install", error=e) from None
+            raise BoardStepError(said_of(e), "key_install", error=e) from None
         if getattr(paired, "endpoint", None) is not None:   # the switch to OpenSSH: reached at the new sshd now
             session.close()
             switch = adopt_switched_board(state_dir, device_id, host, user, paired, via=via or "cli", audit=audit,
@@ -648,7 +643,7 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
             raise BoardStepError(switched_text(switch), "switched", device_id=switch.new_id, port=switch.port)
         if getattr(paired, "made", False):   # this session is still the person's, and so are the step's settings
             session.close()
-            raise BoardStepError(OWN_ACCOUNT_STEP.format(account=own_pairing.ACCOUNT), "own_account",
+            raise BoardStepError(own_account_text(own_pairing.ACCOUNT), "own_account",
                                  account=own_pairing.ACCOUNT)
     # enterprise mode refuses a board whose framework key sits on a weaker tier at every use (trusted.tier_refusal)
     from orchestrator.runtime.device.trusted import tier_refusal
@@ -788,7 +783,7 @@ def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: s
         try:
             move.stage()
         except BoardMoveError as e:
-            raise BoardStepError(str(e), "not_moved", what=e.what) from None
+            raise BoardStepError(said_of(e), "not_moved", what=e.what) from None
     switch = BoardSwitch(device=None, old_id=old_device_id, new_id=new_id, port=int(endpoint.port))
     try:
         if old is not None:
@@ -816,19 +811,16 @@ def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: s
     return switch
 
 
-SWITCHED_STEP = ("The board now runs OpenSSH on port {port} with the root-owned key line; the framework reaches it "
-                 "there from now on, as device {device_id}{moved}. This step ran over Dropbear and stopped there: run "
-                 "it again.")
-
-
-OWN_ACCOUNT_STEP = ("The framework signs in to this board as its own account {account} from now on. This step had "
-                    "started with your account and stopped there: run it again.")
+def own_account_text(account: str) -> str:
+    """The person's line after a step that started with their account and gave the framework its own."""
+    return say("brd.own_account", account=account)
 
 
 def switched_text(switch: BoardSwitch) -> str:
     """The person's line after a switch that ended a step (connect_stored, a deploy)."""
-    moved = f" (its data moved there from {switch.old_id})" if switch.data is not None and switch.data.moved else ""
-    return SWITCHED_STEP.format(port=switch.port, device_id=switch.new_id, moved=moved)
+    if switch.data is not None and switch.data.moved:
+        return say("brd.switched_moved", port=switch.port, device_id=switch.new_id, old_id=switch.old_id)
+    return say("brd.switched", port=switch.port, device_id=switch.new_id)
 
 
 class PersonPairer:
@@ -1112,8 +1104,7 @@ def plan_ssh_block(state_dir: Path, host: str, lines: Sequence[str]) -> SshBlock
     from orchestrator.remote import ssh_config
     host = (host or "").strip()
     if not ssh_config.valid_host(host):
-        raise BoardStepError(f"{host!r} is no host name, address or pattern OpenSSH reads (letters, digits, '.', '-', "
-                             "':', '_' and the patterns '*', '?', '!').", "ssh_host")
+        raise BoardStepError(say("brd.ssh_host", host=repr(host)), "ssh_host")
     path = ssh_config.ensure(Path(state_dir))
     text = ssh_config.read(Path(state_dir))
     new = tuple(line.strip() for line in lines if line and line.strip() and not line.strip().startswith("#"))
@@ -1148,24 +1139,24 @@ def save_ssh_block(state_dir: Path, plan: SshBlockPlan, *, via: str, knowingly: 
     from orchestrator.utils.atomic import write_private
     from orchestrator.utils.file_lock import file_lock
     if not is_person(via):
-        raise PermissionError("Only the person changes the framework's SSH settings (the GUI or the CLI).")
+        raise PermissionError(say("brd.ssh_person"))
     if plan.refused:
-        raise BoardStepError("The settings hold a line the framework never uses: " + "; ".join(
-            p.text() for p in plan.refused), "ssh_refused", problems=[p.text() for p in plan.refused])
+        lines = [p.text() for p in plan.refused]
+        raise BoardStepError(say("brd.ssh_line", lines=joined(lines, by="semicolon")), "ssh_refused",
+                             problems=lines)
     if plan.knowingly and not knowingly:
-        raise BoardStepError("A ProxyJump or ProxyCommand is added only with your yes after reading what it does.",
+        raise BoardStepError(say("brd.ssh_jump"),
                              "ssh_knowingly")
     state_dir = Path(state_dir)
     # The same lines again, with a ProxyJump or ProxyCommand the person has not said yes to yet (a hand edit, or a
     # file from before the framework kept the yes): the person's knowing yes accepts them as they are.
     accepting = plan.pending_yes
     if plan.unchanged and not accepting:
-        raise BoardStepError(f"The settings of {plan.host} are already these; nothing was changed.", "ssh_unchanged")
+        raise BoardStepError(say("brd.ssh_same", host=plan.host), "ssh_unchanged")
     path = ssh_config.ensure(state_dir)
     with file_lock(state_dir / ".ssh_config.lock"):
         if ssh_config.read(state_dir) != plan.text:
-            raise BoardStepError("The framework's SSH settings file changed since these settings were read; read them "
-                                 "again.", "ssh_stale")
+            raise BoardStepError(say("brd.ssh_stale"), "ssh_stale")
         if not accepting:
             write_private(path, ssh_config.with_block(plan.text, plan.host, plan.new))
         if plan.knowingly:   # the person's knowing yes to exactly these lines (prepare() refuses any other)
@@ -1194,13 +1185,13 @@ def import_ssh_block(host: str, home_config: Optional[Path] = None) -> List[str]
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
-        raise BoardStepError("There is no ~/.ssh/config on this computer.", "ssh_import_none") from None
+        raise BoardStepError(say("brd.ssh_none"), "ssh_import_none") from None
     except OSError as e:
-        raise BoardStepError(f"~/.ssh/config cannot be read ({e.strerror or e}).", "ssh_import_unreadable",
+        raise BoardStepError(say("brd.ssh_unread", why=e.strerror or e), "ssh_import_unreadable",
                              error=e) from None
     lines = ssh_config.in_home_config(text, host)
     if not lines:
-        raise BoardStepError(f"~/.ssh/config has no Host block for {host}.", "ssh_import_none")
+        raise BoardStepError(say("brd.ssh_no_block", host=host), "ssh_import_none")
     return lines
 
 
@@ -1274,7 +1265,7 @@ __all__ = ["BoardPrune", "CLOCK_CONSENT", "GROUPS_CONSENT", "ask_clock_once", "c
            "load_settings", "not_known_error", "previous_build", "read_host_key", "record_consent", "remember_board",
            "remove_board_builds", "remove_trust", "board_files_plan", "remove_board_files", "BOARD_FILE_WHAT", "settings_to_change", "trusted_rows", "unreachable_error",
            "BoardChange", "CHANGE_QUESTION", "change_board", "change_lines", "framework_key_logs_in",
-           "moved_lines", "plan_board_change", "BuildDeploy", "BoardSwitch", "PersonPairer", "SWITCHED_STEP",
+           "moved_lines", "plan_board_change", "BuildDeploy", "BoardSwitch", "PersonPairer",
            "adopt_switched_board", "switched_text", "deploy_build", "device_audit", "remember_deployed",
            "SSH_BLOCK_QUESTION", "SSH_KNOWINGLY_QUESTION", "SshBlockPlan", "import_ssh_block", "plan_ssh_block",
            "save_ssh_block", "ssh_block_lines", "ssh_settings"]

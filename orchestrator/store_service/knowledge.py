@@ -566,7 +566,7 @@ class KnowledgeHost:
             return {"plan": {"source": found.source, "target": found.target, "points": dict(found.points),
                              "target_points": dict(found.target_points), "model": found.model,
                              "model_download_gb": float(found.model_download_gb), "need_bytes": int(found.need_bytes),
-                             "refusal": found.refusal, "lines": found.lines()}}
+                             **protocol.why(found.refusal, "refusal"), "lines": found.lines()}}
         if op == "knowledge.trash":
             trash = person.trash()
             return {"entries": [{**e.model_dump(mode="json"), "present": trash.present(e)} for e in trash.entries()]}
@@ -675,7 +675,7 @@ class KnowledgeHost:
                         stop.set()   # the caller went away
                 with self._job(person, job, stop):
                     result = manager.ingest_codebase(None, include_code, stop=stop, progress=step)
-                return {"result": plain(result),
+                return {"result": plain({**result, **protocol.why(result.get("message"), "message")}),
                         **protocol.why("" if result.get("success") else result.get("message"))}
             return {"include_code": include_code}, index_docs
         if op in ("knowledge.release", "knowledge.pack_leftovers"):
@@ -841,11 +841,11 @@ class KnowledgeHost:
                     current = snapshot_plan(folder, names)
                 except ValueError:
                     current = None
-                what = "the list of knowledge snapshots"
+                what = say("kb.del.list_snapshots")
             elif trash:
-                current, what = person.trash().plan(names), "the trash"
+                current, what = person.trash().plan(names), say("kb.del.list_trash")
             else:
-                current, what = person.manager.clear_plan(), "the list of the knowledge base's collections"
+                current, what = person.manager.clear_plan(), say("kb.del.list_collections")
             if current is None or current.sha256() != accepted_sha:
                 raise PlanChanged(what)
             try:

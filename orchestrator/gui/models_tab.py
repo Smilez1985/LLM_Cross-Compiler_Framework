@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QHeaderView, QLa
 from orchestrator.gui.empty_state import EmptyState, EmptyStateStack
 from orchestrator.gui.plain import button_text, error_text, plain_box, plain_label
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import say
 
 COLUMNS = ("name", "kind", "format", "type", "size", "where", "date", "target", "state")
 
@@ -274,7 +275,7 @@ class ModelsTab(QWidget):
             elif row.kind == "archive":
                 plan = lib.archive_deletion(self.framework, row)
                 if plan is None:
-                    raise PlanChanged("the list of model archives")
+                    raise PlanChanged(say("kb.del.list_archives"))
                 accepted = ask_deletion(self, plan, title=title)
                 if accepted is None:
                     return None
@@ -285,7 +286,7 @@ class ModelsTab(QWidget):
             elif row.kind == "f16":
                 plan = lib.f16_deletion(self.framework, row)
                 if plan is None:
-                    raise PlanChanged("the list of F16 intermediates")
+                    raise PlanChanged(say("kb.del.list_f16"))
                 accepted = ask_deletion(self, plan, title=title)
                 if accepted is None:
                     return None
@@ -295,7 +296,7 @@ class ModelsTab(QWidget):
             else:
                 plan = lib.download_plan(self.framework, [row])
                 if plan is None:
-                    raise PlanChanged("the list of downloaded models")
+                    raise PlanChanged(say("kb.del.list_downloads"))
                 accepted = ask_deletion(self, plan, title=title)
                 if accepted is None:
                     return None

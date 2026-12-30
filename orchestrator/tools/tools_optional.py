@@ -28,6 +28,7 @@ from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, DeletionPlan, Fact, FieldMeta
+from orchestrator.utils.said import say
 
 SNAPSHOT_PATTERN = r"^[\w.-]{1,120}$"
 
@@ -218,7 +219,7 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
             free_after = room.check.after if room.check is not None else 0
             reserve = room.check.reserve if room.check is not None else 0
         if not room.fits:  # eighth round, answer 2: no backup, no restore, no "continue anyway"
-            error = SnapshotNoRoom(room, "the restore")
+            error = SnapshotNoRoom(room, say("kb.room.restore"))
             raise blocked("snapshot_no_room", str(error), error.next)
         backup = f"pre_restore_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         # The backup's name (the time of the look-up) and the free space move while a question waits: shown, never
