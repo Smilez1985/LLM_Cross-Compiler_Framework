@@ -154,6 +154,12 @@ class TestFirstRunLanguage:
             def setApplicationName(self, name):
                 pass
 
+            def styleHints(self):
+                return SimpleNamespace(setColorScheme=lambda scheme: None)
+
+            def setPalette(self, palette, class_name=None):
+                pass
+
             def exec(self):
                 return 0
 

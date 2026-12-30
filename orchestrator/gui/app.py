@@ -98,6 +98,8 @@ def main():
 
     app = QApplication([arg for arg in sys.argv if arg != "--debug-http"])
     app.setApplicationName("LLM Cross-Compiler")
+    from orchestrator.gui.dark_palette import use_dark_palette
+    use_dark_palette(app)   # before the first window: the dialogs are readable on a light desktop too
     start_without_terminal(cfg_mgr, app)
     # Offline mode's locality rule never looks a name up or runs the tailscale command on the GUI thread
     # (utils/locality.py: the windows check addresses in a worker thread first).
