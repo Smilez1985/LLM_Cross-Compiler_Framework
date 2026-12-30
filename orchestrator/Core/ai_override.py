@@ -22,6 +22,8 @@ one code path for such a choice: ditto_manager.provider_problem and ditto_manage
 from types import SimpleNamespace
 from typing import Any, Dict, Optional
 
+from orchestrator.utils.said import say
+
 EFFORTS = ("low", "medium", "high")   # `ditto eval --effort` (local models: low = no thinking)
 # Every task's effort: the eval's effort applies to the whole run (chat, tools, structured answers, healing).
 EFFORT_KEYS = ("ai_effort", "ai_effort_chat", "ai_effort_tools", "ai_effort_json", "ai_effort_healing")
@@ -36,7 +38,7 @@ def provider_problem(catalog: Any, provider: Optional[str]) -> Optional[str]:
     if not provider or catalog.get(provider) is not None:
         return None
     removed = catalog.removed_message(provider)
-    return removed or f"Unknown AI provider '{provider}'. Choose one of: {', '.join(catalog.ids())}."
+    return removed or say("llmerr.unknown_provider", name=provider, names=", ".join(catalog.ids()))
 
 
 def _switches_provider(ditto: Any, provider: str) -> bool:

@@ -140,12 +140,6 @@
    "until": "a later chain that moves the windows and tests to gui.localization (c4-qt-optional landed with the shim; no chain owns this yet)"
   },
   {
-   "from": "orchestrator.utils.next_steps",
-   "to": "orchestrator.tools.tool_windows",
-   "reason": "the next-step catalogue maps windows to their openers (w6-a0)",
-   "until": "c5-split-core"
-  },
-  {
    "from": "orchestrator.utils.next_steps.runtime",
    "to": "orchestrator.runtime.catalog",
    "reason": "a next step offers the model tiers of the runtime catalogue (w6-a0)",

@@ -21,6 +21,8 @@ TEXTS = {
         "net.why.opt_out_range": "you count the address range of {host} as local",
         "net.why.opt_out_vpn": "you count the VPN of {host} as local",
         "net.why.public": "{host} resolves to {addresses} on the internet",
+        "net.why.in_brackets": " ({text})",
+        "net.why.and": "{text}{more}",
         "net.why.unused": "; the framework connects only to its addresses there, never to {addresses} outside your "
                           "own network",
         "net.why.vpn": "{host} is a Tailscale address ({addresses}), and the VPN is not a Headscale in your own network "
@@ -133,6 +135,8 @@ TEXTS = {
         "net.why.opt_out_range": "du zählst den Adressbereich von {host} als lokal",
         "net.why.opt_out_vpn": "du zählst das VPN von {host} als lokal",
         "net.why.public": "{host} löst zu {addresses} im Internet auf",
+        "net.why.in_brackets": " ({text})",
+        "net.why.and": "{text}{more}",
         "net.why.unused": "; das Framework verbindet sich nur mit seinen Adressen dort, nie mit {addresses} außerhalb "
                           "deines eigenen Netzes",
         "net.why.vpn": "{host} ist eine Tailscale-Adresse ({addresses}), und das VPN ist kein Headscale in deinem "

@@ -46,6 +46,7 @@ from orchestrator.utils.announce import announce
 from orchestrator.utils.localization import current_language, ui_text
 from orchestrator.utils.localization import get_instance as get_i18n
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import in_language
 from orchestrator.utils.sizes import format_size
 
 logger = get_logger("ChatPanel")
@@ -755,7 +756,7 @@ class ChatPanel(QWidget):
             problem = provider_problem(catalog, choice.provider) if catalog is not None else None
             if problem:
                 plain_box(self, "warning", ui_text("ditto_models.chat.options", self.lang),
-                          ui_text("ditto_models.chat.refused", self.lang, reason=one_line(problem)))
+                          ui_text("ditto_models.chat.refused", self.lang, reason=one_line(in_language(problem, None))))
                 return None
         return choice
 

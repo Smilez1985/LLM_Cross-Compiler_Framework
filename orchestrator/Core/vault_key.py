@@ -72,6 +72,7 @@ else:
 # c1-imports); the old names stay importable here.
 from orchestrator.utils.atomic import REPLACE_RETRIES, replace_file, write_private  # noqa: F401
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.said import say
 
 KEYRING_SERVICE = "llm-cross-compiler-framework"
 KEY_ENTRY = "master-encryption-key"
@@ -129,14 +130,14 @@ class StorageUnavailable(StorageError):
 
 
 def choices_text() -> str:
-    return "; ".join(f"{mode}: {text}" for mode, text in STORAGE_CHOICES.items() if mode != "keyring")
+    """STORAGE_CHOICES without the keyring, as one sentence for either language."""
+    return say("vaulterr.choices")
 
 
 def keyring_unavailable(reason: str) -> StorageUnavailable:
     return StorageUnavailable(
         "storage.keyring_unavailable",
-        f"Your system keyring is locked or not available ({reason}). Choose how to protect your credentials "
-        f"with the setting secret_storage (config.yml, or LLM_SECRET_STORAGE for one run): {choices_text()}.")
+        say("vaulterr.keyring_unavailable", reason=reason, choices=choices_text()))
 
 
 # ----------------------------------------------------------------------------------------------------------
@@ -286,10 +287,10 @@ def _probe(backend: Any) -> Optional[str]:
     try:
         ok = _call_with_timeout(run, PROBE_TIMEOUT, "keyring-probe")
     except TimeoutError:
-        return f"it did not answer within {PROBE_TIMEOUT:g} s"
+        return say("vaulterr.probe_timeout", seconds=f"{PROBE_TIMEOUT:g}")
     except Exception as e:
         return f"{type(e).__name__}: {redact_secrets(str(e))[:200]}"
-    return None if ok else "it does not keep what is stored in it"
+    return None if ok else say("vaulterr.probe_forgets")
 
 
 def keyring_problem() -> Optional[str]:
@@ -303,10 +304,10 @@ def keyring_problem() -> Optional[str]:
         # Choosing the backend asks D-Bus on Linux (Secret Service), which can hang like the keyring itself.
         backend = _call_with_timeout(keyring.get_keyring, PROBE_TIMEOUT, "keyring-backend")
     except TimeoutError:
-        _backend_problem = f"it did not answer within {PROBE_TIMEOUT:g} s"
+        _backend_problem = say("vaulterr.probe_timeout", seconds=f"{PROBE_TIMEOUT:g}")
         return _backend_problem
     except Exception as e:
-        return f"no keyring backend ({type(e).__name__})"
+        return say("vaulterr.probe_no_backend", error=type(e).__name__)
     with _probe_lock:
         try:  # a backend that takes no weak reference (TypeError) is probed every time
             known = backend in _probe_results
@@ -316,7 +317,7 @@ def keyring_problem() -> Optional[str]:
     if known:
         return cached
     plaintext = unencrypted_backend(backend)
-    problem = f"its backend {plaintext} stores secrets without encryption" if plaintext else _probe(backend)
+    problem = say("vaulterr.probe_plaintext", backend=plaintext) if plaintext else _probe(backend)
     with _probe_lock:
         try:
             _probe_results[backend] = problem
@@ -403,7 +404,7 @@ class KeyFileHolder:
             return {}
         except (OSError, ValueError) as e:
             raise StorageError("storage.vault_unreadable",
-                               f"The key file {self.path} cannot be read ({type(e).__name__}).") from None
+                               say("vaulterr.key_file", path=self.path, error=type(e).__name__)) from None
         return data if isinstance(data, dict) else {}
 
     def get(self, previous: bool = False) -> Optional[str]:
@@ -485,14 +486,14 @@ class StoredKeyProvider(KeyProvider):
             return parse_key(value)
         except (ValueError, TypeError):
             raise StorageError("storage.vault_unreadable",
-                               f"The vault key kept by the {self.mode} storage is damaged.") from None
+                               say("vaulterr.key_damaged", mode=self.mode)) from None
 
     def _store(self, holder, key: VaultKey) -> None:
         value = format_key(key)
         holder.set(value)
         if holder.get() != value:
             raise StorageUnavailable("storage.keyring_unavailable",
-                                     f"The {self.mode} storage does not keep the vault key.")
+                                     say("vaulterr.key_not_kept", mode=self.mode))
 
     def create(self, header, fresh=False):
         header = {"vault_id": new_vault_id()}   # so a new vault never takes over another vault's keyring entry
@@ -556,14 +557,14 @@ def derive_key(secret: str, params: Dict[str, Any]) -> bytes:
                 raise ValueError(f"argon2id {name} outside {low}..{high}")
     except (KeyError, TypeError, ValueError) as e:
         raise StorageError("storage.vault_unreadable",
-                           f"The key derivation recorded in the vault is invalid ({e}).") from None
+                           say("vaulterr.kdf_invalid", error=e)) from None
     try:
         return Argon2id(salt=salt, length=KEY_BYTES, iterations=params["t"], lanes=params["p"],
                         memory_cost=params["m"]).derive(secret.encode("utf-8"))
     except (UnsupportedAlgorithm, MemoryError) as e:
         raise StorageUnavailable("storage.unavailable",
-                                 f"The vault key cannot be derived on this computer: Argon2id is not available or "
-                                 f"needs {params['m'] // 1024} MiB of memory ({type(e).__name__}).") from None
+                                 say("vaulterr.kdf_unavailable", mib=params["m"] // 1024,
+                                     error=type(e).__name__)) from None
 
 
 class DerivedKeyProvider(KeyProvider):
@@ -578,10 +579,9 @@ class DerivedKeyProvider(KeyProvider):
     def _wrong_secret(self) -> StorageUnavailable:
         if self.mode == "passphrase":
             return StorageUnavailable("storage.wrong_passphrase",
-                                      "The passphrase is wrong; the credential vault was not changed.")
+                                      say("vaulterr.wrong_passphrase"))
         return StorageUnavailable("storage.helper_mismatch",
-                                  "The output of the credential helper does not open the credential vault; "
-                                  "it was not changed. Check secret_helper.")
+                                  say("vaulterr.helper_mismatch"))
 
     def load(self, header):
         params = header.get("kdf")
@@ -651,7 +651,7 @@ def _terminal_prompt(new: bool) -> Optional[str]:
         return getpass.getpass("Passphrase of the credential vault: ")
     first = getpass.getpass("New passphrase for the credential vault (8 characters or more): ")
     if first and getpass.getpass("Repeat the passphrase: ") != first:
-        raise StorageUnavailable("storage.passphrase_needed", "The passphrases do not match; nothing was changed.")
+        raise StorageUnavailable("storage.passphrase_needed", say("vaulterr.passphrases_differ"))
     return first
 
 
@@ -664,12 +664,10 @@ def ask_passphrase(new: bool) -> str:
     if not passphrase:
         raise StorageUnavailable(
             "storage.passphrase_needed",
-            "The credential vault is protected by a passphrase, but none was entered (a run without a terminal "
-            "cannot ask for it). Start it from a terminal or the GUI, or choose another secret_storage: "
-            f"{choices_text()}.")
+            say("vaulterr.passphrase_needed", choices=choices_text()))
     if new and len(passphrase) < 8:
         raise StorageUnavailable("storage.passphrase_needed",
-                                 "The passphrase is too short (8 characters or more); nothing was changed.")
+                                 say("vaulterr.passphrase_short"))
     return passphrase
 
 
@@ -686,32 +684,31 @@ def run_helper(command: str) -> str:
     try:
         argv = helper_argv(command or "")
     except ValueError as e:
-        raise StorageUnavailable("storage.helper_failed", f"secret_helper cannot be parsed ({e}).") from None
+        raise StorageUnavailable("storage.helper_failed", say("vaulterr.helper_unparsed", error=e)) from None
     if not argv:
         raise StorageUnavailable("storage.helper_failed",
-                                 "secret_storage is 'helper' but secret_helper is empty. Set the command, e.g. "
-                                 "secret_helper: \"pass show llmcc/vault-key\".")
+                                 say("vaulterr.helper_empty"))
     name = os.path.basename(argv[0])
     try:
         result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=HELPER_TIMEOUT,
                                 check=False, shell=False)  # an argument list, never a shell
     except FileNotFoundError:
-        raise StorageUnavailable("storage.helper_failed", f"The credential helper '{name}' was not found.") from None
+        raise StorageUnavailable("storage.helper_failed", say("vaulterr.helper_missing", name=name)) from None
     except subprocess.TimeoutExpired:
         raise StorageUnavailable("storage.helper_failed",
-                                 f"The credential helper '{name}' did not finish within {HELPER_TIMEOUT:g} s.") from None
+                                 say("vaulterr.helper_timeout", name=name, seconds=f"{HELPER_TIMEOUT:g}")) from None
     except OSError as e:
         raise StorageUnavailable("storage.helper_failed",
-                                 f"The credential helper '{name}' cannot be started ({type(e).__name__}).") from None
+                                 say("vaulterr.helper_no_start", name=name, error=type(e).__name__)) from None
     if result.returncode != 0:
         detail = redact_secrets(result.stderr.decode("utf-8", "replace").strip().splitlines()[0][:200]
                                 if result.stderr.strip() else "")
         raise StorageUnavailable("storage.helper_failed",
-                                 f"The credential helper '{name}' failed (exit code {result.returncode})"
-                                 + (f": {detail}" if detail else "."))
+                                 say("vaulterr.helper_failed_why" if detail else "vaulterr.helper_failed", name=name,
+                                     code=result.returncode, **({"detail": detail} if detail else {})))
     output = result.stdout.decode("utf-8", "replace").strip()
     if not output:
-        raise StorageUnavailable("storage.helper_failed", f"The credential helper '{name}' printed nothing.")
+        raise StorageUnavailable("storage.helper_failed", say("vaulterr.helper_silent", name=name))
     return output
 
 
@@ -738,7 +735,7 @@ def make_provider(mode: str, *, helper: Optional[str], key_file: Path, cache_id:
     if mode == "ephemeral":
         return EphemeralKeyProvider()
     raise StorageError("storage.invalid_mode",
-                       f"Unknown secret_storage '{mode}'. Choose one of: {', '.join(STORAGE_MODES)}.")
+                       say("vaulterr.unknown_mode", mode=mode, modes=", ".join(STORAGE_MODES)))
 
 
 # ----------------------------------------------------------------------------------------------------------

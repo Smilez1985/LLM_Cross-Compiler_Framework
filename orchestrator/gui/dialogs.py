@@ -534,7 +534,7 @@ class AIConfigurationDialog(QDialog):
         self._on_provider_changed()
         removed = self._removed_message([saved_provider, *self._parse_fallback(self.txt_fallback.text())])
         if removed:  # a saved provider no longer exists: say why and what to use instead, once per load
-            QMessageBox.information(self, ui_text("ais.removed.title"), removed)
+            QMessageBox.information(self, ui_text("ais.removed.title"), in_language(removed, None))
 
     def _removed_message(self, entries: List[str]) -> Optional[str]:
         """The migration text for the first removed provider among `entries` (provider or provider:model)."""
@@ -555,7 +555,8 @@ class AIConfigurationDialog(QDialog):
             return
         problems = change.problems(self._config(), self._secrets())
         if problems:  # the first refusal, as the dialog always showed one at a time
-            QMessageBox.warning(self, problems[0].title, problems[0].message)
+            QMessageBox.warning(self, in_language(problems[0].title, None),
+                                in_language(problems[0].message, None))
             return
         url = change.plain_http_url()
         if url and not self._confirm_plain_http(url):
@@ -563,7 +564,7 @@ class AIConfigurationDialog(QDialog):
         try:
             applied = change.apply(self._config(), self._secrets(), self.framework)
         except SettingsChangeError as e:
-            QMessageBox.critical(self, e.title, str(e))
+            QMessageBox.critical(self, in_language(e.title, None), redact_secrets(in_language(said_of(e), None)))
             return
         if applied.saved is False:
             QMessageBox.warning(self, ui_text("ais.not_saved.title"), ui_text("ais.not_saved"))

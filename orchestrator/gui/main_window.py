@@ -42,7 +42,7 @@ from orchestrator.gui.builder_tab import BuilderTab
 from orchestrator.gui.chat_window import ChatWindow
 from orchestrator.gui.plain import ask, button_text, notify, one_line, plain_box, plain_tooltip
 from orchestrator.gui.shared_records import EVERY, SharedRecords
-from orchestrator.gui.sign_in import STORAGE_CHOICE_CODES, UserConfigSnapshot, choose_storage_at_start
+from orchestrator.gui.sign_in import STORAGE_CHOICE_CODES, UserConfigSnapshot, choose_storage_at_start, error_text
 from orchestrator.gui.deployment_window import DeploymentWindow
 from orchestrator.gui.form_surface import close_gui, open_gui
 from orchestrator.gui.menus import boards as menu_boards
@@ -143,8 +143,8 @@ class MainOrchestrator(QMainWindow):
                     continue
             if before_choice is not None:
                 before_choice.restore()
-            plain_box(self, "critical", ui_text("win.fatal"), ui_text("win.fatal.why", reason=cause) if cause
-                      else ui_text("win.fatal.unknown"))
+            plain_box(self, "critical", ui_text("win.fatal"),
+                      ui_text("win.fatal.why", reason=error_text(cause)) if cause else ui_text("win.fatal.unknown"))
             sys.exit(1)
             
         self.setWindowTitle(f"LLM Cross-Compiler Framework v{self.framework.info.version} (Enterprise)")

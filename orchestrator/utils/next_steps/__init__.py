@@ -57,6 +57,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, TypedDict, Union
 from orchestrator.utils.actors import confirm_channel
+from orchestrator.utils.window_openers import WINDOW_OPENERS
 
 # --- closed vocabularies ---------------------------------------------------------------------------------------------
 
@@ -749,12 +750,7 @@ def command_line(step: Step, values: Optional[Mapping[str, Any]] = None, *, chec
 def _here_matches(step: Step, here: Optional[str]) -> bool:
     if not here or not step.target:
         return False
-    opener = here
-    try:
-        from orchestrator.tools.tool_windows import WINDOW_OPENERS
-        opener = WINDOW_OPENERS.get(here, here)
-    except Exception:   # noqa: BLE001
-        pass
+    opener = WINDOW_OPENERS.get(here, here)
     return window_of(step.target) == opener and step.target != opener
 
 

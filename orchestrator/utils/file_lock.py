@@ -7,13 +7,18 @@ lock is ever left behind). Not reentrant: take it once per read-modify-write.
 
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Generator, Union
+from typing import Generator, Optional, Union
 
 from filelock import FileLock, Timeout
 
 
 class LockTimeout(TimeoutError):
-    """Another process (or thread) held the lock longer than the timeout."""
+    """Another process (or thread) held the lock longer than the timeout. `path`: the lock file, when it was one (a
+    caller that shows the reason in a window says it with its own text, l10n_vault `vaulterr.lock_held`)."""
+
+    def __init__(self, message: str, path: Optional[Path] = None):
+        super().__init__(message)
+        self.path = path
 
 
 @contextmanager
@@ -26,7 +31,7 @@ def file_lock(path: Union[str, Path], timeout: float = 30.0) -> Generator[None, 
         lock.acquire()
     except Timeout:
         raise LockTimeout(f"{path} is held by another process (GUI, CLI or MCP server); "
-                          "try again when it has finished.") from None
+                          "try again when it has finished.", path=Path(path)) from None
     try:
         yield
     finally:

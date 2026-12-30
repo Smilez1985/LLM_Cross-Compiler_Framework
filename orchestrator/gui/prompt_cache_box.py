@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHB
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language, said_of
 
 KV_CHOICES = ("auto", "f16", "q8_0", "q4_0")
 
@@ -160,14 +161,16 @@ class PromptCacheBox(QGroupBox):
         try:
             change = AISettingsChange.cache_change(self.values(), self.view.budget)
         except (KeyError, ValueError) as e:
-            plain_box(self, "warning", title, self._t("prompt_cache.refused", reason=one_line(e)))
+            reason = one_line(in_language(said_of(e), None))
+            plain_box(self, "warning", title, self._t("prompt_cache.refused", reason=reason))
             return False
         problems = change.cache_problems()
         if problems:
-            plain_box(self, "warning", title, self._t("prompt_cache.refused", reason=one_line(problems[0].message)))
+            reason = one_line(in_language(problems[0].message, None))
+            plain_box(self, "warning", title, self._t("prompt_cache.refused", reason=reason))
             return False
         for warning in change.cache_warnings():
-            if not ask(self, title, self._t("prompt_cache.warning", warning=warning)):
+            if not ask(self, title, self._t("prompt_cache.warning", warning=in_language(warning, None))):
                 self.lbl_info.setText(self._t("prompt_cache.unchanged"))
                 return False
         change.apply_cache(self._config())

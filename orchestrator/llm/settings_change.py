@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlparse, urlsplit
 
 from orchestrator.utils.locality import BUILD_SOURCE_SETTINGS, OPT_OUT_SETTINGS
-from orchestrator.utils.said import said_of, say
+from orchestrator.utils.said import catalog_said, said_of, say
 
 # --- the settings an AI may only tighten (MCP update_settings, the dialog's GUI-tool fields) --------------------------
 
@@ -169,11 +169,11 @@ def cache_value(key: str, value: Any) -> str:
         return text
     if key == "local_kv_cache":
         if text not in KV_CACHE_KINDS:
-            raise ValueError(f"{key} is auto, {', '.join(KV_CACHE_KINDS)}, not '{value}'.")
+            raise ValueError(say("aiset.cache_kinds", setting=key, kinds=", ".join(KV_CACHE_KINDS), value=value))
         return text
     if not re.fullmatch(r"\d{1,7}", text):
-        unit = "MiB" if key.endswith("_mib") else "minutes"
-        raise ValueError(f"{key} is auto or a whole number of {unit} (0 or more), not '{value}'.")
+        raise ValueError(say("aiset.cache_mib" if key.endswith("_mib") else "aiset.cache_minutes", setting=key,
+                             value=value))
     return str(int(text))
 
 
@@ -274,8 +274,7 @@ def check_base_url(url: str) -> str:
     text = (url or "").strip()
     parts = urlsplit(text)
     if parts.scheme not in ("http", "https") or not parts.netloc or not display_origin(text):
-        raise ValueError("The server address must be a plain http:// or https:// URL with a host (no user name or "
-                         "password in it).")
+        raise ValueError(say("aiset.url_plain"))
     return text
 
 
@@ -356,12 +355,12 @@ AI_SETTINGS = {"ai_provider": "provider", "ai_model": "model", "ai_base_url": "b
                "local_kv_cache": "kv_cache", CACHE_OVER_CAP_OK: "cache_over_cap_ok"}
 _CACHE_FIELDS = {"local_cache_ram_mib": "cache_ram_mib", "local_cache_keep_minutes": "cache_keep_minutes",
                  "local_kv_cache": "kv_cache"}
-BASE_URL_SCHEME = "The Base URL must start with http:// or https://."
 
 
 @dataclass(frozen=True)
 class SettingsProblem:
-    """A refusal: its code, the title a window shows it under and the text."""
+    """A refusal: its code, the title a window shows it under and the text (in English; a window shows both in its own
+    language, utils/said.py)."""
     code: str
     title: str
     message: str
@@ -370,9 +369,9 @@ class SettingsProblem:
 class SettingsChangeError(ValueError):
     """apply() could not store the key; nothing was written to the settings."""
 
-    def __init__(self, message: str, code: str = "key_store", title: str = "Error"):
+    def __init__(self, message: str, code: str = "key_store", title: str = ""):
         super().__init__(message)
-        self.code, self.title = code, title
+        self.code, self.title = code, title or say("aiset.title.error")
 
 
 @dataclass
@@ -460,53 +459,50 @@ class AISettingsChange:
         unknown = [e for e in chain if self.catalog is not None and self.catalog.get(e.partition(":")[0]) is None]
         if unknown:
             removed = self.removed_message(unknown)
-            found.append(SettingsProblem(
-                "fallback_unknown", "Invalid Fallback Chain",
-                f"Unknown provider in the fallback chain: {', '.join(unknown)}.\n"
-                f"Known providers: {', '.join(self.catalog.ids())}." + (f"\n\n{removed}" if removed else "")))
+            text = say("aiset.fallback_unknown", unknown=", ".join(unknown), known=", ".join(self.catalog.ids()))
+            found.append(SettingsProblem("fallback_unknown", say("aiset.title.fallback"),
+                                         say("aiset.fallback_removed", text=text, removed=removed) if removed
+                                         else text))
         # The LLM layer's own rule (client.resolve, ProviderPreset.offline_refusal): a cloud provider never; Ollama and
         # a custom server only at an address on this computer or in the person's own network by the network-locality
         # rule (utils/locality.py: every address a name resolves to, the own Headscale, the person's opt-outs; no
         # address at all: base_url_missing). The rule looks names up: a window checks the address in a worker thread
         # first (locality.needs_lookup), so here it is read from the run's cache.
+        provider = catalog_said(preset.label)
         if self.offline_mode and preset.location == "cloud":
             found.append(SettingsProblem(
-                "offline_cloud", "Offline Mode",
-                f"{preset.label} is a cloud provider. In offline mode choose a local provider (Ollama, the managed "
-                "local model, or a custom server on your network)."))
+                "offline_cloud", say("aiset.title.offline"), say("aiset.offline_cloud", provider=provider)))
         elif self.offline_mode and (self.address or preset.base_url):
             refusal = preset.offline_refusal(self.address or None, config)
             verdict = refusal.locality if refusal is not None else None
             if verdict is not None:
-                text = (f"The server address of {preset.label} ({verdict.host or '-'}) is not on this computer or "
-                        f"your local network: {verdict.why()}. In offline mode choose a local provider (Ollama, the "
-                        "managed local model, or a custom server on your network)")
-                if verdict.steps:
-                    text += ", or count the address as local in the settings (only you can)"
-                found.append(SettingsProblem("offline_cloud", "Offline Mode", text + "."))
+                found.append(SettingsProblem(
+                    "offline_cloud", say("aiset.title.offline"),
+                    say("aiset.offline_address_count" if verdict.steps else "aiset.offline_address",
+                        provider=provider, host=verdict.host or "-", why=verdict.said_why())))
         if self.key_required(config) and not self.key and not self.stored_key(secrets):
-            found.append(SettingsProblem("key_missing", "Missing API Key",
-                                         "Please provide an API key for this provider."))
+            found.append(SettingsProblem("key_missing", say("aiset.title.key_missing"), say("aiset.key_missing")))
         if preset.rejected_key(self.key):
-            found.append(SettingsProblem("key_rejected", "Unsuitable API Key", said_of(rejected_key_error(preset))))
+            found.append(SettingsProblem("key_rejected", say("aiset.title.key_rejected"),
+                                         said_of(rejected_key_error(preset))))
         if self.workspace and not WORKSPACE_ID.match(self.workspace):
-            found.append(SettingsProblem("workspace_invalid", "Invalid Workspace ID",
+            found.append(SettingsProblem("workspace_invalid", say("aiset.title.workspace"),
                                          say("autherr.anthropic.workspace_invalid")))
         address = self.address
         if preset.base_url_configurable and not preset.base_url and not address:
-            found.append(SettingsProblem("base_url_missing", "Missing Base URL",
-                                         "A custom endpoint requires a Base URL."))
+            found.append(SettingsProblem("base_url_missing", say("aiset.title.url_missing"), say("aiset.url_missing")))
         if address:
             parsed = urlparse(address)
             if parsed.scheme not in ("http", "https") or not parsed.netloc:
-                found.append(SettingsProblem("base_url_invalid", "Invalid Base URL", BASE_URL_SCHEME))
+                found.append(SettingsProblem("base_url_invalid", say("aiset.title.url_invalid"),
+                                             say("aiset.url_scheme")))
             else:
                 try:
                     check_base_url(address)  # the sign-in's rule: no user name or password in the address
                 except ValueError as e:
-                    found.append(SettingsProblem("base_url_invalid", "Invalid Base URL", str(e)))
+                    found.append(SettingsProblem("base_url_invalid", say("aiset.title.url_invalid"), said_of(e)))
         if not str(self.model or "").strip() and not preset.runtime_endpoint:
-            found.append(SettingsProblem("model_missing", "Missing Model", "Please select or enter a model."))
+            found.append(SettingsProblem("model_missing", say("aiset.title.model_missing"), say("aiset.model_missing")))
         return found + self.cache_problems()
 
     # --- the local server's memory budget ---
@@ -522,7 +518,7 @@ class AISettingsChange:
         above the soft cap, 0 minutes (never unload) and any value when the budget is unknown. The person gets
         cache_warnings() instead of a refusal for the soft cap."""
         found: List[SettingsProblem] = []
-        budget = self.cache_budget
+        budget, title = self.cache_budget, say("aiset.title.cache")
         for key, field_name in _CACHE_FIELDS.items():
             value = getattr(self, field_name)
             if value is None:
@@ -530,15 +526,15 @@ class AISettingsChange:
             try:
                 value = cache_value(key, value)
             except ValueError as e:
-                found.append(SettingsProblem(f"cache_invalid:{key}", "Prompt cache", str(e)))
+                found.append(SettingsProblem(f"cache_invalid:{key}", title, said_of(e)))
                 continue
             if self.by_ai and key == "local_cache_keep_minutes" and value == "0":
-                found.append(SettingsProblem(f"cache_person_only:{key}", "Prompt cache",
+                found.append(SettingsProblem(f"cache_person_only:{key}", title,
                                              _cache_direction_problem(key, "auto", value, None) or ""))
                 continue
             if budget is None:
                 if self.by_ai and value != "auto":
-                    found.append(SettingsProblem(f"cache_unchecked:{key}", "Prompt cache",
+                    found.append(SettingsProblem(f"cache_unchecked:{key}", title,
                                                  f"{key} cannot be checked against this computer's limits now, so an "
                                                  "AI cannot set it; the person can."))
                 continue
@@ -546,11 +542,10 @@ class AISettingsChange:
             hard = budget.hard_limits.get(key)
             soft = budget.soft_caps.get(key)
             if over == "hard":
-                found.append(SettingsProblem(f"cache_hard_limit:{key}", "Prompt cache",
-                                             f"{key} = {value} is above this computer's hard limit of {hard}: the "
-                                             "memory is not there next to the model. Choose at most that, or auto."))
+                found.append(SettingsProblem(f"cache_hard_limit:{key}", title,
+                                             say("aiset.cache_hard", setting=key, value=value, limit=hard)))
             elif over == "soft" and self.by_ai:
-                found.append(SettingsProblem(f"cache_soft_cap:{key}", "Prompt cache",
+                found.append(SettingsProblem(f"cache_soft_cap:{key}", title,
                                              f"{key} = {value} is above this computer's soft cap of {soft}; only the "
                                              "person may go above it."))
         return found
@@ -581,7 +576,7 @@ class AISettingsChange:
         budget = self.cache_budget
         if budget is None or self.cache_over_cap_ok or (self.cache_over_cap_ok is None and accepted):
             return []
-        out = []
+        out: List[str] = []
         for key, field_name in _CACHE_FIELDS.items():
             value = getattr(self, field_name)
             try:
@@ -590,9 +585,9 @@ class AISettingsChange:
             except ValueError:
                 continue
             soft = budget.soft_caps.get(key)
-            what = "never unloading the model" if key == "local_cache_keep_minutes" and value == "0" else f"{value}"
-            out.append(f"{key} = {what} is above this computer's soft cap of {soft}: the server then holds more "
-                       "memory than this computer has to spare, and other programs may get slow.")
+            what = (say("aiset.cache_never_unload") if key == "local_cache_keep_minutes" and value == "0"
+                    else f"{value}")
+            out.append(say("aiset.cache_soft_warning", setting=key, value=what, limit=soft))
         return out
 
     def apply_cache(self, config: Any) -> Optional[bool]:
@@ -624,10 +619,10 @@ class AISettingsChange:
             try:
                 CredentialStore(secrets).save_api_key(preset, spec, key, base_url=address or preset.base_url)
             except (LLMError, ValueError) as e:
-                raise SettingsChangeError(f"Failed to store the API key: {e}") from None
+                raise SettingsChangeError(say("aiset.key_not_stored", reason=said_of(e))) from None
         elif key and preset.secret:  # a user preset with a key name but no key method
             if not secrets or not secrets.set_secret(preset.secret, key):
-                raise SettingsChangeError("Failed to store the API key in the encrypted credential vault.")
+                raise SettingsChangeError(say("aiset.key_vault"))
         effort, security = self.effort or "", self.security_level or "STRICT"
         fallback = list(self.fallback_chain or [])
         saved = None

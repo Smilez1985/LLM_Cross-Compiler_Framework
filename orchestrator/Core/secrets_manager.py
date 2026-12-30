@@ -50,6 +50,7 @@ from orchestrator.Core.vault_key import (STORAGE_CHOICES, STORAGE_MODES, EntryUn
                                          StorageError, StorageUnavailable, VaultKey, set_passphrase_prompt)
 from orchestrator.utils.file_lock import LockTimeout, file_lock
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.said import say
 from orchestrator.utils.logging import get_logger
 
 __all__ = ["SecretsManager", "SecurityError", "StorageError", "StorageUnavailable", "STORAGE_MODES",
@@ -252,11 +253,12 @@ class SecretsManager:
         except StorageError as e:
             return self._init_failed(e)
         except LockTimeout as e:
-            return self._init_failed(StorageUnavailable("storage.locked", str(e)))
+            return self._init_failed(StorageUnavailable(
+                "storage.locked", say("vaulterr.lock_held", path=e.path) if e.path else str(e)))
         except Exception as e:
             return self._init_failed(StorageUnavailable(
-                "storage.unavailable", f"The credential vault cannot be opened ({type(e).__name__}: "
-                                       f"{redact_secrets(str(e))[:200]})."))
+                "storage.unavailable",
+                say("vaulterr.not_opened", error=f"{type(e).__name__}: {redact_secrets(str(e))[:200]}")))
         self.storage_error = None
         self._initialized = True
         return True
@@ -278,20 +280,18 @@ class SecretsManager:
                     return
                 if self._created_key and not self._save_store():
                     raise StorageUnavailable("storage.unavailable",
-                                             f"The credential vault {self.secrets_file} cannot be written.")
+                                             say("vaulterr.not_written", path=self.secrets_file))
             return
         mode = str(self._storage_arg or self._setting("secret_storage") or "keyring").strip().lower()
         helper = self._helper_arg if self._helper_arg is not None else self._setting("secret_helper")
         if mode not in STORAGE_MODES:
             raise StorageError("storage.invalid_mode",
-                               f"Unknown secret_storage '{mode}'. Choose one of: {', '.join(STORAGE_MODES)}.")
+                               say("vaulterr.unknown_mode", mode=mode, modes=", ".join(STORAGE_MODES)))
         if mode != "ephemeral":
             root = git_work_tree(self.secrets_file)
             if root is not None:
                 raise StorageError("storage.in_git_tree",
-                                   f"The secrets store {self.secrets_file} would be inside the git work tree "
-                                   f"{root}, where a commit could publish it. Set LLM_FRAMEWORK_HOME to a folder "
-                                   "outside any repository.")
+                                   say("vaulterr.in_git_tree", path=self.secrets_file, tree=root))
         self._mode, self._helper = mode, (str(helper) if helper else None)
         self._provider = vault_key.make_provider(mode, helper=self._helper, key_file=self._key_file,
                                                  cache_id=os.path.realpath(self.secrets_file))
@@ -317,7 +317,7 @@ class SecretsManager:
                     if isinstance(self._provider, vault_key.DerivedKeyProvider):
                         # Without its recorded salt the passphrase would open nothing next time.
                         raise StorageUnavailable("storage.unavailable",
-                                                 f"The credential vault {self.secrets_file} cannot be written.")
+                                                 say("vaulterr.not_written", path=self.secrets_file))
                     # A read-only folder: commands that need no secret keep working; the key stays for the
                     # first write that succeeds.
                     self.logger.warning(f"The credential vault {self.secrets_file} cannot be written; secrets "
@@ -362,7 +362,7 @@ class SecretsManager:
     def _key_provider(self) -> vault_key.KeyProvider:
         """The vault key provider initialize() made (every use of the vault comes after it)."""
         if self._provider is None:
-            raise StorageError("storage.not_initialized", "The credential vault is not open yet.")
+            raise StorageError("storage.not_initialized", say("vaulterr.not_open_yet"))
         return self._provider
 
     def _ready(self) -> bool:
@@ -553,11 +553,10 @@ class SecretsManager:
         mode = (mode or "").strip().lower()
         if self._key_holder is not None:
             raise StorageError("storage.invalid_mode",
-                               "The store service protects this vault itself; its protection is not chosen.")
+                               say("vaulterr.service_protects"))
         if mode not in STORAGE_MODES or "ephemeral" in (mode, self._mode):
             raise StorageError("storage.invalid_mode",
-                               "Choose keyring, helper, passphrase or insecure; ephemeral is chosen per run "
-                               "(LLM_SECRET_STORAGE=ephemeral) and protects no vault.")
+                               say("vaulterr.choose_mode"))
         if not self._ready():
             return False
         helper = helper if helper is not None else (self._setting("secret_helper") or self._helper)
@@ -575,7 +574,7 @@ class SecretsManager:
             raise
         except Exception as e:
             raise StorageUnavailable("storage.unavailable",
-                                     f"The {mode} storage cannot be used ({type(e).__name__}).") from None
+                                     say("vaulterr.mode_unusable", mode=mode, error=type(e).__name__)) from None
         moved = False
         try:
             with self._vault_lock():
@@ -877,9 +876,7 @@ class SecretsManager:
         if header and protection != self._mode:
             raise StorageUnavailable(
                 "storage.mode_mismatch",
-                f"The credential vault {self.secrets_file} is protected with '{protection}', but secret_storage "
-                f"is '{self._mode}'. Set secret_storage back to '{protection}' (and change it with the CLI), or "
-                "move the file aside to start a new vault (you will need to sign in again).")
+                say("vaulterr.mode_mismatch", path=self.secrets_file, protection=protection, mode=self._mode))
         if not header:
             # No file: a new vault gets its own key (written with its header by _open), or the file was moved
             # aside while this process runs and the next write starts it again with the same key.
@@ -897,9 +894,7 @@ class SecretsManager:
                 if entries:
                     raise StorageError(
                         "storage.vault_unreadable",
-                        f"The key of the credential vault {self.secrets_file} is missing from the {self._mode} "
-                        "storage, so the vault cannot be read; it was not changed. Restore the key, or move the "
-                        "file aside and sign in again.")
+                        say("vaulterr.key_missing", path=self.secrets_file, mode=self._mode))
                 with self._vault_lock():  # an empty vault whose key is gone gets a new one
                     material = self._key_provider().create(header)
                 created = True
@@ -907,7 +902,6 @@ class SecretsManager:
         if entries and not vault_key.check_matches(keys, vault_id, header["check"]):
             raise StorageError(
                 "storage.vault_unreadable",
-                f"The credential vault {self.secrets_file} cannot be opened with the key of the {self._mode} "
-                "storage; it was not changed. Restore it, or move it aside and sign in again.")
+                say("vaulterr.key_wrong", path=self.secrets_file, mode=self._mode))
         self._keys, self._key_header = keys, key_header
         self._created_key = self._created_key or created

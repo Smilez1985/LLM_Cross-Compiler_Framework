@@ -519,17 +519,23 @@ class Locality:
         """Why the host counts as local or not, in plain words (English by default, as the framework's refusals are;
         the window and the command line pass the person's language). A local name with addresses outside the own
         network says that those are never used."""
-        from orchestrator.utils.localization import ui_text
+        from orchestrator.utils.said import in_language
+        return in_language(self.said_why(), lang)
+
+    def said_why(self) -> str:
+        """why() as a sentence that keeps its key, so a refusal can carry it for either language (utils/said.py)."""
+        from orchestrator.utils.said import say
         shown = ", ".join(self.outside[:3]) + (" ..." if len(self.outside) > 3 else "")
-        detail = self.vpn_check.why(lang) if self.vpn_check is not None and not self.local else self.detail
+        detail = self.vpn_check.said_why() if self.vpn_check is not None and not self.local else self.detail
         reason = self.reason
         if reason == "vpn" and self.vpn_check is not None and self.vpn_check.reason == "not_member":
             reason = "not_member"   # the own Headscale, but no device of the tailnet (round 26 h)
-        text = ui_text(f"net.why.{reason}", lang, host=self.host or ui_text("net.subject", lang),
-                       addresses=shown or ui_text("net.why.an_address", lang),
-                       detail=(f" ({detail})" if detail else "") if self.reason == "unresolved" else detail)
+        if self.reason == "unresolved":
+            detail = say("net.why.in_brackets", text=detail) if detail else ""
+        text = say(f"net.why.{reason}", host=self.host or say("net.subject"),
+                   addresses=shown or say("net.why.an_address"), detail=detail)
         if self.local and self.outside:
-            text += ui_text("net.why.unused", lang, addresses=shown)
+            return say("net.why.and", text=text, more=say("net.why.unused", addresses=shown))
         return text
 
     def refusal(self, what: str = "", lang: str = "en") -> str:
@@ -543,6 +549,16 @@ class Locality:
         if self.reason in OPT_OUT_HELPS:
             text += ui_text("net.refusal.opt_out", lang)
         return text
+
+    def said_refusal(self, what: str) -> str:
+        """refusal() as a sentence that keeps its key (utils/said.py); `what` names the server and may be one too."""
+        from orchestrator.utils.said import say
+        why = self.said_why()
+        if self.reason == "metadata":
+            return say("net.refusal.metadata", subject=self.host, why=why)
+        text = say("net.refusal", why=why,
+                   subject=say("net.why.and", text=what, more=f" ({self.host})") if self.host else what)
+        return say("net.why.and", text=text, more=say("net.refusal.opt_out")) if self.reason in OPT_OUT_HELPS else text
 
     def location_refusal(self, what: str = "", lang: str = "en") -> str:
         """The refusal of a connection to a server labelled local by its address (check_location, online) that no
@@ -810,9 +826,14 @@ class VpnCheck:
     pending: bool = field(default=False, compare=False)
 
     def why(self, lang: Optional[str] = "en") -> str:
-        from orchestrator.utils.localization import ui_text
-        return ui_text(f"net.vpn.{self.reason}", lang, control=self.control, relays=", ".join(self.relays[:3]),
-                       detail=f" ({self.detail})" if self.detail else "")
+        from orchestrator.utils.said import in_language
+        return in_language(self.said_why(), lang)
+
+    def said_why(self) -> str:
+        """why() as a sentence that keeps its key (utils/said.py)."""
+        from orchestrator.utils.said import say
+        return say(f"net.vpn.{self.reason}", control=self.control, relays=", ".join(self.relays[:3]),
+                   detail=f" ({self.detail})" if self.detail else "")
 
 
 _vpn_cache: Dict[str, Tuple[float, VpnCheck]] = {}   # "tailscale" -> (monotonic time, check), for LOOKUP_TTL

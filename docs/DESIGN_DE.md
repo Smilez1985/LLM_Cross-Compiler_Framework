@@ -6400,6 +6400,17 @@ Beim Bau der Fehler von Anmeldung, Anbietern und Ditto unter demselben Mandat fe
   der Person bleibt, wie er ist.
 - **Die Aktionen eines Fehlers bleiben englisch:** Nur die Kommandozeile und JSON zeigen sie.
 
+Beim Bau der Ablehnungen von KI-Einstellungen und Tresor unter demselben Mandat festgelegt:
+
+- **Was nur eine KI gesagt bekommt, bleibt englisch:** Die Richtungsregel und der Text, dass eine Einstellung allein der
+  Person gehört, erreichen nie ein Fenster.
+- **Auch ein Grund in einem Grund behält seinen Schlüssel:** Warum eine Adresse als lokal zählt oder nicht
+  (`utils/locality.py`, `said_why`) und warum der Schlüsselbund nicht nutzbar ist, sind eigene Sätze; so bleibt keiner
+  davon englisch in einem deutschen stehen.
+- **Was ein Fenster öffnet, sind reine Daten in der untersten Schicht** (`orchestrator/utils/window_openers.py`). Die
+  nächsten Schritte lesen sie dort und nicht mehr bei den Werkzeugen; so wächst der Importkreis nicht mit jedem Modul,
+  das einen Satz über seinen Schlüssel sagt.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from orchestrator.llm.auth.spec import ALWAYS_OPT_IN, LEGACY_AUTH, AuthMethodSpec, parse_methods
 from orchestrator.llm.types import Effort
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import catalog_said, say
 
 DEFAULT_CATALOG = Path(__file__).resolve().parents[2] / "configs" / "llm_providers.yml"
 CATALOG_FILENAME = "llm_providers.yml"
@@ -22,11 +23,7 @@ __all__ = ["ALWAYS_OPT_IN", "LEGACY_AUTH", "Catalog", "OfflineRefusal", "Provide
 
 # Providers that no longer exist. Selecting one, also by an old alias or spelling ("Claude Code"), raises
 # NotConfigured with this text. Keys are normalized (see _removed_key).
-CLAUDE_CODE_REMOVED = (
-    "The Claude Code connection was removed: Anthropic does not allow other apps to use Claude subscription "
-    "limits without approval. Choose one of these instead: (1) a Claude API key (Max and Team plans include "
-    "monthly API credits for a linked Console organization), (2) Claude on Bedrock, Vertex or Foundry, (3) use "
-    "the framework from Claude Code itself: `llm-cli mcp config`.")
+CLAUDE_CODE_REMOVED = say("aiset.claude_code_removed", command="llm-cli mcp config")
 REMOVED_PROVIDERS = {"claudecode": CLAUDE_CODE_REMOVED}
 # Adapters that no longer exist: a user catalog preset that still uses one is skipped, not fatal.
 REMOVED_ADAPTERS = {"claude_code": CLAUDE_CODE_REMOVED}
@@ -177,14 +174,15 @@ class ProviderPreset(BaseModel):
         address; a server without an address is reached nowhere."""
         url = base_url or self.base_url
         if self.location == "cloud" or (self.location == "auto" and not url):
-            return OfflineRefusal(f"Offline mode is on: {self.label} is a cloud provider. Choose a local model.")
+            return OfflineRefusal(say("aiset.offline_provider", provider=catalog_said(self.label)))
         if not url:
             return None
         from orchestrator.utils.locality import check_reach
         verdict = check_reach(url, config)   # may offline mode reach it: the person's opt-outs count (round 26 Q3)
         if verdict.local:
             return None
-        return OfflineRefusal(verdict.refusal(f"the server address of {self.label}"), verdict.steps, verdict)
+        return OfflineRefusal(verdict.said_refusal(say("aiset.server_address", provider=catalog_said(self.label))),
+                              verdict.steps, verdict)
 
     def map_effort(self, effort: Optional[str]) -> Optional[str]:
         if effort is None:
@@ -195,8 +193,9 @@ class ProviderPreset(BaseModel):
 class Catalog(BaseModel):
     providers: Dict[str, ProviderPreset]
     aliases: Dict[str, str] = Field(default_factory=dict)
-    # Removed providers (normalized name -> what to use instead), plus user presets skipped while loading.
-    removed: Dict[str, str] = Field(default_factory=lambda: dict(REMOVED_PROVIDERS))
+    # Removed providers (normalized name -> what to use instead, a Said a window shows in its own language: `Any`,
+    # because pydantic would make a plain str of it), plus user presets skipped while loading.
+    removed: Dict[str, Any] = Field(default_factory=lambda: dict(REMOVED_PROVIDERS))
 
     def _lookup(self, cand: str) -> Optional[str]:
         if cand in self.providers:

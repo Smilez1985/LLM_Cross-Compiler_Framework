@@ -44,6 +44,7 @@ from orchestrator.gui.runtime_mode_box import job_begins, job_ends, job_running
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.runtime.ditto_models import gib
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 EFFORTS = ("low", "medium", "high")   # `ditto eval --effort`
 REPEAT_MAX = 20                       # click.IntRange(1, 20)
@@ -549,7 +550,7 @@ class EvaluationWindow(QDialog):
         problem = provider_problem(self.catalog, choice["provider"]) if (ai and choice["provider"]
                                                                          and self.catalog is not None) else None
         if problem:
-            self._tell("warning", self._t("ditto_eval.failed", reason=one_line(problem)))
+            self._tell("warning", self._t("ditto_eval.failed", reason=one_line(in_language(problem, None))))
             return False
         paid = any(c.kind in PAID_KINDS for c in cases)
         if paid:

@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
-"""What goes wrong at a sign-in, at a request to an AI provider or in an answer of Ditto: a window says it in its own
-language, the command line, the log and JSON say it in English (utils/said.py, utils/l10n_llm_errors.py)."""
+"""What goes wrong at a sign-in, at a request to an AI provider, in an answer of Ditto or in the AI settings: a window
+says it in its own language, the command line, the log and JSON say it in English (utils/said.py)."""
 
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from orchestrator.Core import vault_key
 from orchestrator.Core.ditto_manager import CODE_HINTS, DittoError, describe_llm_error
+from orchestrator.Core.secrets_manager import SecretsManager
 from orchestrator.llm import AuthFailed, BadRequest, LLMError, NotConfigured, RateLimited
-from orchestrator.llm.auth.errors import ERRORS, auth_error
+from orchestrator.llm.auth.errors import ERRORS, auth_error, storage_error
 from orchestrator.llm.auth.validate import ValidationResult
+from orchestrator.llm.catalog import load_catalog
 from orchestrator.llm.errors import map_anthropic_error, status_error
+from orchestrator.llm.settings_change import AISettingsChange
 from orchestrator.utils.localization import placeholders, text_tables
 from orchestrator.utils.said import Said, catalog_said, in_language, redacted, said_of, say
 
@@ -119,3 +124,123 @@ def test_the_chat_shows_dittos_failure_in_german(monkeypatch):
     worker.failed.connect(shown.append)
     worker.run()
     assert shown and "noch nicht eingerichtet" in shown[0] and "keine Server-URL" in shown[0]
+
+
+# --- the AI settings (llm/settings_change.py, utils/l10n_ai_settings.py) ---------------------------------------------
+
+@pytest.fixture(scope="module")
+def catalog():
+    return load_catalog()
+
+
+def change_problems(catalog, provider, config=None, **values):
+    change = AISettingsChange(catalog.get(provider), catalog, **values)
+    return change.problems(config or {}, None)
+
+
+@pytest.mark.parametrize("provider, values, code, german_text", [
+    ("anthropic", {"model": "m"}, "key_missing", "API-Schlüssel gebraucht"),
+    ("anthropic", {"model": "m", "api_key": "k", "workspace_id": "nonsense"}, "workspace_invalid", "Workspace-ID"),
+    ("anthropic", {"model": "m", "api_key": "k", "offline_mode": True}, "offline_cloud", "Cloud-Anbieter"),
+    ("custom", {"model": "m"}, "base_url_missing", "braucht eine Server-Adresse"),
+    ("custom", {"model": "m", "base_url": "ftp://x"}, "base_url_invalid", "muss mit http://"),
+    ("custom", {"model": "m", "base_url": "http://a:b@x"}, "base_url_invalid", "ohne Benutzername"),
+    ("custom", {"model": "m", "base_url": "http://8.8.8.8/v1", "offline_mode": True}, "offline_cloud",
+     "im Internet"),
+    ("ollama", {}, "model_missing", "ein Modell wählen"),
+    ("ollama", {"model": "m", "fallback_chain": ["nobody"]}, "fallback_unknown", "Ersatzkette: nobody"),
+    ("ollama", {"model": "m", "fallback_chain": ["Claude Code"]}, "fallback_unknown", "Claude Code wurde entfernt"),
+    ("ollama", {"model": "m", "cache_ram_mib": "-1"}, "cache_invalid:local_cache_ram_mib", "ganze Zahl in MiB")])
+def test_a_refused_ai_setting_is_said_in_german_with_its_title(catalog, provider, values, code, german_text):
+    found = {problem.code: problem for problem in change_problems(catalog, provider, **values)}
+    problem = found[code]
+    shown = in_language(problem.message, "de")
+    assert german_text in shown and shown != str(problem.message) and "{" not in shown
+    assert problem.title and "aiset." not in problem.title and "aiset." not in in_language(problem.title, "de")
+
+
+def test_the_limits_of_the_prompt_cache_are_said_in_german():
+    budget = SimpleNamespace(over_cap=lambda key, value: "hard" if value == "9999" else "soft",
+                             hard_limits={"local_cache_ram_mib": 4096}, soft_caps={"local_cache_ram_mib": 1024,
+                                                                                    "local_cache_keep_minutes": 60})
+    refused = AISettingsChange.cache_change({"local_cache_ram_mib": "9999"}, budget).cache_problems()
+    assert "feste" in in_language(refused[0].message, "de") and "hard limit of 4096" in refused[0].message
+    warned = AISettingsChange.cache_change({"local_cache_keep_minutes": "0"}, budget).cache_warnings()
+    assert "das Modell nie entladen" in in_language(warned[0], "de") and "never unloading the model" in warned[0]
+
+
+def test_offline_modes_refusal_of_a_provider_is_said_in_german(catalog):
+    cloud = catalog.get("anthropic").offline_refusal()
+    assert "ist ein Cloud-Anbieter" in in_language(cloud.text, "de") and "is a cloud provider" in cloud.text
+    server = catalog.get("custom").offline_refusal("http://8.8.8.8/v1")
+    assert server.text == server.locality.refusal(f"the server address of {catalog.get('custom').label}")
+    shown = in_language(server.text, "de")
+    assert "die Server-Adresse von" in shown and "im Internet" in shown
+
+
+def test_the_ai_settings_window_shows_the_refusal_in_german(monkeypatch, catalog):
+    pytest.importorskip("PySide6")
+    from orchestrator.gui import dialogs
+    from orchestrator.utils import localization
+    monkeypatch.setattr(localization, "_instance", SimpleNamespace(current_lang="de"))
+    shown = []
+    monkeypatch.setattr(dialogs.QMessageBox, "warning", lambda parent, title, text: shown.append((title, text)))
+    window: Any = SimpleNamespace(_change=lambda: AISettingsChange(catalog.get("ollama"), catalog),
+                             _config=dict, _secrets=lambda: None)
+    dialogs.AIConfigurationDialog._save_config(window)
+    assert shown == [("Modell fehlt", "Bitte ein Modell wählen oder eingeben.")]
+
+
+# --- the vault (Core/vault_key.py, Core/secrets_manager.py, utils/l10n_vault.py) --------------------------------------
+
+def test_the_choices_of_the_vaults_protection_are_the_tables():
+    listed = "; ".join(f"{mode}: {text}" for mode, text in vault_key.STORAGE_CHOICES.items() if mode != "keyring")
+    assert vault_key.choices_text() == listed
+    shown = in_language(vault_key.choices_text(), "de")
+    assert all(f"{mode}: " in shown for mode in vault_key.STORAGE_CHOICES if mode != "keyring")
+
+
+def test_a_keyring_that_cannot_be_used_is_said_in_german_with_its_reason():
+    error = vault_key.keyring_unavailable(say("vaulterr.probe_forgets"))
+    assert error.message == str(error) and "(it does not keep what is stored in it)" in str(error)
+    assert "(er behält nicht, was in ihm gespeichert wird)" in german(error)
+    assert "eine Passphrase, einmal pro Start eingegeben" in german(error)
+    assert "Schlüsselbund" in german(storage_error(error, "openai")), "and as the reason of a refused sign-in"
+
+
+def test_a_vault_that_does_not_open_says_why_in_german(tmp_path):
+    manager = SecretsManager(tmp_path, storage="nonsense")
+    assert not manager.initialize() and manager.storage_error is not None
+    assert german(manager.storage_error).startswith("Unbekannter Wert „nonsense“ für secret_storage.")
+    manager = SecretsManager(tmp_path, storage="insecure")
+    assert manager.initialize() and manager.set_secret("a", "b")
+    manager = SecretsManager(tmp_path, storage="helper", helper="nobody")
+    assert not manager.initialize()
+    problem = manager.load_error or (manager.storage_error and manager.storage_error.message)
+    assert problem and in_language(problem, "de") != problem
+    with pytest.raises(vault_key.StorageError) as refused:
+        SecretsManager(tmp_path / "x", storage="ephemeral").change_storage("nonsense")
+    assert "Wählbar sind keyring" in german(refused.value)
+
+
+def test_a_failed_credential_helper_is_said_in_german(monkeypatch):
+    with pytest.raises(vault_key.StorageUnavailable) as failed:
+        vault_key.run_helper("llmcf-no-such-helper")
+    assert german(failed.value) == "Der Hilfsbefehl „llmcf-no-such-helper“ wurde nicht gefunden."
+
+
+def test_a_vault_held_by_another_process_is_said_in_german(tmp_path, monkeypatch):
+    from orchestrator.utils.file_lock import LockTimeout, file_lock
+    with file_lock(tmp_path / "x.lock"), pytest.raises(LockTimeout) as held:
+        with file_lock(tmp_path / "x.lock", timeout=0.05):
+            pass
+    manager = SecretsManager(tmp_path, storage="insecure")
+
+    def locked():
+        raise held.value
+    monkeypatch.setattr(manager, "_open", locked)
+    assert not manager.initialize()
+    problem = manager.storage_error
+    assert problem is not None and problem.code == "storage.locked"
+    assert str(problem) == str(held.value), "the same English sentence as the lock's own"
+    assert "anderen Prozess benutzt" in german(problem)

@@ -5978,6 +5978,17 @@ Settled while the errors of the sign-in, the providers and Ditto were built, und
   stays as it is.
 - **The actions of an error stay English:** only the command line and JSON show them.
 
+Settled while the refusals of the AI settings and of the vault were built, under the same mandate:
+
+- **What only an AI is told stays English:** the direction rule and the text that a setting is the person's alone never
+  reach a window.
+- **A reason inside a reason keeps its key too:** why an address counts as local or not (`utils/locality.py`,
+  `said_why`) and why the keyring cannot be used are sentences of their own, so none of them stays English inside a
+  German one.
+- **What opens each window is plain data in the lowest layer** (`orchestrator/utils/window_openers.py`). The next steps
+  read it there and no longer from the tools, which keeps the import cycle from growing with every module that says a
+  sentence by its key.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.
