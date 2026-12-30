@@ -34,7 +34,7 @@ Runtime... (also when "Status and more..." opens that window over the settings),
 
 import threading
 import time
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QLabel, QPushButton, QSpinBox,
@@ -44,6 +44,7 @@ from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_
 from orchestrator.gui.worker_relay import WorkerQuestion, ask_from_worker, worker_relay
 from orchestrator.runtime import runtime_mode
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language, joined, said_of
 
 # The choices of `ditto runtime install` and `ditto runtime ensure` (cli.py), in the same order.
 BACKENDS = ("auto", "cpu", "vulkan", "cuda", "rocm", "metal")
@@ -107,6 +108,11 @@ def throttled(emit: Callable[[str], None], every: float = 0.25) -> Callable[[str
             last[0] = now
             emit(text)
     return say
+
+
+def _shown(lines: Iterable[Any]) -> str:
+    """Lines of the core (utils/said.py) under each other, each in the window's language."""
+    return "\n".join(one_line(line) for line in lines)
 
 
 def leftovers_text(plan: Any) -> str:
@@ -240,7 +246,7 @@ class RuntimeModeBox(QGroupBox):
         try:
             window = LocalRuntimeWindow(self.framework, self.window(), runtime_factory=self._factory)
         except Exception as e:  # noqa: BLE001 - e.g. no per-user folder; plain text (SEC-M2)
-            plain_box(self, "critical", ui_text("ditto_runtime.title"), str(e))
+            plain_box(self, "critical", ui_text("ditto_runtime.title"), in_language(said_of(e), None))
             return None
         self._details_window = window
         window.finished.connect(lambda _result: self.refresh())
@@ -256,7 +262,7 @@ class RuntimeModeBox(QGroupBox):
             active = rt.store.references().get("active")
             build = rt.store.get(active) if active else None
         except Exception as e:  # noqa: BLE001 - e.g. no per-user folder: shown, the switch stays off
-            self.lbl_mode.setText(one_line(str(e))[:300])
+            self.lbl_mode.setText(one_line(e)[:300])
             self.btn_switch.setEnabled(False)
             return
         image = record.get("docker") if mode == "docker" else None
@@ -269,7 +275,8 @@ class RuntimeModeBox(QGroupBox):
         else:
             text = ui_text("runtime.mode.now.none")
         if self._problems:
-            text += "\n" + ui_text("ditto_runtime.mode.unusable", problems=one_line("; ".join(self._problems))[:600])
+            problems = one_line(joined(self._problems, by="semicolon"))[:600]
+            text += "\n" + ui_text("ditto_runtime.mode.unusable", problems=problems)
         self.lbl_mode.setText(text)
         self.installed = bool(image) or build is not None
         self.mode = mode if self.installed else None
@@ -378,12 +385,12 @@ class RuntimeModeBox(QGroupBox):
                     try:
                         offered = runtime_mode.model_offer(rt)
                     except Exception as e:  # noqa: BLE001 - shown; the runtime itself is installed
-                        offered = str(e)
+                        offered = said_of(e)
                 relay.done.emit(token, ("ok", (result, offered)))
             except runtime_mode.SpaceShortage as e:   # nothing was built: the person decides (W2)
                 relay.done.emit(token, ("space", e))
             except Exception as e:  # noqa: BLE001 - shown to the person as it is (plain text)
-                relay.done.emit(token, ("error", str(e)))
+                relay.done.emit(token, ("error", said_of(e)))
             finally:
                 job_ends(token)
         threading.Thread(target=work, name="ditto-runtime-mode", daemon=True).start()
@@ -393,7 +400,7 @@ class RuntimeModeBox(QGroupBox):
             result.reply(lambda: ask(self, result.title, result.text))
             return
         if token is self._progress and self._token is not None:
-            self.lbl_progress.setText(one_line(str(result))[:300])
+            self.lbl_progress.setText(one_line(result)[:300])
             return
         if token is not self._token or not isinstance(result, tuple) or len(result) != 2:
             return
@@ -419,7 +426,7 @@ class RuntimeModeBox(QGroupBox):
             self.refresh()
             return
         if kind != "ok":
-            reason = "\n".join(value.estimate.lines()) if kind == "space" else value
+            reason = _shown(value.estimate.lines()) if kind == "space" else value
             if after_removal is not None:
                 self._offer_old_again(target, after_removal, str(reason))
             else:
@@ -431,7 +438,7 @@ class RuntimeModeBox(QGroupBox):
         lines = list(result.lines)
         if isinstance(offered, runtime_mode.ModelOffer) and not offered.needed:
             lines.append(ui_text("ditto_runtime.model.there", file=one_line(offered.model.file)))
-        plain_box(self, "information", ui_text("runtime.mode.title"), "\n".join(lines))
+        plain_box(self, "information", ui_text("runtime.mode.title"), _shown(lines))
         if result.leftovers is not None:
             self._offer_removal(result.leftovers)
         if isinstance(offered, str):
@@ -473,7 +480,7 @@ class RuntimeModeBox(QGroupBox):
                     "ditto_runtime.progress.download", lang, name=name, done=gib(done, lang), total=gib(total, lang))))
                 relay.done.emit(token, ("ok", str(path)))
             except Exception as e:  # noqa: BLE001 - a stopped, failed or refused download: shown as it is
-                relay.done.emit(token, ("error", str(e)))
+                relay.done.emit(token, ("error", said_of(e)))
             finally:
                 job_ends(token)
         threading.Thread(target=work, name="ditto-model-download", daemon=True).start()
@@ -508,7 +515,7 @@ class RuntimeModeBox(QGroupBox):
         try:
             removal = runtime_mode.remove_leftovers(self._factory(), plan, actor="gui", audit=self._audit())
         except (runtime_mode.LeftoversChanged, runtime_mode.RuntimeModeError, PermissionError) as e:
-            plain_box(self, "warning", title, str(e))
+            plain_box(self, "warning", title, in_language(said_of(e), None))
             return
         plain_box(self, "information", title, self._removed_text(removal))
 
@@ -520,17 +527,17 @@ class RuntimeModeBox(QGroupBox):
         title = ui_text("runtime.mode.title")
         new, old, plan = shortage.estimate.mode, shortage.old_mode, shortage.old_plan
         names = {"new": ui_text(f"runtime.mode.what.{new}"), "old": ui_text(f"runtime.mode.what.{old}")}
-        sizes = "\n".join(shortage.estimate.lines())
+        sizes = _shown(shortage.estimate.lines())
         if plan is None:
             plain_box(self, "warning", title, ui_text("runtime.mode.space.nothing_left", sizes=sizes, **names))
             return
         after = shortage.after_removal
         if shortage.removal_helps is False:
             plain_box(self, "warning", title, ui_text("runtime.mode.space.no_help", sizes=sizes,
-                                                      after="\n".join(after.lines()), **names))
+                                                      after=_shown(after.lines()), **names))
             return
         if after is not None:
-            sizes += "\n\n" + ui_text("runtime.mode.space.after", **names) + "\n" + "\n".join(after.lines())
+            sizes += "\n\n" + ui_text("runtime.mode.space.after", **names) + "\n" + _shown(after.lines())
         if not ask(self, title, ui_text("runtime.mode.space.question", sizes=sizes, n=len(plan.items),
                                         size=_size(plan.total_bytes), items=leftovers_text(plan), **names)):
             plain_box(self, "information", title, ui_text("runtime.mode.space.declined"))
@@ -539,7 +546,7 @@ class RuntimeModeBox(QGroupBox):
             removal = runtime_mode.remove_leftovers(self._factory(), plan, actor="gui", audit=self._audit(),
                                                     before_switch=True, removes=old)
         except (runtime_mode.LeftoversChanged, runtime_mode.RuntimeModeError, PermissionError) as e:
-            plain_box(self, "warning", title, str(e))
+            plain_box(self, "warning", title, in_language(said_of(e), None))
             return
         plain_box(self, "information", title, ui_text("runtime.mode.space.removed", **names) + "\n"
                   + self._removed_text(removal))

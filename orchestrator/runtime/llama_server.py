@@ -72,7 +72,8 @@ from orchestrator.utils.download import IntegrityError as DownloadIntegrityError
 from orchestrator.utils.atomic import remove_file, remove_tree, write_private_exclusive
 from orchestrator.utils.helpers import redact_secrets, safe_extract_archive, safe_json_load
 from orchestrator.utils.logging import get_logger
-from orchestrator.utils.next_steps import WithSteps, mouse_path
+from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import joined, said_of, say
 from orchestrator.utils.actors import is_person
 
 APP_ROOT = Path(__file__).resolve().parents[2]
@@ -99,6 +100,7 @@ class IntegrityError(LocalRuntimeError, DownloadIntegrityError):
     """A download is not pinned or does not match its pin; nothing was installed."""
 
 
+INSTALL_COMMAND = "llm-cli ditto runtime install"
 PREBUILT_LABEL = "prebuilt, not self-built"
 
 
@@ -286,7 +288,7 @@ def build_server_command(server: Path, model: Path, port: int, key_file: Path, c
                                   sleep_idle_seconds=sleep_idle_seconds)
         return server_command(server, model, port=port, key_file=key_file, alias=alias, extra=extra)
     except PolicyError as e:
-        raise LocalRuntimeError(str(e)) from None
+        raise LocalRuntimeError(said_of(e)) from None
 
 
 # --- a quantised V cache needs flash attention ---------------------------------------------------------------------
@@ -313,9 +315,7 @@ def kv_fallback_text(wanted: str) -> str:
 
 def kv_needs_flash_attention_text(kind: str) -> str:
     """The refusal when the person set a quantised cache and the build has no flash attention."""
-    return (f"Ditto's server could not start: your setting local_kv_cache = {kind} quantises the KV cache, and this "
-            "llama.cpp build has no flash attention, which a quantised cache needs. Set the setting local_kv_cache to f16 "
-            "or auto, or use a build with flash attention.")
+    return say("localsrv.needs_flash", kind=kind)
 
 
 _RE_BUILD_INFO = re.compile(r"[^A-Za-z0-9 ._:/()+-]")
@@ -628,7 +628,7 @@ class LocalLLMRuntime:
         """Records the runtime mode (and, for Docker mode, Ditto's verified image); the image record is kept when the
         mode changes to bare metal, so switching back can reuse an image that is still there."""
         if mode not in ("bare-metal", "docker"):
-            raise LocalRuntimeError("the runtime mode is bare-metal or docker")
+            raise LocalRuntimeError(say("localsrv.mode_unknown"))
         with self._lock():
             data = _read_json(self.mode_file) or {}
             data.update({"mode": mode, "recorded_at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
@@ -724,7 +724,7 @@ class LocalLLMRuntime:
             raise LocalRuntimeError(e.args[0]) from None
         advice = self.tier_advice()
         if for_start and not advice.offered:
-            raise LocalRuntimeError(f"No model was started: {advice.text()}")
+            raise LocalRuntimeError(say("localsrv.no_model", advice=advice.text()))
         return advice.model, advice.text()
 
     def _update_active(self, **values) -> None:
@@ -755,33 +755,34 @@ class LocalLLMRuntime:
     def _store_problem(self, build, build_id: str, role: str) -> Optional[str]:
         """Why a stored build cannot be started (None: it can). Only a build that passed its verification on this
         machine, still matches its manifest, is of the pinned commit and has a llama-server for this machine runs."""
-        what = "active build" if role == "active" else "CPU fallback build"
+        what = say(f"localsrv.build.{'active' if role == 'active' else 'fallback'}",
+                   build=(build_id if build is None else build.build_id)[:16])
         if build is None:
-            return f"the {what} {build_id[:16]} is missing or incomplete"
+            return say("localsrv.problem.missing", what=what)
         if not build.verified:
-            return f"the {what} {build.build_id[:16]} has not passed its verification on this machine"
+            return say("localsrv.problem.unverified", what=what)
         problems = self.store.check_files(build)
         if problems:
-            return f"the {what} {build.build_id[:16]} does not match its manifest ({'; '.join(problems[:3])})"
+            return say("localsrv.problem.manifest", what=what, problems=joined(problems[:3], by="semicolon"))
         pin = self.catalog.llama_cpp.source
         if pin is not None and build.commit != pin.commit:
-            return (f"the {what} {build.build_id[:16]} is of llama.cpp commit {build.commit[:8]}, but the pin is "
-                    f"{pin.tag} ({pin.commit[:8]})")
+            return say("localsrv.problem.commit", what=what, commit=build.commit[:8], tag=pin.tag,
+                       pinned=pin.commit[:8])
         target = build.plan.get("target") or {}
         machine = self.platform()
         if (target.get("os"), target.get("arch")) != machine:
-            return (f"the {what} {build.build_id[:16]} is for {target.get('os')}/{target.get('arch')}, this machine "
-                    f"is {machine[0]}/{machine[1]}")
+            return say("localsrv.problem.machine", what=what, target=f"{target.get('os')}/{target.get('arch')}",
+                       machine=f"{machine[0]}/{machine[1]}")
         if build.purpose != "host-runtime" or "llama-server" not in (build.manifest.get("files") or {}):
-            return f"the {what} {build.build_id[:16]} has no llama-server"
+            return say("localsrv.problem.no_server", what=what)
         cpu = self._cpu_problem(build.plan)
         if cpu:
-            return f"the {what} {build.build_id[:16]} cannot run on this CPU: {cpu}"
+            return say("localsrv.problem.cpu", what=what, why=cpu)
         from orchestrator.runtime.build.verify import VerifyError
         try:
             build.binary("llama-server")
         except VerifyError as e:
-            return f"the {what} {build.build_id[:16]}: {e}"
+            return say("localsrv.problem.other", what=what, why=said_of(e))
         return None
 
     def _cpu_problem(self, plan: Any) -> Optional[str]:
@@ -869,7 +870,7 @@ class LocalLLMRuntime:
             return plan_host_runtime(self.profile(), self.toolchain(full=True), self.catalog, self.store,
                                      backend=backend, placement=placement, engine=self.engine())
         except HostBuildError as e:
-            raise LocalRuntimeError(str(e)) from None
+            raise LocalRuntimeError(said_of(e)) from None
 
     def install(self, plan: Any = None, *, backend: str = "auto", placement: str = "auto",
                 jobs: Optional[int] = None, log: Optional[Callable[[str], None]] = None,
@@ -896,8 +897,8 @@ class LocalLLMRuntime:
                                           verifier=verifier, smoke_model=smoke, jobs=jobs, log=log,
                                           cancelled=cancelled)
         except HostBuildError as e:
-            where = f" (log: {e.log})" if e.log else ""
-            raise LocalRuntimeError(f"{e}{where}") from None
+            text = say("localsrv.log_at", text=said_of(e), log=e.log) if e.log else said_of(e)
+            raise LocalRuntimeError(text) from None
         with self._lock():
             self._update_active(use="self-built")
         self.logger.info(f"Self-built llama.cpp {self.build}: active build {result.active.build_id[:16]} "
@@ -931,12 +932,12 @@ class LocalLLMRuntime:
             if build.backend == "cpu":
                 self.store.activate(build.build_id, role="fallback")
         except StoreError as e:
-            raise LocalRuntimeError(str(e)) from None
+            raise LocalRuntimeError(said_of(e)) from None
         with self._lock():
             self._update_active(use="self-built")
         inst = self.installed()
         if inst is None or inst.build_id != build.build_id:
-            raise LocalRuntimeError(f"the build {build_id[:16]} could not be made the bare-metal build")
+            raise LocalRuntimeError(say("localsrv.not_active", build=build_id[:16]))
         return inst
 
     def pinned_source(self, needed: bool, fetch_source: Optional[Callable[[], bool]] = None,
@@ -948,21 +949,17 @@ class LocalLLMRuntime:
             return None
         pin = self.catalog.llama_cpp.source
         if pin is None:
-            raise LocalRuntimeError("The runtime catalogue pins no llama.cpp source, so nothing can be built from "
-                                    "source.")
+            raise LocalRuntimeError(say("localsrv.no_source"))
         try:
             source = llama_source.cached_source(pin, self.data_dir)
             if source is None:
                 if fetch_source is not None and not fetch_source():
-                    raise LocalRuntimeError("The pinned llama.cpp source is needed for the build and was not "
-                                            "fetched. On a machine without network: "
-                                            f"{mouse_path('btn_ditto_runtime_import_source', 'en')} in the GUI, or "
-                                            "llm-cli ditto runtime import-source FILE (made with export-source "
-                                            "elsewhere).")
+                    raise LocalRuntimeError(say("localsrv.source_declined",
+                                                command="llm-cli ditto runtime import-source FILE"))
                 source = llama_source.fetch_source(pin, self.data_dir, log=log,
                                                    **({"settings": self.settings} if self.settings is not None else {}))
         except llama_source.SourceError as e:
-            raise LocalRuntimeError(f"The pinned llama.cpp source: {e}") from None
+            raise LocalRuntimeError(say("localsrv.source", why=said_of(e))) from None
         return source
 
     def import_build(self, archive: Path, confirm: Callable[[Dict[str, Any]], bool]) -> InstalledRuntime:
@@ -973,15 +970,15 @@ class LocalLLMRuntime:
         from orchestrator.runtime.build.verify import Verifier
         pin = self.catalog.llama_cpp.source
         if pin is None:
-            raise LocalRuntimeError("configs/llama_runtime.yml has no llama_cpp.source (the pinned commit)")
+            raise LocalRuntimeError(say("localsrv.no_source_pin"))
         store = self.store
 
         def ask(info: Dict[str, Any]) -> bool:
             if "llama-server" not in (info.get("files") or []):
-                raise StoreError("the build has no llama-server (a build for Ditto's server is needed)")
+                raise StoreError(say("localsrv.import.no_server"))
             cpu = self._cpu_problem(info.get("plan") or {})
             if cpu:  # before the user is asked and before any of its programs runs
-                raise StoreError(f"the build cannot run on this CPU: {cpu}")
+                raise StoreError(say("localsrv.import.cpu", why=cpu))
             # What the archive says about where and when it was built is shown to the user: only plain values.
             shown = {k: v for k, v in info.items() if k != "plan"}
             shown["built_on"] = _platform_of(info.get("built_on"))
@@ -993,17 +990,17 @@ class LocalLLMRuntime:
                                        host=self.platform())
             problem = self._store_problem(build, build.build_id, "active")
             if problem:
-                raise LocalRuntimeError(f"The imported build cannot be used: {problem}")
+                raise LocalRuntimeError(say("localsrv.import.unusable", why=problem))
             store.activate(build.build_id)
             if build.backend == "cpu":
                 store.activate(build.build_id, role="fallback")
         except StoreError as e:
-            raise LocalRuntimeError(str(e)) from None
+            raise LocalRuntimeError(said_of(e)) from None
         with self._lock():
             self._update_active(use="self-built")
         inst = self.installed()
         if inst is None:  # pragma: no cover - just activated
-            raise LocalRuntimeError("The imported build could not be activated.")
+            raise LocalRuntimeError(say("localsrv.import.not_active"))
         return inst
 
     def export_build(self, out: Path) -> Path:
@@ -1011,12 +1008,11 @@ class LocalLLMRuntime:
         from orchestrator.runtime.build.store import StoreError
         inst = self.installed()
         if inst is None or inst.build_id is None:
-            raise LocalRuntimeError("There is no self-built build to export: llm-cli ditto runtime install builds one "
-                                    "(the prebuilt archive is never exported).")
+            raise LocalRuntimeError(say("localsrv.export.none", command=INSTALL_COMMAND))
         try:
             return self.store.export_build(inst.build_id, Path(out))
         except StoreError as e:
-            raise LocalRuntimeError(str(e)) from None
+            raise LocalRuntimeError(said_of(e)) from None
 
     # --- old builds: listed for the person, deleted only as the person chose (round 5 f) -------------------------
     def _other_prebuilt(self) -> List[Path]:
@@ -1064,9 +1060,9 @@ class LocalLLMRuntime:
             raise PermissionError("Only the person deletes runtime builds, in the GUI or at a terminal.")
         require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), "the list of runtime builds")
         if accepted.mode == "trash" and trash is None:
-            raise RuntimeError("The trash is not available; nothing was deleted.")
+            raise RuntimeError(say("localsrv.delete.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so nothing was deleted.")
+            raise RuntimeError(say("localsrv.delete.no_audit"))
         names = [i.speaking_name for i in accepted.plan.items]
         try:
             audit.record(accepted.actor, "ditto_runtime", "framework", "person", "started", approved=True,
@@ -1075,7 +1071,7 @@ class LocalLLMRuntime:
                                 + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("localsrv.delete.not_recorded")) from None
         result = DeletionResult()
 
         def take(path: Path, item) -> None:
@@ -1155,8 +1151,7 @@ class LocalLLMRuntime:
             raise LocalRuntimeError(choice.reason)
         unpinned = [f.name for f in asset.files if not f.pinned]
         if unpinned:
-            raise IntegrityError(f"No sha256 and size pinned for {', '.join(unpinned)} in the runtime catalog; "
-                                 "refusing to download unverifiable binaries.")
+            raise IntegrityError(say("localsrv.unpinned", files=", ".join(unpinned)))
         target = self.install_dir(asset)
         pins = {f.name: f.sha256 for f in asset.files}
         downloads = self.root / "downloads"
@@ -1168,8 +1163,7 @@ class LocalLLMRuntime:
         def refuse_if_running() -> None:
             running = owned_process(_read_json(self.state_file))
             if running and target.exists() and self._uses(running, target):
-                raise LocalRuntimeError("The local model server runs from this installation; stop it first "
-                                        "(llm-cli ditto runtime stop).")
+                raise LocalRuntimeError(say("localsrv.in_use", command="llm-cli ditto runtime stop"))
 
         def fetch_all() -> List[Path]:
             downloads.mkdir(parents=True, exist_ok=True)
@@ -1239,7 +1233,7 @@ class LocalLLMRuntime:
             self._update_active(variant=asset.variant, asset_id=asset.id, use="prebuilt")
         inst = self._read_manifest(target)
         if inst is None:
-            raise LocalRuntimeError(f"Installation in {target} is incomplete.")
+            raise LocalRuntimeError(say("localsrv.incomplete", folder=target))
         self.logger.info(f"Installed the official llama.cpp archive {self.build} ({asset.id}, {PREBUILT_LABEL}) in "
                          f"{target}")
         return inst
@@ -1261,7 +1255,7 @@ class LocalLLMRuntime:
             try:
                 safe_extract_archive(archive, dest)
             except Exception as e:
-                raise IntegrityError(f"Unsafe or broken archive {archive.name}: {e}") from e
+                raise IntegrityError(say("localsrv.unsafe_archive", name=archive.name, why=said_of(e))) from e
         server = self._find_server(staging, asset)
         for lib_dir in lib_dirs:
             for path in sorted(lib_dir.rglob("*")):
@@ -1269,8 +1263,7 @@ class LocalLLMRuntime:
                     continue
                 target = server.parent / path.name
                 if target.exists():
-                    raise IntegrityError(f"{path.name} from a runtime library archive would replace a file of the "
-                                         "llama.cpp build.")
+                    raise IntegrityError(say("localsrv.replaces", name=path.name))
                 os.replace(path, target)
             remove_tree(lib_dir)
         self._make_executable(server.parent)
@@ -1283,7 +1276,7 @@ class LocalLLMRuntime:
                         and not any(part.startswith(".libs-") for part in p.relative_to(staging).parts)),
                        key=lambda p: len(p.parts))
         if not found:
-            raise LocalRuntimeError(f"{name} not found in the downloaded archive.")
+            raise LocalRuntimeError(say("localsrv.not_in_archive", name=name))
         return found[0]
 
     @staticmethod
@@ -1314,7 +1307,7 @@ class LocalLLMRuntime:
             return None
         verdict = check_reach(url, self.settings)
         if not verdict.local:
-            raise LocalRuntimeError(verdict.refusal("the download address"))
+            raise LocalRuntimeError(verdict.said_refusal(say("localsrv.download_address")))
         from orchestrator.security.http import local_only_session
         return local_only_session(self.settings, "the download")
 
@@ -1377,7 +1370,7 @@ class LocalLLMRuntime:
         """download_model for a catalogue entry, also one that is no tier (a tier's measurement reference,
         ModelEntry.reference_entry)."""
         if not model.pinned:
-            raise IntegrityError(f"No sha256 and size pinned for {model.repo}/{model.file}; refusing to download it.")
+            raise IntegrityError(say("localsrv.model_unpinned", file=f"{model.repo}/{model.file}"))
         path = self.model_path(model)
         if self.model_ready(model):
             return path
@@ -1392,12 +1385,12 @@ class LocalLLMRuntime:
     def _ensure_model_verified(self, model: ModelEntry) -> Path:
         path = self.model_path(model)
         if not path.is_file():
-            raise LocalRuntimeError(f"Model {model.tier} is not downloaded. Run: llm-cli ditto models download "
-                                    f"{model.tier}")
+            raise LocalRuntimeError(say("localsrv.model_missing", tier=model.tier,
+                                        command=f"llm-cli ditto models download {model.tier}"))
         if not self.model_ready(model):
             size, sha256 = model.size, model.sha256
             if not (size and sha256):   # ModelEntry.pinned
-                raise IntegrityError(f"No sha256 and size pinned for {model.file}; refusing to load it.")
+                raise IntegrityError(say("localsrv.model_unpinned_load", file=model.file))
             self._verify(path, size, sha256, model.file)
             self._write_marker(model)
         return path
@@ -1418,8 +1411,7 @@ class LocalLLMRuntime:
         anonymous = self._local.get(url, timeout=5).status_code
         authorized = self._local.get(url, headers={"Authorization": f"Bearer {key}"}, timeout=5).status_code
         if anonymous != 401 or authorized != 200:
-            raise LocalRuntimeError(f"llama-server did not enforce its API key (HTTP {anonymous} without, "
-                                    f"{authorized} with the key); stopped it.")
+            raise LocalRuntimeError(say("localsrv.no_auth", without=anonymous, with_key=authorized))
 
     def _log_tail(self, lines: int = 25) -> str:
         """The end of the current run's log (untrusted text, secrets in known formats redacted)."""
@@ -1506,11 +1498,9 @@ class LocalLLMRuntime:
         installed, problems = self.resolve_installed()
         if installed is None:
             if problems:
-                raise LocalRuntimeError("The local model server is not started: " + "; ".join(problems) +
-                                        ". Build it again: llm-cli ditto runtime install")
-            raise LocalRuntimeError("The local runtime is not installed. Run: llm-cli ditto runtime install (builds "
-                                    "llama-server from the pinned llama.cpp source; --prebuilt downloads the official "
-                                    "archive instead, not self-built)")
+                raise LocalRuntimeError(say("localsrv.not_started", problems=joined(problems, by="semicolon"),
+                                            command=INSTALL_COMMAND))
+            raise LocalRuntimeError(say("localsrv.not_installed", command=INSTALL_COMMAND))
         for note in installed.notes:
             self.logger.warning(f"Local runtime: {note}")
         model, _ = self.resolve_model(tier, for_start=True)
@@ -1602,8 +1592,8 @@ class LocalLLMRuntime:
         floor = wanted if wanted is not None else min(self.catalog.server.ctx_min, model.native_context)
         budget = self._budget(hw, choice, model, model_bytes, floor)
         if kv_kind is not None and kv_kind != budget.kv_cache:
-            reasons = {**budget.reasons, "local_kv_cache": f"{kv_kind} (automatic: {budget.kv_cache} needs flash "
-                                                           "attention, which this build has not)"}
+            reasons = {**budget.reasons, "local_kv_cache": say("localsrv.budget.kv_no_flash", kind=kv_kind,
+                                                               wanted=budget.kv_cache)}
             budget = budget.model_copy(update={"kv_cache": kv_kind, "reasons": reasons})
         if wanted is None:
             ctx, why = compute_context(model, hw, choice, self.catalog.server, model_bytes=model_bytes,
@@ -1710,7 +1700,7 @@ class LocalLLMRuntime:
                 check_server_command(cmd)  # the shared policy, once more right before the start (decision D22)
             except PolicyError as e:
                 key_file.unlink(missing_ok=True)
-                raise LocalRuntimeError(str(e)) from None
+                raise LocalRuntimeError(said_of(e)) from None
             self.logger.info(f"Starting llama-server {self.build} ({installed.label}, {installed.name}, "
                              f"{installed.variant}) on {LOOPBACK}:{port}, model {model.file}, ctx {why}")
             try:
@@ -1720,8 +1710,8 @@ class LocalLLMRuntime:
                                        **popen_options())
             except OSError as e:  # not executable, wrong architecture, missing loader
                 key_file.unlink(missing_ok=True)
-                raise LocalRuntimeError(f"Could not start {installed.server}: {e.strerror or e}. Build or install "
-                                        f"it again: {again}") from e
+                raise LocalRuntimeError(say("localsrv.could_not_start", server=installed.server,
+                                            why=e.strerror or e, command=again)) from e
             self._proc = proc
             try:
                 created = psutil.Process(proc.pid).create_time()
@@ -1752,7 +1742,7 @@ class LocalLLMRuntime:
                     self._check_auth(port, key)
                 except (LocalRuntimeError, requests.RequestException) as e:
                     self._stop_locked()
-                    raise LocalRuntimeError(str(e)) from e
+                    raise LocalRuntimeError(said_of(e)) from e
                 confirm()  # where the connection table cannot be read: the checks above stand in for it
                 return self._record_props(state, LocalEndpoint(base_url=f"http://{LOOPBACK}:{port}/v1", api_key=key,
                                                                model=model.alias, port=port, pid=proc.pid))
@@ -1767,9 +1757,9 @@ class LocalLLMRuntime:
                 ctx, why, budget = self._memory_plan(model, model_path, hw, choice, asked, kv_kind="f16")
                 tries -= 1
                 continue
-            what = "did not become ready in time" if outcome == "timeout" else "exited during startup"
-            raise LocalRuntimeError(f"llama-server {what} (log: {self.log_file}).", log_tail=tail)
-        raise LocalRuntimeError("Could not find a free local port for llama-server.")
+            key = "localsrv.server_timeout" if outcome == "timeout" else "localsrv.server_exited"
+            raise LocalRuntimeError(say(key, log=self.log_file), log_tail=tail)
+        raise LocalRuntimeError(say("localsrv.no_port"))
 
     # --- Docker mode (container_server.py) ------------------------------------------------------------------------
     def docker_image(self):
@@ -1780,14 +1770,14 @@ class LocalLLMRuntime:
         docker = self.docker()
         reason = docker.unavailable()
         if reason:
-            raise LocalRuntimeError(f"Ditto's server runs in Docker mode, but {reason}. Start Docker, or switch to "
-                                    "bare metal: llm-cli ditto runtime ensure --mode bare-metal --force")
+            raise LocalRuntimeError(say("localsrv.docker_unavailable", why=reason,
+                                        command="llm-cli ditto runtime ensure --mode bare-metal --force"))
         image = docker.image(str(record.get("image_id") or "")) if record.get("image_id") else None
         pin = self.catalog.llama_cpp.source
         if (image is None or image.role != "image" or pin is None or image.labels.get(cs.LABEL_COMMIT) != pin.commit
                 or image.labels.get(cs.LABEL_BUILD) != record.get("build_id")):
-            raise LocalRuntimeError("Ditto's Docker image is missing or is not the one that was verified: llm-cli "
-                                    "ditto runtime ensure --mode docker --force makes it again (the models stay)")
+            raise LocalRuntimeError(say("localsrv.docker_image",
+                                        command="llm-cli ditto runtime ensure --mode docker --force"))
         return image
 
     def _start_container(self, tier: Optional[str], ctx: Optional[int], sleep_idle_seconds: Optional[int],
@@ -1837,7 +1827,7 @@ class LocalLLMRuntime:
             extra = server_extra_args(ctx, gpu=gpu.used, cache_ram_mib=budget.ram_mib, kv_cache=budget.kv_cache,
                                       sleep_idle_seconds=sleep_idle_seconds or None)
         except PolicyError as e:
-            raise LocalRuntimeError(str(e)) from None
+            raise LocalRuntimeError(said_of(e)) from None
         timeout = timeout or self.catalog.server.health_timeout_seconds
         name = cs.container_name()
         for other in docker.containers():  # a server container of an earlier start that nobody recorded
@@ -1857,11 +1847,11 @@ class LocalLLMRuntime:
             container_id = cs.start_server(docker, image.image_id, cmd, options=options, volumes=volumes, env=env)
         except (PolicyError, cs.ContainerError) as e:
             key_file.unlink(missing_ok=True)
-            raise LocalRuntimeError(str(e)) from None
+            raise LocalRuntimeError(said_of(e)) from None
         except Exception as e:  # noqa: BLE001 - docker-py's errors (a name in use, a refused device)
             key_file.unlink(missing_ok=True)
             reason = redact_secrets(str(getattr(e, "explanation", "") or e))[:300]
-            raise LocalRuntimeError(f"Docker could not start Ditto's container: {reason}") from None
+            raise LocalRuntimeError(say("localsrv.docker_start", why=reason)) from None
         log = self._open_log()
 
         def write(chunk: bytes) -> None:
@@ -1885,7 +1875,7 @@ class LocalLLMRuntime:
                 self._check_auth(port, key)
             except (LocalRuntimeError, requests.RequestException) as e:
                 self._stop_locked()
-                raise LocalRuntimeError(str(e)) from e
+                raise LocalRuntimeError(said_of(e)) from e
             return self._record_props(state, LocalEndpoint(base_url=f"http://{LOOPBACK}:{port}/v1", api_key=key,
                                                            model=model.alias, port=port, pid=0))
         tail = self._log_tail()
@@ -1895,8 +1885,8 @@ class LocalLLMRuntime:
             self.logger.warning(kv_fallback_text(budget.kv_cache))
             return self._launch_container(image, model, model_path, asked, requested_idle, timeout,
                                           fallback=budget.kv_cache)
-        what = "did not become ready in time" if outcome == "timeout" else "ended during startup"
-        raise LocalRuntimeError(f"Ditto's container {what} (log: {self.log_file}).", log_tail=tail)
+        said = "localsrv.container_timeout" if outcome == "timeout" else "localsrv.container_exited"
+        raise LocalRuntimeError(say(said, log=self.log_file), log_tail=tail)
 
     def _wait_container_healthy(self, container_id: str, port: int, timeout: float) -> str:
         deadline = time.monotonic() + timeout

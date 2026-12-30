@@ -4426,7 +4426,7 @@ On the command line there is no such question: the same step is printed as "Next
 **Windows in your language:** every window, its messages, its file dialogs and the status bar are in the language you
 chose. Terms understood everywhere (Build, Target, Token, the names of formats and licences) stay as they are, and so
 do a server's or a tool's own words. Some sentences that come from the framework's core are still English: the reasons
-the store service gives and what goes wrong at the build or start of Ditto's local server.
+the store service gives, why no build plan fits a computer, and what goes wrong at a download.
 
 **Errors in your language:** an error is shown with a plain summary in your language, the next step, and the English
 technical detail to expand and copy (Ditto reads the English detail and explains it to you).

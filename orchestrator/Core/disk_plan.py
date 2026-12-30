@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.utils.file_lock import file_lock
+from orchestrator.utils.said import in_language, said_of
 
 if TYPE_CHECKING:
     from orchestrator.utils.next_steps import NextStep
@@ -445,7 +446,7 @@ def person_reason(error: BaseException, lang: Optional[str] = None) -> str:
     """The text a window shows for a failed call: a disk that cannot hold it in the person's language (person_text of
     the checks the error carries), any other error as its own text."""
     checks = [c for c in (getattr(error, "checks", None) or []) if isinstance(c, DiskCheck) and not c.fits]
-    return person_text(checks, lang) if checks else str(error)
+    return person_text(checks, lang) if checks else in_language(said_of(error), lang)
 
 
 def require(checks: List[DiskCheck], what: str = "this build", estimate: bool = True) -> None:

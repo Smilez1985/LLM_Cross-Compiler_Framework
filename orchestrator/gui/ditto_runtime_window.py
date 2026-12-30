@@ -39,6 +39,7 @@ from orchestrator.gui.worker_relay import WorkerQuestion, worker_relay
 from orchestrator.gui.worker_relay import ask_from_worker as relay_question  # the jobs name their hook so
 from orchestrator.runtime.runtime_overview import overview
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import said_of
 
 CTX_MIN, CTX_MAX = 256, 1048576           # --ctx of `ditto runtime start` (click.IntRange(256, 1048576))
 IDLE_MAX = 7 * 24 * 3600                  # --sleep-idle: any number of seconds; a week is the field's limit
@@ -379,7 +380,7 @@ class LocalRuntimeWindow(QDialog):
             self._status_done(result)
             return
         if token is self._progress and self._job is not None:
-            self.lbl_busy.setText(one_line(str(result))[:300])
+            self.lbl_busy.setText(one_line(result)[:300])
             return
         if token is not self._job or not isinstance(result, tuple) or len(result) != 2:
             return
@@ -423,7 +424,7 @@ class LocalRuntimeWindow(QDialog):
                 relay.done.emit(token, ("ok", (status_text(view, lang), list(view.status.problems) if unusable
                                                else [])))
             except Exception as e:  # noqa: BLE001 - e.g. no per-user folder
-                relay.done.emit(token, ("error", str(e)))
+                relay.done.emit(token, ("error", said_of(e)))
         threading.Thread(target=run, name="ditto-runtime-status", daemon=True).start()
 
     def _status_done(self, result: Any) -> None:
@@ -448,7 +449,7 @@ class LocalRuntimeWindow(QDialog):
             preferred, models = rt.preferred_tier(), list(rt.catalog.models)
         except Exception as e:  # noqa: BLE001 - shown; Start then reports the reason itself
             preferred, models = None, []
-            self.lbl_tier.setText(one_line(str(e))[:300])
+            self.lbl_tier.setText(one_line(e, self.lang)[:300])
         self.cb_tier.blockSignals(True)
         self.cb_tier.clear()
         self.cb_tier.addItem(self._t("ditto_runtime.tier.keep"), None)
@@ -476,7 +477,7 @@ class LocalRuntimeWindow(QDialog):
             lines = list(plan.describe()) + list(plan.notes)
             for line in lines:
                 say(line)
-            if plan.needs_source and not ask_from_worker("\n".join(lines) + "\n\n"
+            if plan.needs_source and not ask_from_worker("\n".join(one_line(line, lang) for line in lines) + "\n\n"
                                                          + ui_text("ditto_runtime.build.question", lang)):
                 return None
             pin = rt.catalog.llama_cpp.source
@@ -674,7 +675,7 @@ class LocalRuntimeWindow(QDialog):
         try:
             trash = Trash.for_framework(self.framework)
         except (AttributeError, TypeError) as e:
-            self._box("warning", self._t("deletion.failed", reason=one_line(str(e))))
+            self._box("warning", self._t("deletion.failed", reason=one_line(e, self.lang)))
             return
         factory = self._factory
 

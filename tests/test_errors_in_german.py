@@ -2,7 +2,9 @@
 """What goes wrong at a sign-in, at a request to an AI provider, in an answer of Ditto or in the AI settings: a window
 says it in its own language, the command line, the log and JSON say it in English (utils/said.py)."""
 
+import ast
 import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -18,7 +20,7 @@ from orchestrator.llm.auth.validate import ValidationResult
 from orchestrator.llm.catalog import load_catalog
 from orchestrator.llm.errors import map_anthropic_error, status_error
 from orchestrator.llm.settings_change import AISettingsChange
-from orchestrator.utils.localization import placeholders, text_tables
+from orchestrator.utils.localization import placeholders, text_tables, ui_text
 from orchestrator.tools import grants
 from orchestrator.utils.said import Number, Said, catalog_said, in_language, joined, pack, redacted, said_of, say
 
@@ -420,3 +422,132 @@ def test_a_window_shows_a_raised_sentence_in_its_language():
     error = ValueError(say("expert.said.nothing_to_accept"))
     assert one_line(error, "de") == "Es gibt kein Urteil, das sich annehmen lässt."
     assert one_line(error, "en") == "There is no verdict to accept." and one_line("a\nb") == one_line("a\nb", "de")
+
+
+# --- Ditto's local server: budget, model choice, measurement, errors -------------------------------------------------
+
+def test_the_memory_budget_gives_its_reasons_in_both_languages():
+    from orchestrator.runtime.hardware import GIB, HardwareInfo, local_budget
+    hw = HardwareInfo(os="linux", arch="x86_64", ram_total=16 * GIB, ram_available=12 * GIB)
+    budget = local_budget(hw, 3 * GIB, 40960, 8192)
+    assert all(isinstance(reason, Said) for reason in budget.reasons.values()), "pydantic must keep the keys"
+    shown = {key: in_language(reason, "de") for key, reason in budget.reasons.items()}
+    assert "automatisch: ein Achtel des RAM" in shown["local_cache_ram_mib"]
+    assert shown["local_cache_keep_minutes"] == "10 Minuten (automatisch)"
+    assert "die Regel der Boards" in shown["local_kv_cache"] and "MiB (automatic: an eighth of the RAM" in \
+        budget.reasons["local_cache_ram_mib"]
+    saved = {"local_cache_ram_mib": "9999999", "local_cache_keep_minutes": "0", "local_kv_cache": "q8_0"}
+    own = {key: in_language(reason, "de") for key, reason in
+           local_budget(hw, 3 * GIB, 40960, 8192, saved=saved).reasons.items()}
+    assert own["local_kv_cache"] == "q8_0 (eigene Einstellung)"
+    assert own["local_cache_keep_minutes"] == "nie entladen (eigene Einstellung)"
+    assert "liegen über der festen Grenze" in own["local_cache_ram_mib"]
+
+
+def test_the_choice_of_dittos_model_is_said_in_both_languages():
+    from orchestrator.runtime import tier_advice as ta
+    from orchestrator.runtime.catalog import load_catalog as runtime_catalog
+    from orchestrator.runtime.hardware import GIB, HardwareInfo, choose_model_tier
+    hw = HardwareInfo(os="linux", arch="x86_64", ram_total=2 * GIB, ram_available=GIB)
+    model, why = choose_model_tier(hw, runtime_catalog())
+    assert isinstance(why, Said) and why.startswith(f"{model.tier}: 2.0 GiB RAM")
+    assert in_language(why, "de").startswith(f"{model.tier}: 2,0 GiB RAM")
+    marked = SimpleNamespace(tier="t2", needs_eval=True)
+    record = {"tokens_s": 3.25, "kld": 0.2, "kld_unc": 0.01, "top1": 80, "verdict": "failed"}
+    failed = ta.advise(marked, why, ta.RecordView(record)).text()
+    assert "3.2 tokens/s, at least 8 needed; KLD 0.2000, at most 0.10" in failed
+    assert "3,2 Token/s, mindestens 8 sind nötig; KLD 0,2000, höchstens 0,10" in in_language(failed, "de")
+    for view, words in ((ta.RecordView(None), "nur ein Kandidat"),
+                        (ta.RecordView(record, stale=True), "zählt nicht mehr"),
+                        (ta.RecordView({**record, "verdict": "usable"}), "brauchbar, nicht gut"),
+                        (ta.RecordView({**record, "verdict": "passed"}), "Messung auf diesem Computer bestanden")):
+        text = ta.advise(marked, why, view).text()
+        assert isinstance(text, Said) and words in in_language(text, "de")
+    assert ta.numbers_text({}) == "nothing measured" and "KLD 0,2000 ± 0,0100" in in_language(ta.numbers_text(record),
+                                                                                              "de")
+    assert "beim Namen gewählt" in in_language(ta.start_notice(marked, ta.RecordView(None)), "de")
+    assert "nicht bestanden" in in_language(ta.start_notice(marked, ta.RecordView(record)), "de")
+
+
+def test_an_error_of_the_local_server_is_german_in_the_window():
+    from orchestrator.Core.disk_plan import person_reason
+    from orchestrator.runtime.llama_server import LocalRuntimeError, kv_needs_flash_attention_text
+    problem = say("localsrv.problem.missing", what=say("localsrv.build.active", build="abc"))
+    error = LocalRuntimeError(say("localsrv.not_started", problems=joined([problem, problem], by="semicolon"),
+                                  command="llm-cli ditto runtime install"), log_tail="its own words")
+    assert str(error) == ("The local model server is not started: the active build abc is missing or incomplete; the "
+                          "active build abc is missing or incomplete. Build it again: llm-cli ditto runtime install")
+    assert person_reason(error, "de") == (
+        "Der lokale Modellserver ist nicht gestartet: der aktive Build abc fehlt oder ist unvollständig; der aktive "
+        "Build abc fehlt oder ist unvollständig. Neu bauen: llm-cli ditto runtime install")
+    assert error.log_tail == "its own words" and person_reason(OSError("its own"), "de") == "its own"
+    assert "keine Flash Attention" in in_language(kv_needs_flash_attention_text("q8_0"), "de")
+
+
+def test_every_sentence_of_the_core_exists_and_gets_exactly_its_values():
+    """say("key", name=value) all over the framework: the key has a text in both languages, and its placeholders are the
+    names it is given (a missing one would raise only once the sentence is needed)."""
+    root = Path(__file__).resolve().parents[1] / "orchestrator"
+    tables, wrong, seen = text_tables("du"), [], 0
+    for path in sorted(root.rglob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        if "utils.said import" not in source:
+            continue
+        for node in ast.walk(ast.parse(source)):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "say"
+                    and node.args and isinstance(node.args[0], ast.Constant) and "." in str(node.args[0].value)
+                    and " " not in str(node.args[0].value)):
+                continue
+            key, seen = str(node.args[0].value), seen + 1
+            where = f"{path.relative_to(root)}:{node.lineno} {key}"
+            if any(key not in tables[lang] for lang in ("en", "de")):
+                wrong.append(f"{where}: no text")
+            elif all(k.arg for k in node.keywords) and {k.arg for k in node.keywords} != {
+                    p.split("!")[0] for p in placeholders(tables["en"][key]) if not p.startswith("path!:act_")
+                    and not p.startswith("path!:btn_")}:   # {path:<objectName>} fills itself
+                wrong.append(f"{where}: other values than {sorted(placeholders(tables['en'][key]))}")
+    assert seen > 500 and wrong == []
+
+
+def test_a_window_text_takes_a_sentence_of_the_core_in_its_own_language():
+    why = say("hostbuild.store.unknown", build="abc")
+    assert ui_text("runtime.mode.failed", "de", reason=why).count("es gibt keinen gespeicherten Build abc") == 1
+    assert "there is no stored build abc" in ui_text("runtime.mode.failed", "en", reason=why)
+
+
+def test_what_stops_a_build_of_llama_cpp_is_said_in_both_languages(tmp_path):
+    from orchestrator.runtime.build.host import WAYS_OUT
+    from orchestrator.runtime.build.store import BuildStore
+    from orchestrator.runtime.build.verify import Check, VerifyReport
+    report = VerifyReport([Check("devices", False, say("hostbuild.verify.devices", planned="Vulkan0",
+                                                       found=say("hostbuild.verify.only_cpu")))])
+    failed = say("hostbuild.host.failed", backend="vulkan", why=say("hostbuild.store.failed", why=report.summary()))
+    assert str(failed) == ("the vulkan build failed: the build failed its verification: devices: planned Vulkan0, "
+                           "found only the CPU: the build fell back to the CPU or the device is not usable")
+    assert in_language(failed, "de") == (
+        "der Build für vulkan ist fehlgeschlagen: der Build hat seine Prüfung nicht bestanden: devices: geplant "
+        "Vulkan0, gefunden nur die CPU: Der Build ist auf die CPU ausgewichen, oder das Gerät ist nicht nutzbar")
+    assert "Docker starten" in in_language(WAYS_OUT, "de")
+    # the status shows the problems of the last install after a restart: still a sentence for either language
+    store = BuildStore(tmp_path)
+    stays = say("hostbuild.host.stays", why=failed)
+    store.note_install([stays, "in a tool's own words"])
+    kept = store.last_install()["problems"]
+    assert kept == [stays, "in a tool's own words"]
+    assert in_language(kept[0], "de").endswith("der CPU-Build bleibt aktiv")
+    store.note_install([])
+    assert store.last_install()["problems"] == []
+
+
+def test_a_switch_of_the_runtime_mode_that_does_not_fit_is_said_in_both_languages():
+    from orchestrator.Core.disk_plan import DiskCheck
+    from orchestrator.runtime.runtime_mode import DOCKER_STORAGE, RUNTIME_FOLDER, SpaceEstimate, SpaceShortage
+    gb = 1000 ** 3
+    check = DiskCheck([RUNTIME_FOLDER, DOCKER_STORAGE], 8 * gb, int(1.5 * gb), 100 * gb, 2 * gb, 0, "disk", [], gb)
+    estimate = SpaceEstimate("docker", say("rtmode.how.new", backend="cpu"), keeps=gb, checks=[check])
+    shortage = SpaceShortage(estimate, "bare-metal", None)
+    english, translated = str(shortage), german(shortage)
+    assert "Docker does not fit next to bare metal, so nothing was built." in english and "1.5 GB free" in english
+    assert "Docker passt nicht neben Bare Metal, deshalb wurde nichts gebaut." in translated
+    assert "1,5 GB frei" in translated and "Dittos Laufzeitordner und Dockers Image-Speicher" in translated
+    assert "nicht genug" in translated and "not enough" not in translated

@@ -54,6 +54,7 @@ from orchestrator.runtime import container_server as cs
 from orchestrator.runtime.llama_server import PREBUILT_LABEL, LocalRuntimeError
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import Number, joined, said_of, say
 
 MODES = ("bare-metal", "docker")
 # Licences a model may be downloaded under without the person's own yes at a terminal when they chose an unattended run
@@ -70,8 +71,7 @@ class RuntimeModeError(WithSteps, RuntimeError):
 
 class LeftoversChanged(RuntimeError):
     def __init__(self):
-        super().__init__("The list changed after it was shown (something was built, removed or started meanwhile); "
-                         "nothing was removed. Look at the new list and confirm it.")
+        super().__init__(say("rtmode.changed"))
 
 
 class SpaceShortage(RuntimeModeError):
@@ -88,14 +88,13 @@ class SpaceShortage(RuntimeModeError):
         self.after_removal = after_removal
         new, old = mode_label(estimate.mode), mode_label(old_mode)
         if old_plan is None:
-            way = " Nothing of the old mode is left to remove: free space there and switch again."
+            way = say("rtmode.short.nothing")
         elif self.removal_helps is False and after_removal is not None:
-            way = (f" Even with {old} deleted first, {new} would not fit either ({' '.join(after_removal.lines())}): "
-                   "free space there and switch again.")
+            way = say("rtmode.short.no_help", old=old, new=new, sizes=joined(after_removal.lines()))
         else:
-            way = (f" Free space there and switch again, or remove {old} first ({len(old_plan.items)} objects, "
-                   f"{_size(old_plan.total_bytes)}): Ditto is unavailable until {new} works, and the models stay.")
-        super().__init__(f"{new} does not fit next to {old}, so nothing was built. {' '.join(estimate.lines())}{way}")
+            way = say("rtmode.short.remove", old=old, new=new, count=len(old_plan.items),
+                      size=_size(old_plan.total_bytes))
+        super().__init__(say("rtmode.short", new=new, old=old, sizes=joined(estimate.lines()), way=way))
 
     @property
     def removal_helps(self) -> Optional[bool]:
@@ -107,7 +106,8 @@ class SpaceShortage(RuntimeModeError):
 
 
 def mode_label(mode: Optional[str]) -> str:
-    return {"bare-metal": "bare metal", "docker": "Docker"}.get(str(mode), "not installed")
+    return {"bare-metal": say("rtmode.label.bare"), "docker": say("rtmode.label.docker")}.get(
+        str(mode), say("rtmode.label.none"))
 
 
 @dataclass
@@ -121,7 +121,7 @@ class Found:
     def docker_image(self) -> cs.ImageInfo:
         """The image of a Docker mode that was found (a bare-metal mode has none)."""
         if self.image is None:
-            raise RuntimeModeError(f"the {self.mode} mode that was found has no image")
+            raise RuntimeModeError(say("rtmode.no_image", mode=self.mode))
         return self.image
 
 
@@ -142,7 +142,7 @@ class Detection:
         return sorted(found, key=lambda f: f.mode != self.recorded)
 
     def lines(self) -> List[str]:
-        out = [f"Found: {f.summary}" for f in self.found()] or ["Found: Ditto's runtime is not installed yet."]
+        out = [say("rtmode.found", what=f.summary) for f in self.found()] or [say("rtmode.found.nothing")]
         return out + self.notes
 
 
@@ -159,13 +159,13 @@ class EnsureResult:
 class _Told(list):
     """The result's lines; each line is also told (log) as it is added, so a long build shows where it is."""
 
-    def __init__(self, say: Callable[[str], None]):
+    def __init__(self, tell: Callable[[str], None]):
         super().__init__()
-        self._say = say
+        self._tell = tell
 
     def append(self, item: str) -> None:
         super().append(item)
-        self._say(item)
+        self._tell(item)
 
     def __iadd__(self, items):
         for item in items:
@@ -215,7 +215,7 @@ class ModelOffer:
 def model_offer(rt: Any) -> ModelOffer:
     """What `ensure` offers to download after it ran (CLI and GUI): reads only."""
     preferred = rt.preferred_tier()
-    model, why = (rt.catalog.model(preferred), "chosen earlier") if preferred else rt.choose_tier()
+    model, why = (rt.catalog.model(preferred), say("rtmode.chosen")) if preferred else rt.choose_tier()
     return ModelOffer(model=model, why=why, state=rt.model_state(model), folder=Path(rt.models_dir))
 
 
@@ -224,28 +224,26 @@ def model_offer(rt: Any) -> ModelOffer:
 def docker_problem(rt: Any, container_build: bool = False) -> Optional[str]:
     """Why Docker mode cannot be used on this computer, or None."""
     if container_build:
-        return ("this is the framework's own container build (LCF_CONTAINER_BUILD=1), which has no Docker engine; "
-                "Docker mode is for a computer with Docker")
+        return say("rtmode.docker.own_build")
     os_name = rt.platform()[0]
     if os_name != "linux":
-        return (f"Ditto's container is built for Linux computers in this version ({os_name} follows with the "
-                "Windows and macOS work package)")
+        return say("rtmode.docker.linux", os=os_name)
     try:
         reason = rt.docker().unavailable()
     except Exception as e:  # noqa: BLE001 - the docker module is missing
-        return f"Docker cannot be used from the framework ({type(e).__name__})"
-    return f"{reason}; start Docker (and let your user use it)" if reason else None
+        return say("rtmode.docker.unusable", error=type(e).__name__)
+    return say("rtmode.docker.start", why=reason) if reason else None
 
 
 def _docker_summary(image: cs.ImageInfo, record: Dict[str, Any], verified: bool) -> str:
     made_by = image.labels.get(cs.LABEL_MADE_BY, "")
-    how = {"repackaged": "the bare-metal build repackaged", "rebuilt": "built in the builder container"}.get(made_by,
-                                                                                                           "made here")
-    state = f"verified in a container of itself at {record.get('verified_at') or '?'}" if verified else \
-        "of the pinned commit, not verified yet"
-    return (f"Docker: image {image.name} ({image.image_id[7:19]}), build "
-            f"{str(image.labels.get(cs.LABEL_BUILD, ''))[:16]} ({image.labels.get(cs.LABEL_BACKEND, '?')}, {how}, on "
-            f"{image.labels.get(cs.LABEL_BASE, '?')}), {state}")
+    how = {"repackaged": say("rtmode.image.repackaged"), "rebuilt": say("rtmode.image.rebuilt")}.get(
+        made_by, say("rtmode.image.made_here"))
+    state = say("rtmode.image.verified", at=record.get('verified_at') or '?') if verified else \
+        say("rtmode.image.unverified")
+    return (say("rtmode.image.summary", image=image.name, id=image.image_id[7:19],
+                build=str(image.labels.get(cs.LABEL_BUILD, ''))[:16], backend=image.labels.get(cs.LABEL_BACKEND, '?'),
+                how=how, base=image.labels.get(cs.LABEL_BASE, '?'), state=state))
 
 
 def detect(rt: Any, container_build: bool = False) -> Detection:
@@ -256,13 +254,12 @@ def detect(rt: Any, container_build: bool = False) -> Detection:
     bare = None
     if inst is not None:
         if inst.origin == "prebuilt":
-            summary = f"bare metal: the official archive {inst.asset_id} you chose ({PREBUILT_LABEL})"
+            summary = say("rtmode.found.prebuilt", asset=inst.asset_id, label=PREBUILT_LABEL)
         else:
-            summary = (f"bare metal: {inst.label} build {str(inst.build_id)[:16]} ({inst.backend}), verified on this "
-                       "computer")
+            summary = say("rtmode.found.bare", label=inst.label, build=str(inst.build_id)[:16], backend=inst.backend)
         bare = Found("bare-metal", summary, build_id=inst.build_id)
     else:
-        notes += [f"Bare metal: {p}" for p in problems]
+        notes += [say("rtmode.found.bare_note", why=p) for p in problems]
     record = rt.mode_record()
     docker = None
     problem = docker_problem(rt, container_build)
@@ -272,11 +269,10 @@ def detect(rt: Any, container_build: bool = False) -> Detection:
             images = rt.docker().images()
         except Exception:  # noqa: BLE001 - the daemon went away meanwhile
             images = []
-            problem = "the Docker daemon did not answer"
+            problem = say("rtmode.docker.silent")
         current = [i for i in images if i.role == "image" and pin is not None and not i.pulled
                    and i.labels.get(cs.LABEL_COMMIT) == pin.commit]
-        notes += [f"Docker: the image {i.name} has Ditto's labels but was pulled from a registry, so it is not used "
-                  "(Ditto's image is only ever built on this computer)" for i in images if i.role == "image" and i.pulled]
+        notes += [say("rtmode.found.pulled", image=i.name) for i in images if i.role == "image" and i.pulled]
         saved = record.get("docker") or {}
         verified = next((i for i in current if i.image_id == saved.get("image_id")
                          and i.labels.get(cs.LABEL_BUILD) == saved.get("build_id")), None)
@@ -289,13 +285,13 @@ def detect(rt: Any, container_build: bool = False) -> Detection:
                            image=newest, verified=False)
         for image in images:
             if image.role == "image" and image not in current and not image.pulled:
-                notes.append(f"Docker: the image {image.name} is of another llama.cpp commit and is not used")
+                notes.append(say("rtmode.found.other_commit", image=image.name))
         if record.get("mode") == "docker" and saved.get("image_id") and verified is None:
             gone = not any(i.image_id == saved.get("image_id") for i in images)
-            notes.append(f"Docker: the recorded image {saved.get('tag') or str(saved['image_id'])[7:19]} "
-                         + ("is no longer there" if gone else "is no longer Ditto's image of the pinned commit"))
+            notes.append(say("rtmode.found.gone" if gone else "rtmode.found.changed",
+                             image=saved.get("tag") or str(saved["image_id"])[7:19]))
     elif record.get("mode") == "docker":
-        notes.append(f"Docker: {problem}")
+        notes.append(say("rtmode.found.docker_note", why=problem))
     return Detection(bare, docker, record.get("mode"), notes, problem)
 
 
@@ -314,36 +310,34 @@ def ensure(rt: Any, *, mode: str = "auto", force: bool = False, placement: str =
     and stay for the next try), and SpaceShortage before anything is built when a switch's new mode does not fit next
     to the old one. Removes nothing: every object of the old mode is in the result for the person."""
     if mode not in CHOICES:
-        raise RuntimeModeError(f"the mode is one of {', '.join(CHOICES)}")
+        raise RuntimeModeError(say("rtmode.one_of", known=', '.join(CHOICES)))
     if force and mode == "auto":
-        raise RuntimeModeError("force needs a mode to force: bare-metal or docker")
-    say = log or _noop
+        raise RuntimeModeError(say("rtmode.force"))
+    tell = log or _noop
     det = detect(rt, container_build)
-    lines = _Told(say)
+    lines = _Told(tell)
     lines += det.lines()
     if not force:
         if det.recorded == "docker" and det.docker is None and det.docker_problem:
             # The person chose Docker mode and Docker cannot be asked now (not started yet, for example): that is no
             # reason to change the mode behind the person's back.
-            lines.append(f"Ditto's runtime mode is Docker, but Docker cannot be used now ({det.docker_problem}); "
-                         "nothing was changed. Start Docker, or switch with: llm-cli ditto runtime ensure --mode "
-                         "bare-metal --force")
+            lines.append(say("rtmode.ensure.docker_off", why=det.docker_problem,
+                             command="llm-cli ditto runtime ensure --mode bare-metal --force"))
             return EnsureResult("skipped", "docker", list(lines))
         for found in det.found():
             if found.mode == "docker" and not found.verified:
-                checked = _verify_found_image(rt, found, lines, say)
+                checked = _verify_found_image(rt, found, lines, tell)
                 if checked is None:
                     continue
             if det.recorded != found.mode:
                 if det.recorded:
-                    lines.append(f"The recorded mode was {mode_label(det.recorded)}, and it is not installed any "
-                                 f"more (see above); Ditto's runtime mode is now {mode_label(found.mode)}.")
+                    lines.append(say("rtmode.ensure.recorded", old=mode_label(det.recorded),
+                                     new=mode_label(found.mode)))
                 rt.record_mode(found.mode, _docker_record_of(rt, found) if found.mode == "docker" else None)
-            lines.append(f"Nothing to do: Ditto's runtime is installed ({mode_label(found.mode)}).")
+            lines.append(say("rtmode.ensure.nothing", mode=mode_label(found.mode)))
             if mode not in ("auto", found.mode):
-                lines.append(f"You asked for {mode_label(mode)}; Ditto is installed {mode_label(found.mode)}, so "
-                             f"nothing was changed. Switch with: llm-cli ditto runtime ensure --mode {mode} --force "
-                             "(the models are reused).")
+                lines.append(say("rtmode.ensure.other", asked=mode_label(mode), there=mode_label(found.mode),
+                                 command=f"llm-cli ditto runtime ensure --mode {mode} --force"))
             return EnsureResult("skipped", found.mode, list(lines))
         if mode == "auto":
             mode, why = _default_mode(rt, placement, backend, container_build)
@@ -363,31 +357,29 @@ def ensure(rt: Any, *, mode: str = "auto", force: bool = False, placement: str =
                      if old_plan is not None else None)
             raise SpaceShortage(space, old, old_plan, after)
     if built:
-        lines.append(f"{mode_label(mode)} is installed already: nothing was built.")
+        lines.append(say("rtmode.ensure.there", mode=mode_label(mode)))
         record = _docker_record_of(rt, target) if mode == "docker" else None
         action = "recorded"
     elif mode == "bare-metal":
-        _make_bare_metal(rt, placement, backend, jobs, lines, say, fetch_source, cancelled)
+        _make_bare_metal(rt, placement, backend, jobs, lines, tell, fetch_source, cancelled)
         record, action = None, "installed"
     else:
-        record = _make_docker(rt, det, placement, backend, jobs, lines, say, fetch_source, cancelled, container_build)
+        record = _make_docker(rt, det, placement, backend, jobs, lines, tell, fetch_source, cancelled, container_build)
         action = "installed"
     switched = old is not None and old != mode
     if switched:
         stopped = _stop_server(rt)
         if stopped:
-            lines.append(f"The server of the {mode_label(old)} mode was stopped; start Ditto's server again with: "
-                         "llm-cli ditto runtime start")
+            lines.append(say("rtmode.ensure.stopped", mode=mode_label(old), command="llm-cli ditto runtime start"))
         action = "switched"
     rt.record_mode(mode, record)
-    lines.append(f"Ditto's runtime mode is now {mode_label(mode)}.")
+    lines.append(say("rtmode.ensure.now", mode=mode_label(mode)))
     plan = leftovers(rt, mode) if (force or switched) else None
     if (force or switched) and mode == "bare-metal" and (old == "docker" or rt.mode_record().get("docker")):
         unlisted = _docker_unlisted(rt)
         if unlisted:
-            lines.append(f"Ditto's images and containers could not be listed ({unlisted}), so none of them is in the "
-                         "list. To see them, start Docker and run: llm-cli ditto runtime ensure --mode bare-metal "
-                         "--force (nothing is built again then).")
+            lines.append(say("rtmode.ensure.unlisted", why=unlisted,
+                             command="llm-cli ditto runtime ensure --mode bare-metal --force"))
     return EnsureResult(action, mode, list(lines), leftovers=plan, space=space)
 
 
@@ -396,7 +388,7 @@ def _docker_unlisted(rt: Any) -> Optional[str]:
     try:
         return rt.docker().unavailable()
     except Exception as e:  # noqa: BLE001 - the docker module is missing
-        return f"Docker cannot be used from the framework ({type(e).__name__})"
+        return say("rtmode.docker.unusable", error=type(e).__name__)
 
 
 def _stop_server(rt: Any) -> bool:
@@ -410,15 +402,13 @@ def _default_mode(rt: Any, placement: str, backend: str, container_build: bool) 
     """Nothing is installed: bare metal when it can be built here (no Docker overhead), else Docker, with the reason."""
     try:
         rt.plan_install(backend=backend, placement=placement)
-        return "bare-metal", ("Nothing is installed: bare metal is the default (the server runs without Docker's "
-                              "overhead).")
+        return "bare-metal", say("rtmode.default.bare")
     except LocalRuntimeError as e:
-        bare = str(e)
+        bare = said_of(e)
     problem = docker_problem(rt, container_build)
     if problem is not None:
-        raise RuntimeModeError(f"Ditto's runtime cannot be installed on this computer. Bare metal: {bare} Docker: "
-                               f"{problem}.")
-    return "docker", f"Bare metal is not possible here ({bare}); Docker mode instead."
+        raise RuntimeModeError(say("rtmode.default.neither", bare=bare, docker=problem))
+    return "docker", say("rtmode.default.docker", why=bare)
 
 
 def _docker_record_of(rt: Any, found: Found) -> Dict[str, Any]:
@@ -436,25 +426,24 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _verify_found_image(rt: Any, found: Found, lines: List[str], say: Callable[[str], None]) -> Optional[Found]:
+def _verify_found_image(rt: Any, found: Found, lines: List[str], tell: Callable[[str], None]) -> Optional[Found]:
     """An image of the pinned commit that is not recorded as verified: checked now (no build). None when it fails."""
     image = found.docker_image()
     gpu = cs.gpu_passthrough(rt.docker(), rt.hardware(), str(image.labels.get(cs.LABEL_BACKEND, "cpu")))
-    say(f"Checking the image {image.name} in a container ...")
+    tell(say("rtmode.log.checking", image=image.name))
     report = cs.verify_image(rt.docker(), image, rt.catalog.llama_cpp.source, gpu)
     if not report.ok:
-        lines.append(f"The image {image.name} did not pass its check in a container ({report.summary()}); it is not "
-                     "used.")
+        lines.append(say("rtmode.image.failed", image=image.name, why=report.summary()))
         return None
     found.verified = True
-    lines.append(f"The image {image.name} passed its check in a container: it is used.")
+    lines.append(say("rtmode.image.passed", image=image.name))
     return found
 
 
 # --- bare metal -------------------------------------------------------------------------------------------------------
 
 def _make_bare_metal(rt: Any, placement: str, backend: str, jobs: Optional[int], lines: List[str],
-                     say: Callable[[str], None], fetch_source: Optional[Callable[[], bool]],
+                     tell: Callable[[str], None], fetch_source: Optional[Callable[[], bool]],
                      cancelled: Optional[Callable[[], bool]]) -> None:
     """Bare metal: the build Ditto's image was made from, verified on this computer (repackaged the other way round),
     or a new build of `ditto runtime install`."""
@@ -464,33 +453,27 @@ def _make_bare_metal(rt: Any, placement: str, backend: str, jobs: Optional[int],
     if build_id:
         build = rt.store.get(build_id)
         if build is None:
-            lines.append(f"The build {str(build_id)[:16]} Ditto's image was made from is no longer in the build store, "
-                         "so llama-server is built again for bare metal.")
+            lines.append(say("rtmode.bare.gone", build=str(build_id)[:16]))
         elif backend not in ("auto", build.backend):
-            lines.append(f"The build Ditto's image was made from is a {build.backend} build; you asked for {backend}, "
-                         "so llama-server is built again.")
+            lines.append(say("rtmode.bare.backend", backend=build.backend, asked=backend))
         else:
             try:
                 if not build.verified:
-                    say(f"Verifying the build {build.build_id[:16]} of Ditto's image on this computer ...")
+                    tell(say("rtmode.log.verifying", build=build.build_id[:16]))
                     build = rt.store.verify_here(build.build_id, rt.verifier(), host=rt.platform())
                 rt.use_store_build(build.build_id)
-                lines.append(f"Repackaged: the build {build.build_id[:16]} ({build.backend}) Ditto's image was made "
-                             "from passed its verification on this computer and is the bare-metal build now; nothing "
-                             "was built.")
+                lines.append(say("rtmode.bare.repackaged", build=build.build_id[:16], backend=build.backend))
                 return
             except (StoreError, BuildFailed, LocalRuntimeError) as e:
-                lines.append(f"The build Ditto's image was made from cannot run bare metal here ({e}), so llama-server "
-                             "is built again for bare metal.")
+                lines.append(say("rtmode.bare.cannot", why=said_of(e)))
     plan = rt.plan_install(backend=backend, placement=placement)
     for line in plan.describe():
-        say(line)
+        tell(line)
     # install() deletes no old build (round 5 f); what the person may remove is listed after the switch (leftovers)
-    result = rt.install(plan, jobs=jobs, log=say, fetch_source=fetch_source, cancelled=cancelled)
-    lines.append(f"Built for bare metal ({plan.placement} build): active build {result.active.build_id[:16]} "
-                 f"({result.active.backend}), verified on this computer"
-                 + (f"; CPU fallback {result.fallback.build_id[:16]}" if result.fallback.build_id !=
-                    result.active.build_id else "") + ".")
+    result = rt.install(plan, jobs=jobs, log=tell, fetch_source=fetch_source, cancelled=cancelled)
+    built = {"placement": plan.placement, "build": result.active.build_id[:16], "backend": result.active.backend}
+    lines.append(say("rtmode.bare.built", **built) if result.fallback.build_id == result.active.build_id else
+                 say("rtmode.bare.built_two", fallback=result.fallback.build_id[:16], **built))
     lines += list(result.problems)
 
 
@@ -517,19 +500,18 @@ def base_for_build(catalog: Any, build: Any, profile: Any) -> Tuple[Optional[Any
     if builder.get("kind") == "container":
         base = _base_by_id(catalog, builder.get("base"), builder.get("image"))
         if base is None:
-            return None, f"its builder base {builder.get('base')} is no longer in the catalog"
-        return base, f"it was built in the builder container on {base.id}"
+            return None, say("rtmode.base.gone", base=builder.get('base'))
+        return base, say("rtmode.base.container", base=base.id)
     libc, version = getattr(profile, "libc", None), getattr(profile, "libc_version", None)
     if not libc or not version:
-        return None, "this computer's C library is not known (probe it again: llm-cli scan)"
+        return None, say("rtmode.base.unknown", command="llm-cli scan")
     wanted = version_tuple(version)
     fitting = [] if wanted is None else sorted(
         (b for b in catalog.build_bases if b.libc == libc and not b.opt_in and _libc_key(b) >= wanted), key=_libc_key)
     if not fitting:
-        return None, (f"it was built natively against {libc} {version}, and no Docker Official base in the catalog has "
-                      f"{libc} {version} or newer")
-    return fitting[0], f"it was built natively against {libc} {version}; {fitting[0].id} has {libc} " \
-                       f"{fitting[0].libc_version}"
+        return None, say("rtmode.base.none", libc=libc, version=version)
+    return fitting[0], say("rtmode.base.native", libc=libc, version=version, base=fitting[0].id,
+                           there=fitting[0].libc_version)
 
 
 def image_base(catalog: Any, profile: Any) -> Tuple[Any, str]:
@@ -539,13 +521,12 @@ def image_base(catalog: Any, profile: Any) -> Tuple[Any, str]:
     from orchestrator.runtime.build.recipe import PlanError, choose_build_base
     try:
         base = choose_build_base(catalog, profile.libc, profile.libc_version)
-        return base, (f"{base.id}, the newest base whose C library is not newer than this computer's: the build also "
-                      "runs bare metal")
+        return base, say("rtmode.base.newest", base=base.id)
     except PlanError as e:
         glibc = sorted((b for b in catalog.build_bases if b.libc == "glibc" and not b.opt_in), key=_libc_key)
         if not glibc:
-            raise RuntimeModeError("the catalog has no glibc builder base for Ditto's image") from None
-        return glibc[-1], (f"{glibc[-1].id}, because {e}: the build runs in the container only")
+            raise RuntimeModeError(say("rtmode.base.no_glibc")) from None
+        return glibc[-1], say("rtmode.base.container_only", base=glibc[-1].id, why=said_of(e))
 
 
 def profile_for_base(profile: Any, base: Any) -> Any:
@@ -567,62 +548,58 @@ def _repackage_candidate(rt: Any, backend: str, docker: Any, hardware: Any,
     """(stored build, base, why) of the bare-metal build to put into the image; (None, None, why not) when none fits."""
     inst = rt.installed()
     if inst is None:
-        return None, None, "there is no bare-metal build to repackage"
+        return None, None, say("rtmode.pack.none")
     if inst.build_id is None:
-        return None, None, "the official prebuilt archive is never put into Ditto's image (it is not self-built)"
+        return None, None, say("rtmode.pack.prebuilt")
     refs = rt.store.references()
     builds = [rt.store.get(refs[r]) for r in ("active", "fallback") if refs.get(r)]
     builds = [b for b in builds if b is not None and b.verified and b.backend in cs.BACKENDS]
     want = backend if backend != "auto" else (builds[0].backend if builds else "cpu")
     if want != "cpu" and not cs.gpu_passthrough(docker, hardware, want).used:
-        lines.append(f"The {want} build is not used in the container: "
-                     f"{cs.gpu_passthrough(docker, hardware, want).note}.")
+        lines.append(say("rtmode.pack.not_used", backend=want, why=cs.gpu_passthrough(docker, hardware, want).note))
         want = "cpu"
     build = next((b for b in builds if b.backend == want), None)
     if build is None:
-        return None, None, f"there is no verified {want} bare-metal build to repackage"
+        return None, None, say("rtmode.pack.unverified", backend=want)
     base, why = base_for_build(rt.catalog, build, rt.profile())
     return (build, base, why) if base is not None else (None, None, why)
 
 
 def _make_docker(rt: Any, det: Detection, placement: str, backend: str, jobs: Optional[int], lines: List[str],
-                 say: Callable[[str], None], fetch_source: Optional[Callable[[], bool]],
+                 tell: Callable[[str], None], fetch_source: Optional[Callable[[], bool]],
                  cancelled: Optional[Callable[[], bool]], container_build: bool) -> Dict[str, Any]:
     """Docker: an image of the pinned commit that is there and passes its check, else the bare-metal build repackaged,
     else a new build in the builder container; every image is verified in a container of itself. Returns the record of
     the verified image."""
     problem = docker_problem(rt, container_build)
     if problem is not None:
-        raise RuntimeModeError(f"Docker mode is not possible here: {problem}.")
+        raise RuntimeModeError(say("rtmode.docker.impossible", why=problem))
     docker = rt.docker()
     pin = rt.catalog.llama_cpp.source
     log_file = Path(rt.data_dir) / "logs" / IMAGE_LOG
     log_file.parent.mkdir(parents=True, exist_ok=True)
     hardware = rt.hardware()
-    if det.docker is not None and not det.docker.verified and _verify_found_image(rt, det.docker, lines, say):
+    if det.docker is not None and not det.docker.verified and _verify_found_image(rt, det.docker, lines, tell):
         return _image_record(det.docker.docker_image())
     if placement in ("auto", "native"):
         build, base, why = _repackage_candidate(rt, backend, docker, hardware, lines)
         if build is None and placement == "native":
-            raise RuntimeModeError(f"--placement native for Docker mode repackages a native build, but {why}; build "
-                                   "one first (llm-cli ditto runtime install --placement native) or use --placement "
-                                   "auto")
+            raise RuntimeModeError(say("rtmode.pack.native", why=why,
+                                       command="llm-cli ditto runtime install --placement native"))
         if build is not None and base is not None:
-            say(f"Repackaging the bare-metal build {build.build_id[:16]} ({build.backend}) on {base.id}: {why} ...")
+            tell(say("rtmode.log.repackaging", build=build.build_id[:16], backend=build.backend, base=base.id, why=why))
             image = cs.build_runtime_image(docker, build, base, "repackaged", log_file, offline=_offline(rt))
             gpu = cs.gpu_passthrough(docker, hardware, build.backend)
             report = cs.verify_image(docker, image, pin, gpu)
             if report.ok:
                 rt.store.keep_for_docker(build.build_id)
-                lines.append(f"Repackaged: the bare-metal build {build.build_id[:16]} ({build.backend}) is in the "
-                             f"image {image.name} on {base.id} ({why}); it passed its check in a container "
-                             f"({gpu.note}). Nothing was built.")
+                lines.append(say("rtmode.pack.done", build=build.build_id[:16], backend=build.backend,
+                                 image=image.name, base=base.id, why=why, gpu=gpu.note))
                 return _image_record(image)
-            lines.append(f"Repackaging did not pass its check in a container ({report.summary()}), so llama-server is "
-                         f"built again in the builder container. The image {image.name} stays until you remove it.")
+            lines.append(say("rtmode.pack.failed", why=report.summary(), image=image.name))
         else:
-            lines.append(f"Repackaging is not possible ({why}), so llama-server is built in the builder container.")
-    return _rebuild_for_docker(rt, backend, jobs, lines, say, fetch_source, cancelled, docker, hardware, log_file)
+            lines.append(say("rtmode.pack.impossible", why=why))
+    return _rebuild_for_docker(rt, backend, jobs, lines, tell, fetch_source, cancelled, docker, hardware, log_file)
 
 
 def _offline(rt: Any) -> bool:
@@ -638,7 +615,7 @@ def container_verifier(runner: Any) -> Any:
     return Verifier(runner=runner)
 
 
-def _rebuild_for_docker(rt: Any, backend: str, jobs: Optional[int], lines: List[str], say: Callable[[str], None],
+def _rebuild_for_docker(rt: Any, backend: str, jobs: Optional[int], lines: List[str], tell: Callable[[str], None],
                         fetch_source: Optional[Callable[[], bool]], cancelled: Optional[Callable[[], bool]],
                         docker: Any, hardware: Any, log_file: Path) -> Dict[str, Any]:
     """A new build of the pinned recipe in the builder container (no network), planned for the image's base, verified
@@ -648,13 +625,13 @@ def _rebuild_for_docker(rt: Any, backend: str, jobs: Optional[int], lines: List[
     pin = rt.catalog.llama_cpp.source
     profile = rt.profile()
     base, why = image_base(rt.catalog, profile)
-    say(f"Base of Ditto's image: {why}.")
+    tell(say("rtmode.log.base", why=why))
     for_base = profile_for_base(profile, base)
     try:
         plan = plan_host_runtime(for_base, rt.toolchain(full=False), rt.catalog, rt.store, backend=backend,
                                  placement="container", engine=rt.engine())
     except HostBuildError as e:
-        raise RuntimeModeError(f"llama.cpp cannot be built for Ditto's image: {e}") from None
+        raise RuntimeModeError(say("rtmode.rebuild.cannot", why=said_of(e))) from None
     chosen = plan.cpu
     gpu_build = plan.gpu
     if gpu_build is not None and gpu_build.refusal is None and gpu_build.backend in cs.BACKENDS:
@@ -662,40 +639,39 @@ def _rebuild_for_docker(rt: Any, backend: str, jobs: Optional[int], lines: List[
         if gpu.used:
             chosen = gpu_build
         else:
-            lines.append(f"The {gpu_build.backend} build is not made for the container: {gpu.note}.")
+            lines.append(say("rtmode.rebuild.gpu", backend=gpu_build.backend, why=gpu.note))
     elif gpu_build is not None and gpu_build.refusal:
-        lines.append(f"{gpu_build.backend}: {gpu_build.refusal}; the image gets the CPU build.")
+        lines.append(say("rtmode.rebuild.cpu", backend=gpu_build.backend, why=gpu_build.refusal))
     if chosen.refusal:
-        raise RuntimeModeError(f"llama.cpp cannot be built for Ditto's image: {chosen.refusal}")
+        raise RuntimeModeError(say("rtmode.rebuild.cannot", why=chosen.refusal))
     if cancelled is not None and cancelled():
-        raise RuntimeModeError("cancelled; nothing was built")
+        raise RuntimeModeError(say("rtmode.rebuild.cancelled"))
     gpu = cs.gpu_passthrough(docker, hardware, chosen.backend)
-    say(f"Building the runtime base of Ditto's image on {base.id} ...")
+    tell(say("rtmode.log.runtime_base", base=base.id))
     runtime_base = cs.build_runtime_base(docker, base, chosen.backend, log_file, offline=_offline(rt))
     # A build of this plan that is stored already (also one checked only in the container) is reused: no source.
-    source = rt.pinned_source(rt.store.find(chosen.plan) is None, fetch_source=fetch_source, log=say)
-    say(f"Building the {chosen.backend} build {chosen.plan.build_id[:16]} in the builder container ...")
+    source = rt.pinned_source(rt.store.find(chosen.plan) is None, fetch_source=fetch_source, log=tell)
+    tell(say("rtmode.log.building", backend=chosen.backend, build=chosen.plan.build_id[:16]))
     try:
         verifier = container_verifier(cs.ContainerRunner(docker, runtime_base.image_id, gpu))
-        stored = rt.store.build(chosen.plan, source=source, executor=rt.executor(log=say), verifier=verifier,
+        stored = rt.store.build(chosen.plan, source=source, executor=rt.executor(log=tell), verifier=verifier,
                                 jobs=jobs, toolchain=plan.toolchain,
                                 smoke_model=smoke_model_file(rt.catalog.smoke_model, rt.models_dir.parent / "smoke"),
                                 perf_key=for_base.perf_key(), host=rt.platform(), verified_in="container")
     except StoreError as e:
         log = e.log if isinstance(e, BuildFailed) else None
-        where = f" (log: {log})" if log else ""
-        raise RuntimeModeError(f"the build for Ditto's image failed: {e}{where}") from None
+        where = say("rtmode.rebuild.log", log=log) if log else ""
+        raise RuntimeModeError(say("rtmode.rebuild.failed", why=said_of(e), where=where)) from None
     if cancelled is not None and cancelled():
-        raise RuntimeModeError("cancelled; the build is kept in the build store, no image was made")
-    say(f"Putting the build into Ditto's image on {base.id} ...")
+        raise RuntimeModeError(say("rtmode.rebuild.cancelled_late"))
+    tell(say("rtmode.log.putting", base=base.id))
     image = cs.build_runtime_image(docker, stored, base, "rebuilt", log_file, offline=_offline(rt))
     report = cs.verify_image(docker, image, pin, gpu)
     if not report.ok:
-        raise RuntimeModeError(f"Ditto's image {image.name} did not pass its check in a container: {report.summary()}. "
-                               "It is not used; it stays until you remove it.")
+        raise RuntimeModeError(say("rtmode.rebuild.unfit", image=image.name, why=report.summary()))
     rt.store.keep_for_docker(stored.build_id)
-    lines.append(f"Built in the builder container: build {stored.build_id[:16]} ({stored.backend}) in the image "
-                 f"{image.name} on {base.id}; it passed its checks in a container ({gpu.note}).")
+    lines.append(say("rtmode.rebuild.done", build=stored.build_id[:16], backend=stored.backend, image=image.name,
+                     base=base.id, gpu=gpu.note))
     return _image_record(image)
 
 
@@ -714,9 +690,10 @@ SOURCE_BYTES = 215 * MB          # the pinned llama.cpp source when it is not ca
 # there yet, and the framework's builder image a build in the builder container runs in.
 RUNTIME_BASE = {"cpu": 300 * MB, "vulkan": 700 * MB, "cuda": 5 * GB, "rocm": 8 * GB, "metal": 300 * MB}
 BUILDER_IMAGE = 3 * GB
-RUNTIME_FOLDER = "Ditto runtime folder"
-DOCKER_STORAGE = "Docker image storage"
-TEMP_FOLDER = "temporary folder"   # where the build context of Ditto's image is made (a copy of the build's programs)
+RUNTIME_FOLDER = say("rtmode.folder.runtime")
+DOCKER_STORAGE = say("rtmode.folder.docker")
+# where the build context of Ditto's image is made (a copy of the build's programs)
+TEMP_FOLDER = say("rtmode.folder.temp")
 
 
 def _disk_usage(path: str):
@@ -726,7 +703,19 @@ def _disk_usage(path: str):
 
 def _size(n: int) -> str:
     from orchestrator.Core.disk_plan import gb
-    return gb(n)
+    return Number(gb(n))
+
+
+def _disk_line(check: Any) -> str:
+    """One disk_plan.DiskCheck as a sentence for the person: what is needed there, what is free and the verdict."""
+    where = check.labels[0]
+    for label in check.labels[1:]:
+        where = say("rtmode.space.and", first=where, second=label)
+    return say("rtmode.space.disk", needed=_size(check.needed), where=where, free=_size(check.free),
+               trash=say("rtmode.space.trash", size=_size(check.trash_bytes)) if check.trash_bytes else "",
+               others=say("rtmode.space.others", size=_size(check.reserved_by_others))
+               if check.reserved_by_others else "",
+               reserve=_size(check.reserve), verdict=say(f"rtmode.space.{check.verdict}"))
 
 
 @dataclass
@@ -750,14 +739,12 @@ class SpaceEstimate:
         return sum(n.bytes for n in self.needs)
 
     def lines(self) -> List[str]:
-        out = [f"Space for {mode_label(self.mode)} ({self.how}): about {_size(self.total)} while it is made, "
-               f"{_size(self.keeps)} kept afterwards (estimates)."]
+        out: List[str] = [say("rtmode.space.for", mode=mode_label(self.mode), how=self.how, total=_size(self.total),
+                              kept=_size(self.keeps))]
         if self.freed:
-            out.append(f"With the old mode deleted first: its objects free about {_size(self.freed)} on their disks, "
-                       "counted as free here (estimate).")
+            out.append(say("rtmode.space.freed", size=_size(self.freed)))
         for check in self.checks:
-            text = check.sentence()
-            out.append(text[0].upper() + text[1:] + ".")
+            out.append(_disk_line(check))
         return out + self.unmeasured
 
 
@@ -766,13 +753,12 @@ def _docker_root(rt: Any) -> Tuple[Optional[Path], str]:
     try:
         root = str((rt.docker().info() or {}).get("DockerRootDir") or "")
     except Exception as e:  # noqa: BLE001 - Docker did not answer
-        return None, f"Docker did not answer ({type(e).__name__})"
+        return None, say("rtmode.docker.no_answer", error=type(e).__name__)
     if not root:
-        return None, "Docker does not say where it keeps its images"
+        return None, say("rtmode.docker.no_root")
     path = Path(root)
     if not path.is_dir():
-        return None, ("that folder is not on this computer (Docker Desktop keeps its images in its own virtual "
-                      "disk)")
+        return None, say("rtmode.docker.elsewhere")
     return path, ""
 
 
@@ -818,19 +804,20 @@ def _bare_metal_need(rt: Any, placement: str, backend: str, state: Path, needs: 
     build_id = saved.get("build_id") or rt.store.references().get("docker")
     build = rt.store.get(build_id) if build_id else None
     if build is not None and backend in ("auto", build.backend) and str(build.path) not in gone:
-        return f"the build {build.build_id[:16]} of Ditto's image is verified here, nothing is built", 0
+        return say("rtmode.how.verified", build=build.build_id[:16]), 0
     try:
         plan = rt.plan_install(backend=backend, placement=placement)
     except LocalRuntimeError:
-        return "a new CPU build (its plan could not be made yet)", _builds_need(rt, ["cpu"], state, needs)
+        return say("rtmode.how.no_plan"), _builds_need(rt, ["cpu"], state, needs)
     backends = [b.backend for b in plan.builds if b.to_build]
     kept = _builds_need(rt, backends, state, needs)
     if backends and plan.placement == "container":
         docker_needs.append((BUILDER_IMAGE, f"the framework's builder image {_size(BUILDER_IMAGE)} (when it is not "
                                             "there yet)"))
-    where = "natively" if plan.placement == "native" else "in the builder container"
-    return (f"new {', '.join(backends)} build{'s' if len(backends) > 1 else ''} {where}" if backends
-            else "builds that are stored already, nothing is built"), kept
+    if not backends:
+        return say("rtmode.how.stored"), kept
+    return say(f"rtmode.how.{'native' if plan.placement == 'native' else 'container'}",
+               backends=", ".join(backends)), kept
 
 
 def _context_need(size: int, needs: List[Any]) -> None:
@@ -847,7 +834,7 @@ def _docker_need(rt: Any, det: Detection, placement: str, backend: str, state: P
     build in the builder container put into an image. A bare-metal build whose folder is in `gone` (deleted with the
     old mode first) cannot be repackaged."""
     if det.docker is not None and not det.docker.verified:
-        return f"the image {det.docker.docker_image().name} is checked, nothing is built", 0
+        return say("rtmode.how.checked", image=det.docker.docker_image().name), 0
     if placement in ("auto", "native"):
         try:
             build, base, _why = _repackage_candidate(rt, backend, rt.docker(), rt.hardware(), [])
@@ -860,7 +847,7 @@ def _docker_need(rt: Any, det: Detection, placement: str, backend: str, state: P
                 docker_needs.append((base_bytes, f"the runtime base on {base.id} {_size(base_bytes)}"))
             docker_needs.append((size, f"Ditto's image with the build's programs {_size(size)}"))
             _context_need(size, needs)
-            return f"the bare-metal build {build.build_id[:16]} repackaged on {base.id}", base_bytes + size
+            return say("rtmode.how.repackaged", build=build.build_id[:16], base=base.id), base_bytes + size
     want = backend if backend in BUILD_TREE else "cpu"
     kept = _builds_need(rt, [want], state, needs)
     docker_needs.append((BUILDER_IMAGE, f"the framework's builder image {_size(BUILDER_IMAGE)} (when it is not there "
@@ -877,7 +864,7 @@ def _docker_need(rt: Any, det: Detection, placement: str, backend: str, state: P
     image = BUILD_KEPT.get(want, BUILD_KEPT["cpu"])
     docker_needs.append((image, f"Ditto's image with the build's programs {_size(image)}"))
     _context_need(image, needs)
-    return f"a new {want} build in the builder container", kept + base_bytes + image
+    return say("rtmode.how.new", backend=want), kept + base_bytes + image
 
 
 def space_needed(rt: Any, det: Detection, mode: str, placement: str = "auto", backend: str = "auto",
@@ -896,15 +883,14 @@ def space_needed(rt: Any, det: Detection, mode: str, placement: str = "auto", ba
         else:
             how, keeps = _docker_need(rt, det, placement, backend, state, needs, docker_needs, gone)
     except Exception as e:  # noqa: BLE001 - the build itself says what is wrong
-        return SpaceEstimate(mode, "not estimated", unmeasured=[f"The space for {mode_label(mode)} could not be "
-                                                                f"estimated ({type(e).__name__}); it is not checked."])
+        return SpaceEstimate(mode, say("rtmode.how.none"), unmeasured=[say(
+            "rtmode.space.unknown", mode=mode_label(mode), error=type(e).__name__)])
     unmeasured = []
     if docker_needs:
         root, why = _docker_root(rt)
         total = sum(n for n, _ in docker_needs)
         if root is None:
-            unmeasured.append(f"{DOCKER_STORAGE}: about {_size(total)} (estimate); its free space could not be read "
-                              f"({why}), so it is not checked.")
+            unmeasured.append(say("rtmode.space.unread", disk=DOCKER_STORAGE, size=_size(total), why=why))
         else:
             needs += [DiskNeed(DOCKER_STORAGE, root, n, what) for n, what in docker_needs]
     checks = check_disk(needs, ledger=ReservationLedger(Path(rt.data_dir)), disk_usage=_disk_usage) if needs else []
@@ -1099,7 +1085,7 @@ def mode_objects(rt: Any, of: str, *, in_use: bool) -> List[Any]:
     image in use, the bare-metal build in use, a running server); else (`of` is the mode Ditto is recorded in, removed
     before the new one is built) everything of it is listed and its server is stopped before the removal."""
     if of not in MODES:
-        raise RuntimeModeError("the mode is bare-metal or docker")
+        raise RuntimeModeError(say("rtmode.two"))
     whole = not in_use
     items = _build_items(rt, of, include_running=whole)
     if of == "docker":
@@ -1118,7 +1104,7 @@ def leftovers(rt: Any, mode: str) -> Optional[Any]:
     """Every object of the other mode while Ditto runs in `mode`, as a DeletionPlan for the person (None: nothing
     left). Deleted for good, never into the trash (W2). Reads only."""
     if mode not in MODES:
-        raise RuntimeModeError("the mode is bare-metal or docker")
+        raise RuntimeModeError(say("rtmode.two"))
     items = mode_objects(rt, other_mode(mode), in_use=True)
     if mode == "docker":   # Docker mode runs: the images it does not use belong to no mode any more
         items += _docker_items(rt, keep_in_use=True, include_running=False)
@@ -1138,9 +1124,9 @@ def _new_mode_works(rt: Any) -> Optional[str]:
     det = detect(rt)
     found = det.get(rt.mode())
     if found is None:
-        return f"{mode_label(rt.mode())} is not installed"
+        return say("rtmode.works.missing", mode=mode_label(rt.mode()))
     if not found.verified:
-        return f"{mode_label(rt.mode())} has not passed its check yet"
+        return say("rtmode.works.unchecked", mode=mode_label(rt.mode()))
     return None
 
 
@@ -1160,19 +1146,18 @@ def remove_leftovers(rt: Any, plan: Any, *, actor: str, audit: Any, before_switc
     image that lost Ditto's label, a container that runs)."""
     from orchestrator.Core.deletion import AcceptedDeletion
     if not is_person(actor):
-        raise PermissionError("Only the person removes the old mode, in the GUI or at a terminal.")
+        raise PermissionError(say("rtmode.remove.person"))
     removes = (removes or rt.mode()) if before_switch else other_mode(rt.mode())
     if not before_switch:
         problem = _new_mode_works(rt)
         if problem:
-            raise RuntimeModeError(f"The old mode is removed only after the new one works, and {problem}; nothing was "
-                                   "removed.")
+            raise RuntimeModeError(say("rtmode.remove.not_yet", why=problem))
     current = old_mode_plan(rt, removes) if before_switch else leftovers(rt, rt.mode())
     if current is None or current.sha256() != plan.sha256():
         raise LeftoversChanged()
     accepted = AcceptedDeletion(plan, "permanent", actor)
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeModeError("The audit log is not available, so nothing was removed.")
+        raise RuntimeModeError(say("rtmode.remove.no_audit"))
     extra = accepted.audit_extra()
     try:
         audit.record(actor, "ditto_runtime_mode", "framework", "person", "started", approved=True,
@@ -1183,7 +1168,7 @@ def remove_leftovers(rt: Any, plan: Any, *, actor: str, audit: Any, before_switc
                             + (" before the new mode is built" if before_switch else " after the new mode works"),
                      extra=extra)
     except Exception:  # noqa: BLE001
-        raise RuntimeModeError("The audit log cannot record the removal; nothing was removed.") from None
+        raise RuntimeModeError(say("rtmode.remove.audit_failed")) from None
     result = Removal()
     if before_switch:
         result.stopped = _stop_server(rt)

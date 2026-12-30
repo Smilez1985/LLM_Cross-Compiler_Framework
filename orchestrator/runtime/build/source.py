@@ -49,6 +49,7 @@ from orchestrator.runtime.catalog import LlamaCppSource, WhisperCppSource
 PinnedSource = Union[LlamaCppSource, WhisperCppSource]
 from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.helpers import windowless_flags
+from orchestrator.utils.said import say
 
 GIT_TIMEOUT = 3600            # seconds for a fetch (about 215 MB at the pin)
 LOCAL_TIMEOUT = 300           # seconds for local git commands
@@ -92,7 +93,7 @@ def catalog_pin(catalog=None) -> LlamaCppSource:
         catalog = load_catalog()
     source = catalog.llama_cpp.source
     if source is None:
-        raise SourceError("configs/llama_runtime.yml has no llama_cpp.source (the pinned commit).")
+        raise SourceError(say("hostbuild.src.no_pin"))
     return source
 
 
@@ -106,7 +107,7 @@ def runtime_source_root(state_dir: Union[str, Path], project: Optional[str] = No
 def source_dir(state_dir: Union[str, Path], commit: str, project: Optional[str] = None) -> Path:
     """The cache folder of a commit; 12 hex characters on Windows, to stay clear of the 260-character path limit."""
     if not _SHA1.fullmatch(commit):
-        raise SourceError("a commit is 40 lower-case hex characters")
+        raise SourceError(say("hostbuild.src.commit_form"))
     return runtime_source_root(state_dir, project) / (commit[:12] if os.name == "nt" else commit)
 
 
@@ -254,7 +255,7 @@ class Git:
         """`resolve` (offline_reach) pins the mirror's host to its checked addresses; with it, or with `offline`,
         git also uses no proxy and follows no redirect (offline mode)."""
         if not self.git:
-            raise SourceError("git was not found; install git (the pinned source is fetched and verified with it)")
+            raise SourceError(say("hostbuild.src.no_git"))
         offline = offline or bool(resolve)
         argv = [self.git, *_git_config(allow_file, resolve, offline), *args]
         try:
@@ -262,11 +263,12 @@ class Git:
                                  text=True, errors="replace", timeout=timeout, stdin=subprocess.DEVNULL,
                                  creationflags=windowless_flags())
         except subprocess.TimeoutExpired:
-            raise SourceError(f"git {args[0]} did not finish within {timeout} s") from None
+            raise SourceError(say("hostbuild.src.git_timeout", command=args[0], seconds=timeout)) from None
         except OSError as e:
-            raise SourceError(f"git could not be started: {e.strerror or e}") from None
+            raise SourceError(say("hostbuild.src.git_start", why=e.strerror or e)) from None
         if check and result.returncode != 0:
-            raise SourceError(f"git {args[0]} failed (exit {result.returncode}): {_tail(result.stderr)}")
+            raise SourceError(say("hostbuild.src.git_failed", command=args[0], code=result.returncode,
+                                  output=_tail(result.stderr)))
         return result
 
 
@@ -307,13 +309,13 @@ def verify_source(path: Path, commit: str, *, git: Optional[Git] = None) -> None
     ignores count too: llama.cpp ignores tools/ui/dist/, and its CMake embeds a web UI found there into llama-server."""
     git = git or Git()
     if not (path / ".git").is_dir():
-        raise SourceError(f"{path} is not a git checkout")
+        raise SourceError(say("hostbuild.src.no_checkout", path=path))
     head = git(["rev-parse", "HEAD"], cwd=path).stdout.strip()
     if head != commit:
-        raise SourceError(f"{path} holds commit {head[:12] or '?'}, not the pinned {commit[:12]}")
+        raise SourceError(say("hostbuild.src.other_commit", path=path, found=head[:12] or '?', pinned=commit[:12]))
     status = git(["status", "--porcelain=v1", "--untracked-files=normal", "--ignored=traditional"], cwd=path).stdout
     if status.strip():
-        raise SourceError(f"{path} has changed or added files; it is removed and fetched again")
+        raise SourceError(say("hostbuild.src.changed", path=path))
 
 
 def cached_source(source: PinnedSource, state_dir: Union[str, Path], *, git: Optional[Git] = None) -> Optional[Path]:
@@ -354,7 +356,7 @@ def _install(staging: Path, source: PinnedSource, state_dir: Union[str, Path], g
         os.replace(staging, target)
     except OSError:
         if cached_source(source, state_dir, git=git) is None:  # another process won the race with a good tree?
-            raise SourceError(f"could not move the verified source to {target}") from None
+            raise SourceError(say("hostbuild.src.move", path=target)) from None
         remove_tree(staging)
     return target
 
@@ -363,7 +365,7 @@ def _checkout(staging: Path, git: Git, commit: str) -> None:
     git(["checkout", "--quiet", "--detach", "FETCH_HEAD"], cwd=staging)
     head = git(["rev-parse", "HEAD"], cwd=staging).stdout.strip()
     if head != commit:
-        raise SourceError(f"the source holds commit {head[:12] or '?'} instead of the pinned {commit[:12]}; refused")
+        raise SourceError(say("hostbuild.src.instead", found=head[:12] or '?', pinned=commit[:12]))
 
 
 # --- fetch -------------------------------------------------------------------------------------------------------
@@ -375,10 +377,10 @@ def fetch_source(source: PinnedSource, state_dir: Union[str, Path], *, url: Opti
     `url` overrides the catalog's repository (a mirror; tests use a local repository). With `settings` in offline mode
     the repository must be in the person's own network and git connects to its checked address (offline_reach)."""
     git = git or Git()
-    say = log or (lambda _msg: None)
+    tell = log or (lambda _msg: None)
     url = url or source.repo
     if url.startswith("-"):
-        raise SourceError("the repository URL must not start with '-'")
+        raise SourceError(say("hostbuild.src.url"))
     if "://" not in url:
         url = str(Path(url).absolute())  # a local mirror: git runs in a staging folder, the path is the user's
     cached = cached_source(source, state_dir, git=git)
@@ -387,7 +389,7 @@ def fetch_source(source: PinnedSource, state_dir: Union[str, Path], *, url: Opti
     project = _project_name(source)
     target = source_dir(state_dir, source.commit, project)
     if target.exists():
-        say(f"The cached source in {target} is damaged; it is fetched again.")
+        tell(say("rtmode.log.damaged", path=target))
         remove_tree(target)
     local = _is_local(url)
     # offline mode: only the own network, at the checked local addresses; git also uses no proxy and follows no
@@ -396,12 +398,12 @@ def fetch_source(source: PinnedSource, state_dir: Union[str, Path], *, url: Opti
     staging = _staging(state_dir, project)
     try:
         _init(staging, git)
-        say(f"Fetching {project} {source.tag} (commit {source.commit[:12]}) ...")
+        tell(say("rtmode.log.fetching", project=project, tag=source.tag, commit=source.commit[:12]))
         fetched = git(["fetch", "--quiet", "--depth", "1", "--no-tags", url, source.commit], cwd=staging,
                       allow_file=local, timeout=GIT_TIMEOUT, check=False, **pinned)
         if fetched.returncode != 0:
             # Some mirrors refuse a fetch by commit; the tag is fetched instead and must give the same commit.
-            say("The server refused a fetch by commit; fetching the tag and checking its commit.")
+            tell(say("rtmode.log.by_tag"))
             try:
                 git(["fetch", "--quiet", "--depth", "1", "--no-tags", url, f"refs/tags/{source.tag}"], cwd=staging,
                     allow_file=local, timeout=GIT_TIMEOUT, **pinned)
@@ -461,17 +463,17 @@ def read_manifest(bundle: Path) -> Optional[Mapping[str, object]]:
     with open(path, "rb") as f:
         raw = f.read(MAX_MANIFEST_BYTES + 1)
     if len(raw) > MAX_MANIFEST_BYTES:
-        raise SourceError(f"{path.name} is too large to be a source manifest")
+        raise SourceError(say("hostbuild.src.manifest_big", name=path.name))
     try:
         data = json.loads(raw)
     except (ValueError, RecursionError):
-        raise SourceError(f"{path.name} is not valid JSON") from None
+        raise SourceError(say("hostbuild.src.no_json", name=path.name)) from None
     if not isinstance(data, dict) or data.get("format") != MANIFEST_FORMAT:
-        raise SourceError(f"{path.name} is not a source manifest of this framework (format {MANIFEST_FORMAT})")
+        raise SourceError(say("hostbuild.src.no_manifest", name=path.name, format=MANIFEST_FORMAT))
     commit, sha, size = data.get("commit"), data.get("bundle_sha256"), data.get("bundle_size")
     if not (isinstance(commit, str) and _SHA1.fullmatch(commit) and isinstance(sha, str)
             and re.fullmatch(r"^[0-9a-f]{64}$", sha) and isinstance(size, int) and size > 0):
-        raise SourceError(f"{path.name} has missing or invalid fields")
+        raise SourceError(say("hostbuild.src.manifest_fields", name=path.name))
     return data
 
 
@@ -484,7 +486,7 @@ def _bundle_ref(bundle: Path, commit: str, git: Git, cwd: Path) -> str:
         if len(parts) == 2 and parts[0] == commit and _REF.fullmatch(parts[1]):
             refs.append(parts[1])
     if not refs:
-        raise SourceError(f"{bundle.name} does not contain the pinned commit {commit[:12]}")
+        raise SourceError(say("hostbuild.src.bundle_commit", name=bundle.name, commit=commit[:12]))
     return "HEAD" if "HEAD" in refs else refs[0]
 
 
@@ -493,25 +495,24 @@ def import_source(source: LlamaCppSource, state_dir: Union[str, Path], bundle: P
     """Installs the pinned commit from a bundle of export_source (also one made with plain `git bundle`), verified by
     commit. Returns the cache folder."""
     git = git or Git()
-    say = log or (lambda _msg: None)
+    tell = log or (lambda _msg: None)
     bundle = Path(bundle)
     try:
         size = bundle.stat().st_size
     except OSError as e:
-        raise SourceError(f"cannot read {bundle.name}: {e.strerror or e}") from None
+        raise SourceError(say("hostbuild.src.unread", name=bundle.name, why=e.strerror or e)) from None
     if not bundle.is_file() or size == 0 or size > MAX_BUNDLE_BYTES:
-        raise SourceError(f"{bundle.name} is not a source bundle (empty, not a file, or larger than "
-                          f"{MAX_BUNDLE_BYTES // 1024 ** 3} GiB)")
+        raise SourceError(say("hostbuild.src.no_bundle", name=bundle.name, gib=MAX_BUNDLE_BYTES // 1024 ** 3))
     manifest = read_manifest(bundle)
     if manifest is not None:
         if manifest["commit"] != source.commit:
-            raise SourceError(f"{bundle.name} holds commit {str(manifest['commit'])[:12]}, but this framework is "
-                              f"pinned to {source.commit[:12]}; export the source with the same framework version")
+            raise SourceError(say("hostbuild.src.bundle_other", name=bundle.name, commit=str(manifest['commit'])[:12],
+                                  pinned=source.commit[:12]))
         if manifest["bundle_size"] != size or manifest["bundle_sha256"] != _sha256(bundle):
-            raise SourceError(f"{bundle.name} does not match its manifest (size or sha256): damaged in transit")
+            raise SourceError(say("hostbuild.src.bundle_damaged", name=bundle.name))
     cached = cached_source(source, state_dir, git=git)
     if cached is not None:
-        say(f"The pinned source is already in {cached}.")
+        tell(say("rtmode.log.cached", path=cached))
         return cached
     target = source_dir(state_dir, source.commit, _project_name(source))
     if target.exists():
@@ -540,9 +541,9 @@ def upstream_tag_commit(tag: str, *, repo: str, git: Optional[Git] = None, cwd: 
     `settings` in offline mode the repository must be in the person's own network, and git reaches it as a mirror
     (offline_git_options: the checked local addresses, no proxy, no redirect); SourceError otherwise."""
     if not _TAG.fullmatch(tag):
-        raise SourceError("a llama.cpp tag looks like b11429")
+        raise SourceError(say("hostbuild.src.tag_form"))
     if repo.startswith("-"):
-        raise SourceError("the repository URL must not start with '-'")
+        raise SourceError(say("hostbuild.src.url"))
     pinned = offline_git_options(repo, settings, "the repository of the pin check")
     git = git or Git()
     with tempfile.TemporaryDirectory(prefix="llama-pin-") as empty:
@@ -563,7 +564,7 @@ def upstream_tag_commit(tag: str, *, repo: str, git: Optional[Git] = None, cwd: 
             found[parts[1]] = parts[0]
     commit = found.get(f"refs/tags/{tag}^{{}}") or found.get(f"refs/tags/{tag}")
     if commit is None:
-        raise SourceError(f"{repo} has no tag {tag}")
+        raise SourceError(say("hostbuild.src.no_tag", repo=repo, tag=tag))
     return commit
 
 
@@ -573,5 +574,5 @@ def check_pin_upstream(source: LlamaCppSource, *, repo: Optional[str] = None, gi
     offline mode and the person's opt-outs (upstream_tag_commit)."""
     commit = upstream_tag_commit(source.tag, repo=repo or source.repo, git=git, cwd=cwd, settings=settings)
     if commit != source.commit:
-        raise SourceError(f"upstream's {source.tag} points at {commit}, but the catalog pins {source.commit}")
+        raise SourceError(say("hostbuild.src.tag_moved", tag=source.tag, commit=commit, pinned=source.commit))
     return commit

@@ -521,14 +521,20 @@ def ui_text(key: str, lang: Optional[str] = None, **values: Any) -> str:
     German comes in the person's form of address (form_of_address, Q1): text_tables() lays the formal overlay over
     the du texts. A text that names a place in the window writes {path:<objectName>} (wave 6, V2: never a
     hand-written "Tools > ..."): after the overlay it is filled with that object's mouse path in the same language,
-    built from the live menu labels (orchestrator/utils/next_steps)."""
+    built from the live menu labels (orchestrator/utils/next_steps). A value that is a sentence of the core
+    (utils/said.py) comes in the same language."""
     table = text_tables()   # German in the person's form of address (form_of_address)
     lang = lang or current_language()
     text = table.get(lang, {}).get(key) or table["en"].get(key, key)
     if "{path:" in text:
         from orchestrator.utils.next_steps import fill_paths
         text = fill_paths(text, lang)
-    return text.format(**values) if values else text
+    if not values:
+        return text
+    if any(isinstance(value, str) and type(value) is not str for value in values.values()):
+        from orchestrator.utils.said import in_language   # a sentence or number of the core: in the same language
+        values = {name: in_language(value, lang) if isinstance(value, str) else value for name, value in values.items()}
+    return text.format(**values)
 
 
 # The texts of newer parts live in modules of their own, so parallel work never edits this file at the same place:
@@ -555,6 +561,9 @@ TEXT_MODULES += ("orchestrator.utils.l10n_ai_settings",)   # why a change of the
 TEXT_MODULES += ("orchestrator.utils.l10n_vault",)   # why the vault with the credentials cannot be used
 TEXT_MODULES += ("orchestrator.utils.l10n_grants",)   # what a standing approval covers, the warning before it
 TEXT_MODULES += ("orchestrator.utils.l10n_expert",)   # the expert of Ditto's archive, its costs, the model ranking
+TEXT_MODULES += ("orchestrator.utils.l10n_local_server",)   # Ditto's local server: budget, model choice, errors
+TEXT_MODULES += ("orchestrator.utils.l10n_host_build",)   # building llama.cpp on this computer: what goes wrong
+TEXT_MODULES += ("orchestrator.utils.l10n_runtime_mode",)   # how Ditto's server runs here: bare metal or Docker
 TEXT_MODULES += ("orchestrator.utils.l10n_balance",)   # what a provider's account holds, the euro's rate
 TEXT_MODULES += ("orchestrator.utils.l10n_deploy",)   # Deployment tab and hardware scan by mouse (GUI parity)
 TEXT_MODULES += ("orchestrator.utils.l10n_build",)   # Build menu, File > Settings..., the Builder, the module wizard

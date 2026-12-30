@@ -35,6 +35,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from orchestrator.runtime.server_policy import (SERVER_TOOLS_REFUSAL, check_command, cleared_env,
                                                 server_tools_check_command)
 from orchestrator.utils.helpers import sha256_file  # also verify.sha256_file for the build store and Ditto's server
+from orchestrator.utils.said import joined, said_of, say
 
 VERSION_TIMEOUT = 60
 DEVICES_TIMEOUT = 180
@@ -118,8 +119,8 @@ class VerifyReport:
     def summary(self) -> str:
         failed = self.failures
         if failed:
-            return "; ".join(f"{c.name}: {c.detail}" for c in failed)
-        return "verified" if self.ran_binaries else "format checked (the programs run on the target machine)"
+            return joined([say("hostbuild.check.one", name=c.name, detail=c.detail) for c in failed], by="semicolon")
+        return say("hostbuild.verify.ok") if self.ran_binaries else say("hostbuild.verify.format_only")
 
 
 # --- ELF ----------------------------------------------------------------------------------------------------------
@@ -149,23 +150,23 @@ def read_elf(path: Path) -> ElfInfo:
         with open(path, "rb") as f:
             return _read_elf(f, os.fstat(f.fileno()).st_size)
     except (OSError, struct.error, IndexError, ValueError) as e:
-        raise VerifyError(f"{Path(path).name} is not a readable ELF file ({e})") from None
+        raise VerifyError(say("hostbuild.verify.no_elf", name=Path(path).name, why=said_of(e))) from None
 
 
 def _read_elf(f, size: int) -> ElfInfo:
     ident = f.read(16)
     if len(ident) < 16 or ident[:4] != b"\x7fELF" or ident[4] not in (1, 2) or ident[5] not in (1, 2):
-        raise ValueError("no ELF header")
+        raise ValueError(say("hostbuild.elf.header"))
     bits = 64 if ident[4] == 2 else 32
     end = "<" if ident[5] == 1 else ">"
 
     def read_at(offset: int, length: int) -> bytes:
         if offset < 0 or length < 0 or offset + length > size:
-            raise ValueError("offset outside the file")
+            raise ValueError(say("hostbuild.elf.offset"))
         f.seek(offset)
         data = f.read(length)
         if len(data) != length:
-            raise ValueError("short read")
+            raise ValueError(say("hostbuild.elf.short"))
         return data
 
     if bits == 64:
@@ -179,7 +180,7 @@ def _read_elf(f, size: int) -> ElfInfo:
         shentsize, shnum, shstrndx = struct.unpack(end + "HHH", read_at(0x2E, 6))
         sh_fmt, dyn_fmt = end + "IIIIIIIIII", end + "iI"
     if shnum == 0 or shnum > 4096 or shentsize < struct.calcsize(sh_fmt):
-        raise ValueError("no section headers")
+        raise ValueError(say("hostbuild.elf.sections"))
     sections = []
     for i in range(shnum):
         fields = struct.unpack(sh_fmt, read_at(shoff + i * shentsize, struct.calcsize(sh_fmt)))
@@ -189,7 +190,7 @@ def _read_elf(f, size: int) -> ElfInfo:
     def strtab(index: int) -> bytes:
         sec = sections[index]
         if sec[5] > 64 * 1024 * 1024:
-            raise ValueError("string table too large")
+            raise ValueError(say("hostbuild.elf.strings"))
         return read_at(sec[4], sec[5])
 
     def string(table: bytes, offset: int) -> str:
@@ -279,12 +280,12 @@ def parse_bench_json(text: str) -> List[Dict[str, Any]]:
     """The test records of `llama-bench -o json` (a JSON array), with the fields the build check keeps."""
     start = (text or "").find("[")
     if start < 0:
-        raise ValueError("no JSON array in the llama-bench output")
+        raise ValueError(say("hostbuild.bench.no_array"))
     data = json.loads(text[start:text.rfind("]") + 1])
     keep = ("n_prompt", "n_gen", "avg_ts", "stddev_ts", "backends", "n_threads", "model_size", "model_n_params",
             "type_k", "type_v")
     if not isinstance(data, list):
-        raise ValueError("the llama-bench output is not a list")
+        raise ValueError(say("hostbuild.bench.no_list"))
     return [{k: rec.get(k) for k in keep if k in rec} for rec in data if isinstance(rec, dict)]
 
 
@@ -294,17 +295,16 @@ def binary_path(bin_dir: Path, name: str) -> Path:
     """The program `name` of a build: a regular, executable file directly in its bin/ folder. Never a lookup on PATH,
     never a link out of the folder."""
     if not (_RE_BINARY.fullmatch(name or "") or _RE_OTHER_BINARY.fullmatch(name or "")):
-        raise VerifyError(f"{name!r} is not the name of a llama.cpp program")
+        raise VerifyError(say("hostbuild.verify.name", name=repr(name)))
     try:
         folder = Path(bin_dir).resolve(strict=True)
     except OSError:
-        raise VerifyError(f"the build folder {bin_dir} does not exist") from None
+        raise VerifyError(say("hostbuild.verify.no_folder", folder=bin_dir)) from None
     path = folder / name
     if path.is_symlink() or not path.is_file() or path.resolve().parent != folder:
-        raise VerifyError(f"{name} is missing from the build ({folder}); a {name} found elsewhere, for example on "
-                          "PATH, is never used")
+        raise VerifyError(say("hostbuild.verify.missing", name=name, folder=folder))
     if os.name != "nt" and not os.access(path, os.X_OK):
-        raise VerifyError(f"{name} in {folder} is not executable")
+        raise VerifyError(say("hostbuild.verify.not_executable", name=name, folder=folder))
     return path
 
 
@@ -393,7 +393,7 @@ class Verifier:
             except VerifyError as e:
                 missing.append(str(e))
         if missing:
-            report.checks.append(Check("binaries", False, "; ".join(missing)))
+            report.checks.append(Check("binaries", False, joined(missing, by="semicolon")))
             return report
         report.checks.append(Check("binaries", True, ", ".join(binaries)))
         report.checks.append(self._format(data, paths, Path(bin_dir)))
@@ -431,25 +431,25 @@ class Verifier:
             try:
                 elf = read_elf(path)
             except VerifyError as e:
-                problems.append(str(e))
+                problems.append(said_of(e))
                 continue
             if elf.machine != target.get("arch"):
-                problems.append(f"{path.name} is built for {elf.machine}, not {target.get('arch')}")
+                problems.append(say("hostbuild.verify.arch", name=path.name, found=elf.machine,
+                                    wanted=target.get('arch')))
             for lib in elf.needed:
                 if lib in own:
                     continue
                 if static_runtime and lib in _STATIC_RUNTIME_LIBS:
-                    problems.append(f"{path.name} needs {lib}; device and container builds link the C++ runtime "
-                                    "statically")
+                    problems.append(say("hostbuild.verify.cxx", name=path.name, lib=lib))
                 elif not (_SYSTEM_LIBS.match(lib) or (backend in _BACKEND_LIBS and _BACKEND_LIBS[backend].match(lib))):
-                    problems.append(f"{path.name} needs {lib}, which is neither in the build nor a system library")
+                    problems.append(say("hostbuild.verify.lib", name=path.name, lib=lib))
             if elf.glibc_max and (highest is None or _vt(elf.glibc_max) > _vt(highest)):
                 highest = elf.glibc_max
         if glibc_max and highest and _vt(highest) > _vt(str(glibc_max)):
-            problems.append(f"the binaries need glibc {highest}, but the machine they are for has {glibc_max}")
+            problems.append(say("hostbuild.verify.glibc", needed=highest, there=glibc_max))
         data = {"glibc_required": highest} if highest else {}
         if problems:
-            return Check("format", False, "; ".join(problems[:8]), data)
+            return Check("format", False, joined(problems[:8], by="semicolon"), data)
         return Check("format", True, f"ELF {target.get('arch')}" + (f", glibc {highest} or newer" if highest else ""),
                      data)
 
@@ -469,18 +469,18 @@ class Verifier:
             rc, out, err = self._run([str(paths[name]), "--version"], VERSION_TIMEOUT, cwd, env)
             parsed = parse_version(err + "\n" + out)
             if rc != 0 or parsed is None:
-                problems.append(f"{name} --version failed (exit {rc}): {_tail(err or out)}")
+                problems.append(say("hostbuild.verify.version_failed", name=name, code=rc, output=_tail(err or out)))
                 continue
             build, commit = parsed
             found[name] = f"b{build} ({commit})"
             if build != want.get("build_number") or not str(want.get("commit", "")).startswith(commit[:8]) \
                     or len(commit) < 8:
-                problems.append(f"{name} reports build {build}, commit {commit}; the pin is build "
-                                f"{want.get('build_number')}, commit {want.get('commit')}")
+                problems.append(say("hostbuild.verify.version_other", name=name, build=build, commit=commit,
+                                    want_build=want.get('build_number'), want_commit=want.get('commit')))
         if not found and not problems:
-            return Check("version", False, "the build has neither llama-bench nor llama-server")
+            return Check("version", False, say("hostbuild.verify.no_programs"))
         if problems:
-            return Check("version", False, "; ".join(problems), {"found": found})
+            return Check("version", False, joined(problems, by="semicolon"), {"found": found})
         return Check("version", True, ", ".join(f"{k} {v}" for k, v in found.items()), {"found": found})
 
     # --- 3. devices ---
@@ -491,7 +491,7 @@ class Verifier:
         rc, out, err = self._run([str(paths["llama-bench"]), "--list-devices"], DEVICES_TIMEOUT, cwd, env)
         devices = parse_devices(out + "\n" + err)
         if rc != 0 or devices is None:
-            return Check("devices", False, f"llama-bench --list-devices failed (exit {rc}): {_tail(err or out)}")
+            return Check("devices", False, say("hostbuild.verify.devices_failed", code=rc, output=_tail(err or out)))
         names = [d.name for d in devices]
         want = list(expected.get("devices") or [])
         if not want and backend in _BACKEND_DEVICE:
@@ -500,8 +500,9 @@ class Verifier:
         data = {"devices": [{"name": d.name, "description": d.description[:80], "total_mib": d.total_mib}
                             for d in devices]}
         if lost:
-            return Check("devices", False, f"planned {', '.join(want)}, found {', '.join(names) or 'only the CPU'}: "
-                         "the build fell back to the CPU or the device is not usable", data)
+            return Check("devices", False, say(
+                "hostbuild.verify.devices", planned=", ".join(want),
+                found=", ".join(names) or say("hostbuild.verify.only_cpu")), data)
         return Check("devices", True, ", ".join(names) or "CPU only", data)
 
     # --- 4. the server refuses --tools ---
@@ -518,7 +519,7 @@ class Verifier:
         text = err + "\n" + out
         if rc != 0 and SERVER_TOOLS_REFUSAL in text:
             return Check("server-tools", True, "llama-server refuses --tools (built without subprocess support)")
-        return Check("server-tools", False, f"llama-server did not refuse --tools (exit {rc}): {_tail(text)}")
+        return Check("server-tools", False, say("hostbuild.verify.tools", code=rc, output=_tail(text)))
 
     # --- 5. smoke run and short benchmark ---
     def _smoke(self, paths: Mapping[str, Path], smoke: Optional[SmokeModelFile], cwd: str,
@@ -530,26 +531,25 @@ class Verifier:
             return Check("smoke", None, "no llama-bench in this build")
         pinned = self._pinned_smoke_sha256()
         if pinned is None or smoke.sha256 != pinned:
-            return Check("smoke", False, "the model given for the smoke run is not the catalog's smoke-test model; "
-                         "an untrusted model never runs natively here (decision D23); not loaded")
+            return Check("smoke", False, say("hostbuild.verify.smoke_other"))
         try:
             if sha256_file(smoke.path) != smoke.sha256:
-                return Check("smoke", False, "the smoke-test model does not match its pinned sha256; not loaded")
+                return Check("smoke", False, say("hostbuild.verify.smoke_hash"))
         except OSError as e:
-            return Check("smoke", False, f"the smoke-test model cannot be read: {e.strerror or e}")
+            return Check("smoke", False, say("hostbuild.verify.smoke_unread", why=e.strerror or e))
         argv = [str(paths["llama-bench"]), "-m", str(smoke.path), "-p", "64", "-n", "16", "-r", "1", "-o", "json"]
         if self.threads:
             argv += ["-t", str(int(self.threads))]
         rc, out, err = self._run(argv, BENCH_TIMEOUT, cwd, env)
         if rc != 0:
             sigill = rc in (-4, 132) or "Illegal instruction" in err
-            hint = "; SIGILL: the CPU baseline of the build is wrong for this CPU" if sigill else ""
-            return Check("smoke", False, f"llama-bench on the smoke-test model failed (exit {rc}){hint}: "
-                         f"{_tail(err or out)}")
+            hint = say("hostbuild.verify.sigill") if sigill else ""
+            return Check("smoke", False, say("hostbuild.verify.smoke_failed", code=rc, hint=hint,
+                                             output=_tail(err or out)))
         try:
             records = parse_bench_json(out)
         except ValueError as e:
-            return Check("smoke", False, f"llama-bench wrote no usable JSON: {e}")
+            return Check("smoke", False, say("hostbuild.verify.smoke_json", why=said_of(e)))
         speeds = {("pp" if r.get("n_prompt") else "tg"): r.get("avg_ts") for r in records}
         return Check("smoke", True, ", ".join(f"{k} {v:.1f} t/s" for k, v in speeds.items()
                                               if isinstance(v, (int, float))) or "ran", {"bench": records})

@@ -46,6 +46,7 @@ from orchestrator.runtime.server_policy import (CONTAINER_PORT, LOOPBACK, SERVER
                                                 tools_check_args)
 from orchestrator.utils.sandbox import container_sandbox, hand_over, sandbox_user
 from orchestrator.utils.modes import SHARED_RUN
+from orchestrator.utils.said import joined, say
 
 RUNTIME_DOCKERFILE = Path(__file__).resolve().parent / "build" / "ditto-runtime.Dockerfile"
 LABEL = "org.llm-framework.ditto-runtime"
@@ -192,8 +193,7 @@ class DittoDocker(DockerEngine):
                     out.write(str(chunk["stream"]))
                 if "error" in chunk:
                     out.write(str(chunk["error"]) + "\n")
-                    raise ContainerError(f"the image {tag} could not be built: {str(chunk['error'])[:300]} "
-                                         f"(log: {log})")
+                    raise ContainerError(say("rtmode.image.build", image=tag, why=str(chunk['error'])[:300], log=log))
 
     def image(self, ref: str) -> Optional[ImageInfo]:
         try:
@@ -310,14 +310,13 @@ def gpu_passthrough(docker: Any, hardware: Any, backend: str, dri: Optional[Path
     none; where a GPU cannot be passed through, the note says why (the container then computes on the CPU)."""
     dri = Path(dri) if dri is not None else DRI
     if backend == "cpu":
-        return GpuPassthrough("none", {}, {}, "CPU build: the container needs no GPU")
+        return GpuPassthrough("none", {}, {}, say("rtmode.gpu.cpu"))
     vendors = {getattr(g, "vendor", "") for g in getattr(hardware, "gpus", []) or []}
     notes = []
     engine = docker.engine() if "nvidia" in vendors and callable(getattr(docker, "engine", None)) else ""
     if "nvidia" in vendors and engine == "podman":
         # Podman's Docker-compatible interface drops Docker's GPU request without a word (DESIGN round 26 Q1).
-        notes.append("the NVIDIA GPU is not passed through: under Podman, Docker's GPU request does not reach the "
-                     "container (with Docker CE it does)")
+        notes.append(say("rtmode.gpu.podman"))
     elif "nvidia" in vendors:
         try:
             runtimes = docker.info().get("Runtimes") or {}
@@ -326,9 +325,8 @@ def gpu_passthrough(docker: Any, hardware: Any, backend: str, dri: Optional[Path
         if "nvidia" in runtimes:
             return GpuPassthrough("nvidia", {"device_requests": [docker.gpu_request()]},
                                   {"NVIDIA_DRIVER_CAPABILITIES": "compute,utility,graphics"},
-                                  "the NVIDIA GPU is passed through by the NVIDIA Container Toolkit")
-        notes.append("the NVIDIA GPU is not passed through: Docker lists no 'nvidia' runtime (install the NVIDIA "
-                     "Container Toolkit and restart Docker)")
+                                  say("rtmode.gpu.nvidia"))
+        notes.append(say("rtmode.gpu.toolkit"))
     try:
         nodes = sorted(dri.glob("renderD*")) if dri.is_dir() else []
     except OSError:
@@ -336,12 +334,12 @@ def gpu_passthrough(docker: Any, hardware: Any, backend: str, dri: Optional[Path
     if nodes and vendors & {"amd", "intel"}:
         groups = sorted({str(node.stat().st_gid) for node in nodes})
         return GpuPassthrough("dri", {"devices": [f"{dri}:{dri}:rwm"], "group_add": groups}, {},
-                              f"the GPU is passed through as {dri} (render nodes: {len(nodes)})")
+                              say("rtmode.gpu.dri", dri=dri, nodes=len(nodes)))
     if vendors & {"amd", "intel"}:
-        notes.append(f"the GPU is not passed through: {dri} has no render node on this computer")
+        notes.append(say("rtmode.gpu.no_node", dri=dri))
     if not notes:
-        notes.append("no GPU the container could use was found")
-    return GpuPassthrough("none", {}, {}, "; ".join(notes) + "; the container computes on the CPU")
+        notes.append(say("rtmode.gpu.none"))
+    return GpuPassthrough("none", {}, {}, say("rtmode.gpu.on_cpu", why=joined(notes, by="semicolon")))
 
 
 def check_options(gpu: GpuPassthrough, working_dir: str) -> Dict[str, Any]:
@@ -370,20 +368,16 @@ def image_tag(build_id: str, base: Any) -> str:
 
 def _check_base(base: Any, backend: str) -> None:
     if not is_official_image(str(getattr(base, "image", ""))):
-        raise ContainerError(f"the base {getattr(base, 'id', '?')} is not a Docker Official Image pinned by digest; "
-                             "Ditto's image is built only on one")
+        raise ContainerError(say("rtmode.image.base", base=getattr(base, 'id', '?')))
     if backend not in BACKENDS:
-        raise ContainerError(f"{backend} builds do not run in Ditto's container yet (CPU and Vulkan do)")
+        raise ContainerError(say("rtmode.image.backend", backend=backend))
 
 
 def offline_base_refusal(base: Any, tag: str) -> str:
     """The plain stop of offline mode when the runtime-base stage is not on this computer: building it pulls the base
     image and installs the runtime libraries from the distribution's package mirrors, which offline mode does not
     allow (the offline image rule of the target images)."""
-    return (f"Offline mode is on, and the runtime base of Ditto's image ({tag}) is not on this computer. Building it "
-            f"pulls {getattr(base, 'image', 'its base image')} and installs its runtime libraries from the "
-            "distribution's package mirrors, which offline mode does not allow. Set up Docker mode once with offline "
-            "mode off; later images on the same base are made offline from that runtime base.")
+    return say("rtmode.image.offline", tag=tag, base=getattr(base, "image", say("rtmode.image.its_base")))
 
 
 def build_runtime_base(docker: DittoDocker, base: Any, backend: str, log: Path,
@@ -405,7 +399,7 @@ def build_runtime_base(docker: DittoDocker, base: Any, backend: str, log: Path,
                            {LABEL: "base", LABEL_BASE: base.id, LABEL_BACKEND: backend}, "runtime-base", log)
     built = docker.image(tag)
     if built is None or built.role != "base":
-        raise ContainerError(f"the image {tag} was not found after its build (log: {log})")
+        raise ContainerError(say("rtmode.image.lost", image=tag, log=log))
     return built
 
 
@@ -426,7 +420,7 @@ def build_runtime_image(docker: DittoDocker, build: Any, base: Any, made_by: str
     made only on a runtime base that is there (this stage copies files only, nothing is fetched); without one the
     early stop of build_runtime_base."""
     if made_by not in MADE_BY:
-        raise ContainerError("made_by must be repackaged or rebuilt")
+        raise ContainerError(say("rtmode.image.made_by"))
     backend = build.backend
     build_runtime_base(docker, base, backend, log, dockerfile, offline=offline)
     tag = image_tag(build.build_id, base)
@@ -438,8 +432,7 @@ def build_runtime_image(docker: DittoDocker, build: Any, base: Any, made_by: str
         for name, digest in files.items():
             copied = context / "bin" / name
             if copied.is_symlink() or not copied.is_file() or sha256_file(copied) != digest:
-                raise ContainerError(f"{name} of build {build.build_id[:16]} does not match its manifest; no image "
-                                     "was built")
+                raise ContainerError(say("rtmode.image.manifest", name=name, build=build.build_id[:16]))
         # COPY keeps each file's mode and gives it to root; the server runs as the host user, so a build made under a
         # strict umask (0700) would not run in the container. The copies get 0755, the build store stays as it is.
         _readable(context / "bin")
@@ -449,7 +442,7 @@ def build_runtime_image(docker: DittoDocker, build: Any, base: Any, made_by: str
                            "ditto", log)
     image = docker.image(tag)
     if image is None or image.role != "image" or image.labels.get(LABEL_BUILD) != build.build_id:
-        raise ContainerError(f"the image {tag} was not found after its build (log: {log})")
+        raise ContainerError(say("rtmode.image.lost", image=tag, log=log))
     return image
 
 
@@ -474,12 +467,11 @@ def verify_image(docker: DittoDocker, image: ImageInfo, pin: Any, gpu: GpuPassth
     report = VerifyReport()
     commit = str(image.labels.get(LABEL_COMMIT, ""))
     if image.role != "image" or pin is None or commit != pin.commit:
-        report.checks.append(Check("image", False, f"the image is not Ditto's image of the pinned commit (labels: "
-                                                   f"{image.role or 'none'}, commit {commit[:12] or '?'})"))
+        report.checks.append(Check("image", False, say(
+            "rtmode.image.foreign", role=image.role or say("rtmode.gpu.none_named"), commit=commit[:12] or "?")))
         return report
     if image.pulled:
-        report.checks.append(Check("image", False, "the image came from a registry (it was pulled); Ditto's image is "
-                                                   "only ever built on this computer"))
+        report.checks.append(Check("image", False, say("rtmode.image.registry")))
         return report
     report.checks.append(Check("image", True, f"{image.name}, commit {commit[:12]}"))
     report.ran_binaries = True
@@ -505,29 +497,29 @@ def verify_image(docker: DittoDocker, image: ImageInfo, pin: Any, gpu: GpuPassth
             parsed = parse_version(out)
             name = program.rsplit("/", 1)[-1]
             if rc != 0 or parsed is None:
-                problems.append(f"{name} --version failed in the container (exit {rc}): {_tail(out)}")
+                problems.append(say("rtmode.image.version_failed", name=name, code=rc, output=_tail(out)))
                 continue
             build, short = parsed
             found[name] = f"b{build} ({short})"
             if build != pin.build_number or not pin.commit.startswith(short[:8]) or len(short) < 8:
                 problems.append(f"{name} reports build {build}, commit {short}; the pin is build {pin.build_number}, "
                                 f"commit {pin.short_commit}")
-        report.checks.append(Check("version", not problems, "; ".join(problems) or
+        report.checks.append(Check("version", not problems, joined(problems, by="semicolon") or
                                    ", ".join(f"{k} {v}" for k, v in found.items()), {"found": found}))
 
         rc, out = run([BENCH_IN_IMAGE, "--list-devices"], DEVICES_TIMEOUT)
         devices = parse_devices(out)
         backend = str(image.labels.get(LABEL_BACKEND, "cpu"))
         if rc != 0 or devices is None:
-            report.checks.append(Check("devices", False, f"llama-bench --list-devices failed in the container "
-                                                         f"(exit {rc}): {_tail(out)}"))
+            report.checks.append(Check("devices", False, say("rtmode.image.devices_failed", code=rc,
+                                                             output=_tail(out))))
         else:
             names = [d.name for d in devices]
             data = {"devices": [{"name": d.name, "description": d.description[:80], "total_mib": d.total_mib}
                                 for d in devices]}
             if backend == "vulkan" and gpu.used and "Vulkan0" not in names:
-                report.checks.append(Check("devices", False, f"the GPU is passed through, but the container sees "
-                                                             f"{', '.join(names) or 'only the CPU'}", data))
+                report.checks.append(Check("devices", False, say(
+                    "rtmode.image.gpu_unseen", found=", ".join(names) or say("hostbuild.verify.only_cpu")), data))
             else:
                 note = "" if backend == "cpu" or gpu.used else f" ({gpu.note})"
                 report.checks.append(Check("devices", True, (", ".join(names) or "CPU only") + note, data))
@@ -539,8 +531,7 @@ def verify_image(docker: DittoDocker, image: ImageInfo, pin: Any, gpu: GpuPassth
             report.checks.append(Check("server-tools", True, "llama-server refuses --tools (built without subprocess "
                                                              "support)"))
         else:
-            report.checks.append(Check("server-tools", False, f"llama-server did not refuse --tools in the container "
-                                                              f"(exit {rc}): {_tail(out)}"))
+            report.checks.append(Check("server-tools", False, say("rtmode.image.tools", code=rc, output=_tail(out))))
     return report
 
 
@@ -607,17 +598,17 @@ def check_server_options(options: Mapping[str, Any], volumes: Mapping[str, Mappi
     mount read-only."""
     check_publish(options.get("ports") or {})
     if options.get("network_mode") not in (None, "bridge"):
-        raise PolicyError("Ditto's container uses the default bridge network (never the host's network)")
+        raise PolicyError(say("rtmode.policy.bridge"))
     if options.get("privileged") or options.get("cap_add"):
-        raise PolicyError("Ditto's container never gets privileges or capabilities")
+        raise PolicyError(say("rtmode.policy.privileges"))
     if options.get("cap_drop") != ["ALL"] or options.get("read_only") is not True:
-        raise PolicyError("Ditto's container drops every capability and has a read-only root file system")
+        raise PolicyError(say("rtmode.policy.drops"))
     if "no-new-privileges:true" not in (options.get("security_opt") or []):
-        raise PolicyError("Ditto's container runs without privilege escalation")
+        raise PolicyError(say("rtmode.policy.escalation"))
     if str(options.get("user", "0")).split(":")[0] in ("0", "root"):
-        raise PolicyError("Ditto's container never runs as root")
+        raise PolicyError(say("rtmode.policy.root"))
     if any(v.get("mode") != "ro" for v in volumes.values()):
-        raise PolicyError("Ditto's container mounts the models and the key file read-only")
+        raise PolicyError(say("rtmode.policy.mounts"))
 
 
 def server_environment(env: Mapping[str, str], gpu: GpuPassthrough) -> Dict[str, str]:
@@ -636,7 +627,7 @@ def start_server(docker: DittoDocker, image_id: str, command: Sequence[str], *, 
     """Starts the server container by the image's ID (nothing is pulled) and returns the container's ID. The command
     line and the options are checked against the launch policy right before the start (decision D22)."""
     if not _RE_IMAGE_ID.fullmatch(str(image_id or "")):
-        raise ContainerError("Ditto's container is started only by the image's ID")
+        raise ContainerError(say("rtmode.policy.by_id"))
     check_container_server_command(command)
     check_server_options(options, volumes)
     return docker.start_container(image_id, command, volumes=volumes, env=env, options=options)

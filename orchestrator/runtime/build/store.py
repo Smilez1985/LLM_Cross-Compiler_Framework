@@ -46,6 +46,7 @@ from orchestrator.runtime.build.verify import SmokeModelFile, Verifier, VerifyRe
 from orchestrator.runtime.catalog import LlamaCppSource
 from orchestrator.utils.download import FileLock
 from orchestrator.utils.helpers import safe_extract_archive
+from orchestrator.utils.said import Said, joined, pack, said_of, say, unpack
 
 STORE_FORMAT = 1
 MAX_STAMP_BYTES = 1024 * 1024
@@ -177,7 +178,7 @@ class BuildStore:
     # --- reading ---
     def path_for(self, build_id: str) -> Path:
         if not (_RE_ID.fullmatch(build_id or "") or _RE_ID16.fullmatch(build_id or "")):
-            raise StoreError("a build ID is 64 (or its first 16) lower-case hex characters")
+            raise StoreError(say("hostbuild.store.id_form"))
         return self.builds_dir / build_id[:16]
 
     def get(self, build_id: str) -> Optional[StoredBuild]:
@@ -210,15 +211,15 @@ class BuildStore:
         for name, digest in files.items():
             path = present.get(name)
             if path is None or path.is_symlink() or not path.is_file():
-                problems.append(f"{name} is missing")
+                problems.append(say("hostbuild.file.missing", name=name))
             elif sha256_file(path) != digest:
-                problems.append(f"{name} was changed")
+                problems.append(say("hostbuild.file.changed", name=name))
         for name, target in links.items():
             path = present.get(name)
             if path is None or not path.is_symlink() or os.readlink(path) != target:
-                problems.append(f"the link {name} is missing or changed")
+                problems.append(say("hostbuild.file.link", name=name))
         for name in sorted(set(present) - set(files) - set(links)):
-            problems.append(f"{name} is not part of the build")
+            problems.append(say("hostbuild.file.foreign", name=name))
         return problems
 
     def find(self, plan: BuildPlan) -> Optional[StoredBuild]:
@@ -255,7 +256,7 @@ class BuildStore:
         build that was verified only in the container is verified on this machine first when a native build is asked
         for (verify_here)."""
         if verified_in not in ("native", "container"):
-            raise StoreError("verified_in must be native or container")
+            raise StoreError(say("hostbuild.store.verified_in"))
         existing = self.find(plan)
         if existing is not None and (verified_in == "container" or existing.verified_in == "native"):
             return existing
@@ -274,12 +275,12 @@ class BuildStore:
                                             ccache_dir=self.root / "ccache")
                 except BuildError as e:
                     kept = self._keep_failed_logs(staging, plan.build_id)
-                    raise BuildFailed(str(e), log=kept) from None
+                    raise BuildFailed(said_of(e), log=kept) from None
                 host_arch = host[1] if host else (toolchain.info.host_arch if toolchain else None)
                 report = verifier.verify(plan, result.bin_dir, smoke_model=smoke_model, host_arch=host_arch)
                 if not report.ok:
                     kept = self._keep_failed_logs(staging, plan.build_id)
-                    raise BuildFailed(f"the build failed its verification: {report.summary()}", report=report,
+                    raise BuildFailed(say("hostbuild.store.failed", why=report.summary()), report=report,
                                       log=kept)
                 return self._commit(plan, result, report, staging, perf_key=perf_key, host=host or (
                     (toolchain.info.host_os, toolchain.info.host_arch) if toolchain else None),
@@ -296,7 +297,7 @@ class BuildStore:
         with self._lock():
             build = self.get(build_id)
             if build is None or self.check_files(build):
-                raise StoreError(f"there is no intact stored build {build_id[:16]}")
+                raise StoreError(say("hostbuild.store.not_intact", build=build_id[:16]))
             return self._verify_here_locked(build, verifier, smoke_model=smoke_model, host=host)
 
     def _verify_here_locked(self, build: StoredBuild, verifier: Verifier, *, smoke_model: Optional[SmokeModelFile],
@@ -304,14 +305,14 @@ class BuildStore:
         report = verifier.verify(build.plan, build.bin_dir, smoke_model=smoke_model,
                                  host_arch=host[1] if host else None)
         if not report.ok or not report.ran_binaries:
-            raise BuildFailed(f"the build {build.build_id[:16]} does not pass its verification on this machine: "
-                              f"{report.summary()}", report=report)
+            raise BuildFailed(say("hostbuild.store.not_passed", build=build.build_id[:16],
+                                  why=report.summary()), report=report)
         manifest = dict(build.manifest)
         manifest.update({"verification": report.as_dict(), "verified_at": _now(), "verified_in": "native"})
         _write_json(build.path / "manifest.json", manifest)
         stored = self.get(build.build_id)
         if stored is None:  # pragma: no cover - just written
-            raise StoreError(f"the build in {build.path} could not be read back")
+            raise StoreError(say("hostbuild.store.unread", path=build.path))
         return stored
 
     def _commit(self, plan: BuildPlan, result: BuildResult, report: VerifyReport, staging: Path, *,
@@ -336,7 +337,7 @@ class BuildStore:
         os.replace(staging, target)
         stored = self.get(plan.build_id)
         if stored is None:  # pragma: no cover - just written
-            raise StoreError(f"the build in {target} could not be read back")
+            raise StoreError(say("hostbuild.store.unread", path=target))
         return stored
 
     # --- active build and references ---
@@ -364,35 +365,42 @@ class BuildStore:
         until the next install replaces it; an install without problems clears it (DESIGN round 145, item 3: what only
         the job record held is kept with the work where it is useful)."""
         from orchestrator.utils.atomic import write_private_exclusive as _write_private
-        kept = [str(p)[:LAST_INSTALL_LENGTH] for p in problems if str(p).strip()][:LAST_INSTALL_MAX]
+        named = [p for p in problems if str(p).strip()][:LAST_INSTALL_MAX]
+        kept = [str(p)[:LAST_INSTALL_LENGTH] for p in named]
+        said = [pack(p) if isinstance(p, Said) and len(p) <= LAST_INSTALL_LENGTH else "" for p in named]
         with self._lock(".lock", timeout=60):
             data = self._read_active()
-            data["last_install"] = {"at": _now(), "problems": kept}
+            data["last_install"] = {"at": _now(), "problems": kept, "said": said}
             _write_private(self.active_file, json.dumps(data))
 
     def last_install(self) -> Dict[str, Any]:
-        """{"at": time, "problems": [...]} of the last install (note_install); {} when none was recorded."""
+        """{"at": time, "problems": [...]} of the last install (note_install); {} when none was recorded. A problem kept
+        with its key is a sentence for either language again (utils/said.py), as long as it says the same."""
         found = self._read_active().get("last_install")
         if not isinstance(found, dict):
             return {}
         problems = found.get("problems")
+        texts = ([str(p)[:LAST_INSTALL_LENGTH] for p in problems[:LAST_INSTALL_MAX]]
+                 if isinstance(problems, list) else [])
+        packed = found.get("said")
+        said = [unpack(p) for p in packed] if isinstance(packed, list) else []
         return {"at": str(found.get("at") or ""),
-                "problems": [str(p)[:LAST_INSTALL_LENGTH] for p in problems[:LAST_INSTALL_MAX]]
-                if isinstance(problems, list) else []}
+                "problems": [said[i] if i < len(said) and said[i] == text else text for i, text in enumerate(texts)]}
 
     def activate(self, build_id: str, *, role: str = "active") -> StoredBuild:
         """Makes a verified build the active one (or the CPU fallback). Unverified, changed or damaged builds are
         refused."""
         if role not in ("active", "fallback"):
-            raise StoreError("role must be active or fallback")
+            raise StoreError(say("hostbuild.store.role"))
         build = self.get(build_id)
         if build is None:
-            raise StoreError(f"there is no stored build {build_id[:16]}")
+            raise StoreError(say("hostbuild.store.unknown", build=build_id[:16]))
         if not build.verified:
-            raise StoreError(f"build {build.build_id[:16]} has not passed its verification on this machine")
+            raise StoreError(say("hostbuild.store.unverified", build=build.build_id[:16]))
         problems = self.check_files(build)
         if problems:
-            raise StoreError(f"build {build.build_id[:16]} does not match its manifest: {'; '.join(problems[:3])}")
+            raise StoreError(say("hostbuild.store.manifest", build=build.build_id[:16],
+                                 problems=joined(problems[:3], by="semicolon")))
         from orchestrator.utils.atomic import write_private_exclusive as _write_private
         with self._lock(".lock", timeout=60):
             data = self._read_active()
@@ -405,7 +413,7 @@ class BuildStore:
         Retention keeps it, so switching back to bare metal or making the image again needs no new build. It never
         becomes the active build by this: a build verified only in the container is not started on this machine."""
         if build_id is not None and self.get(build_id) is None:
-            raise StoreError(f"there is no stored build {build_id[:16]}")
+            raise StoreError(say("hostbuild.store.unknown", build=build_id[:16]))
         from orchestrator.utils.atomic import write_private_exclusive as _write_private
         with self._lock(".lock", timeout=60):
             data = self._read_active()
@@ -414,7 +422,7 @@ class BuildStore:
             else:
                 stored = self.get(build_id)
                 if stored is None:   # removed since the check above
-                    raise StoreError(f"there is no stored build {build_id[:16]}")
+                    raise StoreError(say("hostbuild.store.unknown", build=build_id[:16]))
                 data["docker_build_id"] = stored.build_id
             _write_private(self.active_file, json.dumps(data))
 
@@ -488,10 +496,11 @@ class BuildStore:
         """Writes a tar.gz of build.json, manifest.json and bin/ (no logs: they hold local paths)."""
         build = self.get(build_id)
         if build is None:
-            raise StoreError(f"there is no stored build {build_id[:16]}")
+            raise StoreError(say("hostbuild.store.unknown", build=build_id[:16]))
         problems = self.check_files(build)
         if problems:
-            raise StoreError(f"build {build.build_id[:16]} does not match its manifest: {'; '.join(problems[:3])}")
+            raise StoreError(say("hostbuild.store.manifest", build=build.build_id[:16],
+                                 problems=joined(problems[:3], by="semicolon")))
         out = Path(out).absolute()
         out.parent.mkdir(parents=True, exist_ok=True)
         tmp = out.with_name(f".{out.name}.{secrets.token_hex(4)}.tmp")
@@ -516,9 +525,9 @@ class BuildStore:
         try:
             size = archive.stat().st_size
         except OSError as e:
-            raise StoreError(f"cannot read {archive.name}: {e.strerror or e}") from None
+            raise StoreError(say("hostbuild.import.unread", name=archive.name, why=e.strerror or e)) from None
         if size == 0 or size > MAX_IMPORT_BYTES or not archive.name.endswith((".tar.gz", ".tgz")):
-            raise StoreError(f"{archive.name} is not a build archive (a .tar.gz of at most 4 GiB)")
+            raise StoreError(say("hostbuild.import.no_archive", name=archive.name))
         _check_unpacked_size(archive)
         self.builds_dir.mkdir(parents=True, exist_ok=True)
         with self._lock():
@@ -528,7 +537,7 @@ class BuildStore:
                 try:
                     safe_extract_archive(archive, staging)
                 except Exception as e:
-                    raise StoreError(f"{archive.name} is unsafe or damaged: {e}") from None
+                    raise StoreError(say("hostbuild.import.damaged", name=archive.name, why=said_of(e))) from None
                 build, manifest = self._check_import(staging, pin, host)
                 existing = self.get(build["build_id"])
                 if existing is not None and not self.check_files(existing):
@@ -538,11 +547,11 @@ class BuildStore:
                         "built_by_origin": manifest.get("origin"), "files": sorted(manifest["files"]),
                         "plan": build["plan"]}  # checked above (its hash is the build ID); for the caller's checks
                 if not confirm(info):
-                    raise StoreError("the import was not confirmed; nothing was run or stored")
+                    raise StoreError(say("hostbuild.import.declined"))
                 report = verifier.verify(_import_checks(build["plan"], pin), staging / "bin", run_binaries=True,
                                          smoke_model=smoke_model, host_arch=host[1])
                 if not report.ok:
-                    raise StoreError(f"the imported build failed its verification: {report.summary()}")
+                    raise StoreError(say("hostbuild.import.failed", why=report.summary()))
                 manifest = dict(manifest)
                 manifest.update({"origin": "imported", "verification": report.as_dict(), "verified_at": _now(),
                                  "imported": {"at": _now(), "built_on": manifest.get("build_host"),
@@ -554,7 +563,7 @@ class BuildStore:
                 os.replace(staging, target)
                 stored = self.get(build["build_id"])
                 if stored is None:  # pragma: no cover - just written
-                    raise StoreError(f"the build in {target} could not be read back")
+                    raise StoreError(say("hostbuild.store.unread", path=target))
                 return stored
             finally:
                 if staging.exists():
@@ -566,61 +575,61 @@ class BuildStore:
         build = _read_stamp(staging / "build.json")
         manifest = _read_stamp(staging / "manifest.json")
         if build is None or manifest is None:
-            raise StoreError("the archive has no valid build.json and manifest.json of this framework")
+            raise StoreError(say("hostbuild.import.no_manifest"))
         bid = build.get("build_id")
         if not isinstance(bid, str) or not _RE_ID.fullmatch(bid) or manifest.get("build_id") != bid:
-            raise StoreError("the build ID of the archive is missing or inconsistent")
+            raise StoreError(say("hostbuild.import.id"))
         plan = build.get("plan")
         if not isinstance(plan, dict):
-            raise StoreError("build.json has no plan")
+            raise StoreError(say("hostbuild.import.no_plan"))
         try:
             parsed = BuildPlan.from_dict(plan)
         except PlanError as e:
-            raise StoreError(f"build.json has no valid plan: {e}") from None
+            raise StoreError(say("hostbuild.import.bad_plan", why=said_of(e))) from None
         source = plan.get("source") or {}
         if source.get("commit") != pin.commit:
-            raise StoreError(f"the build is of commit {str(source.get('commit'))[:12]}, but this framework is pinned "
-                             f"to {pin.commit[:12]}")
+            raise StoreError(say("hostbuild.import.commit", commit=str(source.get('commit'))[:12],
+                                 pinned=pin.commit[:12]))
         target = plan.get("target") or {}
         if (target.get("os"), target.get("arch")) != tuple(host):
-            raise StoreError(f"the build is for {target.get('os')}/{target.get('arch')}, this machine is "
-                             f"{host[0]}/{host[1]}")
+            raise StoreError(say("hostbuild.import.machine", os=target.get('os'), arch=target.get('arch'),
+                                 host_os=host[0], host_arch=host[1]))
         # The archive is unsigned, so what it says about itself is checked, not believed: the build ID must be the
         # hash of its plan (find() hands a stored build out by that ID), and the plan must be one this framework
         # makes (no download option, no subprocess support).
         if build_id_of(parsed.id_inputs()) != bid:
-            raise StoreError("the build ID of the archive is not the hash of its plan; the archive was changed")
+            raise StoreError(say("hostbuild.import.id_hash"))
         try:
             for index in range(len(parsed.steps)):
                 check_download_options(parsed.options(index))
         except PlanError as e:
-            raise StoreError(f"the plan of the build is not one this framework makes: {e}") from None
+            raise StoreError(say("hostbuild.import.foreign_plan", why=said_of(e))) from None
         files = manifest.get("files")
         links = manifest.get("links") or {}
         if not isinstance(files, dict) or not files or not isinstance(links, dict):
-            raise StoreError("the manifest lists no files")
+            raise StoreError(say("hostbuild.import.no_files"))
         allowed = {"build.json", "manifest.json", "bin"}
         top = {p.name for p in staging.iterdir()}
         if top - allowed:
-            raise StoreError(f"the archive holds more than a build: {', '.join(sorted(top - allowed))}")
+            raise StoreError(say("hostbuild.import.more", names=', '.join(sorted(top - allowed))))
         bin_dir = staging / "bin"
         present = {p.name: p for p in bin_dir.iterdir()} if bin_dir.is_dir() else {}
         for name in list(files) + list(links):
             if not isinstance(name, str) or not _RE_FILE.fullmatch(name):
-                raise StoreError(f"the manifest names an unsafe file {str(name)[:40]!r}")
+                raise StoreError(say("hostbuild.import.unsafe_name", name=repr(str(name)[:40])))
         if set(present) != set(files) | set(links):
-            raise StoreError("the files in bin/ are not exactly those of the manifest")
+            raise StoreError(say("hostbuild.import.bin"))
         for name, digest in files.items():
             path = present[name]
             if path.is_symlink() or not path.is_file() or not isinstance(digest, str) or sha256_file(path) != digest:
-                raise StoreError(f"{name} does not match the manifest (sha256)")
+                raise StoreError(say("hostbuild.import.hash", name=name))
         for name, target_name in links.items():
             path = present[name]
             if not path.is_symlink() or os.readlink(path) != target_name or target_name not in files:
-                raise StoreError(f"the link {name} does not match the manifest")
+                raise StoreError(say("hostbuild.import.link", name=name))
         for name in plan.get("verify", {}).get("binaries") or []:
             if name not in files:
-                raise StoreError(f"the build lacks {name}")
+                raise StoreError(say("hostbuild.import.lacks", name=name))
         return build, manifest
 
 
@@ -633,10 +642,10 @@ def _check_unpacked_size(archive: Path) -> None:
             for count, member in enumerate(tar, start=1):
                 total += max(0, member.size)
                 if count > MAX_IMPORT_MEMBERS or total > MAX_IMPORT_BYTES:
-                    raise StoreError(f"{archive.name} would unpack to more than a build (at most "
-                                     f"{MAX_IMPORT_MEMBERS} files and {MAX_IMPORT_BYTES // 1024 ** 2} MiB)")
+                    raise StoreError(say("hostbuild.import.too_big", name=archive.name, files=MAX_IMPORT_MEMBERS,
+                                         mib=MAX_IMPORT_BYTES // 1024 ** 2))
     except (tarfile.TarError, OSError, EOFError) as e:
-        raise StoreError(f"{archive.name} is unsafe or damaged: {e}") from None
+        raise StoreError(say("hostbuild.import.damaged", name=archive.name, why=said_of(e))) from None
 
 
 def _import_checks(plan: Mapping[str, Any], pin: LlamaCppSource) -> Dict[str, Any]:

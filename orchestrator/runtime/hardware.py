@@ -31,6 +31,7 @@ from pydantic import BaseModel
 from orchestrator.runtime.catalog import (GPU_BACKENDS, ModelEntry, RuntimeAsset, RuntimeCatalog, ServerDefaults,
                                           version_tuple)
 from orchestrator.runtime.profile import HardwareProfile, ProfileError, load_schema, parse_profile
+from orchestrator.utils.said import Number, joined, say
 
 GIB = 1024 ** 3
 MIB = 1024 ** 2
@@ -468,6 +469,10 @@ def model_fits(model: ModelEntry, hw: HardwareInfo, choice: Optional[BackendChoi
     return need <= usable, need, usable
 
 
+def _gib(value: float) -> Number:
+    return Number(f"{value:.1f}")
+
+
 def choose_model_tier(hw: HardwareInfo, catalog: RuntimeCatalog,
                       choice: Optional[BackendChoice] = None) -> Tuple[ModelEntry, str]:
     """First tier rule whose conditions hold and whose model fits, with the reason. The last rule (validated to
@@ -477,35 +482,34 @@ def choose_model_tier(hw: HardwareInfo, catalog: RuntimeCatalog,
     skipped: List[str] = []
     last = len(catalog.tier_rules) - 1
     for index, rule in enumerate(catalog.tier_rules):
-        why = []
+        why: List[str] = []
         if rule.min_vram_gib is not None:
             if vram is None or vram < rule.min_vram_gib:
                 continue
-            why.append(f"{vram:.1f} GiB GPU memory (>= {rule.min_vram_gib:g})")
+            why.append(say("localsrv.tier.vram_min", vram=_gib(vram), limit=Number(f"{rule.min_vram_gib:g}")))
         if rule.min_ram_gib is not None:
             if ram < rule.min_ram_gib:
                 continue
-            why.append(f"{ram:.1f} GiB RAM (>= {rule.min_ram_gib:g})")
+            why.append(say("localsrv.tier.ram_min", ram=_gib(ram), limit=Number(f"{rule.min_ram_gib:g}")))
         if rule.max_ram_gib is not None:
             if ram > rule.max_ram_gib:
                 continue
-            why.append(f"{ram:.1f} GiB RAM (<= {rule.max_ram_gib:g})")
+            why.append(say("localsrv.tier.ram_max", ram=_gib(ram), limit=Number(f"{rule.max_ram_gib:g}")))
         model = catalog.model(rule.tier)
         fits, need, usable = model_fits(model, hw, choice, catalog.server)
         if not fits and index < last:
-            note = f"{model.tier} needs {need / GIB:.1f} GiB, {usable / GIB:.1f} GiB usable"
+            note = say("localsrv.tier.skipped", tier=model.tier, need=_gib(need / GIB), usable=_gib(usable / GIB))
             if note not in skipped:
                 skipped.append(note)
             continue
         if not why:
-            gpu = f"{vram:.1f} GiB GPU memory" if vram is not None else "no dedicated GPU memory"
-            why.append(f"{ram:.1f} GiB RAM, {gpu}")
-        reason = f"{model.tier}: {', '.join(why)}"
+            why.append(say("localsrv.tier.plain", ram=_gib(ram), vram=_gib(vram)) if vram is not None else
+                       say("localsrv.tier.plain_no_gpu", ram=_gib(ram)))
+        reason = say("localsrv.tier.why", tier=model.tier, why=joined(why, by="comma"))
         if skipped:
-            reason += f" ({'; '.join(skipped)})"
+            reason = say("localsrv.tier.brackets", text=reason, more=joined(skipped, by="semicolon"))
         if not fits:
-            reason += (f"; even this model may not fit ({need / GIB:.1f} GiB needed, {usable / GIB:.1f} GiB "
-                       "usable): close other programs")
+            reason = say("localsrv.tier.tight", text=reason, need=_gib(need / GIB), usable=_gib(usable / GIB))
         return model, reason
     raise ValueError("No tier rule matched; the catalog needs a final rule without conditions.")
 
@@ -564,7 +568,7 @@ class CacheBudget(BaseModel):
     auto: Dict[str, Any] = {}
     soft_caps: Dict[str, int] = {}
     hard_limits: Dict[str, int] = {}
-    reasons: Dict[str, str] = {}
+    reasons: Dict[str, Any] = {}        # sentences (utils/said.py); Any, so pydantic keeps their keys
     over_soft_cap: List[str] = []
 
     def over_cap(self, key: str, value: Any) -> Optional[str]:
@@ -649,15 +653,14 @@ def local_budget(hw: HardwareInfo, model_bytes: int, kv_bytes_per_token: int, ct
     if _ram_in_use(hw, weights, kv_bytes_for(kv_bytes_per_token, "f16") * floor_ctx, choice) == 0:
         # A dedicated GPU holds the weights and the f16 KV cache: the boards' RAM rule does not apply (nothing of
         # the model is in RAM), so the cache keeps llama.cpp's f16.
-        auto_kind, auto_why = "f16", "f16 (automatic: the GPU holds the model and its KV cache)"
+        auto_kind, auto_why = "f16", say("localsrv.budget.kv_gpu")
     else:
         auto_kind, left_gib = kv_cache_default(hw.ram_total, model_bytes or None)
-        auto_why = (f"{auto_kind} (automatic, the boards' rule: {left_gib:g} GiB RAM left next to the model and the "
-                    "system reserve)")
+        auto_why = say("localsrv.budget.kv_auto", kind=auto_kind, left=Number(f"{left_gib:g}"))
     chosen_kind = str(saved.get("local_kv_cache") or "auto").strip().lower()
     if chosen_kind in KV_TYPE_FACTORS:
         kind = chosen_kind
-        reasons["local_kv_cache"] = f"{kind} (your setting)"
+        reasons["local_kv_cache"] = say("localsrv.budget.yours", value=kind)
     else:
         kind = auto_kind
         reasons["local_kv_cache"] = auto_why
@@ -673,28 +676,28 @@ def local_budget(hw: HardwareInfo, model_bytes: int, kv_bytes_per_token: int, ct
     chosen = _saved_number("local_cache_ram_mib", saved)
     if chosen is None:
         ram = auto_ram
-        reasons["local_cache_ram_mib"] = (
-            f"{ram} MiB (automatic: an eighth of the RAM, {low} to {high} MiB, and at most half of the {room} MiB free "
-            "RAM left next to the model, its context and the system's margin"
-            + ("; too little is left, so the prompt cache is off)" if ram == 0 else ")"))
+        reasons["local_cache_ram_mib"] = say(
+            "localsrv.budget.ram_auto" if ram else "localsrv.budget.ram_off", ram=ram, low=low, high=high, room=room)
     elif chosen > hard_ram:
         ram = int(hard_ram)
-        reasons["local_cache_ram_mib"] = (f"{ram} MiB (your {int(chosen)} MiB is above this computer's hard limit of "
-                                          f"{hard_ram} MiB)")
+        reasons["local_cache_ram_mib"] = say("localsrv.budget.ram_capped", ram=ram, chosen=int(chosen),
+                                             hard=hard_ram)
     else:
         ram = int(chosen)
-        reasons["local_cache_ram_mib"] = f"{ram} MiB (your setting)"
+        reasons["local_cache_ram_mib"] = say("localsrv.budget.yours", value=f"{ram} MiB")
     keep_n = _saved_number("local_cache_keep_minutes", saved)
     if keep_n is None:
         keep = int(keep_minutes_default)
-        reasons["local_cache_keep_minutes"] = (f"{keep} minutes (automatic)" if keep
-                                               else "never unloaded (automatic)")
+        reasons["local_cache_keep_minutes"] = say(
+            "localsrv.budget.automatic", value=say("localsrv.budget.minutes", count=keep) if keep
+            else say("localsrv.budget.never"))
     elif keep_n == NEVER:
         keep = 0
-        reasons["local_cache_keep_minutes"] = "never unloaded (your setting)"
+        reasons["local_cache_keep_minutes"] = say("localsrv.budget.yours", value=say("localsrv.budget.never"))
     else:
         keep = int(min(keep_n, KEEP_MINUTES_HARD_LIMIT))
-        reasons["local_cache_keep_minutes"] = f"{keep} minutes (your setting)"
+        reasons["local_cache_keep_minutes"] = say("localsrv.budget.yours",
+                                                  value=say("localsrv.budget.minutes", count=keep))
     budget = CacheBudget(
         ram_mib=ram, keep_minutes=keep, kv_cache=kind,
         auto={"local_cache_ram_mib": auto_ram, "local_cache_keep_minutes": int(keep_minutes_default),

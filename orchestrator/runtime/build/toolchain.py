@@ -26,6 +26,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from orchestrator.runtime.build.recipe import ToolchainInfo
 from orchestrator.runtime.hardware import normalize_platform
 from orchestrator.runtime.hardware_probe import compiler_id
+from orchestrator.utils.said import say
 
 MIB = 1024 ** 2
 # The executor passes several targets to one `cmake --build --target a b` call (CMake 3.15); llama.cpp at the pin needs
@@ -70,7 +71,7 @@ class DetectedToolchain:
     def tool(self, name: str) -> str:
         path = self.tools.get(name)
         if not path:
-            raise ToolchainError(f"{name} was not found on this machine")
+            raise ToolchainError(say("hostbuild.tool.none", name=name))
         return path
 
     def summary(self) -> str:
@@ -204,8 +205,7 @@ def detect_toolchain(*, run: Optional[ToolRunner] = None, which: Optional[Which]
     which = which or shutil.which
     os_name, arch = normalize_platform(system, machine)
     if os_name not in ("linux", "windows", "macos") or arch not in ("x86_64", "arm64"):
-        raise ToolchainError(f"there is no llama.cpp build plan for {os_name}/{arch} (linux, windows, macos on "
-                             "x86_64 or arm64)")
+        raise ToolchainError(say("hostbuild.tool.no_plan", os=os_name, arch=arch))
     cpus, ram = resources if resources is not None else host_resources()
     problems: List[str] = []
     notes: List[str] = []
@@ -227,16 +227,16 @@ def detect_toolchain(*, run: Optional[ToolRunner] = None, which: Optional[Which]
         rc, out, _err = run([found["cmake"], "--version"], TOOL_TIMEOUT, None)
         cmake = parse_cmake_version(out) if rc == 0 else None
     if cmake is None:
-        problems.append("CMake was not found (install cmake, 3.15 or newer)")
+        problems.append(say("hostbuild.tool.cmake"))
         tools.pop("cmake", None)
     elif _version_tuple(cmake) < CMAKE_MIN:
-        problems.append(f"CMake {cmake} is too old; the build needs {'.'.join(map(str, CMAKE_MIN))} or newer")
+        problems.append(say("hostbuild.tool.cmake_old", found=cmake, needed='.'.join(map(str, CMAKE_MIN))))
     if found["ninja"]:
         rc, out, _err = run([found["ninja"], "--version"], TOOL_TIMEOUT, None)
         if rc != 0 or parse_plain_version(out) is None:
             tools.pop("ninja", None)
     if "ninja" not in tools:
-        problems.append("Ninja was not found (install ninja-build)")
+        problems.append(say("hostbuild.tool.ninja"))
 
     compiler = None
     ids: List[Optional[str]] = []
@@ -248,20 +248,19 @@ def detect_toolchain(*, run: Optional[ToolRunner] = None, which: Optional[Which]
         else:
             ids.append(None)
     if ids[0] is None or ids[1] is None:
-        problems.append("no C and C++ compiler found (install build-essential, or gcc and g++)")
+        problems.append(say("hostbuild.tool.compiler"))
         tools.pop("cc", None)
         tools.pop("cxx", None)
     elif ids[0].split("-")[0] != ids[1].split("-")[0]:
-        problems.append(f"cc ({ids[0]}) and c++ ({ids[1]}) are different compilers; make them the same family")
+        problems.append(say("hostbuild.tool.families", cc=ids[0], cxx=ids[1]))
     else:
         compiler = ids[1]
         if compiler.split("-")[0] not in ("gcc", "clang"):
-            problems.append(f"{compiler} is not a compiler for a native Linux build (GCC or Clang)")
+            problems.append(say("hostbuild.tool.unfit", compiler=compiler))
             compiler = None
 
     if os_name != "linux":
-        problems.append(f"this machine runs {os_name}: native builds there come with later work packages (Windows, "
-                        "macOS); build on Linux or import a build")
+        problems.append(say("hostbuild.tool.other_os", os=os_name))
 
     expansion: Optional[str] = None
     openmp: Optional[bool] = None

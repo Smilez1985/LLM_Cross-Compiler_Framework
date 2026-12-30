@@ -54,6 +54,7 @@ and kv_cache_args() writes it out for the systemd unit and the start command the
 import os
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from orchestrator.utils.said import say
 
 FORBIDDEN_FLAGS = frozenset({
     "--tools", "--tools-runtime", "-ag", "--agent", "--mcp-servers-config", "--mcp-servers-json",
@@ -149,10 +150,10 @@ def check_whisper_command(args: Sequence[str]) -> None:
     names = [option_name(a) for a in args]
     bad = sorted({n for n in names if n in WHISPER_FORBIDDEN_FLAGS})
     if bad:
-        raise PolicyError(f"Refusing to start whisper-server with {bad}")
+        raise PolicyError(say("rtmode.policy.whisper", options=bad))
     hosts = [args[i + 1] for i, n in enumerate(names) if n == "--host" and i + 1 < len(args)]
     if hosts != [LOOPBACK] or names.count("--host") != 1:
-        raise PolicyError(f"whisper-server listens on {LOOPBACK} only (exactly one --host {LOOPBACK})")
+        raise PolicyError(say("rtmode.policy.whisper_host", host=LOOPBACK))
 
 
 class PolicyError(ValueError):
@@ -165,7 +166,7 @@ def kv_cache_args(kind: Optional[str]) -> List[str]:
     if kind in (None, "f16"):
         return []
     if kind not in KV_CACHE_TYPES:
-        raise PolicyError(f"the KV-cache type must be one of {', '.join(KV_CACHE_TYPES)}")
+        raise PolicyError(say("rtmode.policy.kv", known=', '.join(KV_CACHE_TYPES)))
     return ["-ctk", kind, "-ctv", kind]
 
 
@@ -190,7 +191,7 @@ def check_command(cmd: Sequence[str]) -> None:
     """Raises PolicyError when the command line holds a forbidden option."""
     bad = forbidden_in(cmd)
     if bad:
-        raise PolicyError(f"Refusing to start llama-server with {bad}")
+        raise PolicyError(say("rtmode.policy.llama", options=bad))
 
 
 def server_env(base: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
@@ -235,7 +236,7 @@ def server_tools_check_command(server: Path, missing_model: Path, port: int, key
     """The command of the build verification's --tools check on this machine (tools_check_args), refused when the
     model path exists."""
     if Path(missing_model).exists():
-        raise PolicyError("the --tools check needs a model path that does not exist")
+        raise PolicyError(say("rtmode.policy.tools_model"))
     return tools_check_args(str(server), str(missing_model), port, str(key_file))
 
 
@@ -264,9 +265,9 @@ def check_server_command(cmd: Sequence[str]) -> None:
     check_command(cmd)
     hosts = _values(cmd, "--host")
     if hosts != [LOOPBACK]:
-        raise PolicyError(f"llama-server must listen on {LOOPBACK} only (found --host {hosts or 'missing'})")
+        raise PolicyError(say("rtmode.policy.host", host=LOOPBACK, found=hosts or 'missing'))
     if len(_values(cmd, "--port")) != 1:
-        raise PolicyError("llama-server needs exactly one --port")
+        raise PolicyError(say("rtmode.policy.port"))
     _check_key_file_and_fixed(cmd)
 
 
@@ -274,11 +275,11 @@ def _check_key_file_and_fixed(cmd: Sequence[str]) -> None:
     """The rules every server command line shares: exactly one --api-key-file and every option of SERVER_FIXED."""
     keys = _values(cmd, "--api-key-file")
     if len(keys) != 1 or not keys[0]:
-        raise PolicyError("llama-server needs exactly one --api-key-file (the key is never given on the command line)")
+        raise PolicyError(say("rtmode.policy.key"))
     names = {option_name(a) for a in list(cmd)[1:]}
     missing = [opt for opt in SERVER_FIXED if opt not in names]
     if missing:
-        raise PolicyError(f"llama-server must be started with {', '.join(missing)}")
+        raise PolicyError(say("rtmode.policy.missing", options=', '.join(missing)))
 
 
 # --- Ditto's server in a container -------------------------------------------------------------------------------------
@@ -296,10 +297,9 @@ def check_container_server_command(cmd: Sequence[str]) -> None:
     check_command(cmd)
     hosts = _values(cmd, "--host")
     if hosts != [CONTAINER_HOST]:
-        raise PolicyError(f"llama-server in Ditto's container listens on {CONTAINER_HOST} inside the container only "
-                          f"(found --host {hosts or 'missing'})")
+        raise PolicyError(say("rtmode.policy.container_host", host=CONTAINER_HOST, found=hosts or 'missing'))
     if _values(cmd, "--port") != [str(CONTAINER_PORT)]:
-        raise PolicyError(f"llama-server in Ditto's container needs exactly one --port {CONTAINER_PORT}")
+        raise PolicyError(say("rtmode.policy.container_port", port=CONTAINER_PORT))
     _check_key_file_and_fixed(cmd)
 
 
@@ -321,11 +321,11 @@ def check_publish(ports: Mapping[str, object]) -> None:
     want = f"{CONTAINER_PORT}/tcp"
     if set(ports) != {want}:
         found = ", ".join(sorted(map(str, ports))) or "none"
-        raise PolicyError(f"Ditto's container publishes only {want} (found {found})")
+        raise PolicyError(say("rtmode.policy.publish", wanted=want, found=found))
     binding = ports[want]
     if not (isinstance(binding, tuple) and len(binding) == 2 and binding[0] == LOOPBACK
             and isinstance(binding[1], int) and 0 < binding[1] < 65536):
-        raise PolicyError(f"Ditto's container port is published on {LOOPBACK} with a fixed port only")
+        raise PolicyError(say("rtmode.policy.publish_host", host=LOOPBACK))
 
 
 def server_command(server: Path, model: Path, *, port: int, key_file: Path, alias: str,

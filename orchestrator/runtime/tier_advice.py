@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from orchestrator.utils.said import Number, joined, say
+
 SCHEMA = "llm-framework.tier-check/1"
 RECORD_FILE = "tier_checks.json"
 VERDICTS = ("passed", "usable", "failed")
@@ -54,30 +56,32 @@ def verdict(tokens_s: Optional[float], kld: Optional[float]) -> str:
 
 def numbers_text(record: Dict[str, Any]) -> str:
     """'9.4 tokens/s, KLD 0.0312 ± 0.0011, top-1 91.0 %' (what was measured)."""
-    parts = []
+    parts: List[str] = []
     if record.get("tokens_s") is not None:
-        parts.append(f"{float(record['tokens_s']):.1f} tokens/s")
+        parts.append(say("localsrv.measured.speed", speed=Number(f"{float(record['tokens_s']):.1f}")))
     if record.get("kld") is not None:
         unc = record.get("kld_unc")
-        parts.append(f"KLD {float(record['kld']):.4f}" + (f" ± {float(unc):.4f}" if unc is not None else ""))
+        kld = Number(f"{float(record['kld']):.4f}")
+        parts.append(say("localsrv.measured.kld", kld=kld) if unc is None else
+                     say("localsrv.measured.kld_unc", kld=kld, unc=Number(f"{float(unc):.4f}")))
     if record.get("top1") is not None:
-        parts.append(f"top-1 {float(record['top1']):.1f} %")
-    return ", ".join(parts) or "nothing measured"
+        parts.append(say("localsrv.measured.top1", share=Number(f"{float(record['top1']):.1f}")))
+    return joined(parts, by="comma") or say("localsrv.measured.nothing")
 
 
 def failure_reasons(record: Dict[str, Any]) -> List[str]:
     """Why a record failed, each with the number and the threshold."""
     from orchestrator.Core.tuning import KLD_FLOOR, SPEED_FLOOR
-    out = []
+    out: List[str] = []
     speed, kld = record.get("tokens_s"), record.get("kld")
     if speed is None:
-        out.append("its speed could not be measured")
+        out.append(say("localsrv.measured.no_speed"))
     elif float(speed) < SPEED_FLOOR:
-        out.append(f"{float(speed):.1f} tokens/s, at least {SPEED_FLOOR:g} needed")
+        out.append(say("localsrv.measured.slow", speed=Number(f"{float(speed):.1f}"), limit=Number(f"{SPEED_FLOOR:g}")))
     if kld is None:
-        out.append("its KLD could not be measured")
+        out.append(say("localsrv.measured.no_kld"))
     elif float(kld) > KLD_FLOOR:
-        out.append(f"KLD {float(kld):.4f}, at most {KLD_FLOOR:.2f}")
+        out.append(say("localsrv.measured.far", kld=Number(f"{float(kld):.4f}"), limit=Number(f"{KLD_FLOOR:.2f}")))
     return out
 
 
@@ -251,24 +255,19 @@ class TierAdvice:
         return measure_command(self.model.tier) if self.state in ("candidate", "failed") else None
 
     def text(self) -> str:
-        """The advice in one English paragraph (`why` of choose_tier, every surface's line)."""
+        """The advice in one paragraph (`why` of choose_tier, every surface's line; utils/said.py)."""
         tier = self.model.tier
         if self.state == "recommended":
             if self.gated and self.record:
-                return f"{self.rule_why}; passed the measurement on this computer ({numbers_text(self.record)})"
+                return say("localsrv.advice.passed", why=self.rule_why, numbers=numbers_text(self.record))
             return self.rule_why
         if self.state == "usable":
-            return (f"{self.rule_why}; usable, not good: measured on this computer {numbers_text(self.record or {})} "
-                    "(good up to KLD 0.05, usable up to 0.10)")
+            return say("localsrv.advice.usable", why=self.rule_why, numbers=numbers_text(self.record or {}))
         if self.state == "failed":
-            return (f"{tier} failed the measurement on this computer: {'; '.join(failure_reasons(self.record or {}))}. "
-                    "It is not offered to Ditto; use a cloud provider, or choose a tier by name. "
-                    f"(Tier rule: {self.rule_why}.)")
-        stale = (" Its earlier measurement was made on another computer, with another file or llama.cpp build, and "
-                 "no longer counts." if self.stale else "")
-        return (f"{tier} is only a candidate to evaluate: a 2-bit model is offered to Ditto only after it passed the "
-                f"measurement on this computer. Evaluate it first: {measure_command(tier)}. Until then use a cloud "
-                f"provider, or choose a tier by name.{stale} (Tier rule: {self.rule_why}.)")
+            return say("localsrv.advice.failed", tier=tier, why=self.rule_why,
+                       reasons=joined(failure_reasons(self.record or {}), by="semicolon"))
+        return say("localsrv.advice.candidate", tier=tier, why=self.rule_why, command=measure_command(tier),
+                   stale=say("localsrv.advice.stale") if self.stale else "")
 
     def facts(self) -> Dict[str, Any]:
         """Numbers and words for an AI caller, never a path."""
@@ -301,10 +300,9 @@ def start_notice(model: Any, view: RecordView) -> Optional[str]:
     if not getattr(model, "needs_eval", False) or view.verdict in ("passed", "usable"):
         return None
     if view.verdict == "failed":
-        return (f"{model.tier} failed the measurement on this computer ({'; '.join(failure_reasons(view.valid or {}))});"
-                " it runs because you chose it by name.")
-    return (f"{model.tier} is not evaluated on this computer; it runs because you chose it by name. Evaluate it: "
-            f"{measure_command(model.tier)}")
+        return say("localsrv.notice.failed", tier=model.tier,
+                   reasons=joined(failure_reasons(view.valid or {}), by="semicolon"))
+    return say("localsrv.notice.unmeasured", tier=model.tier, command=measure_command(model.tier))
 
 
 __all__ = ["Fingerprint", "RECORD_FILE", "RecordView", "SCHEMA", "STATES", "TierAdvice", "TierChecks", "VERDICTS",

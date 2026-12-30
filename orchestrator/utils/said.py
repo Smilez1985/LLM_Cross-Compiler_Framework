@@ -29,14 +29,16 @@ class Number(str):
     """A number written the English way ("1.5") that German shows with its comma: "1.875" would read as 1875 there."""
 
 
-def joined(parts: Iterable[str]) -> str:
-    """Several sentences one after another as one, which keeps the keys of each ("" for none)."""
+def joined(parts: Iterable[str], by: str = "") -> str:
+    """Several sentences one after another as one, which keeps the keys of each ("" for none); `by`: "" (a space
+    between them), "comma" or "semicolon"."""
+    key = f"said.joined_{by}" if by else "said.joined"
     kept = [part for part in parts if part]
     if not kept:
         return ""
     text = kept[0]
     for part in kept[1:]:
-        text = say("said.joined", first=text, more=part)
+        text = say(key, first=text, more=part)
     return text
 
 

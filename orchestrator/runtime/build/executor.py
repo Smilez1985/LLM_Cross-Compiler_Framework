@@ -43,6 +43,7 @@ from orchestrator.runtime.build.toolchain import DetectedToolchain, host_resourc
 from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.sandbox import container_sandbox, hand_over, sandbox_user
 from orchestrator.utils import step_limits as _step_limits
+from orchestrator.utils.said import joined, said_of, say
 
 BUILDER_DOCKERFILE = Path(__file__).resolve().with_name("builder.Dockerfile")
 BUILDER_LABEL = "org.llm-framework.builder"
@@ -237,7 +238,7 @@ class DockerEngine(ContainerEngine):
         try:
             self.client().ping()
         except Exception as e:
-            return f"the Docker daemon is not reachable ({type(e).__name__})"
+            return say("hostbuild.build.docker", error=type(e).__name__)
         return None
 
     def image_exists(self, tag: str) -> bool:
@@ -257,7 +258,7 @@ class DockerEngine(ContainerEngine):
                     out.write(str(chunk["stream"]))
                 if "error" in chunk:
                     out.write(str(chunk["error"]) + "\n")
-                    raise BuildError(f"the builder image could not be built: {str(chunk['error'])[:300]}", log)
+                    raise BuildError(say("hostbuild.build.image", why=str(chunk['error'])[:300]), log)
 
     def run(self, image: str, command: Sequence[str], *, mounts: Sequence[Mount], env: Mapping[str, str],
             options: Mapping[str, Any], log: Path, timeout: Any, stop: Optional[threading.Event] = None) -> int:
@@ -366,30 +367,28 @@ class BuildExecutor:
         try:
             BuildExecutor._check_plan(plan)
         except BuildError as e:
-            return str(e)
+            return said_of(e)
         return None
 
     @staticmethod
     def _check_plan(plan: BuildPlan) -> None:
         if not _RE_BUILD_ID.fullmatch(plan.build_id or ""):
-            raise BuildError("the plan has no build ID")
+            raise BuildError(say("hostbuild.build.no_id"))
         if plan.target.get("os") != "linux":
-            raise BuildError(f"{plan.target.get('os')} builds come with a later work package (Windows, macOS); this "
-                             "executor builds Linux binaries")
+            raise BuildError(say("hostbuild.build.other_os", os=plan.target.get('os')))
         if len(plan.steps) != 1:
-            raise BuildError("plans with more than one build step (Windows CUDA) are not run here")
+            raise BuildError(say("hostbuild.build.steps"))
         if plan.backend not in ("cpu", "vulkan"):
-            raise BuildError(f"{plan.backend} builds need the toolkit provisioning of a later work package; build the "
-                             "CPU variant now")
+            raise BuildError(say("hostbuild.build.toolkit", backend=plan.backend))
         if plan.builder.get("base") == "target-image":
-            raise BuildError("conversion tools are built inside the target's toolchain image, not by this executor")
+            raise BuildError(say("hostbuild.build.conversion"))
         if plan.builder.get("prebuilt"):
-            raise BuildError("builds in a prebuilt NVIDIA image come with the CUDA work package")
+            raise BuildError(say("hostbuild.build.nvidia"))
         try:
             from orchestrator.runtime.build.projects import project_of
             check_download_options(plan.options(), project=project_of(plan).name)
         except PlanError as e:
-            raise BuildError(f"refusing the plan: {e}") from None
+            raise BuildError(say("hostbuild.build.refused", why=said_of(e))) from None
 
     @staticmethod
     def _prepare(work: Path) -> Dict[str, Path]:
@@ -398,7 +397,7 @@ class BuildExecutor:
         for path in dirs.values():
             path.mkdir(parents=True, exist_ok=True)
         if any(dirs["bin"].iterdir()):
-            raise BuildError(f"{dirs['bin']} is not empty; every build starts in a new folder")
+            raise BuildError(say("hostbuild.build.not_empty", folder=dirs['bin']))
         return dirs
 
     def _finish_configure(self, log: Path, plan: Optional[BuildPlan] = None,
@@ -409,8 +408,7 @@ class BuildExecutor:
             text = ""
         fetched = check_configure_log(text)
         if fetched:
-            raise BuildError("configure tried to fetch or download something, which a build must never do: "
-                             + " | ".join(fetched[:3]), log)
+            raise BuildError(say("hostbuild.build.fetched", lines=" | ".join(fetched[:3])), log)
         if plan is not None and build_dir is not None and plan.steps[0].option("GGML_OPENMP") == "ON":
             # ggml only warns "OpenMP not found" and builds without it (ggml/src/CMakeLists.txt:339-348): the
             # binaries would then not be the ones the build ID names.
@@ -419,9 +417,7 @@ class BuildExecutor:
             except OSError:
                 cache = ""
             if re.search(r"^GGML_OPENMP_ENABLED:INTERNAL=OFF\s*$", cache, re.M):
-                raise BuildError("the plan builds with OpenMP, but CMake found no OpenMP runtime (Clang needs libomp, "
-                                 "GCC libgomp); install it, or detect the toolchain again so the plan switches "
-                                 "OpenMP off", log)
+                raise BuildError(say("hostbuild.build.openmp"), log)
 
     def build(self, plan: BuildPlan, *, source: Path, work: Path, jobs: Optional[int] = None,
               toolchain: Optional[DetectedToolchain] = None, ccache_dir: Optional[Path] = None) -> BuildResult:
@@ -431,7 +427,7 @@ class BuildExecutor:
         source = Path(source).resolve()
         if not (source / "CMakeLists.txt").is_file():
             from orchestrator.runtime.build.projects import project_of
-            raise BuildError(f"{source} is not a {project_of(plan).name} source tree")
+            raise BuildError(say("hostbuild.build.tree", path=source, project=project_of(plan).name))
         if jobs is None:
             cpus, ram = (toolchain.cpus, toolchain.ram_available_mib) if toolchain is not None else host_resources()
             jobs = parallel_jobs(cpus, ram, self.per_job_mib(plan.backend))
@@ -441,13 +437,13 @@ class BuildExecutor:
         kind = plan.builder.get("kind")
         if kind == "native":
             if plan.placement not in ("native", "on-device"):
-                raise BuildError(f"a {plan.placement} plan does not run natively here")
+                raise BuildError(say("hostbuild.build.placement", placement=plan.placement))
             self._native(plan, source, dirs, jobs, toolchain, ccache_dir)
             image = None
         elif kind == "container":
             image = self._container(plan, source, dirs, jobs)
         else:
-            raise BuildError(f"unknown builder {kind!r}")
+            raise BuildError(say("hostbuild.build.builder", kind=repr(kind)))
         files, links = self._collect(plan, dirs["build"] / "bin", dirs["bin"], dirs["logs"] / "build.log")
         return BuildResult(build_id=plan.build_id, work=Path(work), bin_dir=dirs["bin"], files=files, links=links,
                            duration_s=round(time.monotonic() - started, 1), jobs=jobs, placement=plan.placement,
@@ -458,23 +454,23 @@ class BuildExecutor:
     def _native(self, plan: BuildPlan, source: Path, dirs: Dict[str, Path], jobs: int,
                 toolchain: Optional[DetectedToolchain], ccache_dir: Optional[Path]) -> None:
         if toolchain is None:
-            raise BuildError("a native build needs the detected toolchain")
+            raise BuildError(say("hostbuild.build.toolchain"))
         if not toolchain.native_ready:
-            raise BuildError("no native build on this machine: " + "; ".join(toolchain.problems))
+            raise BuildError(say("hostbuild.build.no_native", problems=joined(toolchain.problems, by="semicolon")))
         info = toolchain.info
         if (info.host_os, info.host_arch) != (plan.target.get("os"), plan.target.get("arch")):
-            raise BuildError(f"the plan is for {plan.target.get('os')}/{plan.target.get('arch')}, this machine is "
-                             f"{info.host_os}/{info.host_arch}")
+            raise BuildError(say("hostbuild.build.machine", os=plan.target.get('os'), arch=plan.target.get('arch'),
+                                 host_os=info.host_os, host_arch=info.host_arch))
         planned = plan.toolchain.get("compiler")
         if planned != info.compiler:
-            raise BuildError(f"the plan was made for {planned or 'an unknown compiler'}, but this machine has "
-                             f"{info.compiler}: plan the build again (the build ID names the compiler)")
+            raise BuildError(say("hostbuild.build.compiler", planned=planned or say("hostbuild.build.unknown_compiler"),
+                                 found=info.compiler))
         native = plan.toolchain.get("native") or {}
         if native.get("expansion") and native.get("expansion") != info.native_expansion:
-            raise BuildError("-march/-mcpu=native expands differently than when the build was planned: plan it again")
+            raise BuildError(say("hostbuild.build.native_flags"))
         step = plan.steps[0]
         if step.toolchain_file:
-            raise BuildError("a native build has no toolchain file")
+            raise BuildError(say("hostbuild.build.toolchain_file"))
         tool_dirs: List[str] = []
         for name in ("cmake", "ninja", "cc", "cxx", "ccache"):
             if name in toolchain.tools:
@@ -486,7 +482,7 @@ class BuildExecutor:
                "CC": toolchain.tool("cc"), "CXX": toolchain.tool("cxx")}
         if step.option("GGML_CCACHE") == "ON":
             if not ccache_dir:
-                raise BuildError("the plan uses ccache, but no ccache folder was given")
+                raise BuildError(say("hostbuild.build.ccache"))
             Path(ccache_dir).mkdir(parents=True, exist_ok=True)
             env["CCACHE_DIR"] = str(ccache_dir)
         cmake = toolchain.tool("cmake")
@@ -506,22 +502,22 @@ class BuildExecutor:
         self.say(f"{name}: {' '.join(Path(argv[0]).name if i == 0 else a for i, a in enumerate(argv[:6]))} ...")
         rc = self.runner(list(argv), dirs["build"], env, log, timeout)
         if rc != 0:
-            raise BuildError(f"{name} failed (exit {rc}):\n{_tail(log)}", log)
+            raise BuildError(say("hostbuild.build.step", name=name, code=rc, output=_tail(log)), log)
 
     # --- container ---
     def _container(self, plan: BuildPlan, source: Path, dirs: Dict[str, Path], jobs: int) -> str:
         engine = self.engine
         if engine is None:
-            raise BuildError("a container build needs Docker")
+            raise BuildError(say("hostbuild.build.needs_docker"))
         reason = engine.unavailable()
         if reason:
-            raise BuildError(f"no container build: {reason}. Start Docker, or build natively")
+            raise BuildError(say("hostbuild.build.no_container", why=reason))
         base_image = str(plan.builder.get("image") or "")
         if not _RE_IMAGE.fullmatch(base_image):
-            raise BuildError("the builder base must be pinned by digest")
+            raise BuildError(say("hostbuild.build.digest"))
         tag = builder_image_tag(plan, self.dockerfile)
         if not engine.image_exists(tag):
-            self.say(f"building the builder image {tag} (from {base_image.split('@')[0]}, pinned by digest) ...")
+            self.say(say("rtmode.log.builder_image", tag=tag, base=base_image.split('@')[0]))
             with tempfile.TemporaryDirectory(prefix="llm-builder-ctx-") as ctx:
                 shutil.copyfile(self.dockerfile, Path(ctx) / "Dockerfile")
                 args = {"BASE": base_image, "LIBC": str(plan.builder.get("libc") or "glibc"),
@@ -536,7 +532,7 @@ class BuildExecutor:
         hand_over(dirs["build"].parent, user)
         options = container_sandbox(user, working_dir="/work", pids_limit=self.pids_limit, mem_limit=self.mem_limit)
         if options.get("network_mode") != "none":  # pragma: no cover - guarded by the sandbox module's tests
-            raise BuildError("the build container must have no network")
+            raise BuildError(say("hostbuild.build.network"))
         # Only the folders the build writes are writable (each one a mount point the container cannot replace with a
         # link); bin/ and logs/ of the work folder, which the host fills, are not in the container at all.
         mounts = [Mount(source, "/src", True), Mount(config, "/work/config", True),
@@ -565,14 +561,13 @@ class BuildExecutor:
         (`gcc -print-file-name`), so the copy matches the build, also for a cross toolchain."""
         step = plan.steps[0]
         if step.compiler != "gcc":
-            raise BuildError(f"runtime libraries come from a GCC toolchain; this plan builds with {step.compiler}")
+            raise BuildError(say("hostbuild.build.gcc", compiler=step.compiler))
         compiler = f"{plan.target.get('triple')}-gcc" if step.toolchain_file else "gcc"
         log = dirs["logs"] / "runtime-libs.log"
         for lib in libs:
             if lib not in RUNTIME_LIBS:
-                raise BuildError(f"the plan asks for the runtime library {str(lib)[:40]!r}, which is not one this "
-                                 "executor copies")
-            self.say(f"copying {lib} from the builder's toolchain ...")
+                raise BuildError(say("hostbuild.build.lib", lib=repr(str(lib)[:40])))
+            self.say(say("rtmode.log.copying", lib=lib))
             rc = engine.run(image, [compiler, f"-print-file-name={lib}"], mounts=mounts, env=env, options=options,
                             log=log, timeout=120)
             try:
@@ -581,21 +576,20 @@ class BuildExecutor:
                 found = ""
             # Without the library GCC prints just its name back; anything but an absolute path to it is refused.
             if rc != 0 or not _RE_CONTAINER_PATH.fullmatch(found) or found.rsplit("/", 1)[-1] != lib:
-                raise BuildError(f"the builder image's toolchain has no {lib} (the OpenMP runtime for the target's "
-                                 "C library); build the builder image again", log)
+                raise BuildError(say("hostbuild.build.image_lib", lib=lib), log)
             rc = engine.run(image, ["cp", "-L", found, f"/work/build/bin/{lib}"], mounts=mounts, env=env,
                             options=options, log=log, timeout=120)
             if rc != 0:
-                raise BuildError(f"{lib} could not be copied out of the builder image (exit {rc})", log)
+                raise BuildError(say("hostbuild.build.lib_copy", lib=lib, code=rc), log)
 
     def _container_step(self, name: str, engine: ContainerEngine, image: str, command: Sequence[str],
                         mounts: Sequence[Mount], env: Mapping[str, str], options: Mapping[str, Any],
                         dirs: Dict[str, Path], timeout: Any) -> None:
         log = dirs["logs"] / f"{name}.log"
-        self.say(f"{name} in the builder container (no network) ...")
+        self.say(say("rtmode.log.step", name=name))
         rc = engine.run(image, command, mounts=mounts, env=env, options=options, log=log, timeout=timeout)
         if rc != 0:
-            raise BuildError(f"{name} failed in the builder container (exit {rc}):\n{_tail(log)}", log)
+            raise BuildError(say("hostbuild.build.container_step", name=name, code=rc, output=_tail(log)), log)
 
     def _check_container_compiler(self, plan: BuildPlan, engine: ContainerEngine, image: str,
                                   mounts: Sequence[Mount], env: Mapping[str, str], options: Mapping[str, Any],
@@ -617,10 +611,10 @@ class BuildExecutor:
         except (OSError, IndexError):
             found = ""
         if rc != 0 or not re.fullmatch(r"\d+(\.\d+){0,3}", found):
-            raise BuildError(f"the builder image has no working {compiler} (exit {rc})", log)
+            raise BuildError(say("hostbuild.build.image_compiler", compiler=compiler, code=rc), log)
         if found.split(".")[:len(str(want).split("."))] != str(want).split("."):
-            raise BuildError(f"the builder image has GCC {found}, but the catalog names GCC {want} for "
-                             f"{plan.builder.get('base')}; the build ID would not describe the build", log)
+            raise BuildError(say("hostbuild.build.image_gcc", found=found, wanted=want,
+                                 base=plan.builder.get('base')), log)
 
     # --- outputs ---
     @staticmethod
@@ -632,16 +626,15 @@ class BuildExecutor:
         # a link would hand the host files from outside the build, for example programs from a folder on PATH.
         root = built.parent
         if root.is_symlink() or built.is_symlink() or (built.exists() and built.resolve().parent != root.resolve()):
-            raise BuildError("the build's bin folder is a link that leads outside the build folder; nothing was "
-                             "collected", log)
+            raise BuildError(say("hostbuild.build.bin_link"), log)
         if out.is_symlink() or not out.is_dir():
-            raise BuildError(f"{out} is not a plain folder", log)
+            raise BuildError(say("hostbuild.build.bin_plain", path=out), log)
         if not built.is_dir():
-            raise BuildError("the build produced no bin folder", log)
+            raise BuildError(say("hostbuild.build.no_bin"), log)
         for name in plan.targets:
             src = built / name
             if src.is_symlink() or not src.is_file():
-                raise BuildError(f"the build did not produce {name}", log)
+                raise BuildError(say("hostbuild.build.not_made", name=name), log)
         for src in sorted(built.iterdir()):
             wanted = src.name in plan.targets or _RE_SHARED.search(src.name)
             if not wanted:
@@ -650,7 +643,7 @@ class BuildExecutor:
             if src.is_symlink():
                 target = os.readlink(src)
                 if "/" in target or "\\" in target or target.startswith("."):
-                    raise BuildError(f"{src.name} links out of the build folder", log)
+                    raise BuildError(say("hostbuild.build.link_out", name=src.name), log)
                 os.symlink(target, dest)
                 links[src.name] = target
             elif src.is_file():
@@ -658,6 +651,6 @@ class BuildExecutor:
                 files[src.name] = _sha256(dest)
         for name, target in links.items():
             if target not in files and target not in links:
-                raise BuildError(f"{name} links to {target}, which is not part of the build", log)
+                raise BuildError(say("hostbuild.build.link_foreign", name=name, target=target), log)
         return files, links
 

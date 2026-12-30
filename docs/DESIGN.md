@@ -6000,6 +6000,17 @@ Settled while the standing approvals and the expert of the archive were built, u
 - **What the window shows of an exception is decided in one place** (`one_line` in `orchestrator/gui/plain.py`): a
   sentence raised with its key appears in the window's language.
 
+Settled while the sentences of Ditto's local server were built, under the same mandate:
+
+- **What a build or a start shows while it runs is a sentence too:** the lines of its progress, the plan before the
+  question and the result come in the window's language; the output of git, CMake and llama.cpp stays in its own words.
+- **A window text puts a sentence of the core into itself in its own language** (`ui_text`), so no window has to think
+  of it for each value.
+- **What the last install left open stays readable in either language:** `active.json` keeps each problem's key beside
+  its English text, and the key counts only while both say the same.
+- **A test compares every sentence with its text:** the key exists in both languages and gets exactly the values its
+  text names.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

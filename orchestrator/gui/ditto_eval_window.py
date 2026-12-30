@@ -44,7 +44,7 @@ from orchestrator.gui.runtime_mode_box import job_begins, job_ends, job_running
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.runtime.ditto_models import gib
 from orchestrator.utils.localization import current_language, ui_text
-from orchestrator.utils.said import in_language
+from orchestrator.utils.said import in_language, joined
 
 EFFORTS = ("low", "medium", "high")   # `ditto eval --effort`
 REPEAT_MAX = 20                       # click.IntRange(1, 20)
@@ -763,8 +763,9 @@ class EvaluationWindow(QDialog):
             verdict = r.get("verdict")
             if verdict not in ("passed", "usable", "failed"):
                 continue
+            reasons = joined(failure_reasons(r), by="semicolon")
             lines.append(self._t(f"ditto_eval.measure.{verdict}", tier=one_line(r.get("tier")),
-                                 numbers=one_line(numbers_text(r)), reasons=one_line("; ".join(failure_reasons(r)))))
+                                 numbers=one_line(numbers_text(r)), reasons=one_line(reasons)))
         return lines
 
     def show_results(self, runs: Sequence[Any]) -> None:

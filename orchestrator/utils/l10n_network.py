@@ -23,6 +23,8 @@ TEXTS = {
         "net.why.public": "{host} resolves to {addresses} on the internet",
         "net.why.in_brackets": " ({text})",
         "said.joined": "{first} {more}",
+        "said.joined_comma": "{first}, {more}",
+        "said.joined_semicolon": "{first}; {more}",
         "net.why.and": "{text}{more}",
         "net.why.unused": "; the framework connects only to its addresses there, never to {addresses} outside your "
                           "own network",
@@ -138,6 +140,8 @@ TEXTS = {
         "net.why.public": "{host} löst zu {addresses} im Internet auf",
         "net.why.in_brackets": " ({text})",
         "said.joined": "{first} {more}",
+        "said.joined_comma": "{first}, {more}",
+        "said.joined_semicolon": "{first}; {more}",
         "net.why.and": "{text}{more}",
         "net.why.unused": "; das Framework verbindet sich nur mit seinen Adressen dort, nie mit {addresses} außerhalb "
                           "deines eigenen Netzes",

@@ -6423,6 +6423,18 @@ Beim Bau der Dauerfreigaben und des Archiv-Experten unter demselben Mandat festg
 - **Was ein Fenster von einer Ausnahme zeigt, entscheidet eine Stelle** (`one_line` in `orchestrator/gui/plain.py`): Ein
   mit seinem Schlüssel ausgelöster Satz erscheint in der Sprache des Fensters.
 
+Beim Bau der Sätze von Dittos lokalem Server unter demselben Mandat festgelegt:
+
+- **Auch was ein Build oder ein Start unterwegs zeigt, ist ein Satz:** Die Zeilen des Fortschritts, der Plan vor der
+  Frage und das Ergebnis kommen in der Sprache des Fensters; die Ausgaben von git, CMake und llama.cpp bleiben in ihren
+  eigenen Worten.
+- **Ein Text eines Fensters setzt einen Satz des Kerns in seiner eigenen Sprache ein** (`ui_text`); so muss kein
+  Fenster bei jedem Wert daran denken.
+- **Was die letzte Installation offenließ, bleibt in beiden Sprachen lesbar:** `active.json` behält zu jedem Problem
+  neben dem englischen Text seinen Schlüssel, und der zählt nur, solange beide dasselbe sagen.
+- **Ein Test vergleicht jeden Satz mit seinem Text:** Der Schlüssel existiert in beiden Sprachen und bekommt genau die
+  Werte, die sein Text nennt.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

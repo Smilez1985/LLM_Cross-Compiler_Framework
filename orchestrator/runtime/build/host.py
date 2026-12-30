@@ -34,13 +34,13 @@ from orchestrator.runtime.build.verify import SmokeModelFile, Verifier
 from orchestrator.runtime.catalog import LlamaCppSource, RuntimeCatalog
 from orchestrator.runtime.profile import HardwareProfile
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import joined, said_of, say
 
 PURPOSE = "host-runtime"
 PLACEMENTS = ("auto", "native", "container")
-WAYS_OUT = ("install the missing tools with your package manager (on Debian or Ubuntu: build-essential cmake "
-            "ninja-build), or start Docker to build in the framework's builder container, or build on another "
-            "machine of the same kind and import it (llm-cli ditto runtime export there, llm-cli ditto runtime import "
-            "here). `llm-cli ditto runtime install --prebuilt` installs the official archive instead (not self-built)")
+PREBUILT_COMMAND = "llm-cli ditto runtime install --prebuilt"
+WAYS_OUT = say("hostbuild.host.ways", export="llm-cli ditto runtime export", take_in="llm-cli ditto runtime import",
+               prebuilt=PREBUILT_COMMAND)
 # The form of a CPU_VENDOR value (configs/hardware_probe_schema.yml: intel, amd, arm, ...); anything else in a plan is
 # not compared.
 _RE_VENDOR = re.compile(r"^[a-z]{2,16}$", re.ASCII)
@@ -94,20 +94,20 @@ class HostPlan:
 
     def describe(self) -> List[str]:
         """What the install will do, one line per build (for the confirmation)."""
-        where = ("natively with " + self.toolchain.summary() if self.placement == "native"
-                 else "in the builder container (Docker, no network during the build)")
         source = self.cpu.plan.source
-        lines = [f"Build llama.cpp {source.get('tag')} (commit {str(source.get('commit', ''))[:12]}) {where}:"]
+        pin = {"tag": source.get("tag"), "commit": str(source.get("commit", ""))[:12]}
+        lines: List[str] = [say("rtmode.plan.head_native", toolchain=self.toolchain.summary(), **pin)
+                            if self.placement == "native" else say("rtmode.plan.head_container", **pin)]
         for build in self.builds:
-            what = "CPU build (the fallback, built first)" if build.role == "cpu" else f"{build.backend} build"
             if build.refusal:
-                state = f"not built here yet: {build.refusal}"
+                state = say("rtmode.plan.not_yet", why=build.refusal)
             elif build.stored is not None:
-                state = f"already built ({build.plan.build_id[:16]}), reused"
+                state = say("rtmode.plan.reused", build=build.plan.build_id[:16])
             else:
-                state = f"to build ({build.plan.build_id[:16]})"
-            lines.append(f"  {what}: {state}")
-        lines += [f"  not built: {why}" for why in self.skipped]
+                state = say("rtmode.plan.to_build", build=build.plan.build_id[:16])
+            lines.append(say("rtmode.plan.cpu", state=state) if build.role == "cpu" else
+                         say("rtmode.plan.gpu", backend=build.backend, state=state))
+        lines += [say("rtmode.plan.not_built", why=why) for why in self.skipped]
         return lines
 
 
@@ -127,24 +127,21 @@ def choose_placement(toolchain: DetectedToolchain, engine: Optional[ContainerEng
     """native when the toolchain is complete, else container when Docker answers; raises HostBuildError with the ways
     out when neither works (or the asked-for placement does not)."""
     if placement not in PLACEMENTS:
-        raise HostBuildError(f"placement must be one of {', '.join(PLACEMENTS)}")
+        raise HostBuildError(say("hostbuild.host.placement", known=', '.join(PLACEMENTS)))
     if toolchain.info.host_os != "linux":
-        raise HostBuildError(f"self-built llama.cpp servers on {toolchain.info.host_os} come with a later work "
-                             "package; until then `llm-cli ditto runtime install --prebuilt` installs the official "
-                             "archive (not self-built)")
+        raise HostBuildError(say("hostbuild.host.other_os", os=toolchain.info.host_os,
+                                 prebuilt=PREBUILT_COMMAND))
     if placement in ("auto", "native") and toolchain.native_ready:
         return "native"
     if placement == "native":
-        raise HostBuildError("no native build on this machine: " + "; ".join(toolchain.problems) +
-                             ". Install the missing tools with your package manager, or build in the builder "
-                             "container (--placement container)")
-    docker = engine.unavailable() if engine is not None else "no container engine"
+        raise HostBuildError(say("hostbuild.host.no_native", problems=joined(toolchain.problems, by="semicolon")))
+    docker = engine.unavailable() if engine is not None else say("hostbuild.host.no_engine")
     if docker is None:
         return "container"
     if placement == "container":
-        raise HostBuildError(f"no container build: {docker}. Start Docker, or build natively")
-    raise HostBuildError("llama.cpp cannot be built on this machine: " + "; ".join(toolchain.problems) +
-                         f", and {docker}. Ways out: {WAYS_OUT}")
+        raise HostBuildError(say("hostbuild.build.no_container", why=docker))
+    raise HostBuildError(say("hostbuild.host.nowhere", problems=joined(toolchain.problems, by="semicolon"),
+                             docker=docker, ways=WAYS_OUT))
 
 
 def _planning_toolchain(placement: str, detected: DetectedToolchain) -> ToolchainInfo:
@@ -161,13 +158,13 @@ def plan_host_runtime(profile: HardwareProfile, toolchain: DetectedToolchain, ca
     """The builds this machine gets for Ditto: the CPU build, then the GPU build of `backend` (auto: the recipe's
     choice). Raises HostBuildError when not even the CPU build can be planned."""
     if catalog.llama_cpp.source is None:
-        raise HostBuildError("configs/llama_runtime.yml has no llama_cpp.source: there is no pinned commit to build")
+        raise HostBuildError(say("hostbuild.host.no_pin"))
     if backend not in BACKENDS:
-        raise HostBuildError(f"backend must be one of {', '.join(BACKENDS)}")
+        raise HostBuildError(say("hostbuild.host.backend", known=', '.join(BACKENDS)))
     host = (toolchain.info.host_os, toolchain.info.host_arch)
     if (profile.os, profile.arch) != host:
-        raise HostBuildError(f"the hardware profile describes {profile.os}/{profile.arch}, but this machine is "
-                             f"{host[0]}/{host[1]}: probe this machine (llm-cli scan)")
+        raise HostBuildError(say("hostbuild.host.profile", os=profile.os, arch=profile.arch, host_os=host[0],
+                                 host_arch=host[1], command="llm-cli scan"))
     where = choose_placement(toolchain, engine, placement)
     info = _planning_toolchain(where, toolchain)
 
@@ -177,7 +174,7 @@ def plan_host_runtime(profile: HardwareProfile, toolchain: DetectedToolchain, ca
     try:
         cpu = make("cpu")
     except PlanError as e:
-        raise HostBuildError(f"no build plan for this machine: {e}") from None
+        raise HostBuildError(say("hostbuild.host.no_plan", why=said_of(e))) from None
     notes = [n for n in cpu.notes if n]
     skipped: List[str] = []
     gpu_backend: Optional[str] = None
@@ -185,12 +182,12 @@ def plan_host_runtime(profile: HardwareProfile, toolchain: DetectedToolchain, ca
         try:
             chosen, reason = choose_backend(profile, purpose=PURPOSE, placement=where, catalog=catalog, toolchain=info)
         except PlanError as e:
-            chosen, reason = "cpu", str(e)
+            chosen, reason = "cpu", said_of(e)
         if chosen != "cpu":
             gpu_backend = chosen
-            notes.append(f"GPU backend {chosen}: {reason}")
+            notes.append(say("rtmode.plan.backend", backend=chosen, why=reason))
         elif reason:
-            notes.append(f"no GPU build: {reason}")
+            notes.append(say("rtmode.plan.no_gpu", why=reason))
     elif backend != "cpu":
         gpu_backend = backend
 
@@ -199,13 +196,12 @@ def plan_host_runtime(profile: HardwareProfile, toolchain: DetectedToolchain, ca
         try:
             gpu = make(gpu_backend)
         except PlanError as e:
-            skipped.append(f"{gpu_backend}: {e}")
+            skipped.append(say("hostbuild.host.role", backend=gpu_backend, why=said_of(e)))
         else:
             planned = _planned("gpu", gpu, store)
             if planned.refusal and gpu_backend == "cuda" and backend == "auto" and profile.flag("VULKAN") == "ON":
                 planned = PlannedBuild(planned.role, planned.plan, planned.stored,
-                                       planned.refusal + "; until then `--backend vulkan` builds a Vulkan server, "
-                                       "which also runs on NVIDIA GPUs")
+                                       say("hostbuild.host.vulkan", why=planned.refusal))
             builds.append(planned)
     return HostPlan(placement=where, builds=builds, toolchain=toolchain, profile=profile, requested=backend,
                     skipped=skipped, notes=notes)
@@ -230,7 +226,7 @@ def install_host_runtime(plan: HostPlan, *, store: BuildStore, source: Optional[
     `cancelled()` is checked before every build and every activation: once it says yes, nothing more is activated (a
     cancelled build is never activated, runtime design P6); before the CPU build is active that raises HostBuildError,
     after it the GPU build is left out."""
-    say = log or (lambda _msg: None)
+    tell = log or (lambda _msg: None)
     stopped = cancelled or (lambda: False)
     host = (plan.toolchain.info.host_os, plan.toolchain.info.host_arch)
     perf_key = plan.profile.perf_key()
@@ -240,58 +236,61 @@ def install_host_runtime(plan: HostPlan, *, store: BuildStore, source: Optional[
     def build(planned: PlannedBuild) -> StoredBuild:
         if planned.stored is not None:
             reused.append(planned.stored.build_id)
-            say(f"The {planned.backend} build {planned.stored.build_id[:16]} is already built and verified; reused.")
+            tell(say("rtmode.log.reused", backend=planned.backend, build=planned.stored.build_id[:16]))
             return planned.stored
         if source is None:
-            raise HostBuildError("the pinned llama.cpp source is not available")
-        say(f"Building the {planned.backend} build {planned.plan.build_id[:16]} ({plan.placement}) ...")
+            raise HostBuildError(say("hostbuild.host.no_source"))
+        tell(say("rtmode.log.build", backend=planned.backend, build=planned.plan.build_id[:16], where=plan.placement))
         try:
             stored = store.build(planned.plan, source=source, executor=executor, verifier=verifier, jobs=jobs,
                                  toolchain=plan.toolchain, smoke_model=smoke_model, perf_key=perf_key, host=host)
         except BuildFailed as e:
-            raise HostBuildError(f"the {planned.backend} build failed: {e}", log=e.log) from None
+            raise HostBuildError(say("hostbuild.host.failed", backend=planned.backend,
+                                     why=said_of(e)), log=e.log) from None
         except StoreError as e:
-            raise HostBuildError(f"the {planned.backend} build could not be stored: {e}") from None
+            raise HostBuildError(say("hostbuild.host.not_stored", backend=planned.backend, why=said_of(e))) from None
         built.append(stored.build_id)
-        say(f"The {planned.backend} build {stored.build_id[:16]} passed its verification.")
+        tell(say("rtmode.log.passed", backend=planned.backend, build=stored.build_id[:16]))
         return stored
 
     cpu = plan.cpu
     if cpu.refusal:
         raise HostBuildError(cpu.refusal)
     if stopped():
-        raise HostBuildError("the install was cancelled; nothing was built or activated")
+        raise HostBuildError(say("hostbuild.host.cancelled"))
     fallback = build(cpu)
     if stopped():
-        raise HostBuildError("the install was cancelled; the new CPU build was not activated")
+        raise HostBuildError(say("hostbuild.host.cancelled_cpu"))
     try:
         store.activate(fallback.build_id, role="fallback")
         active = store.activate(fallback.build_id)
     except StoreError as e:
-        raise HostBuildError(str(e)) from None
+        raise HostBuildError(said_of(e)) from None
     problems = list(plan.skipped)
     gpu = plan.gpu
     if gpu is not None:
         if gpu.refusal:
-            problems.append(f"{gpu.backend}: {gpu.refusal}")
+            problems.append(say("hostbuild.host.role", backend=gpu.backend, why=gpu.refusal))
         elif stopped():
-            problems.append(f"{gpu.backend}: the install was cancelled; the CPU build stays active")
+            problems.append(say("hostbuild.host.stays", why=say(
+                "hostbuild.host.role", backend=gpu.backend, why=say("hostbuild.host.cancelled_plain"))))
         else:
             try:
                 built_gpu = build(gpu)
                 if stopped():
-                    raise HostBuildError("the install was cancelled; the new GPU build was not activated")
+                    raise HostBuildError(say("hostbuild.host.cancelled_gpu"))
                 active = store.activate(built_gpu.build_id)
             except HostBuildError as e:
-                where = f" (log: {e.log})" if e.log else ""
-                problems.append(f"{e}{where}; the CPU build stays active")
+                why = say("hostbuild.log_at", why=said_of(e), log=e.log) if e.log else said_of(e)
+                problems.append(say("hostbuild.host.stays", why=why))
             except StoreError as e:
-                problems.append(f"{gpu.backend}: {e}; the CPU build stays active")
+                problems.append(say("hostbuild.host.stays",
+                                    why=say("hostbuild.host.role", backend=gpu.backend, why=said_of(e))))
     store.sweep_leftovers()   # only the staging folders of interrupted builds
     try:
         store.note_install(problems)   # kept with the build store, so the status shows it after the job is gone
     except (OSError, StoreError) as e:
-        say(f"The problems of this install could not be recorded with the runtime: {e}")
+        tell(say("rtmode.log.not_recorded", why=said_of(e)))
     older = [b.build_id for b in store.removable(purpose=PURPOSE)]   # never a device's build (same store)
     missing = plan.requested not in ("auto", "cpu") and active.backend != plan.requested
     return HostInstallResult(active=active, fallback=fallback, built=built, reused=reused, problems=problems,
@@ -314,6 +313,9 @@ def rebuild_advice(build: StoredBuild, plan: Optional[HostPlan], pin: Optional[L
     return None
 
 
+INSTALL_COMMAND = "llm-cli ditto runtime install"
+
+
 def cpu_problem(plan: Mapping[str, Any], profile: HardwareProfile) -> Optional[str]:
     """Why a build made with GGML_NATIVE (-march=native or -mcpu=native on the CPU that built it) cannot run on the CPU
     `profile` describes, or None. Such a build may use every instruction of the CPU it was built on; on a CPU without
@@ -329,14 +331,12 @@ def cpu_problem(plan: Mapping[str, Any], profile: HardwareProfile) -> Optional[s
     built_vendor, vendor = native.get("CPU_VENDOR"), profile.get("CPU_VENDOR")
     vendors = [v for v in (built_vendor, vendor) if isinstance(v, str) and _RE_VENDOR.fullmatch(v) and v != "other"]
     if len(vendors) == 2 and built_vendor != vendor:
-        return (f"it was built with -march=native on a CPU by {built_vendor}, and this machine's CPU is by {vendor} "
-                "(another CPU vendor): build it on this machine (llm-cli ditto runtime install)")
+        return say("localsrv.cpu.vendor", built=built_vendor, vendor=vendor, command=INSTALL_COMMAND)
     features = native.get("features") if isinstance(native.get("features"), Mapping) else {}
     missing = sorted(key[len("SUPPORTS_"):] for key in {**X86_FEATURES, **ARM_FEATURES}
                      if features.get(key) == "ON" and profile.flag(key) == "OFF")
     if missing:
-        return (f"it was built with -march=native on a CPU with {', '.join(missing)}, which this machine's CPU lacks: "
-                "build it on this machine (llm-cli ditto runtime install)")
+        return say("localsrv.cpu.features", missing=", ".join(missing), command=INSTALL_COMMAND)
     return None
 
 
