@@ -12,7 +12,7 @@
 # andere bleibt: eigene Targets, installierte Community-Packs, Einstellungen, Builds, Cache und Modelle.
 # Eine Installation unter dem früheren Namen (/opt/llm-conversion-framework) wird nie verändert oder gelöscht: Der
 # Installer sagt, dass es sie gibt, kopiert nur ihre persönlichen Dateien aus configs/ (Einstellungen, einen Tresor
-# von vor 3.0.0), die die neue Installation noch nicht hat, und erklärt, wie man sie selbst entfernt.
+# von vor 3.0.0), die die neue Installation noch nicht hat, und nennt den Uninstaller, der eigens nach ihr fragt.
 
 # Das Skript braucht bash; unter sh (dash) mit einer klaren Meldung abbrechen statt mit "Bad substitution".
 if [ -z "${BASH_VERSION:-}" ]; then
@@ -1978,7 +1978,7 @@ adopt_old_settings() {
 }
 
 # Sagt in klaren Worten, dass es die frühere Installation noch gibt, was übernommen wurde und was nicht, und wie man
-# sie selbst entfernt. Der Installer löscht sie nie.
+# sie entfernt. Der Installer löscht sie nie.
 old_installation_note() {
     old_installation_exists || return 0
     local kept=() d
@@ -2004,7 +2004,7 @@ old_installation_note() {
     echo "   Installation. Richte sie vor dem Entfernen aus der neuen ein (llm-cli mcp config, siehe README):"
     echo "   cd $INSTALL_DIR && .venv/bin/python -m orchestrator.cli mcp config"
     echo "   Entfernen, wenn du nichts mehr daraus brauchst: erst ansehen, was darin liegt (ls -la $OLD_INSTALL_DIR),"
-    echo "   dann selbst: sudo rm -rf $OLD_INSTALL_DIR"
+    echo "   dann mit 'sudo ./scripts/uninstall.sh': Es fragt nach jeder der beiden Installationen eigens."
 }
 
 # --- PRELOAD: DIE PYTHON-PAKETE FÜR EINEN RECHNER OHNE NETZ ---
@@ -3123,7 +3123,9 @@ plan_installation() {
     elif [ "$OFFLINE" = "1" ]; then
         echo "   Offline (--offline): ohne Prüfung des Netzes und ohne neue Auflösung, gleich $requirements; keine Paketverwaltung, Ditto später"
     fi
-    echo "   $INSTALL_DIR/install-manifest.json: schreibt auf, was der Installer selbst installiert (nur Pakete, die vorher fehlten); scripts/uninstall.sh entfernt genau das, nach Rückfrage, und nichts, was schon da war"
+    echo "   $INSTALL_DIR/install-manifest.json: schreibt auf, was der Installer selbst installiert (nur Pakete,"
+    echo "   die vorher fehlten); scripts/uninstall.sh entfernt davon nur, wozu du Ja sagst, und"
+    echo "   nichts, was schon da war"
     echo "   Framework-Modus: ${MODE_CHOICE:-wird gefragt (ohne Terminal: bleibt, wie er ist; neu: privat)}"
     plan_store_service
     log_success "Probelauf fertig: Die Installation liefe hier durch."

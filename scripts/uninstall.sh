@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
-# uninstall.sh - LLM Cross-Compiler Framework: entfernt, was der Installer selbst installiert hat (Linux).
+# uninstall.sh - LLM Cross-Compiler Framework: der Uninstaller für Linux.
 #
-# Das Gegenstück zu scripts/Uninstall-LLM-Cross-Compiler-Framework.bat für die Teile, die der Installer aufgeschrieben hat.
-# install.sh schreibt in $INSTALL_DIR/install-manifest.json auf, welche Pakete es installiert hat, weil sie vorher nicht da
-# waren (apt, dnf, zypper, pacman, apk); das Framework schreibt in ~/.llm-framework/install-manifest.json auf, was es für die
-# Person eingerichtet hat (die Suchmaschine für Dittos Websuche). Dieses Skript zeigt diese Einträge und fragt:
-#   - was nur das Framework nutzt (die Suchmaschine im eigenen Ordner): einmal für alles,
-#   - jedes Paket einzeln, mit einer Warnung und Nein als Vorgabe: Andere Programme können es benutzen.
-#   - den Dienst llmcf-store entfernt es immer, ohne Frage; das Konto llmcf danach nur nach einem eigenen Ja (seine Daten
-#     in /var/lib/llmcf bleiben immer).
-# Was nicht aufgeschrieben ist, war vorher da und wird nie entfernt (ein Python, das schon da war). Ein Paket entfernt das
-# Skript nur, wenn kein anderes Paket es braucht (dpkg -r, rpm -e, pacman -R lehnen sonst ab; es entfernt nie mit, was davon
-# abhängt). Pakete, die nur als Abhängigkeit mitkamen, bleiben; 'sudo apt autoremove' o. ä. entscheidet die Person selbst und
-# zeigt vorher, was es entfernen würde.
-#
-# Nicht Teil dieses Skripts (steht in der ROADMAP): der Installationsordner, der Starter /usr/local/bin/llm-framework, die
-# Gruppe llmcf, der Eintrag im Anwendungsmenü und der persönliche Ordner ~/.llm-framework. Das Skript nennt sie am Ende.
+# Das Gegenstück zu scripts/Uninstall-LLM-Cross-Compiler-Framework.bat. Er zeigt, was da ist, und fragt, bevor er etwas
+# entfernt; ohne Eingabe bleibt alles. In dieser Reihenfolge:
+#   1. Die Installation in /opt/llm-cross-compiler-framework mit allem darin, dem Starter /usr/local/bin/llm-framework
+#      und deinem Eintrag im Anwendungsmenü. Liegt darin etwas, das nicht vom Installer ist, wählst du: sichern,
+#      behalten, alles entfernen oder abbrechen. Bleibt sie, bleibt auch alles, was zu ihr gehört.
+#   2. Nur nach diesem Ja, was der Installer sonst installiert hat (install-manifest.json): den Dienst llmcf-store
+#      entfernt er immer, das Konto llmcf nach einem eigenen Ja, jedes Paket einzeln, mit einer Warnung und Nein als
+#      Vorgabe. Was nicht aufgeschrieben ist, war vorher da und wird nie entfernt. Ein Paket geht nur, wenn kein anderes
+#      es braucht (dpkg -r, rpm -e, pacman -R lehnen sonst ab); was als Abhängigkeit mitkam, bleibt.
+#   3. Eine Installation unter dem früheren Namen (/opt/llm-conversion-framework), mit einer eigenen Frage.
+#   4. Dein Ordner ~/.llm-framework (Einstellungen, Zugangsdaten, Builds, Modelle), mit einer eigenen Frage: behalten,
+#      beiseitelegen oder entfernen; auch wenn die Installation bleibt. Den einer anderen Person bietet er nie an.
+#   5. Die Gruppe llmcf, wenn die Installation weg ist und niemand mehr darin ist.
+# Immer bleiben die Daten in /var/lib/llmcf. Die Fragen stellt orchestrator/Core/uninstall_installation.py.
 #
 # Aufruf: sudo ./scripts/uninstall.sh [--dry-run]     (--dry-run zeigt nur, wonach gefragt würde; ohne Root-Rechte möglich)
 
@@ -23,7 +22,11 @@ set -u
 
 INSTALL_DIR="/opt/llm-cross-compiler-framework"
 REPO_ROOT="$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")"
-MODULE="orchestrator.Core.uninstall_components"
+OLD_INSTALL_DIR="/opt/llm-conversion-framework"
+LAUNCHER="/usr/local/bin/llm-framework"
+SHARED_GROUP="llmcf"
+STORE_DATA="/var/lib/llmcf"
+MODULE="orchestrator.Core.uninstall_installation"
 DRY_RUN=0
 
 is_root() { [ "$(id -u)" = "0" ]; }
@@ -33,9 +36,9 @@ is_root() { [ "$(id -u)" = "0" ]; }
 find_tools() {
     PYTHON_BIN=""
     CODE_DIR=""
-    if [ -f "$INSTALL_DIR/orchestrator/Core/uninstall_components.py" ]; then
+    if [ -f "$INSTALL_DIR/orchestrator/Core/uninstall_installation.py" ]; then
         CODE_DIR="$INSTALL_DIR"
-    elif [ -f "$REPO_ROOT/orchestrator/Core/uninstall_components.py" ]; then
+    elif [ -f "$REPO_ROOT/orchestrator/Core/uninstall_installation.py" ]; then
         CODE_DIR="$REPO_ROOT"
     fi
     if [ -x "$INSTALL_DIR/.venv/bin/python" ]; then
@@ -46,38 +49,35 @@ find_tools() {
     [ -n "$PYTHON_BIN" ] && [ -n "$CODE_DIR" ]
 }
 
-# Die Person, für die gefragt wird: wer sudo aufgerufen hat. Ihr Ordner (~/.llm-framework) kommt aus der Benutzerdatenbank,
-# nie aus $HOME (das ist unter sudo oft das von root).
-person_manifest() {
-    local user home
-    user="${SUDO_USER:-}"
-    [ -n "$user" ] && [ "$user" != "root" ] || return 1
-    home="$(getent passwd "$user" 2> /dev/null | cut -d: -f6)"
-    [ -n "$home" ] || return 1
-    echo "$home/.llm-framework/install-manifest.json"
+# Die Person, für die gefragt wird: wer sudo aufgerufen hat. Ihr Home kommt aus der Benutzerdatenbank, nie aus $HOME
+# (das ist unter sudo oft das von root). Ohne sudo ist es, wer das Skript aufruft (--dry-run), nie root.
+person_name() {
+    local user="${SUDO_USER:-}"
+    if [ -z "$user" ]; then user="$(id -un)"; fi
+    [ "$user" != "root" ] || return 1
+    echo "$user"
 }
 
 closing_note() {
     echo
-    echo "Nicht entfernt, weil das nicht Teil dieses Skripts ist: der Installationsordner $INSTALL_DIR, der Starter"
-    echo "/usr/local/bin/llm-framework, die Gruppe llmcf, der Eintrag im Anwendungsmenü und dein Ordner ~/.llm-framework"
-    echo "(Einstellungen, Zugangsdaten, Builds)."
     if getent passwd llmcf > /dev/null 2>&1; then
-        echo "Ebenso nicht: das Konto llmcf (ein neuer Lauf von install.sh nutzt es wieder; von Hand: sudo userdel llmcf)."
+        echo "Nicht entfernt: das Konto llmcf (ein neuer Lauf von install.sh nutzt es wieder;"
+        echo "von Hand: sudo userdel llmcf)."
     fi
-    if [ -d /var/lib/llmcf ]; then
-        echo "Ebenso nicht: /var/lib/llmcf (die Wissensbasis und Dittos Archiv jeder Person); ein neuer Lauf von install.sh"
-        echo "nutzt die Daten wieder. Erst sichern, wenn sie noch gebraucht werden. Den Dienst llmcf-store entfernt der"
-        echo "Uninstaller immer, das Konto llmcf nach einem eigenen Ja (beide stehen im Manifest)."
+    if [ -d "$STORE_DATA" ]; then
+        echo "Nicht entfernt: $STORE_DATA (die Wissensbasis, Dittos Archiv, der Tresor und die Aufzeichnungen jeder"
+        echo "Person, soweit sie im Dienst liegen); ein neuer Lauf von install.sh nutzt die Daten wieder. Erst sichern,"
+        echo "wenn sie noch gebraucht werden, dann von Hand entfernen."
     fi
+    echo "Ebenso bleiben: Images und Container in der Container-Engine, Ordner, die du in den Einstellungen selbst"
+    echo "gewählt hast, der Schlüssel eines Tresors im Schlüsselbund und Einträge für llmcf in KI-Apps (MCP) und"
+    echo "Editoren."
     echo "Pakete, die nur als Abhängigkeit mitkamen, bleiben. Was die Paketverwaltung davon nicht mehr braucht, zeigt sie"
     echo "selbst, bevor sie es entfernt (zum Beispiel: sudo apt autoremove)."
-    echo "Hat eine andere Person dieser Installation sich eine Suchmaschine eingerichtet, entfernt sie die selbst"
-    echo "(llm-cli ditto web setup --remove)."
 }
 
 main() {
-    local arg machine person args=()
+    local arg person args=()
     for arg in "$@"; do
         case "$arg" in
             --dry-run) DRY_RUN=1 ;;
@@ -86,7 +86,7 @@ main() {
         esac
     done
     if [ "$DRY_RUN" != "1" ] && ! is_root; then
-        echo "Dieses Skript entfernt Pakete und liest das Manifest des Installers: Starte es mit sudo (sudo ./scripts/uninstall.sh)."
+        echo "Dieses Skript entfernt die Installation und Pakete: Starte es mit sudo (sudo ./scripts/uninstall.sh)."
         echo "Ohne Root-Rechte zeigt '--dry-run', wonach gefragt würde."
         return 1
     fi
@@ -95,15 +95,16 @@ main() {
         echo "Python (python3); es scheint nichts installiert zu sein."
         return 1
     fi
-    machine="$INSTALL_DIR/install-manifest.json"
-    args=(uninstall --machine "$machine")
-    if person="$(person_manifest)"; then
-        args+=(--person "$person")
+    args=(--install-dir "$INSTALL_DIR" --old-dir "$OLD_INSTALL_DIR" --launcher "$LAUNCHER" --group "$SHARED_GROUP"
+          --data-dir "$STORE_DATA")
+    if person="$(person_name)"; then
+        args+=(--user "$person")
     else
-        echo "Hinweis: Ohne sudo als eine Person (oder als root angemeldet) wird nur das Manifest der Installation gelesen, nicht das persönliche."
+        echo "Hinweis: Als root ohne sudo wird nach keinem persönlichen Ordner und Menüeintrag gefragt."
     fi
     if [ "$DRY_RUN" = "1" ]; then args+=(--dry-run); fi
-    PYTHONPATH="$CODE_DIR" "$PYTHON_BIN" -m "$MODULE" "${args[@]}"
+    # Aus dem Ordner des Codes gestartet: 'python -m' sucht Module zuerst im aktuellen Ordner.
+    (cd "$CODE_DIR" && PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$CODE_DIR" "$PYTHON_BIN" -m "$MODULE" "${args[@]}")
     local rc=$?
     # Der Schlusshinweis nur nach einem Lauf, der durchging: Nach einem Fehler steht dessen Meldung zuletzt da.
     if [ "$rc" -eq 0 ]; then closing_note; fi

@@ -326,8 +326,9 @@ Installer). Danach fragt er einmal, als du, wo die Wissensbasis und Dittos Archi
 Vorgabe) oder ein Markdown-Vault, das du in Obsidian lesen kannst (`--knowledge-store=qdrant-edge|vault` oder
 `LCF_KNOWLEDGE_STORE` für einen unbeaufsichtigten Lauf; später `llm-cli knowledge storage choose`). Ein Fehler lässt die
 Installation nie scheitern: Das Framework arbeitet dann wie bisher in deinem eigenen Konto, und `llmcf mojo` sagt,
-welches von beidem gilt. Der Uninstaller entfernt den Dienst immer und das Konto `llmcf` nach einem eigenen Ja; die
-Daten in `/var/lib/llmcf` bzw. `%ProgramData%\llmcf` bleiben immer ([Entscheidung](docs/DESIGN_DE.md#decision-round-146)).
+welches von beidem gilt. Der Uninstaller entfernt den Dienst immer mit der Installation und das Konto `llmcf` nach einem
+eigenen Ja; die Daten in `/var/lib/llmcf` bzw. `%ProgramData%\llmcf` bleiben immer
+([Entscheidung](docs/DESIGN_DE.md#decision-round-146)).
 
 Was der Installer auf diesem Rechner täte, ohne etwas zu verändern, zeigt `./install.sh --dry-run` (ohne `sudo`):
 die Familie, die Paketverwaltung, die Pakete, die Repositorys und die Fingerabdrücke der Schlüssel; er ruft
@@ -431,15 +432,20 @@ verändern oder löschen sie nie, sie sagen, dass es sie gibt und wie du sie ent
   `config.yml` und eine selbst geschriebene `framework.yml`. Es nennt, was es nicht übernimmt: Builds,
   Cache und Modelle (`output/`, `cache/`, `models/`) sowie Targets oder Packs von dir unter `targets/` und
   `community/`. Kopiere, was du noch brauchst, sieh dir an, was übrig ist (`ls -la /opt/llm-conversion-framework`),
-  und entferne den alten Ordner selbst: `sudo rm -rf /opt/llm-conversion-framework`.
+  und entferne den alten Ordner dann mit dem Uninstaller; er fragt eigens danach.
   `install.sh` schreibt außerdem in `install-manifest.json` (im Installationsordner) auf, welche Pakete es **selbst**
   installiert hat: nur die, die vorher nicht installiert waren; ein Python oder ein rsync, das schon da war, wird nie
-  aufgeschrieben und nie entfernt. `sudo ./scripts/uninstall.sh` zeigt sie und fragt bei jedem einzeln, mit einer Warnung
-  und Nein als Antwort, und entfernt ein Paket nur, wenn kein anderes Paket es braucht (die Werkzeuge, die es dafür nutzt,
-  `dpkg -r`, `rpm -e` und `pacman -R`, lehnen sonst ab). Die Suchmaschine der Websuche in deinem eigenen Ordner wird mit
-  derselben Frage entfernt. `--dry-run` zeigt nur, wonach gefragt würde. Es entfernt nicht den Installationsordner, den
-  Starter `/usr/local/bin/llm-framework`, die Gruppe `llmcf`, den Menüeintrag und deinen Ordner `~/.llm-framework`; es
-  nennt sie.
+  aufgeschrieben und nie entfernt.
+- **Deinstallieren unter Linux:** `sudo ./scripts/uninstall.sh` zeigt zuerst den Installationsordner mit allem darin und
+  fragt, ob er entfernt wird, mit dem Starter `/usr/local/bin/llm-framework` und deinem Menüeintrag; ohne Antwort wird
+  nichts entfernt. Liegen darin Dateien, die nicht vom Installer sind (eigene Targets, Builds oder Einstellungen), nennt
+  er sie, und du wählst: in einen neuen Ordner in deinem Home sichern, behalten, alles entfernen oder abbrechen. Erst
+  nach deinem Ja kommen der Dienst `llmcf-store`, das Konto `llmcf` und jedes Paket, das der Installer installiert hat,
+  mit einer eigenen Frage, einer Warnung und Nein als Antwort; ein Paket geht nur, wenn kein anderes es braucht
+  (`dpkg -r`, `rpm -e` und `pacman -R` lehnen sonst ab). Dein Ordner `~/.llm-framework` hat eine eigene Frage, auch wenn
+  die Installation bleibt: behalten, beiseitelegen oder entfernen. Die Gruppe `llmcf` geht, wenn niemand mehr darin ist.
+  Die Daten in `/var/lib/llmcf` bleiben immer. `--dry-run` zeigt nur, wonach gefragt würde; was sich nicht entfernen
+  ließ, steht am Ende.
 - **Windows:** Die neue Installation kommt nach `C:\Program Files\LLM-Cross-Compiler-Framework` mit der Verknüpfung
   **LLM-Cross-Compiler-Framework**; die alte Verknüpfung **LLM-Conversion-Framework** startet weiter die alte
   Installation. Der Installer schreibt in `install-manifest.json` auf, was er **selbst** installiert hat: Ein Python, ein

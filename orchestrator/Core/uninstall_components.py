@@ -22,8 +22,10 @@ that came as a dependency of one the installer installed was not written down an
 choice, and it shows what it would remove first).
 
 `python -m orchestrator.Core.uninstall_components list|uninstall [--dry-run] --machine FILE --person FILE` is what
-scripts/Uninstall-LLM-Cross-Compiler-Framework.bat and scripts/uninstall.sh call. It reads and writes UTF-8 itself, so a path with an umlaut is no
-problem for a batch file. The calls into the system (`run`, `which`, `ask`) are parameters, so the tests need none.
+scripts/Uninstall-LLM-Cross-Compiler-Framework.bat calls; scripts/uninstall.sh calls uninstall_installation.py, which
+calls uninstall() from here once the person said yes to removing the installation. It reads and
+writes UTF-8 itself, so a path with an umlaut is no problem for a batch file. The calls into the system (`run`, `which`,
+`ask`) are parameters, so the tests need none.
 """
 
 import io
@@ -421,11 +423,12 @@ def remove_entry(entry: Entry, manifest_file: Path, run: Callable = subprocess.r
 
 def uninstall(machine: Optional[Path], person: Optional[Path], ask: Callable[[str], str] = input,
               say: Callable[[str], None] = print, run: Callable = subprocess.run, which: Callable = shutil.which,
-              dry_run: bool = False) -> int:
+              dry_run: bool = False, as_owner: Callable[[Callable[[], str]], str] = lambda act: act()) -> int:
     """The uninstaller's questions and removals. A service is removed first, without a question; then the account it ran
     as is asked for on its own (and stays while a service is still there); own entries are asked once for all; every
     shared entry is asked on its own with its warning. Anything but a yes leaves it. With `dry_run` it only shows what
-    it would ask about. Returns how many entries were removed."""
+    it would ask about. What lies in the person's folder (the entries of `person`) is removed through `as_owner`, which
+    runs it with that person's rights (Core/uninstall_installation.py). Returns how many entries were removed."""
     items = [(e, p) for p in (person, machine) if p is not None for e in manifest.read(p)]
     if not items:
         say("Der Installer hat nichts aufgeschrieben, was zusaetzlich entfernt werden koennte.")
@@ -440,6 +443,17 @@ def uninstall(machine: Optional[Path], person: Optional[Path], ask: Callable[[st
     if dry_run:
         say("(Nur gezeigt: nichts wird entfernt.)")
         return 0
+
+    def take_away(entry: Entry, path: Path) -> str:
+        def act() -> str:
+            result = remove_entry(entry, path, run, which)
+            manifest.forget(path, entry.id)
+            return result
+        try:
+            return as_owner(act) if path == person else act()
+        except OSError as e:
+            return f"nicht entfernt: {e.strerror or e}."
+
     def yes(question: str) -> bool:
         try:
             return ask(question).strip().lower() in ("j", "ja", "y", "yes")
@@ -476,14 +490,12 @@ def uninstall(machine: Optional[Path], person: Optional[Path], ask: Callable[[st
     own = [(e, p) for e, p in items if e.scope == "own"]
     if own and yes(f"{len(own)} Teil(e), die nur das Framework nutzt, entfernen? [j/N]: "):
         for entry, path in own:
-            say(f"  {entry.title}: {remove_entry(entry, path, run, which)}")
-            manifest.forget(path, entry.id)
+            say(f"  {entry.title}: {take_away(entry, path)}")
             removed += 1
     for entry, path in [(e, p) for e, p in items if e.scope == "shared"]:
         say(f"  {entry.title}: {SHARED_WARNING}")
         if yes(f"  {entry.title} trotzdem entfernen? [j/N]: "):
-            say(f"  {entry.title}: {remove_entry(entry, path, run, which)}")
-            manifest.forget(path, entry.id)
+            say(f"  {entry.title}: {take_away(entry, path)}")
             removed += 1
         else:
             say(f"  {entry.title}: bleibt.")

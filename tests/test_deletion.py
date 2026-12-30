@@ -62,6 +62,12 @@ OWN_SOFTWARE = ("the framework's own optional software (Ditto's search engine Se
                 "container): made by the installer or `ditto web setup`, removed only on the person's own command "
                 "(`ditto web remove`, the uninstaller's question) and never what was there before (the settings file and "
                 "the secret stay)")
+INSTALLATION = ("the Linux uninstaller: the installation, its launcher and menu entry and the person's own folder, "
+                "each only after its question at the terminal with a list of what goes and No as the answer (decision "
+                "round 168; "
+                "tests/test_uninstall_installation.py covers no answer, the backup, keeping and a failure)")
+MODULE_VALUES = ("the framework's own file of a module's private values, once its last value is taken out on the "
+                 "person's command (Core/modules_env.py)")
 MANIFEST_NOTE = ("bookkeeping: the install manifest's own entry, taken out when the thing it names was removed on the "
                  "person's command (the manifest itself goes when it is empty)")
 IMPORT_MARKS = ("bookkeeping: the framework's own import note of an installed pack (and its snapshot note), removed so "
@@ -101,6 +107,12 @@ DELETION_SITES = {
     ("orchestrator/Core/searxng_native.py", "fetch_source"): STAGING,
     ("orchestrator/utils/install_manifest.py", "forget"): MANIFEST_NOTE,
     ("orchestrator/Core/uninstall_components.py", "remove_service"): OWN_SERVICE,
+    ("orchestrator/Core/uninstall_components.py", "remove_entry"): OWN_SOFTWARE,
+    ("orchestrator/Core/uninstall_installation.py", "_remove"): INSTALLATION,
+    ("orchestrator/Core/uninstall_installation.py", "offer_installation"): INSTALLATION,
+    ("orchestrator/Core/searxng_native.py", "_discard"): STAGING,
+    ("orchestrator/Core/searxng_native.py", "_forget_others"): OWN_SOFTWARE,
+    ("orchestrator/Core/modules_env.py", "remove"): MODULE_VALUES,
     ("orchestrator/Core/uninstall_components.py", "_remove_windows_account"): OWN_ACCOUNT_PASSWORD,
     ("orchestrator/Core/knowledge_snapshots.py", "delete_snapshots"): PERSON,
     ("orchestrator/Core/trash.py", "Trash.empty"): PERSON,
@@ -389,9 +401,9 @@ DELETION_SITES = {
 
 _DELETING = {"rmtree", "unlink", "rmdir", "removedirs", "prune", "prune_builds", "prune_containers", "prune_volumes",
              "prune_networks", "prune_images"}
-# Helpers that delete a folder or a file, called by name (utils/atomic.remove_tree and its old names in
-# runtime/build/source.py and rag/storage_lock.py; shutil.rmtree imported by name; utils/atomic.remove_file): their
-# callers delete as much as the helper does.
+# Helpers that delete a folder or a file, called by name or through their module (utils/atomic.remove_tree and its
+# old names in runtime/build/source.py and rag/storage_lock.py; shutil.rmtree imported by name;
+# utils/atomic.remove_file): their callers delete as much as the helper does.
 _DELETING_HELPERS = {"remove_tree", "rmtree", "remove_file"}
 
 
@@ -401,7 +413,7 @@ def _deletes(call: ast.Call) -> bool:
         return f.id in _DELETING_HELPERS
     if not isinstance(f, ast.Attribute):
         return False
-    if f.attr in _DELETING:
+    if f.attr in _DELETING or f.attr in _DELETING_HELPERS:   # atomic.remove_tree(...) as much as remove_tree(...)
         return True
     if f.attr == "remove":
         base = f.value

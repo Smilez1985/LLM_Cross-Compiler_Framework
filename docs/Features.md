@@ -2443,8 +2443,8 @@ Local Knowledge Base**). Nothing is loaded until it is first used.
   Ditto learn from; what was recorded before the move is marked, and the old copy stays until you delete it
   (`llm-cli logs delete-old`).
   The uninstaller removes the
-  service always and the account after a yes of its own, never while the service is still there; the data stay, and a
-  new installation makes the account again and gives them to it.
+  service always with the installation and the account after a yes of its own, never while the service is still there;
+  the data stay, and a new installation makes the account again and gives them to it.
 - **Embeddings:** computed locally with FastEmbed on ONNX Runtime; the model is downloaded once into
   `models/embeddings/`. With `rag_embedding_model: auto` (default) an existing knowledge base keeps the model it was
   built with; a new one gets `intfloat/multilingual-e5-small` (384 dimensions, about 100 languages, fast on a CPU),

@@ -240,19 +240,27 @@ class TestTheUninstallScript:
         script = (f'INSTALL_DIR="{tmp_path}/opt"; REPO_ROOT="{tmp_path}/norepo"; is_root() {{ return 0; }}; '
                   'find_tools() { PYTHON_BIN=/usr/bin/python3; CODE_DIR="$INSTALL_DIR"; }; main --dry-run; echo "rc=$?"')
         result = uninstall(script, tmp_path)
-        assert "rc=1" in result.stdout and "Nicht entfernt, weil das nicht Teil" not in result.stdout
+        assert "rc=1" in result.stdout and "Ebenso bleiben" not in result.stdout
 
     def test_it_says_what_it_does_not_remove(self, tmp_path):
         machine_manifest(tmp_path)
         result = uninstall(f'INSTALL_DIR="{tmp_path}/opt"; main --dry-run', tmp_path)
-        for named in ("Installationsordner", "/usr/local/bin/llm-framework", "Gruppe llmcf", "~/.llm-framework", "apt autoremove"):
+        for named in ("Ebenso bleiben: Images und Container", "in den Einstellungen selbst", "(MCP)",
+                      "apt autoremove"):
             assert named in result.stdout, named
 
     def test_a_removal_with_the_real_module_asks_first_and_no_is_the_default(self, tmp_path):
         machine = machine_manifest(tmp_path)
-        result = uninstall(f'INSTALL_DIR="{tmp_path}/opt"; is_root() {{ return 0; }}; main', tmp_path, stdin="\n")
-        assert "entfernen? [j/N]" in result.stdout and "bleibt." in result.stdout
-        assert "Python" in machine.read_text()                                  # still written down: nothing was removed
+        places = (f'INSTALL_DIR="{tmp_path}/opt"; OLD_INSTALL_DIR="{tmp_path}/old"; '
+                  f'LAUNCHER="{tmp_path}/launcher"; SHARED_GROUP=no-such-group')
+        for answers, asked in (("\n", 1), ("j\n\n", 2)):
+            result = uninstall(f'{places}; SUDO_USER=root; is_root() {{ return 0; }}; main; echo "rc=$?"', tmp_path,
+                               stdin=answers)
+            assert result.stdout.count("entfernen? [j/N]") == asked, result.stdout + result.stderr
+            assert "rc=0" in result.stdout, result.stdout + result.stderr
+            assert machine.exists() == (asked == 1)                             # without a yes nothing was removed
+        assert "Python: bleibt." in result.stdout and not (tmp_path / "opt").exists()
+        assert (REPO_ROOT / "orchestrator" / "main.py").exists()    # a link in the folder goes, never its target
 
     def test_without_an_installation_and_without_code_it_says_so(self, tmp_path):
         script = (f'INSTALL_DIR="{tmp_path}/none"; REPO_ROOT="{tmp_path}/norepo"; is_root() {{ return 0; }}; main; '
@@ -267,14 +275,12 @@ class TestTheUninstallScript:
         result = uninstall(f'INSTALL_DIR="{tmp_path}/none"; find_tools; echo "code=$CODE_DIR"', tmp_path)
         assert f"code={REPO_ROOT}" in result.stdout
 
-    def test_the_persons_manifest_is_in_the_home_of_whoever_called_sudo_never_in_home_of_root(self, tmp_path):
-        getent = tmp_path / "getent"
-        getent.write_text('#!/bin/sh\necho "alice:x:1000:1000::/home/alice:/bin/bash"\n')
-        getent.chmod(0o755)
-        result = uninstall('SUDO_USER=alice; person_manifest; echo "rc=$?"', tmp_path, extra_path=f"{tmp_path}:")
-        assert "/home/alice/.llm-framework/install-manifest.json" in result.stdout and "rc=0" in result.stdout
-        assert "rc=1" in uninstall('SUDO_USER=root; person_manifest; echo "rc=$?"', tmp_path).stdout
-        assert "rc=1" in uninstall('SUDO_USER=; person_manifest; echo "rc=$?"', tmp_path).stdout
+    def test_the_person_is_whoever_called_sudo_never_root(self, tmp_path):
+        result = uninstall('SUDO_USER=alice; person_name; echo "rc=$?"', tmp_path)
+        assert result.stdout == "alice\nrc=0\n"
+        assert uninstall('SUDO_USER=root; person_name; echo "rc=$?"', tmp_path).stdout == "rc=1\n"
+        root = 'id() { echo root; }; SUDO_USER=; person_name; echo "rc=$?"'
+        assert uninstall(root, tmp_path).stdout == "rc=1\n"
 
     def test_an_unknown_option_is_refused(self, tmp_path):
         result = uninstall('main --everything; echo "rc=$?"', tmp_path)
@@ -282,4 +288,5 @@ class TestTheUninstallScript:
 
     def test_help_prints_the_header(self, tmp_path):
         result = uninstall('main --help', tmp_path)
-        assert "entfernt, was der Installer selbst installiert hat" in result.stdout
+        assert "der Uninstaller für Linux" in result.stdout and "set -u" not in result.stdout
+        assert "Aufruf: sudo" in result.stdout

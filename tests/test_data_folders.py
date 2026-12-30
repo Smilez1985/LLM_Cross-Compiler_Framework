@@ -487,7 +487,7 @@ class TestInstallSh:
         out = run.stdout
         assert str(old) in out and "löscht sie nicht" in out and str(new) in out
         assert "configs/config.yml" in out and f"{old}/output" in out and "targets/" in out
-        assert f"sudo rm -rf {old}" in out and f"ls -la {old}" in out, "how to remove it, after looking inside"
+        assert "sudo ./scripts/uninstall.sh" in out and f"ls -la {old}" in out, "how to remove it, after looking inside"
 
     def test_existing_settings_of_the_new_installation_are_never_overwritten(self, tmp_path):
         old, new = self.old_and_new(tmp_path)
@@ -548,7 +548,8 @@ class TestInstallSh:
         assert run.returncode == 0, run.stdout + run.stderr
         out = run.stdout
         assert "llm-cli mcp config" in out and "MCP" in out
-        assert out.index("llm-cli mcp config") < out.index(f"sudo rm -rf {old}"), "said before how to remove it"
+        assert out.index("llm-cli mcp config") < out.index("sudo ./scripts/uninstall.sh"), \
+            "said before how to remove it"
 
     def test_without_an_old_installation_nothing_is_said_or_copied(self, tmp_path):
         old, new = self.old_and_new(tmp_path)

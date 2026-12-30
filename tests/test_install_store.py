@@ -275,5 +275,5 @@ def test_the_uninstallers_remove_the_service_and_name_what_they_leave():
     sh = (REPO_ROOT / "scripts" / "uninstall.sh").read_text(encoding="utf-8")
     note = sh[sh.index("closing_note() {"):]
     note = note[:note.index("\n}\n")]
-    assert "das Konto llmcf (" in note and "sudo userdel llmcf" in note and "llmcf-store entfernt" in note
-    assert "Ebenso nicht: /var/lib/llmcf" in note
+    assert "das Konto llmcf (" in note and "sudo userdel llmcf" in note
+    assert "Nicht entfernt: $STORE_DATA" in note and 'STORE_DATA="/var/lib/llmcf"' in sh

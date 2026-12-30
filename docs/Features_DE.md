@@ -2687,7 +2687,7 @@ Die Wissensbasis gibt Ditto und MCP-Clients Dokumentation zum Durchsuchen (Einst
   Lösungsvorschläge von KI-Apps, Benchmark-Ergebnisse, das Audit-Log und das Log des Frameworks, sodass kein Programm
   deines Kontos ändert, woraus Mojo und Ditto lernen; was vor dem Umzug aufgezeichnet wurde, ist gekennzeichnet, und die
   alte Kopie bleibt, bis du sie löschst (`llm-cli logs delete-old`). Der Uninstaller entfernt
-  den Dienst immer und das Konto nach einem eigenen Ja, nie solange der Dienst
+  den Dienst immer mit der Installation und das Konto nach einem eigenen Ja, nie solange der Dienst
   noch da ist; die Daten bleiben, und eine neue Installation legt das Konto wieder an und gibt sie ihm.
 - **Embeddings:** lokal mit FastEmbed auf ONNX Runtime berechnet; das Modell wird einmal nach `models/embeddings/`
   geladen. Mit `rag_embedding_model: auto` (Standard) behält eine vorhandene Wissensbasis das Modell, mit dem sie
