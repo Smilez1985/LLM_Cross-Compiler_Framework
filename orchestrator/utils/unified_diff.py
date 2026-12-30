@@ -12,6 +12,8 @@ Nothing here reads or writes a file.
 import re
 from typing import Iterable, List, Tuple
 
+from orchestrator.utils.said import say
+
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 DEV_NULL = "/dev/null"
 
@@ -41,7 +43,7 @@ def parse(text: str) -> List[FilePatch]:
             while i < len(lines) and lines[i].startswith("@@"):
                 m = HUNK.match(lines[i])
                 if not m:
-                    raise ValueError(f"not a hunk header: {lines[i].strip()[:80]}")
+                    raise ValueError(say("github.hunk.header", line=lines[i].strip()[:80]))
                 old_count = int(m.group(2)) if m.group(2) is not None else 1
                 new_count = int(m.group(4)) if m.group(4) is not None else 1
                 body: List[str] = []
@@ -59,7 +61,7 @@ def parse(text: str) -> List[FilePatch]:
                     if tag not in (" ", "-", "+") and current.strip() == "":
                         current, tag = " " + current, " "   # an empty context line some tools write without a space
                     if tag not in (" ", "-", "+"):
-                        raise ValueError(f"the hunk at line {m.group(1)} of {old} is cut short")
+                        raise ValueError(say("github.hunk.short", line=m.group(1), file=old))
                     seen_old += tag in (" ", "-")
                     seen_new += tag in (" ", "+")
                     body.append(current)
@@ -82,7 +84,7 @@ def apply_hunks(rel: str, text: str, hunks: Iterable[Hunk]) -> str:
         if lines[at:at + len(old)] != old:
             found = [k for k in range(len(lines) - len(old) + 1) if lines[k:k + len(old)] == old] if old else []
             if len(found) != 1:
-                raise ValueError(f"{rel}: the diff does not match the file's current text near line {start}")
+                raise ValueError(say("github.hunk.no_match", file=rel, line=start))
             at = found[0]
         lines[at:at + len(old)] = new
         offset += len(new) - len(old)

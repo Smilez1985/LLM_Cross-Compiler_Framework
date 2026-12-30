@@ -22,6 +22,8 @@ env_value() the convert stage's TENSOR_TYPES (entries separated by spaces), quan
 import re
 from typing import Iterable, List, Optional, Sequence, Tuple
 
+from orchestrator.utils.said import said_of, say
+
 MAX_ENTRIES = 32
 MAX_PATTERN = 64
 # ggml's quantizable tensor types as llama-quantize names them (ggml_type_name at the pin), lower case
@@ -40,7 +42,7 @@ class TensorTypeError(ValueError):
 def _split(entry: str) -> Tuple[str, str]:
     text = str(entry or "").strip()
     if "=" not in text:
-        raise TensorTypeError(f"'{text}' is not a per-tensor type: write PATTERN=TYPE, e.g. ffn_down=q6_k.")
+        raise TensorTypeError(say("svc.entry.form", entry=text))
     pattern, _, kind = text.rpartition("=")
     return pattern.strip().lower(), kind.strip().lower()
 
@@ -49,18 +51,17 @@ def check_entry(entry: str) -> str:
     """One entry in its canonical form (lower case PATTERN=TYPE); TensorTypeError when it is not one."""
     pattern, kind = _split(entry)
     if not pattern:
-        raise TensorTypeError(f"'{entry}' names no tensor pattern before '='.")
+        raise TensorTypeError(say("svc.entry.no_pattern", entry=entry))
     if len(pattern) > MAX_PATTERN:
-        raise TensorTypeError(f"The pattern '{pattern[:20]}...' is longer than {MAX_PATTERN} characters.")
+        raise TensorTypeError(say("svc.entry.long", pattern=pattern[:20], most=MAX_PATTERN))
     if not _PATTERN_CHARS.match(pattern):
-        raise TensorTypeError(f"The pattern '{pattern}' may hold only letters, digits, '_', '.', '-' and the regular "
-                              "expression characters \\ [ ] ( ) | * + ? ^ $.")
+        raise TensorTypeError(say("svc.entry.characters", pattern=pattern))
     try:
         re.compile(pattern)
     except re.error as e:
-        raise TensorTypeError(f"The pattern '{pattern}' is no regular expression ({e}).") from None
+        raise TensorTypeError(say("svc.entry.regex", pattern=pattern, why=said_of(e))) from None
     if kind not in GGML_TYPES:
-        raise TensorTypeError(f"'{kind}' is not a tensor type of llama-quantize; known: {', '.join(GGML_TYPES)}.")
+        raise TensorTypeError(say("svc.entry.type", type=kind, known=', '.join(GGML_TYPES)))
     return f"{pattern}={kind}"
 
 
@@ -75,11 +76,11 @@ def normalize(entries: Optional[Iterable[str]]) -> List[str]:
             entry = check_entry(part)
             pattern = entry.rpartition("=")[0]
             if pattern in seen:
-                raise TensorTypeError(f"The pattern '{pattern}' is given twice; the quantizer takes only the first.")
+                raise TensorTypeError(say("svc.entry.twice", pattern=pattern))
             seen.add(pattern)
             out.append(entry)
     if len(out) > MAX_ENTRIES:
-        raise TensorTypeError(f"At most {MAX_ENTRIES} per-tensor types are allowed ({len(out)} given).")
+        raise TensorTypeError(say("svc.entry.many", most=MAX_ENTRIES, given=len(out)))
     return out
 
 

@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.fields import list_field
+from orchestrator.utils.said import say
 
 KINDS = ("download", "ditto", "copy", "archive", "input", "f16", "build")
 WHERE_CODES = ("models_folder", "folder", "build_cache", "earlier_build", "cache", "output", "builds", "saved",
@@ -316,8 +317,8 @@ def download_plan(framework: Any, rows: Optional[Iterable[LibraryRow]] = None):
     chosen = list(rows) if rows is not None else _downloads(framework)
     items = [DeletionItem(kind="model_file", speaking_name=row.name[:300], full_path=str(row.path),
                           file_name=row.path.name, size_bytes=int(row.size_bytes or 0),
-                          what=(f"a model downloaded into the models folder ({row.format or 'model'}"
-                                + (f", {row.quant}" if row.quant else "") + ")")[:300])
+                          what=say("listed.download.what", format=", ".join(p for p in (row.format or "model",
+                                                                                        row.quant) if p)[:100]))
              for row in chosen if row.kind == "download" and row.deletable and row.path is not None]
     return plan_of(items, ("trash", "permanent"))
 
@@ -331,15 +332,15 @@ def delete_downloads(framework: Any, accepted: Any, trash: Any = None, audit: An
     from orchestrator.utils.atomic import remove_tree
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes downloaded models, in the GUI or at a terminal.")
+        raise PermissionError(say("listed.person.downloads"))
     base = models_folder(framework)
     current = download_plan(framework)
     require_same(accepted, same_items(current, accepted.plan) if current is not None else None,
-                 "the list of downloaded models")
+                 say("kb.del.list_downloads"))
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_audit"))
     items = accepted.plan.items
     try:
         audit.record(accepted.actor, AUDIT_TOOL, "framework", "person", "started", approved=True,
@@ -349,7 +350,7 @@ def delete_downloads(framework: Any, accepted: Any, trash: Any = None, audit: An
                             + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+        raise RuntimeError(say("kb.del.unrecorded")) from None
     result = DeletionResult()
     for item in items:
         path = Path(item.full_path)
@@ -378,7 +379,7 @@ def build_deletion(framework: Any, row: LibraryRow):
     service = getattr(framework, "build_service", None)
     if service is None or not row.artifact_id:
         from orchestrator.Core.artifact_store import ArtifactRefused
-        raise ArtifactRefused("This build has no id the build service knows; it is not deleted here.",
+        raise ArtifactRefused(say("listed.build.no_id"),
                               code="not_supported")
     store = service.artifact_store()
     target = store.resolve(row.artifact_id, row.sha256 or None)
@@ -390,9 +391,9 @@ def delete_build(framework: Any, row: LibraryRow, target: Any, accepted: Any, tr
     from orchestrator.Core.deletion import require_person
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes a build here, in the GUI or at a terminal.")
+        raise PermissionError(say("listed.person.build"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_audit"))
     try:
         audit.record(accepted.actor, "delete_artifact", "framework", "person", "started", approved=True,
                      arguments={"artifact_id": row.artifact_id, "bytes": accepted.plan.total_bytes,
@@ -401,7 +402,7 @@ def delete_build(framework: Any, row: LibraryRow, target: Any, accepted: Any, tr
                                                 "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+        raise RuntimeError(say("kb.del.unrecorded")) from None
     store = framework.build_service.artifact_store()
     return store.delete(row.artifact_id, row.sha256 or None, list(target.identity), accepted, trash=trash,
                         deleted_by=accepted.actor)

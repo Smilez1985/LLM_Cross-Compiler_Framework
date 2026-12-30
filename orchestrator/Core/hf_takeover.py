@@ -339,11 +339,11 @@ def old_copies_plan(models_dir: Path):
             continue
         repo = done[folder] = files[0].repo
         items.append(DeletionItem(
-            kind="model_file", speaking_name=f"{repo} (old download cache)", full_path=str(folder),
+            kind="model_file", speaking_name=say("listed.old_download", repo=repo), full_path=str(folder),
             file_name=folder.name, size_bytes=tree_size(folder),
-            what=(f"the copy of {repo} in the download cache of earlier versions ({len(files)} "
-                  f"{'file' if len(files) == 1 else 'files'}); the models folder holds each of them, checked, "
-                  f"in hf/{folder.name[len('models--'):]}")))
+            what=say("listed.old_download.one" if len(files) == 1 else "listed.old_download.what", repo=repo,
+                     folder=f"hf/{folder.name[len('models--'):]}",
+                     **({} if len(files) == 1 else {"count": len(files)}))))
     store_dir = models_dir / "blobs"
     try:
         store = store_dir.resolve(strict=True) if store_dir.is_dir() and not store_dir.is_symlink() else None
@@ -361,12 +361,11 @@ def old_copies_plan(models_dir: Path):
         for target, folders_using in sorted(users.items(), key=lambda kv: str(kv[0])):
             if not folders_using or any(f not in done for f in folders_using):
                 continue  # another model of the cache still uses it
-            repos = ", ".join(sorted(done[f] for f in folders_using))
+            repos = ", ".join(sorted(done[f] for f in folders_using))[:150]
             items.append(DeletionItem(
-                kind="model_file", speaking_name=f"shared file of {repos} (old download cache)"[:300],
+                kind="model_file", speaking_name=say("listed.shared_file", repos=repos),
                 full_path=str(target), file_name=target.name, size_bytes=int(target.stat().st_size),
-                what=(f"bytes of {repos} in the shared store of the download cache of earlier versions; only "
-                      "the old copies listed here use it")[:300]))
+                what=say("listed.shared_file.what", repos=repos)))
     return plan_of(items, ("trash", "permanent"))
 
 
@@ -379,13 +378,13 @@ def delete_old_copies(models_dir: Path, accepted: Any, trash: Any = None, audit:
     from orchestrator.rag.storage_lock import remove_tree
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person removes old downloads, in the GUI or at a terminal.")
+        raise PermissionError(say("listed.person.old_downloads"))
     models_dir = Path(models_dir)
-    require_same(accepted, old_copies_plan(models_dir), "the list of old downloads")
+    require_same(accepted, old_copies_plan(models_dir), say("listed.list.old_downloads"))
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_audit"))
     items = accepted.plan.items
     try:
         audit.record(accepted.actor, AUDIT_TOOL, "framework", "person", "old_downloads_deleted", approved=True,
@@ -394,7 +393,7 @@ def delete_old_copies(models_dir: Path, accepted: Any, trash: Any = None, audit:
                                                              else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+        raise RuntimeError(say("kb.del.unrecorded")) from None
     result = DeletionResult()
     for item in items:
         path = Path(item.full_path)

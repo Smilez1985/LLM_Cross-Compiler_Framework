@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.Core import runtime_layer
+from orchestrator.utils.said import said_of, say
 
 STORE = "runtime-toolbox"          # build-preload/runtime-toolbox/<arch>/
 FOLDER = "toolbox"                 # llmcf-preload/toolbox/ in the archive
@@ -40,7 +41,6 @@ MANIFEST_PREFIX = "toolbox_"       # the archive's manifest lines of the builder
 # The builder's base image under a local name (a loaded image cannot carry a reference pinned by digest); the name
 # carries the pinned digest, so a base of another pin is never taken for it
 BASE_NAME = "llm-framework/runtime-toolbox-base:" + runtime_layer.BUILDER_BASE.rsplit(":", 1)[-1][:16]
-LABEL = "the runtime layer's tools"
 
 
 def _reader():
@@ -50,7 +50,7 @@ def _reader():
 
 def _problem(text: str, code: str = "mismatch", next: str = ""):
     from orchestrator.Core.build_preload import PreloadProblem
-    return PreloadProblem(text, code, next or "Make the preload anew with the scripts the framework wrote.")
+    return PreloadProblem(text, code, next or say("imgs.next.anew"))
 
 
 def sources() -> List[Dict[str, Any]]:
@@ -126,17 +126,14 @@ def section(platform: str, client: Any = None) -> Tuple[Optional[Dict[str, Any]]
     from orchestrator.Core.build_preload import _apt_section
     apt, why = _apt_section(builder_text(), platform, client, [runtime_layer.BUILDER_BASE])
     if apt is None:
-        return None, f"{LABEL}: {why}"
+        return None, say("imgs.missing", label=say("imgs.tools"), why=why)
     return {"base": runtime_layer.BUILDER_BASE, "base_name": BASE_NAME, "sources": sources(), "apt": apt}, ""
 
 
 def describe(data: Dict[str, Any]) -> str:
     words = sorted({p for s in (data.get("apt") or {}).get("stages") or [] for p in s["packages"]})
-    packages = (f" and the builder's distribution packages {', '.join(words)} with their dependencies" if words
-                else "")
-    return (f"{LABEL}' sources (the builder's base image {data['base'].split('@')[0]} by its pinned digest, "
-            f"{', '.join(p['file'] for p in data['sources'])}{packages}), from which this computer builds busybox "
-            "and setpriv without a network")
+    return say("imgs.tools.what", base=data["base"].split("@")[0], files=", ".join(p["file"] for p in data["sources"]),
+               packages=say("imgs.tools.packages", names=", ".join(words)) if words else "")
 
 
 # --- taking in ----------------------------------------------------------------------------------------------------
@@ -155,30 +152,30 @@ def check(top: Path, manifest: Dict[str, Any], data: Optional[Dict[str, Any]]) -
     folder = Path(top) / FOLDER
     if not data:
         if folder.exists():
-            raise _problem(f"The preload holds {LABEL}' sources, which its recipe does not name.")
+            raise _problem(say("imgs.tools.extra"))
         return None
     if not folder.is_dir():
-        raise _problem(f"The preload lacks {LABEL}' sources, which its recipe names.")
+        raise _problem(say("imgs.tools.none"))
     if data.get("base") != runtime_layer.BUILDER_BASE or data.get("base_name") != BASE_NAME \
             or data.get("sources") != sources():
-        raise _problem(f"The preload's recipe names other sources of {LABEL} than this installation pins.",
-                       next="Write the preload scripts on this computer again and run them.")
+        raise _problem(say("imgs.tools.other"),
+                       next=say("imgs.next.write_again"))
     images = _reader()
     try:
         images.check_pinned(folder / BASE, runtime_layer.BUILDER_BASE, BASE_NAME, images.host_platform())
         read = images.read_saved(folder / BASE / images.SAVED_IMAGE, ["usr/lib/os-release", "etc/os-release"])
     except images.ImageFilesError as e:
-        raise _problem(f"The builder's base image in the preload was refused: {e}.") from None
+        raise _problem(say("imgs.tools.base", why=said_of(e))) from None
     for pin in sources():
         path = folder / SOURCES / pin["file"]
         if not path.is_file() or _sha256(path) != pin["sha256"]:
-            raise _problem(f"{pin['file']} in the preload is missing or not the pinned file.")
+            raise _problem(say("imgs.tools.file", name=pin["file"]))
     extra = [p.name for p in (folder / SOURCES).iterdir() if p.name not in {s["file"] for s in sources()}]
     extra += [p.name for p in (folder / BASE).iterdir()
               if p.name not in (images.PINNED_DOCUMENT, images.PLATFORM_MANIFEST, images.SAVED_IMAGE)]
     if extra or sorted(p.name for p in folder.iterdir()) != sorted([BASE, SOURCES] + ([PACKAGES] if data.get("apt")
                                                                                      else [])):
-        raise _problem(f"The preload's folder of {LABEL} holds files its recipe does not name.")
+        raise _problem(say("imgs.tools.folder"))
     apt = data.get("apt")
     if apt:
         from orchestrator.Core.build_preload import _check_packages, deb_preload

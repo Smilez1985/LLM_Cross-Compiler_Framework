@@ -12,6 +12,7 @@ from typing import List
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout
 
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import in_language
 from orchestrator.utils.untrusted import sanitize_untrusted
 
 
@@ -22,7 +23,7 @@ def proposal_text(proposals: List) -> str:
     blocks = []
     for p in reversed(proposals):
         def clean(value) -> str:
-            return sanitize_untrusted(str(value), 2000)
+            return sanitize_untrusted(in_language(value, None), 2000)
         lines = [ui_text("props.build", id=p.request_id) + (f": {clean(p.request)}" if p.request else ""),
                  ui_text("props.by", who=clean(p.who())) + (f", {p.created}" if p.created else ""),
                  ui_text("props.summary", text=clean(p.summary))]
@@ -38,7 +39,7 @@ def proposal_notice(p) -> str:
     """The status bar line for a new proposal: the build by its speaking name, who proposed it (the client's own name
     cleaned and on one line), marked as AI-generated."""
     def line(value) -> str:
-        return " ".join(sanitize_untrusted(str(value), 200).split())
+        return " ".join(sanitize_untrusted(in_language(value, None), 200).split())
     build = line(p.request) if getattr(p, "request", "") else p.request_id
     return ui_text("props.notice", build=build, who=line(p.who()))
 

@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Literal, Optional, Union
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from orchestrator.schemas.targets import InputFormat, SdkNeeds
+from orchestrator.utils.said import either, joined, say
 
 # The placeholders a converter argument may hold; the convert stage puts the build's values in their place.
 PLACEHOLDERS = ("input", "output", "output_dir", "quant", "model_name", "work_dir")
@@ -50,7 +51,7 @@ SHA256_HEX_RE = r"^[0-9a-f]{64}$"
 
 def _no_dots(value: str, what: str) -> str:
     if ".." in value.split("/"):
-        raise ValueError(f"{what}: no '..' in a path")
+        raise ValueError(say("module.schema.dots", field=what))
     return value
 
 
@@ -70,8 +71,7 @@ class Converter(BaseModel):
     def _command(cls, v: str) -> str:
         v = v.strip()
         if v != BUILTIN_CONVERTER and not COMMAND_RE.fullmatch(v):
-            raise ValueError("command: 'llama.cpp', an absolute path in the build image, a plain program name, "
-                             "modules/NAME_module.sh or scripts/NAME.py")
+            raise ValueError(say("module.schema.command"))
         return _no_dots(v, "command")
 
     @field_validator("args")
@@ -79,13 +79,13 @@ class Converter(BaseModel):
     def _args(cls, v: List[str]) -> List[str]:
         for word in v:
             if not ARG_RE.fullmatch(word):
-                raise ValueError(f"args: '{word[:60]}' is not one plain word (letters, digits and . , : = + / @ % _ - "
-                                 "and the placeholders)")
+                raise ValueError(say("module.schema.arg_word", word=word[:60]))
             for name in re.findall(r"\{([^{}]*)\}", word):
                 if name not in PLACEHOLDERS:
-                    raise ValueError(f"args: unknown placeholder {{{name}}} (known: {', '.join(PLACEHOLDERS)})")
+                    raise ValueError(say("module.schema.arg_placeholder", name="{" + name + "}",
+                                         known=", ".join(PLACEHOLDERS)))
             if re.sub(r"\{[a-z_]+\}", "", word).count("{") or re.sub(r"\{[a-z_]+\}", "", word).count("}"):
-                raise ValueError(f"args: '{word[:60]}' has a brace outside a placeholder")
+                raise ValueError(say("module.schema.arg_brace", word=word[:60]))
             _no_dots(word, "args")
         return v
 
@@ -110,8 +110,7 @@ class RuntimeLibrary(BaseModel):
     def _source(self):
         _no_dots(self.image_path, "image_path")
         if not self.redistributable and not self.source_url:
-            raise ValueError(f"runtime library {self.name}: may not be passed on, so source_url says where the person "
-                             "fetches it")
+            raise ValueError(say("module.schema.library_source", name=self.name))
         return self
 
 
@@ -152,8 +151,7 @@ class VendorFile(BaseModel):
         if self.dest:
             _no_dots(self.dest, "dest")
         if self.direct and not (self.sha256 and self.size):
-            raise ValueError(f"vendor file {self.name}: direct needs its sha256 and size (the framework downloads only a "
-                             "pinned file; without them the person downloads it)")
+            raise ValueError(say("module.schema.vendor_direct", name=self.name))
         return self
 
 
@@ -213,36 +211,36 @@ class FormatVariables(BaseModel):
     def _quants(cls, v: List[str]) -> List[str]:
         bad = [q for q in v if not re.fullmatch(QUANT_RE, q)]
         if bad:
-            raise ValueError(f"quantizations: plain type names (letters, digits, _): {', '.join(bad[:5])}")
+            raise ValueError(say("module.schema.types", names=', '.join(bad[:5])))
         if len(set(v)) != len(v):
-            raise ValueError("quantizations: each type once")
+            raise ValueError(say("module.schema.types_once"))
         return v
 
     @model_validator(mode="after")
     def _consistent(self):
         problems = []
         if self.default_quantization not in self.quantizations:
-            problems.append(f"default_quantization {self.default_quantization!r} is not in quantizations")
+            problems.append(say("module.schema.default_type", type=repr(self.default_quantization)))
         if len(set(self.input)) != len(self.input):
-            problems.append("input: each format once")
+            problems.append(say("module.schema.input_once"))
         builtin = self.converter.command == BUILTIN_CONVERTER
         if builtin and self.id != "gguf":
-            problems.append("the llama.cpp converter makes the format gguf only")
+            problems.append(say("module.schema.llama_gguf"))
         if self.id == "gguf" and not builtin:
-            problems.append("gguf is the template's llama.cpp format: its converter is llama.cpp")
+            problems.append(say("module.schema.gguf_llama"))
         if builtin and self.converter.args:
-            problems.append("the llama.cpp converter takes no arguments here (the GGUF stages call it)")
+            problems.append(say("module.schema.llama_args"))
         if builtin and self.output_extension != "gguf":
-            problems.append("the gguf format's extension is gguf")
+            problems.append(say("module.schema.gguf_extension"))
         if self.gpu_memory is not None and self.quantize_on != "gpu":
-            problems.append("gpu_memory is set but quantize_on is not gpu")
+            problems.append(say("module.schema.gpu_memory"))
         if builtin and self.quantize_on == "gpu":
-            problems.append("the llama.cpp converter quantizes on the CPU")
+            problems.append(say("module.schema.llama_cpu"))
         names = [lib.name for lib in self.runtime_libraries]
         if len(set(names)) != len(names):
-            problems.append("runtime_libraries: each name once")
+            problems.append(say("module.schema.libraries_once"))
         if problems:
-            raise ValueError("; ".join(problems))
+            raise ValueError(joined(problems, by="semicolon"))
         return self
 
     def capability(self) -> Dict[str, Any]:
@@ -327,10 +325,9 @@ class SourceImage(BaseModel):
     @model_validator(mode="after")
     def _unique(self):
         if (self.image is None) == (self.archive is None):
-            raise ValueError("a source image is named by image (name@sha256:DIGEST) or by archive (the file's "
-                             "sha256), one of the two")
+            raise ValueError(say("module.schema.source_image"))
         if len({f.path for f in self.files}) != len(self.files):
-            raise ValueError(f"{self.key}: each file path once")
+            raise ValueError(say("module.schema.source_files", image=self.key))
         return self
 
     @property
@@ -408,41 +405,41 @@ class Dependency(BaseModel):
     def _check(cls, v: List[str]) -> List[str]:
         bad = [w for w in v if not re.fullmatch(CHECK_WORD_RE, w)]
         if bad:
-            raise ValueError(f"check: plain words only (no quote, space, $, backtick or ;): {bad[0][:60]}")
+            raise ValueError(say("module.schema.check_words", word=bad[0][:60]))
         if v and not re.fullmatch(COMMAND_RE.pattern, v[0]):
-            raise ValueError("check: the first word is a program by name or absolute path")
+            raise ValueError(say("module.schema.check_program"))
         if v and v[0].rsplit("/", 1)[-1] not in CHECK_PROGRAMS:
-            raise ValueError(f"check: a check only looks; its program is one of {', '.join(CHECK_PROGRAMS)}")
+            raise ValueError(say("module.schema.check_known", known=', '.join(CHECK_PROGRAMS)))
         return v
 
     @model_validator(mode="after")
     def _consistent(self):
         problems = []
         if self.origin not in KIND_ORIGINS[self.kind]:
-            problems.append(f"a {self.kind} comes from {' or '.join(KIND_ORIGINS[self.kind])}, not {self.origin}")
+            problems.append(say("module.schema.origin", kind=self.kind, known=either(KIND_ORIGINS[self.kind]),
+                                origin=self.origin))
         if self.kind == "system_package" and not re.fullmatch(APT_NAME_RE, self.name):
-            problems.append("a system package is named as Debian names it (lower case, digits, + . -)")
+            problems.append(say("module.schema.system_package"))
         if self.kind == "pip_package":
             if not re.fullmatch(PIP_NAME_RE, self.name):
-                problems.append("a pip package is named as the index names it")
+                problems.append(say("module.schema.pip_name"))
             if not self.sha256:
-                problems.append("a pip package carries the sha256 of its wheel: it is installed hash-checked")
+                problems.append(say("module.schema.pip_sha"))
         if self.origin == "vendor_page" and not self.url:
-            problems.append("a vendor page needs url, the address of the vendor's download page")
+            problems.append(say("module.schema.vendor_page"))
         if self.kind == "vendor_file":
             if self.redistributable:
-                problems.append("a vendor file is licence-bound: it may not be passed on (use a runtime library with "
-                                "redistributable for what may)")
+                problems.append(say("module.schema.vendor_bound"))
             if not self.licence_url:
-                problems.append("a vendor file needs licence_url: the person reads the licence before the guided fetch")
+                problems.append(say("module.schema.vendor_licence"))
             if not re.fullmatch(FILE_NAME_RE, self.name):
-                problems.append("a vendor file is named as the vendor publishes the file (letters, digits, . _ + -)")
+                problems.append(say("module.schema.vendor_name"))
         elif self.licence_url or self.dest:
-            problems.append("licence_url and dest belong to a vendor file")
+            problems.append(say("module.schema.vendor_only"))
         if self.dest and ".." in self.dest.split("/"):
-            problems.append("dest: no '..' in a path")
+            problems.append(say("module.schema.dest_dots"))
         if problems:
-            raise ValueError("; ".join(problems))
+            raise ValueError(joined(problems, by="semicolon"))
         return self
 
     @property
@@ -466,13 +463,13 @@ class TemplateVariables(BaseModel):
     def _unique(self):
         ids = [f.id for f in self.formats]
         if len(set(ids)) != len(ids):
-            raise ValueError("formats: each id once")
+            raise ValueError(say("module.schema.formats_once"))
         keys = [(d.kind, d.name) for d in self.dependencies]
         if len(set(keys)) != len(keys):
-            raise ValueError("dependencies: each name once per kind")
+            raise ValueError(say("module.schema.dependencies_once"))
         dests = [f.dest for image in self.source_images for f in image.files]
         if len(set(dests)) != len(dests):
-            raise ValueError("source_images: each dest once")
+            raise ValueError(say("module.def.source_dest"))
         return self
 
 
@@ -499,14 +496,14 @@ class PipGroup(BaseModel):
     @model_validator(mode="after")
     def _lines(self):
         if any(not re.fullmatch(PLATFORM_RE, p) for p in self.platforms):
-            raise ValueError("platforms: linux/amd64 or linux/arm64")
+            raise ValueError(say("module.schema.platforms"))
         bad = [r for r in self.requirements if len(r) > 300 or not re.fullmatch(REQUIREMENT_RE, r)]
         bad += [u for u in self.extra_index_urls if not re.fullmatch(HTTPS_RE, u)]
         bad += [f for f in self.llama_cpp_requirements if not re.fullmatch(LLAMA_FILE_RE, f) or ".." in f]
         if bad:
-            raise ValueError(f"not a plain requirement, https index or llama.cpp requirement file: {bad[0][:80]}")
+            raise ValueError(say("module.schema.requirement", line=bad[0][:80]))
         if not self.requirements and not self.llama_cpp_requirements:
-            raise ValueError("a pip group names requirements or llama.cpp requirement files")
+            raise ValueError(say("module.schema.pip_group"))
         return self
 
 
@@ -531,7 +528,7 @@ class BuildPreload(BaseModel):
     def _tools(self):
         bad = [r for r in self.tools if not re.fullmatch(REQUIREMENT_RE, r)]
         if bad:
-            raise ValueError(f"tools: not a plain requirement: {bad[0][:80]}")
+            raise ValueError(say("module.schema.tools", line=bad[0][:80]))
         return self
 
     def section(self, gpu: bool = False) -> Optional[Dict[str, Any]]:
@@ -581,10 +578,9 @@ def resolve_formats(entries: Optional[List[Union[str, Dict[str, Any], FormatVari
             elif name in PRESETS:
                 out.append(dict(PRESETS[name]))
             else:
-                raise ValueError(f"formats: '{entry[:40]}' is no preset (gguf, {', '.join(PRESETS)}); give the "
-                                 "format's values instead")
+                raise ValueError(say("module.schema.preset", name=entry[:40], known=', '.join(PRESETS)))
         elif isinstance(entry, dict):
             out.append(dict(entry))
         else:
-            raise ValueError("formats: each entry is a format's values or a preset name")
+            raise ValueError(say("module.schema.format_entry"))
     return out

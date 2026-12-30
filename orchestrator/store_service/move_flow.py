@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 
 Progress = Optional[Callable[[str, int, int], None]]
 
-OLD_COPY_NAME = "the old copy of your knowledge base"
+OLD_COPY_NAME = say("listed.list.old_copy")
 # The phases of a move as the person reads them (move_client.ServiceMove and the service's move.py report them).
 PHASES = {"send": say("storesvc.phase.send"), "read": say("storesvc.phase.read"),
           "sample": say("storesvc.phase.sample"), "compute": say("storesvc.phase.compute"),
@@ -323,19 +323,19 @@ def move_old_snapshot(framework: Any, name: str, way: str, actor: str, progress:
 def _items(own: OwnCopy) -> List[Any]:
     from orchestrator.rag.migration import folder_bytes
     from orchestrator.tools.spec import DeletionItem
-    what = {own.storage_dir: "your knowledge base and Ditto's archive in Qdrant Edge, before the move",
-            own.vault_dir: "your knowledge base and Ditto's archive in the Markdown vault, before the move",
-            own.old_storage_dir: "the knowledge base in the storage of earlier versions"}
+    what = {own.storage_dir: say("listed.old_copy.edge"), own.vault_dir: say("listed.old_copy.vault"),
+            own.old_storage_dir: say("listed.old_copy.earlier")}
     items = []
     for folder in own.folders():
         if folder.is_dir() and not folder.is_symlink():
-            items.append(DeletionItem(kind=KIND, speaking_name=f"{folder.name} (old copy)", full_path=str(folder),
-                                      file_name=folder.name, size_bytes=folder_bytes(folder), what=what[folder]))
+            items.append(DeletionItem(kind=KIND, speaking_name=say("listed.old_copy", name=folder.name),
+                                      full_path=str(folder), file_name=folder.name, size_bytes=folder_bytes(folder),
+                                      what=what[folder]))
     for record in own.records():
         if record.is_file() and not record.is_symlink():
-            items.append(DeletionItem(kind=KIND, speaking_name=f"{record.name} (old copy)", full_path=str(record),
-                                      file_name=record.name, size_bytes=record.stat().st_size,
-                                      what="a record of your knowledge base, before the move"))
+            items.append(DeletionItem(kind=KIND, speaking_name=say("listed.old_copy", name=record.name),
+                                      full_path=str(record), file_name=record.name, size_bytes=record.stat().st_size,
+                                      what=say("listed.old_copy.record")))
     return items
 
 

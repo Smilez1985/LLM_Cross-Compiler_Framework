@@ -23,9 +23,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
                                QHBoxLayout, QLineEdit, QListWidget, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import ask, button_text, error_text, next_text, one_line, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, lines_text, next_text, one_line, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import joined, say
 
 SOURCE_FIELDS = (("build_apt_mirror", "txt_bimg_apt_mirror", "bimg.sources.apt_mirror"),
                  ("build_apt_proxy", "txt_bimg_apt_proxy", "bimg.sources.apt_proxy"),
@@ -38,7 +39,7 @@ def plan_text(plan: Any, lang: Optional[str] = None) -> str:
         head = ui_text("bimg.plan.ready", lang)
     else:
         head = ui_text("bimg.plan.missing", lang, count=len(plan.missing))
-    return "\n".join([head] + ["- " + line for line in plan.lines(person=True)])
+    return lines_text([head] + [say("imgs.plan.item", text=line) for line in plan.lines(person=True)], lang)
 
 
 class BuildImageDialog(QDialog):
@@ -184,14 +185,14 @@ class BuildImageDialog(QDialog):
         """Runs `work()` in a worker thread; its text comes back through the relay to _on_result."""
         token = object()
         self._requests[kind] = token
-        relay = self._relay
+        relay, lang = self._relay, self.lang
         self.txt_result.setPlainText(self._t("bimg.working") if kind != "plan" else self._t("bimg.plan.running"))
 
         def run():
             try:
                 result = ("ok", work())
             except Exception as e:  # noqa: BLE001 - shown as plain text
-                result = ("error", f"{error_text(e)} {getattr(e, 'next', '')}".strip())
+                result = ("error", f"{error_text(e, lang)} {next_text(e, lang)}".strip())
             relay.done.emit(token, result)
 
         threading.Thread(target=run, name=f"build-image-{kind}", daemon=True).start()
@@ -232,7 +233,7 @@ class BuildImageDialog(QDialog):
             for key, edit in self.source_edits.items():
                 set_build_source(self.config, key, edit.text().strip(), self.lang)
         except LocalNetworkError as e:
-            self.txt_result.setPlainText(error_text(e))
+            self.txt_result.setPlainText(error_text(e, self.lang))
             return
         self.txt_result.setPlainText(self._t("bimg.sources.saved"))
 
@@ -249,10 +250,10 @@ class BuildImageDialog(QDialog):
         if status["toolbox_setpriv"]:
             made = self._t("bimg.layer.made.setpriv", way=made, setpriv=status["toolbox_setpriv"])
         lines = [status["text"], self._t("bimg.layer.made", way=made),
-                 runtime_layer.END_PROTECTED if status["end_folder"] == "protected" else runtime_layer.END_UNPROTECTED]
+                 runtime_layer.end_text(status["end_folder"] == "protected")]
         if status["toolbox_way"] == "fetch" and not status["fetch_ready"]:
-            lines.append(runtime_layer.PREBUILT_MISSING)
-        self.lbl_layer.setText("\n".join(lines))
+            lines.append(runtime_layer.prebuilt_missing())
+        self.lbl_layer.setText(lines_text(lines, self.lang))
 
     def save_toolbox(self) -> None:
         """The person's choice of how the runtime layer's tools are made (person-only: runtime_layer_toolbox)."""
@@ -260,7 +261,7 @@ class BuildImageDialog(QDialog):
         try:
             way = runtime_layer.set_toolbox_way(self.config, str(self.combo_toolbox.currentData() or "build"))
         except runtime_layer.ToolboxWayError as e:
-            self.txt_result.setPlainText(error_text(e))
+            self.txt_result.setPlainText(error_text(e, self.lang))
             return
         self.txt_result.setPlainText(self._t("bimg.layer.saved", way=way))
         self.refresh_layer()
@@ -313,12 +314,12 @@ class BuildImageDialog(QDialog):
                                                   ui_text("filter.preload", self.lang))
         if not path:
             return
-        framework, target = self.framework, self.target()
+        framework, target, lang = self.framework, self.target(), self.lang
         sha256 = self.txt_sha256.text().strip()
 
         def work() -> str:
             from orchestrator.Core.build_preload import take_in
-            return "\n".join(take_in(framework, target, Path(path), actor="gui", sha256=sha256).lines())
+            return lines_text(take_in(framework, target, Path(path), actor="gui", sha256=sha256).lines(), lang)
         self._in_worker("preload-take", work)
 
     def list_source_images(self) -> None:
@@ -334,11 +335,11 @@ class BuildImageDialog(QDialog):
                                                   ui_text("filter.image", self.lang))
         if not path:
             return
-        framework, target = self.framework, self.target()
+        framework, target, lang = self.framework, self.target(), self.lang
 
         def work() -> str:
             from orchestrator.Core.build_preload import image_file_in
-            return "\n".join(image_file_in(framework, target, Path(path)).lines())
+            return lines_text(image_file_in(framework, target, Path(path)).lines(), lang)
         self._in_worker("image-file", work)
 
 
@@ -372,7 +373,7 @@ def written_text(framework: Any, target: str, gpu: bool, lang: Optional[str] = N
     written = build_preload.write(framework, target, gpu=gpu, plan=plan)
     lines = [ui_text("bimg.preload.written", lang, folder=str(written.folder), what=written.what)]
     if written.not_covered:
-        lines.append(ui_text("bimg.preload.not_covered", lang, items="; ".join(written.not_covered)))
+        lines.append(ui_text("bimg.preload.not_covered", lang, items=joined(written.not_covered, by="semicolon")))
     return "\n".join(lines)
 
 
@@ -435,13 +436,13 @@ class PreloadDialog(QDialog):
     def _run(self, kind: str, work: Callable[[], str]) -> None:
         token = (kind, object())
         self._token = token
-        relay = self._relay
+        relay, lang = self._relay, self.lang
 
         def run():
             try:
                 result = ("ok", work())
             except Exception as e:  # noqa: BLE001 - shown as plain text
-                result = ("error", f"{error_text(e)} {getattr(e, 'next', '')}".strip())
+                result = ("error", f"{error_text(e, lang)} {next_text(e, lang)}".strip())
             relay.done.emit(token, result)
 
         threading.Thread(target=run, name=f"build-preload-{kind}", daemon=True).start()
@@ -481,11 +482,11 @@ class PreloadDialog(QDialog):
             return
         self.btn_go.setEnabled(False)
         self.txt_info.appendPlainText("\n" + ui_text("bimg.preload.taking", self.lang))
-        framework, target = self.framework, self.target
+        framework, target, lang = self.framework, self.target, self.lang
 
         def work() -> str:
             from orchestrator.Core.build_preload import take_in
-            return "\n".join(take_in(framework, target, Path(path), actor="gui").lines())
+            return lines_text(take_in(framework, target, Path(path), actor="gui").lines(), lang)
         self._run("take", work)
 
 

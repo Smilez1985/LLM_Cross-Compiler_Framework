@@ -46,6 +46,7 @@ from orchestrator.utils.next_steps import NextStep, WithSteps
 from orchestrator.utils.script_modules import SCRIPTS as SCRIPTS_FOLDER, script_module
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
+from orchestrator.utils.said import joined, said_of, say
 
 STORE = "build-preload"
 SCRIPTS = "llmcf-preload-scripts"
@@ -240,14 +241,14 @@ def file_repository(folder: Path, dest: Path) -> List[str]:
     ring = deb.pinned_keyring(p.read_bytes() for p in sorted((folder / "keys").glob("*")))
     keys = deb.folder_keys(folder)
     if not ring or not keys:
-        raise PreloadProblem("The distribution packages of the preload hold no pinned archive key.", "mismatch")
+        raise PreloadProblem(say("imgs.apt.no_key"), "mismatch")
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "keyring.gpg").write_bytes(ring)
     stanzas, suites = [], []
     for line in lines:
         parts = line.split()
         if len(parts) < 4 or not parts[0].isdigit() or not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,63}", parts[2]):
-            raise PreloadProblem(f"sources.txt of the preload has a line that is not a suite: {line[:80]}", "mismatch")
+            raise PreloadProblem(say("imgs.apt.no_suite_line", line=line[:80]), "mismatch")
         number, suite = parts[0], parts[2]
         top = folder / number
         if not top.is_dir():
@@ -258,7 +259,7 @@ def file_repository(folder: Path, dest: Path) -> List[str]:
         # only the signatures of the pinned keys: gpgv in the build fails on one whose key it does not have
         signature = deb.pinned_signature((top / "Release").read_bytes(), (top / "Release.gpg").read_bytes(), keys)
         if not signature:
-            raise PreloadProblem(f"Suite {number} of the preload is not signed by a pinned archive key.",
+            raise PreloadProblem(say("imgs.apt.unsigned", number=number),
                                  "mismatch")
         (dists / "Release.gpg").write_bytes(signature)
         components = []
@@ -274,7 +275,7 @@ def file_repository(folder: Path, dest: Path) -> List[str]:
                        "Check-Valid-Until: no\nCheck-Date: no\nBy-Hash: no\n")
         suites.append(suite)
     if not stanzas:
-        raise PreloadProblem("The distribution packages of the preload name no suite.", "mismatch")
+        raise PreloadProblem(say("imgs.apt.no_suites"), "mismatch")
     (dest / "llmcf-preload.sources").write_bytes("\n".join(stanzas).encode("utf-8"))
     (dest / "llmcf-apt.sh").write_bytes((SCRIPTS_FOLDER / "build_apt_preload.sh").read_bytes())
     return suites
@@ -320,9 +321,8 @@ def image_files(state_dir: Any, target_dir: Path, context: Path, *, online: bool
             try:
                 images_reader.take_files(image.image, absent, cache, image.platform or "")
             except images_reader.ImageFilesError as e:
-                raise PreloadProblem(f"The files of the source image could not be taken: {e}", "failed",
-                                     "Check the image's digest and the files' paths and sha256 in the target's "
-                                     "template variables.") from None
+                raise PreloadProblem(say("imgs.source.failed", why=said_of(e)), "failed",
+                                     say("imgs.next.digest")) from None
         for item in image.files:
             dest = Path(context) / "sources" / CONTEXT_IMAGE_FILES / item.dest.lstrip("/")
             images_reader.copy_file(cache / item.sha256, dest)
@@ -333,10 +333,8 @@ def image_files(state_dir: Any, target_dir: Path, context: Path, *, online: bool
 def image_file_needed(image: Any, target: str) -> PreloadProblem:
     """The stop of a build whose source image is published only as a file and whose files are not in the cache: no
     build can fetch that file, the person gives it."""
-    return PreloadProblem(f"The files of {image.label} are not taken yet. It is published only as a file, which no "
-                          "build can fetch; nothing was started.", "needs_person",
-                          "Give that file: Take from an image file... in Build Container Images, or bring it with "
-                          "the build's preload (its script's --image-file).").with_steps(
+    return PreloadProblem(say("imgs.source.needed", image=image.label), "needs_person",
+                          say("imgs.source.give", option="--image-file")).with_steps(
         NextStep("build.source_image_take", {"target": target}))
 
 
@@ -350,11 +348,10 @@ class TakenImageFile:
     personal: bool
 
     def lines(self) -> List[str]:
-        out = [f"{self.file} (sha256 {self.sha256}) checked; {self.files} file(s) taken from "
-               f"{', '.join(self.images)} into your cache (its layers read, nothing run or loaded; the rest of the "
-               "image was discarded, the file itself is not kept)."]
+        out = [say("imgs.source.taken", file=self.file, sha256=self.sha256, files=self.files,
+                   images=", ".join(self.images))]
         if self.personal:
-            out.append("They include files whose licence does not allow passing them on: they stay with you.")
+            out.append(say("imgs.source.personal"))
         return out
 
 
@@ -366,19 +363,19 @@ def take_image_file(state_dir: Any, target_dir: Path, archive: Path, *, log=None
     images_reader = reader()
     archive = Path(archive).expanduser()
     if not archive.is_file():
-        raise PreloadProblem("The image file does not exist.", "invalid_value", "Give the path of the file.")
+        raise PreloadProblem(say("imgs.source.no_file"), "invalid_value", say("imgs.next.path"))
     named = [image for image in source_images(target_dir) if image.archive is not None]
     if not named:
-        raise PreloadProblem(f"The target {Path(target_dir).name} names no source image published as a file.",
+        raise PreloadProblem(say("imgs.source.none", target=Path(target_dir).name),
                              "invalid_value")
     if log:
         log(f"Checking the sha256 of {archive.name}...")
     digest = images_reader.file_sha256(archive)
     matching = [image for image in named if image.archive.sha256 == digest]
     if not matching:
-        raise PreloadProblem(f"{archive.name} has the sha256 {digest}, which is none of the image files the target "
-                             f"names ({', '.join(image.label for image in named)}); nothing in it was read.",
-                             "mismatch", "Give the file exactly as the vendor publishes it.")
+        raise PreloadProblem(say("imgs.source.other", file=archive.name, sha256=digest,
+                                 names=", ".join(image.label for image in named)),
+                             "mismatch", say("imgs.next.vendor_file"))
     cache = image_cache(state_dir)
     count = 0
     for image in matching:
@@ -389,9 +386,8 @@ def take_image_file(state_dir: Any, target_dir: Path, archive: Path, *, log=None
             images_reader.take_archive_files(archive, image.archive.sha256, {f.path: f.sha256 for f in image.files},
                                              cache, image.platform or "", image.archive.config or "")
         except images_reader.ImageFilesError as e:
-            raise PreloadProblem(f"The files of the source image could not be taken: {e}", "mismatch",
-                                 "Check the file and the files' paths and sha256 in the target's template "
-                                 "variables.") from None
+            raise PreloadProblem(say("imgs.source.failed", why=said_of(e)), "mismatch",
+                                 say("imgs.next.file_paths")) from None
         count += len(image.files)
     return TakenImageFile(archive.name, digest, [image.label for image in matching], count,
                           any(not f.redistributable for image in matching for f in image.files))
@@ -421,16 +417,14 @@ def _apt_section(text: str, platform: str, client: Any, fetched: List[str]) -> T
     from orchestrator.Core.image_packages import base_facts, dpkg_arch, need, need_key
     arch = dpkg_arch(platform)
     if not arch:
-        return None, f"a build image for {platform} is not one whose packages the preload knows"
+        return None, say("imgs.apt.platform", platform=platform)
     if not re.search(r"^\s*ARG\s+APT_PRELOAD\b", text or "", re.MULTILINE):
-        return None, ("the target's Dockerfile takes no ARG APT_PRELOAD (the file repository of the build's preload); "
-                      "use an apt mirror or cache in your own network")
+        return None, (say("imgs.apt.no_preload_arg"))
     found, problems = need(text, arch)
     if problems:
-        return None, ("the Dockerfile's apt installs cannot be read for certain (" + "; ".join(problems[:3]) + "); use "
-                      "an apt mirror or cache in your own network")
+        return None, say("imgs.apt.unread", why=joined(problems[:3], by="semicolon"))
     if not found:
-        return None, "the Dockerfile names no package its apt installs would fetch"
+        return None, say("imgs.apt.nothing")
     distribution = release = None
     stages = []
     for stage in found:
@@ -438,15 +432,13 @@ def _apt_section(text: str, platform: str, client: Any, fetched: List[str]) -> T
         if stage["image"] not in fetched:
             facts = base_facts(client, stage["image"], arch)
             if facts is None:
-                return None, (f"the base image {stage['image']} could not be read on this computer (what it is and has "
-                              "installed); bring it onto this computer first")
+                return None, say("imgs.apt.base_unread", image=stage["image"])
             if (distribution or release) and (facts["distribution"], facts["release"]) != (distribution, release):
-                return None, "the stages' base images are of different releases"
+                return None, say("imgs.apt.releases")
             distribution, release, installed = facts["distribution"], facts["release"], facts["installed"]
         stages.append(dict(stage, installed=installed))
     if distribution is not None and distribution not in ("debian", "ubuntu"):
-        return None, (f"the base image is {distribution}, whose archive keys are not pinned; use an apt mirror or "
-                      "cache in your own network")
+        return None, (say("imgs.apt.distribution", name=distribution))
     return {"distribution": distribution, "release": release, "arch": arch, "key": need_key(found, arch),
             "stages": stages}, ""
 
@@ -472,7 +464,7 @@ def recipe(plan: Any, target: str, target_dir: Path, dockerfile_text: str, *, gp
             images_reader.load_name(ref)
             out["images"].append(ref)
         except images_reader.ImageFilesError as e:
-            out["not_covered"].append(f"{source.label}: {e}")
+            out["not_covered"].append(say("imgs.missing", label=source.label, why=said_of(e)))
     pip = declared_pip(target_dir, gpu)
     needs_pin = "llama_cpp" in kinds or bool(pip and any(g.get("llama_cpp_requirements") for g in pip["groups"]))
     if needs_pin:
@@ -484,24 +476,22 @@ def recipe(plan: Any, target: str, target_dir: Path, dockerfile_text: str, *, gp
         if pip is not None:
             out["pip"] = pip
         else:
-            out["not_covered"].append("pip packages: the target declares no build_preload in its target.yml; use a "
-                                      "pip index in your own network (the build source setting build_pip_index)")
+            out["not_covered"].append(say("imgs.pip.undeclared"))
     downloads = pinned_downloads(dockerfile_text)
     for source in missing:
         if source.kind == "download" and source.label.startswith("downloads from "):
-            host = source.label[len("downloads from "):]
+            host = str(source.label)[len("downloads from "):]
             mine = [d for d in downloads if url_host(d["url"])[0] == host]
             if mine:
                 out["downloads"] += mine
             else:
-                out["not_covered"].append(f"{source.label}: the Dockerfile fetches it without a pinned size and "
-                                          "sha256, so no preload carries it")
+                out["not_covered"].append(say("imgs.downloads.unpinned", label=source.label))
         elif source.kind == "apt":
             out["apt"], why = _apt_section(dockerfile_text, out["platform"], client, out["images"])
             if out["apt"] is None:
-                out["not_covered"].append(f"{source.label}: {why}")
+                out["not_covered"].append(say("imgs.missing", label=source.label, why=why))
         elif source.kind in ("registry_mirror", "download"):
-            out["not_covered"].append(f"{source.label}: {source.how}")
+            out["not_covered"].append(say("imgs.missing", label=source.label, why=source.how))
     for source in missing:
         if source.kind == "image_files":
             image = next((i for i in source_images(target_dir) if i.key == _ref_of(source)), None)
@@ -519,9 +509,7 @@ def recipe(plan: Any, target: str, target_dir: Path, dockerfile_text: str, *, gp
     from orchestrator.Core.vendor_files import entries as vendor_entries
     for vendor in vendor_entries(target_dir):
         if vendor.file.dest:
-            out["not_covered"].append(f"vendor file {vendor.file.name}: it may not be passed on, so no preload carries "
-                                      "it; the build takes it from your own vendor store, where you put it under its "
-                                      "licence")
+            out["not_covered"].append(say("imgs.vendor", name=vendor.file.name))
     if toolbox:
         from orchestrator.Core import toolbox_preload
         out["toolbox"], why = toolbox_preload.section(out["platform"], client)
@@ -539,40 +527,46 @@ def fetches(data: Dict[str, Any]) -> bool:
                 or data["source_images"] or data.get("apt") or data.get("toolbox"))
 
 
+def _image_name(entry: Dict[str, Any]) -> str:
+    """A source image of a recipe by its name: the archive's label, or the image without its digest."""
+    archive = entry.get("archive")
+    if isinstance(archive, dict):
+        from orchestrator.schemas.target_template import archive_label
+        return archive_label(str(archive.get("name") or ""), str(archive.get("sha256") or ""))
+    return str(entry.get("image") or "").split("@")[0]
+
+
 def recipe_image_label(entry: Dict[str, Any]) -> str:
     """A source image of a recipe as the person reads it; an image file says that the script needs it."""
     archive = entry.get("archive")
     if isinstance(archive, dict):
-        from orchestrator.schemas.target_template import archive_label
-        return (archive_label(str(archive.get("name") or ""), str(archive.get("sha256") or "")) + ", which the script "
-                "takes only from the file you give it with --image-file")
-    return str(entry.get("image") or "").split("@")[0]
+        return say("imgs.recipe.archive", image=_image_name(entry), option="--image-file")
+    return _image_name(entry)
 
 
 def describe(data: Dict[str, Any]) -> str:
     """What the preload fetches, in one line (labels and names; no address of the person's network)."""
     parts = []
     if data["images"]:
-        parts.append("base images " + ", ".join(data["images"]))
+        parts.append(say("imgs.fetch.bases", names=", ".join(data["images"])))
     if data["llama_cpp_bundle"]:
-        parts.append(f"llama.cpp at the pinned commit {data['llama_cpp']['commit'][:12]}")
+        parts.append(say("imgs.fetch.llama", commit=data["llama_cpp"]["commit"][:12]))
     if data["pip"]:
-        parts.append(f"the build image's Python packages ({len(data['pip']['groups'])} group(s), Python "
-                     f"{data['pip']['python']})")
+        parts.append(say("imgs.fetch.pip", groups=len(data["pip"]["groups"]), python=data["pip"]["python"]))
     if data["downloads"]:
-        parts.append("pinned downloads " + ", ".join(d["name"] for d in data["downloads"]))
+        parts.append(say("imgs.fetch.downloads", names=", ".join(d["name"] for d in data["downloads"])))
     if data["source_images"]:
-        parts.append("files taken from " + ", ".join(recipe_image_label(i) for i in data["source_images"]))
+        parts.append(say("imgs.files.file", image=joined([recipe_image_label(i) for i in data["source_images"]],
+                                                         by="comma")))
     apt = data.get("apt")
     if apt:
         words = sorted({p for s in apt["stages"] for p in s["packages"]})
-        base = f"{apt['distribution']} {apt['release']}" if apt.get("distribution") else "its base image"
-        parts.append(f"the build image's distribution packages with their dependencies ({', '.join(words)}; for "
-                     f"{base} on {apt['arch']}, checked against the signed package lists)")
+        base = f"{apt['distribution']} {apt['release']}" if apt.get("distribution") else say("imgs.its_base")
+        parts.append(say("imgs.fetch.apt", packages=", ".join(words), base=base, arch=apt["arch"]))
     if data.get("toolbox"):
         from orchestrator.Core import toolbox_preload
         parts.append(toolbox_preload.describe(data["toolbox"]))
-    return "; ".join(parts) + f" (for {data['platform']})"
+    return say("imgs.fetch.for", parts=joined(parts, by="semicolon"), platform=data["platform"])
 
 
 # --- writing the scripts ---------------------------------------------------------------------------------------------
@@ -604,10 +598,9 @@ def _recorded(state_dir: Any) -> Dict[str, str]:
 def write_scripts(state_dir: Any, data: Dict[str, Any], version: str) -> Written:
     """Writes preload.sh and preload.ps1 for the recipe `data` into the person's folder and records the recipe."""
     if not fetches(data):
-        raise PreloadProblem("Nothing a preload can bring is missing for this build: "
-                             + ("; ".join(data["not_covered"]) or "every source is local") + ".", "invalid_value",
-                             "Provide what is named in your own network, or import a build container image exported "
-                             "on a computer with a network.")
+        raise PreloadProblem(say("imgs.write.nothing", why=joined(data["not_covered"], by="semicolon")
+                                 or say("imgs.write.all_local")), "invalid_value",
+                             say("imgs.next.provide"))
     lock = _preload_lock()
     body = recipe_bytes(data)
     digest = hashlib.sha256(body).hexdigest()
@@ -622,7 +615,7 @@ def write_scripts(state_dir: Any, data: Dict[str, Any], version: str) -> Written
         try:
             sh, ps = lock.write_build_scripts(spec, folder, what)
         except lock.PreloadError as e:
-            raise PreloadProblem(f"The preload scripts could not be written: {e}") from None
+            raise PreloadProblem(say("imgs.write.failed", why=said_of(e))) from None
     store_root(state_dir).mkdir(parents=True, exist_ok=True)
     if digest not in _recorded(state_dir):
         with open(store_root(state_dir) / RECIPES, "a", encoding="utf-8") as handle:
@@ -650,31 +643,26 @@ class Taken:
     toolbox_packages: int = 0                           # the builder's distribution packages among them
 
     def lines(self) -> List[str]:
-        out = [f"Preload of {self.target} checked (sha256 {self.archive_sha256}) and taken in:"]
+        out: List[str] = [say("imgs.taken.head", target=self.target, sha256=self.archive_sha256)]
         if self.images:
-            out.append("base images loaded: " + ", ".join(self.images))
+            out.append(say("imgs.taken.bases", names=", ".join(self.images)))
         if self.llama_cpp:
-            out.append("llama.cpp at the pinned commit in the source store")
+            out.append(say("imgs.taken.llama"))
         if self.wheels:
-            out.append(f"{self.wheels} Python packages for the build image")
+            out.append(say("imgs.taken.pip", count=self.wheels))
         if self.downloads:
-            out.append("pinned downloads: " + ", ".join(self.downloads))
+            out.append(say("imgs.taken.downloads", names=", ".join(self.downloads)))
         if self.image_files:
-            out.append(f"{self.image_files} file(s) taken from source images")
+            out.append(say("imgs.taken.files", count=self.image_files))
         if self.packages:
-            out.append(f"{len(self.packages)} distribution packages for the build image ({self.packages_for}), checked "
-                       "against the distribution's signed package lists with the pinned archive keys"
-                       + (" (and with gpgv)" if self.packages_gpgv else ""))
+            out.append(say("imgs.taken.apt.gpgv" if self.packages_gpgv else "imgs.taken.apt", count=len(self.packages),
+                           base=self.packages_for))
         if self.toolbox:
-            out.append("the runtime layer's tools' sources kept (the builder's base image checked against its pinned "
-                       "digest, the pinned source tarballs"
-                       + (f", {self.toolbox_packages} distribution packages for the builder checked against the signed "
-                          "package lists" if self.toolbox_packages else "")
-                       + "): the next offline build makes busybox and setpriv from them without a network")
+            out.append(say("imgs.taken.tools", packages=say("imgs.taken.tools.packages", count=self.toolbox_packages)
+                           if self.toolbox_packages else ""))
         if self.personal:
-            out.append("It holds files whose licence does not allow passing them on: they stay with you (never share "
-                       "the archive).")
-        out += [f"Not in the preload (provide it otherwise): {item}" for item in self.not_covered]
+            out.append(say("imgs.taken.personal"))
+        out += [say("imgs.taken.not_in", item=item) for item in self.not_covered]
         return out
 
 
@@ -687,23 +675,23 @@ def _check_packages(top: Path, manifest: Dict[str, Any], apt: Optional[Dict[str,
     folder = top / "packages"
     if not apt:
         if folder.exists():
-            raise PreloadProblem("The preload holds distribution packages its recipe does not name.", "mismatch")
+            raise PreloadProblem(say("imgs.take.extra_apt"), "mismatch")
         return [], "", False
     deb = deb_preload()
     distribution, release = manifest.get("packages_distribution", ""), manifest.get("packages_release", "")
     arch = manifest.get("packages_arch", "")
     if arch != apt.get("arch") or (apt.get("distribution") and (distribution, release) != (apt["distribution"],
                                                                                              apt["release"])):
-        raise PreloadProblem(f"The preload's distribution packages are for {distribution} {release} {arch}, not for the "
-                             "build image's base.", "mismatch")
+        raise PreloadProblem(say("imgs.take.apt_base", distribution=distribution, release=release,
+                                 arch=arch), "mismatch")
     if not folder.is_dir():
-        raise PreloadProblem("The preload lacks the distribution packages its recipe names.", "mismatch")
+        raise PreloadProblem(say("imgs.take.no_apt"), "mismatch")
     try:
         debs = deb.verify_folder(folder, release, arch)
         gpgv = deb.gpgv_check(folder)
     except deb.PreloadError as e:
-        raise PreloadProblem(f"The preload's distribution packages were refused: {e}", "mismatch",
-                             "Make the preload anew with the scripts the framework wrote.") from None
+        raise PreloadProblem(say("imgs.take.apt_refused", why=said_of(e)), "mismatch",
+                             say("imgs.next.anew")) from None
     names = {word.split("=", 1)[0]: word.split("=", 1)[1] for word in debs}
     in_base = set(str(manifest.get("packages_in_base") or "").split(","))
     for stage in apt.get("stages") or []:
@@ -711,8 +699,8 @@ def _check_packages(top: Path, manifest: Dict[str, Any], apt: Optional[Dict[str,
             name, _, version = word.partition("=")
             if word in in_base or (name in names and (not version or names[name] == version)):
                 continue
-            raise PreloadProblem(f"The preload's distribution packages lack {word}, which the Dockerfile installs.",
-                                 "mismatch", "Make the preload anew with the scripts the framework wrote.")
+            raise PreloadProblem(say("imgs.take.apt_lacks", package=word),
+                                 "mismatch", say("imgs.next.anew"))
     return sorted(debs), f"{distribution} {release} {arch}", gpgv
 
 
@@ -721,11 +709,11 @@ def _check_image_archive(file: Path, name: str) -> None:
     try:
         _labels, names = _archive(file)
     except ImageTransferError as e:
-        raise PreloadProblem(f"An image of the preload is not a single image archive: {e}", "mismatch") from None
+        raise PreloadProblem(say("imgs.take.no_image", why=said_of(e)), "mismatch") from None
     wanted = {name, f"docker.io/{name}", f"docker.io/library/{name}"}
     if not names or any(n not in wanted for n in names):
-        raise PreloadProblem(f"An image of the preload would be named {', '.join(names) or 'nothing'}, not {name}; "
-                             "nothing was loaded.", "mismatch", "Make the preload again with the scripts the framework wrote.")
+        raise PreloadProblem(say("imgs.take.name", names=", ".join(names) or say("imgs.take.no_name"), name=name),
+                             "mismatch", say("imgs.next.anew"))
 
 
 def take(state_dir: Any, target: str, archive: Path, *, client: Any, sha256: str = "", actor: str = "cli",
@@ -734,36 +722,34 @@ def take(state_dir: Any, target: str, archive: Path, *, client: Any, sha256: str
     loaded or copied; an AI caller (actor other than cli and gui) may name only an archive of a recipe written here,
     which every caller must anyway."""
     images_reader = reader()
-    say = log or (lambda _text: None)
+    tell = log or (lambda _text: None)
     archive = Path(archive).expanduser()
     if not archive.is_file():
-        raise PreloadProblem("The preload archive does not exist.", "invalid_value",
-                             "Give the path of the archive the preload script wrote.")
+        raise PreloadProblem(say("imgs.take.no_file"), "invalid_value",
+                             say("imgs.next.archive"))
     lock = _preload_lock()
     with tempfile.TemporaryDirectory(prefix="llmcf-build-preload-") as work:
         work = Path(work)
         try:
             manifest = lock.open_archive(archive, work, sha256.strip().lower(), kind="build")
         except lock.PreloadError as e:
-            raise PreloadProblem(f"The preload was refused: {e}", "mismatch",
-                                 "Copy the archive again, or make it anew with the scripts the framework wrote.") from None
+            raise PreloadProblem(say("imgs.take.refused", why=said_of(e)), "mismatch",
+                                 say("imgs.next.copy_archive")) from None
         top = Path(manifest["folder"])
         if str(manifest.get("target", "")).casefold() != str(target).casefold():
-            raise PreloadProblem(f"The preload is for the target {manifest.get('target')}, not {target}.", "mismatch",
-                                 "Give the preload of this target.")
+            raise PreloadProblem(say("imgs.take.target", found=manifest.get("target"), target=target), "mismatch",
+                                 say("imgs.next.own_preload"))
         if manifest.get("platform") != images_reader.host_platform():
-            raise PreloadProblem(f"The preload is for {manifest.get('platform')}, this computer is "
-                                 f"{images_reader.host_platform()}.", "mismatch",
-                                 "Write the preload scripts on this computer and run them again.")
+            raise PreloadProblem(say("imgs.take.platform", found=manifest.get("platform"),
+                                     here=images_reader.host_platform()), "mismatch",
+                                 say("imgs.next.write"))
         digest = str(manifest.get("recipe_sha256") or "")
         if _recorded(state_dir).get(digest, "").casefold() != str(target).casefold():
-            raise PreloadProblem("The preload was not made from a recipe the framework wrote on this computer for you; "
-                                 "nothing "
-                                 "was taken in.", "needs_person" if not is_person(actor) else "mismatch",
-                                 "Write the preload scripts on this computer again and run them.")
+            raise PreloadProblem(say("imgs.take.foreign"), "needs_person" if not is_person(actor) else "mismatch",
+                                 say("imgs.next.write_again"))
         body = (top / "sources.json").read_bytes() if (top / "sources.json").is_file() else b""
         if hashlib.sha256(body).hexdigest() != digest:
-            raise PreloadProblem("The preload's recipe is not the one its manifest names.", "mismatch")
+            raise PreloadProblem(say("imgs.take.recipe"), "mismatch")
         data = json.loads(body.decode("utf-8"))
         # every image named as asked
         images = []
@@ -773,47 +759,46 @@ def take(state_dir: Any, target: str, archive: Path, *, client: Any, sha256: str
         for line in listing:
             parts = line.split()
             if len(parts) != 4 or not re.fullmatch(r"images/\d{2}\.tar", parts[0]) or parts[1] not in wanted:
-                raise PreloadProblem(f"images.txt names an image the recipe does not: {line[:120]}", "mismatch")
+                raise PreloadProblem(say("imgs.take.extra_image", line=line[:120]), "mismatch")
             _check_image_archive(top / parts[0], parts[1])
             images.append((top / parts[0], parts[1]))
         if {name for _, name in images} != wanted:
-            raise PreloadProblem("The preload lacks a base image its recipe names.", "mismatch")
+            raise PreloadProblem(say("imgs.take.no_base"), "mismatch")
         for item in data.get("downloads") or []:
             path = top / "files" / item["name"]
             if not path.is_file() or path.stat().st_size != int(item["size"]) or _sha256_file(path) != item["sha256"]:
-                raise PreloadProblem(f"{item['name']} in the preload is not the pinned file.", "mismatch")
+                raise PreloadProblem(say("imgs.take.download", name=item["name"]), "mismatch")
         taken_files = []
         for image in data.get("source_images") or []:
             for item in image["files"]:
                 path = top / IMAGE_FILES / item["sha256"]
                 if not path.is_file() or _sha256_file(path) != item["sha256"]:
-                    raise PreloadProblem(f"A file taken from {recipe_image_label(image).split(', which')[0]} "
-                                         f"({item['path']}) is missing or not its pinned sha256.", "mismatch")
+                    raise PreloadProblem(say("imgs.take.file", image=_image_name(image), path=item["path"]), "mismatch")
                 taken_files.append(path)
         bundle = top / "llama.cpp" / "llama.cpp.bundle"
         if data.get("llama_cpp_bundle") and not bundle.is_file():
-            raise PreloadProblem("The preload lacks llama.cpp, which its recipe names.", "mismatch")
+            raise PreloadProblem(say("imgs.take.no_llama"), "mismatch")
         packages, packages_for, gpgv = _check_packages(top, manifest, data.get("apt"))
         from orchestrator.Core import toolbox_preload
         tools = toolbox_preload.check(top, manifest, data.get("toolbox"))
         # taken in
         if images and client is None:
-            raise PreloadProblem("The container engine is not available, so the base images cannot be loaded.",
-                                 "failed", "Start Docker or Podman and take the preload in again.")
+            raise PreloadProblem(say("imgs.take.no_engine"),
+                                 "failed", say("imgs.next.engine_start"))
         for path, name in images:
-            say(f"Loading the base image {name}...")
+            tell(f"Loading the base image {name}...")
             with open(path, "rb") as handle:
                 client.images.load(handle)
         if data.get("llama_cpp_bundle"):
             from orchestrator.runtime.build.source import SourceError, catalog_pin, import_source
             pin = catalog_pin()
             if data["llama_cpp"]["commit"] != pin.commit:
-                raise PreloadProblem("The preload's llama.cpp is another commit than this framework pins.", "mismatch")
-            say("Taking llama.cpp into the source store (checked by its commit)...")
+                raise PreloadProblem(say("imgs.take.other_llama"), "mismatch")
+            tell("Taking llama.cpp into the source store (checked by its commit)...")
             try:
                 import_source(pin, state_dir, bundle)
             except SourceError as e:
-                raise PreloadProblem(f"llama.cpp of the preload was refused: {e}", "mismatch") from None
+                raise PreloadProblem(say("imgs.take.llama_refused", why=said_of(e)), "mismatch") from None
         store = target_store(state_dir, target)
         wheel_count = 0
         if data.get("pip") and (top / "wheels").is_dir():
@@ -831,7 +816,7 @@ def take(state_dir: Any, target: str, archive: Path, *, client: Any, sha256: str
             cache.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, cache / path.name)
         if packages:
-            say("Keeping the build image's distribution packages (checked)...")
+            tell("Keeping the build image's distribution packages (checked)...")
             kept = store / f"{APT_STORE}{data['apt']['key']}" / str(manifest.get("archive_sha256"))[:16]
             if not (kept / "sources.txt").is_file():
                 part = kept.with_name(kept.name + ".part")
@@ -839,7 +824,7 @@ def take(state_dir: Any, target: str, archive: Path, *, client: Any, sha256: str
                 os.replace(part, kept)
             os.utime(kept)   # the newest taken in is the one a build uses
         if tools is not None:
-            say("Keeping the runtime layer's tools' sources (checked)...")
+            tell("Keeping the runtime layer's tools' sources (checked)...")
             toolbox_preload.keep(state_dir, top, str(manifest.get("archive_sha256")), tools)
     return Taken(str(manifest.get("target")), str(manifest.get("archive_sha256")), [n for _, n in images],
                  bool(data.get("llama_cpp_bundle")), wheel_count, [d["name"] for d in data.get("downloads") or []],
@@ -862,7 +847,7 @@ def state_dir_of(framework: Any) -> Path:
     config = getattr(framework, "config", None) or getattr(_engine(framework), "config", None)
     state = getattr(config, "user_state_dir", None)
     if state is None:
-        raise PreloadProblem("The person's state folder is not known.", "failed")
+        raise PreloadProblem(say("imgs.no_state"), "failed")
     return Path(state)
 
 
@@ -922,7 +907,7 @@ def _target_folder(framework: Any, target: str) -> Path:
     folder = engine.resolve_target_dir(target) if engine is not None and hasattr(engine, "resolve_target_dir") \
         else None
     if folder is None:
-        raise PreloadProblem(f"There is no target {target}.", "invalid_value", "List the targets and pick one.")
+        raise PreloadProblem(say("imgs.no_target", target=target), "invalid_value", say("imgs.next.targets"))
     return Path(folder)
 
 

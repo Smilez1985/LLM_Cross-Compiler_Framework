@@ -39,6 +39,7 @@ import yaml
 from orchestrator.Core.community_pack import MODULE_TEST_NAME
 from orchestrator.schemas.build import BuildTestOut
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import joined, pack, said_of, say, unpack
 
 RECORD_NAME = MODULE_TEST_NAME
 FORMAT = "llmcf-module-test/1"
@@ -246,16 +247,17 @@ def line_of(test: Optional[BuildTestOut]) -> str:
     if test is None:
         return ""
     if test.state == "tested":
-        return (f"tested: build {test.tested_build} passed on {(test.tested_date or '')[:10]} "
-                f"(llmcf {test.tested_version})")
+        return say("module.test.tested", build=test.tested_build, date=(test.tested_date or "")[:10],
+                   version=test.tested_version)
     if test.state == "needs_rework":
-        where = f" in stage {test.failed_stage}" if test.failed_stage else ""
-        waiting = "; a repair proposal waits" if test.proposal_waiting else ""
-        return f"needs rework: build {test.failed_build} failed{where} on {(test.failed_date or '')[:10]}{waiting}"
+        date = (test.failed_date or "")[:10]
+        line = say("module.test.rework_stage", build=test.failed_build, stage=test.failed_stage, date=date) \
+            if test.failed_stage else say("module.test.rework", build=test.failed_build, date=date)
+        return joined([line, say("module.test.waiting")], by="semicolon") if test.proposal_waiting else line
     if test.changed_since:
-        return f"untested: changed since build {test.changed_since}" + (
-            f" ({test.repairs} repairs or edits)" if test.repairs else "")
-    return "untested: not built yet"
+        return say("module.test.changed_by", build=test.changed_since, count=test.repairs) if test.repairs else \
+            say("module.test.changed", build=test.changed_since)
+    return say("module.test.not_built")
 
 
 def failed_log(folder: Path) -> List[str]:
@@ -306,21 +308,32 @@ def check_diff(folder: Path, diff: str) -> List[str]:
     from orchestrator.Core.ditto_manager import MODULE_DIFF_CHARS, dangerous_command
     from orchestrator.Core.module_edit import ModuleEdit
     if len(diff or "") > MODULE_DIFF_CHARS:
-        raise RepairError(f"the diff is longer than {MODULE_DIFF_CHARS} characters")
+        raise RepairError(say("module.repair.long", count=MODULE_DIFF_CHARS))
     danger = dangerous_command(diff)
     if danger:
-        raise RepairError(f"the diff contains a dangerous command ({danger}); it was discarded")
+        raise RepairError(say("module.repair.danger_diff", danger=danger))
     edit = ModuleEdit(Path(folder))
     try:
         if not edit.apply_diff(diff):
-            raise RepairError("the diff changes nothing in the module's files")
+            raise RepairError(say("module.repair.no_change"))
     except ValueError as e:
-        raise RepairError(f"the diff does not fit the module's files: {e}") from None
+        raise RepairError(say("module.repair.no_fit", why=said_of(e))) from None
     return edit.problems()
 
 
+# The texts of a kept proposal that may be sentences of the framework: kept by their key (utils/said.py), so a window
+# shows them in its language and the command line in English.
+_PROPOSAL_TEXTS = ("by", "summary", "root_cause", "step")
+
+
+def _unpacked(proposal: Dict[str, Any]) -> Dict[str, Any]:
+    return {**proposal, **{name: unpack(proposal.get(name) or "") for name in _PROPOSAL_TEXTS},
+            "problems": [unpack(problem) for problem in proposal.get("problems") or []]}
+
+
 def _store_proposal(folder: Path, record: Dict[str, Any], proposal: Dict[str, Any]) -> Dict[str, Any]:
-    record["proposal"] = proposal
+    record["proposal"] = {**proposal, **{name: pack(proposal.get(name) or "") for name in _PROPOSAL_TEXTS},
+                          "problems": [pack(problem) for problem in proposal.get("problems") or []]}
     _write(folder, record)
     return proposal
 
@@ -329,8 +342,8 @@ def _needs_rework(folder: Path) -> Dict[str, Any]:
     record = read_record(folder)
     test = state_of(folder)
     if record is None or test is None or test.state != "needs_rework" or not record.get("rework"):
-        raise RepairError(f"{Path(folder).name}: no failed build to repair from "
-                          f"({line_of(test) or 'a shipped target'})")
+        raise RepairError(say("module.repair.no_build", name=Path(folder).name,
+                              state=line_of(test) or say("module.test.shipped")))
     return record
 
 
@@ -350,14 +363,13 @@ def propose_repair(framework: Any, folder: Path) -> Dict[str, Any]:
     base = {"build_id": rework.get("build_id"), "created": _now(), "problems": []}
     known = SelfHealingManager(framework)._analyze_heuristics(log_text)
     if known is not None:
-        return _store_proposal(folder, record, dict(base, by="pattern library", summary=known.summary,
+        return _store_proposal(folder, record, dict(base, by=say("module.repair.by_patterns"), summary=known.summary,
                                                      root_cause=known.root_cause, step=known.fix_command, diff="",
                                                      confidence=known.confidence))
     get = getattr(framework, "get_component", None)
     ditto = get("ditto_manager") if callable(get) else getattr(framework, "ditto_manager", None)
     if ditto is None or not hasattr(ditto, "propose_module_repair"):
-        raise RepairError("The pattern library knows no cause, and Ditto is not available for an analysis: repair "
-                          "the module by hand in the edit step (the failed build's error and log are shown there).")
+        raise RepairError(say("module.repair.no_ditto"))
     edit = ModuleEdit(folder)
     context = (f"Target module {folder.name}; the build {rework.get('build_id')} failed"
                + (f" in stage {rework['stage']}" if rework.get("stage") else "") + ".")
@@ -368,7 +380,7 @@ def propose_repair(framework: Any, folder: Path) -> Dict[str, Any]:
         answer = ditto.propose_module_repair(log_text, {rel: edit.text(rel) for rel in repair_files(folder)},
                                              context)
     except DittoError as e:
-        raise RepairError(str(e)) from None
+        raise RepairError(said_of(e)) from None
     problems = check_diff(folder, answer.diff) if answer.diff.strip() else []
     return _store_proposal(folder, record, dict(base, by="ditto", summary=answer.summary,
                                                  root_cause=answer.root_cause, step="", diff=answer.diff,
@@ -407,12 +419,12 @@ def _values_repair(ditto: Any, folder: Path, edit: Any, log_text: str, base: Dic
     try:
         diff = variables_diff(folder, new_text)
     except ValueError as e:
-        problems = [f"the proposed values do not fit the module: {e}"]
+        problems = [say("module.repair.values_no_fit", why=said_of(e))]
         diff = ""
     else:
         problems = check_diff(folder, diff) if diff.strip() else []
     notes = [note.line() for d in proposal.drafts for path, note in d.notes.items() if path in d.changed]
-    return dict(base, by="ditto", summary=proposal.summary or f"Changed template values: {', '.join(changed)}",
+    return dict(base, by="ditto", summary=proposal.summary or say("module.repair.values", names=', '.join(changed)),
                 root_cause="", step="", diff=diff, variables=new_text, value_notes=notes[:40],
                 confidence=min([n.confidence for d in proposal.drafts for p, n in d.notes.items()
                                 if p in d.changed] or [0.0]), problems=problems)
@@ -428,18 +440,18 @@ def store_client_proposal(folder: Path, *, request_id: str, diff: str, summary: 
     folder = Path(folder)
     record = _needs_rework(folder)
     if record["rework"].get("request_id") != request_id:
-        raise RepairError(f"{folder.name} needs rework for another build than request {request_id}")
+        raise RepairError(say("module.repair.other_build", name=folder.name, request=request_id))
     danger = dangerous_command(summary, root_cause)
     if danger:
-        raise RepairError(f"the proposal contains a dangerous command ({danger}); it was discarded")
+        raise RepairError(say("module.repair.danger", danger=danger))
     if variables and str(variables).strip():
         if diff and diff.strip():
-            raise RepairError("propose either changed variables or a diff of the files, not both")
+            raise RepairError(say("module.repair.both"))
         from orchestrator.Core.module_edit import variables_diff
         try:
             diff = variables_diff(folder, variables)
         except ValueError as e:
-            raise RepairError(f"the variables do not fit the module: {e}") from None
+            raise RepairError(say("module.repair.variables_no_fit", why=said_of(e))) from None
     problems = check_diff(folder, diff)
     proposal = {"build_id": record["rework"].get("build_id"), "created": _now(), "by": str(by)[:80],
                 "summary": summary, "root_cause": root_cause, "step": "", "diff": diff,
@@ -454,7 +466,8 @@ def waiting_proposal(folder: Path) -> Optional[Dict[str, Any]]:
     test = state_of(folder)
     record = read_record(folder) or {}
     proposal = record.get("proposal")
-    return dict(proposal) if isinstance(proposal, dict) and test is not None and test.state == "needs_rework" else None
+    waiting = isinstance(proposal, dict) and test is not None and test.state == "needs_rework"
+    return _unpacked(proposal) if waiting else None
 
 
 def repair_view(folder: Path) -> str:

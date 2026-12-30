@@ -422,7 +422,7 @@ def test_entries_are_listed_and_deleted_only_through_the_deletion_list(tmp_path,
 def test_the_trash_and_the_spec_know_a_build_dependency():
     from orchestrator.Core import trash
     from orchestrator.tools.spec import DELETION_KINDS
-    assert "build_dependency" in DELETION_KINDS and "build_dependency" in trash.WHAT
+    assert "build_dependency" in DELETION_KINDS and "build_dependency" in trash.KINDS
 
 
 # --- CLI ----------------------------------------------------------------------------------------------------------

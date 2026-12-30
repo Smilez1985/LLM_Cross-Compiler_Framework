@@ -33,7 +33,7 @@ from orchestrator.utils.said import said_of, say
 
 Progress = Optional[Callable[[str, int, int], None]]
 
-OLD_COPY_NAME = "your old vault"
+OLD_COPY_NAME = say("listed.list.old_vault")
 KIND = "credential_vault"                  # the trash's kind of the old vault's files
 START_RECORD = "secrets_move_offer.json"   # the person's no to the move begun at start
 # The phases as the person reads them (vault_move_client.ServiceVaultMove and the service's vault_move.py report them).
@@ -173,13 +173,9 @@ def _keyring_id(own: _OwnVault) -> str:
 
 def _items(own: _OwnVault) -> List[Any]:
     from orchestrator.tools.spec import DeletionItem
-    vault = "your secrets, encrypted, as they were before the move"
-    if _keyring_id(own):
-        vault += "; deleted for good, its key in the system's keyring goes too"
-    what = {own.vault: vault,
-            own.key_file: "the key of your old vault, not encrypted (protection insecure)",
-            own.uses: "the record of the uses of your old vault: names and times, never a value"}
-    return [DeletionItem(kind=KIND, speaking_name=f"{path.name} (old vault)", full_path=str(path),
+    what = {own.vault: say("listed.old_vault.keyring" if _keyring_id(own) else "listed.old_vault.what"),
+            own.key_file: say("listed.old_vault.key"), own.uses: say("listed.old_vault.uses")}
+    return [DeletionItem(kind=KIND, speaking_name=say("listed.old_vault", name=path.name), full_path=str(path),
                          file_name=path.name, size_bytes=path.stat().st_size, what=text)
             for path, text in what.items() if path.is_file() and not path.is_symlink()]
 

@@ -41,7 +41,7 @@ from orchestrator.utils.logging import get_logger
 from orchestrator.utils.logtext import clean_lines
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.fields import dict_field, list_field
-from orchestrator.utils.said import joined, say
+from orchestrator.utils.said import Number, checked, joined, said_of, say
 
 MODEL_NEXT = ("Give a Hugging Face repo id (owner/name), or a local model file or a folder with config.json as "
               "<label>:<relative path>.")
@@ -184,13 +184,13 @@ class BuildService:
         if orch is None:
             orch = getattr(self.framework, "orchestrator", None)
         if orch is None:
-            raise BuildServiceError("The framework is not initialized (no orchestrator).", next=NOT_READY_NEXT)
+            raise BuildServiceError(say("svc.no_orchestrator"), next=NOT_READY_NEXT)
         return orch
 
     def _targets(self):
         tm = getattr(self.framework, "target_manager", None)
         if tm is None:
-            raise BuildServiceError("The framework is not initialized (no target registry).", next=NOT_READY_NEXT)
+            raise BuildServiceError(say("svc.no_registry"), next=NOT_READY_NEXT)
         return tm
 
     def _config_get(self, key: str, default=None):
@@ -226,8 +226,8 @@ class BuildService:
         resolve = getattr(self._targets(), "resolve", None)
         tid = resolve(target) if callable(resolve) else target
         if tid is None:
-            known = ", ".join(t.get("id", "?") for t in self._targets().list_targets()) or "none"
-            raise BuildServiceError(f"Target '{target}' is unknown (targets: {known}).", code="invalid_value",
+            known = ", ".join(t.get("id", "?") for t in self._targets().list_targets()) or say("svc.none")
+            raise BuildServiceError(say("svc.no_target", target=target, known=known), code="invalid_value",
                                     next="Call list_targets for the targets you can use.")
         return tid
 
@@ -246,8 +246,8 @@ class BuildService:
     def capabilities(self, target: str) -> TargetCapabilities:
         caps = self._targets().get_capabilities(self.resolve_target(target))
         if caps is None:
-            known = ", ".join(t.get("id", "?") for t in self._targets().list_targets()) or "none"
-            raise BuildServiceError(f"Target '{target}' is unknown or declares no capabilities (targets: {known}).",
+            known = ", ".join(t.get("id", "?") for t in self._targets().list_targets()) or say("svc.none")
+            raise BuildServiceError(say("svc.no_capabilities", target=target, known=known),
                                     code="invalid_value", next="Call list_targets for the targets you can use.",
                                     field="target")
         return caps
@@ -315,16 +315,16 @@ class BuildService:
             if local.is_dir():
                 if not ((local / "config.json").is_file()
                         or any(f.name.lower().endswith(MODEL_FILE_SUFFIXES) for f in local.iterdir() if f.is_file())):
-                    raise BuildServiceError(f"'{shown or local}' does not look like a model directory (no config.json "
-                                            "or model file).", code="invalid_value", next=MODEL_NEXT,
+                    raise BuildServiceError(say("svc.model.no_folder",
+                                                model=shown or local), code="invalid_value", next=MODEL_NEXT,
                                             field="model")
             elif not local.name.lower().endswith(MODEL_FILE_SUFFIXES):
-                raise BuildServiceError(f"'{shown or local.name}' is not a model file.", code="invalid_value",
+                raise BuildServiceError(say("svc.model.no_file", model=shown or local.name), code="invalid_value",
                                         next=MODEL_NEXT, field="model")
             return str(local)
         if ".." in model or not HF_REPO_ID.match(model):
-            raise BuildServiceError(f"'{shown or model}' is neither an existing local model nor a Hugging Face repo "
-                                    "id (owner/name).", code="invalid_value", next=MODEL_NEXT, field="model")
+            raise BuildServiceError(say("svc.model.neither",
+                                        model=shown or model), code="invalid_value", next=MODEL_NEXT, field="model")
         return model
 
     # --- queries ----------------------------------------------------------------------------
@@ -464,12 +464,10 @@ class BuildService:
         state = self._orchestrator._workflows.get(request_id)
         if state is None:
             if self._record_of(request_id) is not None:
-                raise BuildServiceError(f"Build request '{request_id}' was started by another framework process (the "
-                                        "GUI, the CLI or another MCP server); only its status and its log can be "
-                                        "read here.",
+                raise BuildServiceError(say("svc.request.elsewhere", id=request_id),
                                         code="not_supported", next="Read it with get_build_status; the person "
                                                                    "stops it where it was started.")
-            raise BuildServiceError(f"Unknown build request '{request_id}'.", code="unknown_id",
+            raise BuildServiceError(say("svc.request.unknown", id=request_id), code="unknown_id",
                                     next="Call list_build_requests for the ids you can use.")
         return state
 
@@ -493,7 +491,7 @@ class BuildService:
         try:
             return read()
         except RunsNotReached as e:
-            raise BuildServiceError(f"The records of other builds cannot be read now: {e}.", code="failed",
+            raise BuildServiceError(say("svc.records", why=said_of(e)), code="failed",
                                     next="Try again in a minute; when it stays so, run the system check.") from None
         except Exception:  # noqa: BLE001 - no per-user or cache folder (a stand-in framework): nothing to show
             return []
@@ -898,8 +896,7 @@ class BuildService:
             if lines:
                 return lines
             if self._record_of(request_id) is not None:
-                raise BuildServiceError(f"No log of build request '{request_id}' is kept: it has not begun to build, or "
-                                        "the person deleted its log.", code="not_supported",
+                raise BuildServiceError(say("svc.request.no_log", id=request_id), code="not_supported",
                                         next="Read its status with get_build_status.")
             state = self._state(request_id)
         engine = self._orchestrator.build_engine
@@ -990,7 +987,7 @@ class BuildService:
         if caps is not None:
             fid, board, _ = caps.normalize(fmt, board, None)
             if fid not in caps.formats:
-                raise BuildServiceError(f"The target {target_id} does not build the format {fmt}.",
+                raise BuildServiceError(say("svc.no_format", target=target_id, format=fmt),
                                         code="not_supported", field="format",
                                         next=f"Use one of: {', '.join(caps.formats)}.")
             sdk = caps.formats[fid].sdk
@@ -1210,13 +1207,13 @@ class BuildService:
         from orchestrator.Core.community_manager import CommunityManager, read_recipe, trust_of_folder
         cm = getattr(self.framework, "community_manager", None)
         if cm is None:
-            raise BuildServiceError("The community zoo is not available here.", code="not_supported",
+            raise BuildServiceError(say("svc.no_zoo"), code="not_supported",
                                     next="Tell the person; run_mojo_oracle (or 'llmcf mojo' in a terminal) checks "
                                          "the installation.")
         found = next(((folder, prov) for folder, prov in cm.installed()
                       if prov.kind == "recipe" and prov.id.casefold() == str(recipe_id).casefold()), None)
         if found is None:
-            raise BuildServiceError(f"No installed recipe '{recipe_id}'.", code="unknown_id", field="recipe_id",
+            raise BuildServiceError(say("svc.recipe.unknown", id=recipe_id), code="unknown_id", field="recipe_id",
                                     next="Call list_packs with kind recipe and installed_only true for the ids, or "
                                          "add one with add_pack_from_index.")
         folder, prov = found
@@ -1229,16 +1226,16 @@ class BuildService:
             index = None
         trust, reason = trust_of_folder(folder, index)
         if trust is not None and trust.value == "revoked":
-            raise BuildServiceError(f"The recipe {prov.id} was revoked by the community index; it is not built.",
+            raise BuildServiceError(say("svc.recipe.revoked", id=prov.id),
                                     code="not_supported", next="Tell the person; they remove it in the Community Hub.")
         from orchestrator.Core.recipe_optimization import RecipeFormatError
         try:
             recipe = read_recipe(folder)
         except RecipeFormatError as e:   # a later recipe format: the sentence names the llmcf version it needs
-            raise BuildServiceError(f"The installed recipe {prov.id} cannot be built here: {e}", code="not_supported",
+            raise BuildServiceError(say("svc.recipe.not_here", id=prov.id, why=said_of(e)), code="not_supported",
                                     next="Tell the person what the sentence says.") from None
         except Exception:  # noqa: BLE001 - details of a broken pack are not shown
-            raise BuildServiceError(f"The installed recipe {prov.id} cannot be read.", code="not_supported",
+            raise BuildServiceError(say("svc.recipe.unreadable", id=prov.id), code="not_supported",
                                     next="Tell the person; list_packs with verify true checks the installed "
                                          "packs.") from None
         return recipe, prov
@@ -1355,9 +1352,9 @@ class BuildService:
                 return ""
         except Exception:  # noqa: BLE001 - a folder that cannot be read: said as differing
             pass
-        version = f" version {recipe.target.pack_version}" if recipe.target.pack_version else ""
-        return (f"The installed target's files differ from the ones the recipe {recipe.id} was made with "
-                f"({recipe.target.id}{version}); the result may differ from the recipe's reference.")
+        version = recipe.target.pack_version
+        target = say("svc.recipe.target_version", id=recipe.target.id, version=version) if version else recipe.target.id
+        return say("svc.recipe.target_differs", recipe=recipe.id, target=target)
 
     @staticmethod
     def recipe_reference_lines(recipe) -> List[str]:
@@ -1366,14 +1363,17 @@ class BuildService:
         lines = []
         for result in recipe.results:
             a = result.artifact
-            line = (f"{a.file}, {a.size} bytes, sha256 {a.sha256[:16]}..., framework {result.lcf_version}"
-                    + (f", toolchain image {result.toolchain_image[-19:]}" if result.toolchain_image else ""))
+            line = say("svc.reference.made", file=a.file, size=a.size, digest=a.sha256[:16], version=result.lcf_version)
+            if result.toolchain_image:
+                line = joined([line, say("svc.reference.image", image=result.toolchain_image[-19:])], by="comma")
             test = result.device_test
             if test is not None:
-                line += (f"; on {test.board_model} with {test.runtime}: "
-                         + (f"{test.tokens_per_s:g} tokens/s, " if test.tokens_per_s is not None else "")
-                         + (f"{test.ram_mb} MB RAM, " if test.ram_mb is not None else "")
-                         + ("smoke test passed" if test.smoke_passed else "smoke test failed"))
+                said = [say("svc.reference.speed", speed=Number(f"{test.tokens_per_s:g}"))
+                        if test.tokens_per_s is not None else "",
+                        say("svc.reference.memory", mb=test.ram_mb) if test.ram_mb is not None else "",
+                        say("svc.reference.smoke_passed" if test.smoke_passed else "svc.reference.smoke_failed")]
+                line = joined([line, say("svc.reference.on", board=test.board_model, runtime=test.runtime,
+                                         results=joined(said, by="comma"))], by="semicolon")
             lines.append(line)
         return lines
 
@@ -1406,11 +1406,11 @@ class BuildService:
         try:
             digest = sha256_file(dataset_file)
         except OSError:
-            raise BuildServiceError("The calibration dataset cannot be read.", code="invalid_value",
+            raise BuildServiceError(say("svc.dataset.unreadable"), code="invalid_value",
                                     field="dataset_path", next="Name an existing dataset file.") from None
         if not digest_matches(digest, named.sha256):
-            raise BuildServiceError(f"The calibration dataset is not the file the recipe {recipe.id} pins (its sha256 "
-                                    f"differs from {named.sha256[:16]}...).", code="invalid_value",
+            raise BuildServiceError(say("svc.dataset.other", recipe=recipe.id,
+                                        digest=named.sha256[:16]), code="invalid_value",
                                     field="dataset_path", next=f"Give exactly the file {named.name} the recipe names.")
 
     def start_recipe(self, recipe_id: str, *, dataset_path: Optional[str] = None, use_gpu: bool = False,
@@ -1442,8 +1442,8 @@ class BuildService:
             if not changed and self.recipe_digest(recipe) != str(expect.get("recipe_sha256") or ""):
                 changed = ["recipe"]  # any other field (importance matrix, context length, dataset, target pin)
             if changed:
-                raise BuildServiceError(f"The recipe {recipe.id} changed after the question ({', '.join(changed)}); "
-                                        "nothing was started.", code="failed",
+                raise BuildServiceError(say("svc.recipe.changed", id=recipe.id,
+                                            what=', '.join(changed)), code="failed",
                                         next="Call start_recipe_build again; the person is asked again.")
         own_dataset = getattr(choices, "own_dataset_path", None) is not None
         if not own_dataset:
@@ -1876,7 +1876,8 @@ class BuildService:
             fmt, quant = str(request.format).strip().lower(), request.quantization
             board = (request.board or "").strip().lower() or None
             if fmt == ModelFormat.HUGGINGFACE.value or fmt not in {f.value for f in ModelFormat}:
-                raise BuildServiceError(f"Unknown format '{request.format}'.", code="invalid_value", field="format",
+                raise BuildServiceError(say("svc.format_unknown",
+                                            format=request.format), code="invalid_value", field="format",
                                         next="Use one of: " + ", ".join(f.value for f in ModelFormat
                                                                         if f is not ModelFormat.HUGGINGFACE) + ".")
         # Left out (None): the person's defaults (build_defaults); "" for the dataset: none of the caller's own.
@@ -1890,7 +1891,7 @@ class BuildService:
             path = Path(request.dataset_path).expanduser()
             if not path.is_file():  # an AI caller's dataset by its label, never its real path
                 shown = getattr(getattr(inputs, "dataset", None), "ref", None) or request.dataset_path
-                raise BuildServiceError(f"Calibration dataset '{shown}' not found.",
+                raise BuildServiceError(say("svc.dataset.missing", name=shown),
                                         code="invalid_value",
                                         next="Name an existing dataset file as <label>:<relative path>.",
                                         field="dataset_path")
@@ -1905,7 +1906,7 @@ class BuildService:
         if problems:
             # The target's own refusal first, as before; the probe's or the build computer's reason after it
             problems = list(problems) + ([refusal] if refusal else [])
-            error = BuildServiceError(" ".join(problems), code="not_supported",
+            error = BuildServiceError(joined(problems), code="not_supported",
                                       next=f"Call get_target_capabilities for {target}, then choose a supported "
                                            "combination.")
             error.problems = list(problems)  # one by one, as the CLI and the Builder tab show them
@@ -1922,7 +1923,7 @@ class BuildService:
         else:
             model = request.model  # a Hugging Face repo id: never looked up on disk for an AI caller
         if request.revision and Path(model).is_absolute():
-            raise BuildServiceError("A revision applies to Hugging Face models only, not to a local model.",
+            raise BuildServiceError(say("svc.revision"),
                                     code="invalid_value", next="Leave out the revision for a local model.",
                                     field="revision")
         self._refuse_what_the_engine_cannot(request)
@@ -1965,19 +1966,18 @@ class BuildService:
             try:
                 entries = tensor_types.normalize(request.tensor_types)
             except tensor_types.TensorTypeError as e:
-                raise BuildServiceError(str(e), code="invalid_value", field="tensor_types",
+                raise BuildServiceError(said_of(e), code="invalid_value", field="tensor_types",
                                         next="Write each entry as PATTERN=TYPE, e.g. ffn_down=q6_k.") from None
             final = str(out.get("quantization") or quant or "").upper()
             if not is_gguf or not final or final in build_large.CONVERT_TYPES:
-                raise BuildServiceError("Per-tensor types need a GGUF type llama-quantize makes (not F16, BF16, F32 or "
-                                        "Q8_0, which the converter writes itself).", code="not_supported",
+                raise BuildServiceError(say("svc.tensor.gguf"), code="not_supported",
                                         field="tensor_types",
                                         next="Choose a quantized GGUF type, or leave the per-tensor types out.")
         out["tensor_types"] = entries or None
         matrix = str(request.imatrix_file or "").strip()
         if matrix:
             if not is_gguf:
-                raise BuildServiceError("An importance matrix is a GGUF concept; this build is not GGUF.",
+                raise BuildServiceError(say("svc.matrix.gguf"),
                                         code="not_supported", field="imatrix_file",
                                         next="Leave the importance matrix out for this format.")
             try:
@@ -1986,17 +1986,16 @@ class BuildService:
                     from orchestrator.utils.locality import offline_mode
                     if offline_mode(getattr(self.framework, "config", None)):
                         raise imatrix_source.ImatrixError(
-                            "Offline mode is on: an importance matrix from Hugging Face cannot be downloaded.")
+                            say("svc.matrix.offline"))
                 else:
                     imatrix_source.check_file(Path(matrix).expanduser())
                     matrix = str(Path(matrix).expanduser().resolve())
             except imatrix_source.ImatrixError as e:
-                raise BuildServiceError(str(e), code="invalid_value", field="imatrix_file",
+                raise BuildServiceError(said_of(e), code="invalid_value", field="imatrix_file",
                                         next="Name an importance matrix file (GGUF or .dat) made for this model, or "
                                              "leave it out to compute one.") from None
             if out.get("use_imatrix") is False:
-                raise BuildServiceError("The GGUF input is passed through at its own type: nothing is quantized, so "
-                                        "no importance matrix is used.", code="invalid_value", field="imatrix_file",
+                raise BuildServiceError(say("svc.matrix.passed"), code="invalid_value", field="imatrix_file",
                                         next="Leave the importance matrix out, or choose another type.")
             out["use_imatrix"] = True
         out["imatrix_file"] = matrix or None
@@ -2052,8 +2051,8 @@ class BuildService:
         if path is None:
             return None
         if not path.is_file():
-            raise BuildServiceError(f"The default calibration dataset '{last_part(str(path))}' (setting "
-                                    f"{SETTING_DATASET}) was not found.", code="invalid_value", field="dataset_path",
+            raise BuildServiceError(say("svc.dataset.default", name=last_part(str(path)),
+                                        setting=SETTING_DATASET), code="invalid_value", field="dataset_path",
                                     next=f"Name a dataset for this build, or ask the person to correct the "
                                          f"setting {SETTING_DATASET} (empty: the shipped calibration text).")
         return str(path.resolve())
@@ -2080,24 +2079,24 @@ class BuildService:
         try:
             profile = probes.get(probe_id)
         except ProbeError as e:
-            raise BuildServiceError(str(e), code=e.code, next=e.next, field="probe") from None
+            raise BuildServiceError(said_of(e), code=e.code, next=e.next, field="probe") from None
         soc = str(profile.get("SOC_MODEL") or "").lower()
         known = caps.canonical_board(soc) if caps is not None and soc else None
         if known and board and known.casefold() != str(board).casefold():
-            raise BuildServiceError(f"The hardware probe {probe_id} is of a board with the SoC {soc}, not of {board}.",
+            raise BuildServiceError(say("svc.probe.other_board", probe=probe_id, soc=soc, board=board),
                                     code="invalid_value", field="probe",
                                     next=f"Build for {known}, or name the probe of the {board} board.")
         # A probe of a board that is not one of the target's (an RK3399 for an RK3588 build), or of a system of another
         # architecture (this PC for an aarch64 board): the config stage would plan the package for that machine.
         from orchestrator.runtime.probe_service import arch_fits, soc_fits
         if board and not known and not soc_fits(soc, board):
-            raise BuildServiceError(f"The hardware probe {probe_id} is of a board with the SoC {soc}, not of {board}.",
+            raise BuildServiceError(say("svc.probe.other_board", probe=probe_id, soc=soc, board=board),
                                     code="invalid_value", field="probe",
                                     next=f"Name the probe of the {board} board, or build without a probe.")
         family = self._architecture_family(target)
         if not arch_fits(profile.arch, family):
-            raise BuildServiceError(f"The hardware probe {probe_id} is of an {profile.arch} system, and the target "
-                                    f"{target} builds for {family}.", code="invalid_value", field="probe",
+            raise BuildServiceError(say("svc.probe.other_arch", probe=probe_id, arch=profile.arch, target=target,
+                                        family=family), code="invalid_value", field="probe",
                                     next=f"Name the probe of the {board or target} board, or build without a probe.")
         return probe_id, profile
 
@@ -2165,9 +2164,9 @@ class BuildService:
         except ValidationError as e:
             errors = e.errors()
             field = str(errors[0]["loc"][0]) if errors and errors[0].get("loc") else ""
-            text = "; ".join(f"{'.'.join(str(p) for p in err.get('loc', ())) or 'request'}: {err.get('msg')}"
-                             for err in errors)
-            raise BuildServiceError(f"The build request is not valid ({text}).", code="invalid_value", field=field,
+            text = joined([say("module.at", where=".".join(str(p) for p in err.get("loc", ())) or "request",
+                               why=checked(err)) for err in errors], by="semicolon")
+            raise BuildServiceError(say("svc.request.invalid", why=text), code="invalid_value", field=field,
                                     next="Correct that value and start the build again.") from None
 
     @staticmethod
@@ -2177,7 +2176,7 @@ class BuildService:
         try:
             return PriorityLevel[str(priority or "normal").strip().upper()]
         except KeyError:
-            raise BuildServiceError(f"Unknown priority '{priority}'.", code="invalid_value", field="priority",
+            raise BuildServiceError(say("svc.priority", priority=priority), code="invalid_value", field="priority",
                                     next="Use one of: low, normal, high, urgent, critical.") from None
 
     def take_preload(self, target: str, archive: str, *, local_paths: bool = False, sha256: str = "") -> Any:
@@ -2191,7 +2190,7 @@ class BuildService:
                 pin = LocalFiles.for_framework(self.framework).resolve(archive) \
                     if looks_like_reference(archive) else None
             except LocalFileError as e:
-                raise BuildServiceError(str(e), code="invalid_value", field="preload",
+                raise BuildServiceError(said_of(e), code="invalid_value", field="preload",
                                         next=getattr(e, "next_step", "") or "") from None
             if pin is None or pin.is_dir:
                 raise BuildServiceError("The preload is named as a local file reference (<label>:<relative path> "
@@ -2201,7 +2200,7 @@ class BuildService:
         try:
             return take_in(self.framework, target, Path(path), actor="cli" if local_paths else "ai", sha256=sha256)
         except PreloadProblem as e:
-            raise BuildServiceError(str(e), code=e.code, next=e.next, field="preload") from None
+            raise BuildServiceError(said_of(e), code=e.code, next=e.next, field="preload") from None
 
     def start_build(self, request: BuildRequestIn, *, local_paths: bool = False, owner: str = "",
                     optimization: Optional[str] = None, disk_reservation: str = "",
@@ -2234,7 +2233,7 @@ class BuildService:
         try:
             level = OptimizationLevel(str(optimization).lower()) if optimization else None
         except ValueError:
-            raise BuildServiceError(f"Unknown optimization level '{optimization}'.", code="invalid_value",
+            raise BuildServiceError(say("svc.level", level=optimization), code="invalid_value",
                                     next="Use one of: fast, balanced, size, speed, aggressive.",
                                     field="optimization") from None
         chosen_priority = self._priority(priority)
@@ -2314,8 +2313,7 @@ class BuildService:
         chunks, ctx = int(chunks or tuning.CHUNKS_DEFAULT), int(ctx or tuning.CTX_DEFAULT)
         tuning.check_limits(chunks, ctx)
         if str(request.format or "gguf").strip().lower() != "gguf":
-            raise tuning.TuningError("Auto-Tuning measures GGUF models (llama.cpp's KL divergence); RKLLM and RKNN "
-                                     "are measured on the board.")
+            raise tuning.TuningError(say("tune.gguf_only"))
         build_evaluation_text()   # the shipped text is whole, or the run is refused before anything is fetched
         base = request.model_copy(update={"format": "gguf", "quantization": None, "use_imatrix": None})
         req, inputs = self._validated(base, local_paths)
@@ -2353,8 +2351,7 @@ class BuildService:
         disk = tuning.disk_need(f16_bytes=int(f16 or 0), reference=reference, vocab=getattr(shape, "vocab", None),
                                 chunks=chunks, ctx=ctx, largest_candidate=largest or int((f16 or 0) * 0.6))
         if f16 is None:
-            notes.append("The model's size is not known before the download, so the disk need counts only the "
-                         "evaluation's logits.")
+            notes.append(say("tune.size_unknown"))
         plan = tuning.TuningPlan(candidates=candidates, reference=reference, reference_reason=why, chunks=chunks,
                                  ctx=ctx, imatrix=imatrix, disk_bytes=disk, vocab=getattr(shape, "vocab", None),
                                  notes=notes, model=req.model if pin is None else str(pin.ref), board=req.board or "",
@@ -2449,7 +2446,7 @@ class BuildService:
             return reports[0]
         found = next((r for r in reports if run in (r["id"], r["label"], r["label"].split(":", 1)[-1])), None)
         if found is None:
-            raise BuildServiceError(f"Unknown tuning run '{run}'.", code="unknown_id",
+            raise BuildServiceError(say("svc.tuning_run", run=run), code="unknown_id",
                                     next="List the finished tuning runs (get_tuning_report without a run) and use one "
                                          "of their ids.")
         return found
@@ -2481,10 +2478,10 @@ class BuildService:
             request_id = self.framework.run_coroutine(self._orchestrator.submit_build_request(build_request),
                                                       timeout=SUBMIT_SECONDS)
         except BuildNotRecorded as e:
-            raise BuildServiceError(str(e), code="failed",
+            raise BuildServiceError(said_of(e), code="failed",
                                     next="Run the system check: it says whether the store service runs.") from None
         except BuildQueueFull as e:
-            raise BuildServiceError(str(e), code="limit_reached",
+            raise BuildServiceError(said_of(e), code="limit_reached",
                                     next="Wait until a build finishes (get_build_status with wait_seconds) or cancel "
                                          "one of your builds, then call start_build again.") from None
         return BuildHandle(request_id=request_id, status=OrchestrationStatus.QUEUED.value)
@@ -2537,7 +2534,7 @@ class BuildService:
     def cancel(self, request_id: str) -> BuildStatusOut:
         self._state(request_id)
         if not self.framework.run_coroutine(self._orchestrator.cancel_request(request_id), timeout=60):
-            raise BuildServiceError(f"Build request '{request_id}' is not running.", code="failed",
+            raise BuildServiceError(say("svc.request.not_running", id=request_id), code="failed",
                                     next="It has already ended; get_build_status shows how.")
         return self.get_status(request_id)
 
@@ -2577,12 +2574,11 @@ class BuildService:
         state = self._state(request_id)
         proposal = state.healing_proposal if state.status == OrchestrationStatus.AWAITING_APPROVAL else None
         if proposal is None and getattr(state, "client_proposals", None):
-            raise BuildServiceError(f"Build request '{request_id}' has only fix proposals from AI clients: manual "
-                                    "steps for the person, which the framework never applies.", code="not_supported",
+            raise BuildServiceError(say("svc.healing.manual_only", id=request_id), code="not_supported",
                                     next="Show the person the manual step (client_proposals in get_build_status); "
                                          "they do it themselves.")
         if proposal is None:
-            error = BuildServiceError(f"Build request '{request_id}' has no pending healing proposal.", code="failed",
+            error = BuildServiceError(say("svc.healing.none", id=request_id), code="failed",
                                       next="Call get_build_status to see the build's state; only a build that waits "
                                            "for a decision has a proposal.")
             error.blocker = "proposal_missing"  # the facts catalogue's blocker (delegation design 4.2)
@@ -2606,7 +2602,7 @@ class BuildService:
                                   root_cause=analysis.root_cause, confidence=float(analysis.confidence),
                                   by=proposed_by, variables=variables)
         except RepairError as e:
-            raise BuildServiceError(f"The module repair was not kept: {e}", code="invalid_value",
+            raise BuildServiceError(say("svc.healing.not_kept", why=said_of(e)), code="invalid_value",
                                     next="Read the module's files again (get_target_capabilities with "
                                          "module_files) and write the diff against them, or propose the manual "
                                          "step alone.") from None
@@ -2647,7 +2643,7 @@ class BuildService:
         try:
             self._orchestrator.add_client_proposal(request_id, proposal)
         except ProposalLimit as e:
-            raise BuildServiceError(str(e), code="limit_reached",
+            raise BuildServiceError(said_of(e), code="limit_reached",
                                     next="Tell the person about the proposals already made.") from None
         except ValueError:
             raise BuildServiceError(f"Build request '{request_id}' has not failed; a fix is proposed only for a "
@@ -2673,7 +2669,7 @@ class BuildService:
         state, proposal = self._pending_proposal(request_id)
         pending = self._status_of(state).pending_healing
         if approve and pending is not None and not pending.automatic:
-            raise BuildServiceError("This proposal is a manual step; it cannot be applied automatically.",
+            raise BuildServiceError(say("svc.healing.manual"),
                                     code="not_supported",
                                     next="Dismiss it (approve: false) and show the person the manual step.")
         return {"summary": redact_secrets(str(proposal.summary)), "root_cause": redact_secrets(str(proposal.root_cause)),
@@ -2688,15 +2684,14 @@ class BuildService:
         a different pending proposal is refused, nothing is applied."""
         state, proposal = self._pending_proposal(request_id)
         if expect is not None and proposal_fingerprint(proposal) != expect:
-            raise BuildServiceError(f"The self-healing proposal of '{request_id}' changed after the question was "
-                                    "asked; nothing was applied.", code="failed",
+            raise BuildServiceError(say("svc.healing.changed", id=request_id), code="failed",
                                     next="Call get_build_status for the new proposal and ask the person again.")
         status = self._status_of(state)
         if approve and status.pending_healing and not status.pending_healing.automatic:
-            raise BuildServiceError("This proposal is a manual step; it cannot be applied automatically.",
+            raise BuildServiceError(say("svc.healing.manual"),
                                     code="not_supported",
                                     next="Dismiss it (approve: false) and show the person the manual step.")
         if not self._orchestrator.resolve_healing(request_id, approve, expected=proposal):
-            raise BuildServiceError(f"The healing proposal of '{request_id}' is no longer pending; nothing was "
-                                    "applied.", code="failed", next="Call get_build_status to see the build's state.")
+            raise BuildServiceError(say("svc.healing.gone", id=request_id), code="failed",
+                                    next="Call get_build_status to see the build's state.")
         return self.get_status(request_id)

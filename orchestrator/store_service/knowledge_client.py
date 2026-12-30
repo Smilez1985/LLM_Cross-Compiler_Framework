@@ -65,7 +65,7 @@ from orchestrator.store_service import client, protocol
 from orchestrator.store_service.knowledge import (E_ARCHIVE, E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT,
                                                   E_NOT_FOUND, E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM,
                                                   E_SWITCH, E_TRASH, PLAN_FIELDS, SETTINGS, SNAPSHOT_PART)
-from orchestrator.utils.said import said_of, say
+from orchestrator.utils.said import said_of, say, unpack
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
 MODELS_SECONDS = 60.0
@@ -245,7 +245,8 @@ class ServiceKnowledge:
                 for hit in reply.get("hits") or []]
 
     def list_sources(self) -> List[Dict[str, Any]]:
-        return list(self._request("knowledge.sources").get("sources") or [])
+        return [{**entry, **{key: unpack(entry[key]) for key in ("share_reason",) if key in entry}}
+                for entry in self._request("knowledge.sources").get("sources") or []]
 
     def find_source(self, sid: str) -> Optional[Dict[str, Any]]:
         """The source with this id (list_sources), or None: RAGManager.find_source."""

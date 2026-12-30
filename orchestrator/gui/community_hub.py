@@ -33,9 +33,9 @@ from PySide6.QtWidgets import (
     QWidget
 )
 
-from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import button_text, error_text, lines_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
-from orchestrator.utils.said import say
+from orchestrator.utils.said import in_language, said_of, say
 
 PACK_FILTER = "filter.pack"   # the text's key
 
@@ -201,7 +201,7 @@ class CommunityHubWindow(QMainWindow):
     def on_load_finished(self, result):
         self.all_items, note = result
         self.filter_list()
-        self.status_label.setText("\n".join(t for t in (self._install_note, note) if t))
+        self.status_label.setText("\n".join(t for t in (self._install_note, in_language(note, self.lang)) if t))
         self._install_note = ""
 
     def on_error(self, err):
@@ -433,7 +433,8 @@ class CommunityHubWindow(QMainWindow):
         manifest, problems = result
         values = dict(kind=manifest.kind, id=one_line(manifest.id), version=manifest.version)
         if problems:
-            text = ui_text("zoo.verify_file.bad", self.lang, problems="\n".join(f"- {one_line(p)}" for p in problems),
+            text = ui_text("zoo.verify_file.bad", self.lang, problems="\n".join(f"- {one_line(p, self.lang)}"
+                                                                                        for p in problems),
                            **values)
         else:
             text = ui_text("zoo.verify_file.ok", self.lang, **values)
@@ -499,7 +500,8 @@ class CommunityHubWindow(QMainWindow):
         title = (ui_text("zoo.sort.title", self.lang) if getattr(prepared, "loose_file", None) is not None
                  else ui_text("hub.install.title"))
         box = QMessageBox(QMessageBox.Icon.Warning if local else QMessageBox.Icon.Question, title,
-                          prepared.summary(), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
+                          lines_text(prepared.lines(), self.lang),
+                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
         # The summary quotes the pack (author, notes): as HTML it could hide the trust level and the warning.
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setDefaultButton(QMessageBox.StandardButton.No)  # deny by default
@@ -528,7 +530,8 @@ class CommunityHubWindow(QMainWindow):
         lines = [ui_text("zoo.sort.done", self.lang, name=one_line(getattr(prepared, "loose_label", "")),
                          folder=str(dest))
                  if getattr(prepared, "loose_file", None) is not None else
-                 f"Installed {prepared.manifest.kind} {prepared.manifest.id} in {dest}."]
+                 ui_text("packs.installed_in", self.lang, kind=prepared.manifest.kind,
+                         id=one_line(prepared.manifest.id), folder=dest)]
         snapshot = getattr(self.comm_manager, "last_sync_snapshot", None) if imports else None
         if snapshot and not problem:   # N13, as `llm-cli zoo install` says it: saved first, so it can be undone
             lines.append(ui_text("zoo.install.snapshot", self.lang, name=one_line(snapshot)))
@@ -536,7 +539,7 @@ class CommunityHubWindow(QMainWindow):
         # said here, as `llm-cli zoo install` says it
         no_room = bool(problem) and getattr(self.comm_manager, "last_sync_no_room", True)
         if problem and not no_room:
-            lines.append(ui_text("zoo.install.waiting", self.lang, why=one_line(problem)))
+            lines.append(ui_text("zoo.install.waiting", self.lang, why=one_line(problem, self.lang)))
         self._install_note = "\n".join(lines)
         self.status_label.setText(self._install_note)
         if prepared.manifest.kind == "target" and tm is not None:   # `llm-cli targets validate` on it, shown
@@ -545,7 +548,7 @@ class CommunityHubWindow(QMainWindow):
                               intro=ui_text("bld.check.after_install", self.lang))
         if no_room:  # installed, but not imported: the snapshot taken first did not fit (N13)
             from orchestrator.gui.knowledge_snapshots_window import offer_snapshot_list
-            offer_snapshot_list(self, self.framework_manager, problem)
+            offer_snapshot_list(self, self.framework_manager, in_language(problem, self.lang))
         self.installed.emit(prepared.manifest.kind)
         self.refresh_list()
 
@@ -778,11 +781,12 @@ class CommunityExportDialog(QDialog):
         try:
             return _community(self).export_pack(self.kind, self.source, passphrase=passphrase, **arguments)
         except PackReviewNeeded as e:   # the person reads this: the places with the originals and the proposals
-            raise ValueError(ui_text("hub.export.where", reason=e, places=e.details())) from None
+            raise ValueError(ui_text("hub.export.where", self.lang, reason=said_of(e),
+                                     places=lines_text(e.places(), self.lang))) from None
 
     def _created(self, result):
         self.export_result = result
-        text = result.summary() + ui_text("hub.export.review")
+        text = lines_text(result.lines(), self.lang) + ui_text("hub.export.review")
         if result.encrypted:
             text += "\n" + self._t("zoo.export.encrypted_no_pr")
         self.output.setPlainText(text)
@@ -815,7 +819,7 @@ class CommunityExportDialog(QDialog):
         self._task.start()
 
     def _submitted(self, message: str):
-        self.output.appendPlainText(message)
+        self.output.appendPlainText(in_language(message, self.lang))
         self.pr_btn.setEnabled(True)
 
     def _not_submitted(self, error: str):

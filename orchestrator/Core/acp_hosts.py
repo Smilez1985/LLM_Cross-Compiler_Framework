@@ -162,12 +162,11 @@ def parse_registry(data: bytes) -> List[RegistryAgent]:
     try:
         raw = json.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
-        raise AgentError("The ACP registry could not be read (it is not JSON).", "registry") from None
+        raise AgentError(say("agents.registry.no_json"), "registry") from None
     if not isinstance(raw, dict) or not isinstance(raw.get("agents"), list):
-        raise AgentError("The ACP registry has no list of agents.", "registry")
+        raise AgentError(say("agents.registry.no_list"), "registry")
     if not str(raw.get("version", "1")).startswith("1"):
-        raise AgentError(f"The ACP registry has version {_text(raw.get('version'), 20)}; this framework reads "
-                         "version 1.", "registry")
+        raise AgentError(say("agents.registry.version", version=_text(raw.get('version'), 20)), "registry")
     agents = [a for a in (RegistryAgent.from_json(item) for item in raw["agents"]) if a is not None]
     return sorted({a.id: a for a in agents}.values(), key=lambda a: a.name.lower())
 
@@ -176,11 +175,11 @@ def _clean_args(args: Any) -> List[str]:
     if args is None:
         return []
     if not isinstance(args, list) or len(args) > 32:
-        raise AgentError("The agent's arguments are not a short list of words.", "invalid")
+        raise AgentError(say("agents.args.list"), "invalid")
     out = []
     for arg in args:
         if not isinstance(arg, str) or not arg or len(arg) > 200 or not arg.isprintable():
-            raise AgentError("An argument of the agent is not one printable word.", "invalid")
+            raise AgentError(say("agents.args.word"), "invalid")
         out.append(arg)
     return out
 
@@ -191,13 +190,13 @@ def clean_env(env: Any) -> Dict[str, str]:
     if env is None:
         return {}
     if not isinstance(env, dict) or len(env) > 32:
-        raise AgentError("The agent's settings are not a short list of names and values.", "invalid")
+        raise AgentError(say("agents.env.list"), "invalid")
     out = {}
     for name, value in env.items():
         if not isinstance(name, str) or not ENV_NAME.fullmatch(name) or FORBIDDEN_ENV.fullmatch(name):
-            raise AgentError(f"The agent may not set the variable {_text(name, 64)!r}.", "invalid")
+            raise AgentError(say("agents.env.name", name=_text(name, 64)), "invalid")
         if not isinstance(value, str) or len(value) > 1000 or not value.isprintable():
-            raise AgentError(f"The value of {name} is not one printable line.", "invalid")
+            raise AgentError(say("agents.env.value", name=name), "invalid")
         out[name] = value
     return out
 
@@ -342,7 +341,7 @@ class AgentStore:
         for entry in self.list():
             if wanted in (entry.id, entry.name.lower()):
                 return entry
-        raise AgentError(f"There is no agent named {_text(name, 64)!r}. Add it first.", "unknown")
+        raise AgentError(say("agents.unknown", name=_text(name, 64)), "unknown")
 
     # --- offline mode -----------------------------------------------------------------------------------------------
 
@@ -363,8 +362,7 @@ class AgentStore:
     def offline_refusal(self, entry: AgentEntry) -> Optional[str]:
         """Why offline mode does not start this agent (None: it may start)."""
         if entry.network and self.offline():
-            return (f"Offline mode is on, and {entry.name} needs the internet (it talks to its AI service). Only an "
-                    "agent you marked as local starts in offline mode.")
+            return (say("agents.offline", name=entry.name))
         return None
 
     # --- the registry -----------------------------------------------------------------------------------------------
@@ -385,7 +383,7 @@ class AgentStore:
         """Fetches the ACP registry on the person's request (HTTPS, at most 4 MB, the offline rule) and keeps it as
         the cache; the agents in it. `fetch(url) -> bytes` stands in for the download in tests."""
         require_person(actor, "Fetching the ACP registry")
-        self.check_reach(REGISTRY_URL, "The ACP registry")
+        self.check_reach(REGISTRY_URL, say("agents.what.registry"))
         if fetch is None:
             from orchestrator.utils.download import DownloadError, PinnedDownloader
             try:
@@ -410,11 +408,11 @@ class AgentStore:
     def registry_agent(self, agent_id: str) -> RegistryAgent:
         agents, fetched = self.cached_registry()
         if fetched is None:
-            raise AgentError("The ACP registry was not fetched yet. Fetch it first (search with refresh).", "registry")
+            raise AgentError(say("agents.registry.not_fetched"), "registry")
         for agent in agents:
             if agent.id == agent_id or agent.name.lower() == str(agent_id).lower():
                 return agent
-        raise AgentError(f"The ACP registry has no agent {_text(agent_id, 64)!r}.", "unknown")
+        raise AgentError(say("agents.registry.unknown", name=_text(agent_id, 64)), "unknown")
 
     # --- previews ---------------------------------------------------------------------------------------------------
 
@@ -430,11 +428,11 @@ class AgentStore:
         agent = self.registry_agent(agent_id)
         kinds = agent.kinds()
         if kind and kind not in kinds:
-            raise AgentError(f"{agent.name} is not offered as {kind} (offered: {', '.join(kinds) or 'nothing'}).",
+            raise AgentError(say("agents.not_offered", name=agent.name, kind=kind, offered=', '.join(kinds) or '-'),
                              "invalid")
         previews = [self._preview_kind(agent, k) for k in ([kind] if kind else kinds)]
         if not previews:
-            raise AgentError(f"{agent.name} offers no distribution this framework can run.", "invalid")
+            raise AgentError(say("agents.no_distribution", name=agent.name), "invalid")
         for preview in previews:
             if preview.ok:
                 return preview
@@ -449,24 +447,24 @@ class AgentStore:
             entry.args = _clean_args(dist.get("args"))
             entry.env = clean_env(dist.get("env"))
         except AgentError as e:
-            return AddPreview(entry, "", problems=(str(e),))
+            return AddPreview(entry, "", problems=(said_of(e),))
         download = digest = ""
         if kind in ("npx", "uvx"):
             entry.package = str(dist.get("package") or "")
             pin = NPX_PIN if kind == "npx" else UVX_PIN
             if not pin.fullmatch(entry.package):
-                problems.append(f"The registry names {_text(entry.package, 100) or 'no package'} for {agent.name}, "
-                                "not one exact version; the framework runs only an exact version.")
+                package = _text(entry.package, 100)
+                problems.append(say("agents.package", package=package, name=agent.name) if package
+                                else say("agents.package.none", name=agent.name))
             runner = self._runner("npx" if kind == "npx" else "uvx")
             if runner is None:
-                problems.append("Node.js (npx) is not installed on this computer." if kind == "npx"
-                                else "uv (uvx) is not installed on this computer.")
+                problems.append(say(f"agents.runner.{kind}"))
             argv = [runner or kind] + (["--yes"] if kind == "npx" else []) + [entry.package] + entry.args
         else:
             target = (dist or {}).get(platform_key())
             if not isinstance(target, dict):
-                return AddPreview(entry, "", problems=(f"{agent.name} has no download for this computer "
-                                                       f"({platform_key()}).",))
+                return AddPreview(entry, "", problems=(say("agents.no_download", name=agent.name,
+                                                           platform=platform_key()),))
             download = str(target.get("archive") or "")
             digest = str(target.get("sha256") or "")
             cmd = str(target.get("cmd") or "")
@@ -474,19 +472,16 @@ class AgentStore:
                 entry.args = _clean_args(target.get("args")) or entry.args
                 entry.env = {**entry.env, **clean_env(target.get("env"))}
             except AgentError as e:
-                problems.append(str(e))
+                problems.append(said_of(e))
             if not download.startswith("https://"):
-                problems.append(f"The download of {agent.name} is not offered over HTTPS; it is not fetched.")
+                problems.append(say("agents.no_https", name=agent.name))
             if not SHA256.fullmatch(digest):
-                problems.append(f"The ACP registry gives no checksum for the download of {agent.name} for this "
-                                "computer, so the framework does not download it. Install it yourself and add it "
-                                "as your own command.")
+                problems.append(say("agents.no_checksum", name=agent.name))
             if not download.endswith(ARCHIVES):
-                problems.append(f"The download of {agent.name} is no archive the framework unpacks (.zip, .tar.gz, "
-                                ".tgz, .tar).")
+                problems.append(say("agents.no_archive", name=agent.name))
             relative = cmd[2:] if cmd.startswith("./") else cmd
             if not relative or Path(relative).is_absolute() or ".." in Path(relative).parts or "\\" in relative:
-                problems.append(f"The registry names no program inside the download of {agent.name}.")
+                problems.append(say("agents.no_program", name=agent.name))
             entry.command = relative
             argv = [str(self.root / BINARIES / agent.id / (agent.version or "0") / relative)] + entry.args
         return AddPreview(entry, _command_line(argv), download=download, sha256=digest.lower(),
@@ -499,19 +494,19 @@ class AgentStore:
         problems: List[str] = []
         name = _text(name, 100)
         if not name:
-            raise AgentError("The agent needs a name.", "invalid")
+            raise AgentError(say("agents.needs_name"), "invalid")
         program = Path(os.path.expanduser(str(command or "")))
         if not program.is_absolute():
             found = self._runner(str(command or ""))
             program = Path(found) if found else program
         if not program.is_absolute() or not program.is_file():
-            problems.append("The program was not found; give its full path.")
+            problems.append(say("agents.program.missing"))
         elif os.name != "nt" and not os.access(program, os.X_OK):
-            problems.append("The program cannot be run (it is not executable).")
+            problems.append(say("agents.program.not_executable"))
         variables = []
         for key in keys:
             if not ENV_NAME.fullmatch(str(key)) or FORBIDDEN_ENV.fullmatch(str(key)):
-                raise AgentError(f"{_text(key, 64)!r} is no variable name an agent's key may use.", "invalid")
+                raise AgentError(say("agents.key.name", name=_text(key, 64)), "invalid")
             variables.append(str(key))
         entry = AgentEntry(id=_slug(name), name=name, kind="command", source="command", command=str(program),
                            args=_clean_args(list(args)), network=not local, keys=variables)
@@ -524,13 +519,13 @@ class AgentStore:
         cannot write for an action that changes something."""
         audit = self.audit
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so nothing was changed.")
+            raise RuntimeError(say("agents.no_audit"))
         try:
             audit.record(actor, "acp_agent", "framework", "person", outcome, approved=True, arguments=arguments,
                          detail=detail, extra={"answered_by": "person", "confirm_channel": confirm_channel(actor),
                                                **extra})
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record this, so nothing was changed.") from None
+            raise RuntimeError(say("agents.audit")) from None
 
     def record_event(self, actor: str, entry: AgentEntry, what: str, outcome: str = "ok", detail: str = "") -> None:
         """Records a session event of an agent (started, stopped, signed in, a permission answered) in the audit log.
@@ -550,11 +545,11 @@ class AgentStore:
             raise AgentError(preview.problems[0], "refused")
         entry = AgentEntry(**asdict(preview.entry))
         if preview.download:   # the one reach-out of adding: a binary's download (offline rule)
-            self.check_reach(preview.download, f"The download of {entry.name}")
+            self.check_reach(preview.download, say("agents.what.download", name=entry.name))
         with self._lock():
             entries = [e for e in self.list() if e.id != entry.id]
             if any(e.name.lower() == entry.name.lower() for e in entries):
-                raise AgentError(f"An agent named {entry.name} exists already.", "invalid")
+                raise AgentError(say("agents.exists", name=entry.name), "invalid")
             self._record(actor, "started", {"agent": entry.id, "kind": entry.kind, "version": entry.version},
                          f"ACP agent {entry.name} added ({entry.kind})")
             if entry.kind in ("npx", "uvx"):
@@ -596,7 +591,7 @@ class AgentStore:
         try:
             safe_extract_archive(archive, folder)
         except (UnsafeArchive, OSError, ValueError) as e:
-            raise AgentError(f"The download of {entry.name} could not be unpacked ({type(e).__name__}).",
+            raise AgentError(say("agents.unpack", name=entry.name, error=type(e).__name__),
                              "failed") from None
         finally:
             from orchestrator.utils.atomic import remove_file
@@ -606,7 +601,7 @@ class AgentStore:
                 pass
         program = (folder / entry.command).resolve()
         if folder.resolve() not in program.parents or not program.is_file():
-            raise AgentError(f"The download of {entry.name} does not hold the program the registry names.", "failed")
+            raise AgentError(say("agents.unpacked.no_program", name=entry.name), "failed")
         if os.name != "nt":
             program.chmod(program.stat().st_mode | 0o100)
         return program
@@ -616,20 +611,20 @@ class AgentStore:
         the entry; it goes only to that agent's process, as that variable."""
         require_person(actor, "Storing an agent's key")
         if not ENV_NAME.fullmatch(str(variable)) or FORBIDDEN_ENV.fullmatch(str(variable)):
-            raise AgentError(f"{_text(variable, 64)!r} is no variable name an agent's key may use.", "invalid")
+            raise AgentError(say("agents.key.name", name=_text(variable, 64)), "invalid")
         if not isinstance(value, str) or not value:
-            raise AgentError("The key is empty.", "invalid")
+            raise AgentError(say("agents.key.empty"), "invalid")
         from orchestrator.Core.secret_entries import SecretNotStored, SecretsUnavailable, store_secret
         with self._lock():
             entries = self.list()
             wanted = self.get(name).id
             entry = next((e for e in entries if e.id == wanted), None)
             if entry is None:   # removed by another process between get and list
-                raise AgentError(f"There is no agent named {_text(name, 64)!r}. Add it first.", "unknown")
+                raise AgentError(say("agents.unknown", name=_text(name, 64)), "unknown")
             try:
                 store_secret(self.secrets, entry.secret_name(variable), value)
             except (SecretsUnavailable, SecretNotStored) as e:
-                raise AgentError(f"The key could not be stored ({e}).", "failed") from None
+                raise AgentError(say("agents.key.not_stored", why=said_of(e)), "failed") from None
             if variable not in entry.keys:
                 entry.keys.append(variable)
                 self._save(entries)
@@ -682,16 +677,15 @@ class AgentStore:
         if entry.kind in ("npx", "uvx"):
             runner = self._runner("npx" if entry.kind == "npx" else "uvx")
             if runner is None:
-                raise AgentError("Node.js (npx) is not installed on this computer." if entry.kind == "npx"
-                                 else "uv (uvx) is not installed on this computer.", "no_runner")
+                raise AgentError(say(f"agents.runner.{entry.kind}"), "no_runner")
             pin = NPX_PIN if entry.kind == "npx" else UVX_PIN
             if not pin.fullmatch(entry.package):   # an edited list: still only an exact version
-                raise AgentError(f"{entry.name} is not pinned to one exact version.", "invalid")
+                raise AgentError(say("agents.not_pinned", name=entry.name), "invalid")
             argv = [runner] + (["--yes"] if entry.kind == "npx" else []) + [entry.package] + list(entry.args)
         else:
             program = Path(entry.command)
             if not program.is_absolute() or not program.is_file():
-                raise AgentError(f"The program of {entry.name} is missing. Remove the agent and add it again.",
+                raise AgentError(say("agents.program.gone", name=entry.name),
                                  "no_runner")
             argv = [str(program)] + list(entry.args)
         mcp = self.mcp_entry(entry)
@@ -729,17 +723,18 @@ class AgentStore:
         for entry in self.list():
             if wanted is not None and entry.id not in wanted:
                 continue
-            for folder, what in ((self.root / BINARIES / entry.id, "installed program of the ACP agent"),
-                                 (self.root / WORKSPACES / entry.id, "working folder of the ACP agent")):
+            for folder, part in ((self.root / BINARIES / entry.id, "program"),
+                                 (self.root / WORKSPACES / entry.id, "folder")):
                 if folder.is_dir() and not folder.is_symlink():
-                    items.append(DeletionItem(kind="acp_agent", speaking_name=f"{entry.name} ({what.split()[0]})",
+                    items.append(DeletionItem(kind="acp_agent",
+                                              speaking_name=say(f"listed.agent.{part}", name=entry.name),
                                               full_path=str(folder), file_name=folder.name,
-                                              size_bytes=tree_size(folder), what=f"{what} {entry.name}"))
+                                              size_bytes=tree_size(folder),
+                                              what=say(f"listed.agent.{part}.what", name=entry.name)))
             items.append(DeletionItem(kind="acp_agent", speaking_name=entry.name, full_path=str(self.agents_file),
                                       file_name=entry.id, size_bytes=0,
-                                      what=f"the entry of the ACP agent {entry.name} in the agents' list"
-                                           + (f" and its {len(entry.keys)} keys in the credential vault"
-                                              if entry.keys else "")))
+                                      what=say("listed.agent.keys", name=entry.name, count=len(entry.keys))
+                                      if entry.keys else say("listed.agent.what", name=entry.name)))
         return plan_of(items, ("trash", "permanent"))
 
     def delete(self, accepted: Any, trash: Any = None):
@@ -751,11 +746,11 @@ class AgentStore:
         from orchestrator.utils.atomic import remove_tree
         accepted = person_yes(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person removes an agent, in the GUI or at a terminal.")
+            raise PermissionError(say("listed.person.agent"))
         names = sorted({i.speaking_name for i in accepted.plan.items if i.full_path == str(self.agents_file)})
-        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of agents")
+        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), say("listed.list.agents"))
         if accepted.mode == "trash" and trash is None:
-            raise RuntimeError("The trash is not available; nothing was deleted.")
+            raise RuntimeError(say("kb.del.no_trash"))
         self._record(accepted.actor, "started", {"agents": names, "bytes": accepted.plan.total_bytes,
                                                  "mode": accepted.mode},
                      f"{len(names)} ACP agents removed", **{k: v for k, v in accepted.audit_extra().items()
@@ -775,7 +770,7 @@ class AgentStore:
                         continue
                     result.freed_bytes += item.size_bytes
             except Exception as e:  # noqa: BLE001 - that folder stays and is reported
-                result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else str(e)))
+                result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else said_of(e)))
                 continue
             result.done.append(item.speaking_name)
         with self._lock():
@@ -787,7 +782,7 @@ class AgentStore:
                         if self.secrets is not None:
                             self.secrets.delete_secret(entry.secret_name(variable))
                     except Exception:  # noqa: BLE001 - a key that stays is said, not hidden
-                        result.failed.append((entry.name, f"its key {variable} stayed in the credential vault"))
+                        result.failed.append((entry.name, say("agents.key.stayed", variable=variable)))
                 result.done.append(entry.name)
             self._save([e for e in entries if e not in gone])
         return result

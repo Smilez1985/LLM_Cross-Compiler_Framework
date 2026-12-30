@@ -20,7 +20,8 @@ only the shapes that are private by their nature are here; the rest is the wizar
 
 import re
 from dataclasses import dataclass
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional
+
 
 # The text a proposal puts in must never be found again (an export that accepted its proposals passes the check), and it
 # must be safe in a shell script and a YAML file: no < or >, which a script reads as a redirection (the first version's
@@ -34,7 +35,7 @@ EXAMPLE_KEY = "~/.ssh/id_example"
 
 @dataclass(frozen=True)
 class Finding:
-    kind: str        # what it is, in words
+    kind: str        # what it is: the name of its text (packs.private.<kind>)
     start: int       # offset in the text
     end: int
     line: int        # 1-based
@@ -120,23 +121,23 @@ _KNOWN_HOSTS = re.compile(r"(?m)^[\w.\-,\[\]:*?]+[ \t]+(?:ssh-(?:rsa|ed25519|dss
 def findings(text: str) -> List[Finding]:
     """Every private datum in `text` that the replacements know, without overlaps, in order."""
     found: List[Finding] = []
-    found += _find(_MOUNT, text, "a path on a network drive or an external volume", EXAMPLE_PATH)
-    found += _find(_WIN_PATH, text, "a Windows drive path", EXAMPLE_WINDOWS_PATH,
+    found += _find(_MOUNT, text, "mount", EXAMPLE_PATH)
+    found += _find(_WIN_PATH, text, "win_path", EXAMPLE_WINDOWS_PATH,
                    accept=lambda m: not m.string[m.start():m.start() + 40].lower().startswith(_WIN_SYSTEM))
-    found += _find(_UNC, text, "a Windows network share", EXAMPLE_SHARE,
+    found += _find(_UNC, text, "share", EXAMPLE_SHARE,
                    accept=lambda m: m.group(0) != EXAMPLE_SHARE)
-    found += _find(_HOST, text, "an internal domain", _host_proposal, accept=_host_ok)
+    found += _find(_HOST, text, "domain", _host_proposal, accept=_host_ok)
     block = _SSH_BLOCK.search(text)
     if block:
-        found += _find(_SSH_CONFIG, text, "a line of an SSH configuration",
+        found += _find(_SSH_CONFIG, text, "ssh_line",
                        lambda m: _SSH_CONFIG_PROPOSAL[m.group(2).lower()], group=3,
                        accept=lambda m: m.start() > block.start() and _ssh_config_ok(m))
-    found += _find(_SSH_KEY_OPTION, text, "the key file of an ssh command", EXAMPLE_KEY, group=1, accept=_ssh_key_ok)
-    found += _find(_SERIAL, text, "a serial number", "serial-removed", group=1, certain=True)
-    found += _find(_MACHINE_ID, text, "a machine id or UUID", "machine-id-removed", group=1, certain=True)
-    found += _find(_HOST_DECL, text, "a host name", "host-removed", group=1, certain=True,
+    found += _find(_SSH_KEY_OPTION, text, "ssh_file", EXAMPLE_KEY, group=1, accept=_ssh_key_ok)
+    found += _find(_SERIAL, text, "serial", "serial-removed", group=1, certain=True)
+    found += _find(_MACHINE_ID, text, "machine", "machine-id-removed", group=1, certain=True)
+    found += _find(_HOST_DECL, text, "host", "host-removed", group=1, certain=True,
                    accept=lambda m: m.group(1).lower() not in ("localhost", "localhost.localdomain"))
-    found += _find(_KNOWN_HOSTS, text, "a known_hosts entry", "# known_hosts entry removed", certain=True)
+    found += _find(_KNOWN_HOSTS, text, "known_host", "# known_hosts entry removed", certain=True)
     found.sort(key=lambda f: (f.start, -(f.end - f.start)))
     out: List[Finding] = []
     for f in found:
@@ -162,13 +163,3 @@ def certain(text: str) -> str:
 def to_review(text: str) -> List[Finding]:
     """What stops an export until the person accepts the proposals."""
     return [f for f in findings(text) if not f.certain]
-
-
-def describe(f: Finding, where: str, *, with_original: bool) -> str:
-    """One line for the person; the original only where the person is the reader (never for an AI)."""
-    shown = f"`{f.original}` -> " if with_original else ""
-    return f"{where}:{f.line}: {f.kind}: {shown}`{f.proposal}`"
-
-
-def kinds(items: List[Finding]) -> Tuple[str, ...]:
-    return tuple(sorted({f.kind for f in items}))

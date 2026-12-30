@@ -35,6 +35,7 @@ from orchestrator.tools.policy import Decision, ToolPolicy, ToolTier
 from orchestrator.tools.signing import SIGNATURE_FIELD, RevisionAnchor, SignatureError, sign, verify
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import redacted, said_of, say
 
 ACTOR_PREFIX = "mcp:"          # the audit actor of a named token is "mcp:<name>"
 TOKEN_PREFIX = "lcf_mcp_"      # makes a token recognisable in a configuration file
@@ -144,13 +145,12 @@ class TokenStore:
             fd = os.open(self.path, os.O_RDONLY | getattr(os, "O_CLOEXEC", 0))
         except FileNotFoundError:
             if os.path.lexists(self.path):
-                raise TokenStoreError(f"{self.path} is a link to a missing file; no MCP token is accepted until "
-                                      "it is back.") from None
+                raise TokenStoreError(say("access.token.link", path=self.path)) from None
             with self._cache_lock:
                 self._cache = None
             return {}  # no token is accepted (a removed file brings nothing back)
         except OSError as e:
-            raise TokenStoreError(f"{self.path} cannot be read ({e}); no MCP token is accepted.") from None
+            raise TokenStoreError(say("access.token.unreadable", path=self.path, why=said_of(e))) from None
         try:
             # On every read, before the cache answers (chmod keeps the bytes): a running server must stop accepting
             # tokens as soon as someone else could have written the file. Checked on the file that is read.
@@ -164,12 +164,11 @@ class TokenStore:
                     break
                 raw += chunk
         except OSError as e:
-            raise TokenStoreError(f"{self.path} cannot be read ({e}); no MCP token is accepted.") from None
+            raise TokenStoreError(say("access.token.unreadable", path=self.path, why=said_of(e))) from None
         finally:
             os.close(fd)
         if len(raw) > MAX_STORE_BYTES:
-            raise TokenStoreError(f"{self.path} is larger than any token store ({MAX_STORE_BYTES // 1024} KiB); no "
-                                  "MCP token is accepted. Remove the file and create the tokens again.")
+            raise TokenStoreError(say("access.token.large", path=self.path, size=MAX_STORE_BYTES // 1024))
         key = hashlib.sha256(raw).hexdigest()
         with self._cache_lock:
             cached = self._cache if self._cache is not None and self._cache[0] == key else None
@@ -183,13 +182,13 @@ class TokenStore:
                 raise ValueError("not a JSON object")
             data = TokenFile.model_validate({k: v for k, v in parsed.items() if k != SIGNATURE_FIELD})
         except (ValueError, ValidationError, RecursionError) as e:
-            raise TokenStoreError(f"{self.path} is damaged ({str(e).splitlines()[0][:200]}); no MCP token is "
-                                  "accepted. Remove the file and create the tokens again.") from None
+            raise TokenStoreError(say("access.token.damaged", path=self.path,
+                                      why=str(e).splitlines()[0][:200])) from None
         try:
             verify(self.KIND, parsed, self.key, self.refuse_unkeyed)
         except SignatureError as e:
-            raise TokenStoreError(f"{self.path} cannot be trusted: {e}. No MCP token is accepted. Remove the file and "
-                                  "create the tokens again ('llm-cli mcp token add NAME').") from None
+            raise TokenStoreError(say("access.token.untrusted", path=self.path, why=said_of(e),
+                                      command="'llm-cli mcp token add NAME'")) from None
         if data.revision < anchored:  # genuinely signed, but put back over a newer one (a revoked token returns)
             raise self._older_copy(data.revision, anchored)
         if not anchored and self.anchor is not None:  # no revision kept for this home yet: from now on this one
@@ -202,9 +201,8 @@ class TokenStore:
     def _older_copy(self, revision: int, anchored: int) -> TokenStoreError:
         """The refusal of a genuinely signed file older than the revision the framework saved last (parsed now or
         cached by its bytes)."""
-        return TokenStoreError(f"{self.path} cannot be trusted: it is an older copy (revision {revision}; the "
-                               f"framework saved revision {anchored} last). No MCP token is accepted. Remove the file "
-                               "and create the tokens again ('llm-cli mcp token add NAME').")
+        return TokenStoreError(say("access.token.older", path=self.path, revision=revision, saved=anchored,
+                                   command="'llm-cli mcp token add NAME'"))
 
     def _revision(self) -> int:
         """The revision of the file _read() just read (0 when there is none)."""
@@ -252,15 +250,14 @@ class TokenStore:
     def _problem_of(self, st: os.stat_result) -> Optional[str]:
         if os.name != "posix":
             return None
-        check = (" No MCP token is accepted and the MCP server does not start until it is fixed; check "
-                 "'llm-cli mcp token list' afterwards: another user could have added a token or changed its "
-                 "permissions.")
         if st.st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-            return (f"{self.path} is open to other users (mode {stat.S_IMODE(st.st_mode):o}). Run "
-                    f"'chmod 600 {self.path}'.{check}")
-        if hasattr(os, "getuid") and st.st_uid != os.getuid():
-            return f"{self.path} belongs to another user (uid {st.st_uid}).{check}"
-        return None
+            problem = say("access.token.file.open", path=self.path, mode=f"{stat.S_IMODE(st.st_mode):o}",
+                          command=f"'chmod 600 {self.path}'")
+        elif hasattr(os, "getuid") and st.st_uid != os.getuid():
+            problem = say("access.token.file.owner", path=self.path, uid=st.st_uid)
+        else:
+            return None
+        return say("access.token.file.check", said=problem, command="'llm-cli mcp token list'")
 
     # --- changing (a person, through the CLI or the GUI) ---------------------------------------------
 
@@ -297,8 +294,7 @@ class TokenStore:
     @staticmethod
     def check_name(name: str) -> str:
         if not NAME_RE.match(name or ""):
-            raise TokenStoreError(f"'{name}' is not a valid token name: 1-32 lower-case letters, digits and "
-                                  "hyphens, starting and ending with a letter or digit (for example ditto-laptop).")
+            raise TokenStoreError(say("access.token.name", name=name))
         return name
 
     def add(self, name: str, policy: Optional[ToolPolicy] = None, link: Optional[str] = None) -> str:
@@ -306,14 +302,14 @@ class TokenStore:
         the token can only read."""
         self.check_name(name)
         if link is not None and link not in LINK_TARGETS:
-            raise TokenStoreError(f"A token can only be linked to: {', '.join(LINK_TARGETS)}.")
+            raise TokenStoreError(say("access.token.link_to", targets=', '.join(LINK_TARGETS)))
         if link is not None and policy is not None:
-            raise TokenStoreError("A token is either linked to another caller's policy or has its own, not both.")
+            raise TokenStoreError(say("access.token.link_or_own"))
         token = TOKEN_PREFIX + secrets.token_urlsafe(32)
 
         def change(records):
             if name in records:
-                raise TokenStoreError(f"A token named '{name}' exists already; rotate or revoke it.")
+                raise TokenStoreError(say("access.token.exists", name=name))
             records[name] = TokenRecord(name=name, sha256=token_digest(token), created=_now(), link=link,
                                         policy=None if link else (policy or read_only_policy()),
                                         uid=secrets.token_hex(8))
@@ -360,7 +356,7 @@ class TokenStore:
     @staticmethod
     def _existing(records: Dict[str, TokenRecord], name: str) -> TokenRecord:
         if name not in records:
-            raise TokenStoreError(f"There is no token named '{name}' ('llm-cli mcp token list' shows them).")
+            raise TokenStoreError(say("access.token.unknown", name=name))
         return records[name]
 
 
@@ -376,7 +372,7 @@ def policy_summary(policy: ToolPolicy) -> str:
     """A token's permissions in one line: the decision per tier and how many per-tool settings it has."""
     from orchestrator.tools.policy import TIER_LABELS
     tiers = ", ".join(f"{tier.value}: {policy.tiers[tier].value}" for tier in TIER_LABELS)
-    return tiers + (f" (+{len(policy.overrides)} per tool)" if policy.overrides else "")
+    return say("access.token.per_tool", tiers=tiers, count=len(policy.overrides)) if policy.overrides else tiers
 
 
 def person_change(registry, actor: str, event: str, arguments: Dict) -> Optional[str]:
@@ -388,8 +384,7 @@ def person_change(registry, actor: str, event: str, arguments: Dict) -> Optional
     try:
         audit.record(actor, event, "framework", "person", "ok", arguments=arguments, approved=True)
     except Exception as e:  # noqa: BLE001 - the change is done; the person is told it is not recorded
-        from orchestrator.utils.helpers import redact_secrets
-        return redact_secrets(str(e)) or type(e).__name__
+        return redacted(said_of(e)) or type(e).__name__
     return None
 
 
@@ -409,7 +404,7 @@ def copied_policy(registry, source: str) -> ToolPolicy:
     elif registry.tokens is not None and registry.tokens.get(name) is not None:
         policy = registry.policy(ACTOR_PREFIX + name)
     else:
-        raise UnknownCaller(f"Unknown caller '{source}': use mcp, ditto or a token name.")
+        raise UnknownCaller(say("access.token.caller", name=source))
     return policy.model_copy(deep=True, update={"configured": True} if not named_token else {})
 
 
@@ -423,7 +418,7 @@ def add_token(registry, name: str, actor: str, policy_from: Optional[str] = None
     it as mcp_token.add. Returns (the token, which is shown only now; why the audit could not record it, or None).
     TokenStoreError (UnknownCaller for an unknown --policy-from) when nothing was created."""
     if policy_from and link:
-        raise TokenStoreError("Use either --policy-from or --link.")
+        raise TokenStoreError(say("access.token.one_of", first="--policy-from", second="--link"))
     policy = copied_policy(registry, policy_from) if policy_from else None
     token = registry.tokens.add(name, policy=policy, link=link)
     problem = person_change(registry, actor, "mcp_token.add",
@@ -437,7 +432,7 @@ def set_token_policy(registry, name: str, policy: ToolPolicy, actor: str, via: O
     None. TokenStoreError when there is no such token (nothing changed)."""
     record = registry.tokens.get(name)
     if record is None:
-        raise TokenStoreError(f"There is no token named '{name}' ('llm-cli mcp token list').")
+        raise TokenStoreError(say("access.token.unknown", name=name))
     before = registry.policy(ACTOR_PREFIX + name)
     registry.tokens.set_policy(name, policy)
     return person_change(registry, actor, "mcp_token.permissions",
@@ -460,13 +455,13 @@ def set_token_tool_set(registry, name: str, tool_set: Optional[str], actor: str,
     from orchestrator.tools.tool_sets import DEFAULT_SET, ToolSetStore
     record = registry.tokens.get(name)
     if record is None:
-        raise TokenStoreError(f"There is no token named '{name}' (the token list shows them).")
+        raise TokenStoreError(say("access.token.unknown", name=name))
     chosen = None if tool_set in (None, "", DEFAULT_SET) else tool_set
     if chosen is not None:
         sets = getattr(registry, "tool_sets", None)
         store = sets.store if sets is not None else ToolSetStore(Path(registry.tokens.path).parent)
         if store.get(chosen) is None:
-            raise TokenStoreError(f"There is no tool set named '{chosen}' (the sets: {', '.join(store.all())}).")
+            raise TokenStoreError(say("access.set.unknown", name=chosen, sets=', '.join(store.all())))
     registry.tokens.set_tool_set(name, chosen, follow_window)
     after_follow = record.follow_window if follow_window is None else bool(follow_window)
     return person_change(registry, actor, "mcp_token.tool_set",

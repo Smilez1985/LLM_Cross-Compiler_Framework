@@ -7,7 +7,7 @@ The layer every build container runs (orchestrator/Core/runtime_layer.py): its v
 were made), and whether this host protects a build's end folder (Docker Desktop on Windows and macOS, and the legacy
 mode without the build sandbox, do not: a build there is marked "end folder unprotected").
 
-Every message is a fixed text of runtime_layer (VERDICT_TEXT, END_PROTECTED, END_UNPROTECTED) with the layer's own
+Every message is a fixed text of runtime_layer (LayerCheck.text, end_text) with the layer's own
 file names only (label_names): a file someone put into the layer folder is counted, never named, so what an AI reads
 of this check is the fixed vocabulary. A changed layer carries the Miracle repair `runtime_layer.restore`.
 """
@@ -86,10 +86,10 @@ def check_runtime_layer(framework, platform_name: Optional[str] = None) -> List[
                             + (f" (setpriv: {kind})" if kind else "") + "; the setting "
                             f"runtime_layer_toolbox says '{way or layer.DEFAULT_TOOLBOX_WAY}'."))
     if mounts_keep_owners(platform_name) and _sandbox_on(framework):
-        findings.append(_ok(AREA, "runtime_layer.end_folder", layer.END_PROTECTED))
+        findings.append(_ok(AREA, "runtime_layer.end_folder", layer.end_text(True)))
     else:
         # Not a fault of this computer's setup the person can repair: a fact of the host every build records
-        findings.append(Finding(AREA, "runtime_layer.end_folder", Severity.INFO, layer.END_UNPROTECTED))
+        findings.append(Finding(AREA, "runtime_layer.end_folder", Severity.INFO, layer.end_text(False)))
     return findings
 
 

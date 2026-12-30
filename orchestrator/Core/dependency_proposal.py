@@ -28,7 +28,8 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from orchestrator.Core.ditto_manager import CannotAnswer
-from orchestrator.Core.format_proposal import probe_keys
+from orchestrator.Core.format_proposal import noted, probe_keys
+from orchestrator.utils.said import Number, checked, in_language, joined, say
 
 SOURCE_RE = re.compile(r"^(?:S(\d{1,2})|probe:([A-Z][A-Z0-9_]{1,47}))$")
 MAX_ENTRIES = 40
@@ -96,7 +97,8 @@ class EntryNote:
     confidence: float
 
     def line(self) -> str:
-        return f"{self.name}  [{self.source}, confidence {self.confidence:.1f}]" + (f": {self.reason}" if self.reason else "")
+        return noted(say("module.propose.entry", name=self.name, source=self.source,
+                         confidence=Number(f"{self.confidence:.1f}")), self.reason)
 
 
 @dataclass
@@ -115,42 +117,45 @@ class DependencyProposal:
     def complete(self) -> bool:
         return bool(self.entries) and not self.gaps and not self.problems
 
-    def entries_yaml(self) -> str:
+    def entries_yaml(self, lang: str = "en") -> str:
         """The entries as YAML for the wizard's field and `module create --dependencies`; each one under a comment that
-        says its source, confidence and reason, and the gaps as comments at the end (a comment is no data)."""
+        says its source, confidence and reason, and the gaps as comments at the end (a comment is no data), the
+        comments in `lang`."""
         lines: List[str] = []
         for entry in self.entries:
             note = self.notes.get(f"{entry.kind}:{entry.name}")
             if note is not None:
-                lines.append("# " + _one_line(note.line()))
+                lines.append("# " + _one_line(in_language(note.line(), lang)))
             values = {k: v for k, v in entry.model_dump(mode="json", exclude_none=True).items()
                       if v not in ([], "", False)}
             lines.append(yaml.safe_dump([values], sort_keys=False, allow_unicode=True).rstrip())
         for name, why in self.gaps:
-            lines.append(f"# gap, nothing made of it: {_one_line(name)}: {_one_line(why)}")
+            lines.append("# " + _one_line(in_language(say("module.propose.gap_comment", name=name, why=why), lang)))
         return "\n".join(lines) + ("\n" if lines else "")
 
     def lines(self) -> List[str]:
         """The proposal as the person reads it: each entry with its source, confidence and reason, the gaps, the
         schema's reasons and what was refused."""
-        from orchestrator.utils.untrusted import sanitize_untrusted
-        out = []
+        from orchestrator.utils.untrusted import sanitize_said, sanitize_untrusted
+        out: List[str] = []
         if self.cannot:
-            out.append("Ditto could not propose entries: " + sanitize_untrusted(self.cannot, 300))
+            out.append(say("module.propose.cannot_entries", why=sanitize_untrusted(self.cannot, 300)))
         if self.summary:
             out.append(sanitize_untrusted(self.summary, 600))
         for entry in self.entries:
             note = self.notes.get(f"{entry.kind}:{entry.name}")
-            out.append(f"{entry.name} {entry.version} ({entry.kind.replace('_', ' ')}): "
-                       + sanitize_untrusted(note.line() if note else "", 600))
+            out.append(say("module.at", where=f"{entry.name} {entry.version} ({entry.kind.replace('_', ' ')})",
+                           why=sanitize_said(note.line() if note else "", 600)))
         for name, why in self.gaps:
-            out.append(f"{sanitize_untrusted(name, 100)}: nothing made of it, " + sanitize_untrusted(why, 300))
+            out.append(say("module.propose.gap", name=sanitize_untrusted(name, 100), why=sanitize_said(why, 300)))
         for name, reasons in self.problems.items():
-            out += [f"check {sanitize_untrusted(name, 100)}: " + sanitize_untrusted(r, 300) for r in reasons]
+            out += [say("module.propose.check_entry", name=sanitize_untrusted(name, 100), why=sanitize_said(r, 300))
+                    for r in reasons]
         if self.dropped:
-            out.append("Refused: " + "; ".join(sanitize_untrusted(d, 200) for d in self.dropped))
+            out.append(say("module.propose.refused",
+                           values=joined([sanitize_said(d, 200) for d in self.dropped], by="semicolon")))
         if not self.complete and self.entries:
-            out.append("The draft has gaps: fill them, or leave the entry out, before the module is made.")
+            out.append(say("module.propose.gaps_entries"))
         return out
 
     def as_json(self) -> Dict[str, Any]:
@@ -174,17 +179,17 @@ def _cited(source: str, excerpts: Sequence[Tuple[str, str]], keys: Dict[str, str
     the source does not count; the first three are "" then)."""
     m = SOURCE_RE.fullmatch((source or "").strip())
     if not m:
-        return "", "", "", "no source given for it (an entry is read from the probe or the documentation, never guessed)"
+        return "", "", "", say("module.propose.uncited_entry")
     if m.group(1):
         n = int(m.group(1))
         if 1 <= n <= len(excerpts):
             address, content = excerpts[n - 1]
             return f"excerpt:{n}", address, content, ""
-        return "", "", "", f"it cites S{n}, which was not given"
+        return "", "", "", say("module.propose.cites_excerpt", number=n)
     key = m.group(2)
     if key in keys:
-        return f"probe:{key}", f"probe {key}", keys[key], ""
-    return "", "", "", f"it cites the probe key {key}, which the probe does not hold"
+        return f"probe:{key}", say("module.propose.from_probe", name=key), keys[key], ""
+    return "", "", "", say("module.propose.cites_probe", name=key)
 
 
 def _stands_in(item: ProposedDependency, text: str) -> str:
@@ -192,11 +197,11 @@ def _stands_in(item: ProposedDependency, text: str) -> str:
     in it."""
     low = text.lower()
     if item.name.lower() not in low:
-        return f"the cited source does not name {item.name}"
+        return say("module.propose.source_name", name=item.name)
     if item.version and item.version.lower() not in low:
-        return f"the cited source does not say version {item.version}"
+        return say("module.propose.source_version", version=item.version)
     if item.sha256 and item.sha256.lower() not in low:
-        return "the cited source does not print that sha256"
+        return say("module.propose.source_sha")
     return ""
 
 
@@ -222,7 +227,7 @@ def build_proposal(answer: DependenciesAnswer, excerpts: Sequence[Tuple[str, str
             continue
         danger = dangerous_command(" ".join([name, item.url or "", *item.check]))
         if danger:
-            proposal.dropped.append(f"{name[:60]}: refused, it holds a dangerous command ({danger})")
+            proposal.dropped.append(say("module.propose.danger_entry", name=name[:60], danger=danger))
             continue
         values = {"name": name, "version": item.version.strip(), "kind": item.kind.strip(),
                   "origin": item.origin.strip(), "source": source, "url": item.url or None,
@@ -231,8 +236,9 @@ def build_proposal(answer: DependenciesAnswer, excerpts: Sequence[Tuple[str, str
         try:
             entry = Dependency.model_validate({k: v for k, v in values.items() if v not in (None, "")})
         except ValidationError as e:
-            proposal.problems[name] = [f"{'.'.join(str(p) for p in err['loc'])}: "
-                                       f"{str(err['msg']).removeprefix('Value error, ')}" for err in e.errors()][:5]
+            reasons: List[str] = [say("module.at", where=".".join(str(p) for p in err["loc"]), why=checked(err))
+                                  for err in e.errors()[:5]]
+            proposal.problems[name] = reasons
             continue
         key = f"{entry.kind}:{entry.name}"
         if key in seen:
@@ -242,7 +248,7 @@ def build_proposal(answer: DependenciesAnswer, excerpts: Sequence[Tuple[str, str
         proposal.notes[key] = EntryNote(entry.name, item.reason, label, float(item.confidence))
     for gap in answer.missing:
         if gap.name.strip() and not any(gap.name.strip() == n for n, _w in proposal.gaps):
-            proposal.gaps.append((gap.name.strip(), gap.why or "not found in the probe or the documentation"))
+            proposal.gaps.append((gap.name.strip(), gap.why or say("module.propose.not_found")))
     return proposal
 
 
@@ -316,13 +322,13 @@ def propose(ditto: Any, probe_file: Optional[Any] = None, board: str = "", *, pr
     if probe_file is not None:
         probe_file = Path(probe_file)
         if not probe_file.is_file():
-            raise FileNotFoundError(f"Probe file not found: {probe_file}")
+            raise FileNotFoundError(say("module.propose.no_probe_file", path=probe_file))
         probe = probe_file.read_text(encoding="utf-8", errors="ignore")
     board = (board or "").strip()
     if not probe.strip() and not board:
-        raise DittoCannot(CannotAnswer(reason="missing_information",
-                                       missing="a hardware probe of the board, or the board's name and its SoC",
-                                       next_step="Import the board's probe first."), confirmed=True)
+        missing, first = say("module.propose.missing"), say("module.propose.next")
+        raise DittoCannot(CannotAnswer(reason="missing_information", missing=missing, next_step=first), confirmed=True,
+                          missing=missing, next_step=first)
     excerpts = shown(retrieve(ditto._rag_manager(), probe, board, logger=getattr(ditto, "logger", None)))
     parts = dependency_parts(probe, board, excerpts)
     parts.append("Propose the dependency entries this hardware's SDK and toolchain need.")

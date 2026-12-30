@@ -8,7 +8,7 @@ gives the same sentence in another language; a plain str, a server's own message
 are read with the first sentence made, never by importing this module: a size or a plan needs none of them.
 """
 
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 from orchestrator.utils.helpers import redact_secrets
 
@@ -32,15 +32,61 @@ class Number(str):
 
 def joined(parts: Iterable[str], by: str = "") -> str:
     """Several sentences one after another as one, which keeps the keys of each ("" for none); `by`: "" (a space
-    between them), "comma" or "semicolon"."""
+    between them), "comma", "semicolon" or "line"."""
     key = f"said.joined_{by}" if by else "said.joined"
     kept = [part for part in parts if part]
     if not kept:
         return ""
-    text = kept[0]
-    for part in kept[1:]:
-        text = say(key, first=text, more=part)
+
+    def fold(some: List[str]) -> str:   # halves, so that a list of thousands is only a few levels deep
+        if len(some) == 1:
+            return some[0]
+        middle = (len(some) + 1) // 2
+        return say(key, first=fold(some[:middle]), more=fold(some[middle:]))
+    return fold(kept)
+
+
+def parts_of(text: str) -> List[str]:
+    """The sentences joined(..., by="semicolon") put together, each still a Said."""
+    if isinstance(text, Said) and text.key == "said.joined_semicolon":
+        return parts_of(text.values["first"]) + parts_of(text.values["more"])
+    return [text] if isinstance(text, Said) else str(text).split("; ")
+
+
+def either(names: Iterable[str]) -> str:
+    """"a", "a or b", "a, b or c"."""
+    known = list(names)
+    return say("said.either", first=", ".join(known[:-1]), last=known[-1]) if len(known) > 1 else "".join(known)
+
+
+def checked(error: Mapping[str, Any]) -> str:
+    """Why a value failed its schema, from one entry of a pydantic ValidationError's errors(): the sentence a validator
+    of the framework raised, or pydantic's own one for a plain rule (a length, a pattern, a choice); any other text of
+    pydantic stays as it is."""
+    context = dict(error.get("ctx") or {})
+    raised = context.get("error")
+    if isinstance(raised, BaseException):
+        return said_of(raised)
+    text = str(error.get("msg") or "invalid").removeprefix("Value error, ")
+    from orchestrator.utils.localization import TRANSLATIONS, placeholders
+    kind = str(error.get("type") or "")
+    for key in (f"said.check.{kind}", f"said.check.{kind}_one"):
+        if key not in TRANSLATIONS["en"]:
+            continue
+        names = {field.partition("!")[0] for field in placeholders(TRANSLATIONS["en"][key])}
+        values = {name: context.get(name) for name in names}
+        if "expected" in values:
+            first, more, last = str(values["expected"]).rpartition(" or ")
+            values["expected"] = say("said.either", first=first, last=last) if more else last
+        said = say(key, **values)
+        if said == text:   # exactly what pydantic says, so the English stays its own
+            return said
     return text
+
+
+def bullets(parts: Iterable[str]) -> str:
+    """Several sentences as a list, each on a line of its own after "- "."""
+    return joined([say("said.bullet", text=part) for part in parts], by="line")
 
 
 def in_language(text: Any, lang: Optional[str]) -> str:
@@ -77,6 +123,8 @@ def redacted(text: Any) -> str:
 
 
 def pack(text: str) -> Any:
+    if isinstance(text, Number):   # a window in German writes its comma again
+        return {"number": str(text)}
     if not isinstance(text, Said):
         return str(text)
     return {"say": text.key, "with": {name: pack(value) if isinstance(value, str) else str(value)
@@ -88,6 +136,8 @@ def unpack(value: Any) -> str:
     not know."""
     if isinstance(value, str):
         return value
+    if isinstance(value, dict) and isinstance(value.get("number"), str):
+        return Number(value["number"])
     if not isinstance(value, dict) or not isinstance(value.get("say"), str):
         return ""
     key, kept = value["say"], value.get("with")
@@ -100,4 +150,5 @@ def unpack(value: Any) -> str:
     return say(key, **values)
 
 
-__all__ = ["Number", "Said", "catalog_said", "in_language", "joined", "pack", "redacted", "said_of", "say", "unpack"]
+__all__ = ["Number", "Said", "bullets", "catalog_said", "checked", "either", "in_language", "joined", "pack",
+           "parts_of", "redacted", "said_of", "say", "unpack"]

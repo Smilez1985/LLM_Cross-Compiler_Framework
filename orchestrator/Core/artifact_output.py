@@ -722,12 +722,12 @@ def _replace_plan(framework, target: Path, modes=("trash", "permanent")):
         items.append(DeletionItem(kind="artifact", speaking_name=label, full_path=str(target), file_name=target.name,
                                   size_bytes=_tree_size(target) if target.is_dir() and not target.is_symlink()
                                   else os.lstat(target).st_size,
-                                  what="what lies there now under the earlier build's name (the copy replaces it)"))
+                                  what=say("listed.copy.what")))
     zip_file = target.parent / f"{target.name}.zip"
     if os.path.lexists(zip_file):
-        items.append(DeletionItem(kind="artifact", speaking_name=f"{label} (golden ZIP)", full_path=str(zip_file),
-                                  file_name=zip_file.name, size_bytes=os.lstat(zip_file).st_size,
-                                  what="the golden ZIP there now (the copy's ZIP replaces it)"))
+        items.append(DeletionItem(kind="artifact", speaking_name=say("listed.golden", label=label),
+                                  full_path=str(zip_file), file_name=zip_file.name,
+                                  size_bytes=os.lstat(zip_file).st_size, what=say("listed.copy.golden")))
     return plan_of(items, modes) if items else None
 
 

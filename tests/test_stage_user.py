@@ -34,6 +34,7 @@ from conftest import NO_POSIX_BASH, REPO_ROOT, posix_shell
 from test_review_build_engine import client, engine, make_engine  # noqa: F401 - fixtures
 
 from orchestrator.Core import build_end
+from orchestrator.utils.said import say
 from tests.file_modes import MODE_070, MODE_640, MODE_644, MODE_755, MODE_775, MODE_777
 
 KEY = "0123456789abcdef0123456789abcdef"   # a marker the runner holds in its memory (its environment)
@@ -730,8 +731,8 @@ def test_a_targets_own_runner_is_ignored_with_a_note_and_never_run(engine, tmp_p
                                      progress=progress)
     assert kwargs["entrypoint"] == runtime_layer.ENTRYPOINT and kwargs["command"] == ["--job", "build"]
     assert env["LLMCF_STAGES"] == "source config convert target"
-    note = runtime_layer.OWN_RUNNER_NOTE.format(names="modules/build.sh" + (", modules/stage_user.sh" if helper
-                                                                             else ""))
+    note = say(runtime_layer.OWN_RUNNER_NOTE, names="modules/build.sh"
+                                                      + (", modules/stage_user.sh" if helper else ""))
     assert note in progress.warnings and str(tmp_path) not in note   # no host path
     # the legacy mode: the framework's runner too, on the layer's own sh
     engine.config.set("build_sandbox", False)

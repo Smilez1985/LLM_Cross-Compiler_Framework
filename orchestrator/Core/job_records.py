@@ -18,6 +18,7 @@ from orchestrator.Core.job_service import JobService
 from orchestrator.Core.service_deletion import delete_runs
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import say
 
 
 def deletion_plan(service: JobService, job_ids: Iterable[str] = (), older_than_days: Optional[float] = None,
@@ -25,10 +26,10 @@ def deletion_plan(service: JobService, job_ids: Iterable[str] = (), older_than_d
     """The deletion list of the picked records (JobService.pick_records), for the person's window or terminal (None
     when there is none). JobError for an id that is not an ended job's record."""
     records = service.pick_records(job_ids, older_than_days, now)
-    items = [DeletionItem(kind="job_record", speaking_name=f"Job record {r.job_id} ({r.kind}, {r.state})",
+    items = [DeletionItem(kind="job_record", speaking_name=say("listed.job", job=r.job_id, kind=r.kind, state=r.state),
                           full_path=str(r.path), file_name=r.path.name, size_bytes=r.size_bytes,
-                          what=f"the record of a {r.kind} job that ended {r.state} on {r.ended[:16] or 'unknown'}"
-                               ": what get_job_status answers for it, and its entry in the job list"[:300])
+                          what=say("listed.job.what", kind=r.kind, state=r.state,
+                                   when=r.ended[:16] or say("listed.unknown")))
              for r in records]
     return plan_of(items, ("permanent",) if any(r.run for r in records) else ("trash", "permanent"))
 
@@ -39,8 +40,8 @@ def delete(service: JobService, accepted: Any, trash: Any = None, audit: Any = N
     again is no longer on it); the deletion is audited before anything goes."""
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes job records, in the GUI or at a terminal.")
-    require_same(accepted, same_items(deletion_plan(service), accepted.plan), "the list of job records")
+        raise PermissionError(say("listed.person.jobs"))
+    require_same(accepted, same_items(deletion_plan(service), accepted.plan), say("listed.list.jobs"))
     there = {str(r.path): r for r in service.records() if r.run}
     if there:
         picked = [there[item.full_path] for item in accepted.plan.items]
@@ -51,9 +52,9 @@ def delete(service: JobService, accepted: Any, trash: Any = None, audit: Any = N
                 service.forget_ended(record.job_id)   # no answer from memory for a deleted record
         return result
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_audit"))
     names = [i.speaking_name for i in accepted.plan.items]
     try:
         audit.record(accepted.actor, "job_records", "framework", "person", "started", approved=True,
@@ -62,7 +63,7 @@ def delete(service: JobService, accepted: Any, trash: Any = None, audit: Any = N
                             + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+        raise RuntimeError(say("kb.del.unrecorded")) from None
     result = DeletionResult()
     folder = service.folder
     if folder is None:   # pragma: no cover - a plan needs the folder

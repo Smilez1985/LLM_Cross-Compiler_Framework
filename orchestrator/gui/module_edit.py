@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayo
 from orchestrator.Core.module_edit import EditRefused, ModuleEdit
 from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language, say
 
 PROPOSAL_FIELD = "proposal"
 
@@ -52,8 +53,8 @@ class _DependencyCheck(QThread):
             self.done.emit(e)
 
 
-def problems_text(problems: List[str]) -> str:
-    return "\n".join(f"- {p}" for p in problems)
+def problems_text(problems: List[str], lang: Optional[str] = None) -> str:
+    return "\n".join(f"- {in_language(p, lang)}" for p in problems)
 
 
 class ModuleEditPanel(QWidget):
@@ -240,7 +241,7 @@ class ModuleEditPanel(QWidget):
     def _dependency_line(self, entry: Any, state: str, why: str, gap: bool) -> str:
         line = f"{entry.name} {entry.version} ({entry.kind.replace('_', ' ')}): {self._t('bld.deps.state.' + state)}"
         if why:
-            line += f"; {why}"
+            line += f"; {in_language(why, self.lang)}"
         return one_line(line + (f"; {self._t('bld.deps.gap')}" if gap else ""))
 
     def check_dependencies(self, wait: bool = False) -> None:
@@ -264,7 +265,7 @@ class ModuleEditPanel(QWidget):
     def _dependencies_checked(self, rows: Any) -> None:
         self.btn_deps_check.setEnabled(True)
         if isinstance(rows, Exception):
-            self.lbl_deps.setText(one_line(str(rows)))
+            self.lbl_deps.setText(one_line(rows))
             return
         self.deps_list.clear()
         for row in rows:
@@ -456,7 +457,7 @@ class ModuleEditPanel(QWidget):
 
     def _proposal_problem(self, value: Any) -> str:
         if self.edit is None:
-            return "no files are open"
+            return self._t("module.edit.none_open")
         text = str(value or "")
         if not text.strip():
             return ""
@@ -519,7 +520,7 @@ class ModuleEditPanel(QWidget):
             changed = self.edit.set_variables(self.variables_edit.toPlainText())
         except ValueError as e:
             self.edit.texts = before
-            self.problems_view.setPlainText(self._t("bld.edit.variables_failed", reason=e))
+            self.problems_view.setPlainText(self._t("bld.edit.variables_failed", reason=error_text(e, self.lang)))
             return []
         texts = dict(self.edit.texts)
         self.edit.texts = before
@@ -567,9 +568,9 @@ class ModuleEditPanel(QWidget):
     def run_checks(self) -> List[str]:
         """The checks of the folder with the edits; the result is shown below the files."""
         if self.edit is None:
-            return ["no files are open"]
+            return [say("module.edit.none_open")]
         problems = self.edit.problems()
-        self.problems_view.setPlainText(self._t("bld.edit.checks_failed", problems=problems_text(problems))
+        self.problems_view.setPlainText(self._t("bld.edit.checks_failed", problems=problems_text(problems, self.lang))
                                         if problems else self._t("bld.edit.checks_ok"))
         return problems
 
@@ -580,9 +581,10 @@ class ModuleEditPanel(QWidget):
         try:
             written = self.edit.save()
         except EditRefused as e:
-            self.problems_view.setPlainText(self._t("bld.edit.checks_failed", problems=problems_text(e.problems)))
+            reasons = problems_text(e.problems, self.lang)
+            self.problems_view.setPlainText(self._t("bld.edit.checks_failed", problems=reasons))
             plain_box(self, "critical", self._t("bld.edit.refused_title"),
-                      self._t("bld.edit.refused", problems=problems_text(e.problems)))
+                      self._t("bld.edit.refused", problems=reasons))
             return None
         self._proposal, self._proposal_texts = "", {}
         self.problems_view.setPlainText(self._t("bld.edit.checks_ok"))
@@ -616,16 +618,16 @@ def repair_text(folder: Path, lang: Optional[str] = None) -> str:
         return ""
     lines = [test_line(test, lang)]
     if test.failed_error:
-        lines.append(ui_text("bld.repair.error", lang, error=one_line(test.failed_error)))
+        lines.append(ui_text("bld.repair.error", lang, error=one_line(test.failed_error, lang)))
     proposal = module_test.waiting_proposal(Path(folder)) or {}
     if proposal:
-        lines.append(ui_text("bld.repair.proposal", lang, by=one_line(proposal.get("by")),
-                             summary=one_line(proposal.get("summary"))))
+        lines.append(ui_text("bld.repair.proposal", lang, by=one_line(proposal.get("by"), lang),
+                             summary=one_line(proposal.get("summary"), lang)))
         if proposal.get("root_cause"):
-            lines.append(ui_text("bld.repair.cause", lang, cause=one_line(proposal["root_cause"])))
+            lines.append(ui_text("bld.repair.cause", lang, cause=one_line(proposal["root_cause"], lang)))
         if proposal.get("step"):
-            lines.append(ui_text("bld.repair.step", lang, step=one_line(proposal["step"])))
-        lines += [ui_text("bld.repair.check", lang, problem=one_line(p)) for p in proposal.get("problems") or []]
+            lines.append(ui_text("bld.repair.step", lang, step=one_line(proposal["step"], lang)))
+        lines += [ui_text("bld.repair.check", lang, problem=one_line(p, lang)) for p in proposal.get("problems") or []]
     tail = module_test.failed_log(Path(folder))[-40:]
     if tail:
         lines.append(ui_text("bld.repair.log", lang))
@@ -763,7 +765,7 @@ class ModuleEditDialog(QDialog):
         self.refresh_repair()
         if isinstance(result, BaseException):
             plain_box(self, "warning", ui_text("bld.repair.propose", self.lang),
-                      ui_text("bld.repair.none", self.lang, reason=one_line(str(result))))
+                      ui_text("bld.repair.none", self.lang, reason=one_line(result)))
             return
         if not str(result.get("diff") or "").strip():
             plain_box(self, "information", ui_text("bld.repair.propose", self.lang),

@@ -21,7 +21,7 @@ from orchestrator.Core.ditto_manager import (DittoCannot, DittoCoder, HealingAna
 from orchestrator.llm import ChatResult, LLMClient, Message, NativeMessage  # noqa: E402
 from orchestrator.llm import task_prompts  # noqa: E402
 from orchestrator.llm.providers.base import ProviderAdapter  # noqa: E402
-from orchestrator.llm.task_prompts import (CANNOT_RETRY, CANNOT_RULE, base_image_block, is_official_image,  # noqa: E402
+from orchestrator.llm.task_prompts import (CANNOT_RETRY, CANNOT_RULE, base_image_lines, is_official_image,  # noqa: E402
                                            split_image)
 
 MODULE = {"module_name": "Orange Pi 5", "architecture": "aarch64", "sdk": "rknn-toolkit2",
@@ -253,14 +253,14 @@ class TestBaseImages:
         assert (info["registry"], info["repository"], is_official_image(ref)) == (registry, repository, official)
 
     def test_another_registry_is_shown_plainly(self):
-        block = base_image_block("nvcr.io/nvidia/l4t-jetpack:r36.4.0", "NVIDIA ships the toolchain this way")
+        block = "\n".join(base_image_lines("nvcr.io/nvidia/l4t-jetpack:r36.4.0", "NVIDIA ships the toolchain this way"))
         assert "Other registry: nvcr.io" in block and "not checked by the framework" in block
         assert "runs with network access on this computer, outside the build sandbox" in block
         assert "Digest: not pinned yet" in block
         assert "Why this image (written by the AI): NVIDIA ships" in block
 
     def test_an_official_image_is_named_as_such(self):
-        block = base_image_block("debian:bookworm-slim@sha256:" + "b" * 64)
+        block = "\n".join(base_image_lines("debian:bookworm-slim@sha256:" + "b" * 64))
         assert "Docker Official Image." in block and "Digest: sha256:" in block
 
     def test_the_proposal_facts_list_the_guesses_and_untested(self):
@@ -302,7 +302,7 @@ class TestBaseImages:
         """The person decides on what the block says: an image the generator takes by its tag must not read as one
         that will be pinned, and one the generator refuses must say so."""
         from orchestrator.Core.module_generator import validate_module_data
-        block = base_image_block(ref)
+        block = "\n".join(base_image_lines(ref))
         try:
             validate_module_data({"module_name": "x", "base_os": ref})
             accepted = True

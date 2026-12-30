@@ -549,7 +549,7 @@ def run(state_dir: Path, force: bool = False, log: Log = None, disk_usage: Any =
 
 # --- the old folder after the conversion: only the person deletes it --------------------------------------------------
 
-OLD_STORE_NAME = "old knowledge base storage"
+OLD_STORE_NAME = "listed.old_store"   # the text key of its name in the list and the trash
 
 
 def old_store_plan(state_dir: Path):
@@ -565,10 +565,9 @@ def old_store_plan(state_dir: Path):
     if not folder.is_dir() or folder.is_symlink():
         return None
     when = str(record.get("converted_at") or "")[:16].replace("T", " ")
-    item = DeletionItem(kind="knowledge_store", speaking_name=OLD_STORE_NAME, full_path=str(folder),
+    item = DeletionItem(kind="knowledge_store", speaking_name=say(OLD_STORE_NAME), full_path=str(folder),
                         file_name=folder.name, size_bytes=folder_bytes(folder),
-                        what=("the knowledge base in the storage of earlier versions, kept after it was converted to "
-                              f"Qdrant Edge{' on ' + when if when else ''}"))
+                        what=say("listed.old_store.on", when=when) if when else say("listed.old_store.what"))
     return plan_of([item], ("trash", "permanent"))
 
 
@@ -594,7 +593,7 @@ def delete_old_store(state_dir: Path, accepted: Any, trash: Any = None, audit: A
     if not is_person(accepted.actor):
         raise PermissionError(say("kb.old.person"))
     state_dir = Path(state_dir)
-    require_same(accepted, old_store_plan(state_dir), "the old knowledge base storage")
+    require_same(accepted, old_store_plan(state_dir), say("listed.list.old_store"))
     if accepted.mode == "trash" and trash is None:
         raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
@@ -619,7 +618,7 @@ def delete_old_store(state_dir: Path, accepted: Any, trash: Any = None, audit: A
         folder = Path(item.full_path)
         try:
             if accepted.mode == "trash":
-                entry = trash.move("knowledge_store", folder, state_dir, "state", OLD_STORE_NAME, accepted,
+                entry = trash.move("knowledge_store", folder, state_dir, "state", say(OLD_STORE_NAME), accepted,
                                    accepted.actor)
                 result.trash_id = entry.id
             else:

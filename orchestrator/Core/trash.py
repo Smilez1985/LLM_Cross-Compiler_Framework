@@ -46,7 +46,7 @@ from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.helpers import try_sha256_file as file_sha256  # None for a link, a non-file, OSError
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
-from orchestrator.utils.said import Said, said_of, say
+from orchestrator.utils.said import Said, pack, said_of, say, unpack
 
 TRASH_FOLDER = ".trash"
 INDEX_FILE = "tool_trash.json"
@@ -56,14 +56,9 @@ MAX_ENTRIES = 5000
 ENTRY_ID = r"^tr_[0-9a-f]{16}$"
 _ENTRY_ID = re.compile(ENTRY_ID)
 # What the trash holds, in the person's words.
-WHAT = {"artifact": "built model", "model_file": "model file", "knowledge_snapshot": "knowledge snapshot",
-        "module": "hardware module", "pack": "community pack", "runtime_build": "llama.cpp runtime build",
-        "deploy_package": "device runtime package", "knowledge_store": "old knowledge base storage",
-        "build_dependency": "pinned build dependency", "bundle": "board bundle",
-        "acp_agent": "ACP agent folder", "f16_intermediate": "kept F16 intermediate",
-        "model_archive": "model archive taken in", "board_files": "stored board file", "job_record": "job record",
-        "build_log": "build log", "credential_vault": "old vault file",
-        "framework_records": "old copy of your records"}
+KINDS = ("artifact", "model_file", "knowledge_snapshot", "module", "pack", "runtime_build", "deploy_package",
+         "knowledge_store", "build_dependency", "bundle", "acp_agent", "f16_intermediate", "model_archive",
+         "board_files", "job_record", "build_log", "credential_vault", "framework_records")   # what() names each
 EntryKind = Literal["artifact", "model_file", "knowledge_snapshot", "module", "pack", "runtime_build",
                     "deploy_package", "knowledge_store", "build_dependency", "bundle", "acp_agent", "f16_intermediate",
                     "model_archive", "board_files", "job_record", "build_log", "credential_vault",
@@ -89,6 +84,7 @@ class TrashEntry(BaseModel):
     id: str = Field(pattern=ENTRY_ID)
     kind: EntryKind
     label: str = Field(min_length=1, max_length=300)          # speaking name
+    said: Optional[Any] = None        # the label as utils/said.pack keeps it, when it is a sentence with a key
     origin: str = Field(min_length=1, max_length=4200)        # <label>:<relative path> (never absolute)
     root: str = Field(min_length=1, max_length=4096)          # the data folder it was moved within
     name: str = Field(min_length=1, max_length=400)           # its file or folder name
@@ -113,8 +109,12 @@ class TrashEntry(BaseModel):
         """Where it is now: <root>/.trash/<id>/<name>."""
         return Path(self.root) / TRASH_FOLDER / self.id / self.name
 
+    def title(self) -> str:
+        """The speaking name for the person's window, in its language (`label` where it is no sentence with a key)."""
+        return (unpack(self.said) if self.said is not None else "") or self.label
+
     def what(self) -> str:
-        return WHAT.get(self.kind, self.kind)
+        return say(f"listed.kind.{self.kind}")
 
     def ai_view(self, actor: str = "") -> Dict[str, Any]:
         """What an AI may see of the entry: its id, kind, speaking name, size, dates and whether it asked to delete it
@@ -323,7 +323,7 @@ class Trash:
         accepted = require_person(accepted)
         if accepted.mode != "trash":
             raise TrashError(say("kb.trash.for_good"))
-        if kind not in WHAT:
+        if kind not in KINDS:
             raise TrashError(say("kb.trash.kind", kind=kind))
         path = Path(path)
         try:
@@ -346,10 +346,11 @@ class Trash:
         digest = None if is_dir else file_sha256(real)
         now = _now()
         entry_id = f"tr_{secrets.token_hex(8)}"
-        entry = TrashEntry(id=entry_id, kind=kind, label=label, origin=f"{root_label}:{relative.as_posix()}",
-                           root=str(real_root), name=real.name, is_dir=is_dir, size=size, sha256=digest,
-                           deleted_at=now.isoformat(), deleted_by=deleted_by or accepted.actor,
-                           confirmed_by=accepted.accepting_actor,
+        entry = TrashEntry(id=entry_id, kind=kind, label=str(label),
+                           said=pack(label) if isinstance(label, Said) else None,
+                           origin=f"{root_label}:{relative.as_posix()}", root=str(real_root), name=real.name,
+                           is_dir=is_dir, size=size, sha256=digest, deleted_at=now.isoformat(),
+                           deleted_by=deleted_by or accepted.actor, confirmed_by=accepted.accepting_actor,
                            remind_at=(now + timedelta(days=self.retention_days)).isoformat(),
                            plan_sha256=accepted.sha256)
         with self._lock():
@@ -467,9 +468,9 @@ class Trash:
             if not self.present(entry):
                 continue
             items.append(DeletionItem(
-                kind="trash_entry", speaking_name=entry.label, full_path=str(entry.stored()), file_name=entry.name,
+                kind="trash_entry", speaking_name=entry.title(), full_path=str(entry.stored()), file_name=entry.name,
                 size_bytes=tree_size(entry.stored()),
-                what=f"{entry.what()} moved to the trash on {entry.deleted_at[:10]} from {entry.origin}"[:300]))
+                what=say("listed.in_trash", what=entry.what(), day=entry.deleted_at[:10], origin=entry.origin[:200])))
         return plan_of(items, ("permanent",))
 
     def empty(self, accepted: AcceptedDeletion) -> EmptyResult:
@@ -485,7 +486,7 @@ class Trash:
             raise PlanChanged(say("kb.del.list_trash"))
         result = EmptyResult()
         with self._lock():
-            require_same(accepted, self.plan(ids), "the trash")
+            require_same(accepted, self.plan(ids), say("kb.del.list_trash"))
             if self.audit is None or not callable(getattr(self.audit, "record", None)):
                 raise RuntimeError(say("kb.trash.no_audit"))
             try:
@@ -508,7 +509,7 @@ class Trash:
                 if note_kept(result, item.speaking_name, folder, left):
                     continue   # the entry stays listed while its files are there
                 entries.pop(entry_id, None)
-                result.deleted.append(entry.label if entry else item.speaking_name)
+                result.deleted.append(entry.title() if entry else item.speaking_name)
                 result.freed_bytes += item.size_bytes
             self._save(entries, roots)
         return result
@@ -525,10 +526,10 @@ class Trash:
 
 def describe(entry: TrashEntry) -> Dict[str, str]:
     """An entry as the person's windows show it."""
-    return {"id": entry.id, "name": entry.label, "what": entry.what(), "size": size_text(entry.size),
+    return {"id": entry.id, "name": entry.title(), "what": entry.what(), "size": size_text(entry.size),
             "from": str(entry.original()), "deleted": entry.deleted_at.replace("T", " ")[:16],
             "by": entry.deleted_by, "remind": entry.remind_at[:10], "where": str(entry.stored())}
 
 
 __all__ = ["DEFAULT_RETENTION_DAYS", "EmptyResult", "INDEX_FILE", "KIND", "TRASH_FOLDER", "Trash", "TrashEntry",
-           "TrashError", "WHAT", "describe", "file_sha256", "restored_name", "trash_folders", "tree_size"]
+           "KINDS", "TrashError", "describe", "file_sha256", "restored_name", "trash_folders", "tree_size"]

@@ -25,17 +25,23 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLay
 
 from orchestrator.Core.template_values import (FieldSpec, field_problems, format_fields, get_value, missing_required,
                                                parse_text, set_value, value_text)
-from orchestrator.gui.plain import button_text, plain_label
+from orchestrator.gui.plain import button_text, error_text, plain_label
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 PRESETS = ("rknn", "rkllm", "gguf")
 ERROR_STYLE = "color: #c62828;"
 NOTE_STYLE = "color: #1565c0;"
 
 
+def field_help(spec: FieldSpec, records: str = "") -> str:
+    """The explanation of a field (of a column of the field `records`) in the UI language."""
+    return ui_text("module.field." + (f"{records}.{spec.path}" if records else spec.path))
+
+
 def _plain(text: Any) -> str:
     from orchestrator.utils.untrusted import sanitize_untrusted
-    return sanitize_untrusted(str(text), 600)
+    return sanitize_untrusted(in_language(text, None), 600)
 
 
 class FieldRow(QWidget):
@@ -58,7 +64,7 @@ class FieldRow(QWidget):
         self.error.setStyleSheet(ERROR_STYLE)
         self.error.setVisible(False)
         box.addWidget(self.error)
-        self.setToolTip(spec.help)
+        self.setToolTip(field_help(spec))
 
     # --- the input by the field's kind -------------------------------------------------------------------------
     def _make_input(self) -> QWidget:
@@ -99,7 +105,7 @@ class FieldRow(QWidget):
             for i, c in enumerate(spec.columns):
                 header = self.table.horizontalHeaderItem(i)
                 if header is not None:
-                    header.setToolTip(c.help)
+                    header.setToolTip(field_help(c, spec.path))
             self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
             self.table.setMinimumHeight(90)
             self.table.itemChanged.connect(lambda _item: self._on_change())
@@ -250,7 +256,7 @@ class FormatTab(QWidget):
         for spec in format_fields():
             row = FieldRow(spec, on_change, inner)
             label = QLabel(spec.path + (" *" if spec.required else ""), inner)
-            label.setToolTip(spec.help)
+            label.setToolTip(field_help(spec))
             form.addRow(label, row)
             self.rows[spec.path] = row
         scroll.setWidget(inner)
@@ -354,7 +360,7 @@ class FormatsForm(QWidget):
             self.top_extra = {k: v for k, v in given.items() if k != "formats"} if isinstance(given, dict) else {}
             formats = resolve_formats(parse_formats(text)) if text.strip() else []
         except (ValueError, yaml.YAMLError) as e:
-            self.yaml_error.setText(self._t("bld.form.yaml_unreadable", reason=_plain(e)))
+            self.yaml_error.setText(self._t("bld.form.yaml_unreadable", reason=_plain(error_text(e))))
             self.yaml_error.setVisible(True)
             return False
         self.yaml_error.setVisible(False)
@@ -536,7 +542,7 @@ def capacity_text(largest: Any, lang: Optional[str] = None) -> str:
         return t("bld.form.capacity.checking")
     parameters = largest.parameters
     if parameters is None:
-        problem = str(getattr(largest, "problem", "") or "")
+        problem = getattr(largest, "problem", "") or ""
         return t("bld.form.capacity.unknown") + (t("bld.form.capacity.why", reason=_plain(problem)) if problem else "")
     limit = t(f"bld.form.capacity.{largest.limit}")
     if parameters <= 0:

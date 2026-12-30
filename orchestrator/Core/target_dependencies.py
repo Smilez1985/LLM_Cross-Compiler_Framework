@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 from pydantic import ValidationError
 
 from orchestrator.schemas.target_template import CHECK_PROGRAMS, Dependency
+from orchestrator.utils.said import checked, say
 
 STATES = ("present", "missing", "waiting", "board", "unchecked")
 STATE_WORDS = {"present": "there", "missing": "missing", "waiting": "waits for your yes",
@@ -117,8 +118,8 @@ def entries_of(record: Any) -> List[Dependency]:
         except ValidationError as e:
             first = e.errors()[0]
             where = ".".join(str(part) for part in first["loc"])
-            reason = str(first["msg"]).removeprefix("Value error, ")
-            raise ValueError(f"dependencies[{number}]{'.' + where if where else ''}: {reason}"[:300]) from None
+            raise ValueError(say("module.at", where=f"dependencies[{number}]{'.' + where if where else ''}",
+                                 why=checked(first))) from None
     return entries
 
 
@@ -138,16 +139,17 @@ def statuses(entries: Iterable[Dependency], run: Optional[Callable[[Sequence[str
             out.append(Status(e, "board", e.note, gap))
         elif e.kind == "vendor_file":
             if have_vendor_file and have_vendor_file(e):
-                out.append(Status(e, "present", "in your vendor store", gap))
+                out.append(Status(e, "present", say("module.deps.in_store"), gap))
             else:
-                out.append(Status(e, "waiting", f"fetch it under your own licence acceptance from {e.url}", gap))
+                out.append(Status(e, "waiting", say("module.deps.fetch", url=e.url), gap))
         elif not e.check:
             out.append(Status(e, "unchecked", "", gap))
         elif not _allowed(e):
-            out.append(Status(e, "unchecked", f"{check_program(e.check[0])} is not a program a check may start", gap))
+            out.append(Status(e, "unchecked", say("module.deps.no_check", program=check_program(e.check[0])), gap))
         else:
             code = run(e.check)
-            out.append(Status(e, "present" if code == 0 else "missing", "" if code == 0 else f"the check exited {code}",
+            out.append(Status(e, "present" if code == 0 else "missing", "" if code == 0 else say("module.deps.exited",
+                                                                                                 code=code),
                               gap))
     return out
 

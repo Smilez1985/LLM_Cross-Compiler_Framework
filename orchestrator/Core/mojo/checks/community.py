@@ -15,6 +15,7 @@ def check_community(framework) -> List[Finding]:
     if cm is None:
         return []
     from orchestrator.Core.community_manager import CHANGED, changed_text   # loaded with the check, not with Mojo
+    from orchestrator.utils.said import say
     findings = []
     for folder, prov, trust, problems in cm.verify_installed():
         name = f"{prov.kind} {prov.id} {prov.version}"
@@ -30,7 +31,7 @@ def check_community(framework) -> List[Finding]:
         elif problems:
             findings.append(Finding("community", f"community.{prov.id}.changed", Severity.WARN,
                                     f"Community {name}: {'; '.join(problems)}",
-                                    (f"{changed_text(prov)[0].upper()}{changed_text(prov)[1:]}." if CHANGED in
+                                    (f"{changed_text(prov)[0].upper()}{changed_text(prov)[1:]}." if say(CHANGED) in
                                      problems else "Check the changes; then uninstall it and install it again."),
                                     where=str(folder),
                                     why="Its files are not the ones that were signed; someone or something changed "

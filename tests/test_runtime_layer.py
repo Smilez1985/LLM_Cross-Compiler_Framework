@@ -359,7 +359,7 @@ def test_a_prebuilt_archive_is_checked_by_both_pins(tmp_path):
     pin = dict(layer.PREBUILT["busybox"]["amd64"])
     with pytest.raises(ValueError, match="pinned sha256"):
         layer.extract_prebuilt(b"!<arch>\nnot the pinned file", pin)
-    assert layer.PREBUILT["setpriv"] == {} and "setpriv" in layer.PREBUILT_MISSING
+    assert layer.PREBUILT["setpriv"] == {} and "setpriv" in layer.prebuilt_missing()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the end folder's owner check needs POSIX ids")

@@ -31,6 +31,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from orchestrator.rag import licence_texts, licences
 from orchestrator.rag.licences import FULL_TEXT, LINK_AND_FACTS
+from orchestrator.utils.said import joined, say
 
 SOURCE_PREFIX = "Source: "
 _OVERLAP_WORDS = 200      # how far back a chunk's overlap with the one before it is looked for
@@ -46,7 +47,7 @@ class IncludedText:
     reason: str
 
     def line(self) -> str:
-        return f"{self.path}: {self.pages} page(s) under {self.licence}; {self.reason}"
+        return say("packs.text.line", file=self.path, count=self.pages, licence=self.licence, why=self.reason)
 
 
 @dataclass
@@ -61,13 +62,11 @@ class LicenceFiles:
         """Notes in fixed words (licence ids and counts), also for an AI."""
         notes = []
         if self.texts:
-            notes.append("licence texts included (LICENSES/, unchanged from the SPDX License List "
-                         f"{licence_texts.list_version()}): " + ", ".join(f"{t.licence} for {t.pages} page(s)"
-                                                                         for t in self.texts)
-                         + "; NOTICE lists every page with its source address, copyright line and licence id")
+            notes.append(say("packs.text.included", version=licence_texts.list_version(),
+                             texts=joined([say("packs.text.pages", licence=t.licence, count=t.pages)
+                                           for t in self.texts], by="comma")))
         for licence, count in sorted(self.without_text.items()):
-            notes.append(f"{count} page(s) under {licence} only as their address and short facts: the licence asks "
-                         "for its text with every copy, and the framework has no canonical text of it")
+            notes.append(say("packs.text.linked", count=count, licence=licence))
         return notes
 
 
@@ -212,11 +211,11 @@ def build(entries: Sequence[Mapping[str, Any]], prefix: str = "") -> LicenceFile
         sources = sorted(by_licence[licence])
         if licence in needed:
             path = licence_texts.text_path(licence)
-            out += [f"== {licence} (licence text: {path}) ==", licence_texts.TEXT_REQUIRED[licence] + "."]
+            out += [f"== {licence} (licence text: {path}) ==", licence_texts.required(licence) + "."]
             if licence in licence_texts.COPYRIGHT_WITH_TEXT:
                 out.append(f"Each copyright line below goes with the licence text in {path}.")
             out.append("")
-            result.texts.append(IncludedText(licence, prefix + path, len(sources), licence_texts.TEXT_REQUIRED[licence]))
+            result.texts.append(IncludedText(licence, prefix + path, len(sources), licence_texts.required(licence)))
             result.files[path] = texts[licence].data
         else:
             out += [f"== {_licence_words(licence)} (asks for no licence text) ==", ""]
@@ -266,13 +265,13 @@ def check(folder: Path, entries: Sequence[Mapping[str, Any]], prefix: str = "") 
             match = licence_texts.TEXT_PATH.match(rel)
             text = licence_texts.canonical(match.group(1)) if match else None
             if match is None:
-                problems.append(f"{prefix}{rel}: not a licence text ({licence_texts.LICENSES_DIR}/<SPDX id>.txt)")
+                problems.append(say("packs.text.no_licence", file=f"{prefix}{rel}",
+                                    pattern=f"{licence_texts.LICENSES_DIR}/<SPDX id>.txt"))
             elif text is None:
-                problems.append(f"{prefix}{rel}: {match.group(1)} is not a licence whose canonical text this framework "
-                                "ships")
+                problems.append(say("packs.text.not_shipped", file=f"{prefix}{rel}", licence=match.group(1)))
             elif path.read_bytes() != text.data:
-                problems.append(f"{prefix}{rel}: differs from the canonical text of {match.group(1)} (SPDX License "
-                                f"List {licence_texts.list_version()})")
+                problems.append(say("packs.text.differs", file=f"{prefix}{rel}", licence=match.group(1),
+                                    version=licence_texts.list_version()))
             else:
                 present[match.group(1)] = rel
     pages = _pages(entries)
@@ -284,8 +283,8 @@ def check(folder: Path, entries: Sequence[Mapping[str, Any]], prefix: str = "") 
             needed.setdefault(licence, []).append(source)
     for licence, sources in sorted(needed.items()):
         if licence not in present:
-            problems.append(f"{len(sources)} page(s) carry their full text under {licence}, but "
-                            f"{prefix}{licence_texts.text_path(licence)} is missing")
+            problems.append(say("packs.text.missing", count=len(sources), licence=licence,
+                                file=f"{prefix}{licence_texts.text_path(licence)}"))
     if needed:
         notice = folder / licence_texts.NOTICE_NAME
         try:
@@ -294,14 +293,15 @@ def check(folder: Path, entries: Sequence[Mapping[str, Any]], prefix: str = "") 
         except (OSError, ValueError):
             listed = None
         if listed is None:
-            problems.append(f"{prefix}{licence_texts.NOTICE_NAME}: missing, or not text; it must list every page "
-                            "carried in full under a licence that asks for its text")
+            problems.append(say("packs.notice.missing", file=f"{prefix}{licence_texts.NOTICE_NAME}"))
         else:
             unlisted = sum(1 for sources in needed.values() for s in sources if s.strip() not in listed)
             if unlisted:
-                problems.append(f"{prefix}{licence_texts.NOTICE_NAME} does not list {unlisted} page(s) carried in "
-                                "full under a licence that asks for its text")
-    notes = [f"licence texts kept with the pack: {', '.join(sorted(present))} ({prefix}{licence_texts.LICENSES_DIR}/)"
-             + (f" and {prefix}{licence_texts.NOTICE_NAME}" if (folder / licence_texts.NOTICE_NAME).is_file() else "")
-             ] if present else []
+                problems.append(say("packs.notice.unlisted", file=f"{prefix}{licence_texts.NOTICE_NAME}",
+                                    count=unlisted))
+    named = {"licences": ", ".join(sorted(present)), "folder": f"{prefix}{licence_texts.LICENSES_DIR}/"}
+    notice_kept = (folder / licence_texts.NOTICE_NAME).is_file()
+    notes: List[str] = [] if not present else [
+        say("packs.text.kept_notice", **named, notice=f"{prefix}{licence_texts.NOTICE_NAME}") if notice_kept else
+        say("packs.text.kept", **named)]
     return problems, notes

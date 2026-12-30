@@ -275,9 +275,8 @@ class DeviceRuntimeStore:
             match = self._re_tarball.fullmatch(path.name[:-len(".sha256")] if sums else path.name)
             if match is None or match.group(2) == deployed:
                 continue
-            what = ("the checksum file of a runtime package" if sums else
-                    f"runtime package of build {match.group(2)} for device {self.device_id}, not the one deployed "
-                    "last; the framework can package the build again")
+            what = (say("listed.package.sums") if sums else
+                    say("listed.package.what", build=match.group(2), device=self.device_id))
             try:
                 if path.is_symlink() or not path.is_file():
                     continue
@@ -298,7 +297,7 @@ class DeviceRuntimeStore:
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
             raise PermissionError(say("brd.pk.person"))
-        require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), "the list of runtime packages")
+        require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), say("listed.list.packages"))
         if accepted.mode == "trash" and trash is None:
             raise RuntimeError(say("brd.no_trash_deleted"))
         if audit is None or not callable(getattr(audit, "record", None)):

@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import error_text, plain_tooltip
+from orchestrator.gui.plain import error_text, lines_text, plain_tooltip
 from orchestrator.utils.localization import ui_text
 
 
@@ -194,7 +194,7 @@ class TuningTab(QWidget):
         kind, value, request = result
         if kind == "plan":
             self._plan, self._request_shown = value, request
-            self.txt_tuning_plan.setPlainText("\n".join(value.lines()))
+            self.txt_tuning_plan.setPlainText(lines_text(value.lines()))
             self.btn_tuning_start.setEnabled(True)
         else:
             self.txt_tuning_plan.setPlainText(ui_text("tuning.failed", reason=value))
@@ -235,7 +235,7 @@ class TuningTab(QWidget):
         if not 0 <= row < len(self._reports):
             return
         report = self._reports[row]["report"]
-        self.txt_tuning_report.setPlainText("\n".join(report_lines(report)))
+        self.txt_tuning_report.setPlainText(lines_text(report_lines(report)))
         self.btn_tuning_build.setEnabled(bool((report.get("recommendation") or {}).get("label")))
 
     def build_recommended(self):

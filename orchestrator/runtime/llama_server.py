@@ -1033,15 +1033,14 @@ class LocalLLMRuntime:
         from orchestrator.Core.trash import tree_size
         from orchestrator.runtime.build.host import PURPOSE
         from orchestrator.tools.spec import DeletionItem
-        items = [DeletionItem(kind="runtime_build", speaking_name=f"llama-server build {b.build_id[:16]}",
+        items = [DeletionItem(kind="runtime_build", speaking_name=say("listed.server_build", build=b.build_id[:16]),
                               full_path=str(b.path), file_name=b.path.name, size_bytes=tree_size(b.path),
-                              what=(f"older {b.origin} llama.cpp build of Ditto's server ({b.backend}, commit "
-                                    f"{b.commit[:8]}, built {b.built_at[:10]}); not in use")[:300])
+                              what=say("listed.server_build.what", origin=b.origin, backend=b.backend,
+                                       commit=b.commit[:8], day=b.built_at[:10]))
                  for b in self.store.removable(purpose=PURPOSE)]
-        items += [DeletionItem(kind="runtime_build", speaking_name=f"prebuilt llama.cpp {folder.name}"[:300],
+        items += [DeletionItem(kind="runtime_build", speaking_name=say("listed.prebuilt", name=folder.name[:200]),
                                full_path=str(folder), file_name=folder.name, size_bytes=tree_size(folder),
-                               what="installation of the official prebuilt llama.cpp archive of another version "
-                                    "(left after an update); not in use")
+                               what=say("listed.prebuilt.what"))
                   for folder in self._other_prebuilt()]
         return plan_of(items, ("trash", "permanent"))
 
@@ -1057,8 +1056,8 @@ class LocalLLMRuntime:
         from orchestrator.runtime.build.store import StoreError
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person deletes runtime builds, in the GUI or at a terminal.")
-        require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), "the list of runtime builds")
+            raise PermissionError(say("listed.person.builds"))
+        require_same(accepted, same_items(self.cleanup_plan(), accepted.plan), say("listed.list.builds"))
         if accepted.mode == "trash" and trash is None:
             raise RuntimeError(say("localsrv.delete.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):

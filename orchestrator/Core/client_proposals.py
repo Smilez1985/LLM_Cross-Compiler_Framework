@@ -24,6 +24,7 @@ from typing import List, Optional
 
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import say
 
 FILE_NAME = "client_proposals.json"
 MAX_PER_REQUEST = 10   # proposals one build request keeps (a client cannot flood the person's view)
@@ -54,11 +55,13 @@ class ClientProposal:
 
     def who(self) -> str:
         """Who proposed it, for a person: the caller, and the client's own name marked as self-reported."""
-        caller = {"mcp": "a local AI client (stdio)", "ditto": "Ditto"}.get(self.proposed_by, "")
-        if not caller and self.proposed_by.startswith("mcp:"):
-            caller = f"the AI client with the token '{self.proposed_by[4:]}'"
-        caller = caller or self.proposed_by or "an AI client"
-        return caller + (f" ({self.client}, self-reported)" if self.client else "")
+        if self.proposed_by == "mcp":
+            caller: str = say("module.client.local")
+        elif self.proposed_by.startswith("mcp:"):
+            caller = say("module.client.token", name=self.proposed_by[4:])
+        else:
+            caller = "Ditto" if self.proposed_by == "ditto" else self.proposed_by or say("module.client.any")
+        return say("module.client.self_reported", caller=caller, client=self.client) if self.client else caller
 
 
 def proposal_from(item: dict) -> Optional[ClientProposal]:

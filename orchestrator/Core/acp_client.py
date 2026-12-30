@@ -37,6 +37,7 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tupl
 from orchestrator.Core.acp_common import SECRET_WORDS, SHORT_SECRET_WORDS, names_a_secret  # noqa: F401
 from orchestrator.Core.acp_hosts import PROTOCOL_VERSION, AgentError, LaunchSpec, clean_env
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import say
 
 logger = get_logger("AcpClient")
 
@@ -206,8 +207,7 @@ class _Client:
         schema = getattr(mode, "requested_schema", None)
         question = form_question(message, schema) if schema is not None else None
         if question is None:   # url mode, or a form asking for a secret: declined
-            self.session._notice("The agent asked for something in a form that the framework does not ask for "
-                                 "(a secret, or a sign-in page): declined.")
+            self.session._notice(say("agents.declined"))
             return DeclineElicitationResponse(action="decline")
         values = await self.session._ask(self.session.host.ask_form, question)
         if values is None:
@@ -225,8 +225,7 @@ class _Client:
 
     async def _refuse(self, method: str):
         from acp import RequestError
-        self.session._notice(f"The agent asked for {method}, which the framework does not offer; it works through "
-                             "the framework's own tools.")
+        self.session._notice(say("agents.not_offered.method", method=method))
         raise RequestError.method_not_found(method)
 
     async def read_text_file(self, *args: Any, **kwargs: Any):
@@ -290,7 +289,7 @@ class AgentSession:
     def _run(self, coro: Any, timeout: Optional[float]) -> Any:
         if self._closed:   # the loop is stopped: a call now would wait forever
             coro.close()
-            raise AgentError(f"{self.spec.entry.name} was stopped. Start it again.", "failed")
+            raise AgentError(say("agents.stopped", name=self.spec.entry.name), "failed")
         if self._loop is None:
             self._loop = asyncio.new_event_loop()
             self._thread = threading.Thread(target=self._loop.run_forever, name=f"acp-{self.spec.entry.id}",
@@ -301,7 +300,7 @@ class AgentSession:
             return future.result(timeout)
         except concurrent.futures.TimeoutError:
             future.cancel()
-            raise AgentError(f"{self.spec.entry.name} did not answer in time.", "failed") from None
+            raise AgentError(say("agents.timeout", name=self.spec.entry.name), "failed") from None
 
     async def _ask(self, ask: Callable[[Any], Any], question: Any) -> Any:
         """Asks the host on a worker thread (it may block until the person answers)."""
@@ -383,7 +382,8 @@ class AgentSession:
                 *self.spec.argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self._log,
                 env=self.spec.env, cwd=str(self.spec.cwd), limit=50 * 1024 * 1024, **flags)
         except OSError as e:
-            raise AgentError(f"{self.spec.entry.name} could not be started ({e.strerror or type(e).__name__}).",
+            raise AgentError(say("agents.not_started", name=self.spec.entry.name,
+                                 error=e.strerror or type(e).__name__),
                              "failed") from None
         if self.store is not None:
             self.store.record_event(self.actor, self.spec.entry, f"started (process {self.process.pid})")
@@ -403,12 +403,14 @@ class AgentSession:
                                            version=str(version)))
         except Exception as e:  # noqa: BLE001 - the process ended or answered nonsense
             await self._stop()
-            raise AgentError(f"{self.spec.entry.name} did not start the Agent Client Protocol "
-                             f"({type(e).__name__}).{self._tail()}", "failed") from None
+            message = say("agents.no_protocol", name=self.spec.entry.name, error=type(e).__name__)
+            tail = self._tail()
+            raise AgentError(say("agents.last_words", message=message, text=tail) if tail else message,
+                             "failed") from None
         if answer.protocol_version != PROTOCOL_VERSION:
             await self._stop()
-            raise AgentError(f"{self.spec.entry.name} speaks ACP version {answer.protocol_version}; this framework "
-                             f"speaks version {PROTOCOL_VERSION}.", "failed")
+            raise AgentError(say("agents.version", name=self.spec.entry.name, version=answer.protocol_version,
+                                 ours=PROTOCOL_VERSION), "failed")
         if getattr(self.spec, "first_start", False) and self.store is not None:
             with contextlib.suppress(Exception):   # a list that cannot be written: the next start waits long again
                 self.store.mark_started(self.spec.entry)
@@ -444,7 +446,7 @@ class AgentSession:
         try:
             await self.conn.authenticate(method_id=method_id)
         except Exception as e:  # noqa: BLE001
-            raise AgentError(f"The sign-in of {self.spec.entry.name} did not finish ({_error_text(e)}).",
+            raise AgentError(say("agents.login_failed", name=self.spec.entry.name, error=_error_text(e)),
                              "not_signed_in") from None
         if self.store is not None:
             self.store.record_event(self.actor, self.spec.entry, f"signed in ({method_id[:60]})")
@@ -463,8 +465,9 @@ class AgentSession:
         except Exception as e:  # noqa: BLE001
             code = getattr(e, "code", None)
             if code == -32000:
-                raise AgentError(f"{self.spec.entry.name} wants you to sign in first.", "not_signed_in") from None
-            raise AgentError(f"{self.spec.entry.name} did not open a session ({_error_text(e)}).", "failed") from None
+                raise AgentError(say("agents.sign_in", name=self.spec.entry.name), "not_signed_in") from None
+            raise AgentError(say("agents.no_session", name=self.spec.entry.name,
+                                 error=_error_text(e)), "failed") from None
         self.session_id = str(answer.session_id)
         return self.session_id
 
@@ -483,8 +486,8 @@ class AgentSession:
             answer = await self.conn.prompt(session_id=self.session_id, prompt=[TextContentBlock(text=text)])
         except Exception as e:  # noqa: BLE001
             if getattr(e, "code", None) == -32000:
-                raise AgentError(f"{self.spec.entry.name} wants you to sign in first.", "not_signed_in") from None
-            raise AgentError(f"{self.spec.entry.name} ended the turn with an error ({_error_text(e)}).",
+                raise AgentError(say("agents.sign_in", name=self.spec.entry.name), "not_signed_in") from None
+            raise AgentError(say("agents.turn_failed", name=self.spec.entry.name, error=_error_text(e)),
                              "failed") from None
         return str(answer.stop_reason)
 
@@ -568,7 +571,7 @@ class AgentSession:
         except OSError:
             return ""
         text = " ".join(data.decode("utf-8", "replace").split())[-300:]
-        return f" Its last words: {_outside(text, 300)}" if text else ""
+        return _outside(text, 300) if text else ""
 
 
 def _error_text(error: BaseException) -> str:
@@ -642,7 +645,7 @@ def open_console(spec: LaunchSpec, method: AuthMethod, store: Any,
         return popen(["open", "-a", "Terminal", str(script)], env=env, cwd=str(spec.cwd))
     command = console_argv(argv, system=system)
     if command is None:
-        raise AgentError("No terminal program was found on this computer to show the agent's own sign-in.",
+        raise AgentError(say("agents.no_terminal"),
                          "no_runner")
     return popen(command, env=env, cwd=str(spec.cwd))
 

@@ -16,6 +16,8 @@ import re
 from pathlib import Path
 from typing import Iterable, List, Optional, Tuple
 
+from orchestrator.utils.said import say
+
 # Images whose repository names llama.cpp or its server (any registry, any tag or digest), for example
 # ghcr.io/ggml-org/llama.cpp:server, ggml/llama.cpp, someone/llama-cpp-server.
 _LLAMA_IMAGE = re.compile(r"llama[._-]?cpp|llama-server", re.IGNORECASE)
@@ -23,15 +25,16 @@ _LLAMA_IMAGE = re.compile(r"llama[._-]?cpp|llama-server", re.IGNORECASE)
 KNOWN_PREBUILT_IMAGES = ("ghcr.io/smilez1985/llm-runtime", "ghcr.io/llm-framework/builder",
                          "ghcr.io/llm-framework/inference-node")
 
-# Text that downloads prebuilt llama.cpp, wherever it appears in a Dockerfile instruction or a script line.
+# Text that downloads prebuilt llama.cpp, wherever it appears in a Dockerfile instruction or a script line, with the key
+# of the text that says what it does.
 _DOWNLOADS: Tuple[Tuple[re.Pattern, str], ...] = (
     (re.compile(r"github\.com/[^/\s\"']+/llama\.cpp/releases/(?:download|latest)", re.IGNORECASE),
-     "downloads a llama.cpp release archive"),
+     "module.prebuilt.release"),
     (re.compile(r"api\.github\.com/repos/[^/\s\"']+/llama\.cpp/releases", re.IGNORECASE),
-     "looks up llama.cpp release archives"),
-    (re.compile(r"\b(?:cudart-)?llama-b\d+-bin-", re.IGNORECASE), "names a llama.cpp release archive"),
+     "module.prebuilt.lookup"),
+    (re.compile(r"\b(?:cudart-)?llama-b\d+-bin-", re.IGNORECASE), "module.prebuilt.names_release"),
     (re.compile(r"abetlen\.github\.io/llama-cpp-python/whl", re.IGNORECASE),
-     "installs prebuilt llama-cpp-python wheels"),
+     "module.prebuilt.wheels"),
 )
 # The binaries and libraries a llama.cpp build makes.
 _BINARY = re.compile(r"\b(?:llama-(?:server|cli|quantize|imatrix|perplexity|bench|completion|run|mtmd-cli)|"
@@ -55,7 +58,6 @@ _FROM = re.compile(r"^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", 
 _FROM_REF = re.compile(r"(?:--|,)from=([^\s,]+)", re.IGNORECASE)
 _COPY = re.compile(r"^\s*(?:COPY|ADD)\b", re.IGNORECASE)
 SCRIPT_SUFFIXES = (".sh", ".bash", ".py", ".ps1", ".bat", ".cmd", ".yml", ".yaml")
-_ADVICE = "the framework shares recipes, not binaries: build llama.cpp from source with the shared recipe"
 
 
 def is_prebuilt_llama_image(image: str) -> bool:
@@ -96,18 +98,22 @@ def _text_findings(line: str) -> List[str]:
     """At most one download finding and one package finding per instruction or line."""
     found: List[str] = []
     commands = _COMMANDS.split(line)
-    download = next((reason for pattern, reason in _DOWNLOADS if pattern.search(line)), None)
+    download = next((say(reason) for pattern, reason in _DOWNLOADS if pattern.search(line)), None)
     if download is None:
         for command in commands:
             binary = _BINARY.search(command)
             if binary and _FETCH_TOOL.search(command):
-                download = f"downloads llama.cpp binaries ({binary.group(0)})"
+                download = say("module.prebuilt.binaries", name=binary.group(0))
                 break
     if download:
         found.append(download)
     if any(_PACKAGE_INSTALL.search(command) for command in commands):
-        found.append("installs a prebuilt llama.cpp package")
+        found.append(say("module.prebuilt.package"))
     return found
+
+
+def _finding(where: str, what: str) -> str:
+    return say("module.at", where=where, why=say("module.prebuilt.advice", finding=what))
 
 
 class _Stage:
@@ -157,7 +163,7 @@ def scan_dockerfile(text: str, name: str = "Dockerfile") -> List[str]:
         if m:
             base = m.group(1)
             if _stage_of(stages, base) is None and not base.isdigit() and is_prebuilt_llama_image(base):
-                findings.append(f"{where}: pulls a prebuilt llama.cpp image ({base}); {_ADVICE}")
+                findings.append(_finding(where, say("module.prebuilt.image", image=base)))
             stages.append(_Stage(m.group(2).lower() if m.group(2) else None, base))
         # COPY/ADD --from= copies files out of an image or stage; RUN --mount=...,from= mounts one.
         takes = bool(_COPY.match(line) or _RUN.match(line))
@@ -169,20 +175,19 @@ def scan_dockerfile(text: str, name: str = "Dockerfile") -> List[str]:
                 if ref.isdigit():
                     continue
                 if is_prebuilt_llama_image(ref):
-                    findings.append(f"{where}: pulls a prebuilt llama.cpp image ({ref}); {_ADVICE}")
+                    findings.append(_finding(where, say("module.prebuilt.image", image=ref)))
                 elif takes and names_binary:
-                    findings.append(f"{where}: copies llama.cpp binaries out of the image {ref}; {_ADVICE}")
+                    findings.append(_finding(where, say("module.prebuilt.copies", image=ref)))
                 continue
             built, image = _origin(stages, index)
             if built:
                 if takes and stages:
                     stages[-1].builds = True  # the binaries it takes over are built from source
             elif takes and names_binary:
-                findings.append(f"{where}: copies llama.cpp binaries out of the image {image} (stage {ref}), which "
-                                f"does not build them; {_ADVICE}")
+                findings.append(_finding(where, say("module.prebuilt.copies_stage", image=image, stage=ref)))
         if stages and _RUN.match(line) and _COMPILES.search(line):
             stages[-1].builds = True
-        findings += [f"{where}: {reason}; {_ADVICE}" for reason in _text_findings(line)]
+        findings += [_finding(where, reason) for reason in _text_findings(line)]
     return findings
 
 
@@ -190,7 +195,7 @@ def scan_script(text: str, name: str) -> List[str]:
     """Findings of a script or YAML file: downloads and package installs of prebuilt llama.cpp."""
     findings: List[str] = []
     for number, line in _logical_lines(text):
-        findings += [f"{name}:{number}: {reason}; {_ADVICE}" for reason in _text_findings(line)]
+        findings += [_finding(f"{name}:{number}", reason) for reason in _text_findings(line)]
     return findings
 
 
@@ -232,6 +237,6 @@ def download_finding(url: str, name: str = "") -> Optional[str]:
     """Why a download a module declares (pinned_downloads, a pip index) would bring in prebuilt llama.cpp, or None:
     the same checks as a download line in a Dockerfile or script."""
     found = _text_findings(f"curl -o {name or 'file'} {url}")
-    found += [f"names a llama.cpp binary ({m.group(0)})" for m in [_BINARY.search(name or "")] if m]
-    found += ["names a llama.cpp archive or image" for _ in [1] if _LLAMA_IMAGE.search(name or "")]
-    return f"{found[0]}; {_ADVICE}" if found else None
+    found += [say("module.prebuilt.names_binary", name=m.group(0)) for m in [_BINARY.search(name or "")] if m]
+    found += [say("module.prebuilt.names_archive") for _ in [1] if _LLAMA_IMAGE.search(name or "")]
+    return say("module.prebuilt.advice", finding=found[0]) if found else None

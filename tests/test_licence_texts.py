@@ -498,7 +498,7 @@ def test_an_ai_gets_the_licence_texts_in_fixed_words(env):  # noqa: F811
     job = wait_job(env, out.pack_notes[0].split()[2].rstrip(":"))
     texts = {t["licence"]: t for t in job.result["licence_texts"]}
     assert texts["MIT"] == {"licence": "MIT", "file": "LICENSES/MIT.txt", "pages": 2,
-                            "why": licence_texts.TEXT_REQUIRED["MIT"]}
+                            "why": licence_texts.required("MIT")}
     dumped = json.dumps(job.result)
     for site_text in ("Acme Tools", "Board Makers", "Acme Foundation", "Example Ltd."):
         assert site_text not in dumped, "copyright lines and notices are site text and never reach an AI"

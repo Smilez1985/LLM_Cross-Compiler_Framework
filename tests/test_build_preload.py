@@ -551,8 +551,9 @@ class TestThePlan:
     def test_pip_is_local_from_the_preload_when_the_dockerfile_takes_it(self, tmp_path, monkeypatch):
         from orchestrator.Core import build_image
         from orchestrator.Core.build_preload import PreloadSources
+        from orchestrator.utils.locality import Locality
         monkeypatch.setattr("orchestrator.utils.locality.check_reach",
-                            lambda host, config: SimpleNamespace(local=False, why=lambda: "internet"))
+                            lambda host, config: Locality(host, False, "public", ("203.0.113.7",)))
         wheels = tmp_path / "wheels"
         wheels.mkdir()
         sdk = tmp_path / "sdk.tgz"
@@ -571,8 +572,9 @@ class TestThePlan:
     def test_without_the_arguments_the_preloads_wheels_are_named_not_used(self, tmp_path, monkeypatch):
         from orchestrator.Core import build_image
         from orchestrator.Core.build_preload import PreloadSources
+        from orchestrator.utils.locality import Locality
         monkeypatch.setattr("orchestrator.utils.locality.check_reach",
-                            lambda host, config: SimpleNamespace(local=False, why=lambda: "internet"))
+                            lambda host, config: Locality(host, False, "public", ("203.0.113.7",)))
         text = DOCKERFILE.replace("ARG PIP_FIND_LINKS\n", "")
         plan = build_image.offline_plan(text, self.config(), None, preload=PreloadSources(wheels=tmp_path))
         pip = next(s for s in plan.sources if s.kind == "pip")

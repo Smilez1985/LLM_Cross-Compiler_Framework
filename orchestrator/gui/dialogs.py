@@ -988,7 +988,7 @@ class TokenListMixin:
         self.token_table.setRowCount(len(records))
         for i, record in enumerate(records):
             summary = self._tt("tmcp.tokens.linked_to", link=record.link) if record.link \
-                else policy_summary(record.policy)
+                else one_line(policy_summary(record.policy))
             tool_set = record.tool_set or "all"   # its own choice; "all": the launch line's or every tool
             if record.follow_window:
                 tool_set = self._tt("tsets.token.follows", set=tool_set)
@@ -1103,7 +1103,7 @@ class TokenListMixin:
                       ui_text("tmcp.token.reset.nothing", lang, name=one_line(name)))
             return False
         before = (ui_text("tmcp.token.linked", lang, link=record.link) if record.link
-                  else mcp_tokens.policy_summary(record.policy))
+                  else one_line(mcp_tokens.policy_summary(record.policy), lang))
         if not ask(self._widget(), title,
                    ui_text("tmcp.token.reset.question", lang, name=one_line(name), before=before)):
             return False
@@ -1335,7 +1335,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             decision = fact.get("decision", "")
             effective = QTableWidgetItem(self._t(f"tmcp.decision.{decision}") if decision else "")
             effective.setData(Qt.ItemDataRole.UserRole, decision)
-            effective.setToolTip(plain_tooltip(fact.get("why", "")))
+            effective.setToolTip(plain_tooltip(one_line(fact.get("why", ""), self.lang)))
             self.table.setItem(row, 6, effective)
         if not self.token:
             own = self.caller in self.loaded.callers
@@ -1465,7 +1465,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
                 problem = set_token_policy(self.registry, self.token, self.build_policy(), "gui", via="gui")
                 if problem:
                     QMessageBox.warning(self, self._t("tool_perms.title"),
-                                        self._t("tool_perms.not_recorded", reason=problem))
+                                        self._t("tool_perms.not_recorded", reason=one_line(problem)))
             else:
                 self.registry.policy_store.save(self.build_policy(), actor="gui")
         except Exception as e:
@@ -1581,7 +1581,7 @@ class AIFoldersDialog(QDialog):
         folders = self.files.folders()
         self.table.setRowCount(len(folders))
         for i, folder in enumerate(folders):
-            status = folder.problem or ui_text("ai_folders.builtin" if folder.builtin else "ai_folders.added")
+            status = one_line(folder.problem) or ui_text("ai_folders.builtin" if folder.builtin else "ai_folders.added")
             for col, text in enumerate((folder.label, folder.kind, str(folder.path), status)):
                 self.table.setItem(i, col, QTableWidgetItem(text))
 

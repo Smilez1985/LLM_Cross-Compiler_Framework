@@ -307,8 +307,9 @@ class ModelsTab(QWidget):
             self.refresh()
             return None
         from orchestrator.Core.deletion import kept_lines
+        from orchestrator.utils.localization import current_language
         self.refresh()
-        kept = kept_lines(result)
+        kept = kept_lines(result, current_language())
         self.lbl_status.setText(ui_text("models.deleted", count=done))
         if kept:   # what stayed, with the paths to delete by hand
             plain_box(self, "warning", title, "\n".join(kept))

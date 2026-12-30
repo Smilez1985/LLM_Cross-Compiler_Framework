@@ -944,6 +944,8 @@ def test_the_worker_pins_the_proposed_image_before_the_person_sees_it(qapp, tmp_
 
 def test_a_community_target_install_is_checked_and_shown(qapp, tmp_path, monkeypatch):
     from PySide6.QtWidgets import QLabel
+    from orchestrator.Core.community_manager import PreparedInstall, Provenance, TrustLevel
+    from orchestrator.Core.community_pack import PackFile, PackManifest
     from orchestrator.gui import community_hub, targets_window
     checks = []
     monkeypatch.setattr(targets_window, "show_target_check",
@@ -977,8 +979,13 @@ def test_a_community_target_install_is_checked_and_shown(qapp, tmp_path, monkeyp
     stand_in = cast(community_hub.CommunityHubWindow, hub)   # the namespace takes the window's place
     hub._finish_install = lambda prepared: window._finish_install(stand_in, prepared)
     hub._installed = lambda result: window._installed(stand_in, result)
-    prepared = SimpleNamespace(trust="community", summary=lambda: "pack", manifest=SimpleNamespace(kind="target",
-                                                                                                id="demo-board"))
+    manifest = PackManifest(kind="target", id="demo-board", version="1.0.0", author="Ada", license="MIT",
+                            created="2026-12-30T00:00:00Z",
+                            files=[PackFile(path="target.yml", sha256="a" * 64, size=1)])
+    origin = Provenance(kind="target", id="demo-board", version="1.0.0", trust="community", source="demo.zip",
+                        pack_sha256="a" * 64, content_sha256="b" * 64, author="Ada",
+                        installed_at="2026-12-30T00:00:00Z")
+    prepared = PreparedInstall(manifest, TrustLevel.COMMUNITY, tmp_path, dest, origin)
     window.confirm_install(stand_in, prepared)
     assert checks == [("demo-board", "Check of the installed target:")]
     assert "Installed target demo-board" in hub.status_label.text()

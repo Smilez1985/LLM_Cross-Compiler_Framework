@@ -47,7 +47,7 @@ PENDING_NAME = "knowledge_store_switch.pending.json"   # the service's record un
 VERIFY_SAMPLES = 16
 VERIFY_TOP = 20
 EMBED_BATCH = 64
-UNUSED_STORE_NAME = "knowledge base store not in use"
+UNUSED_STORE_NAME = "listed.unused_store"   # the text key of its name in the list and the trash
 Progress = Optional[Callable[[str, int, int], None]]
 NAMES = {STORE_EDGE: "Qdrant Edge", STORE_VAULT: say("kb.store.vault")}
 
@@ -395,11 +395,11 @@ def unused_store_plan(rag: Any):
         return None
     left = record.get("from")
     when = str(record.get("switched_at") or "")[:16].replace("T", " ")
-    item = DeletionItem(kind="knowledge_store", speaking_name=UNUSED_STORE_NAME, full_path=str(folder),
+    item = DeletionItem(kind="knowledge_store", speaking_name=say(UNUSED_STORE_NAME), full_path=str(folder),
                         file_name=folder.name, size_bytes=folder_bytes(folder),
-                        what=(f"the knowledge base and Ditto's archive in {store_name(str(left))}, kept after "
-                              f"they were taken over into {store_name(current_store(rag.config))}"
-                              + (f" on {when}" if when else "")))
+                        what=say("listed.unused_store.on" if when else "listed.unused_store.what",
+                                 store=store_name(str(left)),
+                                 now=store_name(current_store(rag.config)), **({"when": when} if when else {})))
     return plan_of([item], ("trash", "permanent"))
 
 
@@ -425,7 +425,7 @@ def delete_unused_store(rag: Any, accepted: Any, trash: Any = None, audit: Any =
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
         raise PermissionError(say("kb.switch.person"))
-    require_same(accepted, unused_store_plan(rag), "the store not in use")
+    require_same(accepted, unused_store_plan(rag), say("listed.list.unused_store"))
     if accepted.mode == "trash" and trash is None:
         raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
@@ -450,12 +450,12 @@ def delete_unused_store(rag: Any, accepted: Any, trash: Any = None, audit: Any =
         state_dir = _state_dir(rag)
         try:
             if accepted.mode == "trash":
-                entry = trash.move("knowledge_store", folder, state_dir, "state", UNUSED_STORE_NAME, accepted,
+                entry = trash.move("knowledge_store", folder, state_dir, "state", say(UNUSED_STORE_NAME), accepted,
                                    accepted.actor)
                 result.trash_id = entry.id
             else:
                 from orchestrator.utils.atomic import remove_tree
-                left = remove_tree(folder, label=UNUSED_STORE_NAME)
+                left = remove_tree(folder, label=say(UNUSED_STORE_NAME))
                 if left:
                     result.remaining = [str(p) for p in left]
                     result.problem = kept_reason(folder, left)

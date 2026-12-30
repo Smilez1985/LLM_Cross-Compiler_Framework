@@ -6097,6 +6097,63 @@ Settled while the checks before a build and the saving of a finished one were bu
 - **A stop names its place:** the message of a build the pre-flight check stopped is the check's own lines, so it says
   whether this computer or the board stops it.
 
+Settled while the build service, Auto-Tuning and an interrupted build were built, under the same mandate:
+
+- **A report keeps its sentences twice:** the report of an Auto-Tuning run is a file that a window shows later, perhaps
+  in another language. It holds each sentence in English and, beside it, its text key and values (`pack` in
+  `orchestrator/utils/said.py`, numbers included); a report without them is shown in English.
+- **The recommendation is worded anew:** a report shown again chooses with the board speeds measured since, so its
+  reason comes from the numbers and never from the file.
+- **A list of what would be deleted keeps its sentences:** an entry of the framework's own deletion window
+  (`DeletionItem`) holds what it was given, so its name and its description can be read in the window's language.
+
+Settled while the build container image, its preload and the runtime layer were built, under the same mandate:
+
+- **A source says where it comes from as one sentence:** each source of an offline build (what it is, whether it is
+  local, how to provide it, the host behind it) is put together from sentences that keep their keys, so the plan, the
+  stop of an offline build and what an AI reads come from the same words.
+- **What a preload carries with it is English:** the recipe is a file whose sha256 names it, so what it lists as not
+  covered stays as it was written; the lines the framework adds around it are in the window's language.
+- **The steps of a running build stay English:** what the build writes while it makes the runtime layer's tools or takes
+  files from an image goes into its log; the layer's state in the window is a sentence.
+
+Settled while vendor files, model archives, the folders an AI may use and the deletion lists were built, under the same
+mandate:
+
+- **A refusal the person causes is translated, one an AI causes is not:** adding a folder an AI may use, its state in
+  the list and why a folder is never shared are in the window's language; the refusals of a file reference an AI wrote
+  stay as the AI reads them.
+- **The trash keeps a name as a sentence:** an entry holds its English name as before and, beside it, the text's key and
+  values, so the trash window shows the name in the language chosen then; an AI, the audit log and the command line get
+  the English name.
+- **Each store says itself what its things are:** the deletion lists' texts are in one text module, but each store
+  chooses its sentence, because only it knows what a thing is and what depends on it.
+
+Settled while the Community Hub, coding agents, GitHub, the MCP tokens and the tool permissions were built, under the
+same mandate:
+
+- **A private datum has a kind, not a sentence:** the export check (`orchestrator/security/export_review.py`) names each
+  find by its kind and needs nothing but the standard library; the Community Hub words it for the person.
+- **Why a page goes out in full or as a link crosses the store service as a sentence:** the service sends the text's key
+  and values with the reason, so the window shows it in its own language.
+- **What leaves the framework is English:** the commit message, the pull request's text with its AI disclosure, a pack's
+  NOTICE and the record of who changed a permission stay as they are, whatever the window's language is.
+- **What an AI is refused stays English:** the lines that only an AI reads (a tool outside its tool set, an action that
+  is the person's own) are not translated; why a tool is allowed or denied is, because the person reads it.
+
+Settled while the module wizard, its edit step and the checks of a target were built, under the same mandate:
+
+- **A schema's own check has a sentence, a rule of pydantic a translation:** what a validator of the framework finds
+  keeps its key inside the validation error. A plain rule (a required field, a length, a pattern, a choice) is
+  translated by its kind, and only when the English is exactly what pydantic says; any other text stays as it is.
+- **A field's explanation stays in its schema:** the English stands once, in the field's description, which the command
+  line and an AI read. The German stands beside a copy of it, and a test refuses a copy that differs.
+- **A repair that waits for the person keeps its sentences:** the module's record holds their keys and values, so a
+  proposal reads in the language the window has then. The words an AI wrote stay as it wrote them.
+- **What the wizard fills in speaks to the person:** the comments beside proposed dependencies are in the window's
+  language, because the person reads them in the form; the same entries at the command line and in a file are English.
+- **A build's record is English:** why a script or a CMake flag is refused reaches the build log as before.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

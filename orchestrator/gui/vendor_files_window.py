@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogBut
                                QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.Core import vendor_files as vf
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, next_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 COLUMNS = ("bld.vendor.col.name", "bld.vendor.col.format", "bld.vendor.col.for", "bld.vendor.col.sha",
@@ -38,7 +38,7 @@ class LicenceDialog(QDialog):
         self.setWindowTitle(ui_text("bld.vendor.licence_title", self.lang, name=one_line(asked.entry.file.name)))
         self.resize(760, 560)
         layout = QVBoxLayout(self)
-        layout.addWidget(plain_label("\n".join(one_line(line) for line in asked.facts())))
+        layout.addWidget(plain_label("\n".join(one_line(line, self.lang) for line in asked.facts())))
         self.text = QPlainTextEdit(self)
         self.text.setObjectName("text_vendor_licence")
         self.text.setReadOnly(True)
@@ -120,7 +120,8 @@ class VendorFilesDialog(QDialog):
         self.table.setRowCount(len(rows))
         yes, no = self._t("bld.vendor.yes"), self._t("bld.vendor.no")
         for r, row in enumerate(rows):
-            values = (row["name"], row["format"], row["for"] + (f" ({row['dest']})" if row["dest"] else ""),
+            values = (row["name"], row["format"], self._t("vendor.for.image" if row["dest"] else "vendor.for.board")
+                      + (f" ({row['dest']})" if row["dest"] else ""),
                       yes if row["sha256_published"] else no, row["accepted"] or no, yes if row["in_store"] else no)
             for c, value in enumerate(values):
                 self.table.setItem(r, c, QTableWidgetItem(one_line(value)))
@@ -146,7 +147,8 @@ class VendorFilesDialog(QDialog):
         self.btn_download.setEnabled(bool(row and row["accepted"] and row["direct"]))
 
     def _problem(self, e: Exception) -> None:
-        plain_box(self, "warning", self.windowTitle(), self._t("bld.vendor.refused", reason=one_line(e)))
+        reason = f"{error_text(e, self.lang)} {next_text(e, self.lang)}".strip()
+        plain_box(self, "warning", self.windowTitle(), self._t("bld.vendor.refused", reason=reason))
 
     # --- the person's steps --------------------------------------------------------------------------------------
     def fetch(self) -> bool:

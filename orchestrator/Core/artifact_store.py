@@ -32,6 +32,7 @@ from orchestrator.Core.deletion import AcceptedDeletion, require_person, require
 from orchestrator.tools.spec import DeletionItem, DeletionMode, DeletionPlan
 from orchestrator.utils.helpers import try_sha256_file as _sha256  # None for a link, a non-file or OSError
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import said_of, say
 
 
 class ArtifactRefused(WithSteps, ValueError):
@@ -120,19 +121,17 @@ class ArtifactStore:
             current = self._aliases().get(artifact_id)
             found = next((item for item in items if current and item[0] == current), None)
         if found is None:
-            raise ArtifactRefused(f"Unknown built model '{artifact_id}'.", code="unknown_id",
+            raise ArtifactRefused(say("listed.artifact.unknown", id=artifact_id), code="unknown_id",
                                   next="Call list_artifacts for the ids you can use.")
         aid, label, info = found
         folder = Path(info["path"])
         try:
             real = folder.resolve(strict=True)
         except OSError:
-            raise ArtifactRefused(f"The built model {label} is no longer on disk.", code="unknown_id",
+            raise ArtifactRefused(say("listed.artifact.gone", label=label), code="unknown_id",
                                   next="Call list_artifacts again.") from None
         if folder.is_symlink() or self._root_of(real) is None:
-            raise ArtifactRefused(f"The built model {label} does not lie inside the output folder or the "
-                                  "framework's build folder (a link, a folder itself, or a folder the person saved "
-                                  "it to); it is not deleted.", code="not_supported",
+            raise ArtifactRefused(say("listed.artifact.outside", label=label), code="not_supported",
                                   next="Tell the person; they remove it themselves if they want.")
         for busy in self._busy():
             try:
@@ -140,8 +139,7 @@ class ArtifactStore:
             except OSError:
                 continue
             if busy_real == real or real in busy_real.parents or busy_real in real.parents:
-                raise ArtifactRefused(f"A build request that has not finished writes into {label}; it is not "
-                                      "deleted.", code="not_supported",
+                raise ArtifactRefused(say("listed.artifact.busy", label=label), code="not_supported",
                                       next="Wait until that build ends (get_build_status), then ask again.")
         primary = info.get("primary")
         sha = _sha256(real / primary) if primary else None
@@ -153,8 +151,8 @@ class ArtifactStore:
                                   "(expect_sha256), so the deletion is about the build you saw.",
                                   code="missing_information", next="Call list_artifacts and pass its sha256.")
         if expect_sha256 is not None and current and expect_sha256.lower() != current.lower():
-            raise ArtifactRefused(f"{label} changed since you looked (its model file has another sha256); it is not "
-                                  "deleted.", code="failed", next="Call list_artifacts again and ask the person again.")
+            raise ArtifactRefused(say("listed.artifact.changed", label=label), code="failed",
+                                  next="Call list_artifacts again and ask the person again.")
         st = os.stat(real)
         golden = real.parent / f"{real.name}.zip"  # the build engine's "golden" ZIP next to the folder
         zips = (golden,) if golden.is_file() and not golden.is_symlink() else ()
@@ -169,9 +167,9 @@ class ArtifactStore:
         folder_bytes = max(0, target.size - sum(s for _, s in zips))
         items = [DeletionItem(kind="artifact", speaking_name=target.label, full_path=str(target.folder),
                               file_name=target.folder.name, size_bytes=folder_bytes,
-                              what="built model folder (the model files and build record of this build)")]
-        items += [DeletionItem(kind="artifact", speaking_name=f"{target.label} (golden ZIP)", full_path=str(z),
-                               file_name=z.name, size_bytes=size, what="the build's golden ZIP next to the folder")
+                              what=say("listed.artifact.what"))]
+        items += [DeletionItem(kind="artifact", speaking_name=say("listed.golden", label=target.label),
+                               full_path=str(z), file_name=z.name, size_bytes=size, what=say("listed.golden.what"))
                   for z, size in zips]
         return DeletionPlan(items=items, total_bytes=sum(i.size_bytes for i in items), mode_offered=tuple(modes))
 
@@ -184,17 +182,17 @@ class ArtifactStore:
         accepted = require_person(accepted)
         target = self.resolve(artifact_id, expect_sha256)
         if list(target.identity) != list(identity):
-            raise ArtifactRefused(f"{target.label} is another folder than the one you were asked about; nothing was "
-                                  "deleted.", code="failed", next="Call list_artifacts and ask again.")
+            raise ArtifactRefused(say("listed.artifact.other", label=target.label), code="failed",
+                                  next="Call list_artifacts and ask again.")
         try:
             current = self.plan(target, accepted.plan.mode_offered)
         except (OSError, ValueError):
             current = None
-        current = require_same(accepted, current, f"the built model {target.label}")
+        current = require_same(accepted, current, say("listed.list.artifact", label=target.label))
         result = ArtifactDeletion()
         if accepted.mode == "trash":
             if trash is None:
-                raise ArtifactRefused("The trash is not available; nothing was deleted.", code="failed",
+                raise ArtifactRefused(say("kb.del.no_trash"), code="failed",
                                       next="Tell the person; run_mojo_oracle (or 'llmcf mojo' in a terminal) shows "
                                            "the cause.")
             from orchestrator.Core.trash import TrashError
@@ -206,9 +204,9 @@ class ArtifactStore:
                     if not result.trash_ids:
                         raise
                     # Stopped half way: what went to the trash stays there, the rest where it was; both say so.
-                    raise ArtifactRefused(f"{len(result.trash_ids)} of {len(current.items)} items of {target.label} "
-                                          f"were moved to the trash, then this stopped: {e} The rest stays where it "
-                                          "was.", code="failed",
+                    raise ArtifactRefused(say("listed.artifact.half", moved=len(result.trash_ids),
+                                              count=len(current.items), label=target.label,
+                                              why=said_of(e)), code="failed",
                                           next="Tell the person; File > Trash... shows what was moved, and they can "
                                                "restore it there.") from None
                 result.trash_ids.append(entry.id)

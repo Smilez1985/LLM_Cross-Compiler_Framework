@@ -182,7 +182,7 @@ class UpstreamPullRequestPage(QWidget):
             self.lbl_stance.setText("")
             return
         try:
-            self.lbl_stance.setText(pr.stance(repository).text())
+            self.lbl_stance.setText(one_line(pr.stance(repository).text(), self.lang))
         except gh.UpstreamError as e:
             self.lbl_stance.setText(one_line(e))
 
@@ -201,7 +201,8 @@ class UpstreamPullRequestPage(QWidget):
 
     def _question(self, lines) -> str:
         said = pr.stance(self.repository())
-        head = [said.text(), self._t("upstream.pr.named", assistant=self.assistant()) if self.assistant()
+        head = [one_line(said.text(), self.lang),
+                self._t("upstream.pr.named", assistant=self.assistant()) if self.assistant()
                 else self._t("upstream.pr.own")]
         text = "\n\n".join([*head, *lines])
         return text if len(text) <= SHOWN_CAP else text[:SHOWN_CAP] + "\n" + self._t("upstream.pr.cut")
@@ -234,7 +235,7 @@ class UpstreamPullRequestPage(QWidget):
             result, problem = value
             text = then(result)
             if problem:
-                text += " " + self._t("upstream.pr.audit_problem", reason=problem)
+                text += " " + self._t("upstream.pr.audit_problem", reason=one_line(problem, self.lang))
             self.lbl_result.setText(text)
         self._jobs[token] = finish
         assistant = self.assistant()

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, List, Optional
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.modes import SHARED_READ
+from orchestrator.utils.said import say
 
 CACHE_FOLDER = "f16"
 FILE_NAME = "model-F16.gguf"
@@ -161,10 +162,10 @@ class F16Cache:
     def deletion_plan(self):
         from orchestrator.Core.deletion import plan_of
         from orchestrator.tools.spec import DeletionItem
-        items = [DeletionItem(kind="f16_intermediate", speaking_name=f"F16 intermediate of {e.label()}",
+        items = [DeletionItem(kind="f16_intermediate", speaking_name=say("listed.f16", label=e.label()),
                               full_path=str(e.folder), file_name=e.folder.name, size_bytes=e.size_bytes,
-                              what=f"the F16 GGUF a build converted from {e.repo}, kept {e.kept[:10] or 'earlier'} "
-                                   f"for the next build of this model; last used {e.last_used[:10] or 'never'}"[:300])
+                              what=say("listed.f16.what", repo=e.repo[:150], day=e.kept[:10] or say("listed.earlier"),
+                                       used=e.last_used[:10] or say("listed.never")))
                  for e in self.entries()]
         return plan_of(items, ("trash", "permanent"))
 
@@ -175,12 +176,12 @@ class F16Cache:
         from orchestrator.utils.atomic import remove_tree
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person deletes kept F16 intermediates, in the GUI or at a terminal.")
-        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of F16 intermediates")
+            raise PermissionError(say("listed.person.f16"))
+        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), say("kb.del.list_f16"))
         if accepted.mode == "trash" and trash is None:
-            raise RuntimeError("The trash is not available; nothing was deleted.")
+            raise RuntimeError(say("kb.del.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so nothing was deleted.")
+            raise RuntimeError(say("kb.del.no_audit"))
         names = [i.speaking_name for i in accepted.plan.items]
         try:
             audit.record(accepted.actor, "f16_intermediates", "framework", "person", "started", approved=True,
@@ -189,7 +190,7 @@ class F16Cache:
                                 + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("kb.del.unrecorded")) from None
         result = DeletionResult()
         for item in accepted.plan.items:
             path = Path(item.full_path)

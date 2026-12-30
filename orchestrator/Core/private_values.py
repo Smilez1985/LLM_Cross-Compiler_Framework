@@ -44,9 +44,9 @@ class Moved:
 
 
 def _prefix_of_review(f: "export_review.Finding") -> str:
-    if "domain" in f.kind:
+    if f.kind == "domain":
         return "HOST"
-    if "key file" in f.kind:
+    if f.kind == "ssh_file":
         return "SSH_KEY"
     return "PATH"
 

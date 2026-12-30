@@ -24,16 +24,17 @@ the export) through here, so the rule is applied wherever a recipe enters or lea
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 from orchestrator.schemas.targets import OPTIMIZATION_LEVELS
+from orchestrator.utils.said import said_of, say
 
 # The variable's name among RECIPE_VARIABLES and in the recipe record's "changed" list.
 VARIABLE = "optimization"
 
-# Each recipe format and the llmcf version that first reads it, in words. A later format adds its row here when it is
-# made, so a recipe in it tells the person exactly which llmcf version to get.
+# Each recipe format and the llmcf version that first reads it ("": every one that builds recipes). A later format adds
+# its row here when it is made, so a recipe in it tells the person exactly which llmcf version to get.
 FORMAT_NEEDS: Dict[int, str] = {
-    1: "any framework version that builds recipes",
-    2: "llmcf 3.4.0 or later",   # options.optimization
-    3: "llmcf 3.4.0 or later",   # options.tensor_types (the per-tensor types of the large models)
+    1: "",        # any framework version that builds recipes
+    2: "3.4.0",   # options.optimization
+    3: "3.4.0",   # options.tensor_types (the per-tensor types of the large models)
 }
 FORMAT_WITHOUT_LEVEL = 1
 FORMAT_WITH_LEVEL = 2
@@ -52,14 +53,14 @@ def format_sentence(version: Any) -> str:
     """Why a recipe in format `version` is not read here, naming the llmcf version it needs."""
     from orchestrator import __version__
     known = ", ".join(str(v) for v in READS)
-    needs = FORMAT_NEEDS.get(version) if isinstance(version, int) else None
+    first = FORMAT_NEEDS.get(version) if isinstance(version, int) else None
+    needs = None if first is None else say("svc.recipe_format.since", version=first) if first else \
+        say("svc.recipe_format.any")
     if needs is None and isinstance(version, int) and not isinstance(version, bool) and version > max(READS):
-        needs = f"a framework version newer than llmcf {__version__}"
+        needs = say("svc.recipe_format.newer", version=__version__)
     if needs is None:
-        return (f"The recipe names format {version!r}, which is no recipe format; llmcf {__version__} reads formats "
-                f"{known}.")
-    return (f"The recipe is written in format {version}, which needs {needs}; this llmcf {__version__} reads recipe "
-            f"formats {known}. Update the framework to build it.")
+        return say("svc.recipe_format.none", format=repr(version), version=__version__, known=known)
+    return say("svc.recipe_format.later", format=version, needs=needs, version=__version__, known=known)
 
 
 def check_format(version: Any) -> int:
@@ -88,11 +89,9 @@ def check_level_format(version: int, level: Optional[str], tensor_types: Any = N
     """A format-1 recipe cannot name a level and only a format-3 recipe has per-tensor types: older versions refuse
     the fields, so such a file is no valid recipe."""
     if level and version < FORMAT_WITH_LEVEL:
-        raise RecipeFormatError(f"A recipe that names an optimization level is format {FORMAT_WITH_LEVEL} "
-                         f"(schema_version: {FORMAT_WITH_LEVEL}), not format {version}")
+        raise RecipeFormatError(say("svc.recipe_format.level", needed=FORMAT_WITH_LEVEL, format=version))
     if tensor_types and version < FORMAT_WITH_TENSOR_TYPES:
-        raise RecipeFormatError(f"A recipe with per-tensor types is format {FORMAT_WITH_TENSOR_TYPES} "
-                                f"(schema_version: {FORMAT_WITH_TENSOR_TYPES}), not format {version}")
+        raise RecipeFormatError(say("svc.recipe_format.types", needed=FORMAT_WITH_TENSOR_TYPES, format=version))
 
 
 def normalize(level: Any) -> Optional[str]:
@@ -140,13 +139,14 @@ def describe(recipe: Any, level: str, source: str, board_level: str) -> str:
     the recipe's."""
     named = level_of(recipe)
     if source == RECIPES:
-        return f"{level} (the recipe's)"
+        return say("svc.level.recipe", level=level)
     if source == YOURS:
         if named:
-            return f"{level} (the recipe's)" if level == named else f"{level} (yours; the recipe's: {named})"
-        return (f"{level} (yours; the recipe names none, the board profile's: {board_level})"
-                if level != board_level else f"{level} (yours, the board profile's; the recipe names none)")
-    return f"{level} (the board profile's; the recipe names none)"
+            return say("svc.level.recipe", level=level) if level == named else \
+                say("svc.level.yours", level=level, named=named)
+        return say("svc.level.yours_none", level=level, board=board_level) if level != board_level else \
+            say("svc.level.yours_board", level=level)
+    return say("svc.level.board", level=level)
 
 
 def read(data: Any):
@@ -162,7 +162,7 @@ def read(data: Any):
         try:
             normalize(recipe.options.tensor_types)
         except TensorTypeError as e:
-            raise RecipeFormatError(f"The recipe's per-tensor types cannot be used: {e}") from None
+            raise RecipeFormatError(say("svc.recipe_format.tensor", why=said_of(e))) from None
     return recipe
 
 

@@ -48,16 +48,16 @@ DOCKER_SOCKETS = ("/var/run/docker.sock", "/run/docker.sock")
 DOCKER_CE_URL = "https://docs.docker.com/engine/install/"
 
 # What needs Docker itself rather than Podman's Docker-compatible interface (see the module text).
-PODMAN_LIMITS = {
-    "gpu": ("Docker's GPU request (--gpus, the NVIDIA GPU in a container) needs Docker: Podman's Docker-compatible "
-            "interface drops that request without a word, so the container would run without the GPU"),
-    "buildkit": ("this needs BuildKit, Docker's builder behind docker buildx: under Podman 'docker buildx' is "
-                 "Podman's own builder (buildah), without BuildKit's frontends, cache export or drivers"),
-}
-DOCKER_CE_WAY = ("For these, use rootless Docker (BuildKit, and the GPU through the NVIDIA Container Toolkit): remove "
-                 "the package podman-docker with your package manager (for example 'sudo dnf remove podman-docker'), "
-                 "then run 'sudo ./install.sh --engine=docker' again; it sets up Docker CE from Docker's repository "
-                 "for the system, with its key checked, rootless for your account. Manual: " + DOCKER_CE_URL)
+PODMAN_LIMITS = {"gpu": "svc.podman.gpu", "buildkit": "svc.podman.buildkit"}   # the text key of what does not work
+
+
+def docker_ce_way() -> str:
+    """The way to rootless Docker for what Podman does not provide (framework code only; not for the script use)."""
+    from orchestrator.utils.said import say
+    return say("svc.podman.way", remove="sudo dnf remove podman-docker", install="sudo ./install.sh --engine=docker",
+               url=DOCKER_CE_URL)
+
+
 ROOTLESS_DOCKER_URL = "https://docs.docker.com/engine/security/rootless/"
 
 # The groups whose members control a container engine that runs with root's rights: on Linux the group docker (the
@@ -523,14 +523,15 @@ def podman_refusal(feature: str, engine: str) -> Optional[str]:
     work and the way to Docker CE."""
     if engine != "podman":
         return None
-    return f"Under Podman this does not work: {PODMAN_LIMITS[feature]}. {DOCKER_CE_WAY}"
+    from orchestrator.utils.said import say
+    return say("svc.podman.refused", limit=say(PODMAN_LIMITS[feature]), way=docker_ce_way())
 
 
 def podman_note() -> str:
     """Mojo's line about Podman (its Docker check, `docker.engine`): what it cannot do here and that the framework
-    refuses it with the reason; the way to Docker CE is the finding's next step (DOCKER_CE_WAY)."""
-    return ("The container engine is Podman: " + PODMAN_LIMITS["gpu"] + "; and " + PODMAN_LIMITS["buildkit"]
-            + ". The framework refuses these with the reason.")
+    refuses it with the reason; the way to Docker CE is the finding's next step (docker_ce_way)."""
+    from orchestrator.utils.said import say
+    return say("svc.podman.note", gpu=say(PODMAN_LIMITS["gpu"]), buildkit=say(PODMAN_LIMITS["buildkit"]))
 
 
 def main(argv: Sequence[str]) -> int:

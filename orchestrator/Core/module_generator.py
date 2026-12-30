@@ -35,6 +35,7 @@ from orchestrator.utils.helpers import ensure_directory
 from orchestrator.utils.prebuilt_llama import is_prebuilt_llama_image, scan_target_folder
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.modes import SHARED_RUN
+from orchestrator.utils.said import bullets, checked, joined, said_of, say
 
 # --- Validation of module data (wizard input, AI output, community input) ---------------------------
 # Every value below ends up in Dockerfiles, YAML or shell scripts, so it is checked before any
@@ -69,19 +70,19 @@ TRUSTED_IMAGE_PREFIXES = ("debian:", "ubuntu:", "rocm/dev-ubuntu-", "rocm/rocm-t
 CUDA_OPT_IN_RE = re.compile(r"^nvidia/cuda:(\d{1,2}\.\d{1,2}\.\d{1,3})(?:-cudnn\d*)?-devel-ubuntu(\d{2}\.\d{2})"
                             r"@sha256:[a-f0-9]{64}$")
 DETECTION_RE = re.compile(r"^[\w ./=-]{0,200}$")
-SHELL_DENY_PATTERNS = [
+SHELL_DENY_PATTERNS = [   # (what is not allowed, the key of the text that says it)
     # Generated build code must not fetch anything: downloads belong in a reviewed Dockerfile, and build
     # containers will run without network. This also covers every download-and-execute variant.
-    (re.compile(r"\b(?:curl|wget|aria2c|fetch)\b"), "downloads at build time"),
-    (re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(?:--no-preserve-root\s+)?/(?:\s|$|\*)"), "deletes the root filesystem"),
-    (re.compile(r"\bchmod\s+(?:-R\s+)?0?777\b"), "makes files world-writable"),
-    (re.compile(r"\bsudo\b"), "uses sudo"),
-    (re.compile(r"\b(?:mkfs(?:\.\w+)?|dd\s+if=)"), "writes raw devices"),
-    (re.compile(r"/var/run/docker\.sock|\bdocker\s+run\b"), "controls the Docker host"),
-    (re.compile(r"(?:^|[;&|]\s*)\s*(?:eval|source|\.)\s+[\"']?\$\(", re.MULTILINE), "evaluates generated code"),
+    (re.compile(r"\b(?:curl|wget|aria2c|fetch)\b"), "module.deny.download"),
+    (re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+(?:--no-preserve-root\s+)?/(?:\s|$|\*)"), "module.deny.root"),
+    (re.compile(r"\bchmod\s+(?:-R\s+)?0?777\b"), "module.deny.writable"),
+    (re.compile(r"\bsudo\b"), "module.deny.sudo"),
+    (re.compile(r"\b(?:mkfs(?:\.\w+)?|dd\s+if=)"), "module.deny.device"),
+    (re.compile(r"/var/run/docker\.sock|\bdocker\s+run\b"), "module.deny.docker"),
+    (re.compile(r"(?:^|[;&|]\s*)\s*(?:eval|source|\.)\s+[\"']?\$\(", re.MULTILINE), "module.deny.evaluates"),
     # Process substitution runs code, except as plain input ('done < <(grep ...)'), unless a shell reads it.
     (re.compile(r"\b(?:ba|z|da)?sh\s+-c\s+[\"']?\$\(|(?<!<\s)(?<!<)<\(\s*\S|\b(?:ba|z|da)?sh\s*<\s*<\("),
-     "runs generated code"),
+     "module.deny.runs"),
 ]
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 SHIPPED_TEMPLATE = Path(__file__).resolve().parents[2] / "targets" / "_template"
@@ -147,8 +148,7 @@ def download_flag_problems(text: str, prefetched=()) -> List[str]:
         problem = refused_option(match.group(1), match.group(2))
         if problem:
             option = re.sub(r"[\s\"']", "", match.group(0))  # as cmake reads it: -DNAME=VALUE
-            problems.append(f"{option} would let llama.cpp download while it is built ({problem}); builds have "
-                            "no network: leave it out")
+            problems.append(say("module.flag.download", option=option, why=problem))
     return problems
 
 
@@ -166,14 +166,12 @@ def cmake_flag_problems(words, prefetched=()) -> List[str]:
         if v.verdict != "refused":
             continue
         if v.words[0].startswith(CMAKE_SCRIPT_FLAGS):
-            out.append(f"{v.words[0]} makes CMake run a CMake script (-C, -P), which can switch on any llama.cpp "
-                       "option; leave it out")
+            out.append(say("module.flag.script", option=v.words[0]))
         elif v.kind == "download":
             value = v.word.partition("=")[2]
-            out.append(f"{v.word} would let llama.cpp download while it is built "
-                       f"({refused_option(v.name, value) or v.reason}); builds have no network: leave it out")
+            out.append(say("module.flag.download", option=v.word, why=refused_option(v.name, value) or v.reason))
         else:
-            out.append(f"{v.word} is not allowed in a module's CMake flags ({v.reason}); leave it out")
+            out.append(say("module.flag.refused", option=v.word, why=v.reason))
     return out
 
 
@@ -198,7 +196,7 @@ def flag_line_problems(line: str) -> List[str]:
         return []
     words = [w for w in m.group(2).split() if "$" not in w and "`" not in w]
     from orchestrator.runtime.build.recipe import cmake_flag_verdicts
-    return [f"{v.word} is not allowed in a module's CMake flags ({v.reason}); leave it out"
+    return [say("module.flag.refused", option=v.word, why=v.reason)
             for v in cmake_flag_verdicts(words, context="module") if v.verdict == "refused" and v.kind != "download"]
 
 
@@ -265,8 +263,7 @@ def soft_cap_warnings(data: Dict[str, Any]) -> List[str]:
     for key, cap in SOFT_CAPS.items():
         n = len(data.get(key) or [])
         if n > cap:
-            out.append(f"{key}: {n} entries, more than the usual {cap}. Every entry adds software from outside the "
-                       "framework to the image build; approving overrides this soft limit.")
+            out.append(say("module.fact.soft_cap", field=key, count=n, cap=cap))
     return out
 
 
@@ -277,17 +274,18 @@ def vendor_fact_lines(data: Dict[str, Any]) -> List[str]:
     for s in data.get("package_sources") or []:
         s = s.model_dump() if hasattr(s, "model_dump") else dict(s)
         components = s.get("components") or []
-        lines.append(f"Vendor apt source: {s.get('url')} {s.get('suite')} "
-                     f"{' '.join(components) if isinstance(components, list) else components}; signing key "
-                     f"{s.get('signed_by_url')}, fingerprint {s.get('signed_by_fingerprint')}")
+        lines.append(say("module.fact.apt", url=s.get('url'), suite=s.get('suite'),
+                         components=' '.join(components) if isinstance(components, list) else components,
+                         key_url=s.get('signed_by_url'), fingerprint=s.get('signed_by_fingerprint')))
     pips = data.get("pip_packages") or []
     if pips:
-        lines.append(f"pip packages from {data.get('pip_index_url') or 'PyPI'}: {', '.join(map(str, pips))}")
+        lines.append(say("module.fact.pip", index=data.get('pip_index_url') or 'PyPI',
+                         packages=', '.join(map(str, pips))))
     for d in data.get("pinned_downloads") or []:
         d = d.model_dump() if hasattr(d, "model_dump") else dict(d)
-        lines.append(f"Download into {VENDOR_DIR}/{d.get('name')}: {d.get('url')}, {d.get('size_bytes')} bytes, "
-                     f"sha256 {d.get('sha256')}")
-    return lines + [f"WARNING: {w}" for w in soft_cap_warnings(data)]
+        lines.append(say("module.fact.download", folder=VENDOR_DIR, name=d.get('name'), url=d.get('url'),
+                         size=d.get('size_bytes'), sha256=d.get('sha256')))
+    return lines + [say("module.fact.warning", text=w) for w in soft_cap_warnings(data)]
 
 
 def format_fact_lines(data: Dict[str, Any]) -> List[str]:
@@ -301,14 +299,15 @@ def format_fact_lines(data: Dict[str, Any]) -> List[str]:
     lines = []
     for f in values:
         conv = f["converter"]
-        libs = "; ".join(f"{lib['name']} {lib['version']} ("
-                         + ("passed on in the package" if lib.get("redistributable") else
-                            f"not passed on: fetched from {lib.get('source_url')}") + ")"
-                         for lib in f.get("runtime_libraries") or []) or "none"
-        vendor = ", ".join(f"{v['name']} from {v['url']}" for v in f.get("vendor_files") or [])
-        lines.append(f"{f['id']} ({f['label']}): converter {conv['command']} {' '.join(conv.get('args') or [])}".rstrip()
-                     + f"; input {', '.join(f['input'])}; types {', '.join(f['quantizations'])}; runtime libraries "
-                     f"{libs}" + (f"; vendor files not passed on: {vendor}" if vendor else ""))
+        libs = joined([say("module.fact.lib", name=lib["name"], version=lib["version"]) if lib.get("redistributable")
+                       else say("module.fact.lib_fetched", name=lib["name"], version=lib["version"],
+                                url=lib.get("source_url")) for lib in f.get("runtime_libraries") or []], by="semicolon")
+        vendor = joined([say("module.fact.vendor", name=v["name"], url=v["url"])
+                         for v in f.get("vendor_files") or []], by="comma")
+        line = say("module.fact.format", id=f["id"], label=f["label"],
+                   converter=" ".join([conv["command"], *(conv.get("args") or [])]), input=", ".join(f["input"]),
+                   types=", ".join(f["quantizations"]), libraries=libs or say("module.fact.none"))
+        lines.append(joined([line, say("module.fact.vendor_files", files=vendor)], by="semicolon") if vendor else line)
     return lines
 
 
@@ -322,15 +321,15 @@ def _validate_vendor_fields(data: Dict[str, Any], out: Dict[str, Any], problems:
         components = components.split() if isinstance(components, str) else [str(c).strip() for c in components]
         where = f"package_sources[{i}]"
         if not _https(entry.get("url")):
-            problems.append(f"{where}.url: an https address of an apt repository")
+            problems.append(say("module.def.apt_url", where=where))
         if not APT_SUITE_RE.fullmatch(str(entry.get("suite", ""))):
-            problems.append(f"{where}.suite: a plain suite name such as bookworm or jammy")
+            problems.append(say("module.def.apt_suite", where=where))
         if not components or len(components) > 10 or not all(APT_COMPONENT_RE.fullmatch(c) for c in components):
-            problems.append(f"{where}.components: 1 to 10 plain component names such as main")
+            problems.append(say("module.def.apt_components", where=where))
         if not _https(entry.get("signed_by_url")):
-            problems.append(f"{where}.signed_by_url: the https address of the repository's signing key")
+            problems.append(say("module.def.apt_key", where=where))
         if not FINGERPRINT_RE.fullmatch(fingerprint):
-            problems.append(f"{where}.signed_by_fingerprint: the key's full fingerprint, 40 hex characters")
+            problems.append(say("module.def.apt_fingerprint", where=where))
         sources.append({"url": entry.get("url"), "suite": entry.get("suite"), "components": components,
                         "signed_by_url": entry.get("signed_by_url"), "signed_by_fingerprint": fingerprint})
     out["package_sources"] = sources
@@ -339,16 +338,15 @@ def _validate_vendor_fields(data: Dict[str, Any], out: Dict[str, Any], problems:
     for p in pips:
         m = PIP_REQUIREMENT_RE.fullmatch(p)
         if not m:
-            problems.append(f"pip_packages: '{p[:80]}' must be pinned exactly as name==version")
+            problems.append(say("module.def.pip_pin", package=p[:80]))
         elif _LLAMA_PACKAGE.search(m.group(1)):
-            problems.append(f"pip_packages: '{m.group(1)}' is llama.cpp; targets build llama.cpp from source with the "
-                            "shared recipe")
+            problems.append(say("module.def.pip_llama", package=m.group(1)))
     out["pip_packages"] = pips
     index = str(data.get("pip_index_url") or "").strip()
     if index and not _https(index):
-        problems.append("pip_index_url: one https address of a Python package index")
+        problems.append(say("module.def.pip_index"))
     elif index and download_finding(index, ""):
-        problems.append(f"pip_index_url: {download_finding(index, '')}")
+        problems.append(say("module.at", where="pip_index_url", why=download_finding(index, "")))
     out["pip_index_url"] = index
 
     downloads, names = [], set()
@@ -359,16 +357,16 @@ def _validate_vendor_fields(data: Dict[str, Any], out: Dict[str, Any], problems:
         sha = str(entry.get("sha256", "")).strip().lower()
         size = entry.get("size_bytes")
         if not _https(url):
-            problems.append(f"{where}.url: an https address")
+            problems.append(say("module.def.download_url", where=where))
         if not DOWNLOAD_NAME_RE.fullmatch(name) or name in names:
-            problems.append(f"{where}.name: a unique plain file name (letters, digits, '.', '_', '-')")
+            problems.append(say("module.def.download_name", where=where))
         if not SHA256_RE.fullmatch(sha):
-            problems.append(f"{where}.sha256: the file's sha256, 64 hex characters")
+            problems.append(say("module.def.download_sha", where=where))
         if isinstance(size, bool) or not isinstance(size, int) or not 0 < size < MAX_DOWNLOAD_BYTES:
-            problems.append(f"{where}.size_bytes: the file's exact size in bytes")
+            problems.append(say("module.def.download_size", where=where))
         finding = download_finding(str(url or ""), name)
         if finding:
-            problems.append(f"{where}: {finding}")
+            problems.append(say("module.at", where=where, why=finding))
         names.add(name)
         downloads.append({"url": url, "name": name, "sha256": sha, "size_bytes": size})
     out["pinned_downloads"] = downloads
@@ -377,24 +375,24 @@ def _validate_vendor_fields(data: Dict[str, Any], out: Dict[str, Any], problems:
     assumptions = [assumptions] if isinstance(assumptions, str) else list(assumptions)
     cleaned = [" ".join(str(a).split()) for a in assumptions if str(a).strip()]
     if len(cleaned) > 10:
-        problems.append("assumptions: at most 10 entries")
+        problems.append(say("module.def.assumptions"))
     if any(len(a) > TEXT_FIELD_LIMITS["assumptions"] or _CONTROL_CHARS.search(a) for a in cleaned):
-        problems.append("assumptions: each at most 300 printable characters")
+        problems.append(say("module.def.assumption"))
     out["assumptions"] = cleaned
     reason = " ".join(str(data.get("base_image_reason") or "").split())
     if len(reason) > TEXT_FIELD_LIMITS["base_image_reason"]:
-        problems.append("base_image_reason: at most 1000 characters")
+        problems.append(say("module.def.image_reason"))
     out["base_image_reason"] = reason
     provenance = data.get("provenance")
     if provenance not in (None, "", "ai-generated"):
-        problems.append("provenance: only 'ai-generated' (set by the framework)")
+        problems.append(say("module.def.provenance"))
     out["provenance"] = provenance or None
 
 
 def _q(value: str) -> str:
     """A validated value in single quotes (the regexes above already keep quotes and shell characters out)."""
     if "'" in value:
-        raise ValueError("a quoted value contains a quote")
+        raise ValueError(say("module.gen.quote"))
     return f"'{value}'"
 
 
@@ -427,13 +425,10 @@ def cuda_opt_in_problem(base_os: str) -> Optional[str]:
     releases = _catalog_ubuntu_releases()
     if match and match.group(2) in releases:
         return None
-    known = ", ".join(releases) if releases else "none: the runtime catalogue cannot be read"
+    known = ", ".join(releases) if releases else say("module.def.cuda_none")
     if match:
-        return (f"base_os: the runtime catalogue pins no Ubuntu {match.group(2)} base for the runtime stage of this "
-                f"NVIDIA image (Ubuntu releases it pins: {known})")
-    return ("base_os: a prebuilt NVIDIA image is an opt-in for the GPU template and must be an "
-            "nvidia/cuda:<X.Y.Z>-devel-ubuntu<YY.MM> image pinned by digest, on an Ubuntu release the runtime "
-            f"catalogue pins ({known}); without it CUDA comes from NVIDIA's pinned redist archives")
+        return say("module.def.cuda_release", release=match.group(2), known=known)
+    return say("module.def.cuda_image", known=known)
 
 
 def vendor_blocks(data: Dict[str, Any]) -> Dict[str, str]:
@@ -529,7 +524,7 @@ def _with_dependencies(data: Dict[str, Any], problems: List[str]) -> Any:
         try:
             raw = yaml.safe_load(raw) if raw.strip() else None
         except yaml.YAMLError as e:
-            problems.append(f"dependencies: not valid YAML or JSON ({str(e).splitlines()[0][:200]})")
+            problems.append(say("module.yaml", where="dependencies", why=str(e).splitlines()[0][:200]))
             return data, []
         if isinstance(raw, dict) and "dependencies" in raw:
             raw = raw["dependencies"]   # a template_variables block
@@ -538,7 +533,7 @@ def _with_dependencies(data: Dict[str, Any], problems: List[str]) -> Any:
     try:
         entries = deps.entries_of(list(raw) if isinstance(raw, (list, tuple)) else [raw])
     except ValueError as e:
-        problems.append(str(e)[:300])
+        problems.append(said_of(e))
         return data, []
     merged = deps.merge_into(data, deps.install_plan(entries))
     return merged, [entry_values(e) for e in entries]
@@ -559,31 +554,30 @@ def validate_module_data(data: Dict[str, Any]) -> Dict[str, Any]:
 
     name = str(data.get("module_name", "")).strip()
     if not MODULE_NAME_RE.fullmatch(name):
-        problems.append("module_name: letters, digits, space, '_', '.', '-' only (max 64), starting with a letter or digit")
+        problems.append(say("module.def.name"))
     elif not module_slug(name) or module_slug(name).startswith("_"):
-        problems.append("module_name: does not give a usable folder name")
+        problems.append(say("module.def.name_folder"))
     out["module_name"] = name
 
     arch = str(data.get("architecture", "aarch64")).strip()
     if arch not in ARCHITECTURES:
-        problems.append(f"architecture: one of {', '.join(ARCHITECTURES)}")
+        problems.append(say("module.def.architecture", known=', '.join(ARCHITECTURES)))
     out["architecture"] = arch
 
     sdk = str(data.get("sdk", "none") or "none").strip()
     if not SDK_RE.fullmatch(sdk):
-        problems.append("sdk: short plain name expected")
+        problems.append(say("module.def.sdk"))
     out["sdk"] = sdk
 
     base_os = str(data.get("base_os", "debian:bookworm-slim") or "debian:bookworm-slim").strip()
     if not IMAGE_RE.fullmatch(base_os):
-        problems.append("base_os: not a valid image reference")
+        problems.append(say("module.def.image"))
     elif "@sha256:" not in base_os and not base_os.startswith(TRUSTED_IMAGE_PREFIXES):
-        problems.append(f"base_os: '{base_os}' must be pinned by digest (image@sha256:...) unless it is an official base image")
+        problems.append(say("module.def.image_pin", image=base_os))
     elif base_os.startswith("nvidia/cuda:") and (opt_in_problem := cuda_opt_in_problem(base_os)):
         problems.append(opt_in_problem)
     elif is_prebuilt_llama_image(base_os):
-        problems.append(f"base_os: '{base_os}' is a prebuilt llama.cpp image; targets build llama.cpp from source "
-                        "with the shared recipe")
+        problems.append(say("module.def.image_llama", image=base_os))
     out["base_os"] = base_os
 
     packages = data.get("packages", [])
@@ -592,7 +586,7 @@ def validate_module_data(data: Dict[str, Any]) -> Dict[str, Any]:
     packages = [str(p).strip() for p in packages if str(p).strip()]
     bad = [p for p in packages if not DEB_PACKAGE_RE.fullmatch(p)]
     if bad:
-        problems.append(f"packages: invalid Debian package names: {', '.join(bad[:5])}")
+        problems.append(say("module.def.packages", names=', '.join(bad[:5])))
     out["packages"] = packages
 
     for key in ("cpu_flags", "cmake_flags"):
@@ -607,28 +601,28 @@ def validate_module_data(data: Dict[str, Any]) -> Dict[str, Any]:
             # when it is built (Core/module_flags.py).
             bad = [t for t in tokens if not CMAKE_WORD_RE.fullmatch(t)]
             if bad:
-                problems.append(f"cmake_flags: only plain CMake options like -DGGML_CUDA=ON: {', '.join(bad[:5])}")
+                problems.append(say("module.def.cmake_words", words=', '.join(bad[:5])))
             else:
                 # an option whose dependency the framework fetches before the build (runtime/build/deps.py) is no
                 # download inside the build
                 from orchestrator.runtime.build.deps import DEPENDENCIES
-                problems += [f"cmake_flags: {problem}" for problem in cmake_flag_problems(tokens, tuple(DEPENDENCIES))]
+                problems += _at("cmake_flags", cmake_flag_problems(tokens, tuple(DEPENDENCIES)))
         else:
             bad = [t for t in tokens if not FLAG_RE.fullmatch(t)]
             if bad:
-                problems.append(f"{key}: only plain compiler/CMake options like -mcpu=cortex-a76 or -DGGML_CUDA=ON: {', '.join(bad[:5])}")
+                problems.append(say("module.def.flags", field=key, words=', '.join(bad[:5])))
         out[key] = " ".join(tokens)
 
     boards = data.get("supported_boards") or []
     boards = [str(b).strip() for b in ([boards] if isinstance(boards, str) else boards) if str(b).strip()]
     bad = [b for b in boards if not MODULE_NAME_RE.fullmatch(b) or not module_slug(b)]
     if bad:
-        problems.append(f"supported_boards: plain names only (letters, digits, space, '_', '.', '-'): {', '.join(bad[:5])}")
+        problems.append(say("module.def.boards", names=', '.join(bad[:5])))
     out["supported_boards"] = boards
 
     detection = str(data.get("detection_commands", "lscpu") or "lscpu")
     if not DETECTION_RE.fullmatch(detection):
-        problems.append("detection_commands: a single simple command line expected")
+        problems.append(say("module.def.detection"))
     out["detection_commands"] = detection
 
     for key in ("setup_commands", "quantization_logic", "packaging_commands"):
@@ -636,16 +630,16 @@ def validate_module_data(data: Dict[str, Any]) -> Dict[str, Any]:
             continue
         code = str(data.get(key))
         if _CONTROL_CHARS.search(code):
-            problems.append(f"{key}: contains control characters")
+            problems.append(say("module.def.control", field=key))
         for pattern, reason in SHELL_DENY_PATTERNS:
             if pattern.search(code):
-                problems.append(f"{key}: not allowed, {reason}")
+                problems.append(say("module.def.not_allowed", field=key, why=say(reason)))
         out[key] = code
 
     _validate_vendor_fields(data, out, problems)
     out["formats"] = _validate_formats(data.get("formats"), problems)
     if problems:
-        raise ValueError("Invalid module definition:\n- " + "\n- ".join(problems))
+        raise ValueError(say("module.def.invalid", problems=bullets(problems)))
     return out
 
 
@@ -669,6 +663,11 @@ def _strings(value) -> Iterable[str]:
         yield value
 
 
+def _at(where: str, problems: Iterable[str]) -> List[str]:
+    """Each problem with the place it is in."""
+    return [say("module.at", where=where, why=problem) for problem in problems]
+
+
 def format_problems(formats: Any) -> tuple:
     """(the formats as validated plain values, the problems): the schema of the template's variables, then the checks
     of today's fields on every value (control characters, the shell deny patterns)."""
@@ -680,16 +679,16 @@ def format_problems(formats: Any) -> tuple:
     except ValidationError as e:
         for err in e.errors()[:10]:
             where = ".".join(str(part) for part in err.get("loc", ()))
-            problems.append(f"{where or 'formats'}: {err.get('msg', 'invalid')}"[:300])
+            problems.append(say("module.at", where=where or "formats", why=checked(err)))
         return [], problems
     except ValueError as e:
-        return [], [str(e)[:300]]
+        return [], [said_of(e)]
     values = [f.model_dump(exclude_none=True) for f in variables.formats]
     for value in values:
         for text in _strings(value):
             if _CONTROL_CHARS.search(text):
-                problems.append(f"formats ({value['id']}): contains control characters")
-            problems += [f"formats ({value['id']}): '{text[:60]}' is not allowed, {reason}"
+                problems.append(say("module.def.format_control", id=value['id']))
+            problems += [say("module.def.format_word", id=value["id"], word=text[:60], why=say(reason))
                          for pattern, reason in SHELL_DENY_PATTERNS if pattern.search(text)]
     return values, problems
 
@@ -702,8 +701,7 @@ def source_image_problems(images: Any) -> tuple:
     if images in (None, []):
         return [], []
     if not isinstance(images, list):
-        return [], ["source_images: a list of images, each with image (name@sha256:DIGEST) or archive (the sha256 "
-                    "of the file it is published as), files and optional platform and licence_url"]
+        return [], [say("module.def.source_images")]
     values, problems = [], []
     for n, entry in enumerate(images):
         try:
@@ -711,10 +709,11 @@ def source_image_problems(images: Any) -> tuple:
         except ValidationError as e:
             for err in e.errors()[:5]:
                 where = ".".join(str(part) for part in err.get("loc", ()))
-                problems.append(f"source_images[{n}]{'.' + where if where else ''}: {err.get('msg', 'invalid')}"[:300])
+                problems.append(say("module.at", where=f"source_images[{n}]{'.' + where if where else ''}",
+                                    why=checked(err)))
     dests = [f["dest"] for v in values for f in v["files"]]
     if len(set(dests)) != len(dests):
-        problems.append("source_images: each dest once")
+        problems.append(say("module.def.source_dest"))
     return values, problems
 
 
@@ -729,7 +728,7 @@ def parse_formats(value: Any) -> List[Any]:
         try:
             value = yaml.safe_load(value)
         except yaml.YAMLError as e:
-            raise ValueError(f"formats: not valid YAML or JSON ({str(e).splitlines()[0][:200]})") from None
+            raise ValueError(say("module.yaml", where="formats", why=str(e).splitlines()[0][:200])) from None
     if isinstance(value, dict) and "formats" in value:
         value = value["formats"]   # a template_variables block
     if value is None:
@@ -737,7 +736,7 @@ def parse_formats(value: Any) -> List[Any]:
     if isinstance(value, (str, dict)):
         value = [value]
     if not isinstance(value, list):
-        raise ValueError("formats: a list of formats, each its values or a preset name (gguf, rknn, rkllm)")
+        raise ValueError(say("module.def.formats"))
     return proposal_formats(value)
 
 
@@ -754,7 +753,7 @@ def _validate_formats(formats: Any, problems: List[str]) -> List[Dict[str, Any]]
     try:
         formats = parse_formats(formats)
     except ValueError as e:
-        problems.append(str(e))
+        problems.append(said_of(e))
         return []
     if not formats:
         return []
@@ -811,8 +810,7 @@ def template_variable_problems(root: Path) -> List[str]:
         return []
     if not isinstance(record, dict) or record.get("schema_version", 1) != 1 or \
             set(record) - {"schema_version", "formats", "source_images", "dependencies"}:
-        return ["target.yml: template_variables holds schema_version 1, formats and optionally source_images and "
-                "dependencies"]
+        return [say("module.folder.variables")]
     values, problems = format_problems(record.get("formats") or [])
     problems += source_image_problems(record.get("source_images"))[1]
     if record.get("dependencies"):
@@ -820,27 +818,26 @@ def template_variable_problems(root: Path) -> List[str]:
         try:
             target_dependencies.entries_of(record)
         except ValueError as e:
-            problems.append(str(e)[:300])
-    problems = [f"target.yml: template_variables: {p}" for p in problems]
+            problems.append(said_of(e))
+    problems = _at("target.yml: template_variables", problems)
     if not values:
-        return problems or ["target.yml: template_variables declares no format"]
+        return problems or [say("module.folder.no_format")]
     try:
         text = (root / "modules" / "config_module.sh").read_text(encoding="utf-8")
     except OSError:
         text = ""
     begin, end = text.find(FORMATS_BEGIN), text.find(FORMATS_END)
     if begin < 0 or end < begin or text[begin:end + len(FORMATS_END)] != render_formats(values):
-        problems.append("modules/config_module.sh: the block of the template variables is not what target.yml's "
-                        "template_variables declare (change the variables, never the block)")
+        problems.append(say("module.folder.block"))
     caps = (meta.get("capabilities") or {}).get("formats") if isinstance(meta.get("capabilities"), dict) else None
     missing = [f["id"] for f in values if not isinstance(caps, dict) or f["id"] not in caps]
     if missing:
-        problems.append(f"target.yml: the capabilities have no format {', '.join(missing)} of the template variables")
+        problems.append(say("module.folder.caps_format", formats=', '.join(missing)))
     for f in values:
         command = f["converter"]["command"]
         if command != BUILTIN_CONVERTER and command.startswith(("modules/", "scripts/")) and \
                 not (root / command).is_file():
-            problems.append(f"target.yml: the converter {command} of the format {f['id']} is not in the target folder")
+            problems.append(say("module.folder.converter", program=command, format=f['id']))
     return problems
 
 
@@ -931,7 +928,8 @@ def check_shell_syntax(root: Path) -> List[str]:
     for script in sorted(Path(root).rglob("*.sh")):
         result = subprocess.run([bash, "-n", str(script)], capture_output=True, text=True)
         if result.returncode != 0:
-            errors.append(f"{script.relative_to(root).as_posix()}: shell syntax error: {result.stderr.strip()}")
+            errors.append(say("module.folder.shell", file=script.relative_to(root).as_posix(),
+                              why=result.stderr.strip()))
     return errors
 
 
@@ -976,6 +974,16 @@ def _template_dockerfile_lines(template_dir: Path) -> set:
     return known
 
 
+def _first_reason(error: Exception) -> str:
+    """The first reason of a schema error with its place, or the first line of any other error."""
+    from pydantic import ValidationError
+    if isinstance(error, ValidationError):
+        first = error.errors()[0]
+        where = ".".join(str(part) for part in first.get("loc", ()))
+        return say("module.at", where=where, why=checked(first)) if where else checked(first)
+    return str(error).splitlines()[0][:200] if str(error) else type(error).__name__
+
+
 def validate_target_folder(root: Path, template_dir: Path = SHIPPED_TEMPLATE) -> List[str]:
     """Problems of a target folder that others will build (empty: none): target.yml with valid capabilities (and a
     valid runtime: block if it has one), every Dockerfile FROM pinned by digest unless it is an official base image
@@ -994,19 +1002,19 @@ def validate_target_folder(root: Path, template_dir: Path = SHIPPED_TEMPLATE) ->
         meta = yaml.safe_load((root / "target.yml").read_text(encoding="utf-8"))
         TargetCapabilities.model_validate((meta or {}).get("capabilities"))
     except FileNotFoundError:
-        problems.append("target.yml: missing")
+        problems.append(say("module.folder.no_target"))
     except Exception as e:  # YAML error, not a mapping, invalid capabilities
-        problems.append(f"target.yml: no valid capabilities block ({str(e).splitlines()[0][:200]})")
+        problems.append(say("module.folder.caps", why=_first_reason(e)))
     if isinstance(meta, dict) and meta.get("runtime") is not None:
         try:
             TargetRuntime.model_validate(meta["runtime"])
         except Exception as e:
-            problems.append(f"target.yml: invalid runtime block ({str(e).splitlines()[0][:200]})")
+            problems.append(say("module.folder.runtime", why=_first_reason(e)))
     for path in sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink()):
         rel = path.relative_to(root).as_posix()
         data = path.read_bytes()
         if b"\0" in data:
-            problems.append(f"{rel}: binary file (packs carry text only)")
+            problems.append(say("module.folder.binary", file=rel))
             continue
         lines = data.decode("utf-8", errors="replace").splitlines()
         if path.name.lower().startswith("dockerfile"):  # the builder also takes a lowercase 'dockerfile'
@@ -1019,7 +1027,7 @@ def validate_target_folder(root: Path, template_dir: Path = SHIPPED_TEMPLATE) ->
                 for label, image in refs:
                     if image.lower() not in stages and not image.isdigit() and (not IMAGE_RE.fullmatch(image) or (
                             "@sha256:" not in image and not image.startswith(TRUSTED_IMAGE_PREFIXES))):
-                        problems.append(f"{rel}: {label}{image} must be pinned by digest (image@sha256:...)")
+                        problems.append(say("module.folder.pin", file=rel, kind=label, image=image))
                 if m and m.group(2):
                     stages.add(m.group(2).lower())
             # no llama.cpp option that downloads in a line the shipped template Dockerfiles do not have (their own
@@ -1028,29 +1036,32 @@ def validate_target_folder(root: Path, template_dir: Path = SHIPPED_TEMPLATE) ->
             for number, line in enumerate(lines, 1):
                 if line in known or line.lstrip().startswith("#"):
                     continue
-                problems += [f"{rel}:{number}: not allowed, {problem}" for problem in download_flag_problems(line)]
-                problems += [f"{rel}:{number}: not allowed, {problem}" for problem in flag_line_problems(line)]
+                problems += [say("module.at_line", file=rel, line=number, why=problem)
+                             for problem in download_flag_problems(line)]
+                problems += [say("module.at_line", file=rel, line=number, why=problem)
+                             for problem in flag_line_problems(line)]
         elif path.suffix == ".sh":
             template = template_dir / rel
             known = set(template.read_text(encoding="utf-8", errors="replace").splitlines()) if template.is_file() else set()
             for number, line in enumerate(lines, 1):
                 if line in known:
                     continue
-                problems += [f"{rel}:{number}: not allowed, {reason}" for pattern, reason in SHELL_DENY_PATTERNS
-                             if pattern.search(line)]
+                problems += [say("module.at_line", file=rel, line=number, why=say(reason))
+                             for pattern, reason in SHELL_DENY_PATTERNS if pattern.search(line)]
                 # the module's CMake flags (CMAKE_OPTIONS of config_module.sh: an option whose dependency the
                 # framework fetches before the build is no download there) and any cmake call of its scripts
                 fetched = _FETCHED_DEPENDENCIES() if _FLAG_LINE_RE.match(line) else ()
-                problems += [f"{rel}:{number}: not allowed, {problem}"
+                problems += [say("module.at_line", file=rel, line=number, why=problem)
                              for problem in download_flag_problems(line, fetched)]
-                problems += [f"{rel}:{number}: not allowed, {problem}" for problem in flag_line_problems(line)]
+                problems += [say("module.at_line", file=rel, line=number, why=problem)
+                             for problem in flag_line_problems(line)]
     # the stage order of target.yml (stages: block, fixed slots) as the framework's runner takes it, for both jobs
     from orchestrator.Core.runtime_layer import stage_order
     if (root / "target.yml").is_file():
         problems += [p for p in stage_order(root)[1] if p not in problems]
     problems += scan_target_folder(root, skip=(KNOWLEDGE_SNAPSHOT,))
     problems += template_variable_problems(root)
-    problems += [f"template placeholder left: {p}" for p in _leftover_placeholders(root)]
+    problems += [say("module.folder.placeholder", place=p) for p in _leftover_placeholders(root)]
     return problems + check_shell_syntax(root)
 
 
@@ -1187,13 +1198,12 @@ class ModuleGenerator:
         targets_root = Path(self.targets_dir).resolve()
         target_dir = (targets_root / slug).resolve()
         if target_dir.parent != targets_root:
-            raise ValueError(f"Module folder '{slug}' would be outside {targets_root}.")
+            raise ValueError(say("module.gen.outside", folder=slug, root=targets_root))
         # Never overwrite or shadow an existing target: names are compared ignoring case and separators ('rockchip'
         # and 'Rock-Chip' must not capture 'Rockchip'), against folder names and target ids.
         taken = target_name_collision([targets_root, *self.other_roots], slug, module_name)
         if taken:
-            raise ValueError(f"A target named '{taken}' already exists, and '{module_name}' would read the same "
-                             "(names are compared ignoring case and separators); choose another module name.")
+            raise ValueError(say("module.gen.taken", taken=taken, name=module_name))
         
         self.logger.info(f"Generating new target module: '{module_name}' at {target_dir}")
         
@@ -1254,7 +1264,7 @@ class ModuleGenerator:
             problems += self._base_problems(target_dir, effective_base(data, self.template_dir))
             problems += [p for p in self._missing_helpers(data) if p not in problems]
             if problems:
-                raise ValueError("The generated module is not usable:\n- " + "\n- ".join(problems[:20]))
+                raise ValueError(say("module.gen.unusable", problems=bullets(problems[:20])))
             
             # 8. The values private to this computer (the setup commands' and the quantization logic's paths, addresses,
             # key files and passwords) are in the person's own file, never in this module (DESIGN: the wizard's local
@@ -1319,8 +1329,8 @@ class ModuleGenerator:
     def _missing_helpers(self, data: Dict[str, Any]) -> List[str]:
         """A converter of the target folder that the template does not have: the generator writes no stage code, so
         such a converter is refused (a program of the build image is named by its path instead)."""
-        return [f"formats: the converter {rel} is not a helper of the template (name a program of the build image "
-                "by its absolute path)" for rel in self._helper_files(data) if not (self.template_dir / rel).is_file()]
+        return [say("module.gen.helper", program=rel) for rel in self._helper_files(data)
+                if not (self.template_dir / rel).is_file()]
 
     @staticmethod
     def _base_problems(target_dir: Path, base_os: str) -> List[str]:
@@ -1329,13 +1339,13 @@ class ModuleGenerator:
         try:
             text = (Path(target_dir) / "Dockerfile").read_text(encoding="utf-8")
         except OSError:
-            return ["Dockerfile: missing"]
+            return [say("module.gen.no_dockerfile")]
         for line in text.splitlines():
             m = re.match(r"\s*FROM\s+(?:--platform=\S+\s+)?(\S+)\s+AS\s+builder\s*$", line, re.IGNORECASE)
             if m:
                 return [] if m.group(1) == base_os else [
-                    f"Dockerfile: the builder stage starts from {m.group(1)}, not from the module's base image {base_os}"]
-        return ["Dockerfile: no builder stage"]
+                    say("module.gen.other_base", found=m.group(1), wanted=base_os)]
+        return [say("module.gen.no_builder")]
 
     def _runtime_block(self, data: Dict[str, Any], profile) -> Dict[str, Any]:
         """The runtime: block of the new target.yml (orchestrator/runtime/build/target_runtime.py). A recipe that
@@ -1343,7 +1353,7 @@ class ModuleGenerator:
         from orchestrator.runtime.build.target_runtime import runtime_block
         from orchestrator.runtime.profile import HardwareProfile
         if profile is not None and not isinstance(profile, HardwareProfile):
-            raise ValueError("profile: expected a parsed hardware profile of the target")
+            raise ValueError(say("module.gen.profile"))
         advisory = {"cpu_flags": data.get("cpu_flags", ""), "cmake_flags": data.get("cmake_flags", "")}
         try:
             return runtime_block(profile, architecture=data["architecture"], advisory=advisory)
@@ -1475,7 +1485,7 @@ class ModuleGenerator:
         content, n = re.subn(r"^FROM \S+ AS (builder|runtime)$", lambda m: f"FROM {base_os} AS {m.group(1)}", content,
                              flags=re.MULTILINE)
         if n != 2:
-            raise ValueError("the GPU template has no builder and runtime stage to put the base image into")
+            raise ValueError(say("module.gen.gpu_stages"))
         return content
 
     @staticmethod
@@ -1491,7 +1501,7 @@ class ModuleGenerator:
         match = CUDA_OPT_IN_RE.fullmatch(base_os)
         runtime = _catalog_base(f"ubuntu-{match.group(2)}") if match else None
         if match is None or runtime is None:
-            raise ValueError("the runtime catalogue has no pinned base of the Ubuntu release of this NVIDIA image")
+            raise ValueError(say("module.gen.gpu_base"))
         content, stages = re.subn(r"^FROM \S+ AS builder$", f"FROM {base_os} AS builder", content, count=1,
                                   flags=re.MULTILINE)
         content, runtimes = re.subn(r"^FROM \S+ AS runtime$", f"FROM {runtime} AS runtime", content, count=1,
@@ -1501,8 +1511,7 @@ class ModuleGenerator:
         content, versions = re.subn(r"^ARG CUDA_VERSION=\S+$", f"ARG CUDA_VERSION={match.group(1)}", content, count=1,
                                     flags=re.MULTILINE)
         if (stages, runtimes, sources, versions) != (1, 1, 1, 1):
-            raise ValueError("the GPU template has no builder and runtime stage, CUDA_SOURCE or CUDA_VERSION to switch "
-                             "to the prebuilt image")
+            raise ValueError(say("module.gen.gpu_switch"))
         return content
 
     def _update_yaml_config(self, template_content: str, dst: Path, data: Dict[str, Any]):

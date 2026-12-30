@@ -29,6 +29,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
+from orchestrator.utils.said import said_of, say
+
 API = "https://api.github.com"
 API_VERSION = "2022-11-28"
 QUERY_LIMIT = 256            # GitHub's cap on a search query
@@ -84,9 +86,9 @@ def _requests_http(method: str, url: str, headers: Dict[str, str], body: Optiona
         data = response.raw.read(READ_CAP + 1, decode_content=True)
         response.close()
         if len(data) > READ_CAP:
-            raise UpstreamError("GitHub's answer is larger than the framework reads.")
+            raise UpstreamError(say("github.answer.large"))
         return Answer(response.status_code, {k.lower(): v for k, v in response.headers.items()}, data)
-    raise UpstreamError("GitHub moved the call more than twice.")
+    raise UpstreamError(say("github.moved"))
 
 
 # --- the repositories of the manifest ---------------------------------------------------------------------------------
@@ -112,7 +114,7 @@ def resolve(repository: str, repositories: Optional[Dict[str, Any]] = None) -> s
         entry = pm.entry(wanted)
         key = pm.repo_key(entry.repository) if entry is not None else ""
     if not key or key not in known:
-        raise UpstreamError(f"'{wanted[:100]}' is no GitHub repository of the manifest; only those are read.",
+        raise UpstreamError(say("github.not_in_manifest", name=wanted[:100]),
                             code="invalid_input")
     return key
 
@@ -261,7 +263,7 @@ class GitHubReader:
                 sent = send(self.secrets, self.secret, method, url, request=own, headers=headers, body=data,
                             limit=READ_CAP)
             except SendFailed as e:
-                raise UpstreamError(f"The call through the store service failed: {e}") from None
+                raise UpstreamError(say("github.service", why=said_of(e))) from None
             if sent is None:   # the secret went away: GitHub's anonymous limits
                 return self.http(method, url, headers, data)
             location = sent.headers.get("location", "")
@@ -269,7 +271,7 @@ class GitHubReader:
                 url = location   # a renamed repository: GitHub moves the call within its API
                 continue
             return Answer(sent.status, sent.headers, sent.body)
-        raise UpstreamError("GitHub moved the call more than twice.")
+        raise UpstreamError(say("github.moved"))
 
     def _call(self, kind: str, method: str, path: str, *, accept: str = "application/vnd.github+json",
               body: Optional[Dict[str, Any]] = None, ok: Tuple[int, ...] = (200,)) -> Answer:
@@ -278,7 +280,7 @@ class GitHubReader:
             until = _LIMITS.get(kind, 0.0)
         if until > now:
             wait = int(until - now) + 1
-            raise UpstreamError(f"GitHub asked to wait; the next call is possible in {wait} seconds.",
+            raise UpstreamError(say("github.wait", seconds=wait),
                                 code="rate_limited", wait=wait)
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = self._headers(accept)
@@ -289,14 +291,14 @@ class GitHubReader:
         except UpstreamError:
             raise
         except Exception as e:  # noqa: BLE001 - the network: said plainly, never retried by itself
-            raise UpstreamError(f"GitHub could not be reached: {type(e).__name__}.") from None
+            raise UpstreamError(say("github.unreachable", error=type(e).__name__)) from None
         if answer.status in (403, 429):
             wait = self._wait_of(answer)
             if wait is not None:
                 with _LIMITS_LOCK:
                     _LIMITS[kind] = self.clock() + wait
-                hint = "" if self.has_token() else " A GitHub token in the key management raises the limit."
-                raise UpstreamError(f"GitHub's limit is reached; it allows the next call in {wait} seconds.{hint}",
+                message = say("github.limit", seconds=wait)
+                raise UpstreamError(message if self.has_token() else say("github.limit.hint", said=message),
                                     code="rate_limited", wait=wait, status=answer.status)
         if answer.status not in ok:
             raise UpstreamError(self._refusal(answer), status=answer.status,
@@ -320,17 +322,18 @@ class GitHubReader:
             message = _text(json.loads(answer.body.decode("utf-8", "replace")).get("message"))
         except (ValueError, AttributeError):
             message = ""
-        named = {401: "the token is wrong, expired or revoked", 403: "GitHub refused it",
-                 404: "it does not exist or is not readable", 422: "GitHub could not take the request"}
-        reason = named.get(answer.status, f"GitHub answered {answer.status}")
-        return f"{reason} (HTTP {answer.status})" + (f": {_cap(message, 200)}" if message else "")
+        reason = say(f"github.http.{answer.status}") if answer.status in (401, 403, 404, 422) else \
+            say("github.http.other", status=answer.status)
+        if message:
+            return say("github.http.message", reason=reason, status=answer.status, message=_cap(message, 200))
+        return say("github.http", reason=reason, status=answer.status)
 
     def _json(self, kind: str, path: str) -> Any:
         answer = self._call(kind, "GET", path)
         try:
             return json.loads(answer.body.decode("utf-8"))
         except ValueError:
-            raise UpstreamError("GitHub's answer is no JSON.") from None
+            raise UpstreamError(say("github.no_json")) from None
 
     # --- reading ---------------------------------------------------------------------------------------------------
 
@@ -338,7 +341,7 @@ class GitHubReader:
                limit: int = 10) -> SearchResult:
         from urllib.parse import quote
         if not repositories:
-            raise UpstreamError("No GitHub repository of the manifest fits the question; name one.",
+            raise UpstreamError(say("github.no_match"),
                                 code="invalid_input")
         qualifiers = []
         if kind != "both":
@@ -456,7 +459,7 @@ def target(framework: Any, repository: str = "", question: str = "") -> Tuple[st
     sent = prepare_question(question, framework) if question else ""
     repos = [resolve(repository)] if repository else repositories_for(sent)
     if not repos:
-        raise UpstreamError("No GitHub repository of the manifest fits the question; name one.", code="invalid_input")
+        raise UpstreamError(say("github.no_match"), code="invalid_input")
     return sent, repos
 
 

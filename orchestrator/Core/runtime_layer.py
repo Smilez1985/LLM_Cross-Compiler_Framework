@@ -61,6 +61,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from orchestrator.Core.build_end import end_folder_state, mounts_keep_owners
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.modes import READ_ONLY, READ_RUN_ONLY, SHARED_READ, SHARED_RUN
+from orchestrator.utils.said import joined, say
 
 SHIPPED_DIR = Path(__file__).resolve().parents[1] / "runtime_layer"
 SCRIPTS = ("tools.sh", "entrypoint.sh", "runner.sh", "stage_user.sh", "stage_env.sh", "cleanup.sh", "tune.sh")
@@ -135,7 +136,7 @@ BUILD_SOURCES: Dict[str, Dict[str, Any]] = {
 # its CI (.github/workflows/release-tools.yml on a tag tools-v<version>): kind "file", named
 # llmcf-setpriv-<version>-<arch> and fetched from this project's releases; util-linux setpriv is C and is only ever
 # built on this computer. While the table holds no such entry (no release yet) the way "fetch" refuses and names the
-# ways that build here (PREBUILT_MISSING). The table is read, never written, here.
+# ways that build here (prebuilt_missing). The table is read, never written, here.
 PREBUILT_TABLE = SHIPPED_DIR / "toolbox" / "prebuilt.json"
 PREBUILT_KINDS = ("deb", "file")
 RELEASES = "https://github.com/Smilez1985/LLM_Cross-Compiler_Framework/releases/download/tools-v"
@@ -182,27 +183,16 @@ def read_prebuilt(path: Path = PREBUILT_TABLE) -> Dict[str, Dict[str, Dict[str, 
 
 
 PREBUILT: Dict[str, Dict[str, Dict[str, str]]] = read_prebuilt()
-PREBUILT_MISSING = ("No release of llmcf-setpriv is pinned for this computer yet (no release yet): a prebuilt setpriv "
-                    "comes only as the framework's own Rust program llmcf-setpriv from a release of this project built "
-                    "by its CI, never as util-linux setpriv. So the way 'fetch' cannot make the runtime layer's tools. "
-                    "Use the way 'build' (setting runtime_layer_toolbox 'build', the default) or 'build-rust': the "
-                    "framework builds busybox and setpriv itself from pinned sources.")
+
+
+def prebuilt_missing() -> str:
+    """Why the way 'fetch' cannot make the tools on this computer, and what can."""
+    return say("imgs.layer.no_prebuilt")
+
 
 # --- Fixed vocabulary of the layer check (what Mojo, the CLI, the GUI, the audit log and an AI read) -----------------
 VERDICTS = ("intact", "missing", "earlier", "changed", "shipped_changed", "no_toolbox", "toolbox_changed")
-VERDICT_TEXT = {
-    "intact": "The framework's runtime layer is intact: every file matches the shipped copy.",
-    "missing": "The framework's runtime layer is not assembled yet; the next build assembles it.",
-    "earlier": "The framework's runtime layer is the one version {version} of the framework assembled ({names} changed "
-               "with the update); the next build assembles it again from the shipped copy.",
-    "changed": "The framework's runtime layer was changed ({names}); builds are refused until it is restored from "
-               "the shipped copy.",
-    "shipped_changed": "The framework's own shipped copy of the runtime layer does not match its manifest ({names}); "
-                       "builds are refused. Install the framework again.",
-    "no_toolbox": "The runtime layer's tools (a static busybox and a static setpriv) are not on this computer yet.",
-    "toolbox_changed": "The runtime layer's tools changed since they were made ({names}); builds are refused until "
-                       "they are made again.",
-}
+# The text of each verdict is imgs.layer.<verdict> (LayerCheck.text)
 RESTORE_WAY = "Mojo Miracle restores it from the shipped copy."
 # The notice of a layer assembled again after an update (a notice, not a question: only the framework's own earlier
 # output is replaced by its current output)
@@ -222,12 +212,7 @@ PRELOAD_WAY_TEXT = ("Without any network, the build's preload brings their sourc
                     "makes the tools from it.")
 OFFLINE_REFUSAL = ("The build is refused: offline mode is on and the runtime layer's tools (a static busybox and a "
                    "static setpriv) are not on this computer yet. " + TOOLBOX_WAY_TEXT + " " + PRELOAD_WAY_TEXT)
-OWN_RUNNER_NOTE = ("This target ships its own stage runner ({names}); it is ignored and the framework's stage runner "
-                   "is used. The target's stage modules, target.yml and Dockerfile stay as they are.")
-END_UNPROTECTED = ("End folder unprotected: this host's mounts keep no owner or mode (Docker Desktop on Windows or "
-                   "macOS, or the build sandbox is off), so the build counts as done by the container's exit status "
-                   "and its inspect check only.")
-END_PROTECTED = "End folder protected: only the stage runner could write the end record."
+OWN_RUNNER_NOTE = "module.runner.own"   # the key of the note, with the runner's files as {names} (utils/said.py)
 
 # The stages and the fixed slots of target.yml (stages:)
 FOUR_STAGES = ("source", "config", "convert", "target")
@@ -243,6 +228,11 @@ TUNE_STAGE = "tune"
 
 class ToolboxMissing(RuntimeError):
     """The toolbox is not here and cannot be made now (offline, or the chosen way failed): the plain reason."""
+
+
+def end_text(protected: bool) -> str:
+    """What the end folder's protection on this host means for a build's end record."""
+    return say("imgs.layer.protected" if protected else "imgs.layer.unprotected")
 
 
 class LayerRefused(WithSteps, RuntimeError):
@@ -271,8 +261,8 @@ class LayerCheck:
 
     @property
     def text(self) -> str:
-        return VERDICT_TEXT[self.verdict].format(names=", ".join(label_names(self.names)) or "-",
-                                                 version=self.version or "-")
+        return say(f"imgs.layer.{self.verdict}", names=joined(label_names(self.names), by="comma") or "-",
+                   version=self.version or "-")
 
     @property
     def notice(self) -> str:
@@ -300,7 +290,7 @@ def label_names(names: List[str]) -> List[str]:
     shown = [n for n in names if n in known]
     others = len([n for n in names if n not in known])
     if others:
-        shown.append("1 other file" if others == 1 else f"{others} other files")
+        shown.append(say("imgs.layer.other") if others == 1 else say("imgs.layer.others", count=others))
     return shown
 
 
@@ -503,13 +493,12 @@ def set_toolbox_way(config: Any, way: str) -> str:
     stays until it is made again; the next build without one uses the chosen way. Returns the way."""
     way = str(way or "").strip().lower()
     if way not in TOOLBOX_WAYS:
-        raise ToolboxWayError(f"'{way}' is no way of making the runtime layer's tools; the ways are "
-                              f"{', '.join(TOOLBOX_WAYS)}.")
+        raise ToolboxWayError(say("imgs.layer.no_way", way=way, ways=", ".join(TOOLBOX_WAYS)))
     before = config.get(TOOLBOX_SETTING, DEFAULT_TOOLBOX_WAY) if callable(getattr(config, "get", None)) else None
     saver = getattr(config, "save_user_config", None)
     if config.set(TOOLBOX_SETTING, way) is False or (callable(saver) and not saver()):
         config.set(TOOLBOX_SETTING, before)   # the setting stays as it was, also in this program
-        raise ToolboxWayError("The choice could not be saved in the framework's settings; it stays as it was.")
+        raise ToolboxWayError(say("imgs.layer.not_saved"))
     return way
 
 
@@ -615,7 +604,7 @@ def _make_toolbox(cache_dir: Path, way: str, fetch: Optional[Callable[[str], byt
             if missing:
                 # nothing is fetched while a tool has no pinned entry: the way "fetch" is all or nothing, and
                 # "build" is named (never a silent switch to the other way)
-                raise ToolboxMissing(PREBUILT_MISSING if "setpriv" in missing else
+                raise ToolboxMissing(prebuilt_missing() if "setpriv" in missing else
                                      f"No prebuilt {', '.join(missing)} is pinned for this computer. " +
                                      TOOLBOX_WAY_TEXT)
             for tool in TOOLS:
@@ -858,10 +847,10 @@ def assemble(cache_dir: Path) -> LayerCheck:
     the check of the result. Refuses (LayerRefused) when the shipped copy or the toolbox is not whole."""
     wrong = shipped_problems()
     if wrong:
-        raise LayerRefused("shipped_changed", VERDICT_TEXT["shipped_changed"].format(names=", ".join(wrong)))
+        raise LayerRefused("shipped_changed", LayerCheck("shipped_changed", wrong).text)
     record = read_toolbox(toolbox_dir(cache_dir))
     if record is None:
-        raise LayerRefused("no_toolbox", VERDICT_TEXT["no_toolbox"])
+        raise LayerRefused("no_toolbox", LayerCheck("no_toolbox").text)
     folder = layer_dir(cache_dir)
     fresh = folder.with_name("current.new")
     if fresh.exists():
@@ -1098,30 +1087,25 @@ def stage_order(target_dir: Path, job: str = "build") -> Tuple[List[str], List[s
         if (modules / "rotate_module.sh").is_file():
             slots["between_convert_and_target"] = ["rotate"]
     elif not isinstance(block, dict):
-        problems.append("target.yml: 'stages' must be a block with the slots " + ", ".join(SLOTS) + ".")
+        problems.append(say("module.stages.block", slots=", ".join(SLOTS)))
     else:
         for key, value in block.items():
             if key not in SLOTS:
-                problems.append(f"target.yml: 'stages' has no slot '{key}' (the slots: {', '.join(SLOTS)}).")
+                problems.append(say("module.stages.no_slot", slot=key, slots=', '.join(SLOTS)))
                 continue
             names = value if isinstance(value, list) else ([] if value in (None, "") else [value])
             for name in names:
                 name = str(name)
                 if not MODULE_NAME.fullmatch(name) or name in FOUR_STAGES:
-                    problems.append(f"target.yml: '{name}' in the slot {key} is not a valid module name (lower case "
-                                    "letters, digits and _, not one of the four stages).")
+                    problems.append(say("module.stages.name", name=name, slot=key))
                 elif name == TUNE_STAGE:
-                    problems.append(f"target.yml: '{name}' in the slot {key} is not allowed: the stage tune is the "
-                                    "framework's own (the tuning job's measurement, the runtime layer's tune.sh).")
+                    problems.append(say("module.stages.tune", name=name, slot=key))
                 elif name in RESERVED_MODULES:
-                    problems.append(f"target.yml: '{name}' in the slot {key} is not allowed: benchmark_module.sh never "
-                                    "runs in a build (it would measure this build computer; a model for a board is "
-                                    "measured on the board).")
+                    problems.append(say("module.stages.benchmark", name=name, slot=key))
                 elif not (modules / f"{name}_module.sh").is_file():
-                    problems.append(f"target.yml: the slot {key} names {name}, but modules/{name}_module.sh is "
-                                    "missing.")
+                    problems.append(say("module.stages.no_file", slot=key, name=name))
                 elif any(name in s for s in slots.values()):
-                    problems.append(f"target.yml: {name} is named in more than one slot.")
+                    problems.append(say("module.stages.twice", name=name))
                 else:
                     slots[key].append(name)
     stages = ["source", "config", *slots["before_convert"], "convert"]
@@ -1148,19 +1132,19 @@ def own_runner_note(target_dir: Path) -> Optional[str]:
         # is the runtime layer's): no note for them
         return None
     names = [f"modules/{n}" for n in OWN_RUNNER_FILES if (target_dir / "modules" / n).exists()]
-    return OWN_RUNNER_NOTE.format(names=", ".join(names)) if names else None
+    return say(OWN_RUNNER_NOTE, names=", ".join(names)) if names else None
 
 
 __all__ = ["BUILD_SOURCES", "BUILDER_BASE", "CLEANUP_ENTRYPOINT", "DEFAULT_TOOLBOX_WAY", "END_MOUNT",
-           "END_PROTECTED", "END_UNPROTECTED", "ENTRYPOINT", "FOUR_STAGES", "LAYER_MOUNT", "LayerCheck",
+           "ENTRYPOINT", "FOUR_STAGES", "LAYER_MOUNT", "LayerCheck", "end_text", "prebuilt_missing",
            "LayerRefused", "MODULES_IN_IMAGE", "TUNE_STAGE", "OFFLINE_REFUSAL", "OWN_RUNNER_NOTE", "PREBUILT", "RESERVED_MODULES", "RESTORE_STEP", "RESTORE_WAY",
-           "SCRIPTS", "SHIPPED_DIR", "SLOTS", "TOOLBOX_WAYS", "TOOLS", "ToolboxMissing", "VERDICTS", "VERDICT_TEXT",
+           "SCRIPTS", "SHIPPED_DIR", "SLOTS", "TOOLBOX_WAYS", "TOOLS", "ToolboxMissing", "VERDICTS",
            "assemble", "builder_context", "end_folder", "layer_status", "read_prebuilt", "set_toolbox_way", "cache_dir_of",
            "PREBUILT_TABLE", "TOOLBOX_SETTING", "ToolboxWayError", "end_folder_state", "ensure_toolbox", "extract_prebuilt",
            "is_static_elf", "layer_check", "layer_dir", "layer_volumes", "manifest_text", "mounts_keep_owners",
            "own_runner_note", "prepare_end_folder", "expected_files", "label_names", "layer_mode", "layer_names",
            "shipped_source", "read_manifest", "read_toolbox", "ready_layer",
            "runner_owner_on_host", "shipped_problems", "stage_order", "toolbox_dir", "toolbox_way", "write_toolbox",
-           "PREBUILT_MISSING", "RELEASES", "RELEASE_ARCH", "RUST_BUILDER_BASE", "RUST_WORKSPACE", "SETPRIV_KINDS",
+           "RELEASES", "RELEASE_ARCH", "RUST_BUILDER_BASE", "RUST_WORKSPACE", "SETPRIV_KINDS",
            "TOOLBOX_VERSION", "WAY_SETPRIV", "release_asset", "rust_context", "toolbox_setpriv",
            "SourceUnavailable", "fetch_source", "source_addresses"]

@@ -63,6 +63,7 @@ from orchestrator.gui.menus import place as menu_place
 from orchestrator.gui.menus import signin as menu_signin
 from orchestrator.gui.menus import tools_mcp as menu_tools_mcp
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import in_language
 
 # ============================================================================
 # DITTO AVATAR WIDGET
@@ -976,7 +977,8 @@ class MainOrchestrator(QMainWindow):
                     chat.post_notice("chat.notice.proposal_by", {"build": p.request or p.request_id},
                                      external=("build",), sender=sender)
                 else:
-                    chat.post_notice("chat.notice.proposal", {"who": p.who(), "build": p.request or p.request_id},
+                    chat.post_notice("chat.notice.proposal", 
+                                     {"who": in_language(p.who(), None), "build": p.request or p.request_id},
                                      external=("who", "build"))
 
     def _open_client_proposals(self):

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHe
 
 from orchestrator.gui.plain import button_text, display_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 COLUMNS = ("request", "build", "status", "progress", "target", "format", "quantization", "model", "started", "where")
 
@@ -74,7 +75,8 @@ def details_text(history: Any, request_id: str, config: Any, lang: Optional[str]
         except Exception:  # noqa: BLE001 - a damaged proposals file never hides the build
             proposals = []
         for p in proposals:
-            lines = [t("bld.history.proposal_header", id=one_line(p.proposal_id), who=one_line(ai(p.who()))),
+            lines = [t("bld.history.proposal_header", id=one_line(p.proposal_id),
+                       who=one_line(ai(in_language(p.who(), lang)))),
                      "  " + t("bld.history.proposal_summary", text=ai(p.summary))]
             if p.root_cause:
                 lines.append("  " + t("bld.history.proposal_cause", text=ai(p.root_cause)))

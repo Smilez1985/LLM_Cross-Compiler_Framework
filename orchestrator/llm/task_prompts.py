@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple,
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils.image_ref import is_official_image, split_image  # noqa: F401 (moved there, re-exported)
 from orchestrator.utils.logtext import clean_log
+from orchestrator.utils.said import say
 from orchestrator.utils.untrusted import UNTRUSTED_RULE, sanitize_untrusted, wrap_untrusted
 
 FRAMEWORK = ("The LLM Cross-Compiler Framework converts and quantizes language models for edge hardware (GGUF for "
@@ -377,29 +378,28 @@ def _digest_text(reference: str, digest: str) -> str:
         return digest
     from orchestrator.Core.module_generator import TRUSTED_IMAGE_PREFIXES
     if reference.startswith(TRUSTED_IMAGE_PREFIXES):
-        return ("none - the module uses the image by its tag, which its publisher can later point at another "
-                "image")
-    return "not pinned yet - the module generator refuses this image until it is pinned (image@sha256:...)"
+        return (say("module.image.by_tag"))
+    return say("module.image.not_pinned")
 
 
-def base_image_block(reference: str, reason: str = "") -> str:
+def base_image_lines(reference: str, reason: str = "") -> List[str]:
     """The base image as the person must see it before an AI-proposed module is created (design 6.6 rule 11):
     registry, image, digest, Docker Official Image or plainly another registry, that the image build runs with
     network, and the AI's reason, labelled as AI text."""
     reference, reason = sanitize_untrusted(reference, 500), sanitize_untrusted(reason, 1000)
     info = split_image(reference)
-    lines = [f"Base image: {reference}",
-             f"  Registry: {info['registry']}; image: {info['repository']}" + (f"; tag: {info['tag']}" if info['tag']
-                                                                               else ""),
-             "  Digest: " + _digest_text(reference, info["digest"])]
+    where = {"registry": info["registry"], "image": info["repository"]}
+    lines: List[str] = [say("module.image.name", image=reference),
+                        say("module.image.registry_tag", tag=info["tag"], **where) if info["tag"]
+                        else say("module.image.registry", **where),
+                        say("module.image.digest", digest=_digest_text(reference, info["digest"]))]
     if info["official"]:
-        lines.append("  Docker Official Image.")
+        lines.append(say("module.image.official"))
     else:
-        lines.append(f"  Other registry: {info['registry']}; prebuilt image made by its publisher, not checked by "
-                     "the framework.")
-    lines.append("  The image build runs with network access on this computer, outside the build sandbox.")
+        lines.append(say("module.image.other", registry=info['registry']))
+    lines.append(say("module.image.network"))
     if reason:
-        lines.append(f"  Why this image (written by the AI): {reason}")
+        lines.append(say("module.image.why", reason=reason))
     elif not info["official"]:
-        lines.append("  The AI gave no reason for this image.")
-    return "\n".join(lines)
+        lines.append(say("module.image.no_reason"))
+    return lines

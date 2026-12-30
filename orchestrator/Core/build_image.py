@@ -45,7 +45,7 @@ from orchestrator.utils.locality import BUILD_SOURCE_SETTINGS
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
 from orchestrator.utils.actors import is_person
-from orchestrator.utils.said import said_of, say
+from orchestrator.utils.said import joined, said_of, say
 
 # The build arguments that say where the image's sources come from, never what they are: they stay out of the image's
 # INPUTS_LABEL, so an image built online is found offline and the other way round (the pins are in the other args).
@@ -145,12 +145,12 @@ class ImagePlan:
         """One line per source; `person` adds the host and the locality rule's reason (the CLI and the GUI)."""
         out = []
         for s in self.sources:
-            state = "local" if s.local else "NOT local"
-            text = f"{s.label}: {state}"
+            state = say("imgs.local" if s.local else "imgs.not_local")
+            text = say("imgs.line", label=s.label, state=state)
             if s.how:
-                text += f" - {s.how}"
+                text = say("imgs.line.how", text=text, how=s.how)
             if person and s.detail:
-                text += f" ({s.detail})"
+                text = say("imgs.line.detail", text=text, detail=s.detail)
             out.append(text)
         return out
 
@@ -190,11 +190,11 @@ def mirror_problem(url: str) -> Optional[str]:
     from orchestrator.Core.settings_view import url_credential
     text = str(url or "").strip()
     if not text:
-        return "it is empty"
+        return say("imgs.url.empty")
     if url_credential(text) or "@" in text:
-        return "it carries a user name, password or token, which a build argument would show in the image's history"
+        return say("imgs.url.secret")
     if not MIRROR_URL.fullmatch(text):
-        return "it is not a plain http or https address (host, optional port and path; no query)"
+        return say("imgs.url.form")
     return None
 
 
@@ -213,9 +213,8 @@ def add_host_entries(pin: Optional[str]) -> List[str]:
     return hosts
 
 
-_REASON_WORDS = {"public": "it is on the internet", "vpn": "it is reached through a VPN that is not your own",
-                 "unresolved": "its name could not be resolved", "no_host": "it names no host",
-                 "not_checked": "it was not checked", "metadata": "it is a metadata service"}
+# Why an address is not local, by the verdict's reason (the texts are imgs.reason.*)
+_REASONS = ("public", "vpn", "unresolved", "no_host", "not_checked", "metadata")
 
 
 def _judge_url(url: str, config: Any, what: str) -> Tuple[bool, str, str, List[str]]:
@@ -227,10 +226,11 @@ def _judge_url(url: str, config: Any, what: str) -> Tuple[bool, str, str, List[s
         pin = offline_reach(url, _AsOffline(config), what)
     except SourceError as e:
         verdict = check_reach(url, config) if url_host(url)[0] else None
-        words = _REASON_WORDS.get(getattr(verdict, "reason", ""), "it is not in your own network")
-        return False, words, str(e), []
+        reason = getattr(verdict, "reason", "")
+        words = say(f"imgs.reason.{reason if reason in _REASONS else 'other'}")
+        return False, words, said_of(e), []
     host = url_host(url)[0]
-    return True, "", f"{host} is in your own network or on this computer", add_host_entries(pin)
+    return True, "", say("imgs.own", host=host), add_host_entries(pin)
 
 
 def _logical_lines(text: str) -> List[str]:
@@ -272,17 +272,16 @@ def _base_sources(text: str, config: Any, client: Any, plan: ImagePlan) -> List[
     out: List[ImageSource] = []
     hub_missing = False
     for ref in bases:
-        label = f"base image {ref}"
+        label = say("imgs.base", ref=ref)
         if "$" in ref:
-            out.append(ImageSource("base_image", label, False, "the Dockerfile names it through a build argument "
-                                   "without a default; write the image out", ref=ref))
+            out.append(ImageSource("base_image", label, False, say("imgs.base.arg"), ref=ref))
             continue
         if client is None:
-            out.append(ImageSource("base_image", label, False, "Docker is not available, so it cannot be checked",
+            out.append(ImageSource("base_image", label, False, say("imgs.base.unchecked"),
                                    ref=ref))
             continue
         if _image_here(client, ref):
-            out.append(ImageSource("base_image", label, True, "on this computer"))
+            out.append(ImageSource("base_image", label, True, say("imgs.base.here")))
             continue
         registry = split_image(ref)["registry"]
         if registry == "docker.io":
@@ -291,26 +290,22 @@ def _base_sources(text: str, config: Any, client: Any, plan: ImagePlan) -> List[
             local = [m for m in mirrors if check_reach(m, config).local]
             if local:
                 plan.mirror_pulls.append((ref, local[0]))
-                out.append(ImageSource("base_image", label, True, "pulled through the Docker daemon's registry "
-                                       "mirror in your own network"))
+                out.append(ImageSource("base_image", label, True, say("imgs.base.mirror")))
                 continue
         else:
             verdict = check_reach(url_host(registry_host(ref))[0], config)
             if verdict.local:
-                out.append(ImageSource("base_image", label, True, "pulled from the registry in your own network",
-                                       verdict.why()))
+                out.append(ImageSource("base_image", label, True, say("imgs.base.registry"),
+                                       verdict.said_why()))
                 continue
         out.append(ImageSource("base_image", label, False,
-                               "bring it onto this computer while online or from a file (the build's preload), use a "
-                               "registry or a registry mirror in your own network, or import the whole build "
-                               "container image", f"it would be pulled from {registry_host(ref)}", ref=ref))
+                               say("imgs.base.how"), say("imgs.base.from", host=registry_host(ref)), ref=ref))
     if hub_missing and client is not None:
         for mirror in _daemon_mirrors(client):
             verdict = check_reach(mirror, config)
             if not verdict.local:   # the daemon would reach it for the pull
-                out.append(ImageSource("registry_mirror", "a registry mirror of the Docker daemon", False,
-                                       "the Docker daemon would pull through it; remove it from the daemon's "
-                                       "settings or use one in your own network", verdict.why()))
+                out.append(ImageSource("registry_mirror", say("imgs.mirror"), False,
+                                       say("imgs.mirror.how"), verdict.said_why()))
     return out
 
 
@@ -318,32 +313,28 @@ def _llama_source(text: str, config: Any, plan: ImagePlan, state_dir: Any, llama
                   copy_finder) -> Optional[ImageSource]:
     if not re.search(r"^\s*ARG\s+LLAMA_CPP_REPO\b", text, re.MULTILINE):
         return None
-    label = "llama.cpp source (the pinned commit)"
+    label = say("imgs.llama")
     if llama_repo and not usable_override(llama_repo):
         # The builder fetches from upstream (GitHub) instead of an override it cannot use (Core/builder.py
         # _llama_cpp_repo), so the override is not the source of this build.
-        return ImageSource("llama_cpp", label, False, "the llama.cpp repository override you set is not usable for "
-                           "the image (only an https address without a user name, password, token or query is), so "
-                           "the image would fetch llama.cpp from GitHub; set an https mirror in your own network")
+        return ImageSource("llama_cpp", label, False, say("imgs.llama.unusable"))
     if llama_repo:
         local, words, detail, hosts = _judge_url(llama_repo, config,
-                                                 "the llama.cpp repository override (LLAMA_CPP_REPO_OVERRIDE)")
+                                                 say("imgs.llama.what"))
         if local:
             plan.hosts += hosts
-            return ImageSource("llama_cpp", label, True, "from the repository mirror you set in your own network",
+            return ImageSource("llama_cpp", label, True, say("imgs.llama.mirror"),
                                detail)
-        return ImageSource("llama_cpp", label, False, f"the repository mirror you set is not local: {words}; set a "
-                           "mirror in your own network as the llama.cpp repository override", detail)
+        return ImageSource("llama_cpp", label, False, say("imgs.llama.not_local", words=words), detail)
     copy = copy_finder(state_dir) if state_dir else None
     if copy is not None and _declares(text, "LLAMA_CPP_SOURCE"):
         plan.llama_copy = copy
         plan.build_args["LLAMA_CPP_SOURCE"] = "context"
-        return ImageSource("llama_cpp", label, True, "the verified local copy of the pinned commit on this computer")
-    how = ("set a mirror in your own network as the llama.cpp repository override, or import the pinned llama.cpp "
-           "source from a file (the local runtime's source bundle)")
+        return ImageSource("llama_cpp", label, True, say("imgs.llama.copy"))
+    how = say("imgs.llama.how")
     if copy is not None:
-        how = "the target's Dockerfile takes no local copy (ARG LLAMA_CPP_SOURCE); " + how
-    return ImageSource("llama_cpp", label, False, how, "it would be fetched from the llama.cpp repository on GitHub")
+        how = say("imgs.llama.no_arg", how=how)
+    return ImageSource("llama_cpp", label, False, how, say("imgs.llama.fetched"))
 
 
 def usable_override(url: str) -> bool:
@@ -371,31 +362,30 @@ def _mirror_source(kind: str, label: str, keys: Iterable[str], text: str, config
                    plan: ImagePlan) -> ImageSource:
     """apt or pip: local when the person set a mirror (or cache) the Dockerfile takes and it is in the own network."""
     chosen = [(key, setting(config, key)) for key in keys if setting(config, key)]
-    names = " or ".join(keys)
+    named = list(keys)
+    names = say("imgs.or", first=named[0], second=named[1]) if len(named) == 2 else ", ".join(named)
     if not chosen:
-        return ImageSource(kind, label, False, f"set a mirror or cache in your own network (the person's setting "
-                           f"{names}), or import the whole build container image")
+        return ImageSource(kind, label, False, say("imgs.set.how", names=names))
     problems = []
     for key, url in chosen:
         arg = SETTING_ARGS[key]
         if not _declares(text, arg):
-            problems.append((f"the target's Dockerfile takes no {arg}; its maintainer adds ARG {arg} (see the module "
-                             "developer guide)", ""))
+            problems.append((say("imgs.set.no_arg", arg=arg), ""))
             continue
         bad = mirror_problem(url)
         if bad:
-            problems.append((f"the setting {key} is not usable: {bad}", ""))
+            problems.append((say("imgs.set.unusable", setting=key, why=bad), ""))
             continue
-        local, words, detail, hosts = _judge_url(url, config, f"the {label} you set ({key})")
+        local, words, detail, hosts = _judge_url(url, config, say("imgs.set.what", label=label, setting=key))
         if not local:
-            problems.append((f"the address you set ({key}) is not local: {words}", detail))
+            problems.append((say("imgs.set.not_local", setting=key, words=words), detail))
             continue
         plan.hosts += hosts
         plan.build_args[arg] = url
         if arg == "PIP_INDEX_URL" and url.lower().startswith("http://"):
             from urllib.parse import urlsplit
             plan.build_args["PIP_TRUSTED_HOST"] = urlsplit(url).netloc
-        return ImageSource(kind, label, True, f"through the mirror or cache you set ({key})", detail)
+        return ImageSource(kind, label, True, say("imgs.set.local", setting=key), detail)
     how, detail = problems[0]
     return ImageSource(kind, label, False, how, detail)
 
@@ -435,12 +425,11 @@ def _download_sources(text: str, config: Any, preloaded: Optional[Dict[str, Path
         if not verdict.local and preloaded and all(u in preloaded for u in urls):
             if plan is not None:
                 plan.preload_stage += [("files", preloaded[u]) for u in dict.fromkeys(urls)]
-            out.append(ImageSource("download", f"downloads from {host}", True, "from the build's preload"))
+            out.append(ImageSource("download", say("imgs.downloads", host=host), True, say("imgs.downloads.preload")))
             continue
-        out.append(ImageSource("download", f"downloads from {host}", verdict.local,
-                               "in your own network" if verdict.local else
-                               "the Dockerfile fetches from this address at build time; put it in your own network "
-                               "or import the whole build container image", verdict.why()))
+        out.append(ImageSource("download", say("imgs.downloads", host=host), verdict.local,
+                               say("imgs.downloads.own") if verdict.local else
+                               say("imgs.downloads.how"), verdict.said_why()))
     return out, pip_urls
 
 
@@ -458,10 +447,8 @@ def _other_package_sources(body: str) -> List[ImageSource]:
     """One source per package manager other than apt and pip that the Dockerfile runs: never local (no mirror setting
     exists for it)."""
     found = dict.fromkeys(m.group(0).split()[0] for m in _OTHER_PACKAGES.finditer(body))
-    return [ImageSource("download", f"packages through {name}", False,
-                        "an offline build fetches packages only through apt and pip mirrors you set; this package "
-                        "manager would fetch from the internet: import the whole build container image, or build it "
-                        "once with offline mode off", "") for name in found]
+    return [ImageSource("download", say("imgs.manager", name=name), False,
+                        say("imgs.manager.how"), "") for name in found]
 
 
 def _preload_pip(pip: ImageSource, text: str, preload: Any, plan: ImagePlan) -> ImageSource:
@@ -471,11 +458,10 @@ def _preload_pip(pip: ImageSource, text: str, preload: Any, plan: ImagePlan) -> 
     if pip.local or wheels is None:
         return pip
     if not (_declares(text, "PIP_FIND_LINKS") and _declares(text, "PIP_NO_INDEX")):
-        return ImageSource("pip", pip.label, False, "the build's preload has the packages, but the target's Dockerfile "
-                           "takes no ARG PIP_FIND_LINKS and ARG PIP_NO_INDEX; " + pip.how, pip.detail)
+        return ImageSource("pip", pip.label, False, say("imgs.pip.no_arg", how=pip.how), pip.detail)
     plan.build_args.update({"PIP_FIND_LINKS": PRELOAD_WHEELS, "PIP_NO_INDEX": "1"})
     plan.preload_stage.append(("wheels", Path(wheels)))
-    return ImageSource("pip", pip.label, True, "from the build's preload (pip installs only from it)")
+    return ImageSource("pip", pip.label, True, say("imgs.pip.preload"))
 
 
 def _preload_apt(apt: ImageSource, text: str, preload: Any, plan: ImagePlan) -> ImageSource:
@@ -486,12 +472,10 @@ def _preload_apt(apt: ImageSource, text: str, preload: Any, plan: ImagePlan) -> 
     if apt.local or packages is None:
         return apt
     if not _declares(text, "APT_PRELOAD"):
-        return ImageSource("apt", apt.label, False, "the build's preload has the packages, but the target's Dockerfile "
-                           "takes no ARG APT_PRELOAD; " + apt.how, apt.detail)
+        return ImageSource("apt", apt.label, False, say("imgs.apt.no_arg", how=apt.how), apt.detail)
     plan.build_args["APT_PRELOAD"] = "1"
     plan.preload_stage.append(("apt", Path(packages)))
-    return ImageSource("apt", apt.label, True, "from the build's preload (apt installs only from its file repository, "
-                       "signed by the pinned archive keys)")
+    return ImageSource("apt", apt.label, True, say("imgs.apt.preload"))
 
 
 def offline_plan(text: str, config: Any, client: Any, *, state_dir: Any = None, llama_repo: Optional[str] = None,
@@ -510,14 +494,14 @@ def offline_plan(text: str, config: Any, client: Any, *, state_dir: Any = None, 
         plan.sources.append(llama)
     body = "\n".join(_logical_lines(text))
     if _APT.search(body):
-        plan.sources.append(_preload_apt(_mirror_source("apt", "apt packages", (APT_MIRROR, APT_PROXY), text, config,
+        plan.sources.append(_preload_apt(_mirror_source("apt", say("imgs.apt"), (APT_MIRROR, APT_PROXY), text, config,
                                                         plan), text, preload, plan))
     pip = None
     if _PIP.search(body):
-        pip = _mirror_source("pip", "pip packages", (PIP_INDEX,), text, config, plan)
+        pip = _mirror_source("pip", say("imgs.pip"), (PIP_INDEX,), text, config, plan)
     downloads, pip_urls = _download_sources(text, config, getattr(preload, "downloads", None), plan)
     if pip_urls and pip is None:
-        pip = _mirror_source("pip", "pip packages", (PIP_INDEX,), text, config, plan)
+        pip = _mirror_source("pip", say("imgs.pip"), (PIP_INDEX,), text, config, plan)
     if pip is not None:
         plan.sources.append(_preload_pip(pip, text, preload, plan))
     plan.sources += downloads
@@ -525,13 +509,12 @@ def offline_plan(text: str, config: Any, client: Any, *, state_dir: Any = None, 
     labels = getattr(preload, "image_labels", None) or {}
     for image in getattr(preload, "images_missing", None) or []:
         if image.startswith("file:"):   # published only as a file: no build fetches it, the person gives it
-            plan.sources.append(ImageSource("image_files", f"files taken from {labels.get(image) or 'an image file'}",
-                                            False, "give that file (Take from an image file... in Build Container "
-                                            "Images), or bring them with the build's preload (its script's "
-                                            "--image-file)", ref=image))
+            what = say("imgs.files.file", image=labels.get(image) or say("imgs.files.a_file"))
+            plan.sources.append(ImageSource("image_files", what,
+                                            False, say("imgs.files.give", option="--image-file"), ref=image))
             continue
-        plan.sources.append(ImageSource("image_files", f"files taken from the source image {image.split('@')[0]}",
-                                        False, "take them while online once, or bring them with the build's preload",
+        plan.sources.append(ImageSource("image_files", say("imgs.files.registry", image=image.split('@')[0]),
+                                        False, say("imgs.files.how"),
                                         ref=image))
     plan.hosts = list(dict.fromkeys(plan.hosts))
     return plan
@@ -570,16 +553,11 @@ def stop_text(target: str, plan: ImagePlan) -> str:
     """The plain stop of an offline build whose build container image is not on this computer and cannot be built
     offline: each source that is not local and how to provide it, in words an AI may read (no address, no path)."""
     missing = plan.missing
-    numbered = "; ".join(f"({n}) {s.label}: {s.how}" for n, s in enumerate(missing, 1))
-    bases = ", ".join(plan.bases) or "its base image"
-    return (f"Offline mode is on, and the image of the target {target} for these settings is not on this computer. "
-            f"Building it offline needs every source on this computer or in your own network, and "
-            f"{len(missing)} {'is' if len(missing) == 1 else 'are'} not: {numbered}. Its base images: {bases}. "
-            "Provide what is missing and start the build again: the build's preload brings what a computer with a "
-            "network can fetch for it (the person starts the build themselves, which offers its preload scripts), "
-            "or import a build container image exported on another computer. Start this build once with offline mode off; later builds with the same settings use "
-            "that image offline. An image built before the framework also recorded the modules and scripts copied "
-            "into it is not reused (it may hold older copies of them).")
+    numbered = joined([say("imgs.stop.item", n=n, label=s.label, how=s.how) for n, s in enumerate(missing, 1)],
+                      by="semicolon")
+    bases = ", ".join(plan.bases) or say("imgs.its_base")
+    return say("imgs.stop.one" if len(missing) == 1 else "imgs.stop.more", target=target, count=len(missing),
+               missing=numbered, bases=bases)
 
 
 def stage_llama_copy(copy: Path, context: Path) -> Path:
@@ -613,8 +591,8 @@ def _engine(framework: Any):
     orchestrator = getattr(framework, "orchestrator", None)
     engine = getattr(orchestrator, "build_engine", None)
     if engine is None:
-        raise ImageTransferError("The framework's build engine is not available.", "failed",
-                                 "Start the framework fully (the health check shows why it is not).")
+        raise ImageTransferError(say("imgs.no_engine"), "failed",
+                                 say("imgs.next.engine"))
     return engine
 
 
@@ -630,7 +608,7 @@ def target_dockerfile(engine: Any, target: str, gpu: bool = False) -> Tuple[Path
     from orchestrator.utils.build_context import find_dockerfile
     folder = engine.resolve_target_dir(target)
     if folder is None:
-        raise ImageTransferError(f"There is no target {target}.", "invalid_value", "List the targets and pick one.")
+        raise ImageTransferError(say("imgs.no_target", target=target), "invalid_value", say("imgs.next.targets"))
     return folder, find_dockerfile(folder, "Dockerfile.gpu" if gpu else "Dockerfile")
 
 
@@ -746,22 +724,21 @@ def export_image(framework: Any, target: str, dest: Path, *, actor: str, image: 
     _person_only(actor, "exports")
     client = client or docker_client(framework, getattr(getattr(framework, "orchestrator", None), "build_engine", None))
     if client is None:
-        raise ImageTransferError("Docker is not available on this computer.", "failed", "Start Docker.")
+        raise ImageTransferError(say("imgs.no_docker"), "failed", say("imgs.next.docker"))
     found = target_images(client, target)
     if image:
         found = [i for i in found if image in i.tags or i.image_id.startswith(image) or i.image_id == image]
     if not found:
-        raise ImageTransferError(f"There is no build container image of the target {target} on this computer.",
-                                 "missing_information", "Build the target once (online, or offline with every "
-                                 "source local), or import its image.")
+        raise ImageTransferError(say("imgs.none", target=target),
+                                 "missing_information", say("imgs.next.build"))
     info = found[0]
     dest = Path(dest).expanduser()
     if dest.exists() or sidecar_path(dest).exists():
-        raise ImageTransferError("The file or its sha256 file exists already; nothing is replaced.", "invalid_value",
-                                 "Choose another file name.")
+        raise ImageTransferError(say("imgs.exists"), "invalid_value",
+                                 say("imgs.next.name"))
     if not dest.parent.is_dir():
-        raise ImageTransferError("The folder of the file does not exist.", "invalid_value",
-                                 "Choose an existing folder.")
+        raise ImageTransferError(say("imgs.no_folder"), "invalid_value",
+                                 say("imgs.next.folder"))
     _room(dest.parent, info.size, say("disk.for.image_export"))
     partial = dest.with_name(dest.name + ".partial")
     try:
@@ -796,8 +773,7 @@ def _archive(file: Any) -> Tuple[Dict[str, str], List[str]]:
         with tar:
             manifest = _tar_json(tar, "manifest.json")
             if not isinstance(manifest, list) or len(manifest) != 1 or not isinstance(manifest[0], dict):
-                raise ImageTransferError("The file must hold exactly one image (a docker save of one build container "
-                                         "image).", "invalid_value", "Export the image again with the framework.")
+                raise ImageTransferError(say("imgs.not_one"), "invalid_value", say("imgs.next.again"))
             config_name = str(manifest[0].get("Config") or "")
             config = _tar_json(tar, config_name)
             names = [str(t) for t in (manifest[0].get("RepoTags") or []) if isinstance(t, str)]
@@ -806,8 +782,8 @@ def _archive(file: Any) -> Tuple[Dict[str, str], List[str]]:
     except (tarfile.TarError, OSError, ValueError) as e:
         if isinstance(e, ImageTransferError):
             raise
-        raise ImageTransferError(f"The file is not an image archive: {e}", "invalid_value",
-                                 "Choose the file the export wrote.") from None
+        raise ImageTransferError(say("imgs.no_archive", why=said_of(e)), "invalid_value",
+                                 say("imgs.next.exported")) from None
     labels = ((config or {}).get("config") or {}).get("Labels") or {} if isinstance(config, dict) else {}
     labels = {str(k): str(v) for k, v in labels.items()} if isinstance(labels, dict) else {}
     return labels, names
@@ -819,11 +795,11 @@ def _index_names(tar: tarfile.TarFile, config_name: str) -> List[str]:
     index = _tar_json(tar, "index.json")
     entries = (index or {}).get("manifests") if isinstance(index, dict) else None
     if not isinstance(entries, list) or not entries:
-        raise ValueError("index.json lists no image")
+        raise ValueError(say("imgs.index.none"))
     names: List[str] = []
     for entry in entries:
         if not isinstance(entry, dict):
-            raise ValueError("index.json is not an image index")
+            raise ValueError(say("imgs.index.form"))
         notes = entry.get("annotations") or {}
         if isinstance(notes, dict):
             names += [str(notes[k]) for k in ("io.containerd.image.name", "org.opencontainers.image.ref.name")
@@ -832,18 +808,18 @@ def _index_names(tar: tarfile.TarFile, config_name: str) -> List[str]:
         if isinstance(blob, dict) and isinstance(blob.get("manifests"), list):   # a nested index (one platform)
             inner = [m for m in blob["manifests"] if isinstance(m, dict)]
             if len(inner) != 1:
-                raise ValueError("index.json lists more than one image")
+                raise ValueError(say("imgs.index.more"))
             blob = _tar_json(tar, _blob_name(inner[0].get("digest")))
         config = (blob or {}).get("config") if isinstance(blob, dict) else None
         if not isinstance(config, dict) or _blob_name(config.get("digest")) != config_name:
-            raise ValueError("index.json names another image than manifest.json")
+            raise ValueError(say("imgs.index.other"))
     return names
 
 
 def _blob_name(digest: Any) -> str:
     algorithm, _, value = str(digest or "").partition(":")
     if algorithm != "sha256" or not SHA256.fullmatch(value):
-        raise ValueError("an image index entry has no sha256 digest")
+        raise ValueError(say("imgs.index.digest"))
     return f"blobs/sha256/{value}"
 
 
@@ -851,9 +827,9 @@ def _tar_json(tar: tarfile.TarFile, name: str) -> Any:
     try:
         member = tar.getmember(name)
     except KeyError:
-        raise ValueError(f"{name or 'the image config'} is missing") from None
+        raise ValueError(say("imgs.json.missing", name=name or say("imgs.json.config"))) from None
     if not member.isfile() or member.size > MAX_TAR_JSON:
-        raise ValueError(f"{name} is not a small file")
+        raise ValueError(say("imgs.json.big", name=name))
     handle = tar.extractfile(member)
     return json.loads(handle.read().decode("utf-8")) if handle else None
 
@@ -896,51 +872,45 @@ def import_image(framework: Any, file: Path, *, actor: str, sha256: Optional[str
     _person_only(actor, "imports")
     file = Path(file).expanduser()
     if not file.is_file():
-        raise ImageTransferError("The file does not exist.", "invalid_value", "Choose the exported image file.")
+        raise ImageTransferError(say("imgs.no_file"), "invalid_value", say("imgs.next.file"))
     wanted = (sha256 or "").strip().lower() or read_sidecar(file)
     if not wanted:
-        raise ImageTransferError("No sha256 to check the file against: give it, or keep the .sha256 file the export "
-                                 "wrote next to the image file.", "missing_information",
+        raise ImageTransferError(say("imgs.no_sha"), "missing_information",
                                  "Ask the person for the sha256 of the file.")
     if not SHA256.fullmatch(wanted):
-        raise ImageTransferError("The sha256 must be 64 hexadecimal characters.", "invalid_value",
-                                 "Give the sha256 the export wrote.")
+        raise ImageTransferError(say("imgs.sha_form"), "invalid_value",
+                                 say("imgs.next.sha"))
     # One open file for the digest, the labels and the load: the file that is loaded is the file that was checked
     # (a file swapped in under the same name between the check and the load is never loaded).
     with open(file, "rb") as handle:
         actual = sha256_fileobj(handle)
         if actual != wanted:
-            raise ImageTransferError(f"The file does not match its sha256 (expected {wanted[:12]}..., the file has "
-                                     f"{actual[:12]}...): it is damaged or another file; nothing was loaded.",
-                                     "mismatch", "Copy the file again from the computer that exported it.")
+            raise ImageTransferError(say("imgs.sha_other", wanted=wanted[:12], actual=actual[:12]),
+                                     "mismatch", say("imgs.next.copy"))
         labels, names = _archive(handle)
         found_target, inputs = labels.get(IMAGE_LABEL, ""), labels.get(INPUTS_LABEL, "")
         if not TARGET_ID.fullmatch(found_target) or not SHA256.fullmatch(inputs):
-            raise ImageTransferError("The image carries no build container image labels of the framework "
-                                     f"({IMAGE_LABEL}, {INPUTS_LABEL}); nothing was loaded.", "mismatch",
-                                     "Export a build container image with the framework.")
+            raise ImageTransferError(say("imgs.no_labels", label=IMAGE_LABEL, inputs=INPUTS_LABEL), "mismatch",
+                                     say("imgs.next.export"))
         if target and found_target.lower() != target.lower():
-            raise ImageTransferError(f"The image is for the target {found_target}, not {target}; nothing was loaded.",
-                                     "mismatch", "Choose the image of this target.")
+            raise ImageTransferError(say("imgs.other_target", found=found_target, target=target),
+                                     "mismatch", say("imgs.next.target_image"))
         # The names a load gives the image: only the framework's own names of this target (llm-framework/<target>:...),
         # so an import never takes over the name of a base image or of another target's image.
         prefix = f"llm-framework/{found_target.lower()}:"
         foreign = [n for n in names if not n.lower().removeprefix("docker.io/").startswith(prefix)]
         if foreign:
-            raise ImageTransferError(f"The image would also be named {', '.join(foreign[:3])}, which is not a name of "
-                                     f"the framework's build container images of {found_target}; nothing was loaded.",
-                                     "mismatch", "Export the image again with the framework.")
+            raise ImageTransferError(say("imgs.foreign_name", names=', '.join(foreign[:3]), target=found_target),
+                                     "mismatch", say("imgs.next.again"))
         want = expected if expected is not None else expected_labels(framework, found_target)
         if want.get(INPUTS_LABEL) != inputs or str(want.get(IMAGE_LABEL, found_target)).lower() != found_target.lower():
             raise ImageTransferError(
-                f"The image of {found_target} was built from other settings than a build here uses (another target "
-                "folder, Dockerfile, llama.cpp pin or build host CPU features), so a build here would not use it; "
-                "nothing was loaded.", "mismatch",
-                "Export it again from a computer with the same target version and settings, or build it here.")
+                say("imgs.other_settings", target=found_target), "mismatch",
+                say("imgs.next.same"))
         client = client or docker_client(framework, getattr(getattr(framework, "orchestrator", None), "build_engine",
                                                             None))
         if client is None:
-            raise ImageTransferError("Docker is not available on this computer.", "failed", "Start Docker.")
+            raise ImageTransferError(say("imgs.no_docker"), "failed", say("imgs.next.docker"))
         _docker_room(client, file.stat().st_size)
         handle.seek(0)
         loaded = client.images.load(handle)

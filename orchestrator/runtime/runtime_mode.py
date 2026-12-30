@@ -959,27 +959,30 @@ def _build_items(rt: Any, of: str, include_running: bool) -> List[Any]:
     for build in store.list_builds():
         if build.purpose != PURPOSE or build.build_id in running:
             continue
-        role = (" (the active bare-metal build)" if build.build_id == refs.get("active") else
-                " (the bare-metal CPU fallback)" if build.build_id == refs.get("fallback") else "")
+        role = "active" if build.build_id == refs.get("active") else (
+            "fallback" if build.build_id == refs.get("fallback") else "")
         bare = bool(role) or build.verified_in == "native"
         if (of == "bare-metal") != bare:
             continue
         if of == "bare-metal":
-            image = "; Ditto's image holds its programs" if build.build_id == refs.get("docker") else ""
-            what = f"Ditto's bare-metal {build.backend} build of llama-server{role}{image}"
+            what = say(f"listed.bare{'.' + role if role else ''}", backend=build.backend)
+            if build.build_id == refs.get("docker"):
+                what = say("listed.bare.image", text=what)
         else:
-            what = (f"a {build.backend} build of llama-server verified only in Ditto's container"
-                    + ("; Ditto's image was made from it" if build.build_id == refs.get("docker") else ""))
-        items.append(DeletionItem(kind="runtime_build", speaking_name=f"llama.cpp build {build.build_id[:16]} "
-                                  f"({build.backend})", full_path=str(build.path), file_name=build.path.name,
-                                  size_bytes=_folder_size(build.path), what=f"{what}; build ID {build.build_id}"))
+            what = say("listed.docker_build.image" if build.build_id == refs.get("docker") else "listed.docker_build",
+                       backend=build.backend)
+        items.append(DeletionItem(kind="runtime_build",
+                                  speaking_name=say("listed.llama_build", build=build.build_id[:16],
+                                                    backend=build.backend), full_path=str(build.path),
+                                  file_name=build.path.name, size_bytes=_folder_size(build.path),
+                                  what=say("listed.build_id", text=what, build=build.build_id)))
     if of == "bare-metal":
         for manifest in sorted(Path(rt.root).glob("b*-*/runtime.json")):
             folder = manifest.parent
-            items.append(DeletionItem(kind="runtime_build", speaking_name=f"official llama.cpp archive {folder.name} "
-                                      f"({PREBUILT_LABEL})", full_path=str(folder), file_name=folder.name,
-                                      size_bytes=_folder_size(folder),
-                                      what="the official prebuilt archive installed for bare metal"))
+            items.append(DeletionItem(kind="runtime_build",
+                                      speaking_name=say("listed.archive", name=folder.name[:150], label=PREBUILT_LABEL),
+                                      full_path=str(folder), file_name=folder.name, size_bytes=_folder_size(folder),
+                                      what=say("listed.archive.what")))
     return items
 
 
@@ -1008,20 +1011,20 @@ def _docker_items(rt: Any, keep_in_use: bool, include_running: bool) -> List[Any
         if c.status == "running" and c.role == "server" and not include_running:
             continue  # a running server is stopped by the switch itself; one that still runs is not listed
         items.append(DeletionItem(kind="docker_container",
-                                  speaking_name=f"Ditto container {c.name or c.container_id[:12]}",
+                                  speaking_name=say("listed.container", name=c.name or c.container_id[:12]),
                                   file_name=c.container_id, size_bytes=c.size,
-                                  what=f"a {c.status or 'stopped'} container of Ditto's {c.role or 'runtime'}"))
+                                  what=say("listed.container.what", state=c.status or "stopped",
+                                           role=c.role or "runtime")))
     for image in sorted(images, key=lambda i: (i.role != "image", i.name)):
         if image.image_id in keep:
             continue
         if image.role == "image":
-            what = (f"Ditto's image with build {str(image.labels.get(cs.LABEL_BUILD, ''))[:16]} "
-                    f"({image.labels.get(cs.LABEL_BACKEND, '?')}, {image.labels.get(cs.LABEL_MADE_BY, '?')}, on "
-                    f"{image.labels.get(cs.LABEL_BASE, '?')})")
+            what = say("listed.image.what", build=str(image.labels.get(cs.LABEL_BUILD, ""))[:16],
+                       backend=image.labels.get(cs.LABEL_BACKEND, "?"), made=image.labels.get(cs.LABEL_MADE_BY, "?"),
+                       base=image.labels.get(cs.LABEL_BASE, "?"))
         else:
-            what = (f"the runtime base Ditto's images are built on ({image.labels.get(cs.LABEL_BASE, '?')} with the "
-                    "runtime libraries)")
-        items.append(DeletionItem(kind="docker_image", speaking_name=f"Ditto image {image.name}",
+            what = say("listed.base.what", base=image.labels.get(cs.LABEL_BASE, "?"))
+        items.append(DeletionItem(kind="docker_image", speaking_name=say("listed.image", name=image.name),
                                   file_name=image.image_id, size_bytes=image.size, what=what))
     return items
 
@@ -1052,19 +1055,17 @@ def _record_items(rt: Any, of: str) -> List[Any]:
     from orchestrator.tools.spec import DeletionItem
     active, mode_file = Path(rt.root) / "active.json", Path(rt.root) / "mode.json"
     items = []
-    wanted = ([(active, BARE_METAL_KEYS, "the bare-metal entries of active.json (active build, CPU fallback, the "
-                                         "official archive chosen); the file stays")]
-              if of == "bare-metal" else
-              [(mode_file, DOCKER_MODE_KEYS, "the Docker-mode entry of mode.json (the image Ditto's server used); the "
-                                             "file stays"),
-               (active, DOCKER_ACTIVE_KEYS, "the entry of active.json that names the build of Ditto's image; the "
-                                            "file stays")])
-    for path, keys, what in wanted:
+    wanted = ([(active, BARE_METAL_KEYS, "listed.record.bare")] if of == "bare-metal" else
+              [(mode_file, DOCKER_MODE_KEYS, "listed.record.docker"),
+               (active, DOCKER_ACTIVE_KEYS, "listed.record.docker_build")])
+    for path, keys, text in wanted:
         size = _entries_size(_read(path), keys)
         if size:
-            items.append(DeletionItem(kind="runtime_record", speaking_name=f"{mode_label(of)} record in {path.name}",
+            items.append(DeletionItem(kind="runtime_record", speaking_name=say("listed.record", mode=mode_label(of),
+                                                                               file=path.name),
                                       full_path=str(path), file_name=path.name, size_bytes=size,
-                                      what=f"{what}; keys {', '.join(k for k in keys if k in _read(path))}"))
+                                      what=say("listed.record.keys", text=say(text),
+                                               keys=", ".join(k for k in keys if k in _read(path)))))
     return items
 
 
@@ -1074,9 +1075,9 @@ def _log_items(rt: Any, of: str) -> List[Any]:
     log = Path(rt.data_dir) / "logs" / IMAGE_LOG
     if of != "docker" or not log.is_file():
         return []
-    return [DeletionItem(kind="runtime_record", speaking_name=f"log of Ditto's image builds ({IMAGE_LOG})",
+    return [DeletionItem(kind="runtime_record", speaking_name=say("listed.image_log", file=IMAGE_LOG),
                          full_path=str(log), file_name=log.name, size_bytes=log.stat().st_size,
-                         what="the log of building Ditto's Docker images")]
+                         what=say("listed.image_log.what"))]
 
 
 def mode_objects(rt: Any, of: str, *, in_use: bool) -> List[Any]:

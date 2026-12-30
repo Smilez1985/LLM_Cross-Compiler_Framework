@@ -279,8 +279,8 @@ def snapshot_plan(folder: Path, names: Optional[Iterable[str]] = None):
     unknown = [n for n in wanted if n not in snapshots]
     if unknown:
         raise ValueError(say("kb.snap.none", names=', '.join(unknown[:5])))
-    items = [DeletionItem(kind="knowledge_snapshot", speaking_name=s.name, full_path=str(s.path),
-                          file_name=s.file_name, size_bytes=s.size_bytes, what=f"{s.what} (taken {s.taken})")
+    items = [DeletionItem(kind="knowledge_snapshot", speaking_name=s.name, full_path=str(s.path), file_name=s.file_name,
+                          size_bytes=s.size_bytes, what=say("listed.snapshot.what", what=s.what, when=s.taken))
              for s in sorted((snapshots[n] for n in wanted), key=lambda s: (s.modified, s.name))]
     return plan_of(items, ("trash", "permanent"))
 
@@ -312,7 +312,7 @@ def delete_snapshots(folder: Path, accepted: Any, trash: Any = None, audit: Any 
         current = snapshot_plan(folder, names)
     except ValueError:
         current = None
-    require_same(accepted, current, "the list of knowledge snapshots")
+    require_same(accepted, current, say("kb.del.list_snapshots"))
     if accepted.mode == "trash" and trash is None:
         raise RuntimeError(say("kb.snap.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):

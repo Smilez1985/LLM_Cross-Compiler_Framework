@@ -32,7 +32,7 @@ from orchestrator.utils.said import joined, say
 
 Progress = Optional[Callable[[str, int, int], None]]
 
-OLD_COPY_NAME = "the old copy of your records"
+OLD_COPY_NAME = say("listed.list.old_records")
 KIND = "framework_records"                 # the trash's kind of the old copy's folders and files
 START_RECORD = "records_move_offer.json"   # the person's no to the move begun at start
 # The kinds of records as the person reads them; the move's phases are named by them (records_move_client.py).
@@ -159,16 +159,18 @@ def _paths(framework: Any) -> List[Tuple[str, Path, str]]:
     from orchestrator.utils.framework_log import log_files
     state_dir = Path(framework.config.user_state_dir)
     log = state_dir / "audit.db"
-    found = [("request", requests_dir(state_dir), "your build requests"),
-             ("build", records_dir(_cache_dir(framework)), "the records of your builds"),
-             ("build", state_dir / LOGS_FOLDER, "the full logs of your builds"),
-             ("job", state_dir / "jobs" / "outcomes", "the records of your jobs"),
-             ("proposal", state_dir / FILE_NAME, "the fix proposals of AI apps"),
-             ("benchmark", state_dir / "benchmarks", "your benchmark results"),
-             ("audit", log, "the audit log of the tool calls")]
-    found += [("audit", log.with_name(log.name + end), "belongs to the audit log")
+    found: List[Tuple[str, Path, str]] = [
+             ("request", requests_dir(state_dir), say("listed.records.requests")),
+             ("build", records_dir(_cache_dir(framework)), say("listed.records.builds")),
+             ("build", state_dir / LOGS_FOLDER, say("listed.records.build_logs")),
+             ("job", state_dir / "jobs" / "outcomes", say("listed.records.jobs")),
+             ("proposal", state_dir / FILE_NAME, say("listed.records.proposals")),
+             ("benchmark", state_dir / "benchmarks", say("listed.records.benchmarks")),
+             ("audit", log, say("listed.records.audit"))]
+    found += [("audit", log.with_name(log.name + end), say("listed.records.audit_part"))
               for end in (".anchor", "-wal", "-shm", "-journal")]
-    found += [("framework", path, "the framework's log") for path in log_files(framework_log_folder(framework.config))]
+    found += [("framework", path, say("listed.records.framework"))
+              for path in log_files(framework_log_folder(framework.config))]
     return found
 
 
@@ -181,10 +183,10 @@ def _items(framework: Any) -> List[Any]:
     for kind, path, what in _paths(framework):
         if path.is_symlink() or not (path.is_file() or path.is_dir()):
             continue
-        text = f"{what}, before the move"
+        text = say("listed.records.before", what=what)
         if refused.get(kind):
-            text += f"; {refused[kind]} of them the service did not take, they are only here"
-        items.append(DeletionItem(kind=KIND, speaking_name=f"{path.name} (old copy)", full_path=str(path),
+            text = say("listed.records.refused", text=text, count=refused[kind])
+        items.append(DeletionItem(kind=KIND, speaking_name=say("listed.old_copy", name=path.name), full_path=str(path),
                                   file_name=path.name, what=text,
                                   size_bytes=folder_bytes(path) if path.is_dir() else path.stat().st_size))
     return items

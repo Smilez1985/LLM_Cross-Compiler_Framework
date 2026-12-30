@@ -415,11 +415,12 @@ class DependencyCache:
     def deletion_plan(self):
         from orchestrator.Core.deletion import plan_of
         from orchestrator.tools.spec import DeletionItem
-        items = [DeletionItem(kind="build_dependency", speaking_name=f"build dependency {e.dependency.name} "
-                                                                       f"{e.dependency.ref}",
+        items = [DeletionItem(kind="build_dependency", speaking_name=say("listed.dependency", name=e.dependency.name,
+                                                                         ref=e.dependency.ref),
                               full_path=str(e.path.parent), file_name=e.path.parent.name, size_bytes=e.size_bytes,
-                              what=f"{e.dependency.what}, fetched {e.fetched[:10] or 'earlier'} from "
-                                   f"{e.dependency.source or 'its source'}"[:300])
+                              what=say("listed.dependency.what", what=e.dependency.what[:150],
+                                       day=e.fetched[:10] or say("listed.earlier"),
+                                       source=e.dependency.source[:100] or say("listed.its_source")))
                  for e in self.entries()]
         return plan_of(items, ("trash", "permanent"))
 
@@ -431,7 +432,7 @@ class DependencyCache:
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
             raise PermissionError(say("buildplan.dep.person"))
-        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of build dependencies")
+        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), say("listed.list.dependencies"))
         if accepted.mode == "trash" and trash is None:
             raise RuntimeError(say("buildplan.dep.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):

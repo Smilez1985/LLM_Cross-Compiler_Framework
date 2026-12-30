@@ -531,11 +531,10 @@ def board_cleanup_plan(builds: Sequence[BoardBuild], root: str, previous: Option
     for build in builds:
         if build.in_use or not _RE_ID16.fullmatch(build.build_id16):
             continue
-        what = (f"self-built llama.cpp runtime build {build.build_id16} on the device, not the active one"
-                + ("; the build that was active before the last deployment, kept to go back by hand"
-                   if previous and build.build_id16 == previous[:16] else "")
-                + "; the framework can build and deploy it again")
-        items.append(DeletionItem(kind="runtime_build", speaking_name=f"runtime build {build.build_id16}",
+        before = bool(previous and build.build_id16 == previous[:16])
+        what = sentence("listed.board_build.before" if before else "listed.board_build.what", build=build.build_id16)
+        items.append(DeletionItem(kind="runtime_build",
+                                  speaking_name=sentence("listed.board_build", build=build.build_id16),
                                   full_path=f"{root}/{build.build_id16}", file_name=build.build_id16,
                                   size_bytes=build.size_bytes, what=what))
     return plan_of(items, ("permanent",))
@@ -553,7 +552,7 @@ def remove_older_builds(shell: RemoteShell, accepted: Any, *, root: str, device_
     if not is_person(accepted.actor):
         raise PermissionError(sentence("brd.prune_person"))
     current = board_cleanup_plan(older_builds(shell, root), root, previous)
-    require_same(accepted, same_items(current, accepted.plan), "the list of runtime builds on the device")
+    require_same(accepted, same_items(current, accepted.plan), sentence("listed.list.board_builds"))
     if audit is None or not callable(getattr(audit, "record", None)):
         raise RuntimeError(sentence("brd.no_audit_removed"))
     names = [i.file_name for i in accepted.plan.items]

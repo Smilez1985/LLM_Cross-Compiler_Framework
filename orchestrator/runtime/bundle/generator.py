@@ -1553,10 +1553,9 @@ class BundleStore:
                 continue
             boards = sorted(d for d, e in self.boards(built.bundle_id).items()
                             if str((e or {}).get("last", "")).startswith("apply:"))
-            what = (f"board bundle of {len(built.manifest.components)} components for board "
-                    f"{built.manifest.board.device_id}"
-                    + (f"; applied on board {', '.join(boards)}: deleting it here does not uninstall it there, and "
-                       "the framework can no longer roll it back or uninstall it from here" if boards else ""))
+            what = say("listed.bundle.what", count=len(built.manifest.components), board=built.manifest.board.device_id)
+            if boards:
+                what = say("listed.bundle.applied", text=what, boards=", ".join(boards)[:60])
             items.append(DeletionItem(kind="bundle", speaking_name=built.bundle_id, full_path=str(folder),
                                       file_name=folder.name, size_bytes=tree_size(folder), what=what))
         return plan_of(items, ("trash", "permanent"))
@@ -1572,7 +1571,7 @@ class BundleStore:
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
             raise PermissionError(say("bnd.st.person"))
-        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of bundles")
+        require_same(accepted, same_items(self.deletion_plan(), accepted.plan), say("listed.list.bundles"))
         if accepted.mode == "trash" and trash is None:
             raise RuntimeError(say("bnd.st.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):

@@ -22,6 +22,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Type, TypeGuard
 from pydantic import BaseModel, ValidationError
 from pydantic_core import PydanticUndefined
 
+from orchestrator.utils.said import checked, parts_of, say
+
 KINDS = ("text", "list", "choice", "multi", "bool", "records")
 
 # Help texts of the fields whose model gives none (the SDK needs of orchestrator/schemas/targets.py).
@@ -167,7 +169,7 @@ def parse_text(spec: FieldSpec, text: Any) -> Any:
             return True
         if raw.lower() in ("no", "n", "false", "0", "off", "nein"):
             return False
-        raise ValueError(f"{spec.path}: yes or no")
+        raise ValueError(say("module.check.yes_no", field=spec.path))
     return raw or None
 
 
@@ -289,12 +291,13 @@ def field_problems(values: Dict[str, Any]) -> Dict[str, List[str]]:
         FormatVariables.model_validate(values)
     except ValidationError as e:
         for err in e.errors():
-            message = str(err.get("msg", "invalid")).removeprefix("Value error, ")
+            message = checked(err)
             loc = tuple(err.get("loc") or ())
             where = _place(loc, message)
             if loc and str(loc[0]) in ("runtime_libraries", "vendor_files") and len(loc) > 1:
-                message = f"row {int(loc[1]) + 1}: " + (f"{loc[2]}: " if len(loc) > 2 else "") + message
-            for part in message.split("; ") if not loc else [message]:
+                message = say("module.check.row", row=int(loc[1]) + 1,
+                              why=say("module.at", where=str(loc[2]), why=message) if len(loc) > 2 else message)
+            for part in parts_of(message) if not loc else [message]:
                 out.setdefault(_place(loc, part) if not loc else where, []).append(part)
         return out
     _values, problems = format_problems([values])

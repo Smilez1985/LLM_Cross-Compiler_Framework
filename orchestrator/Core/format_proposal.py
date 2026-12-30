@@ -40,6 +40,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from orchestrator.Core.ditto_manager import CannotAnswer
 from orchestrator.Core.template_values import (field_by_path, field_problems, format_fields, get_value,
                                                missing_required, set_value)
+from orchestrator.utils.said import Number, joined, say
 
 PROBE_KEY_RE = re.compile(r"^\s*([A-Z][A-Z0-9_]{1,47})\s*[=:]\s*(\S.*)?$", re.M)
 SOURCE_RE = re.compile(r"^(?:S(\d{1,2})|A(\d{1,2})|probe:([A-Z][A-Z0-9_]{1,47})|template)$")
@@ -110,6 +111,11 @@ class FormatValuesAnswer(BaseModel):
         return _limit(v, 600)
 
 
+def noted(line: str, reason: str) -> str:
+    """A proposed value or entry with the reason the model gives for it."""
+    return say("module.at", where=line, why=reason) if reason else line
+
+
 @dataclass
 class ValueNote:
     """One proposed value as the person sees it beside its field."""
@@ -121,8 +127,14 @@ class ValueNote:
 
     def line(self) -> str:
         shown = " ".join(self.value) if isinstance(self.value, list) else str(self.value)
-        return (f"{self.path} = {shown}  [{self.source or 'no source'}, confidence {self.confidence:.1f}]"
-                + (f": {self.reason}" if self.reason else ""))
+        return noted(say("module.propose.value", path=self.path, value=shown,
+                         source=self.source or say("module.propose.no_source"),
+                         confidence=Number(f"{self.confidence:.1f}")), self.reason)
+
+
+def _indented(line: str) -> str:
+    from orchestrator.utils.untrusted import sanitize_said
+    return say("module.propose.indented", text=sanitize_said(line, 600))
 
 
 @dataclass
@@ -143,8 +155,8 @@ class PendingValue:
 
     def line(self) -> str:
         entry = self.entry
-        return (f"{self.format_id}.{self.path} = {self.shown_value}  [archive {entry.key}, unconfirmed: "
-                f"{entry.independent_sources} of {self.needed} independent domains]: waits for your decision")
+        return say("module.propose.pending", format=self.format_id, path=self.path, value=self.shown_value,
+                   entry=entry.key, sources=entry.independent_sources, needed=self.needed)
 
     def as_json(self) -> Dict[str, Any]:
         entry = self.entry
@@ -179,7 +191,7 @@ class FormatDraft:
         waiting = {p.path for p in self.pending}
         gaps = dict(self.reasons)
         for path in missing_required(self.values, fields):
-            gaps.setdefault(path, "not found in the probe or the documentation")
+            gaps.setdefault(path, say("module.propose.not_found"))
         self.gaps = [(p, w) for p, w in gaps.items()
                      if p not in waiting and get_value(self.values, p) in (None, "", [])]
         self.problems = field_problems(self.values) if not self.gaps and not self.pending else {}
@@ -208,9 +220,9 @@ class FormatProposal:
         person) and, with a corrected value accepted, carries that `value`. It still waits for the person's decision:
         the question is asked again, nothing is filled by the acceptance."""
         if not any(pending in d.pending for d in self.drafts):
-            raise ValueError("this value does not wait for a decision in this proposal")
+            raise ValueError(say("module.propose.not_waiting"))
         if entry is None or getattr(entry, "key", None) != pending.entry.key:
-            raise ValueError("the accepted entry is not the one this value rests on")
+            raise ValueError(say("module.propose.other_entry"))
         pending.entry = entry
         if value not in (None, ""):
             pending.value = value
@@ -224,23 +236,22 @@ class FormatProposal:
             raise ValueError(f"a decision is one of {', '.join(DECISIONS)}, not {decision!r}")
         draft = next((d for d in self.drafts if pending in d.pending), None)
         if draft is None:
-            raise ValueError("this value does not wait for a decision in this proposal")
+            raise ValueError(say("module.propose.not_waiting"))
         key = pending.entry.key
         if decision == "confirm":
             if archive is None:
-                raise ValueError("confirming needs Ditto's archive")
+                raise ValueError(say("module.propose.needs_archive"))
             archive.confirm(pending.entry.id)
         draft.pending.remove(pending)
         if decision == "skip":
-            draft.reasons[pending.path] = f"you did not use the unconfirmed archive entry {key}"
+            draft.reasons[pending.path] = say("module.propose.skipped", entry=key)
         else:
             before = get_value(draft.values, pending.path)
             set_value(draft.values, pending.path, pending.value)
             if before is not None and before != pending.value and pending.path not in draft.changed:
                 draft.changed.append(pending.path)   # a repair: the module's value changes
             confirmed = decision == "confirm" or getattr(pending.entry, "status", "") == "confirmed"
-            label = (f"archive {key}, confirmed by you" if confirmed else
-                     f"archive {key}, unconfirmed, used on your decision")
+            label = say("module.propose.archive_confirmed" if confirmed else "module.propose.archive_used", entry=key)
             draft.notes[pending.path] = ValueNote(pending.path, pending.value, pending.reason, label,
                                                   pending.confidence)
             draft.reasons.pop(pending.path, None)
@@ -258,29 +269,28 @@ class FormatProposal:
     def lines(self) -> List[str]:
         """The proposal as the person reads it: per format each value with its source, confidence and reason, the
         gaps and the checks' reasons."""
-        from orchestrator.utils.untrusted import sanitize_untrusted
-        out = []
+        from orchestrator.utils.untrusted import sanitize_said, sanitize_untrusted
+        out: List[str] = []
         if self.cannot:
-            out.append("Ditto could not propose values: " + sanitize_untrusted(self.cannot, 300))
+            out.append(say("module.propose.cannot", why=sanitize_untrusted(self.cannot, 300)))
         if self.summary:
             out.append(sanitize_untrusted(self.summary, 600))
         for draft in self.drafts:
-            out.append(f"Format {draft.id}:")
-            out += ["  " + sanitize_untrusted(note.line(), 600) for note in draft.notes.values()]
+            out.append(say("module.propose.format", id=draft.id))
+            out += [_indented(note.line()) for note in draft.notes.values()]
             for path, why in draft.gaps:
-                out.append(f"  {path}: empty, " + sanitize_untrusted(why or "not found in the probe or the "
-                                                                     "documentation", 300))
+                out.append(say("module.propose.empty", path=path,
+                               why=sanitize_said(why or say("module.propose.not_found"), 300)))
             for path, reasons in draft.problems.items():
-                out += [f"  check {path or 'format'}: " + sanitize_untrusted(r, 300) for r in reasons]
-            out += ["  " + sanitize_untrusted(p.line(), 600) for p in draft.pending]
+                out += [say("module.propose.check", path=path or "format", why=sanitize_said(r, 300)) for r in reasons]
+            out += [_indented(p.line()) for p in draft.pending]
         if self.dropped:
-            out.append("Refused: " + "; ".join(sanitize_untrusted(d, 200) for d in self.dropped))
+            out.append(say("module.propose.refused",
+                           values=joined([sanitize_said(d, 200) for d in self.dropped], by="semicolon")))
         if not self.complete and self.drafts:
-            out.append("The draft has gaps: fill them before the module is made (the wizard's form, or "
-                       "the command line's questions per value).")
+            out.append(say("module.propose.gaps"))
         if self.pending():
-            out.append("A value that rests on an unconfirmed entry of Ditto's archive is used only when you decide "
-                       "it: the module wizard asks, and module propose-values asks when you run it yourself.")
+            out.append(say("module.propose.pending_note"))
         return out
 
     def as_json(self) -> Dict[str, Any]:
@@ -328,28 +338,27 @@ def _resolve_source(source: str, sources: Sequence[str], keys: Dict[str, str], p
     """(the source as the person reads it, why it does not count; "" when it counts)."""
     m = SOURCE_RE.fullmatch((source or "").strip())
     if not m:
-        return "", "no source given for it (a value is read from the probe or the documentation, never guessed)"
+        return "", say("module.propose.uncited")
     if m.group(1):
         n = int(m.group(1))
         if 1 <= n <= len(sources):
             return sources[n - 1], ""
-        return "", f"it cites S{n}, which was not given"
+        return "", say("module.propose.cites_excerpt", number=n)
     if m.group(2):
         n = int(m.group(2))
         if not 1 <= n <= len(claims):
-            return "", f"it cites A{n}, which was not given"
+            return "", say("module.propose.cites_claim", number=n)
         if hardware_path(path):
-            return "", ("a value of the hardware itself comes from the probe or the template, never from Ditto's "
-                        "archive")
-        return f"archive {claims[n - 1].key}", ""
+            return "", say("module.propose.hardware")
+        return say("module.propose.from_archive", entry=claims[n - 1].key), ""
     if m.group(3):
         if m.group(3) in keys:
-            return f"probe {m.group(3)}", ""
-        return "", f"it cites the probe key {m.group(3)}, which the probe does not hold"
+            return say("module.propose.from_probe", name=m.group(3)), ""
+        return "", say("module.propose.cites_probe", name=m.group(3))
     top = path.split(".")[0] if not path.startswith("board_paths.") else path
     if top in TEMPLATE_SOURCED or path in TEMPLATE_SOURCED:
-        return "the template", ""
-    return "", "the template does not define it, so it needs the probe or the documentation as its source"
+        return say("module.propose.from_template"), ""
+    return "", say("module.propose.not_template")
 
 
 def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: str,
@@ -370,7 +379,7 @@ def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: st
     for proposed in answer.formats[:4]:
         fid = (proposed.id or "").strip().lower()
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,23}", fid):
-            dropped.append(f"a format id {fid[:30]!r} that is no plain id")
+            dropped.append(say("module.propose.bad_id", name=repr(fid[:30])))
             continue
         base = copy.deepcopy(current_by_id.get(fid) or {"id": fid})
         draft = FormatDraft(fid, base)
@@ -380,7 +389,7 @@ def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: st
             found = field_by_path(path, fields)
             if found is None or path == "id":
                 if path != "id":
-                    dropped.append(f"{fid}.{path[:60]}: the template has no such variable")
+                    dropped.append(say("module.propose.no_variable", format=fid, path=path[:60]))
                 continue
             label, why = _resolve_source(item.source, sources, keys, path, claims)
             if why:
@@ -389,7 +398,7 @@ def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: st
             words = item.value if isinstance(item.value, list) else [item.value]
             danger = dangerous_command(" ".join(str(w) for w in words))
             if danger:
-                dropped.append(f"{fid}.{path}: refused, it holds a dangerous command ({danger})")
+                dropped.append(say("module.propose.danger", format=fid, path=path, danger=danger))
                 continue
             spec, _index, column = found
             value = item.value
@@ -403,7 +412,7 @@ def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: st
             claim = _cited_claim(item.source, claims)
             if claim is not None:
                 if not claim_holds(claim, value):
-                    gaps[path] = f"the value is not what the archive entry {claim.key} says"
+                    gaps[path] = say("module.propose.not_claimed", entry=claim.key)
                     continue
                 if claim.status != "confirmed":   # the person decides it first (FormatProposal.decide)
                     draft.pending.append(PendingValue(fid, path, value, item.reason, float(item.confidence), claim,
@@ -416,7 +425,7 @@ def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: st
             draft.notes[path] = ValueNote(path, value, item.reason, label, float(item.confidence))
         for gap in proposed.missing:
             if gap.path.strip() and gap.path.strip() not in draft.notes:
-                gaps.setdefault(gap.path.strip(), gap.why or "not found in the probe or the documentation")
+                gaps.setdefault(gap.path.strip(), gap.why or say("module.propose.not_found"))
         draft.reasons = gaps
         draft.settle(fields)
         drafts.append(draft)
@@ -448,13 +457,13 @@ def propose(ditto: Any, probe_file: Optional[Any] = None, board: str = "", *, pr
     if probe_file is not None:
         probe_file = Path(probe_file)
         if not probe_file.is_file():
-            raise FileNotFoundError(f"Probe file not found: {probe_file}")
+            raise FileNotFoundError(say("module.propose.no_probe_file", path=probe_file))
         probe = probe_file.read_text(encoding="utf-8", errors="ignore")
     board = (board or "").strip()
     if not probe.strip() and not board and not current:
-        raise DittoCannot(CannotAnswer(reason="missing_information",
-                                       missing="a hardware probe of the board, or the board's name and its SoC",
-                                       next_step="Import the board's probe first."), confirmed=True)
+        missing, first = say("module.propose.missing"), say("module.propose.next")
+        raise DittoCannot(CannotAnswer(reason="missing_information", missing=missing, next_step=first), confirmed=True,
+                          missing=missing, next_step=first)
     logger = getattr(ditto, "logger", None)
     excerpts = retrieve(ditto._rag_manager(), probe, board, logger=logger)
     archive = archive_of(ditto)

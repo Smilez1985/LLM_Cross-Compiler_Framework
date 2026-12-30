@@ -130,7 +130,7 @@ from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller, Progress
-from orchestrator.utils.said import redacted, said_of, say
+from orchestrator.utils.said import pack, redacted, said_of, say
 
 logger = logging.getLogger("llmcf-store")
 
@@ -496,7 +496,8 @@ class KnowledgeHost:
             return {"hits": [plain({"score": h.score, "content": h.content, "source": h.source,
                                     "metadata": h.metadata}) for h in hits]}
         if op == "knowledge.sources":
-            return {"sources": plain(manager.list_sources())}
+            return {"sources": [{**plain(entry), **{key: pack(entry[key]) for key in ("share_reason",) if key in entry}}
+                                for entry in manager.list_sources()]}   # the reason in either language
         if op == "knowledge.read_source":
             chunks, total = manager.read_source(_text(request, "source", limit=MAX_SOURCE),
                                                 start=_number(request, "start", 0, 0, 10_000_000),

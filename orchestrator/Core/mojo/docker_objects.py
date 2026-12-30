@@ -14,6 +14,7 @@ import shutil
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import say
 
 
 class DockerUnavailable(RuntimeError):
@@ -68,7 +69,11 @@ def _image_item(image):
         return None   # another program named it: never listed
     attrs = getattr(image, "attrs", None) or {}
     created = str(attrs.get("Created") or "")[:10]
-    built = f" (built {created})" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", created) else ""
+    created = created if re.fullmatch(r"\d{4}-\d{2}-\d{2}", created) else ""
+
+    def built(key: str, **values: str) -> str:
+        """The sentence `key`, or the one that also says the day the image was built, where Docker knows it."""
+        return say(f"{key}.built", day=created, **values) if created else say(key, **values)
     try:
         size = max(0, int(attrs.get("Size") or 0))
     except (TypeError, ValueError):
@@ -76,22 +81,18 @@ def _image_item(image):
     short = image_id[7:19]
     if target_label in labels:
         target = str(labels.get(target_label) or "")
-        target = target if _TARGET_WORD.match(target) else "an unknown target"
+        target = target if _TARGET_WORD.match(target) else say("listed.unknown_target")
         if not tags:
-            name = f"Framework build image {short} ({target})"
-            what = (f"unused build image of the framework for {target}, without a name{built}; left over from an "
-                    "earlier build")
+            name = say("listed.build_image.short", id=short, target=target)
+            what = built("listed.build_image.unused", target=target)
         else:
-            name = f"Framework build image {', '.join(tags)}"
-            what = (f"build image of the framework for {target}{built}; the next build for {target} reuses it and "
-                    "is faster while it is kept")
+            name = say("listed.build_image", names=", ".join(tags)[:200])
+            what = built("listed.build_image.what", target=target)
     else:
-        name = f"Runtime builder image {', '.join(tags) or short}"
-        what = (f"image that compiles the llama.cpp runtime (Ditto's server, board runtimes){built}"
-                + ("; the next runtime build reuses it" if tags else "; without a name, left over from an earlier "
-                                                                     "runtime build"))
-    return DeletionItem(kind="docker_image", speaking_name=name[:300], file_name=image_id, size_bytes=size,
-                        what=what[:300])
+        name = say("listed.builder_image", names=", ".join(tags)[:200] or short)
+        what = built("listed.builder_image.what" if tags else "listed.builder_image.unused")
+    return DeletionItem(kind="docker_image", speaking_name=name, file_name=image_id, size_bytes=size,
+                        what=what)
 
 
 def framework_images(framework) -> List[Any]:
@@ -159,20 +160,20 @@ def delete_framework_images(framework, plan, actor: str) -> ImageDeletion:
     parents, and never by a prune, which could catch images that changed after the list was shown."""
     from orchestrator.Core.deletion import AcceptedDeletion, same_items
     if not is_person(actor):
-        raise PermissionError("Only the person deletes the framework's images, in the GUI or at a terminal.")
+        raise PermissionError(say("listed.person.images"))
     current = same_items(framework_image_plan(framework), plan)
     if current is None or current.sha256() != plan.sha256():
         raise ImagePlanChanged()
     audit = getattr(getattr(framework, "tool_registry", None), "audit", None)
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so no image was deleted.")
+        raise RuntimeError(say("listed.images.no_audit"))
     extra = AcceptedDeletion(plan, "permanent", actor).audit_extra()
     try:
         audit.record(actor, "doctor", "framework", "person", "started", approved=True,
                      arguments={"images": len(plan.items), "bytes": plan.total_bytes},
                      detail=f"deleting {len(plan.items)} framework build images the person chose", extra=extra)
     except Exception:  # noqa: BLE001
-        raise RuntimeError("The audit log cannot record the deletion; no image was deleted.") from None
+        raise RuntimeError(say("listed.images.unrecorded")) from None
     from orchestrator.utils.helpers import redact_secrets
     client = _docker_client(framework)
     result = ImageDeletion()
@@ -182,10 +183,10 @@ def delete_framework_images(framework, plan, actor: str) -> ImageDeletion:
         try:
             now = client.images.get(item.file_name)
         except Exception:  # noqa: BLE001 - gone meanwhile (or the daemon did not answer): nothing to delete
-            result.failed.append((item.speaking_name, "kept: it could not be found again, so it was not deleted"))
+            result.failed.append((item.speaking_name, say("listed.images.gone")))
             continue
         if _image_item(now) != item:
-            result.failed.append((item.speaking_name, "kept: it got a name or changed after the list was shown"))
+            result.failed.append((item.speaking_name, say("listed.images.changed")))
             continue
         names = sorted(getattr(now, "tags", None) or [])
         removed: List[str] = []
@@ -194,9 +195,9 @@ def delete_framework_images(framework, plan, actor: str) -> ImageDeletion:
                 client.images.remove(image=name, noprune=True)
                 removed.append(name)
         except Exception as e:  # noqa: BLE001 - e.g. a container still uses it: kept and reported
-            reason = redact_secrets(str(getattr(e, "explanation", "") or e))[:300]
+            reason: str = redact_secrets(str(getattr(e, "explanation", "") or e))[:300]
             if removed and names:   # Docker dropped these names before it kept the image at its last one
-                reason += f"; its names {', '.join(removed)} were removed, the image itself stays"
+                reason = say("listed.images.names_gone", reason=reason, names=", ".join(removed))
             result.failed.append((item.speaking_name, reason))
             continue
         result.deleted.append(item.speaking_name)
@@ -234,9 +235,9 @@ class ImageListOutcome:
         if self.problem:
             return self.problem
         if self.listed and self.plan is None:
-            return "there are no framework build images to delete"
+            return say("listed.images.none")
         if self.result is not None and not self.result.deleted:
-            return "Docker kept every image you chose (the reasons are above)"
+            return say("listed.images.all_kept")
         return ""
 
 

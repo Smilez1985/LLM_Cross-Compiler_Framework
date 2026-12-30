@@ -502,11 +502,10 @@ DEPENDENCY_OF_OPTION: Mapping[str, str] = {
 }
 
 # Variables that make CMake load code or pick another toolchain, beside SCRIPT_VARIABLE_RE (cmake-variables(7)).
-CODE_VARIABLES: Mapping[str, str] = {
-    "CMAKE_TOOLCHAIN_FILE": "names a module toolchain file; the build plan's toolchain file for the board is the one "
-                            "the build uses",
-    "CMAKE_MODULE_PATH": "makes CMake load CMake modules from other folders, which can set any option",
-    "CMAKE_USER_MAKE_RULES_OVERRIDE": "makes CMake run a CMake file, which can set any option",
+CODE_VARIABLES: Mapping[str, str] = {   # the key of the text that says why
+    "CMAKE_TOOLCHAIN_FILE": "module.switch.toolchain",
+    "CMAKE_MODULE_PATH": "module.switch.module_path",
+    "CMAKE_USER_MAKE_RULES_OVERRIDE": "module.switch.rules_override",
 }
 _RULES_OVERRIDE_RE = re.compile(r"^CMAKE_USER_MAKE_RULES_OVERRIDE(?:_[A-Za-z]+)?$")
 # Variables that make CMake or the build run another program: a compiler or linker launcher, a code checker run with
@@ -539,25 +538,24 @@ DECISION_SWITCHES: Mapping[str, str] = {
     "--install-prefix": "chk.flag.install_prefix",
 }
 # Valid CMake switches that are never allowed in a module's flags.
-REFUSED_SWITCHES: Mapping[str, str] = {
-    "-C": "CMake runs a script with -C or -P, and a script can set any option",
-    "-P": "CMake runs a script with -C or -P, and a script can set any option",
-    "-S": "-S and -B choose the source and build folders, which the build plan sets",
-    "-B": "-S and -B choose the source and build folders, which the build plan sets",
-    "--preset": "a preset file can set any option and a toolchain",
-    "--toolchain": "names a module toolchain file; the build plan's toolchain file for the board is the one the build "
-                   "uses",
-    "--build": "runs another CMake mode, not a configure option",
-    "--install": "runs another CMake mode, not a configure option",
-    "--open": "runs another CMake mode, not a configure option",
-    "-E": "runs another CMake mode, not a configure option",
-    "-N": "configures nothing (view mode)",
-    "--graphviz": "writes files outside the build folder",
-    "--trace-redirect": "writes files outside the build folder",
-    "--profiling-output": "writes files outside the build folder",
-    "--profiling-format": "writes files outside the build folder",
-    "--debugger": "waits for a debugger",
-    "--debugger-pipe": "waits for a debugger",
+REFUSED_SWITCHES: Mapping[str, str] = {   # the key of the text that says why
+    "-C": "module.switch.script",
+    "-P": "module.switch.script",
+    "-S": "module.switch.folders",
+    "-B": "module.switch.folders",
+    "--preset": "module.switch.preset",
+    "--toolchain": "module.switch.toolchain",
+    "--build": "module.switch.mode",
+    "--install": "module.switch.mode",
+    "--open": "module.switch.mode",
+    "-E": "module.switch.mode",
+    "-N": "module.switch.view",
+    "--graphviz": "module.switch.writes",
+    "--trace-redirect": "module.switch.writes",
+    "--profiling-output": "module.switch.writes",
+    "--profiling-format": "module.switch.writes",
+    "--debugger": "module.switch.debugger",
+    "--debugger-pipe": "module.switch.debugger",
 }
 FLAG_CONTEXTS = ("module", "package", "call")
 _RE_CONTAINER_PATHS = re.compile(r"^/[A-Za-z0-9._+/-]{0,255}$", re.ASCII)
@@ -596,14 +594,14 @@ def _d_verdict(words: Tuple[str, ...], context: str, prefetched: Sequence[str]) 
     word = "-D" + words[1] if len(words) == 2 else words[0]
     body = word[2:]
     if "=" not in body:
-        return FlagVerdict(word, words, "refused", "not -DNAME=VALUE", "rule")
+        return FlagVerdict(word, words, "refused", say("module.switch.no_value"), "rule")
     name_type, _, value = body.partition("=")
     name = name_type.split(":", 1)[0]
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.+-]*", name):
-        return FlagVerdict(word, words, "refused", "not -DNAME=VALUE", "rule", name)
+        return FlagVerdict(word, words, "refused", say("module.switch.no_value"), "rule", name)
     dependency = DEPENDENCY_OF_OPTION.get(name)
     if name in NEVER_SET and not (dependency and dependency in prefetched):
-        return FlagVerdict(word, words, "refused", f"{name} downloads at configure time and is never set",
+        return FlagVerdict(word, words, "refused", say("module.switch.never", name=name),
                            "download", name)
     if SCRIPT_VARIABLE_RE.match(name):
         return FlagVerdict(word, words, "refused", say("buildplan.option.script", name=name),
@@ -615,17 +613,16 @@ def _d_verdict(words: Tuple[str, ...], context: str, prefetched: Sequence[str]) 
         return FlagVerdict(word, words, "allowed", name=name)
     if name in CODE_VARIABLES or _RULES_OVERRIDE_RE.match(name):
         reason = CODE_VARIABLES.get(name) or CODE_VARIABLES["CMAKE_USER_MAKE_RULES_OVERRIDE"]
-        return FlagVerdict(word, words, "refused", f"{name} {reason}", "rule", name)
+        return FlagVerdict(word, words, "refused", say("module.switch.variable", name=name, why=say(reason)), "rule",
+                           name)
     if PROGRAM_VARIABLE_RE.match(name):
-        return FlagVerdict(word, words, "refused", f"{name} makes CMake or the build run another program, which can "
-                           "change what is built", "rule", name)
+        return FlagVerdict(word, words, "refused", say("module.switch.program", name=name), "rule", name)
     if name.startswith("FETCHCONTENT_") and name != "FETCHCONTENT_FULLY_DISCONNECTED":
-        return FlagVerdict(word, words, "refused", f"{name} is set only by llmcf's dependency cache", "rule", name)
+        return FlagVerdict(word, words, "refused", say("module.switch.cache", name=name), "rule", name)
     if name == "CMAKE_PREFIX_PATH":
         parts = [p for p in value.split(";") if p]   # as the shell's last check reads it: a quote is no path
         if not parts or not all(_RE_CONTAINER_PATHS.fullmatch(p) and ".." not in p.split("/") for p in parts):
-            return FlagVerdict(word, words, "refused", "CMAKE_PREFIX_PATH names only folders inside the build "
-                               "container (absolute paths)", "rule", name)
+            return FlagVerdict(word, words, "refused", say("module.switch.prefix"), "rule", name)
         return FlagVerdict(word, words, "allowed", name=name)
     if dependency and dependency in prefetched:
         return FlagVerdict(word, words, "allowed", name=name)
@@ -652,7 +649,7 @@ def cmake_flag_verdicts(words: Sequence[str], *, context: str = "module",
             out.append(_d_verdict(pair, context, prefetched))
             continue
         if first.startswith(("-C", "-P")):
-            out.append(FlagVerdict(first, pair, "refused", REFUSED_SWITCHES["-C"], "download"))
+            out.append(FlagVerdict(first, pair, "refused", say(REFUSED_SWITCHES["-C"]), "download"))
             continue
         if context == "call":
             out.append(FlagVerdict(" ".join(pair), pair, "allowed"))
@@ -662,19 +659,18 @@ def cmake_flag_verdicts(words: Sequence[str], *, context: str = "module",
             if CMAKE_WARNING_RE.fullmatch(first) and len(pair) == 1:
                 out.append(FlagVerdict(first, pair, "allowed"))
             else:
-                out.append(FlagVerdict(shown, pair, "refused", "not a CMake warning option (a compiler warning "
-                                       "belongs in the C flags)", "rule"))
+                out.append(FlagVerdict(shown, pair, "refused", say("module.switch.warning"), "rule"))
             continue
         key = first.split("=", 1)[0]
         short = first[:2] if len(first) > 2 and first[:2] in _PAIRED and not first.startswith("--") else None
         if key in REFUSED_SWITCHES or (short and short in REFUSED_SWITCHES):
-            out.append(FlagVerdict(shown, pair, "refused", REFUSED_SWITCHES.get(key) or
-                                   REFUSED_SWITCHES.get(short or "", ""), "rule"))
+            out.append(FlagVerdict(shown, pair, "refused", say(REFUSED_SWITCHES.get(key) or
+                                                               REFUSED_SWITCHES[short or ""]), "rule"))
         elif key in DECISION_SWITCHES or (short and short in DECISION_SWITCHES):
             out.append(FlagVerdict(shown, pair, "decision", say(DECISION_SWITCHES.get(key) or
                                                                 DECISION_SWITCHES[short or ""])))
         else:
-            out.append(FlagVerdict(shown, pair, "refused", "not a CMake option the framework knows", "rule"))
+            out.append(FlagVerdict(shown, pair, "refused", say("module.switch.unknown"), "rule"))
     return out
 
 

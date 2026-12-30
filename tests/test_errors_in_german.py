@@ -11,6 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from hosts import names_host
 from orchestrator.Core import vault_key
 from orchestrator.Core.ditto_manager import CODE_HINTS, DittoError, describe_llm_error
 from orchestrator.Core.secrets_manager import SecretsManager
@@ -636,7 +637,7 @@ def test_a_refusal_of_the_store_service_reaches_the_window_with_its_key():
     from orchestrator.store_service import protocol
     why = say("storesvc.secret_host", name="qdrant", host="example.org", port=6333)
     reply = json.loads(json.dumps(protocol.failure(protocol.E_REFUSED, why)))
-    assert reply["message"] == str(why) and "example.org" in reply["message"]
+    assert reply["message"] == str(why) and names_host(reply["message"], "example.org")
     heard = protocol.told(reply["message"], reply["said"])
     assert heard == why and "Geheimnis 'qdrant'" in in_language(heard, "de")
     plain_text = protocol.failure(protocol.E_REFUSED, "a plain reason")
@@ -1099,3 +1100,307 @@ def test_the_question_about_a_modules_cmake_options_reads_in_german(tmp_path):
     assert "--log-level=DEBUG: ändert, wie viel CMake beim Konfigurieren ausgibt" in text
     assert "Empfehlung: Für own/model mit Q4_K_M für rk3588 sind die Standard-Flags" in text
     assert "You decide" in question.text() and "Du entscheidest" in text
+
+
+def test_what_the_build_service_refuses_reads_in_german(tmp_path):
+    from orchestrator.Core import recipe_optimization, tensor_types
+    from orchestrator.Core.build_service import BuildService, BuildServiceError
+    from orchestrator.schemas.targets import TargetCapabilities
+    from orchestrator.utils.docker_engine import podman_refusal
+
+    with pytest.raises(BuildServiceError) as model:
+        BuildService._check_model_source("no/such/model")
+    assert german(model.value) == ("„no/such/model“ ist weder ein vorhandenes lokales Modell noch eine "
+                                   "Hugging-Face-Repo-ID (owner/name).")
+    caps = TargetCapabilities.model_validate({
+        "boards": {"rk3588": {"label": "RK3588"}, "rk3566": {"label": "RK3566"}}, "formats": {
+            "gguf": {"label": "GGUF", "default_quantization": "Q4_K_M", "imatrix": True,
+                     "quantizations": ["Q4_K_M", "IQ2_XS"],
+                     "needs_imatrix": ["IQ2_XS"]}}})
+    problems = [in_language(p, "de") for p in caps.check_request("gguf", "rk9999", "IQ2_XS")]
+    assert problems == ["Das Board „rk9999“ ist unbekannt (bekannt: rk3588, rk3566).",
+                        "IQ2_XS braucht eine Importance-Matrix: Schalte IMatrix ein."]
+    with pytest.raises(tensor_types.TensorTypeError) as entry:
+        tensor_types.normalize(["ffn_down=q99"])
+    assert german(entry.value).startswith("„q99“ ist kein Tensor-Typ von llama-quantize; bekannt: ")
+    with pytest.raises(recipe_optimization.RecipeFormatError) as later:
+        recipe_optimization.check_format(99)
+    assert "ist im Format 99 geschrieben, das braucht eine neuere Version des Frameworks" in german(later.value)
+    refusal = in_language(podman_refusal("gpu", "podman"), "de")
+    assert refusal.startswith("Unter Podman geht das nicht: ") and "sudo ./install.sh --engine=docker" in refusal
+    recipe = SimpleNamespace(options=SimpleNamespace(optimization=None))
+    assert in_language(recipe_optimization.describe(recipe, "speed", recipe_optimization.YOURS, "size"), "de") == \
+        "speed (deine; das Rezept nennt keine, die des Board-Profils: size)"
+
+
+def test_auto_tuning_and_an_interrupted_build_read_in_german(tmp_path):
+    import json
+
+    from orchestrator.Core import interrupted_build, tuning
+    from orchestrator.utils.said import say
+
+    plan = tuning.TuningPlan(
+        candidates=[tuning.Candidate("Q6_K", False, "board", {"state": "tight"}, say("tune.tight"))],
+        reference_reason=tuning.reference_type(8 * tuning.GIB, 8 * 1024)[1], disk_bytes=tuning.GIB * 3 // 2,
+        model="org/model", board="bcm2712", target="ARM64", notes=[say("tune.size_unknown")])
+    lines = [in_language(line, "de") for line in plan.lines()]
+    assert lines[:4] == ["Kandidaten: Q6_K (knapp für den Speicher des Boards)",
+                         "Referenz: ein Q8_0 aus dem F16, dessen 8,0 GB nicht in drei Viertel der 8,0 GB dieses "
+                         "Computers passen",
+                         "Auswertung: 16 Abschnitte zu 512 Tokens des festen Prüftexts (Englisch und Deutsch)"
+                         .replace("16", str(plan.chunks)).replace("512", str(plan.ctx)),
+                         "Festplatte auf einmal: etwa 1,5 GB"]
+    rows = [{"label": "Q6_K", "quantization": "Q6_K", "status": "done", "kld": 0.0055, "kld_unc": 0.0001,
+             "top1": 97.5, "bytes": 600 * 1024 * 1024, "estimate": {"state": "fits"}},
+            {"label": "Q4_0", "quantization": "Q4_0", "status": "quantize_failed", "estimate": {}}]
+    report = tuning.make_report(plan, {"type": "Q8_0"}, rows, build_id="b1", text_sha256="0" * 64)
+    kept = tuning.load_report(tuning.write_report(tmp_path, report))   # as a window reads it from the file
+    shown = [in_language(line, "de") for line in tuning.report_lines(tuning.with_speed(kept, []))]
+    assert shown[0] == "Auto-Tuning von org/model für bcm2712"
+    assert shown[1].startswith("Referenz: ein Q8_0 aus dem F16, dessen 8,0 GB ")
+    assert shown[2] == ("  Q6_K: 600 MB, Speicher passt, KLD 0,0055 ± 0,0001 (gut), Top-1 97,5 %, Geschwindigkeit auf "
+                        "dem Board nicht gemessen")
+    assert shown[3] == "  Q4_0: ließ sich nicht quantisieren; Speicher unbekannt"
+    assert shown[4] == ("Empfohlen: Q6_K: die niedrigste KLD (0,0055, gut) unter den gemessenen Typen, die infrage "
+                        "kommen; er passt auf das Board; seine Geschwindigkeit auf dem Board ist noch nicht gemessen.")
+    assert shown[-1].startswith("Hinweis: Die Größe des Modells ist vor dem Download nicht bekannt")
+    assert not [key for key in ("said", "notes_said") if key in json.dumps(tuning.ai_facts(kept))]
+    older = {**kept, "reference": {"reason": "the F16 model"}, "notes": ["a note"]}   # a report without the kept keys
+    older.pop("notes_said")
+    assert "Reference: the F16 model" in tuning.report_lines(older)[1] and tuning.report_lines(older)[-1] == \
+        "Note: a note"
+
+    build = interrupted_build.KeptBuild("b1", "ARM64", ["source", "convert"], tmp_path)
+    assert in_language(build.done_text(), "de") == "2 fertigen Stufen (source, convert)"
+    listed = interrupted_build.deletion_plan(build).items[0]   # a deletion list keeps its sentences
+    assert in_language(listed.speaking_name, "de") == "der unterbrochene Build b1 des Targets ARM64"
+    assert in_language(listed.what, "de") == ("was ein unterbrochener Build übrig ließ, mit 2 fertigen Stufen (source, "
+                                              "convert) und ihren Zwischendateien")
+    with pytest.raises(interrupted_build.InterruptedBuildError) as gone:
+        interrupted_build.decide(None, tmp_path, "b_gone", "continue", "gui")
+    assert german(gone.value) == "Kein unterbrochener Build b_gone ist aufgehoben."
+
+
+def test_the_build_images_window_reads_in_german(tmp_path):
+    """The offline plan with its sources, the preload's recipe and result, and the runtime layer's state."""
+    pytest.importorskip("PySide6")
+    from orchestrator.Core import build_image, build_preload, runtime_layer
+    from orchestrator.gui.build_image_window import plan_text
+
+    text = ("FROM debian:bookworm-slim\nARG APT_MIRROR\nRUN apt-get update && apt-get install -y git\n"
+            "RUN npm install left-pad\n")
+    plan = build_image.offline_plan(text, {}, None)
+    shown = plan_text(plan, "de").splitlines()
+    assert shown[1] == ("- Basis-Image debian:bookworm-slim: NICHT lokal - Docker ist nicht verfügbar, deshalb lässt es "
+                        "sich nicht prüfen")
+    assert shown[2] == ("- apt-Pakete: NICHT lokal - trag einen Spiegel oder Cache in deinem eigenen Netz ein "
+                        "(Einstellung build_apt_mirror oder build_apt_proxy) oder importiere das ganze "
+                        "Build-Container-Image")
+    assert shown[3].startswith("- Pakete über npm: NICHT lokal - ein Offline-Build holt Pakete nur über apt- ")
+    assert "apt packages: NOT local - set a mirror or cache in your own network" in plan.lines()[1]
+    stop = in_language(build_image.stop_text("RK3588", plan), "de")
+    assert "und 3 tun es nicht: (1) Basis-Image debian:bookworm-slim: Docker ist nicht" in stop
+    assert "Seine Basis-Images: debian:bookworm-slim." in stop
+
+    data = {"images": ["debian:bookworm-slim"], "llama_cpp_bundle": False, "pip": None, "downloads": [],
+            "source_images": [], "apt": {"stages": [{"packages": ["git"]}], "distribution": "debian",
+                                         "release": "bookworm", "arch": "amd64"}, "platform": "linux/amd64"}
+    assert in_language(build_preload.describe(data), "de") == (
+        "die Basis-Images debian:bookworm-slim; die Distributions-Pakete des Build-Images mit ihren Abhängigkeiten "
+        "(git; für debian bookworm auf amd64, gegen die signierten Paketlisten geprüft) (für linux/amd64)")
+    with pytest.raises(build_preload.PreloadProblem) as gone:
+        build_preload.take(tmp_path, "RK3588", tmp_path / "none.tar", client=None)
+    assert german(gone.value) == "Das Preload-Archiv gibt es nicht."
+    assert in_language(gone.value.next, "de").startswith("Gib den Pfad des Archivs an")
+    taken = build_preload.Taken("RK3588", "a" * 64, ["debian:bookworm-slim"], True, 0, [], 0, False, [])
+    assert [in_language(line, "de") for line in taken.lines()][1:] == [
+        "geladene Basis-Images: debian:bookworm-slim", "llama.cpp beim gepinnten Commit im Quellbestand"]
+
+    changed = runtime_layer.LayerCheck("changed", ["runner.sh", "strange"])
+    assert in_language(changed.text, "de") == (
+        "Die Laufzeit-Schicht des Frameworks wurde verändert (runner.sh, 1 weitere Datei); Builds werden abgelehnt, "
+        "bis sie aus der mitgelieferten Kopie wiederhergestellt ist.")
+    assert in_language(runtime_layer.end_text(True), "de").startswith("End-Ordner geschützt: ")
+
+
+def test_the_files_a_person_brings_or_shares_are_refused_in_german(tmp_path):
+    """Vendor files, model archives and the folders an AI may use."""
+    from orchestrator.Core import model_archive, vendor_files
+    from orchestrator.tools.local_files import FolderStore, LocalFileError
+
+    folder = tmp_path / "RK3588"
+    folder.mkdir()
+    with pytest.raises(vendor_files.VendorProblem) as unknown:
+        vendor_files.find(folder, "sdk.run")
+    assert german(unknown.value) == "RK3588 nennt keine Hersteller-Datei 'sdk.run' (genannt sind: keine)."
+    with pytest.raises(PermissionError) as person:
+        vendor_files.add_file(tmp_path, folder, "sdk.run", tmp_path / "sdk.run", actor="mcp:x")
+    assert german(person.value).startswith("Nur die Person gibt eine Hersteller-Datei an, im Fenster oder")
+
+    with pytest.raises(model_archive.ArchiveError) as gone:
+        model_archive.prepare_take(None, tmp_path / "none.llmcf-model")
+    assert german(gone.value).endswith("none.llmcf-model lässt sich nicht lesen.")
+    broken = tmp_path / "broken.llmcf-model"
+    broken.write_bytes(b"no zip")
+    with pytest.raises(model_archive.ArchiveError) as no_zip:
+        model_archive.prepare_take(None, broken)
+    assert german(no_zip.value).startswith("Kein Modell-Archiv (Zip-Datei): ")
+
+    store = FolderStore(tmp_path / "state")
+    (tmp_path / "state").mkdir()
+    with pytest.raises(LocalFileError) as state:
+        store.check_new(tmp_path / "state" / "..")
+    assert german(state.value) == ("Dieser Ordner enthält den Ordner, den das Framework für dich führt; füg einen "
+                                   "Unterordner hinzu.")
+    (tmp_path / "state" / "inner").mkdir()
+    with pytest.raises(LocalFileError) as own:
+        store.check_new(tmp_path / "state" / "inner")
+    assert german(own.value).endswith("inner lässt sich nicht freigeben: er gehört dem Framework selbst "
+                                      "(Berechtigungen, Audit-Log, Zugangsdaten).")
+
+
+def test_the_deletion_lists_and_the_trash_read_in_german(tmp_path):
+    """What a list says each thing is, why a deletion did not happen, and the same name in the trash later."""
+    from orchestrator.Core.deletion import accept, plan_of, require_same
+    from orchestrator.Core.module_delete import ModuleDeleteError, module_folder
+    from orchestrator.Core.trash import KINDS, Trash, describe
+    from orchestrator.tools.spec import DeletionItem
+    from orchestrator.utils.localization import ui_text
+
+    folder = tmp_path / "downloads" / "models--o--m"
+    folder.mkdir(parents=True)
+    item = DeletionItem(kind="model_file", speaking_name=say("listed.old_download", repo="o/m"),
+                        full_path=str(folder), file_name=folder.name, size_bytes=0,
+                        what=say("listed.old_download.what", repo="o/m", folder="hf/o--m", count=2))
+    assert item.speaking_name == "o/m (old download cache)"
+    assert in_language(item.speaking_name, "de") == "o/m (alter Download-Speicher)"
+    assert in_language(item.what, "de").startswith("die Kopie von o/m im Download-Speicher früherer Versionen (2 Da")
+
+    plan = plan_of([item], ("trash", "permanent"))
+    assert plan is not None
+    accepted = accept(plan, "gui")
+    with pytest.raises(RuntimeError) as changed:
+        require_same(accepted, None, say("listed.list.old_downloads"))
+    assert "(die Liste der alten Downloads)" in german(changed.value)
+
+    state = tmp_path / "state"
+    state.mkdir()
+    Trash(state).move("model_file", folder, tmp_path, "models", item.speaking_name, accepted)
+    entry = Trash(state).entries()[0]   # read again from its file: the name keeps its sentence there too
+    assert entry.label == "o/m (old download cache)" and entry.ai_view()["label"] == entry.label
+    assert in_language(describe(entry)["name"], "de") == "o/m (alter Download-Speicher)"
+    assert in_language(describe(entry)["what"], "de") == "Modell-Datei"
+    emptying = Trash(state).plan()
+    assert emptying is not None
+    listed = emptying.items[0]
+    assert "aus models:downloads/models--o--m in den Papierkorb verschoben" in in_language(listed.what, "de")
+    for kind in KINDS:
+        assert ui_text(f"listed.kind.{kind}", "de") != f"listed.kind.{kind}", kind
+
+    with pytest.raises(ModuleDeleteError) as unknown:
+        module_folder([tmp_path], tmp_path, "nichts")
+    assert german(unknown.value) == ("„nichts“ ist hier kein Modul (die Liste der Targets zeigt, welche es gibt).")
+
+
+def test_a_community_pack_reads_in_german(tmp_path):
+    """What a pack file is refused for, what installing it means, and what stops an export."""
+    from orchestrator.Core.community_manager import (PackReviewNeeded, PreparedInstall, Provenance, TrustLevel,
+                                                     changed_text)
+    from orchestrator.Core.community_pack import PackError, build_manifest, read_pack, write_pack
+    from orchestrator.rag import licences
+    from orchestrator.rag.licence_texts import required
+    from orchestrator.security import export_review
+    from orchestrator.utils.said import unpack
+
+    folder = tmp_path / "pack"
+    folder.mkdir()
+    (folder / "knowledge.json").write_text("[]", encoding="utf-8")
+    manifest = build_manifest(folder, kind="knowledge", id="rk-notes", version="1.0.0", author="alice",
+                              license="NOASSERTION", topic="rk3588")
+    data = write_pack(folder, manifest)
+    with pytest.raises(PackError) as unsigned:
+        read_pack(data, tmp_path / "out", keys=[])
+    assert german(unsigned.value) == "Das Pack ist nicht signiert."
+    with pytest.raises(PackError) as broken:
+        read_pack(b"no zip", tmp_path / "other")
+    assert german(broken.value).startswith("Kein Pack (ZIP-Datei): ")
+
+    prov = Provenance(kind="knowledge", id="rk-notes", version="1.0.0", trust="local", source="rk-notes.zip",
+                      pack_sha256="0" * 64, content_sha256="0" * 64, author="alice", installed_at="now")
+    prepared = PreparedInstall(manifest, TrustLevel.LOCAL, tmp_path, tmp_path / "rk3588" / "rk-notes", prov,
+                               [say("packs.author.none")], topic="rk3588")
+    shown = [in_language(line, "de") for line in prepared.lines()]
+    assert shown[:2] == ["knowledge rk-notes 1.0.0 von alice (Lizenz NOASSERTION)", "Vertrauen: lokal"]
+    assert shown[2].startswith("WARNUNG: Dieses Pack steht nicht im signierten Community-Index.")
+    assert "Thema: rk3588" in shown and shown[-1] == "Hinweis: von seinem Autor nicht signiert"
+    assert prepared.summary().startswith("knowledge rk-notes 1.0.0 by alice"), "the command line and an AI: English"
+    assert "seine Seiten nicht importiert" in in_language(changed_text(prov), "de")
+
+    found = export_review.to_review("SDK_DIR=/mnt/nas/corp/sdk\n")
+    stopped = PackReviewNeeded([("modules/build.sh", f) for f in found])
+    assert german(stopped).startswith("Der Export hielt an: An 1 Stelle(n)")
+    assert "\n- modules/build.sh:1: ein Pfad auf einem Netzlaufwerk oder externen Datenträger: " in german(stopped)
+    assert "corp" not in german(stopped) and "corp" in in_language(stopped.places()[0], "de")
+
+    plan = licences.share_plan({"licence": "MIT"})
+    assert in_language(unpack(json.loads(json.dumps(pack(plan.reason)))), "de") == in_language(plan.reason, "de")
+    assert in_language(plan.reason, "de").startswith("die Lizenz MIT erlaubt die Weitergabe des Textes")
+    assert in_language(required("MIT"), "de").startswith("MIT verlangt, dass der Copyright-Vermerk")
+
+
+def test_agents_github_and_permissions_read_in_german(tmp_path):
+    """A coding agent, GitHub's pull requests, the MCP tokens and the tool permissions with their reasons."""
+    from orchestrator.Core.acp_hosts import AgentError, AgentStore, clean_env
+    from orchestrator.Core.github_pull_request import (PullRequestRefused, Stance, check_branch, commit_message,
+                                                       plan_diff)
+    from orchestrator.Core.github_upstream import Answer, GitHubReader
+    from orchestrator.tools.mcp_tokens import TokenStore, TokenStoreError
+    from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy
+    from orchestrator.tools.signing import SignatureError, verify
+    from orchestrator.tools.policy import ToolTier
+    from orchestrator.tools.tool_sets import ToolSetError, make_set
+
+    with pytest.raises(AgentError) as unknown:
+        AgentStore(tmp_path).get("nichts")
+    assert german(unknown.value) == "Es gibt keinen Agenten namens „nichts“. Füge ihn zuerst hinzu."
+    with pytest.raises(AgentError) as variable:
+        clean_env({"PATH": "/tmp"})
+    assert german(variable.value) == "Der Agent darf die Variable „PATH“ nicht setzen."
+
+    refused = Stance("ggml-org/llama.cpp", "refused", "CONTRIBUTING.md").text()
+    assert refused == "ggml-org/llama.cpp does not accept pull requests written predominantly by AI (CONTRIBUTING.md)."
+    assert in_language(refused, "de") == ("ggml-org/llama.cpp nimmt keine Pull Requests an, die überwiegend von KI "
+                                          "geschrieben sind (CONTRIBUTING.md).")
+    with pytest.raises(PullRequestRefused) as empty:
+        commit_message("", "")
+    assert str(empty.value) == "The commit message is empty."
+    assert german(empty.value) == "Dieses Feld ist leer: Commit-Nachricht."
+    with pytest.raises(PullRequestRefused) as branch:
+        check_branch("a b")
+    assert german(branch.value).startswith("„a b“ ist kein Branch-Name")
+    with pytest.raises(PullRequestRefused) as cut:
+        plan_diff("--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n a\nend\n")
+    assert german(cut.value) == "Der Diff ist nicht lesbar: der Hunk in Zeile 1 von x ist abgeschnitten."
+    answer = Answer(404, {}, b'{"message": "Not Found"}')
+    assert in_language(GitHubReader._refusal(answer), "de") == ("es existiert nicht oder ist nicht lesbar (HTTP 404): "
+                                                                "Not Found")
+
+    with pytest.raises(TokenStoreError) as name:
+        TokenStore.check_name("A B")
+    assert german(name.value).startswith("„A B“ ist kein gültiger Token-Name")
+    with pytest.raises(SignatureError) as unsigned:
+        verify("mcp_tokens", {"version": 1}, None)
+    assert german(unsigned.value).startswith("sie trägt keine Signatur")
+    with pytest.raises(ToolSetError) as tools:
+        make_set("mein-satz", {"tools": ["no_such_tool"]})
+    assert german(tools.value) == ("Der Werkzeugsatz „mein-satz“ nennt Werkzeuge, die das Framework nicht hat: "
+                                   "no_such_tool.")
+
+    (tmp_path / "tool_policy.json").write_text("[]", encoding="utf-8")
+    store = PolicyStore(tmp_path)
+    store.load()
+    assert "ist beschädigt (not a JSON object); alle Werkzeuge sind verboten" in in_language(store.problem, "de")
+    tool = SimpleNamespace(name="deploy_x", tier=ToolTier.EXTERNAL, max_decision=Decision.ASK)
+    policy = ToolPolicy(configured=True, tiers={**ToolPolicy().tiers, ToolTier.READ: Decision.ALLOW})
+    decision, why = policy.explain_tool(tool, caller="ditto")
+    assert "tier" in why and in_language(why, "de").startswith(("deine Einstellung für die Stufe", "neues Werkzeug:"))

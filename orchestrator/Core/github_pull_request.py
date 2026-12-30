@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from orchestrator.Core import github_upstream as gh
 from orchestrator.utils import unified_diff
+from orchestrator.utils.said import said_of, say
 
 ALLOWED, REFUSED, NOT_STATED = "allowed", "refused", "not stated"
 STANCES = (ALLOWED, REFUSED, NOT_STATED)
@@ -67,10 +68,10 @@ class Stance:
     source: str = ""           # where the project says it
 
     def text(self) -> str:
-        said = {ALLOWED: "accepts pull requests written with AI, disclosed",
-                REFUSED: "does not accept pull requests written predominantly by AI",
-                NOT_STATED: "does not say whether it accepts pull requests written with AI"}[self.value]
-        return f"{self.repository} {said}" + (f" ({self.source})" if self.source else "") + "."
+        named = {ALLOWED: "github.stance.allowed", REFUSED: "github.stance.refused"}
+        said = say(named.get(self.value, "github.stance.not_stated"), repository=self.repository)
+        return say("github.stance.from", said=said, source=self.source) if self.source else \
+            say("github.stance.said", said=said)
 
 
 def stance(repository: str, repositories: Optional[Dict[str, Any]] = None) -> Stance:
@@ -90,8 +91,7 @@ def check_not_community(framework: Any, repository: str) -> str:
     getter = getattr(config, "get", None)
     community = str(getter("community_repo", "") or "").strip().lower() if callable(getter) else ""
     if community and repository.strip().lower() == community:
-        raise PullRequestRefused(f"{repository} is the framework's community repository; packs go there only through "
-                                 "your own signed export, never through a pull request.", code="invalid_input")
+        raise PullRequestRefused(say("github.community", repository=repository), code="invalid_input")
     return repository
 
 
@@ -100,7 +100,7 @@ def require_stance(repository: str, assistant: str) -> Stance:
     refuses AI pull requests."""
     said = stance(repository)
     if assistant and said.value == REFUSED:
-        raise PullRequestRefused(f"{said.text()} Nothing was sent; show the person the local solution instead.",
+        raise PullRequestRefused(say("github.refused_by_project", stance=said.text()),
                                  code="refused_by_project")
     return said
 
@@ -114,7 +114,7 @@ class PullRequestRefused(gh.UpstreamError):
 def check_sha(value: str) -> str:
     sha = (value or "").strip().lower()
     if not _SHA.match(sha):
-        raise PullRequestRefused("The upstream commit is a full commit id: 40 hexadecimal characters.",
+        raise PullRequestRefused(say("github.sha"),
                                  code="invalid_input")
     return sha
 
@@ -123,27 +123,25 @@ def check_branch(value: str) -> str:
     name = (value or "").strip()
     if (not _BRANCH.match(name) or ".." in name or "//" in name or name.endswith((".lock", "/", "."))
             or "@{" in name):
-        raise PullRequestRefused(f"'{name[:100]}' is no branch name the framework writes (letters, digits, '.', '_', "
-                                 "'-' and '/', at most 100).", code="invalid_input")
+        raise PullRequestRefused(say("github.branch", name=name[:100]), code="invalid_input")
     return name
 
 
 def check_assistant(value: str) -> str:
     name = (value or "").strip()
     if name and not _ASSISTANT.match(name):
-        raise PullRequestRefused("The assistant's name holds letters, digits, spaces and . _ : / ( ) + - only, at "
-                                 f"most {ASSISTANT_CAP}.", code="invalid_input")
+        raise PullRequestRefused(say("github.assistant", count=ASSISTANT_CAP), code="invalid_input")
     return name
 
 
 def check_text(value: str, what: str, cap: int) -> str:
     text = (value or "").replace("\r\n", "\n").strip()
     if not text:
-        raise PullRequestRefused(f"The {what} is empty.", code="invalid_input")
+        raise PullRequestRefused(say("github.empty", what=what), code="invalid_input")
     if len(text) > cap:
-        raise PullRequestRefused(f"The {what} is longer than {cap} characters.", code="invalid_input")
+        raise PullRequestRefused(say("github.long", what=what, count=cap), code="invalid_input")
     if "\x00" in text:
-        raise PullRequestRefused(f"The {what} holds a NUL character.", code="invalid_input")
+        raise PullRequestRefused(say("github.nul", what=what), code="invalid_input")
     return text
 
 
@@ -160,26 +158,26 @@ def plan_diff(diff: str) -> Tuple[Tuple[PlannedFile, ...], List[unified_diff.Fil
     file, at most MAX_FILES files and DIFF_CAP characters."""
     text = diff or ""
     if len(text) > DIFF_CAP:
-        raise PullRequestRefused(f"The diff is longer than {DIFF_CAP} characters; a pull request upstream stays small.",
+        raise PullRequestRefused(say("github.diff.long", count=DIFF_CAP),
                                  code="invalid_input")
     try:
         patches = unified_diff.parse(text)
     except ValueError as e:
-        raise PullRequestRefused(f"The diff cannot be read: {e}.", code="invalid_input") from None
+        raise PullRequestRefused(say("github.diff.unreadable", why=said_of(e)), code="invalid_input") from None
     if not patches:
-        raise PullRequestRefused("The diff changes no file (no '--- a/...' and '+++ b/...' lines with hunks).",
+        raise PullRequestRefused(say("github.diff.empty"),
                                  code="invalid_input")
     if len(patches) > MAX_FILES:
-        raise PullRequestRefused(f"The diff changes more than {MAX_FILES} files.", code="invalid_input")
+        raise PullRequestRefused(say("github.diff.files", count=MAX_FILES), code="invalid_input")
     planned, seen = [], set()
     for old, new, hunks in patches:
         if unified_diff.DEV_NULL not in (old, new) and old != new:
-            raise PullRequestRefused(f"{old} -> {new}: a renamed file is not written; change it in place.",
+            raise PullRequestRefused(say("github.diff.renamed", old=old, new=new),
                                      code="invalid_input")
         path = new if old == unified_diff.DEV_NULL else old
         check_path(path)
         if path in seen:
-            raise PullRequestRefused(f"{path} is twice in the diff.", code="invalid_input")
+            raise PullRequestRefused(say("github.diff.twice", path=path), code="invalid_input")
         seen.add(path)
         change = "added" if old == unified_diff.DEV_NULL else "deleted" if new == unified_diff.DEV_NULL else "modified"
         added = sum(1 for _, body in hunks for line in body if line[:1] == "+")
@@ -192,10 +190,9 @@ def check_path(path: str) -> str:
     parts = path.split("/")
     if (not path or path.startswith("/") or "\\" in path or any(p in ("", ".", "..") for p in parts)
             or parts[0] == ".git" or len(path) > 400):
-        raise PullRequestRefused(f"'{path[:100]}' is no path inside the repository.", code="invalid_input")
+        raise PullRequestRefused(say("github.path", path=path[:100]), code="invalid_input")
     if path.startswith(WORKFLOWS):
-        raise PullRequestRefused(f"{path}: a workflow file is not written (GitHub needs another token scope for it, "
-                                 "and a project reviews such changes by hand).", code="invalid_input")
+        raise PullRequestRefused(say("github.workflow", path=path), code="invalid_input")
     return path
 
 
@@ -203,10 +200,9 @@ def check_path(path: str) -> str:
 
 def commit_message(message: str, assistant: str) -> str:
     """The commit message with `Assisted-by: <assistant>` when an AI wrote the change; `Co-authored-by:` is refused."""
-    text = check_text(message, "commit message", MESSAGE_CAP)
+    text = check_text(message, say("github.what.message"), MESSAGE_CAP)
     if FORBIDDEN_TRAILER in text.lower():
-        raise PullRequestRefused("The commit message names a co-author; an AI is named with 'Assisted-by:' instead "
-                                 "(the framework adds it).", code="invalid_input")
+        raise PullRequestRefused(say("github.coauthor"), code="invalid_input")
     if assistant and "assisted-by:" not in text.lower():
         text += f"\n\nAssisted-by: {assistant}"
     return text
@@ -214,7 +210,7 @@ def commit_message(message: str, assistant: str) -> str:
 
 def pull_body(body: str, assistant: str) -> str:
     """The pull request's text, with the AI disclosure and the footer when an AI wrote the change."""
-    text = check_text(body, "pull request's text", BODY_CAP)
+    text = check_text(body, say("github.what.body"), BODY_CAP)
     if not assistant:
         return text
     if DISCLOSURE_WORDS not in text.lower():
@@ -251,15 +247,13 @@ def writer_for(framework: Any) -> "GitHubWriter":
     """The writer with the person's pull-request token; refused offline and without a token."""
     from orchestrator.utils.locality import offline_mode
     if offline_mode(getattr(framework, "config", None)):
-        raise gh.UpstreamError("Offline mode: GitHub is not asked.", code="offline")
+        raise gh.UpstreamError(say("github.offline"), code="offline")
     factory = getattr(framework, "github_writer_factory", None)      # tests give a stand-in with a fake network
     if callable(factory):
         return factory()
     secret = pr_secret(framework)
     if not secret:
-        raise PullRequestRefused("No token that may write is stored: a pull request needs a classic GitHub token with "
-                                 f"public_repo under the name {gh.PR_SECRET} (or a classic token in "
-                                 f"{gh.READ_SECRET}) in the framework's key management.", code="no_token")
+        raise PullRequestRefused(say("github.no_token", name=gh.PR_SECRET, other=gh.READ_SECRET), code="no_token")
     return GitHubWriter(secrets=getattr(framework, "secrets_manager", None), secret=secret)
 
 
@@ -320,13 +314,13 @@ class GitHubWriter(gh.GitHubReader):
         try:
             return json.loads(answer.body.decode("utf-8")) if answer.body else {}
         except ValueError:
-            raise gh.UpstreamError("GitHub's answer is no JSON.") from None
+            raise gh.UpstreamError(say("github.no_json")) from None
 
     def login(self) -> str:
         data = self._send("core", "GET", "/user")
         login = str((data or {}).get("login") or "") if isinstance(data, dict) else ""
         if not re.match(r"^[A-Za-z0-9-]{1,39}$", login):
-            raise gh.UpstreamError("GitHub did not name the token's account.")
+            raise gh.UpstreamError(say("github.no_account"))
         return login
 
     def fork_of(self, repository: str, login: str) -> str:
@@ -341,8 +335,8 @@ class GitHubWriter(gh.GitHubReader):
         parent = str(((data or {}).get("parent") or {}).get("full_name") or "").lower()
         source = str(((data or {}).get("source") or {}).get("full_name") or "").lower()
         if not (data or {}).get("fork") or repository not in (parent, source):
-            raise PullRequestRefused(f"{login}/{name} exists and is no fork of {repository}; the framework does not "
-                                     "write into it.", code="invalid_input")
+            raise PullRequestRefused(say("github.no_fork_of", login=login, name=name,
+                                         repository=repository), code="invalid_input")
         return f"{login}/{name}".lower()
 
     def fork(self, repository: str, assistant: str = "") -> Forked:
@@ -354,7 +348,7 @@ class GitHubWriter(gh.GitHubReader):
         data = self._send("core", "POST", f"/repos/{repository}/forks", {"default_branch_only": True}, ok=(202, 200))
         fork = str((data or {}).get("full_name") or "").lower() if isinstance(data, dict) else ""
         if not fork:
-            raise gh.UpstreamError("GitHub did not name the fork.")
+            raise gh.UpstreamError(say("github.fork.unnamed"))
         return Forked(repository, fork, f"https://github.com/{fork}")
 
     # -- push -------------------------------------------------------------------------------------------------------
@@ -385,13 +379,13 @@ class GitHubWriter(gh.GitHubReader):
     def _read_blob(self, repository: str, sha: str, path: str) -> str:
         data = self._send("core", "GET", f"/repos/{repository}/git/blobs/{sha}")
         if not isinstance(data, dict) or int(data.get("size") or 0) > FILE_CAP:
-            raise PullRequestRefused(f"{path} is larger than the framework writes ({FILE_CAP} bytes).",
+            raise PullRequestRefused(say("github.file.large", path=path, count=FILE_CAP),
                                      code="invalid_input")
         try:
             raw = base64.b64decode(str(data.get("content") or ""))
             return raw.decode("utf-8")
         except (ValueError, UnicodeDecodeError):
-            raise PullRequestRefused(f"{path} is no UTF-8 text; a binary file is not written.",
+            raise PullRequestRefused(say("github.file.binary", path=path),
                                      code="invalid_input") from None
 
     def push(self, repository: str, base: str, diff: str, message: str, branch: str, assistant: str = "") -> Pushed:
@@ -402,37 +396,38 @@ class GitHubWriter(gh.GitHubReader):
         login = self.login()
         fork = self.fork_of(repository, login)
         if not fork:
-            raise PullRequestRefused(f"There is no fork of {repository} for {login} yet; the step fork makes it.",
+            raise PullRequestRefused(say("github.fork.missing", repository=repository, login=login),
                                      code="invalid_input")
         commit = self._send("core", "GET", f"/repos/{repository}/git/commits/{base}")
         root = str(((commit or {}).get("tree") or {}).get("sha") or "") if isinstance(commit, dict) else ""
         if not root:
-            raise gh.UpstreamError(f"GitHub did not name the tree of {base[:12]}.")
+            raise gh.UpstreamError(say("github.no_tree", commit=base[:12]))
         cache: Dict[str, List[Dict[str, Any]]] = {}
         changes: List[Tuple[str, str, Optional[str]]] = []      # (path, mode, new text or None for a deletion)
         for (old, new, hunks), item in zip(patches, planned):
             entry = self._entry(repository, root, item.path, cache)
             if item.change == "added":
                 if entry is not None:
-                    raise PullRequestRefused(f"{item.path} exists at {base[:12]}; the diff adds it.",
+                    raise PullRequestRefused(say("github.file.exists", path=item.path, commit=base[:12]),
                                              code="invalid_input")
                 current, mode = "", "100644"
             else:
                 if entry is None:
-                    raise PullRequestRefused(f"{item.path} is not in {repository} at {base[:12]}.",
+                    raise PullRequestRefused(say("github.file.missing", path=item.path, repository=repository,
+                                                 commit=base[:12]),
                                              code="invalid_input")
                 mode = str(entry.get("mode") or "")
                 if entry.get("type") != "blob" or mode not in ("100644", "100755"):
-                    raise PullRequestRefused(f"{item.path} is no plain file (a link or a submodule is not written).",
+                    raise PullRequestRefused(say("github.file.not_plain", path=item.path),
                                              code="invalid_input")
                 current = self._read_blob(repository, str(entry.get("sha") or ""), item.path)
             try:
                 result = unified_diff.apply_hunks(item.path, current, hunks)
             except ValueError as e:
-                raise PullRequestRefused(f"The diff does not apply: {e} (at {base[:12]}).",
+                raise PullRequestRefused(say("github.diff.apply", why=said_of(e), commit=base[:12]),
                                          code="invalid_input") from None
             if item.change == "deleted" and result.strip():
-                raise PullRequestRefused(f"{item.path}: the diff deletes the file but leaves text in it.",
+                raise PullRequestRefused(say("github.diff.leaves", path=item.path),
                                          code="invalid_input")
             changes.append((item.path, mode, None if item.change == "deleted" else result))
         # Everything applied: now the writes, in GitHub's order (nothing above wrote anything).
@@ -454,8 +449,8 @@ class GitHubWriter(gh.GitHubReader):
                        ok=(201,))
         except gh.UpstreamError as e:
             if e.status == 422:
-                raise PullRequestRefused(f"The branch {branch} exists in {fork}; the framework never moves a branch. "
-                                         "Name another.", code="invalid_input") from None
+                raise PullRequestRefused(say("github.branch.exists", branch=branch,
+                                             fork=fork), code="invalid_input") from None
             raise
         return Pushed(repository, fork, branch, sha, base, planned, f"https://github.com/{fork}/tree/{branch}")
 
@@ -478,16 +473,16 @@ class GitHubWriter(gh.GitHubReader):
              base_branch: str = "") -> Opened:
         repository = require_stance(repository, check_assistant(assistant)).repository
         branch = check_branch(branch)
-        title = check_text(title, "title", TITLE_CAP)
+        title = check_text(title, say("github.what.title"), TITLE_CAP)
         if "\n" in title:
-            raise PullRequestRefused("The title is one line.", code="invalid_input")
+            raise PullRequestRefused(say("github.title.line"), code="invalid_input")
         text = pull_body(body, check_assistant(assistant))
         login = self.login()
         open_now = self.open_pulls(repository, login)
         if len(open_now) >= OPEN_AT_ONCE:
             first = open_now[0]
-            raise PullRequestRefused(f"{login} has an open pull request in {repository} already (#{first.number}, "
-                                     f"{first.address}); one at a time.", code="limit_reached")
+            raise PullRequestRefused(say("github.open_already", login=login, repository=repository,
+                                         number=first.number, address=first.address), code="limit_reached")
         base = check_branch(base_branch) if base_branch else self.default_branch(repository)
         data = self._send("core", "POST", f"/repos/{repository}/pulls",
                           {"title": title, "head": f"{login}:{branch}", "base": base, "body": text,

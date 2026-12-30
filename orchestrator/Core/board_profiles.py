@@ -28,6 +28,7 @@ from orchestrator.Core.memory_estimate import SERVER_SHARE, TIGHT_SHARE, memory_
 from orchestrator.schemas.targets import (BENCHMARK_VALUES, MEASURED_VALUES, OPTIMIZATION_LEVELS,
                                           PROFILE_CPU_FEATURES, BenchmarkEntry, BenchmarkSource, BoardData, CpuFeature,
                                           OptimizationProfile, ProfileArch, TargetCapabilities)
+from orchestrator.utils.said import Number, checked, joined, say
 
 DEFAULT_OPTIMIZATION = "balanced"
 # The reference probe of a SoC: the facts the recipe needs for a cross build of a Linux board (decision 8: the plan
@@ -37,9 +38,8 @@ _REFERENCE_LIBC = ("glibc", "2.36")
 _ARM_KEYS = {"neon": "SUPPORTS_NEON", "dotprod": "SUPPORTS_DOTPROD", "fp16": "SUPPORTS_FP16_ARITH",
              "i8mm": "SUPPORTS_I8MM", "sve": "SUPPORTS_SVE"}
 _ARM_OFF = ("SUPPORTS_SVE2", "SUPPORTS_SME", "SUPPORTS_BF16_ARM")
-_VALUE_LABELS = {"gen_ts": "generation {} tokens/s", "prompt_ts": "prompt {} tokens/s",
-                 "first_token_ms": "first token {} ms", "memory_usage_mb": "memory {} MB",
-                 "cpu_usage_percent": "CPU {} %"}
+_VALUE_LABELS = {name: f"module.board.value.{name}" for name in
+                 ("gen_ts", "prompt_ts", "first_token_ms", "memory_usage_mb", "cpu_usage_percent")}   # text keys
 
 
 # The keys of a profile in the format every target.yml had before 3.2.0 (the template, Rockchip, the targets an
@@ -88,7 +88,7 @@ def check_board_data(meta: Mapping[str, Any], caps: Optional[TargetCapabilities]
     try:
         data = board_data(meta)
     except ValidationError as e:
-        return [(".".join(str(p) for p in err.get("loc", ())) or "optimization_profiles", str(err.get("msg", "")))
+        return [(".".join(str(p) for p in err.get("loc", ())) or "optimization_profiles", checked(err))
                 for err in e.errors()]
     found = data.problems(caps)
     from orchestrator.Core.module_generator import download_flag_problems
@@ -272,7 +272,7 @@ def board_memory(probe: Any, caps: Optional[TargetCapabilities], board: Optional
         except Exception:  # noqa: BLE001 - a probe without the value: the capabilities' value
             ram = None
         if ram:
-            return float(ram), "the board's probe"   # memory_estimate.PROBE_SOURCE
+            return float(ram), say("module.board.from_probe")   # memory_estimate.PROBE_SOURCE
     if caps is None or not board:
         return None, ""
     try:
@@ -280,7 +280,7 @@ def board_memory(probe: Any, caps: Optional[TargetCapabilities], board: Optional
         gb = caps.boards[name].ram_max_gb if name else None
     except Exception:  # noqa: BLE001 - no capabilities: nothing to compare with
         return None, ""
-    return (float(gb) * 1024, f"the most memory a {name} comes with") if gb else (None, "")
+    return (float(gb) * 1024, say("module.board.from_most", board=name)) if gb else (None, "")
 
 
 # --- benchmarks ---------------------------------------------------------------------------------------------------
@@ -336,13 +336,14 @@ def old_format_note(names: Sequence[str]) -> str:
     """The plain note for the entries in the format before 3.2.0 that were ignored (old_format_entries): "" for
     none."""
     names = list(names)
-    return f"{len(names)} entries in the old format were ignored: {', '.join(names)}" if names else ""
+    return say("module.board.old_format", count=len(names), names=", ".join(names)) if names else ""
 
 
 def row_text(row: BenchmarkEntry) -> str:
     """One benchmark row as plain text, its source mark at the end (an unmeasured value never reads as measured)."""
-    values = ", ".join(_VALUE_LABELS[k].format(_number(v)) for k, v in row.values().items())
-    return f"{row.model} {row.quantization}: {values or 'no values'} [{row.source.label()}]"
+    values = joined([say(_VALUE_LABELS[k], n=Number(_number(v))) for k, v in row.values().items()], by="comma")
+    return say("module.board.row", model=row.model, quantization=row.quantization,
+               values=values or say("module.board.no_values"), source=row.source.label())
 
 
 def _number(value: float) -> str:
@@ -351,14 +352,16 @@ def _number(value: float) -> str:
 
 def profile_text(profile: OptimizationProfile) -> List[str]:
     options = " ".join(f"{k}={v}" for k, v in profile.cmake_options.items()) or "-"
-    lines = [f"recommended quantization: {', '.join(profile.recommended_quantization)}",
-             f"memory profile: {profile.memory_profile.replace('_', ' ')}; optimization level: {profile.optimization}",
-             f"llama.cpp options (from the build recipe): {options}; compiler flags: {profile.cpu_flags or '-'}",
-             f"CPU: {profile.cpu} ({', '.join(profile.cpu_features) or 'no optional features'})"]
+    lines: List[str] = [
+        say("module.board.recommended", types=", ".join(profile.recommended_quantization)),
+        say("module.board.memory", memory=say(f"module.board.{profile.memory_profile}"), level=profile.optimization),
+        say("module.board.options", options=options, flags=profile.cpu_flags or "-"),
+        say("module.board.cpu", cpu=profile.cpu,
+            features=", ".join(profile.cpu_features) or say("module.board.no_features"))]
     if profile.note:
-        lines.append(f"note: {profile.note}")
+        lines.append(say("module.board.note", text=profile.note))
     if profile.model_sizes:
-        lines.append(f"model sizes: {profile.model_sizes}")
+        lines.append(say("module.board.sizes", text=profile.model_sizes))
     return lines
 
 
@@ -371,8 +374,8 @@ def variant_lines(caps: Optional[TargetCapabilities], board: str) -> List[str]:
     for chip in caps.variants_of(board):
         entry = caps.variants[chip]
         lines.append(f"{chip}: {entry.label}")
-        lines.append(f"  note: no profile of its own; choosing {chip} chooses {board}. {entry.reason}"
-                     + (f" (source: {entry.source})" if entry.source else ""))
+        note = say("module.board.variant", chip=chip, board=board, reason=entry.reason)
+        lines.append(say("module.board.sourced", text=note, source=entry.source) if entry.source else note)
     return lines
 
 
@@ -393,9 +396,11 @@ def board_lines(caps: Optional[TargetCapabilities], data: Optional[BoardData],
         info = caps.boards.get(board) if caps is not None else None
         lines.append(f"{board}: {info.label if info is not None else board}")
         profile = profile_for(data, board)
-        lines += [f"  {line}" for line in (profile_text(profile) if profile else ["no optimization profile"])]
+        lines += [say("module.propose.indented", text=line)
+                  for line in (profile_text(profile) if profile else [say("module.board.no_profile")])]
         rows = rows_for(data, board)
-        lines += [f"  benchmark: {row_text(row)}" for row in rows] or ["  benchmark: none recorded"]
+        lines += ([say("module.board.benchmark", row=row_text(row)) for row in rows]
+                  or [say("module.board.no_benchmark")])
         lines += variant_lines(caps, board)
     return lines
 

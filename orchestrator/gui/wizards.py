@@ -34,13 +34,13 @@ from orchestrator.Core.module_edit import (ModuleEdit, commit_staged, discard_st
                                            template_for)
 from orchestrator.Core.module_generator import KNOWLEDGE_SNAPSHOT, ModuleGenerator
 from orchestrator.gui.dialogs import AIConfigurationDialog, URLInputDialog, show_crawl_notice_once
-from orchestrator.gui.plain import editable_field, error_text, next_text, plain_tooltip
+from orchestrator.gui.plain import editable_field, error_text, lines_text, next_text, plain_tooltip
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.tools.confirmation import visible
 from orchestrator.utils import input_history
 from orchestrator.utils.announce import announce
 from orchestrator.utils.localization import current_language, ui_text
-from orchestrator.utils.said import said_of, in_language
+from orchestrator.utils.said import in_language, said_of, say
 
 # The Docker page's packages before anything is imported (a probe import puts them back after Ditto's proposal).
 DEFAULT_PACKAGES = "build-essential cmake git python3-pip"
@@ -872,8 +872,8 @@ class ModuleCreationWizard(QWizard):
         except ValueError as e:
             problems = [error_text(e)]
         if problems:
-            return "; ".join(problems)
-        return "\n  " + "\n  ".join(format_fact_lines({"formats": text}))
+            return lines_text(problems, by="; ")
+        return "\n  " + lines_text(format_fact_lines({"formats": text}), by="\n  ")
 
     # --- DEEP INGEST LOGIC (v1.6.0) ---
     def run_deep_ingest(self):
@@ -1376,13 +1376,13 @@ class ModuleCreationWizard(QWizard):
         confidence and reason, the gaps as comments. The field counts as Ditto's (marked, with its Undo, the module
         untested); what the person had typed there is not overwritten without that Undo."""
         self.dependency_proposal = proposal
-        text = proposal.entries_yaml()
+        text = proposal.entries_yaml(lang=current_language())   # its comments say why, in the person's language
         form = getattr(self, "gui_form", None)
         outcome = form.fill({"dependencies": text}) if form is not None else None
         if outcome is None or "dependencies" not in outcome.filled:
             self.dependencies_edit.setPlainText(text)
         if proposal.problems or proposal.gaps or proposal.dropped or proposal.cannot:
-            self._run_problem("\n".join(proposal.lines()))
+            self._run_problem(lines_text(proposal.lines()))
 
     def refresh_capacity(self) -> bool:
         """This computer's largest model per format of the form (BuildService.largest_model: the pre-build check
@@ -1593,11 +1593,11 @@ class ModuleCreationWizard(QWizard):
         if "quantization_logic" in config: self.quant_logic.setPlainText(text("quantization_logic"))
         if "setup_commands" in config: self.setup_commands.setPlainText(text("setup_commands"))
         
-        from orchestrator.Core.ditto_manager import proposal_facts
-        message = ui_text("bld.wizard.ai_filled") + "\n\n" + proposal_facts(config)
+        from orchestrator.Core.ditto_manager import proposal_lines
+        message = ui_text("bld.wizard.ai_filled") + "\n\n" + lines_text(proposal_lines(config))
         if formats_proposal is not None:
             self.on_formats_proposed(formats_proposal)
-            message += "\n\n" + ui_text("bld.wizard.formats_proposed") + "\n" + "\n".join(formats_proposal.lines())
+            message += "\n\n" + ui_text("bld.wizard.formats_proposed") + "\n" + lines_text(formats_proposal.lines())
         if warnings:
             message += "\n\n" + "\n".join(warnings)
         box = QMessageBox(QMessageBox.Icon.Information, "Ditto", message, QMessageBox.StandardButton.Ok, self)
@@ -1648,7 +1648,7 @@ class ModuleCreationWizard(QWizard):
             try:
                 result = ("pinned", image, pin_reference(image, offline=offline, config=config), "")
             except Exception as e:  # noqa: BLE001 - ImageLookupError (offline, no registry, unknown tag) and others
-                result = ("failed", image, error_text(e), str(getattr(e, "next", "") or ""))
+                result = ("failed", image, error_text(e), next_text(e))
             relay.done.emit(token, result)
 
         threading.Thread(target=work, name="ai-image-pin", daemon=True).start()
@@ -1837,9 +1837,7 @@ class ModuleCreationWizard(QWizard):
         taken = name_taken([self.targets_dir, *self.other_roots], str(self.module_data.get("module_name") or ""))
         try:
             if taken:
-                raise ValueError(f"A target named '{taken}' already exists, and "
-                                 f"'{self.module_data.get('module_name')}' would read the same (names are compared "
-                                 "ignoring case and separators); choose another module name.")
+                raise ValueError(say("module.gen.taken", taken=taken, name=self.module_data.get("module_name")))
             scratch = stage_folder()
             try:
                 folder = Path(self._generate_into(scratch, self._roots(), self._target_profile()))
@@ -1849,7 +1847,7 @@ class ModuleCreationWizard(QWizard):
                 raise
         except Exception as e:  # noqa: BLE001 - the reason is shown on the page; Finish says it again
             self._stage_error = error_text(e)
-            self.edit_panel.show_error(ui_text("bld.edit.make_failed", reason=e))
+            self.edit_panel.show_error(ui_text("bld.edit.make_failed", reason=self._stage_error))
             return
         self._staged, self._staged_key = folder, key
         self.edit_panel.load(edit, note=note or (ui_text("bld.edit.remade") if had_edits else ""))
@@ -1873,7 +1871,8 @@ class ModuleCreationWizard(QWizard):
         try:
             output_path = commit_staged(self._staged, self.targets_dir, self.other_roots)
         except Exception as e:  # noqa: BLE001 - e.g. a target of the same name appeared meanwhile
-            QMessageBox.critical(self, ui_text("status.error"), ui_text("bld.wizard.create_failed", reason=e))
+            QMessageBox.critical(self, ui_text("status.error"),
+                                 ui_text("bld.wizard.create_failed", reason=error_text(e)))
             return
         self._staged = self._staged_key = None
         self.edit_panel.unload()
@@ -1927,9 +1926,11 @@ class ModuleCreationWizard(QWizard):
             if not self.targets_dir.exists(): self.targets_dir.mkdir(parents=True, exist_ok=True)
             output_path = self._generate_into(self.targets_dir, self._roots(), self._target_profile())
         except Exception as e:
-            QMessageBox.critical(self, ui_text("status.error"), ui_text("bld.wizard.create_failed", reason=e))
+            QMessageBox.critical(self, ui_text("status.error"),
+                                 ui_text("bld.wizard.create_failed", reason=error_text(e)))
             return
         try:
             self._saved(output_path, ai_made)
         except Exception as e:
-            QMessageBox.critical(self, ui_text("status.error"), ui_text("bld.wizard.create_failed", reason=e))
+            QMessageBox.critical(self, ui_text("status.error"),
+                                 ui_text("bld.wizard.create_failed", reason=error_text(e)))

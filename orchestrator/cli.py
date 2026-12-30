@@ -3533,9 +3533,8 @@ def build_image_layer(ctx: FrameworkContext, toolbox: Optional[str]):
             if status["toolbox_made"] else " (no tools made yet)")
     console.print(f"Toolbox way: {status['toolbox_way']}" + made)
     if status["toolbox_way"] == "fetch" and not status["fetch_ready"]:
-        console.print(f"[yellow]{escape(runtime_layer.PREBUILT_MISSING)}[/yellow]")
-    console.print(escape(runtime_layer.END_PROTECTED if status["end_folder"] == "protected"
-                         else runtime_layer.END_UNPROTECTED))
+        console.print(f"[yellow]{escape(runtime_layer.prebuilt_missing())}[/yellow]")
+    console.print(escape(runtime_layer.end_text(status["end_folder"] == "protected")))
 
 
 @build_image_group.command('export')

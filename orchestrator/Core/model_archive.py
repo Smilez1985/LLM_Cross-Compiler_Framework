@@ -49,7 +49,7 @@ from orchestrator.utils.atomic import remove_tree, replace_file
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.modes import SHARED_READ
-from orchestrator.utils.said import say
+from orchestrator.utils.said import checked, said_of, say
 
 FORMAT = "llmcf-model/1"
 KIND = "model"
@@ -180,7 +180,7 @@ def convertible(names: Iterable[str]) -> bool:
 def _stopped(stop: Optional[threading.Event]) -> Callable[[], bool]:
     def cancel() -> bool:
         if stop is not None and stop.is_set():
-            raise ArchiveError("Stopped; nothing was written or taken in.", code="failed")
+            raise ArchiveError(say("modarch.stopped"), code="failed")
         return False
     return cancel
 
@@ -321,7 +321,7 @@ def plan_archive(framework: Any, repo: str, revision: Optional[str] = None, *, a
         raise offline_refusal()
     repo = str(repo or "").strip()
     if not _REPO.match(repo) or ".." in repo:
-        raise ArchiveError(f"'{repo}' is not a Hugging Face model id (owner/name).", code="invalid_value")
+        raise ArchiveError(say("modarch.no_id", repo=repo), code="invalid_value")
     token = HubClient(framework).token() if framework is not None else None
     factory = getattr(framework, "hf_api_factory", None)   # a stand-in framework's Hub (tests), as ModelManager's
     if api is None and callable(factory):
@@ -330,17 +330,16 @@ def plan_archive(framework: Any, repo: str, revision: Optional[str] = None, *, a
     try:
         facts = look_up(repo, revision or None, token, api=api)
     except HubLookupError as e:
-        raise ArchiveError(str(e), code=e.code, next=e.next) from None
+        raise ArchiveError(said_of(e), code=e.code, next=e.next) from None
     if not facts.commit:
-        raise ArchiveError(f"The commit of {repo} could not be found out on Hugging Face; nothing was written.")
+        raise ArchiveError(say("modarch.no_commit", repo=repo))
     names = selected_files([f.name for f in facts.files])
     if not convertible(names):
-        raise ArchiveError(f"{repo} at commit {facts.commit[:12]} has no config.json and weights a conversion could "
-                           "use; nothing was written.", code="invalid_value")
+        raise ArchiveError(say("modarch.not_convertible", repo=repo, commit=facts.commit[:12]), code="invalid_value")
     by_name = {f.name: f for f in facts.files}
     files = [by_name[n] for n in names]
     if any(not isinstance(f.size, int) or f.size < 0 for f in files):
-        raise ArchiveError(f"Hugging Face lists no size for a file of {repo}; nothing was written.")
+        raise ArchiveError(say("modarch.no_size", repo=repo))
     try:
         info = tokenless_first(lambda t: api_for(t).model_info(repo, revision=facts.commit, token=t), token or None)
         model = _licence_of(info)
@@ -404,15 +403,14 @@ def write_archive(framework: Any, plan: ArchivePlan, dest: Path, *, licence_conf
     if offline(getattr(framework, "config", None)):
         raise offline_refusal()
     if plan.ask_licence and not licence_confirmed:
-        raise ArchiveError(f"The licence of {plan.repo} must be shown to the person and confirmed before the archive "
-                           "is written.", code="needs_person")
+        raise ArchiveError(say("modarch.ask_licence", repo=plan.repo), code="needs_person")
     dest = Path(dest).expanduser()
     if dest.suffix != SUFFIX:
         dest = dest.with_name(dest.name + SUFFIX)
     if os.path.lexists(dest):
-        raise ArchiveError(f"{dest} exists already; choose another file name.", code="exists")
+        raise ArchiveError(say("modarch.exists", path=dest), code="exists")
     if not dest.parent.is_dir():
-        raise ArchiveError(f"The folder {dest.parent} does not exist.", code="invalid_value")
+        raise ArchiveError(say("modarch.no_folder", path=dest.parent), code="invalid_value")
     stop = stop or threading.Event()
     copy = _copy_folder(framework, plan.repo, plan.commit)
     need = 0
@@ -448,7 +446,7 @@ def write_archive(framework: Any, plan: ArchivePlan, dest: Path, *, licence_conf
                 progress("hash", i, total)
             path = copy / f.name
             if path.is_symlink() or not path.is_file():
-                raise ArchiveError(f"{f.name} is not a plain file in the Builder's copy; nothing was written.")
+                raise ArchiveError(say("modarch.no_plain", name=f.name))
             entries.append(ArchiveFile(path=f.name, size=path.stat().st_size, sha256=_sha256_file(path, stop)))
         manifest = ModelManifest(repo=plan.repo, commit=plan.commit, created=utc_now(), licence=plan.licence,
                                  base_models=plan.base_models, files=entries, files_sha256=files_digest(entries))
@@ -487,7 +485,7 @@ def _write_zip(part: Path, root: Path, manifest: ModelManifest, signature: PackS
                     zf.open(info, "w", force_zip64=f.size >= 0x7FFFFFFF) as out:
                 digest = sha256_fileobj(_Tee(fh, out), cancel=_stopped(stop), chunk=CHUNK)
             if digest != f.sha256:
-                raise ArchiveError(f"{f.path} changed while the archive was written; nothing was written.",
+                raise ArchiveError(say("modarch.changed", name=f.path),
                                    code="mismatch")
 
 
@@ -512,14 +510,15 @@ class PreparedArchive:
 
 def _read_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, limit: int) -> bytes:
     if info.file_size > limit:
-        raise ArchiveError(f"{info.filename} is too large.", code="invalid_value")
+        raise ArchiveError(say("modarch.member.large", name=info.filename), code="invalid_value")
     try:
         with zf.open(info) as fh:
             data = fh.read(limit + 1)
     except Exception as e:  # noqa: BLE001 - damaged member
-        raise ArchiveError(f"{info.filename} cannot be read: {e}", code="invalid_value") from None
+        raise ArchiveError(say("modarch.member.unread", name=info.filename,
+                               why=said_of(e)), code="invalid_value") from None
     if len(data) > limit:
-        raise ArchiveError(f"{info.filename} is too large.", code="invalid_value")
+        raise ArchiveError(say("modarch.member.large", name=info.filename), code="invalid_value")
     return data
 
 
@@ -527,11 +526,11 @@ def read_manifest(zf: zipfile.ZipFile) -> ModelManifest:
     infos = {i.filename: i for i in zf.infolist()}
     info = infos.get(MANIFEST_NAME)
     if info is None:
-        raise ArchiveError(f"Not a model archive: it has no {MANIFEST_NAME}.", code="invalid_value")
+        raise ArchiveError(say("modarch.no_manifest", name=MANIFEST_NAME), code="invalid_value")
     try:
         return ModelManifest.model_validate_json(_read_member(zf, info, MAX_MANIFEST_BYTES))
     except ValidationError as e:
-        raise ArchiveError(f"The archive's manifest is not valid: {_first_error(e)}", code="invalid_value") from None
+        raise ArchiveError(say("modarch.bad_manifest", why=_first_error(e)), code="invalid_value") from None
 
 
 def _first_error(e: ValidationError) -> str:
@@ -540,7 +539,7 @@ def _first_error(e: ValidationError) -> str:
         return str(e)[:300]
     first = errors[0]
     where = ".".join(str(p) for p in first.get("loc", ()))
-    return f"{where}: {first.get('msg')}"[:300]
+    return say("module.at", where=where, why=checked(first))
 
 
 def _check_layout(zf: zipfile.ZipFile, manifest: ModelManifest) -> None:
@@ -548,33 +547,35 @@ def _check_layout(zf: zipfile.ZipFile, manifest: ModelManifest) -> None:
     member, only stored or deflated members, each the listed size."""
     members = zf.infolist()
     names = [i.filename for i in members]
-    problems = []
+    problems: List[str] = []
     if len(set(names)) != len(names) or len({n.casefold() for n in names}) != len(names):
-        problems.append("a member is listed twice")
+        problems.append(say("modarch.layout.twice"))
     listed = {f.path: f for f in manifest.files}
     for info in members:
         name = info.filename
         mode = info.external_attr >> 16
         if name.endswith("/") or info.is_dir():
-            problems.append(f"{name}: a folder member")
+            problems.append(say("modarch.layout.folder", name=name))
         elif stat.S_ISLNK(mode):
-            problems.append(f"{name}: symbolic link")
+            problems.append(say("modarch.layout.link", name=name))
         elif mode and not stat.S_ISREG(mode):
-            problems.append(f"{name}: special file")
+            problems.append(say("modarch.layout.special", name=name))
         elif info.flag_bits & 0x1:
-            problems.append(f"{name}: encrypted")
+            problems.append(say("modarch.layout.encrypted", name=name))
         elif info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-            problems.append(f"{name}: compressed with a method that is not read here")
+            problems.append(say("modarch.layout.method", name=name))
         elif name in (MANIFEST_NAME, SIGNATURE_NAME):
             continue
         elif name not in listed:
-            problems.append(f"{name}: not in the manifest")
+            problems.append(say("modarch.layout.unlisted", name=name))
         elif info.file_size != listed[name].size:
-            problems.append(f"{name}: size differs from the manifest")
-    problems += [f"{n}: missing" for n in sorted(set(listed) - set(names))]
+            problems.append(say("modarch.layout.size", name=name))
+    problems += [say("modarch.layout.missing", name=n) for n in sorted(set(listed) - set(names))]
     if problems:
-        raise ArchiveError("The archive does not match its manifest:\n- " + "\n- ".join(problems[:20]),
-                           code="mismatch")
+        text = say("modarch.layout")
+        for problem in problems[:20]:
+            text = say("modarch.layout.line", text=text, problem=problem)
+        raise ArchiveError(text, code="mismatch")
 
 
 def prepare_take(framework: Any, path: Path, *, sha256: str = "", trusted: Sequence[Any] = (),
@@ -590,48 +591,48 @@ def prepare_take(framework: Any, path: Path, *, sha256: str = "", trusted: Seque
     try:
         st = os.stat(path)
     except OSError:
-        raise ArchiveError(f"{path} cannot be read.", code="not_found") from None
+        raise ArchiveError(say("modarch.unread", path=path), code="not_found") from None
     if not stat.S_ISREG(st.st_mode):
-        raise ArchiveError(f"{path} is not a file.", code="invalid_value")
+        raise ArchiveError(say("modarch.no_file", path=path), code="invalid_value")
     if st.st_size > MAX_TOTAL_BYTES + MAX_MANIFEST_BYTES + 64 * 1024 * 1024:
-        raise ArchiveError(f"{path.name} is larger than a model archive may be.", code="invalid_value")
+        raise ArchiveError(say("modarch.too_large", name=path.name), code="invalid_value")
     digest = _sha256_file(path, stop)
     wanted = str(sha256 or "").strip().lower()
     if wanted and wanted != digest:
-        raise ArchiveError(f"{path.name} has sha256 {digest}, not the {wanted} you gave; it is not taken in.",
+        raise ArchiveError(say("modarch.wrong_sha256", name=path.name, sha256=digest, wanted=wanted),
                            code="mismatch")
     try:
         zf = zipfile.ZipFile(path)
     except (OSError, zipfile.BadZipFile) as e:
-        raise ArchiveError(f"Not a model archive (zip file): {e}", code="invalid_value") from None
+        raise ArchiveError(say("modarch.no_zip", why=said_of(e)), code="invalid_value") from None
     models = Path(models) if models is not None else models_dir(framework)
     with zf:
         manifest = read_manifest(zf)
         _check_layout(zf, manifest)
         sig_info = zf.getinfo(SIGNATURE_NAME) if SIGNATURE_NAME in zf.namelist() else None
         if sig_info is None:
-            raise ArchiveError("The archive is not signed; an unsigned model archive is not taken in.",
+            raise ArchiveError(say("modarch.unsigned"),
                                code="mismatch")
         try:
             signature = PackSignature.model_validate_json(_read_member(zf, sig_info, MAX_SIGNATURE_BYTES))
             carried = signature.embedded_key()
         except (ValidationError, PackError, ValueError) as e:
-            raise ArchiveError(f"The archive's signature cannot be read: {e}", code="mismatch") from None
+            raise ArchiveError(say("modarch.signature.unread", why=said_of(e)), code="mismatch") from None
         if carried is None:
-            raise ArchiveError("The archive's signature carries no public key, so it cannot be checked.",
+            raise ArchiveError(say("modarch.signature.no_key"),
                                code="mismatch")
         try:
             signer = verify_model_archive(manifest.canonical_bytes(), signature, [carried])
         except PackError as e:
-            raise ArchiveError(str(e), code="mismatch") from None
+            raise ArchiveError(said_of(e), code="mismatch") from None
         trusted = list(trusted or ())
         if trusted and signer not in {key_id(k) for k in trusted}:
-            raise ArchiveError(f"The archive is signed with key {signer}, which is not one of the keys you gave.",
+            raise ArchiveError(say("modarch.signature.other", signer=signer),
                                code="mismatch")
         own = own_public_key(framework)
         destination = archive_folder(models, manifest.repo, manifest.commit)
         if os.path.lexists(destination):
-            raise ArchiveError(f"The archive of {manifest.repo} at commit {manifest.commit[:12]} is taken in already.",
+            raise ArchiveError(say("modarch.taken", repo=manifest.repo, commit=manifest.commit[:12]),
                                code="exists")
         root = store_root(models)
         problem = refusal([room(root, manifest.total_bytes, label="models", what="take in the model archive",
@@ -671,9 +672,9 @@ def _extract(zf: zipfile.ZipFile, manifest: ModelManifest, dest: Path, stop: thr
                 out.flush()
                 size = os.fstat(out.fileno()).st_size
         except (zipfile.BadZipFile, OSError, EOFError) as e:   # a damaged member (its CRC) or a full disk
-            raise ArchiveError(f"{f.path} cannot be extracted: {e}", code="mismatch") from None
+            raise ArchiveError(say("modarch.unpack", name=f.path, why=said_of(e)), code="mismatch") from None
         if size != f.size or digest != f.sha256:
-            raise ArchiveError(f"{f.path}: content differs from the manifest; nothing was taken in.", code="mismatch")
+            raise ArchiveError(say("modarch.content", name=f.path), code="mismatch")
 
 
 def finish_take(prepared: PreparedArchive, *, actor: str, licence_accepted: bool) -> Path:
@@ -681,11 +682,10 @@ def finish_take(prepared: PreparedArchive, *, actor: str, licence_accepted: bool
     or cli), never an AI. The quarantine folder is renamed into the store; an archive of the same commit already there
     is refused."""
     if not is_person(actor):
-        raise PermissionError("Only the person takes a model archive in and accepts its licence, in the GUI or at a "
-                              "terminal.")
+        raise PermissionError(say("modarch.person.take"))
     if not licence_accepted:
         discard(prepared)
-        raise ArchiveError("The licence was not accepted; the archive was not taken in.", code="needs_person")
+        raise ArchiveError(say("modarch.declined"), code="needs_person")
     record = {"taken": utc_now(), "actor": actor, "signer": prepared.signer, "own_key": prepared.own_key,
               "source": prepared.source[:200], "archive_sha256": prepared.archive_sha256, "licence_accepted": True}
     (prepared.quarantine / TAKEN_NAME).write_bytes(json.dumps(record, indent=2, sort_keys=True).encode("utf-8"))
@@ -693,8 +693,8 @@ def finish_take(prepared: PreparedArchive, *, actor: str, licence_accepted: bool
     try:
         destination.parent.mkdir(parents=True, exist_ok=True)
         if os.path.lexists(destination):
-            raise ArchiveError(f"The archive of {prepared.manifest.repo} at commit {prepared.manifest.commit[:12]} is "
-                               "taken in already.", code="exists")
+            raise ArchiveError(say("modarch.taken", repo=prepared.manifest.repo,
+                                   commit=prepared.manifest.commit[:12]), code="exists")
         os.rename(prepared.quarantine, destination)
     except BaseException:
         discard(prepared)
@@ -831,11 +831,10 @@ def _newest(models: Path, repo: str) -> Optional[StoredArchive]:
 def deletion_plan(models: Path):
     from orchestrator.Core.deletion import plan_of
     from orchestrator.tools.spec import DeletionItem
-    items = [DeletionItem(kind="model_archive", speaking_name=f"Model archive of {a.repo} at {a.commit[:12]}",
+    items = [DeletionItem(kind="model_archive", speaking_name=say("modarch.item", repo=a.repo, commit=a.commit[:12]),
                           full_path=str(a.folder), file_name=a.folder.name, size_bytes=a.size_bytes,
-                          what=(f"the files of {a.repo} at commit {a.commit[:12]} taken in from a model archive "
-                                f"{str(a.taken.get('taken') or '')[:10]}; a build of this commit no longer finds "
-                                "them")[:300])
+                          what=say("modarch.item.what", repo=a.repo, commit=a.commit[:12],
+                                   day=str(a.taken.get("taken") or "")[:10]))
              for a in stored(models)]
     return plan_of(items, ("trash", "permanent"))
 
@@ -846,12 +845,12 @@ def delete(models: Path, accepted: Any, trash: Any = None, audit: Any = None):
     from orchestrator.Core.deletion import DeletionResult, note_kept, require_person, require_same, same_items
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes model archives, in the GUI or at a terminal.")
-    require_same(accepted, same_items(deletion_plan(models), accepted.plan), "the list of model archives")
+        raise PermissionError(say("modarch.person.delete"))
+    require_same(accepted, same_items(deletion_plan(models), accepted.plan), say("modarch.list"))
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("modarch.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("modarch.no_audit"))
     names = [i.speaking_name for i in accepted.plan.items]
     try:
         audit.record(accepted.actor, "model_archives", "framework", "person", "started", approved=True,
@@ -860,7 +859,7 @@ def delete(models: Path, accepted: Any, trash: Any = None, audit: Any = None):
                             + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+        raise RuntimeError(say("modarch.audit_failed")) from None
     result = DeletionResult()
     root = store_root(models)
     for item in accepted.plan.items:

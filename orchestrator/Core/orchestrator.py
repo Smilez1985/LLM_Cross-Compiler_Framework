@@ -30,6 +30,7 @@ from orchestrator.utils.calibration import CalibrationDataError, write_calibrati
 from orchestrator.Core.module_generator import ModuleGenerator
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import said_of, say
 
 # Optional Imports for Dependency Injection
 try:
@@ -514,7 +515,7 @@ class LLMOrchestrator:
         try:
             await asyncio.to_thread(self.request_store.begin, state)
         except RunsNotReached as e:
-            raise BuildNotRecorded(f"The build was not queued: {e}.") from None
+            raise BuildNotRecorded(say("svc.not_queued", why=said_of(e))) from None
         except (OSError, TypeError, ValueError) as e:
             self.logger.debug(f"Summary of {state.request_id} not shared: {e}")
 

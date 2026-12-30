@@ -18,6 +18,7 @@ from orchestrator.Core.service_deletion import delete_runs
 from orchestrator.store_service.builds_switch import builds_of
 from orchestrator.tools.spec import DeletionItem, DeletionPlan
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import say
 
 
 class UnknownBuildLog(ValueError):
@@ -53,16 +54,15 @@ def deletion_plan(config: Any, resolve: Callable[[Any], Any], build_ids: Iterabl
             known.setdefault(log.build_id, []).append(log)
         missing = [i for i in wanted if i not in known]
         if missing:
-            raise UnknownBuildLog(f"No log of an ended build is kept for: {', '.join(missing)}.")
+            raise UnknownBuildLog(say("listed.build_log.unknown", builds=", ".join(missing)))
         logs = [log for i in wanted for log in known[i]]
     if older_than_days is not None:
         limit = (now or datetime.now(timezone.utc)) - timedelta(days=older_than_days)
         logs = [log for log in logs if log.changed < limit]
-    items = [DeletionItem(kind="build_log", speaking_name=f"Build log {log.build_id}"[:200], full_path=str(log.path),
-                          file_name=log.path.name, size_bytes=log.size_bytes,
-                          what=f"the full log of a build last written on {log.changed:%Y-%m-%d %H:%M} UTC; "
-                               + ("its record in the store service goes with it, its files stay" if _in_service(log)
-                                  else "the build's record and its files stay"))
+    items = [DeletionItem(kind="build_log", speaking_name=say("listed.build_log", build=log.build_id[:180]),
+                          full_path=str(log.path), file_name=log.path.name, size_bytes=log.size_bytes,
+                          what=say("listed.build_log.service" if _in_service(log) else "listed.build_log.what",
+                                   when=f"{log.changed:%Y-%m-%d %H:%M}"))
              for log in logs]
     kept_there = any(_in_service(log) for log in logs)   # all or none: the store service has no trash for them
     return plan_of(items, ("permanent",) if kept_there else ("trash", "permanent")) if items else None
@@ -74,16 +74,16 @@ def delete(config: Any, resolve: Callable[[Any], Any], accepted: Any, trash: Any
     again first (the log of a build that runs again is no longer on it); audited before anything goes."""
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes build logs, in the GUI or at a terminal.")
-    require_same(accepted, same_items(deletion_plan(config, resolve), accepted.plan), "the list of build logs")
+        raise PermissionError(say("listed.person.build_logs"))
+    require_same(accepted, same_items(deletion_plan(config, resolve), accepted.plan), say("listed.list.build_logs"))
     in_service = {str(log.path): log for log in ended_logs(config, resolve) if _in_service(log)}
     if in_service:
         logs: List[Any] = [in_service[i.full_path] for i in accepted.plan.items]
         return delete_runs(accepted, logs[0].runs, [("build", log.build_id, log.run) for log in logs])
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("kb.del.no_audit"))
     names = [i.speaking_name for i in accepted.plan.items]
     try:
         audit.record(accepted.actor, "build_logs", "framework", "person", "started", approved=True,
@@ -92,7 +92,7 @@ def delete(config: Any, resolve: Callable[[Any], Any], accepted: Any, trash: Any
                             + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+        raise RuntimeError(say("kb.del.unrecorded")) from None
     result = DeletionResult()
     for item in accepted.plan.items:
         path = Path(item.full_path)

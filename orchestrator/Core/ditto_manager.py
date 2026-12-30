@@ -49,7 +49,7 @@ from orchestrator.llm import (AuthFailed, BadRequest, BillingError, ChatRequest,
 from orchestrator.llm.task_prompts import (CANNOT_REASONS, CANNOT_RETRY, CANNOT_RULE, CHAT_INTRO,  # noqa: F401
                                            CHAT_TOOLS, CannotReason, FRAMEWORK, HEALING_SYSTEM, MODULE_REPAIR_SYSTEM,
                                            MODULE_SYSTEM, OPTIMIZER_SYSTEM,
-                                           SDK_HINTS, SUMMARY_SYSTEM, base_image_block, format_listing, healing_parts,
+                                           SDK_HINTS, SUMMARY_SYSTEM, base_image_lines, format_listing, healing_parts,
                                            healing_query, is_official_image, knowledge_excerpts, KNOWLEDGE_TOKENS,
                                            module_parts,
                                            module_query, module_repair_parts, optimizer_parts)
@@ -60,7 +60,7 @@ from orchestrator.tools.registry import ToolContext, ToolDenied, ToolError, Tool
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.said import said_of, say
-from orchestrator.utils.untrusted import UNTRUSTED_RULE, sanitize_untrusted, wrap_untrusted
+from orchestrator.utils.untrusted import UNTRUSTED_RULE, sanitize_said, sanitize_untrusted, wrap_untrusted
 
 logger = get_logger("DittoManager")
 _Model = TypeVar("_Model", bound=BaseModel)   # the structured answer's model (_structured)
@@ -75,14 +75,14 @@ Confirm = Callable[[Any, BaseModel], bool]  # (ToolSpec, validated input) -> the
 
 # Commands Ditto must never show as a fix or a recommendation, whatever a log or model name told the model
 # (small local models follow injected instructions more often). The prompts forbid them too.
-DANGEROUS_COMMANDS = (
+DANGEROUS_COMMANDS = (   # (what is searched, the key of the text that says it)
     (re.compile(r"\b(?:curl|wget|iwr|Invoke-WebRequest)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\biex\b", re.I),
-     "piping a download into a shell"),
-    (re.compile(r"\bchmod\s+(?:-\w+\s+)*0?(?:777|666|[0-7]?7[0-7]7)\b"), "world-writable permissions"),
+     "module.danger.pipe"),
+    (re.compile(r"\bchmod\s+(?:-\w+\s+)*0?(?:777|666|[0-7]?7[0-7]7)\b"), "module.danger.writable"),
     (re.compile(r"\brm\s+(?:-\w+\s+)*(?:--no-preserve-root\s+)?(?:/|~|\$HOME|\*|/\*|~/\*)(?=\s|$|;|&)"),
-     "deleting the root or home folder"),
-    (re.compile(r"\bmkfs(?:\.\w+)?\b|\bdd\s+[^\n]*\bof=/dev/(?:sd|nvme|mmcblk|hd|vd)", re.I), "overwriting a disk"),
-    (re.compile(r":\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:"), "a fork bomb"),
+     "module.danger.delete"),
+    (re.compile(r"\bmkfs(?:\.\w+)?\b|\bdd\s+[^\n]*\bof=/dev/(?:sd|nvme|mmcblk|hd|vd)", re.I), "module.danger.disk"),
+    (re.compile(r":\s*\(\s*\)\s*\{[^}]*:\s*\|\s*:"), "module.danger.fork_bomb"),
 )
 
 
@@ -103,7 +103,7 @@ def dangerous_command(*texts: str) -> Optional[str]:
         for variant in (text or "", shown, bare):
             for rx, what in DANGEROUS_COMMANDS:
                 if rx.search(variant):
-                    return what
+                    return say(what)
     return None
 
 
@@ -274,12 +274,15 @@ class DittoCannot(DittoError):
     REASONS = ("missing_information", "not_supported", "no_tool", "permission_denied", "needs_person",
                "hardware_unavailable", "insufficient_resources", "limit_reached")
 
-    def __init__(self, cannot: CannotAnswer, confirmed: bool):
+    def __init__(self, cannot: CannotAnswer, confirmed: bool, *, missing: str = "", next_step: str = ""):
+        """`missing`, `next_step`: the framework's own sentences for them (utils/said.py), which the answer's plain
+        text fields cannot keep."""
         self.cannot, self.confirmed = cannot, confirmed
         reason = cannot.reason if cannot.reason in self.REASONS else "other"
         super().__init__(say("dittoerr.cannot" if confirmed else "dittoerr.cannot_unconfirmed",
-                             reason=say(f"dittoerr.why.{reason}"), missing=sanitize_untrusted(cannot.missing, 500),
-                             next_step=sanitize_untrusted(cannot.next_step, 500)))
+                             reason=say(f"dittoerr.why.{reason}"),
+                             missing=missing or sanitize_untrusted(cannot.missing, 500),
+                             next_step=next_step or sanitize_untrusted(cannot.next_step, 500)))
 
 
 # A module answer that says `cannot` keeps the other fields only as placeholders (strict decoding makes the model
@@ -399,22 +402,27 @@ class ModuleDefinition(BaseModel):
 
 
 def proposal_facts(definition: Union["ModuleDefinition", Dict[str, Any]]) -> str:
+    """proposal_lines as the command line and an AI read it."""
+    return "\n".join(proposal_lines(definition))
+
+
+def proposal_lines(definition: Union["ModuleDefinition", Dict[str, Any]]) -> List[str]:
     """What the person must see before an AI-proposed module is created, besides its values: the base image block
     (registry, digest, Docker Official Image or plainly another registry, the image build runs with network, the
     AI's reason), the values the AI guessed, and that the module is untested."""
     data = definition.model_dump() if isinstance(definition, BaseModel) else dict(definition)
-    lines = [base_image_block(str(data.get("base_os") or ""), str(data.get("base_image_reason") or ""))]
+    lines = base_image_lines(str(data.get("base_os") or ""), str(data.get("base_image_reason") or ""))
     assumptions = [sanitize_untrusted(str(a), 300) for a in data.get("assumptions") or [] if str(a).strip()]
     if assumptions:
-        lines.append("Guessed by the AI (check these first):")
-        lines += [f"  - {a}" for a in assumptions]
+        lines.append(say("module.fact.guessed"))
+        lines += [say("module.fact.entry", text=a) for a in assumptions]
     from orchestrator.Core.module_generator import vendor_fact_lines
-    vendor = [sanitize_untrusted(line, 600) for line in vendor_fact_lines(data)]
+    vendor = [sanitize_said(line, 600) for line in vendor_fact_lines(data)]
     if vendor:
-        lines.append("Vendor software the image build adds (written by the AI; installed with network access):")
-        lines += [f"  - {line}" for line in vendor]
-    lines.append("The module is untested on real hardware: it is created with support level community.")
-    return "\n".join(lines)
+        lines.append(say("module.fact.vendor_software"))
+        lines += [say("module.fact.entry", text=line) for line in vendor]
+    lines.append(say("module.fact.untested"))
+    return lines
 
 
 def ai_module_description(name: str, assumptions: Sequence[Any], lead: str = "") -> str:
@@ -1054,14 +1062,13 @@ class DittoCoder:
         if probe_file is not None:
             probe_file = Path(probe_file)
             if not probe_file.is_file():
-                raise FileNotFoundError(f"Probe file not found: {probe_file}")
+                raise FileNotFoundError(say("module.propose.no_probe_file", path=probe_file))
             probe = probe_file.read_text(encoding="utf-8", errors="ignore")
         board = (board or "").strip()
         if not probe.strip() and not board:
-            raise DittoCannot(CannotAnswer(reason="missing_information",
-                                           missing="a hardware probe of the board, or the board's name and its SoC",
-                                           next_step="Import the board's probe (llm-cli scan, or the GUI), or name "
-                                                     "the board and its SoC."), confirmed=True)
+            missing, first = say("module.propose.missing"), say("module.propose.next_or_name")
+            raise DittoCannot(CannotAnswer(reason="missing_information", missing=missing, next_step=first),
+                              confirmed=True, missing=missing, next_step=first)
         # Never reranked either: for this keyword string the floor dropped the relevant excerpts too.
         docs = self._knowledge(module_query(probe, board), rerank=False)
         parts = module_parts(probe, board, docs)

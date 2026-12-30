@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from orchestrator import __version__
 from orchestrator.schemas.targets import OptimizationName, TargetCapabilities
+from orchestrator.utils.said import say
 
 _SHA256 = r"^[0-9a-f]{64}$"
 _COMMIT = r"^[0-9a-f]{40}$"
@@ -44,7 +45,7 @@ class RecipeModel(_Strict):
     @classmethod
     def _no_traversal(cls, value: str) -> str:
         if ".." in value:
-            raise ValueError("not a Hugging Face repo id")
+            raise ValueError(say("module.recipe.repo"))
         return value
 
 
@@ -139,7 +140,7 @@ class Recipe(_Strict):
     @classmethod
     def _utc(cls, value: datetime) -> datetime:
         if value.tzinfo is None:
-            raise ValueError("created needs a time zone (UTC)")
+            raise ValueError(say("module.recipe.created"))
         return value.astimezone(timezone.utc)
 
     def check_target(self, capabilities: TargetCapabilities) -> List[str]:
@@ -159,15 +160,14 @@ class Recipe(_Strict):
 
         repo, revision = info.get("model_source") or "", info.get("model_revision")
         if not (re.fullmatch(_HF_REPO, repo) and revision):
-            raise ValueError("Only builds of a Hugging Face model at a known commit can become a recipe; "
-                             "a local model cannot be rebuilt by others.")
+            raise ValueError(say("module.recipe.local"))
         if not info.get("target"):
-            raise ValueError("The build did not record its target.")
+            raise ValueError(say("module.recipe.no_target"))
         if not info.get("target_pack_sha256"):
-            raise ValueError("The build did not record its target fingerprint (built with an older version).")
+            raise ValueError(say("module.recipe.no_fingerprint"))
         artifact = next((a for a in info.get("artifacts") or [] if a.get("file") == info.get("primary")), None)
         if artifact is None:
-            raise ValueError("The build lists no primary artifact.")
+            raise ValueError(say("module.recipe.no_artifact"))
         board, fmt, quant = info.get("board"), str(info.get("format") or ""), info.get("quantization")
         dataset = info.get("dataset")
         pack_version = str(info.get("target_version") or "")

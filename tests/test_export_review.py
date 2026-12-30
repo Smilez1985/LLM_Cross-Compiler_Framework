@@ -10,6 +10,7 @@ import string
 
 import pytest
 
+from orchestrator.Core.community_manager import private_place
 from orchestrator.security import export_review as er
 
 
@@ -108,8 +109,8 @@ def test_text_that_only_looks_private_is_left_alone(text):
 def test_the_description_names_the_place_and_shows_the_original_only_to_the_person():
     f = er.to_review(f"line one\nSDK_DIR=/mnt/nas/{corp}/sdk\n")[0]
     assert f.line == 2
-    for_ai = er.describe(f, "modules/build.sh", with_original=False)
-    for_person = er.describe(f, "modules/build.sh", with_original=True)
+    for_ai = private_place(f, "modules/build.sh", with_original=False)
+    for_person = private_place(f, "modules/build.sh", with_original=True)
     assert corp not in for_ai and "/path/to/example" in for_ai and "modules/build.sh:2" in for_ai
     assert corp in for_person
 

@@ -42,6 +42,7 @@ from orchestrator.utils.logging import get_logger
 from orchestrator.Core.module_generator import (SHIPPED_TEMPLATE, STAGE_MODULES, module_slug, target_name_collision,
                                                 validate_target_folder)
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import bullets, say
 
 # The runner of every build is the framework's runtime layer; a target's own runner files are ignored by builds
 # (runtime_layer.own_runner_note). None of them is ever offered for editing.
@@ -57,7 +58,7 @@ class EditRefused(ValueError):
 
     def __init__(self, problems: List[str]):
         self.problems = list(problems)
-        super().__init__("The module was not saved, a check failed:\n- " + "\n- ".join(self.problems))
+        super().__init__(say("module.edit.refused", problems=bullets(self.problems)))
 
 
 def template_for(targets_dir: Path) -> Path:
@@ -132,7 +133,7 @@ class ModuleEdit:
     def __init__(self, folder: Path, template_dir: Optional[Path] = None):
         self.folder = Path(folder)
         if not (self.folder / "target.yml").is_file():
-            raise ValueError(f"{self.folder.name}: no target folder (target.yml is missing)")
+            raise ValueError(say("module.edit.no_target", name=self.folder.name))
         self.template_dir = Path(template_dir) if template_dir else template_for(self.folder.parent)
         self.files: List[str] = editable_files(self.folder)
         self.generated: Dict[str, str] = {rel: (self.folder / rel).read_text(encoding="utf-8", errors="replace")
@@ -148,8 +149,8 @@ class ModuleEdit:
         rel = str(rel).replace("\\", "/")
         if rel not in self.texts:
             if Path(rel).name in RUNNER_FILES:
-                raise ValueError(f"{rel}: the stage runner is the framework's and is never edited here")
-            raise ValueError(f"{rel}: not a file of this edit step (it edits: {', '.join(self.files)})")
+                raise ValueError(say("module.edit.runner", file=rel))
+            raise ValueError(say("module.edit.unknown", file=rel, files=', '.join(self.files)))
         return rel
 
     def text(self, rel: str) -> str:
@@ -172,9 +173,9 @@ class ModuleEdit:
         try:
             meta = yaml.safe_load(self.texts.get("target.yml", "")) or {}
         except yaml.YAMLError as e:
-            raise ValueError(f"target.yml is no valid YAML now ({str(e).splitlines()[0][:200]})") from None
+            raise ValueError(say("module.edit.yaml", why=str(e).splitlines()[0][:200])) from None
         if not isinstance(meta, dict):
-            raise ValueError("target.yml is no mapping now")
+            raise ValueError(say("module.edit.no_mapping"))
         return meta
 
     def variables(self) -> Optional[str]:
@@ -212,24 +213,21 @@ class ModuleEdit:
         values, problems = format_problems(parse_formats(formats))
         problems = problems + image_problems
         if problems:
-            raise ValueError("The variables were not taken:\n- " + "\n- ".join(problems))
+            raise ValueError(say("module.edit.variables", problems=bullets(problems)))
         if not values:
-            raise ValueError("The variables declare no format; a module builds at least one (gguf, for example).")
+            raise ValueError(say("module.edit.no_format"))
         meta = self._meta()
         if not isinstance(meta.get("template_variables"), dict):
-            raise ValueError(f"{self.folder.name} records no template variables (it was made before the general "
-                             "template); change its files instead.")
+            raise ValueError(say("module.edit.no_variables", name=self.folder.name))
         config_rel = "modules/config_module.sh"
         text = self.texts.get(config_rel, "")
         begin, end = text.find(FORMATS_BEGIN), text.find(FORMATS_END)
         if begin < 0 or end < begin:
-            raise ValueError(f"{config_rel} has no block of the template variables any more; restore it (Reset) "
-                             "before changing the variables.")
+            raise ValueError(say("module.edit.no_block", file=config_rel))
         needed = [rel for f in values for rel in FormatVariables.model_validate(f).helper_files()]
         missing = sorted({rel for rel in needed if not (self.folder / rel).is_file()})
         if missing:
-            raise ValueError(f"These formats need {', '.join(missing)}, which {self.folder.name} does not have; the "
-                             "edit step adds no file: make the module again with these formats.")
+            raise ValueError(say("module.edit.needs_files", files=', '.join(missing), name=self.folder.name))
         caps = dict_field(meta, "capabilities")
         caps["formats"] = {f["id"]: FormatVariables.model_validate(f).capability() for f in values}
         meta["capabilities"] = caps
@@ -260,14 +258,13 @@ class ModuleEdit:
         be added or deleted, or when a hunk does not match the current text."""
         patches = _parse_diff(diff_text)
         if not patches:
-            raise ValueError("the diff changes no file (no '--- a/...' and '+++ b/...' lines with hunks)")
+            raise ValueError(say("module.edit.empty_diff"))
         new_texts = dict(self.texts)
         for old_name, new_name, hunks in patches:
             if "/dev/null" in (old_name, new_name):
-                raise ValueError(f"{new_name if old_name == '/dev/null' else old_name}: the edit step neither adds "
-                                 "nor deletes a file")
+                raise ValueError(say("module.edit.no_add", file=new_name if old_name == '/dev/null' else old_name))
             if old_name != new_name:
-                raise ValueError(f"{old_name} -> {new_name}: the edit step does not rename files")
+                raise ValueError(say("module.edit.no_rename", old=old_name, new=new_name))
             rel = self._known(old_name)
             new_texts[rel] = _apply_hunks(rel, new_texts[rel], hunks)
         changed = [rel for rel in self.files if new_texts[rel] != self.texts[rel]]
@@ -281,8 +278,8 @@ class ModuleEdit:
         problems: List[str] = []
         if "target.yml" in self.texts:
             before, after = _marks(self.generated["target.yml"]), _marks(self.texts["target.yml"])
-            problems += [f"target.yml: the mark metadata.{k} ({before[k]}) may not be removed or changed here; the "
-                         "framework sets it (untested: a run on the board)" for k in before if after.get(k) != before[k]]
+            problems += [say("module.edit.mark", field=k,
+                             value=before[k]) for k in before if after.get(k) != before[k]]
         with tempfile.TemporaryDirectory(prefix="llmcf-module-check-") as scratch:
             copy = Path(scratch) / self.folder.name
             shutil.copytree(self.folder, copy, symlinks=True)
@@ -345,7 +342,7 @@ def commit_staged(folder: Path, targets_dir: Path, others: Iterable[Path] = ()) 
     folder, targets_dir = Path(folder), Path(targets_dir)
     taken = target_name_collision([targets_dir, *others], folder.name)
     if taken:
-        raise ValueError(f"A target named '{taken}' exists now; the module was not saved over it.")
+        raise ValueError(say("module.edit.taken", taken=taken))
     targets_dir.mkdir(parents=True, exist_ok=True)
     dest = targets_dir / folder.name
     shutil.move(str(folder), str(dest))

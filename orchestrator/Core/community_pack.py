@@ -47,6 +47,7 @@ from orchestrator.security.paths import ACCOUNT_NAME, HOME_ROOT
 from orchestrator.utils.helpers import calculate_file_checksum
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.atomic import remove_tree
+from orchestrator.utils.said import bullets, joined, said_of, say
 
 MANIFEST_NAME = "pack.json"
 SIGNATURE_NAME = "pack.sig"
@@ -106,21 +107,20 @@ def check_relpath(path: str) -> str:
     """A manifest path: relative, '/'-separated, without '..', '.', empty parts, backslashes, drive letters or
     characters Windows cannot store."""
     if not isinstance(path, str) or not path or len(path) > 1024:
-        raise ValueError("path must be 1-1024 characters")
+        raise ValueError(say("packs.path.length"))
     if path.startswith("/") or _BAD_PATH_CHARS.search(path):
-        raise ValueError(f"not a plain relative path: {path!r}")
+        raise ValueError(say("packs.path.plain", path=repr(path)))
     for part in path.split("/"):
         # Windows drops trailing dots and spaces, so 'a.' and 'a' would be the same file there.
         if part in ("", ".", "..") or len(part) > 255 or part != part.rstrip(" ."):
-            raise ValueError(f"not a plain relative path: {path!r}")
+            raise ValueError(say("packs.path.plain", path=repr(path)))
     return path
 
 
 def check_topic(value: str) -> str:
     """A knowledge topic or target name (TOPIC_PATTERN, no Windows device name); raises ValueError otherwise."""
     if not isinstance(value, str) or not re.fullmatch(TOPIC_PATTERN, value) or _WINDOWS_DEVICE.match(value):
-        raise ValueError(f"not a topic or target name: {value!r} (letters, digits, '.', '_' and '-', up to 64 "
-                         "characters, starting with a letter or digit and not ending in '.')")
+        raise ValueError(say("packs.topic.name", name=repr(value)))
     return value
 
 
@@ -138,10 +138,10 @@ def belongs_text(kind: str, topic: Optional[str], target: Optional[str]) -> str:
     "target X", for a knowledge pack that names neither (made before topics) that it takes its id as its topic, and ""
     for a target or recipe pack."""
     if target:
-        return f"target {target}"
+        return say("sources.topic.target", name=target)
     if topic:
-        return f"topic {topic}"
-    return "no topic or target named (made before topics: installs under its id)" if kind == "knowledge" else ""
+        return say("sources.topic.topic", name=topic)
+    return say("zoo.value.belongs.none") if kind == "knowledge" else ""
 
 
 class PackFile(Strict):
@@ -236,9 +236,9 @@ def _scan(root: Path) -> List[Tuple[str, Path, os.stat_result]]:
     root = Path(root)
     try:
         if not stat.S_ISDIR(os.lstat(root).st_mode):
-            raise PackError(f"{root} is not a folder (a link to a folder is not accepted).")
+            raise PackError(say("packs.root.no_folder", path=root))
     except FileNotFoundError:
-        raise PackError(f"{root} does not exist.") from None
+        raise PackError(say("packs.root.missing", path=root)) from None
     found: List[Tuple[str, Path, os.stat_result]] = []
     problems: List[str] = []
 
@@ -252,22 +252,22 @@ def _scan(root: Path) -> List[Tuple[str, Path, os.stat_result]]:
             st = entry.stat(follow_symlinks=False)
             # Reparse points cover Windows symbolic links and junctions.
             if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:
-                problems.append(f"{rel}: symbolic link")
+                problems.append(say("packs.file.link", file=rel))
             elif stat.S_ISDIR(st.st_mode):
                 walk(Path(entry.path), rel + "/")
             elif not stat.S_ISREG(st.st_mode):
-                problems.append(f"{rel}: special file")
+                problems.append(say("packs.file.special", file=rel))
             else:
                 try:
                     found.append((check_relpath(rel), Path(entry.path), st))
                 except ValueError as e:
-                    problems.append(f"{rel}: {e}")
+                    problems.append(say("packs.file", file=rel, why=said_of(e)))
 
     walk(root, "")
     if problems:
-        raise PackError("Not allowed in a pack:\n- " + "\n- ".join(problems[:20]))
+        raise PackError(say("packs.not_allowed", problems=bullets(problems[:20])))
     if len(found) > MAX_FILES:
-        raise PackError(f"More than {MAX_FILES} files.")
+        raise PackError(say("packs.too_many", count=MAX_FILES))
     return found
 
 
@@ -310,7 +310,7 @@ def build_manifest(root: Path, *, kind: str, id: str, version: str, author: str,
                                                 lcf_min_version=lcf_min_version or __version__, files=files,
                                                 topic=topic, target=target))
     except ValidationError as e:
-        raise PackError(f"Invalid pack: {e}") from None
+        raise PackError(say("packs.invalid", why=said_of(e))) from None
 
 
 def verify_tree(root: Path, manifest: PackManifest) -> None:
@@ -318,14 +318,14 @@ def verify_tree(root: Path, manifest: PackManifest) -> None:
     files. Raises PackError naming every problem."""
     found = {rel: (path, st) for rel, path, st in _scan(root)}
     listed = {f.path: f for f in manifest.files}
-    problems = [f"{rel}: not in the manifest" for rel in sorted(set(found) - set(listed))]
-    problems += [f"{rel}: missing" for rel in sorted(set(listed) - set(found))]
+    problems = [say("packs.file.unlisted", file=rel) for rel in sorted(set(found) - set(listed))]
+    problems += [say("packs.file.missing", file=rel) for rel in sorted(set(listed) - set(found))]
     for rel in sorted(set(found) & set(listed)):
         path, st = found[rel]
         if st.st_size != listed[rel].size or calculate_file_checksum(path) != listed[rel].sha256:
-            problems.append(f"{rel}: content differs from the manifest")
+            problems.append(say("packs.file.differs", file=rel))
     if problems:
-        raise PackError("The pack does not match its manifest:\n- " + "\n- ".join(problems[:20]))
+        raise PackError(say("packs.mismatch", problems=bullets(problems[:20])))
 
 
 # --- Keys and signatures ---------------------------------------------------------------------------------
@@ -375,7 +375,7 @@ def parse_public_keys(text: str) -> List[Union[Ed25519PublicKey, "pyrage.x25519.
             keys.append(Ed25519PublicKey.from_public_bytes(_b64d(m.group(1), 32)) if m.group(1)
                         else pyrage.x25519.Recipient.from_str(m.group(2)))
         except (ValueError, pyrage.RecipientError):
-            raise PackError(f"Not a valid public key: {m.group(0)[:24]}...") from None
+            raise PackError(say("packs.key.invalid", start=m.group(0)[:24])) from None
     return keys
 
 
@@ -420,7 +420,7 @@ class PackSignature(Strict):
             return None
         key = Ed25519PublicKey.from_public_bytes(_b64d(self.pubkey, 32))
         if key_id(key) != self.key_id:
-            raise PackError(f"The signature names key {self.key_id} but carries another public key.")
+            raise PackError(say("packs.key.other", signer=self.key_id))
         return key
 
 
@@ -457,11 +457,11 @@ def load_trusted_keys(path: Optional[Path] = None) -> List[TrustedKey]:
     except FileNotFoundError:
         return []
     except (OSError, yaml.YAMLError) as e:
-        raise PackError(f"Cannot read the trusted keys in {path}: {e}") from None
+        raise PackError(say("packs.trusted.unread", path=path, why=said_of(e))) from None
     try:
         return _KeysFile.model_validate(data or {}).keys
     except ValidationError as e:
-        raise PackError(f"The trusted keys in {path} are invalid: {e}") from None
+        raise PackError(say("packs.trusted.invalid", path=path, why=said_of(e))) from None
 
 
 def _sign(payload: bytes, private_key: Ed25519PrivateKey) -> PackSignature:
@@ -478,14 +478,14 @@ def _verify(payload: bytes, signature: PackSignature, keys: Iterable[Union[Trust
         if key_id(public) != signature.key_id:
             continue
         if isinstance(candidate, TrustedKey) and not candidate.valid_on(now):
-            raise PackError(f"The {what} is signed with key {signature.key_id}, which expired on "
-                            f"{candidate.valid_until}.")
+            raise PackError(say("packs.signature.expired", what=what, signer=signature.key_id,
+                                until=candidate.valid_until))
         try:
             public.verify(base64.urlsafe_b64decode(signature.sig + "=="), payload)
         except (InvalidSignature, ValueError, binascii.Error):
-            raise PackError(f"The signature of key {signature.key_id} does not match: the {what} was changed.") from None
+            raise PackError(say("packs.signature.wrong", signer=signature.key_id, what=what)) from None
         return signature.key_id
-    raise PackError(f"The {what} is signed with key {signature.key_id}, which is not one of the trusted keys.")
+    raise PackError(say("packs.signature.unknown", what=what, signer=signature.key_id))
 
 
 def sign_manifest(manifest: PackManifest, private_key: Ed25519PrivateKey) -> PackSignature:
@@ -496,7 +496,7 @@ def verify_manifest(manifest: PackManifest, signature: PackSignature,
                     keys: Iterable[Union[TrustedKey, Ed25519PublicKey]], *, now: Optional[datetime] = None) -> str:
     """Returns the key id of the valid signature; raises PackError for an unknown or expired key or a signature
     that does not match (a changed manifest, a wrong key)."""
-    return _verify(_MANIFEST_CONTEXT + manifest.canonical_bytes(), signature, keys, now, "pack")
+    return _verify(_MANIFEST_CONTEXT + manifest.canonical_bytes(), signature, keys, now, say("packs.signed.pack"))
 
 
 def sign_index(index_bytes: bytes, private_key: Ed25519PrivateKey) -> PackSignature:
@@ -506,7 +506,7 @@ def sign_index(index_bytes: bytes, private_key: Ed25519PrivateKey) -> PackSignat
 
 def verify_index(index_bytes: bytes, signature: PackSignature,
                  keys: Iterable[Union[TrustedKey, Ed25519PublicKey]], *, now: Optional[datetime] = None) -> str:
-    return _verify(_INDEX_CONTEXT + index_bytes, signature, keys, now, "community index")
+    return _verify(_INDEX_CONTEXT + index_bytes, signature, keys, now, say("packs.signed.index"))
 
 
 def sign_model_archive(manifest_bytes: bytes, private_key: Ed25519PrivateKey) -> PackSignature:
@@ -518,7 +518,7 @@ def sign_model_archive(manifest_bytes: bytes, private_key: Ed25519PrivateKey) ->
 def verify_model_archive(manifest_bytes: bytes, signature: PackSignature,
                          keys: Iterable[Union[TrustedKey, Ed25519PublicKey]], *, now: Optional[datetime] = None) -> str:
     """The key id of the valid signature of a model archive's manifest; PackError otherwise."""
-    return _verify(_MODEL_ARCHIVE_CONTEXT + manifest_bytes, signature, keys, now, "model archive")
+    return _verify(_MODEL_ARCHIVE_CONTEXT + manifest_bytes, signature, keys, now, say("packs.signed.archive"))
 
 
 # --- Board signatures (DESIGN, decision of 2026-10-31: a board runs only what the framework's key signed) --------------------
@@ -601,15 +601,15 @@ def sshsig_verify(data: Union[bytes, Iterable[bytes]], armored: str, key: Ed2551
         public, ns, _reserved, hash_name, signature = _ssh_strings(blob[10:])
         sig_type, raw = _ssh_strings(signature)
     except (ValueError, binascii.Error):
-        raise PackError("The board signature is damaged.") from None
+        raise PackError(say("packs.board.damaged")) from None
     if public != ssh_public_blob(key) or sig_type != _SSH_ED25519:
-        raise PackError("The board signature was made with another key.")
+        raise PackError(say("packs.board.other_key"))
     if ns != namespace.encode("ascii") or hash_name != _SSHSIG_HASH.encode("ascii"):
-        raise PackError("The board signature was made for another purpose.")
+        raise PackError(say("packs.board.purpose"))
     try:
         key.verify(raw, _sshsig_signed_data(_sha512(data), namespace))
     except InvalidSignature:
-        raise PackError("The board signature does not match: the file was changed.") from None
+        raise PackError(say("packs.board.wrong")) from None
 
 
 @dataclass(frozen=True)
@@ -685,7 +685,7 @@ def write_pack(root: Path, manifest: PackManifest, signature: Optional[PackSigna
         for f in manifest.files:
             data = (Path(root) / f.path).read_bytes()
             if hashlib.sha256(data).hexdigest() != f.sha256:  # changed since verify_tree
-                raise PackError(f"{f.path} changed while the pack was written.")
+                raise PackError(say("packs.file.changed", file=f.path))
             zf.writestr(_zip_info(f.path, f.mode), data)
     return buffer.getvalue()
 
@@ -705,33 +705,33 @@ def read_pack(source: Union[Path, bytes], dest: Path, *,
     of them is required. On any problem dest is left without pack files and PackError is raised."""
     dest = Path(dest)
     if os.path.lexists(dest) and (not dest.is_dir() or dest.is_symlink() or any(dest.iterdir())):
-        raise PackError(f"{dest} must be a new or empty folder.")
+        raise PackError(say("packs.dest.not_empty", path=dest))
     try:
         zf = zipfile.ZipFile(io.BytesIO(source) if isinstance(source, bytes) else source)
     except (OSError, zipfile.BadZipFile) as e:
-        raise PackError(f"Not a pack (zip file): {e}") from None
+        raise PackError(say("packs.no_zip", why=said_of(e))) from None
     with zf:
         infos = {i.filename: i for i in zf.infolist()}
         if len(infos) != len(zf.infolist()):
-            raise PackError("The pack lists a file twice.")
+            raise PackError(say("packs.listed_twice"))
         manifest = _load_member(zf, infos, MANIFEST_NAME, PackManifest)
         if manifest is None:
-            raise PackError(f"The pack has no {MANIFEST_NAME}.")
+            raise PackError(say("packs.no_manifest", name=MANIFEST_NAME))
         signature = _load_member(zf, infos, SIGNATURE_NAME, PackSignature)
         listed = {f.path: f for f in manifest.files}
-        problems = [f"{n}: not in the manifest" for n in sorted(set(infos) - set(listed) - RESERVED_NAMES)]
-        problems += [f"{n}: missing" for n in sorted(set(listed) - set(infos))]
+        problems = [say("packs.file.unlisted", file=n) for n in sorted(set(infos) - set(listed) - RESERVED_NAMES)]
+        problems += [say("packs.file.missing", file=n) for n in sorted(set(listed) - set(infos))]
         for name, info in infos.items():
             if stat.S_ISLNK(info.external_attr >> 16):
-                problems.append(f"{name}: symbolic link")
+                problems.append(say("packs.file.link", file=name))
             elif name in listed and info.file_size != listed[name].size:
-                problems.append(f"{name}: size differs from the manifest")
+                problems.append(say("packs.file.size", file=name))
         if problems:
-            raise PackError("The pack does not match its manifest:\n- " + "\n- ".join(problems[:20]))
+            raise PackError(say("packs.mismatch", problems=bullets(problems[:20])))
         signer = None
         if keys is not None:
             if signature is None:
-                raise PackError("The pack is not signed.")
+                raise PackError(say("packs.not_signed"))
             signer = verify_manifest(manifest, signature, keys, now=now)
         created = not os.path.lexists(dest)
         dest.mkdir(parents=True, exist_ok=True)
@@ -739,7 +739,7 @@ def read_pack(source: Union[Path, bytes], dest: Path, *,
             for f in manifest.files:
                 data = zf.read(f.path)  # reads at most the declared size, and checks the CRC
                 if hashlib.sha256(data).hexdigest() != f.sha256:
-                    raise PackError(f"{f.path}: content differs from the manifest")
+                    raise PackError(say("packs.file.differs", file=f.path))
                 target = dest.joinpath(*f.path.split("/"))
                 target.parent.mkdir(parents=True, exist_ok=True)
                 flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
@@ -759,7 +759,7 @@ def read_pack(source: Union[Path, bytes], dest: Path, *,
                     else:
                         child.unlink()
             if isinstance(e, Exception) and not isinstance(e, PackError):  # damaged zip, disk full, ...
-                raise PackError(f"The pack cannot be extracted: {e}") from None
+                raise PackError(say("packs.not_extracted", why=said_of(e))) from None
             raise
     return PackContents(manifest, signature, signer)
 
@@ -770,13 +770,13 @@ def _load_member(zf: zipfile.ZipFile, infos, name: str, model):
     if info is None:
         return None
     if info.file_size > 16 * 1024 * 1024:
-        raise PackError(f"{name} is too large.")
+        raise PackError(say("packs.member.large", name=name))
     try:
         return model.model_validate_json(zf.read(name))
     except ValidationError as e:
-        raise PackError(f"{name} is invalid: {e}") from None
+        raise PackError(say("packs.member.invalid", name=name, why=said_of(e))) from None
     except Exception as e:  # damaged, encrypted or unsupported zip member
-        raise PackError(f"{name} cannot be read: {e}") from None
+        raise PackError(say("packs.member.unread", name=name, why=said_of(e))) from None
 
 
 def read_manifest(data: bytes) -> PackManifest:
@@ -785,9 +785,9 @@ def read_manifest(data: bytes) -> PackManifest:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             manifest = _load_member(zf, {i.filename: i for i in zf.infolist()}, MANIFEST_NAME, PackManifest)
     except (OSError, zipfile.BadZipFile) as e:
-        raise PackError(f"Not a community pack: {e}") from None
+        raise PackError(say("packs.no_pack", why=said_of(e))) from None
     if manifest is None:
-        raise PackError(f"Not a community pack: it has no {MANIFEST_NAME}.")
+        raise PackError(say("packs.no_pack.manifest", name=MANIFEST_NAME))
     return manifest
 
 
@@ -856,19 +856,17 @@ def _age_header(blob: bytes) -> bool:
     """Checks the text header of an age file without decrypting anything; True for a passphrase file."""
     end = blob.find(b"\n--- ", 0, _MAX_AGE_HEADER)
     if not blob.startswith(_AGE_MAGIC) or end < 0:
-        raise PackError("The encrypted pack is damaged (no age header).")
+        raise PackError(say("packs.age.header"))
     stanzas = [line.split(b" ")[1:] for line in blob[:end].split(b"\n") if line.startswith(b"-> ")]
     if len(stanzas) > _MAX_STANZAS:
-        raise PackError(f"The encrypted pack is damaged (too many recipient stanzas; at most {MAX_RECIPIENTS} "
-                        "recipients).")
+        raise PackError(say("packs.age.stanzas", most=MAX_RECIPIENTS))
     scrypt = [args for args in stanzas if args[0] == b"scrypt"]
     if not scrypt:
         return False
     if len(stanzas) > 1 or len(scrypt[0]) != 3 or not re.fullmatch(rb"[1-9][0-9]?", scrypt[0][2]):
-        raise PackError("The encrypted pack is damaged (a passphrase stanza must be the only one).")
+        raise PackError(say("packs.age.alone"))
     if int(scrypt[0][2]) > MAX_SCRYPT_LOG_N:
-        raise PackError(f"The passphrase of this pack uses the scrypt work factor 2^{int(scrypt[0][2])}; at most "
-                        f"2^{MAX_SCRYPT_LOG_N} (1 GiB of memory) is accepted.")
+        raise PackError(say("packs.age.work", factor=int(scrypt[0][2]), most=MAX_SCRYPT_LOG_N))
     return True
 
 
@@ -878,18 +876,18 @@ def encrypt_pack(data: bytes, *, sender: Ed25519PrivateKey, recipients: Sequence
     the result with the sender's key."""
     recipients = list(recipients)
     if bool(recipients) == (passphrase is not None):
-        raise ValueError("Encrypt to recipient keys or to a passphrase (one of the two; age does not mix them).")
+        raise ValueError(say("packs.age.one_of"))
     if len(recipients) > MAX_RECIPIENTS:
-        raise ValueError(f"At most {MAX_RECIPIENTS} recipients.")
+        raise ValueError(say("packs.age.recipients", most=MAX_RECIPIENTS))
     if passphrase is not None and len(passphrase) < MIN_PASSPHRASE:
-        raise ValueError(f"The passphrase needs at least {MIN_PASSPHRASE} characters.")
+        raise ValueError(say("packs.age.short", least=MIN_PASSPHRASE))
     if len(data) > MAX_PACK_BYTES:
-        raise PackError("The pack is larger than a pack may be.")
+        raise PackError(say("packs.too_large"))
     try:
         blob = pyrage.passphrase.encrypt(data, passphrase) if passphrase is not None else \
             pyrage.encrypt(data, recipients)
     except (pyrage.EncryptError, TypeError) as e:  # TypeError: something that is not an age recipient
-        raise PackError(f"The pack cannot be encrypted: {e}") from None
+        raise PackError(say("packs.age.failed", why=said_of(e))) from None
     _age_header(blob)  # scrypt picks its work factor by this computer's speed; readers accept it up to the limit
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as zf:
@@ -910,30 +908,29 @@ def decrypt_pack(blob: bytes, *, identity: Optional["pyrage.x25519.Identity"] = 
     llmcf-store, store_service/keys_client.ServiceKeys.decrypt: the identity never leaves it); it too is called only
     after the checks passed."""
     if blob.startswith(_OLD_ENCRYPTED_MAGIC):
-        raise PackError("This encrypted pack was made by a development version in a format that is no longer read; "
-                        "ask the sender to export it again.")
+        raise PackError(say("packs.age.old"))
     try:
         with zipfile.ZipFile(io.BytesIO(blob)) as zf:
             infos = {i.filename: i for i in zf.infolist()}
             if len(zf.infolist()) != 2 or set(infos) != {AGE_NAME, AGE_SIG_NAME} \
                     or infos[AGE_NAME].file_size > _MAX_ENCRYPTED:
-                raise PackError("Not an encrypted pack.")
+                raise PackError(say("packs.age.no_pack"))
             signature, age = _load_member(zf, infos, AGE_SIG_NAME, PackSignature), zf.read(AGE_NAME)
     except PackError:
         raise
     except Exception as e:  # not a zip, a damaged or an unsupported zip member
-        raise PackError(f"The encrypted pack cannot be read: {e}") from None
+        raise PackError(say("packs.age.unread", why=said_of(e))) from None
     sender = signature.embedded_key()
     if sender is None:
-        raise PackError("The encrypted pack does not include its sender's public key.")
+        raise PackError(say("packs.age.no_sender"))
     scrypt = _age_header(age)
-    _verify(_ENCRYPTED_CONTEXT + age, signature, [sender], None, "encrypted pack")
+    _verify(_ENCRYPTED_CONTEXT + age, signature, [sender], None, say("packs.signed.encrypted"))
     if trusted_senders is not None and sender.public_bytes_raw() not in {
             (k.public_key() if isinstance(k, TrustedKey) else k).public_bytes_raw() for k in trusted_senders}:
-        raise PackError(f"The pack was sent by key {signature.key_id}, which is not one of the trusted senders.")
+        raise PackError(say("packs.age.sender", signer=signature.key_id))
     if scrypt:
         if passphrase is None:
-            raise PackError("This pack is protected with a passphrase (llm-cli zoo install --file FILE --passphrase).")
+            raise PackError(say("packs.age.protected", command="llm-cli zoo install --file FILE --passphrase"))
         secret = passphrase
         return _opened(lambda: pyrage.passphrase.decrypt(age, secret)), signature.key_id
     if identity is None and opener is not None:
@@ -941,7 +938,7 @@ def decrypt_pack(blob: bytes, *, identity: Optional["pyrage.x25519.Identity"] = 
     if identity is None and identity_loader is not None:
         identity = identity_loader()
     if identity is None:
-        raise PackError("This pack is encrypted to keys, not to a passphrase.")
+        raise PackError(say("packs.age.keys"))
     key = identity
     return _opened(lambda: pyrage.decrypt(age, [key])), signature.key_id
 
@@ -952,9 +949,8 @@ def _opened(open_age: Callable[[], bytes]) -> bytes:
         return open_age()
     except pyrage.DecryptError as e:
         if "Excessive work" in str(e):  # rage's own limit: 2^4 above what this computer does in a second
-            raise PackError("This computer is too slow for the scrypt work factor of the passphrase; ask the sender "
-                            "to encrypt the pack to your key (llm-cli zoo keys) instead.") from None
-        raise PackError("This pack is not encrypted to your key, or the passphrase is wrong.") from None
+            raise PackError(say("packs.age.slow", command="llm-cli zoo keys")) from None
+        raise PackError(say("packs.age.wrong")) from None
 
 
 # --- The user's own keys ----------------------------------------------------------------------------------
@@ -985,7 +981,7 @@ class UserKeys:
     def _key(self, name: str, new, parse, by_hand: str):
         """The stored key `name`, created with new() on first use; by_hand is Python code that prints a new one."""
         if self._secrets is None:
-            raise PackError("The secrets store is not available, so keys cannot be kept safely.")
+            raise PackError(say("packs.own.no_store"))
         stored = self._secrets.get_secret(name)
         if not stored:
             # Read again under the store's lock for this entry: two processes must never both create a key.
@@ -994,19 +990,19 @@ class UserKeys:
                 stored = self._secrets.get_secret(name)
                 if not stored and name in self._secrets.list_secrets():
                     # Stored but unreadable (another master key, a damaged entry): never overwritten by a new key.
-                    raise PackError(f"The stored key '{name}' cannot be decrypted; it is not replaced automatically.")
+                    raise PackError(say("packs.own.unreadable", name=name))
                 if not stored and not self._secrets.set_secret(name, new()):
-                    raise PackError("The new key could not be saved in the secrets store.")
+                    raise PackError(say("packs.own.unsaved"))
                 stored = stored or self._secrets.get_secret(name)
                 if not stored:
-                    raise PackError("The new key could not be read back from the secrets store.")
+                    raise PackError(say("packs.own.unverified"))
         try:
             return parse(str(stored).strip())
         except (ValueError, pyrage.IdentityError):
             # Never replaced silently: packs signed or encrypted for the old key depend on it.
-            raise PackError(f"The stored key '{name}' is damaged. Restore the secrets store from a backup, or start "
-                            f"over with a new key (packs signed or encrypted for the old one then no longer match): "
-                            f'python -c "{by_hand}" | llm-cli secrets set {name} --with-token') from None
+            raise PackError(say(
+                "packs.own.damaged", name=name,
+                command=f'python -c "{by_hand}" | llm-cli secrets set {name} --with-token')) from None
 
 
 # --- base images of a target pack (moved here from tools/tools_community.py by chain c1-imports) -------------
@@ -1097,17 +1093,15 @@ def base_image_line(image: str) -> str:
     Image or a prebuilt image from another registry."""
     from orchestrator.utils.image_ref import split_image
     if "$" in image:
-        return (f"{image}: names a build argument; the image is decided when the target is built. The image build runs "
-                "with network access on this computer, outside the build sandbox.")
+        return say("packs.image.argument", image=image)
     info = split_image(image)
-    parts = [f"{image}: registry {info['registry']}, image {info['repository']}"
-             + (f", tag {info['tag']}" if info["tag"] else "")]
-    parts.append(f"digest {info['digest']}" if info["digest"] else
-                 "not pinned by digest: its publisher can later point the tag at another image")
-    parts.append("Docker Official Image" if info["official"] else
-                 f"other registry: {info['registry']}; prebuilt image made by its publisher, not checked by the framework")
-    parts.append("the image build runs with network access on this computer, outside the build sandbox")
-    return "; ".join(parts) + "."
+    named = {"image": image, "registry": info["registry"], "repository": info["repository"]}
+    parts = [say("packs.image.tagged", **named, tag=info["tag"]) if info["tag"] else say("packs.image.named", **named),
+             say("packs.image.digest", digest=info["digest"]) if info["digest"] else say("packs.image.unpinned"),
+             say("packs.image.official") if info["official"] else
+             say("packs.image.other", registry=info["registry"]),
+             say("packs.image.network")]
+    return joined(parts, by="semicolon")
 
 
 # --- Privacy scrub ----------------------------------------------------------------------------------------

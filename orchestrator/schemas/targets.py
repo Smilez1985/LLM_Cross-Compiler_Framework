@@ -15,6 +15,7 @@ from typing import Annotated, Dict, List, Literal, Optional, Tuple, get_args
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from orchestrator.tools.output import Untrusted, UntrustedText
+from orchestrator.utils.said import joined, say
 
 # Labels, notes and board descriptions are free text from target.yml, which a community target pack installs: they
 # are marked as external text (UntrustedText), so tool results clean, cap and mark them like a pack's other texts.
@@ -71,7 +72,7 @@ class SdkNeeds(BaseModel):
     @model_validator(mode="after")
     def _driver(self):
         if (self.driver_min or self.driver_recommended) and not self.driver_key:
-            raise ValueError("driver_min and driver_recommended need driver_key")
+            raise ValueError(say("module.schema.driver_key"))
         return self
 
 
@@ -116,27 +117,27 @@ class FormatCapability(BaseModel):
         known = set(self.quantizations)
         problems = []
         if self.gpu_memory is not None and self.quantize_on != "gpu":
-            problems.append("gpu_memory is set but quantize_on is not gpu")
+            problems.append(say("module.schema.gpu_memory"))
         if self.default_quantization not in known:
-            problems.append(f"default_quantization {self.default_quantization!r} is not in quantizations")
+            problems.append(say("module.schema.default_type", type=repr(self.default_quantization)))
         for board, quants in self.board_quantizations.items():
             extra = set(quants) - known
             if extra:
-                problems.append(f"board_quantizations[{board}] lists unknown types {sorted(extra)}")
+                problems.append(say("module.schema.board_types", board=board, types=sorted(extra)))
         for board, quant in self.board_default_quantization.items():
             if quant not in self.board_quantizations.get(board, self.quantizations):
-                problems.append(f"board_default_quantization[{board}] {quant!r} is not allowed on that board")
+                problems.append(say("module.schema.board_default", board=board, type=repr(quant)))
         for name, values in (("needs_imatrix", self.needs_imatrix), ("dataset_required_for", self.dataset_required_for)):
             extra = set(values) - known
             if extra:
-                problems.append(f"{name} lists unknown types {sorted(extra)}")
+                problems.append(say("module.schema.unknown_types", field=name, types=sorted(extra)))
         if self.needs_imatrix and not self.imatrix:
-            problems.append("needs_imatrix is set but imatrix is false")
+            problems.append(say("module.schema.imatrix"))
         bad_aliases = {a: q for a, q in self.aliases.items() if q not in known}
         if bad_aliases:
-            problems.append(f"aliases point to unknown types {bad_aliases}")
+            problems.append(say("module.schema.aliases", names=bad_aliases))
         if problems:
-            raise ValueError("; ".join(problems))
+            raise ValueError(joined(problems, by="semicolon"))
         return self
 
     def canonical(self, quantization: Optional[str]) -> Optional[str]:
@@ -177,20 +178,20 @@ class TargetCapabilities(BaseModel):
     def _boards_exist(self):
         problems = []
         if self.default_board is not None and self.default_board not in self.boards:
-            problems.append(f"default_board {self.default_board!r} is not one of the boards")
+            problems.append(say("module.schema.default_board", board=repr(self.default_board)))
         for fmt, cap in self.formats.items():
             referenced = set(cap.boards or []) | set(cap.board_quantizations) | set(cap.board_default_quantization)
             unknown = referenced - set(self.boards)
             if unknown:
-                problems.append(f"format {fmt} references unknown boards {sorted(unknown)}")
+                problems.append(say("module.schema.format_boards", format=fmt, boards=sorted(unknown)))
         boards = {b.casefold() for b in self.boards}
         for chip, variant in self.variants.items():
             if chip.casefold() in boards:
-                problems.append(f"variant {chip!r} is one of the boards; a variant is a chip without a board")
+                problems.append(say("module.schema.variant_board", chip=repr(chip)))
             elif variant.board not in self.boards:
-                problems.append(f"variant {chip!r} uses the unknown board {variant.board!r}")
+                problems.append(say("module.schema.variant_unknown", chip=repr(chip), board=repr(variant.board)))
         if problems:
-            raise ValueError("; ".join(problems))
+            raise ValueError(joined(problems, by="semicolon"))
         return self
 
     def boards_for(self, fmt: str) -> List[str]:
@@ -233,8 +234,8 @@ class TargetCapabilities(BaseModel):
         if found is None:
             return None
         name, entry = found
-        return (f"{name} has no board of its own and is built as {entry.board}: {entry.reason}"
-                + (f" (source: {entry.source})" if entry.source else ""))
+        note = say("module.board.variant_note", chip=name, board=entry.board, reason=entry.reason)
+        return say("module.board.sourced", text=note, source=entry.source) if entry.source else note
 
     def normalize(self, fmt: str, board: Optional[str], quantization: Optional[str]
                   ) -> Tuple[str, Optional[str], Optional[str]]:
@@ -262,28 +263,31 @@ class TargetCapabilities(BaseModel):
         fmt, board, quantization = self.normalize(fmt, board, quantization)
         cap = self.formats.get(fmt)
         if cap is None:
-            return [f"Format '{fmt}' is not available for this target (available: {', '.join(self.formats)})."]
+            return [say("svc.check.format", format=fmt, known=', '.join(self.formats))]
         problems = []
         if board is None and cap.board_quantizations and len(self.boards_for(fmt)) > 1:
-            return [f"Choose a board for {fmt} ({', '.join(self.boards_for(fmt))}): the supported quantizations differ."]
+            return [say("svc.check.board", format=fmt, boards=', '.join(self.boards_for(fmt)))]
         if board is not None and board not in self.boards:
-            problems.append(f"Unknown board '{board}' (known: {', '.join(self.boards)}).")
+            problems.append(say("svc.check.unknown_board", board=board, known=', '.join(self.boards)))
         elif board is not None and board not in self.boards_for(fmt):
-            problems.append(f"Format '{fmt}' does not run on {board} (supported: {', '.join(self.boards_for(fmt))}).")
+            problems.append(say("svc.check.not_on_board", format=fmt, board=board,
+                                boards=', '.join(self.boards_for(fmt))))
         quant = cap.canonical(quantization) or quantization or cap.default_for(board)
         allowed = cap.quantizations_for(board)
         if quant not in allowed:
-            where = f" on {board}" if board else ""
-            problems.append(f"Quantization '{quant}' is not supported for {fmt}{where} (allowed: {', '.join(allowed)}).")
+            where = {"board": board} if board else {}
+            problems.append(say("svc.check.quantization_on" if board else "svc.check.quantization", type=quant,
+                                format=fmt, known=", ".join(allowed), **where))
         if imatrix and not cap.imatrix:
-            problems.append(f"An importance matrix (IMatrix) is not used by the {fmt} format.")
+            problems.append(say("svc.check.no_matrix", format=fmt))
         if quant in cap.needs_imatrix and not imatrix:
             # Without a dataset of its own, the framework uses its shipped calibration text.
-            problems.append(f"{quant} needs an importance matrix: enable IMatrix.")
+            problems.append(say("svc.check.needs_matrix", type=quant))
         if (cap.dataset == "required" or quant in cap.dataset_required_for) and not dataset:
-            problems.append(f"{fmt} {quant} needs a calibration dataset ({cap.dataset_kind.replace('_', ' ')}).")
+            problems.append(say("svc.check.needs_dataset", format=fmt, type=quant,
+                                kind=cap.dataset_kind.replace("_", " ")))
         if dataset and cap.dataset == "none" and not cap.imatrix:
-            problems.append(f"The {fmt} format does not use a calibration dataset.")
+            problems.append(say("svc.check.no_dataset", format=fmt))
         return problems
 
 
@@ -306,7 +310,7 @@ class RuntimeAdvisory(BaseModel):
     def _plain_flags(self):
         bad = [t for t in (self.cpu_flags + " " + self.cmake_flags).split() if not _FLAG_TOKEN.fullmatch(t)]
         if bad:
-            raise ValueError(f"advisory flags must be plain options like -mcpu=cortex-a76: {', '.join(bad[:3])}")
+            raise ValueError(say("module.schema.advisory", flags=', '.join(bad[:3])))
         return self
 
 
@@ -392,23 +396,21 @@ class OptimizationProfile(BaseModel):
         problems = []
         for name, value in self.cmake_options.items():
             if not _OPTION_NAME.fullmatch(name) or not _OPTION_VALUE.fullmatch(str(value)):
-                problems.append(f"cmake_options: {name!r} is not a plain CMake option")
+                problems.append(say("module.schema.cmake_option", name=repr(name)))
         if self.cmake_options.get("GGML_NATIVE", "OFF") != "OFF":
-            problems.append("cmake_options: GGML_NATIVE must be OFF (the build for a board is a cross build; ON would "
-                            "take the build computer's CPU)")
+            problems.append(say("module.schema.native"))
         flags = self.cpu_flags.split()
         bad = [t for t in flags if not _FLAG_TOKEN.fullmatch(t)]
         if bad:
-            problems.append(f"cpu_flags must be plain options like -march=armv8.2-a: {', '.join(bad[:3])}")
+            problems.append(say("module.schema.cpu_flags", flags=', '.join(bad[:3])))
         if any(t in ("-march=native", "-mcpu=native", "-mtune=native") for t in flags):
-            problems.append("cpu_flags: native is the build computer's CPU, never the board's")
+            problems.append(say("module.schema.cpu_native"))
         if self.arch == "arm64" and any(t.startswith("-mfpu") or t.startswith("-mfloat-abi") for t in flags):
-            problems.append("cpu_flags: -mfpu and -mfloat-abi are AArch32 options; an arm64 compiler refuses them "
-                            "(NEON is part of every ARMv8-A)")
+            problems.append(say("module.schema.cpu_aarch32"))
         if self.arch == "arm64" and any(f not in ("neon", "dotprod", "fp16", "i8mm", "sve") for f in self.cpu_features):
-            problems.append("cpu_features: an arm64 board has ARM features only (neon, dotprod, fp16, i8mm, sve)")
+            problems.append(say("module.schema.cpu_features"))
         if problems:
-            raise ValueError("; ".join(problems))
+            raise ValueError(joined(problems, by="semicolon"))
         return self
 
 
@@ -438,20 +440,20 @@ class BenchmarkSource(BaseModel):
     @model_validator(mode="after")
     def _complete(self):
         if self.kind == "published" and not (self.url and self.date):
-            raise ValueError("a published value needs its url and the date it was read")
+            raise ValueError(say("module.schema.published"))
         if self.kind == "measured" and not (self.board_label and self.date):
-            raise ValueError("a measured value needs the board's label and the date of the measurement")
+            raise ValueError(say("module.schema.measured"))
         if self.kind == "unmeasured" and (self.url or self.board_label):
-            raise ValueError("an unmeasured value has no url and no board: give kind published or measured")
+            raise ValueError(say("module.schema.unmeasured"))
         return self
 
     def label(self) -> str:
         """How the row's source is shown (plain text): never a measurement unless it is one."""
         if self.kind == "measured":
-            return f"measured by llmcf (board {self.board_label}, {self.date})"
+            return say("module.board.measured", board=self.board_label, date=self.date)
         if self.kind == "published":
-            return f"published: {self.url} (read {self.date})"
-        return "unmeasured (an estimate, no measurement or publication behind it)"
+            return say("module.board.published", url=self.url, date=self.date)
+        return say("module.board.unmeasured")
 
 
 class BenchmarkEntry(BaseModel):
@@ -491,18 +493,19 @@ class BoardData(BaseModel):
         found: List[Tuple[str, str]] = []
         for board, profile in self.optimization_profiles.items():
             if caps.canonical_board(board) != board:
-                found.append((f"optimization_profiles.{board}", f"{board!r} is not one of the boards "
-                                                                f"({', '.join(caps.boards)})"))
+                found.append((f"optimization_profiles.{board}", say("module.board.unknown", board=repr(board),
+                                                                  known=", ".join(caps.boards))))
                 continue
             allowed = {q.casefold() for fid, fmt in caps.formats.items() if board in caps.boards_for(fid)
                        for q in fmt.quantizations_for(board)}
             unknown = [q for q in profile.recommended_quantization if q.casefold() not in allowed]
             if unknown:
                 found.append((f"optimization_profiles.{board}.recommended_quantization",
-                              f"not offered for {board}: {', '.join(unknown)}"))
+                              say("module.board.not_offered", board=board, types=", ".join(unknown))))
         for number, row in enumerate(self.performance_benchmarks):
             if caps.canonical_board(row.board) != row.board:
-                found.append((f"performance_benchmarks.{number}.board", f"{row.board!r} is not one of the boards"))
+                found.append((f"performance_benchmarks.{number}.board",
+                              say("module.board.unknown_row", board=repr(row.board))))
         return found
 
 

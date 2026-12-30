@@ -26,6 +26,7 @@ from orchestrator.Core import community_pack as cp
 from orchestrator.Core.community_manager import (CommunityManager, PackReviewNeeded, TrustLevel, build_trust_check,
                                                   submit_contribution)
 from orchestrator.Core.community_pack import PROVENANCE_NAME, PackError, build_manifest, sign_manifest, write_pack
+from orchestrator.utils.said import say
 
 INDEX_URL = "https://zoo.invalid/index.json"
 REPO = "lcf-example/community"
@@ -1929,7 +1930,7 @@ class TestOwnRunnerNote:
         from orchestrator.Core.runtime_layer import OWN_RUNNER_NOTE
         (tmp_path / "pack.zip").write_bytes(world.target_pack())
         prepared = world.cm.prepare_install_file(tmp_path / "pack.zip")
-        assert OWN_RUNNER_NOTE.format(names="modules/build.sh") in prepared.notes
+        assert say(OWN_RUNNER_NOTE, names="modules/build.sh") in prepared.notes
 
     def test_import_without_a_runner_has_no_such_note(self, world, tmp_path):
         root = make_target(world.tmp / "src" / "plain-board")
@@ -1944,5 +1945,5 @@ class TestOwnRunnerNote:
         folder = make_target(world.root / "targets" / "run-board")
         (folder / "modules" / "stage_user.sh").write_text("#!/bin/sh\n", encoding="utf-8")
         result = world.cm.export_pack("target", "run-board", author="a")
-        note = OWN_RUNNER_NOTE.format(names="modules/build.sh, modules/stage_user.sh")
+        note = say(OWN_RUNNER_NOTE, names="modules/build.sh, modules/stage_user.sh")
         assert result.notes.count(note) == 1

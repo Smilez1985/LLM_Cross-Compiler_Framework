@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from orchestrator.utils.logging import get_logger
 from orchestrator.schemas.targets import TargetCapabilities
+from orchestrator.utils.said import checked
 
 def read_target_folders(targets_dir: Path, logger=None) -> Dict[str, Tuple[Path, Dict[str, Any]]]:
     """Every loadable target in targets_dir: id -> (folder, data of its target.yml). The id is metadata.id, or the
@@ -180,7 +181,7 @@ def check_capabilities(name: str, target_id: str, data: Dict[str, Any]) -> Targe
         errors = []
         for err in e.errors():
             where = ".".join(str(part) for part in err.get("loc", ())) or "capabilities"
-            errors.append((f"capabilities.{where}", str(err.get("msg", ""))))
+            errors.append((f"capabilities.{where}", checked(err)))
         return TargetCheck(name, target_id, declared=True, errors=tuple(errors))
     # The optimization profiles and benchmark rows (Core/board_profiles.py): their schema, their boards, no download
     # option, and every profile in agreement with the build recipe's plan for its SoC.

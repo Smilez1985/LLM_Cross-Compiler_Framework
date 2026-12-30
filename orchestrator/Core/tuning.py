@@ -30,6 +30,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from orchestrator.utils.said import Number, joined, pack, said_of, say, unpack
+
 SCHEMA = "llm-framework.tuning-report/1"
 REPORT_FILE = "tuning_report.json"
 KIND = "tuning"                 # build_info.json "kind" of a tuning run (no model file)
@@ -107,6 +109,9 @@ def _estimate_dict(est: Any) -> Dict[str, Any]:
         value = getattr(est, key, None)
         if value not in (None, ""):
             out[key] = value
+    code = getattr(est, "reason_code", "")
+    if code and out.get("reason"):   # the estimate's own sentence, which a window shows in its language
+        out["reason"] = say(f"mem.reason.{code}", board=getattr(est, "board", ""))
     return out
 
 
@@ -116,12 +121,11 @@ def parse_recipe(text: str) -> Tuple[str, List[str]]:
     from orchestrator.Core.tensor_types import TensorTypeError, normalize
     base, sep, rest = str(text or "").strip().partition("+")
     if not sep or not base.strip() or not rest.strip():
-        raise TuningError(f"'{text}' is no per-tensor candidate: write TYPE+PATTERN=TYPE[,PATTERN=TYPE], e.g. "
-                          "Q4_K_M+ffn_down=q6_k.")
+        raise TuningError(say("tune.no_recipe", text=text))
     try:
         entries = normalize([rest])
     except TensorTypeError as e:
-        raise TuningError(str(e)) from None
+        raise TuningError(said_of(e)) from None
     return base.strip(), entries
 
 
@@ -135,14 +139,14 @@ def plan_candidates(*, offered: Sequence[str], recommended: Sequence[str], yours
     (MemoryEstimate or None); `reads_imatrix(type)`: whether a build of the type gets the importance matrix by default;
     `imatrix`: auto (that rule) or both (those types with and without)."""
     if imatrix not in IMATRIX_MODES:
-        raise TuningError(f"The importance-matrix choice must be one of {', '.join(IMATRIX_MODES)}.")
+        raise TuningError(say("tune.matrix_choice", known=', '.join(IMATRIX_MODES)))
     by_fold = {str(q).casefold(): str(q) for q in offered}
     notes: List[str] = []
     wanted: List[Tuple[str, str]] = []
     for q in yours:
         name = by_fold.get(str(q).strip().casefold())
         if name is None:
-            raise TuningError(f"{q} is not a GGUF type this target builds; its types: {', '.join(offered)}.")
+            raise TuningError(say("tune.no_type", type=q, known=', '.join(offered)))
         wanted.append((name, "yours"))
     source = [q for q in recommended if q.casefold() in by_fold] or [q for q in DEFAULT_TYPES if q.casefold() in by_fold]
     origin = "board" if any(q.casefold() in by_fold for q in recommended) else "default"
@@ -161,18 +165,17 @@ def plan_candidates(*, offered: Sequence[str], recommended: Sequence[str], yours
             est = _estimate_dict(estimate_for(name, with_matrix))
             state = est.get("state", "unknown")
             if how != "yours" and state not in FITTING:
-                notes.append(f"{name} is left out: the memory estimate says it does not fit the board "
-                             f"({est.get('need_mib', '?')} of {est.get('ram_mib', '?')} MB); name it to measure it "
-                             "anyway.")
+                notes.append(say("tune.left_out", type=name, need=est.get('need_mib', '?'),
+                                 ram=est.get('ram_mib', '?')))
                 seen.add(key)
                 continue
             note = ""
             if state == "tight":
-                note = "tight on the board's memory"
+                note = say("tune.tight")
             elif state == "does_not_fit":
-                note = "does not fit the board's memory (your choice)"
+                note = say("tune.too_big_yours")
             elif state == "unknown":
-                note = f"memory estimate unknown ({est.get('reason') or 'no board memory or model size'})"
+                note = say("tune.unknown", why=est.get("reason") or say("tune.no_numbers"))
             seen.add(key)
             out.append(Candidate(name, with_matrix, how, est, note))
     # per-tensor recipes (`recipes`: (type, entries), parse_recipe): the person's, always measured, with the importance
@@ -180,10 +183,9 @@ def plan_candidates(*, offered: Sequence[str], recommended: Sequence[str], yours
     for q, entries in recipes:
         name = by_fold.get(str(q).strip().casefold())
         if name is None or name.upper() in ("F16", "BF16", "F32", "Q8_0"):
-            raise TuningError(f"{q} is not a type this target's llama-quantize makes; per-tensor types need one of "
-                              f"its quantized types: {', '.join(offered)}.")
+            raise TuningError(say("tune.no_quantize_type", type=q, known=', '.join(offered)))
         cand = Candidate(name, reads_imatrix(name), "yours", _estimate_dict(estimate_for(name, reads_imatrix(name))),
-                         f"per-tensor types {', '.join(entries)}", list(entries))
+                         say("tune.per_tensor", types=", ".join(entries)), list(entries))
         if any(c.label == cand.label for c in out):
             continue
         out.insert(0, cand)
@@ -193,11 +195,9 @@ def plan_candidates(*, offered: Sequence[str], recommended: Sequence[str], yours
         keep += [c for c in out if c.origin != "yours"][:max(0, MAX_CANDIDATES - len(keep))]
         out = [c for c in out if c in keep]
         if dropped:
-            notes.append(f"At most {MAX_CANDIDATES} candidates are measured in one run; left out: "
-                         f"{', '.join(dropped)}.")
+            notes.append(say("tune.too_many", most=MAX_CANDIDATES, dropped=', '.join(dropped)))
     if not out:
-        raise TuningError("No type to measure: none of the board's recommended types fits its memory. Name the "
-                          "types to measure (they are measured whatever the estimate says).")
+        raise TuningError(say("tune.nothing"))
     return out, notes
 
 
@@ -208,11 +208,10 @@ def reference_type(f16_bytes: Optional[int], host_ram_mib: Optional[float]) -> T
     unknown), else a Q8_0 made from it (its own distance from F16 is a thirtieth of KLD_GOOD in llama.cpp's tables)."""
     from orchestrator.Core.memory_estimate import TIGHT_SHARE
     if not f16_bytes or not host_ram_mib:
-        return "F16", "the F16 model (this computer's memory or the model's size is not known)"
+        return "F16", say("tune.f16_unknown")
     if f16_bytes / (1024 * 1024) <= host_ram_mib * TIGHT_SHARE:
-        return "F16", "the F16 model"
-    return "Q8_0", (f"a Q8_0 made from the F16, whose {f16_bytes / GIB:.1f} GB do not fit into three quarters of "
-                    f"this computer's {host_ram_mib / 1024:.1f} GB")
+        return "F16", say("tune.f16")
+    return "Q8_0", say("tune.q8", size=Number(f"{f16_bytes / GIB:.1f}"), memory=Number(f"{host_ram_mib / 1024:.1f}"))
 
 
 def logits_bytes(vocab: int, chunks: int, ctx: int) -> int:
@@ -234,10 +233,9 @@ def disk_need(*, f16_bytes: int, reference: str, vocab: Optional[int], chunks: i
 
 def check_limits(chunks: int, ctx: int) -> None:
     if not CHUNKS_MIN <= int(chunks) <= CHUNKS_MAX:
-        raise TuningError(f"The chunks must be between {CHUNKS_MIN} and {CHUNKS_MAX} (default {CHUNKS_DEFAULT}).")
+        raise TuningError(say("tune.chunks", least=CHUNKS_MIN, most=CHUNKS_MAX, default=CHUNKS_DEFAULT))
     if int(ctx) not in CTX_CHOICES:
-        raise TuningError(f"The context must be one of {', '.join(str(c) for c in CTX_CHOICES)} (default "
-                          f"{CTX_DEFAULT}).")
+        raise TuningError(say("tune.context", known=', '.join(str(c) for c in CTX_CHOICES), default=CTX_DEFAULT))
 
 
 @dataclass
@@ -284,10 +282,11 @@ class TuningPlan:
 
     def lines(self) -> List[str]:
         """The plan as the person and the AI's question see it (labels and numbers)."""
-        out = [f"Candidates: {', '.join(c.label + (f' ({c.note})' if c.note else '') for c in self.candidates)}",
-               f"Reference: {self.reference_reason or self.reference}",
-               f"Evaluation: {self.chunks} chunks of {self.ctx} tokens of the fixed evaluation text (English and German)",
-               f"Disk at once: about {self.disk_bytes / GIB:.1f} GB"]
+        names = [say("tune.noted", label=c.label, note=c.note) if c.note else c.label for c in self.candidates]
+        out = [say("tune.candidates", names=joined(names, by="comma")),
+               say("tune.reference", what=self.reference_reason or self.reference),
+               say("tune.evaluation", chunks=self.chunks, ctx=self.ctx),
+               say("tune.disk", size=Number(f"{self.disk_bytes / GIB:.1f}"))]
         return out + list(self.notes)
 
 
@@ -439,6 +438,11 @@ class Choice:
         return asdict(self)
 
 
+def _verdict_word(kld: Optional[float]) -> str:
+    """quality_verdict in words."""
+    return say(f"tune.verdict.{quality_verdict(kld)}")
+
+
 def _fit_rank(row: Mapping[str, Any]) -> int:
     state = (row.get("estimate") or {}).get("state", "unknown")
     return {"fits": 0, "tight": 1, "unknown": 1}.get(state, 2)
@@ -452,39 +456,39 @@ def choose(rows: Iterable[Mapping[str, Any]], *, kld_floor: float = KLD_FLOOR,
     build any measured type."""
     measured = [r for r in rows if r.get("status") == "done" and r.get("kld") is not None]
     if not measured:
-        return Choice(None, "No candidate could be measured; the report lists why for each.")
+        return Choice(None, say("tune.none_measured"))
     best = min(measured, key=lambda r: r["kld"])
     reasons = []
     eligible = []
     for r in measured:
         if _fit_rank(r) > 1:
-            reasons.append(f"{r['label']} does not fit the board's memory")
+            reasons.append(say("tune.out.memory", label=r["label"]))
             continue
         if r["kld"] > kld_floor:
-            reasons.append(f"{r['label']} is below the quality floor (KLD {r['kld']:.4f} > {kld_floor})")
+            reasons.append(say("tune.out.quality", label=r["label"], kld=Number(f"{r['kld']:.4f}"),
+                               floor=Number(kld_floor)))
             continue
         speed = r.get("tokens_s")
         if speed is not None and speed < speed_floor:
-            reasons.append(f"{r['label']} runs {speed:.1f} tokens/s on the board, below {speed_floor:g}")
+            reasons.append(say("tune.out.speed", label=r["label"], speed=Number(f"{speed:.1f}"),
+                               floor=Number(f"{speed_floor:g}")))
             continue
         eligible.append(r)
     if not eligible:
-        return Choice(None, "No type qualifies: " + "; ".join(reasons) + ".", best["label"])
+        return Choice(None, say("tune.none_qualifies", why=joined(reasons, by="semicolon")), best["label"])
     rank = min(_fit_rank(r) for r in eligible)
     pool = [r for r in eligible if _fit_rank(r) == rank]
     top = min(pool, key=lambda r: r["kld"])
     margin = float(top.get("kld_unc") or 0)
     close = [r for r in pool if r["kld"] - top["kld"] <= margin + float(r.get("kld_unc") or 0)]
     pick = min(close, key=lambda r: (int(r.get("bytes") or 0) or math.inf, r["kld"]))
-    where = "fits the board" if rank == 0 else "is tight on the board (nothing measured fits with room)"
-    why = (f"{pick['label']}: the lowest KLD ({pick['kld']:.4f}, {quality_verdict(pick['kld'])}) among the measured "
-           f"types that qualify; it {where}")
+    why = [say("tune.best_fits" if rank == 0 else "tune.best_tight", label=pick["label"],
+               kld=Number(f"{pick['kld']:.4f}"), verdict=_verdict_word(pick["kld"]))]
     if pick is not top:
-        why += f"; {top['label']} measured {top['kld']:.4f}, within the uncertainty, in a larger file"
+        why.append(say("tune.larger", label=top["label"], kld=Number(f"{top['kld']:.4f}")))
     speed = pick.get("tokens_s")
-    why += f"; {speed:.1f} tokens/s measured on the board" if speed is not None else \
-        "; its speed on the board is not measured yet"
-    return Choice(pick["label"], why + ".", best["label"])
+    why.append(say("tune.speed", speed=Number(f"{speed:.1f}")) if speed is not None else say("tune.speed_unknown"))
+    return Choice(pick["label"], say("tune.sentence", text=joined(why, by="semicolon")), best["label"])
 
 
 # --- the report ------------------------------------------------------------------------------------------------------
@@ -498,11 +502,13 @@ def make_report(plan: TuningPlan, reference: Mapping[str, Any], rows: List[Dict[
         "schema": SCHEMA, "build_id": build_id,
         "created": (now or datetime.now(timezone.utc)).isoformat(timespec="seconds"),
         "model": plan.model, "target": plan.target, "board": plan.board,
-        "reference": {**dict(reference), "reason": plan.reference_reason},
+        # `said` and `notes_said` (utils/said.py pack): the same sentences for a window in another language
+        "reference": {**dict(reference), "reason": plan.reference_reason, "said": pack(plan.reference_reason)},
         "evaluation": {"text_sha256": text_sha256, "chunks": plan.chunks, "ctx": plan.ctx},
         "imatrix": plan.imatrix, "llama_cpp": llama_cpp,
         "thresholds": {"kld_good": KLD_GOOD, "kld_floor": KLD_FLOOR, "speed_floor": SPEED_FLOOR},
         "candidates": rows, "recommendation": choice.as_dict(), "notes": list(plan.notes),
+        "notes_said": [pack(note) for note in plan.notes],
     }
 
 
@@ -531,7 +537,7 @@ def with_speed(report: Mapping[str, Any], measured: Iterable[Any]) -> Dict[str, 
 def load_report(path: Path) -> Dict[str, Any]:
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     if not isinstance(data, dict) or data.get("schema") != SCHEMA:
-        raise TuningError(f"{Path(path).name} is not a tuning report of this framework.")
+        raise TuningError(say("tune.no_report", name=Path(path).name))
     return data
 
 
@@ -549,35 +555,40 @@ def _mb(value: Any) -> str:
 def row_text(row: Mapping[str, Any]) -> str:
     """One candidate as a line: label, size, estimate, KLD, top-1 agreement, speed."""
     est = row.get("estimate") or {}
-    state = {"fits": "fits", "tight": "tight", "does_not_fit": "does not fit"}.get(est.get("state"), "unknown")
+    state = est.get("state") if est.get("state") in ("fits", "tight", "does_not_fit") else "unknown"
+    memory = say(f"tune.memory.{state}")
     if row.get("status") != "done":
-        what = {"quantize_failed": "could not be quantized", "measure_failed": "could not be measured",
-                "not_measured": "not measured (the run stopped before it)"}.get(row.get("status"), "not measured")
-        return f"{row.get('label')}: {what}; memory {state}"
+        status = row.get("status")
+        known = status if status in ("quantize_failed", "measure_failed", "not_measured") else "other"
+        return say("tune.row_failed", label=row.get("label"), what=say(f"tune.status.{known}"), memory=memory)
     speed = row.get("tokens_s")
-    return (f"{row['label']}: {_mb(row.get('bytes'))}, memory {state}, KLD {row['kld']:.4f}"
-            f" ± {float(row.get('kld_unc') or 0):.4f} ({quality_verdict(row['kld']).replace('_', ' ')}), top-1 "
-            f"{float(row.get('top1') or 0):.1f} %, "
-            + (f"{speed:.1f} tokens/s on the board" if speed is not None else "speed not measured on the board"))
+    return say("tune.row", label=row["label"], size=_mb(row.get("bytes")), memory=memory,
+               kld=Number(f"{row['kld']:.4f}"), unc=Number(f"{float(row.get('kld_unc') or 0):.4f}"),
+               verdict=_verdict_word(row["kld"]), top1=Number(f"{float(row.get('top1') or 0):.1f}"),
+               speed=say("tune.row_speed", speed=Number(f"{speed:.1f}")) if speed is not None
+               else say("tune.row_no_speed"))
 
 
 def report_lines(report: Mapping[str, Any]) -> List[str]:
     rec = report.get("recommendation") or {}
     ref = report.get("reference") or {}
     ev = report.get("evaluation") or {}
-    lines = [f"Auto-Tuning of {report.get('model')} for {report.get('board') or report.get('target')}",
-             f"Reference: {ref.get('reason') or ref.get('type')}; {ev.get('chunks')} chunks of {ev.get('ctx')} tokens"
-             " of the fixed evaluation text"]
-    lines += [f"  {row_text(r)}" for r in report.get("candidates") or []]
+    lines: List[str] = [
+        say("tune.report", model=report.get("model"), board=report.get("board") or report.get("target")),
+        say("tune.report_reference", what=unpack(ref.get("said")) or ref.get("reason") or ref.get("type"),
+            chunks=ev.get("chunks"), ctx=ev.get("ctx"))]
+    lines += [say("tune.report_row", row=row_text(r)) for r in report.get("candidates") or []]
     if rec.get("label"):
-        lines.append(f"Recommended: {rec.get('reason')}")
+        lines.append(say("tune.recommended", why=rec.get("reason")))
     else:
-        lines.append(f"No recommendation: {rec.get('reason')}"
-                     + (f" The best measured type is {rec['best_measured']}." if rec.get("best_measured") else ""))
+        best = say("tune.best_measured", label=rec["best_measured"]) if rec.get("best_measured") else ""
+        lines.append(joined([say("tune.no_recommendation", why=rec.get("reason")), best]))
     if any(r.get("status") == "done" and r.get("tokens_s") is None for r in report.get("candidates") or []):
-        lines.append("Speed: build a type and run the board benchmark on it; this report shows the measured tokens/s "
-                     "from then on.")
-    lines += [f"Note: {n}" for n in report.get("notes") or []]
+        lines.append(say("tune.how_speed"))
+    notes = [unpack(kept) for kept in report.get("notes_said") or []]
+    if len(notes) != len(report.get("notes") or []) or not all(notes):
+        notes = list(report.get("notes") or [])
+    lines += [say("tune.note", text=note) for note in notes]
     return lines
 
 
@@ -606,11 +617,11 @@ def chosen_row(report: Mapping[str, Any], label: Optional[str] = None) -> Mappin
     (tensor_types) are what "Build the recommended" builds. TuningError when there is none."""
     wanted = label or (report.get("recommendation") or {}).get("label")
     if not wanted:
-        raise TuningError("The report recommends no type; name the one to build.")
+        raise TuningError(say("tune.no_choice"))
     for r in report.get("candidates") or []:
         if str(r.get("label")).casefold() == str(wanted).casefold():
             return r
-    raise TuningError(f"{wanted} is not a candidate of this report.")
+    raise TuningError(say("tune.no_candidate", label=wanted))
 
 
 __all__ = ["CHUNKS_DEFAULT", "CHUNKS_MAX", "CHUNKS_MIN", "CTX_CHOICES", "CTX_DEFAULT", "Candidate", "Choice",

@@ -242,14 +242,13 @@ def licence_view(kind: str, meta: Dict[str, Any], repos: Dict[Tuple[str, str], s
     view = {"licence": licence, "copyright": licences.clean(meta.get("copyright") or "")}
     if kind == "private":
         return {**view, "licence_state": "", "pack_share": NOT_EXPORTED,
-                "share_reason": "your own saved copy of a page that could not be crawled: private, it stays on this "
-                                "computer and is never shared"}
+                "share_reason": say("packs.why.private")}
     if kind == "pack":
         return {**view, "licence_state": "", "pack_share": NOT_EXPORTED,
-                "share_reason": "a page of an installed knowledge pack: its author shares it, it is not exported again"}
+                "share_reason": say("packs.why.pack")}
     if kind == "docs":
         return {**view, "licence_state": "", "pack_share": NOT_EXPORTED,
-                "share_reason": "the framework's own documents: every installation indexes them itself"}
+                "share_reason": say("packs.why.docs")}
     plan = licences.plan_for({**meta, "licence": licence}, repos)
     return {**view, "licence": plan.licence or licence, "licence_state": plan.state, "pack_share": plan.shared_as,
             "share_reason": plan.reason}
@@ -1914,9 +1913,8 @@ class RAGManager:
         for name, count in self._with_store(collections):
             if count == 0:
                 continue   # an empty active collection: nothing to empty
-            what = (f"the knowledge base's active collection, {count} chunks, stored in {where} (saved as a snapshot "
-                    "first)" if count is not None else
-                    f"a collection of an earlier embedding model, stored in {where}")
+            what = (say("listed.collection.active", count=count, where=where) if count is not None else
+                    say("listed.collection.earlier", where=where))
             items.append(DeletionItem(kind="knowledge_collection", speaking_name=name, full_path="", file_name=name,
                                       size_bytes=0, what=what))
         return plan_of(items, ("permanent",))
@@ -1936,7 +1934,7 @@ class RAGManager:
         except KnowledgeBaseError as e:
             self._fail(e)
             return KnowledgeCleared(False, problem=say("kb.restore.unread"))
-        require_same(accepted, current, "the list of the knowledge base's collections")
+        require_same(accepted, current, say("kb.del.list_collections"))
         if audit is None or not callable(getattr(audit, "record", None)):
             raise RuntimeError(say("kb.clear.no_audit"))
         snapshot = self.create_snapshot(f"pre_clear_{datetime.now().strftime('%Y%m%d_%H%M%S')}", "emptying the "

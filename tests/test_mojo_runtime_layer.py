@@ -93,7 +93,7 @@ def test_an_intact_layer_and_its_toolbox(fw):
 @pytest.mark.parametrize("platform_name", ["win32", "darwin"])
 def test_docker_desktop_hosts_say_end_folder_unprotected(fw, platform_name):
     end = next(f for f in check_runtime_layer(fw, platform_name=platform_name) if f.code == "runtime_layer.end_folder")
-    assert end.severity == Severity.INFO and end.message == layer.END_UNPROTECTED
+    assert end.severity == Severity.INFO and end.message == layer.end_text(False)
     assert "End folder unprotected" in end.message
 
 
@@ -101,7 +101,7 @@ def test_the_legacy_mode_is_unprotected_too(tmp_path):
     (tmp_path / "state").mkdir()
     fw = framework_in(tmp_path, sandbox=False)
     end = next(f for f in check_runtime_layer(fw, platform_name="linux") if f.code == "runtime_layer.end_folder")
-    assert end.message == layer.END_UNPROTECTED
+    assert end.message == layer.end_text(False)
 
 
 def test_no_toolbox_and_not_assembled_are_no_problem(tmp_path):

@@ -190,9 +190,9 @@ class KnowledgeSourcesDialog(QDialog):
                       self._topic_text(entry), removed, str(entry.get("licence") or "-"),
                       str(entry.get("copyright") or "-"),
                       self._t(f"sources.carried.{share}") if share in knowledge_sources.CARRIED else "-",
-                      str(entry.get("share_reason") or ""))
+                      entry.get("share_reason") or "")
             for column, value in enumerate(values):
-                cell = QTableWidgetItem(one_line(value))   # plain text, never rich text
+                cell = QTableWidgetItem(one_line(value, self.lang))   # plain text, never rich text
                 if column == 0 and entry.get("title"):
                     cell.setToolTip(plain_tooltip(entry["title"]))
                 self.table.setItem(row, column, cell)

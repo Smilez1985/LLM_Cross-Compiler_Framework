@@ -25,6 +25,8 @@ TEXTS = {
         "said.joined": "{first} {more}",
         "said.joined_comma": "{first}, {more}",
         "said.joined_semicolon": "{first}; {more}",
+        "said.joined_line": "{first}\n{more}",
+        "said.bullet": "- {text}",
         "net.why.and": "{text}{more}",
         "net.why.unused": "; the framework connects only to its addresses there, never to {addresses} outside your "
                           "own network",
@@ -142,6 +144,8 @@ TEXTS = {
         "said.joined": "{first} {more}",
         "said.joined_comma": "{first}, {more}",
         "said.joined_semicolon": "{first}; {more}",
+        "said.joined_line": "{first}\n{more}",
+        "said.bullet": "- {text}",
         "net.why.and": "{text}{more}",
         "net.why.unused": "; das Framework verbindet sich nur mit seinen Adressen dort, nie mit {addresses} außerhalb "
                           "deines eigenen Netzes",

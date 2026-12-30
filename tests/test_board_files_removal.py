@@ -12,7 +12,8 @@ import pytest
 
 from orchestrator.Core.deletion import AcceptedDeletion, PlanChanged, accept
 from orchestrator.Core.trash import Trash
-from orchestrator.runtime.device.person_steps import BOARD_FILE_WHAT, board_files_plan, remove_board_files
+from orchestrator.runtime.device.person_steps import board_files_plan, remove_board_files
+from orchestrator.utils.said import say
 from orchestrator.runtime.profile import ProfileStore
 from tests.audit_double import taken
 
@@ -43,7 +44,7 @@ def test_the_list_names_each_stored_file_with_its_path_size_and_what_it_is(state
     plan = board_files_plan(state, DEVICE)
     files = ProfileStore(state).device_files(DEVICE)
     assert [(i.full_path, i.what) for i in plan.items] == [
-        (str(files[k]), BOARD_FILE_WHAT[k]) for k in ("probe", "deploy_settings", "limits")]
+        (str(files[k]), say(f"listed.board_file.{k}")) for k in ("probe", "deploy_settings", "limits")]
     assert all(i.size_bytes > 0 and i.kind == "board_files" for i in plan.items)
     assert plan.mode_offered[0] == "trash"
     assert board_files_plan(state, "2" * 16) is None

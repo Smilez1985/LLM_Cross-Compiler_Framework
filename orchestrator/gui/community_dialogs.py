@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTableWidget,
                                QTableWidgetItem, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import button_text, display_text, editable_field, one_line, plain_label
+from orchestrator.gui.plain import button_text, display_text, editable_field, lines_text, one_line, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 KEY_FILE_FILTER = "filter.keys"   # the text's key
@@ -244,7 +244,7 @@ class VerifyResultsDialog(_Dialog):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.table.horizontalHeader().setStretchLastSection(True)
         for row, (folder, prov, trust, problems) in enumerate(results):
-            result = "; ".join(problems) if problems else (
+            result = lines_text(problems, self.lang, by="; ") if problems else (
                 self._t("zoo.verify.ok", trust=trust.value) if trust else self._t("zoo.verify.ok_plain"))
             for column, value in enumerate((prov.kind, prov.id, prov.version, str(folder), result)):
                 self.table.setItem(row, column, QTableWidgetItem(one_line(value)))

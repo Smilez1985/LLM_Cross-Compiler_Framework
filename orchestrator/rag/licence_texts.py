@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional, Tuple
 
+from orchestrator.utils.said import say
+
 DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "licenses"
 MANIFEST_NAME = "licenses.json"
 LICENSES_DIR = "LICENSES"      # in a pack, next to its knowledge file
@@ -40,22 +42,18 @@ _ID = r"[A-Za-z0-9][A-Za-z0-9.+-]{0,63}"
 _SPDX_ID = re.compile(rf"^{_ID}$")
 TEXT_PATH = re.compile(rf"^{LICENSES_DIR}/({_ID})\.txt$")
 
-_NOTICE_AND_PERMISSION = "{} asks that the copyright notice and this permission notice go with every copy"
-_BSD = "{} asks that copies keep the copyright notice, the list of conditions and the disclaimer"
-_CC = "{} asks that copies include the licence or its address; the pack includes the text"
-
-# The licences that ask for their text or permission notice, and why.
-TEXT_REQUIRED: Dict[str, str] = {
-    "MIT": _NOTICE_AND_PERMISSION.format("MIT"),
-    "ISC": _NOTICE_AND_PERMISSION.format("ISC"),
-    "BSD-2-Clause": _BSD.format("BSD-2-Clause"),
-    "BSD-3-Clause": _BSD.format("BSD-3-Clause"),
-    "Apache-2.0": "Apache-2.0 asks that recipients get a copy of the licence, and the notices of the work's NOTICE file",
-    "MPL-2.0": "MPL-2.0 asks that recipients learn that the text is under it and how to get a copy of it",
+# The licences that ask for their text or permission notice: (the key of the sentence that says why, the name in it).
+TEXT_REQUIRED: Dict[str, Tuple[str, str]] = {
+    "MIT": ("packs.asks.notice", "MIT"),
+    "ISC": ("packs.asks.notice", "ISC"),
+    "BSD-2-Clause": ("packs.asks.bsd", "BSD-2-Clause"),
+    "BSD-3-Clause": ("packs.asks.bsd", "BSD-3-Clause"),
+    "Apache-2.0": ("packs.asks.apache", "Apache-2.0"),
+    "MPL-2.0": ("packs.asks.mpl", "MPL-2.0"),
 }
 for _version in ("1.0", "2.0", "2.5", "3.0", "4.0"):
-    TEXT_REQUIRED[f"CC-BY-{_version}"] = _CC.format(f"CC BY {_version}")
-    TEXT_REQUIRED[f"CC-BY-SA-{_version}"] = _CC.format(f"CC BY-SA {_version}")
+    TEXT_REQUIRED[f"CC-BY-{_version}"] = ("packs.asks.cc", f"CC BY {_version}")
+    TEXT_REQUIRED[f"CC-BY-SA-{_version}"] = ("packs.asks.cc", f"CC BY-SA {_version}")
 
 # Licences whose copyright line goes with the licence text (the notice is part of what they ask to keep).
 COPYRIGHT_WITH_TEXT = frozenset({"MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause"})
@@ -133,6 +131,12 @@ def problems() -> Tuple[str, ...]:
 def needs_text(licence: str) -> bool:
     """Whether a licence asks for its text or permission notice with every copy."""
     return str(licence or "") in TEXT_REQUIRED
+
+
+def required(licence: str) -> str:
+    """Why this licence's text goes with every copy (a licence of TEXT_REQUIRED)."""
+    reason, name = TEXT_REQUIRED[licence]
+    return say(reason, licence=name)
 
 
 def missing_text(licence: str) -> bool:

@@ -60,7 +60,7 @@ def target_check_text(check: Any, lang: Optional[str] = None) -> str:
         return ui_text("bld.check.no_caps", lang, id=tid) + note
     if check.errors:
         lines = [ui_text("bld.check.invalid", lang, id=tid)]
-        lines += ["  " + ui_text("bld.check.error_line", lang, field=one_line(f), message=one_line(m))
+        lines += ["  " + ui_text("bld.check.error_line", lang, field=one_line(f), message=one_line(m, lang))
                   for f, m in check.errors]
         return "\n".join(lines) + note
     return ui_text("bld.check.valid", lang, id=tid, boards=check.boards,
@@ -221,7 +221,7 @@ class TargetsDialog(QDialog):
         note = old_format_note(old_format_entries(tm.get_target(name) or {})) if hasattr(tm, "get_target") else ""
         if note:
             lines.append(note)
-        return "\n".join(one_line(line) if not line.startswith("  ") else "  " + one_line(line) for line in lines)
+        return "\n".join(one_line(line, self.lang) for line in lines)
 
     def _boards(self) -> None:
         name = self.selected()

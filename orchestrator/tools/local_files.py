@@ -28,6 +28,7 @@ from typing import Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Typ
 
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import say
 
 LABEL_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 FILE_ID_RE = re.compile(r"^lf_[0-9a-f]{16}$")
@@ -55,7 +56,7 @@ class LocalFileError(ValueError):
         self.code = code
         self.next_step = next_step
         self.field = ""   # the argument it is about, set by the caller that knows it
-        super().__init__(f"{message} Next: {next_step}" if next_step else message)
+        super().__init__(say("folders.next", text=message, next=next_step) if next_step else message)
 
 
 # --- file identity ------------------------------------------------------------------------------------------
@@ -116,65 +117,64 @@ def denied_folders(state_dir: Optional[Path], data_folders: Sequence[Path] = (),
     entries: List[Denied] = []
 
     def add(path, reason: str, exceptions: Iterable[Path] = ()):
-        entries.append(Denied(Path(path), reason, tuple(exceptions)))
+        entries.append(Denied(Path(path), say(reason), tuple(exceptions)))
 
     if state_dir is not None:
-        add(state_dir, "it is the framework's own folder (permissions, audit log, credentials)", data_folders)
+        add(state_dir, "folders.why.state", data_folders)
         # The trash of every data folder (design 3.10): only the person restores or empties it.
         from orchestrator.Core.trash import trash_folders
         for folder in trash_folders(state_dir):
-            add(folder, "it is the framework's trash (only you restore or empty it)")
-    for name, reason in ((".ssh", "it holds SSH keys"), (".gnupg", "it holds GPG keys"),
-                         (".config", "it holds application settings and credentials"),
-                         (".local/share/keyrings", "it holds the keyring"),
-                         (".password-store", "it holds passwords"), (".netrc", "it holds passwords"),
-                         (".git-credentials", "it holds passwords"), (".docker", "it holds registry credentials"),
-                         (".aws", "it holds cloud credentials"), (".kube", "it holds cluster credentials"),
-                         ("Library/Keychains", "it holds the keychain"),
-                         (".mozilla", "it holds a browser profile"), ("snap/firefox", "it holds a browser profile"),
-                         ("snap/chromium", "it holds a browser profile"),
-                         ("Library/Application Support/Google/Chrome", "it holds a browser profile"),
-                         ("Library/Application Support/Chromium", "it holds a browser profile"),
-                         ("Library/Application Support/Firefox", "it holds a browser profile"),
-                         ("Library/Application Support/Microsoft Edge", "it holds a browser profile"),
-                         ("Library/Application Support/BraveSoftware", "it holds a browser profile"),
-                         ("Library/Safari", "it holds a browser profile"), ("Library/Cookies", "it holds cookies"),
+            add(folder, "folders.why.trash")
+    for name, reason in ((".ssh", "folders.why.ssh"), (".gnupg", "folders.why.gpg"),
+                         (".config", "folders.why.config"),
+                         (".local/share/keyrings", "folders.why.keyring"),
+                         (".password-store", "folders.why.passwords"), (".netrc", "folders.why.passwords"),
+                         (".git-credentials", "folders.why.passwords"), (".docker", "folders.why.registry"),
+                         (".aws", "folders.why.cloud"), (".kube", "folders.why.cluster"),
+                         ("Library/Keychains", "folders.why.keychain"),
+                         (".mozilla", "folders.why.browser"), ("snap/firefox", "folders.why.browser"),
+                         ("snap/chromium", "folders.why.browser"),
+                         ("Library/Application Support/Google/Chrome", "folders.why.browser"),
+                         ("Library/Application Support/Chromium", "folders.why.browser"),
+                         ("Library/Application Support/Firefox", "folders.why.browser"),
+                         ("Library/Application Support/Microsoft Edge", "folders.why.browser"),
+                         ("Library/Application Support/BraveSoftware", "folders.why.browser"),
+                         ("Library/Safari", "folders.why.browser"), ("Library/Cookies", "folders.why.cookies"),
                          # AI clients' own sign-ins and settings (the framework never reads them, principle 5)
-                         (".claude", "it holds an AI client's sign-in"), (".claude.json", "it holds an AI client's "
-                                                                                          "settings"),
-                         (".codex", "it holds an AI client's sign-in"), (".gemini", "it holds an AI client's sign-in"),
-                         (".cursor", "it holds an AI client's settings")):
+                         (".claude", "folders.why.ai_sign_in"), (".claude.json", "folders.why.ai_settings"),
+                         (".codex", "folders.why.ai_sign_in"), (".gemini", "folders.why.ai_sign_in"),
+                         (".cursor", "folders.why.ai_settings")):
         add(home / name, reason)
-    for var, reason in (("XDG_CONFIG_HOME", "it holds application settings and credentials"),
-                        ("GNUPGHOME", "it holds GPG keys")):
+    for var, reason in (("XDG_CONFIG_HOME", "folders.why.config"),
+                        ("GNUPGHOME", "folders.why.gpg")):
         if env.get(var):
             add(Path(os.path.expanduser(env[var])), reason)
     hf_home, hf_token, hf_stored = huggingface_paths(env)
-    add(hf_home, "that folder holds your Hugging Face token", [hf_home / "hub"])
-    add(hf_token, "it is your Hugging Face token")
-    add(hf_stored, "it holds your Hugging Face tokens")
+    add(hf_home, "folders.why.hf_home", [hf_home / "hub"])
+    add(hf_token, "folders.why.hf_token")
+    add(hf_stored, "folders.why.hf_tokens")
     for system in ("/etc", "/proc", "/sys", "/dev"):
-        add(system, "it is a system folder")
+        add(system, "folders.why.system")
     # Windows: its system folder (the registry hives, the SAM database) and the computer's keys and credentials. The
     # names come from the environment (a plain mapping is case-sensitive, Windows' own is not).
     windows = next((env.get(v) for v in ("SYSTEMROOT", "SystemRoot", "WINDIR", "windir") if env.get(v)), None)
     if windows:
-        add(Path(windows), "it is a system folder")
+        add(Path(windows), "folders.why.system")
     program_data = env.get("PROGRAMDATA") or env.get("ProgramData")
     if program_data:
-        add(Path(program_data).joinpath("Microsoft", "Crypto"), "it holds the computer's keys")
-        add(Path(program_data).joinpath("Microsoft", "Vault"), "it holds Windows credentials")
+        add(Path(program_data).joinpath("Microsoft", "Crypto"), "folders.why.computer_keys")
+        add(Path(program_data).joinpath("Microsoft", "Vault"), "folders.why.windows")
     if _identity("/root") != _identity(home):  # another user's home; your own home is covered entry by entry
-        add("/root", "it is the administrator's home folder")
-    for var, parts, reason in (("APPDATA", ("Microsoft", "Credentials"), "it holds Windows credentials"),
-                               ("APPDATA", ("Microsoft", "Protect"), "it holds Windows credential keys"),
-                               ("LOCALAPPDATA", ("Microsoft", "Credentials"), "it holds Windows credentials"),
-                               ("LOCALAPPDATA", ("Microsoft", "Vault"), "it holds Windows credentials"),
-                               ("APPDATA", ("Microsoft", "Vault"), "it holds Windows credentials"),
-                               ("APPDATA", ("Mozilla", "Firefox"), "it holds a browser profile"),
-                               ("LOCALAPPDATA", ("Google", "Chrome", "User Data"), "it holds a browser profile"),
-                               ("LOCALAPPDATA", ("Microsoft", "Edge", "User Data"), "it holds a browser profile"),
-                               ("LOCALAPPDATA", ("BraveSoftware",), "it holds a browser profile")):
+        add("/root", "folders.why.admin_home")
+    for var, parts, reason in (("APPDATA", ("Microsoft", "Credentials"), "folders.why.windows"),
+                               ("APPDATA", ("Microsoft", "Protect"), "folders.why.windows_keys"),
+                               ("LOCALAPPDATA", ("Microsoft", "Credentials"), "folders.why.windows"),
+                               ("LOCALAPPDATA", ("Microsoft", "Vault"), "folders.why.windows"),
+                               ("APPDATA", ("Microsoft", "Vault"), "folders.why.windows"),
+                               ("APPDATA", ("Mozilla", "Firefox"), "folders.why.browser"),
+                               ("LOCALAPPDATA", ("Google", "Chrome", "User Data"), "folders.why.browser"),
+                               ("LOCALAPPDATA", ("Microsoft", "Edge", "User Data"), "folders.why.browser"),
+                               ("LOCALAPPDATA", ("BraveSoftware",), "folders.why.browser")):
         base = env.get(var)
         if base:
             add(Path(base).joinpath(*parts), reason)
@@ -527,16 +527,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-UNSAFE_ROOTS = {
-    "root": "The root folder cannot be shared with AI clients.",
-    "home": "Your home folder itself cannot be shared with AI clients; add a subfolder.",
-    "state": "This folder contains the framework's own per-user folder; add a subfolder.",
-}
-
-
 def unsafe_root(real: Path, state_dir: Optional[Path]) -> Optional[str]:
-    """Why a folder can never be a label root, as a key of UNSAFE_ROOTS (the root folder, the home folder, a folder
-    holding the per-user folder): it would reach every file the denied list does not name. None when it may be."""
+    """Why a folder can never be a label root, as the last part of a text key folders.unsafe.* (the root folder, the
+    home folder, a folder holding the per-user folder): it would reach every file the denied list does not name.
+    None when it may be."""
     real_id = _identity(real)
     if real_id == _identity(Path(real.anchor or "/")) or real.parent == real:
         return "root"
@@ -593,7 +587,7 @@ class FolderStore:
             return []
         except (OSError, ValueError) as e:
             # Fail closed: an unreadable list means no added folder (the built-in ones still work).
-            self.problem = f"{self.path} cannot be used ({str(e)[:200]}); no added folder is available."
+            self.problem = say("folders.list_broken", path=self.path, why=str(e)[:200])
             return []
 
     def _save(self, folders: List[dict]) -> None:
@@ -607,19 +601,19 @@ class FolderStore:
         try:
             real = given.resolve(strict=True)
         except (OSError, RuntimeError):
-            raise LocalFileError(f"{given} does not exist.") from None
+            raise LocalFileError(say("folders.no_folder", path=given)) from None
         if not real.is_dir():
-            raise LocalFileError(f"{given} is not a folder.")
+            raise LocalFileError(say("folders.not_folder", path=given))
         problem = unsafe_root(real, self.state_dir)
         if problem:
-            raise LocalFileError(UNSAFE_ROOTS[problem])
+            raise LocalFileError(say(f"folders.unsafe.{problem}"))
         denied = denied_folders(self.state_dir, data_folders)
         entry = denied_reason(real, denied, real)
         if entry is not None:
-            raise LocalFileError(f"{given} cannot be shared: {entry.reason}.")
+            raise LocalFileError(say("folders.denied", path=given, why=entry.reason))
         inner = contained_denied(real, denied)
         if inner is not None:
-            raise LocalFileError(f"{given} contains a folder that is never shared ({inner.path}: {inner.reason}).")
+            raise LocalFileError(say("folders.contains", path=given, inner=inner.path, why=inner.reason))
         return real
 
     def add(self, path: Path, label: str, kind: str = "any", data_folders: Sequence[Path] = (),
@@ -627,16 +621,14 @@ class FolderStore:
         """Adds the folder. `expected_real` is the real path the person was shown and agreed to: when the folder
         resolves elsewhere now (a link changed while they were asked), nothing is added."""
         if not LABEL_RE.fullmatch(label or ""):
-            raise LocalFileError(f"'{label}' is not a valid label (lowercase letters, digits, '-' and '_', starting "
-                                 "with a letter, at most 32 characters).")
+            raise LocalFileError(say("folders.bad_label", label=label))
         if label in BUILTIN_LABELS:
-            raise LocalFileError(f"'{label}' is the built-in label of the {label} folder setting.")
+            raise LocalFileError(say("folders.builtin_label", label=label))
         if kind not in FOLDER_KINDS:
-            raise LocalFileError(f"Kind must be one of {', '.join(FOLDER_KINDS)}.")
+            raise LocalFileError(say("folders.bad_kind", kinds=', '.join(FOLDER_KINDS)))
         real = self.check_new(path, data_folders)
         if expected_real is not None and (real != Path(expected_real) or _identity(real) != _identity(expected_real)):
-            raise LocalFileError(f"{path} changed while you were asked (it now leads to {real}); nothing was added. "
-                                 "Run the command again.")
+            raise LocalFileError(say("folders.moved", path=path, real=real))
         st = _stat(real)
         entry = {"label": label, "path": str(Path(os.path.expanduser(str(path))).absolute()), "real_path": str(real),
                  "dev": st.st_dev, "ino": st.st_ino, "kind": kind, "added": _now()}
@@ -664,7 +656,7 @@ def record_folder_change(audit, actor: str, action: str, entry: dict) -> None:
     """Audits a change of the folders the AI may use (actor `cli` or `gui`); raises when it cannot be written, also
     when there is no audit log at all (what widens an AI's reach is recorded, or it does not happen)."""
     if audit is None:
-        raise RuntimeError("the audit log is not available")
+        raise RuntimeError(say("folders.no_audit"))
     audit.record(actor, "ai_folders", "framework", "person", f"folder_{action}",
                  arguments={"label": entry.get("label"), "path": entry.get("real_path") or entry.get("path")},
                  approved=True)
@@ -764,7 +756,7 @@ class LocalFiles:
         get = getattr(config, "get", None)
         state_dir = getattr(config, "user_state_dir", None)
         if not isinstance(state_dir, (str, Path)):
-            raise LocalFileError("Local files are not available here (no per-user folder).", code="not_supported")
+            raise LocalFileError(say("folders.unavailable"), code="not_supported")
         resolve = getattr(framework, "resolve_path", Path)
         models = resolve((get("models_dir", "models") if get else None) or "models")
         datasets = (get("datasets_dir", None) if get else None) or str(Path(str(models)).parent / "datasets")
@@ -776,7 +768,7 @@ class LocalFiles:
         """The store of the folders a person added; LocalFileError (not_supported) without a per-user folder, where
         nothing can be added or removed."""
         if self.store is None:
-            raise LocalFileError("Folders cannot be added or removed here (no per-user folder).", code="not_supported")
+            raise LocalFileError(say("folders.fixed"), code="not_supported")
         return self.store
 
     def data_folders(self) -> List[Path]:
@@ -793,15 +785,12 @@ class LocalFiles:
         """The labelled folders. A `problem` (a folder that cannot be used now) never names a path: it reaches AI
         callers in refusals, and the CLI and the GUI show the folder next to it."""
         result = []
-        unsafe_text = {"root": "is the root folder", "home": "is the home folder",
-                       "state": "contains the framework's own per-user folder"}
         for label, path in self.builtin.items():
-            problem = "" if path.is_dir() else "the folder does not exist yet"
+            problem = "" if path.is_dir() else say("folders.problem.not_yet")
             real = path.resolve() if not problem else None
             unsafe = unsafe_root(real, self.state_dir) if real is not None else None
             if unsafe:  # the setting points at '/', the home folder or around the per-user folder
-                problem = (f"the folder of the setting {label}_dir {unsafe_text[unsafe]} and cannot be shared with "
-                           "AI clients; the user sets it to a subfolder")
+                problem = say(f"folders.setting.{unsafe}", setting=f"{label}_dir")
             result.append(AllowedFolder(label, path, "model" if label == "models" else "dataset", True, real, problem))
         for entry in (self.store.load() if self.store is not None else []):
             path = Path(str(entry.get("path", "")))
@@ -810,12 +799,12 @@ class LocalFiles:
             try:
                 real = path.resolve(strict=True)
                 if str(real) != str(entry.get("real_path")) or _identity(real) != (entry.get("dev"), entry.get("ino")):
-                    problem = ("it changed since it was added (it now leads to another folder); the user confirms "
-                               f"it again with 'llm-cli tools folders add <its folder> --label {entry['label']}'")
+                    problem = say("folders.problem.changed",
+                                  command=f"llm-cli tools folders add <its folder> --label {entry['label']}")
                 elif unsafe := unsafe_root(real, self.state_dir):  # e.g. the per-user folder moved into it since
-                    problem = f"the folder {unsafe_text[unsafe]} and cannot be shared with AI clients any more"
+                    problem = say(f"folders.now.{unsafe}")
             except (OSError, RuntimeError):
-                problem = "it does not exist any more"
+                problem = say("folders.problem.gone")
             result.append(AllowedFolder(str(entry["label"]), path, str(entry.get("kind", "any")), False, real,
                                         problem))
         return result

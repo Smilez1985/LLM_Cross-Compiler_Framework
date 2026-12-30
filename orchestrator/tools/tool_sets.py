@@ -36,6 +36,7 @@ import yaml
 from orchestrator.utils.atomic import write_private
 from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import said_of, say
 
 logger = get_logger("ToolSets")
 
@@ -93,8 +94,7 @@ def _window_ids() -> Tuple[str, ...]:
 
 def check_name(name: str) -> str:
     if not isinstance(name, str) or not NAME_RE.match(name):
-        raise ToolSetError("A tool set's name has 1 to 32 characters: lower-case letters, digits and '-' "
-                           "(not at the start or end).")
+        raise ToolSetError(say("access.set.name"))
     return name
 
 
@@ -103,10 +103,10 @@ def make_set(name: str, entry: Any, builtin: bool = False) -> ToolSet:
     framework's windows. ToolSetError says what is wrong."""
     check_name(name)
     if not isinstance(entry, dict):
-        raise ToolSetError(f"The tool set '{name}' is not a mapping.")
+        raise ToolSetError(say("access.set.no_mapping", name=name))
     unknown_keys = sorted(set(entry) - {"title", "description", "tools", "windows"})
     if unknown_keys:
-        raise ToolSetError(f"The tool set '{name}' has unknown fields: {', '.join(map(str, unknown_keys))}.")
+        raise ToolSetError(say("access.set.fields", name=name, fields=', '.join(map(str, unknown_keys))))
     title = str(entry.get("title") or name).strip()[:MAX_TITLE]
     description = str(entry.get("description") or "").strip()[:MAX_DESCRIPTION]
     raw = entry.get("tools")
@@ -115,17 +115,16 @@ def make_set(name: str, entry: Any, builtin: bool = False) -> ToolSet:
     elif isinstance(raw, list) and raw and all(isinstance(t, str) for t in raw):
         unknown = sorted(set(raw) - _known_tools())
         if unknown:
-            raise ToolSetError(f"The tool set '{name}' names tools the framework does not have: "
-                               f"{', '.join(unknown)}.")
+            raise ToolSetError(say("access.set.tools", name=name, tools=', '.join(unknown)))
         tools = frozenset(raw) | frozenset(BASE)
     else:
-        raise ToolSetError(f"The tool set '{name}' needs tools: a list of tool names, or 'all'.")
+        raise ToolSetError(say("access.set.needs_tools", name=name))
     windows = entry.get("windows") or []
     if not isinstance(windows, list) or not all(isinstance(w, str) for w in windows):
-        raise ToolSetError(f"The windows of the tool set '{name}' are a list of window names.")
+        raise ToolSetError(say("access.set.window_list", name=name))
     unknown = sorted(set(windows) - set(_window_ids()))
     if unknown:
-        raise ToolSetError(f"The tool set '{name}' names windows the framework does not have: {', '.join(unknown)}.")
+        raise ToolSetError(say("access.set.windows", name=name, windows=', '.join(unknown)))
     return ToolSet(name, title, description, tools, tuple(dict.fromkeys(windows)), builtin)
 
 
@@ -133,18 +132,18 @@ def _read_yaml(path: Path) -> Any:
     with open(path, "rb") as f:
         raw = f.read(MAX_FILE_BYTES + 1)
     if len(raw) > MAX_FILE_BYTES:
-        raise ToolSetError(f"{path.name} is larger than {MAX_FILE_BYTES // 1024} KiB.")
+        raise ToolSetError(say("access.set.large", file=path.name, size=MAX_FILE_BYTES // 1024))
     return yaml.safe_load(raw.decode("utf-8")) or {}
 
 
 def parse_sets(data: Any, builtin: bool) -> Dict[str, ToolSet]:
     if not isinstance(data, dict) or data.get("version", 1) != 1:
-        raise ToolSetError("The tool sets file is not of version 1.")
+        raise ToolSetError(say("access.set.version"))
     sets = data.get("sets") or {}
     if not isinstance(sets, dict):
-        raise ToolSetError("'sets' of the tool sets file is not a mapping.")
+        raise ToolSetError(say("access.set.sets"))
     if len(sets) > MAX_SETS:
-        raise ToolSetError(f"The tool sets file has more than {MAX_SETS} sets.")
+        raise ToolSetError(say("access.set.many", count=MAX_SETS))
     return {str(name): make_set(str(name), entry, builtin) for name, entry in sets.items()}
 
 
@@ -201,7 +200,7 @@ class ToolSetStore:
                     self._builtin = (stamp, load_builtin(self.builtin_path), "")
                 except (OSError, ToolSetError, yaml.YAMLError, UnicodeDecodeError) as e:
                     logger.warning(f"The framework's tool sets cannot be read: {e}")
-                    self._builtin = (stamp, load_builtin(Path("/nonexistent")), str(e))
+                    self._builtin = (stamp, load_builtin(Path("/nonexistent")), said_of(e))
             return self._builtin[1]
 
     def own_problem(self) -> str:
@@ -223,12 +222,13 @@ class ToolSetStore:
         try:
             sets = parse_sets(_read_yaml(self.path), builtin=False)
         except (OSError, ToolSetError, yaml.YAMLError, UnicodeDecodeError) as e:
-            problem = str(e) if isinstance(e, ToolSetError) else f"{USER_FILE} cannot be read ({type(e).__name__})"
+            problem = said_of(e) if isinstance(e, ToolSetError) else say("access.set.unreadable", file=USER_FILE,
+                                                                        error=type(e).__name__)
             logger.warning(f"The person's tool sets are not used: {problem}")
             return {}, problem
         clash = sorted(set(sets) & set(self.builtin()))
         if clash:
-            problem = f"{USER_FILE} redefines the framework's sets {', '.join(clash)}"
+            problem = say("access.set.clash", file=USER_FILE, sets=', '.join(clash))
             logger.warning(f"The person's tool sets are not used: {problem}")
             return {}, problem
         return sets, ""
@@ -268,11 +268,11 @@ class ToolSetStore:
         with file_lock(self.lock_path):
             problem = self.own_problem()
             if problem:
-                raise ToolSetError(f"Your tool sets cannot be changed: {problem}. Fix or remove {self.path}.")
+                raise ToolSetError(say("access.set.own_problem", problem=problem, path=self.path))
             sets = dict(self.own())
             change(sets)
             if len(sets) > MAX_SETS:
-                raise ToolSetError(f"At most {MAX_SETS} own tool sets.")
+                raise ToolSetError(say("access.set.most", count=MAX_SETS))
             self._write_own(sets)
         with self._lock:
             self._own = None
@@ -282,29 +282,28 @@ class ToolSetStore:
         """Creates (`create`) or replaces one of the person's own sets; the framework's sets cannot be changed."""
         check_name(name)
         if name in self.builtin():
-            raise ToolSetError(f"'{name}' is one of the framework's tool sets; it cannot be changed. Create a set "
-                               "of your own under another name.")
+            raise ToolSetError(say("access.set.builtin_change", name=name))
         entry = {"title": title or name, "description": description,
                  "tools": "all" if list(tools) == ["all"] else list(tools), "windows": list(windows)}
         made = make_set(name, entry)
 
         def change(sets: Dict[str, ToolSet]) -> None:
             if create and name in sets:
-                raise ToolSetError(f"A tool set named '{name}' exists already; edit it.")
+                raise ToolSetError(say("access.set.exists", name=name))
             if not create and name not in sets:
-                raise ToolSetError(f"There is no tool set of yours named '{name}'.")
+                raise ToolSetError(say("access.set.no_own", name=name))
             sets[name] = made
         self._change(change)
         return made
 
     def delete(self, name: str) -> ToolSet:
         if name in self.builtin():
-            raise ToolSetError(f"'{name}' is one of the framework's tool sets; it cannot be deleted.")
+            raise ToolSetError(say("access.set.builtin_delete", name=name))
         gone: List[ToolSet] = []
 
         def change(sets: Dict[str, ToolSet]) -> None:
             if name not in sets:
-                raise ToolSetError(f"There is no tool set of yours named '{name}'.")
+                raise ToolSetError(say("access.set.no_own", name=name))
             gone.append(sets.pop(name))
         self._change(change)
         return gone[0]
@@ -423,7 +422,9 @@ class ToolSetResolver:
         chosen = self.store.get(name)
         if chosen is None:
             problem = self.store.own_problem()
-            why = f"the tool set '{name}' does not exist" + (f" ({problem})" if problem else "")
+            why = say("access.set.missing", name=name)
+            if problem:
+                why = say("access.set.missing_why", why=why, problem=problem)
             return Effective(ToolSet(name, name, why, frozenset(BASE)), name, why, missing=True)
         return Effective(chosen, name, "chosen" if choice.tool_set else "the default")
 
@@ -465,7 +466,7 @@ def resolver_for(state_dir: Path, tokens: Any = None, builtin_path: Path = BUILT
 def store_of(registry: Any) -> ToolSetStore:
     resolver = getattr(registry, "tool_sets", None)
     if resolver is None:
-        raise ToolSetError("Tool sets are not available (no tool registry).")
+        raise ToolSetError(say("access.set.none"))
     return resolver.store
 
 

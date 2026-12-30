@@ -84,7 +84,7 @@ from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.helpers import ensure_directory, redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.atomic import remove_tree
-from orchestrator.utils.said import said_of, say
+from orchestrator.utils.said import bullets, joined, redacted, said_of, say
 
 if TYPE_CHECKING:
     from orchestrator.tools.spec import DeletionMode
@@ -313,29 +313,30 @@ class PreparedInstall:
         a target pack with a knowledge snapshot."""
         return self.manifest.kind == "knowledge" or self.knowledge_pages > 0
 
-    def summary(self) -> str:
+    def lines(self) -> List[str]:
+        """What installing means, one sentence a line, before the person decides."""
         m = self.manifest
-        if self.loose_file is not None:
-            warning = ("\nWARNING: a loose file of the knowledge folder; nobody reviewed it. Sort it only if you trust "
-                       "where it came from.")
-        else:
-            warning = ("\nWARNING: this pack is not in the signed community index. Nobody reviewed it; install it "
-                       "only if you trust where it came from. Every build of it shows a warning."
-                       if self.trust == TrustLevel.LOCAL else "")
-        lines = [f"{m.kind} {m.id} {m.version} by {m.author} (licence {m.license})",
-                 f"Trust: {self.trust.value}{warning}", f"Source: {self.provenance.source}",
-                 f"Files: {len(m.files)} ({sum(f.size for f in m.files)} bytes)"]
+        warning = "packs.sum.loose" if self.loose_file is not None else \
+            "packs.sum.local" if self.trust == TrustLevel.LOCAL else ""
+        lines = [say("packs.sum.pack", kind=m.kind, id=m.id, version=m.version, author=m.author, licence=m.license),
+                 say("packs.sum.trust", trust=say(f"hub.trust.{self.trust.value}"))]
+        if warning:
+            lines.append(say(warning))
+        lines += [say("packs.sum.source", source=self.provenance.source),
+                  say("packs.sum.files", count=len(m.files), size=sum(f.size for f in m.files))]
         if self.target:
-            lines.append(f"Target: {self.target} (its pages are found under this target)")
+            lines.append(say("packs.sum.target", target=self.target))
         elif self.topic:
-            lines.append(f"Topic: {self.topic}" + (" (taken from the pack id: this pack was made before packs named "
-                                                   "their topic; installing confirms it)" if self.topic_from_id
-                                                   else ""))
+            lines.append(say("packs.sum.topic_from_id" if self.topic_from_id else "packs.sum.topic", topic=self.topic))
         if self.loose_file is not None:
-            lines.append(f"Moves the file {self.loose_label} to: {self.destination}")
+            lines.append(say("packs.sum.moves", file=self.loose_label, folder=self.destination))
         else:
-            lines.append(f"Installs to: {self.destination}")
-        return "\n".join(lines + [f"Note: {n}" for n in self.notes])
+            lines.append(say("packs.sum.installs", folder=self.destination))
+        return lines + [say("packs.sum.note", note=n) for n in self.notes]
+
+    def summary(self) -> str:
+        """The same in English, for the command line and the question an AI's install asks."""
+        return "\n".join(self.lines())
 
 
 @dataclass(frozen=True)
@@ -409,16 +410,17 @@ class PageShare:
     plan: SharePlan
 
     def line(self) -> str:
-        carried = "full text" if self.plan.shared_as == FULL_TEXT else "link and short facts"
-        licence = f", licence {self.plan.licence}" if self.plan.licence else ""
-        return f"{self.source}: {carried}{licence} ({self.plan.reason})"
+        how = "full" if self.plan.shared_as == FULL_TEXT else "link"
+        if self.plan.licence:
+            return say(f"packs.page.{how}.licence", source=self.source, licence=self.plan.licence,
+                       why=self.plan.reason)
+        return say(f"packs.page.{how}", source=self.source, why=self.plan.reason)
 
 
 def share_counts(shares: Sequence[PageShare]) -> str:
     """'N page(s) with their full text, M page(s) as link and short facts'."""
     full = sum(1 for s in shares if s.plan.shared_as == FULL_TEXT)
-    return (f"{full} page(s) with their full text (their licence allows passing it on), {len(shares) - full} page(s) "
-            "only as their address and short facts (no licence that allows passing the text on)")
+    return say("packs.shares", full=full, link=len(shares) - full)
 
 
 def _page_meta(records: Sequence[dict]) -> Dict[str, Any]:
@@ -481,8 +483,8 @@ def share_pages(records: Iterable[dict]) -> Tuple[List[dict], List[PageShare]]:
         title = str(meta.get("title") or "")
         if meta.get("shared_as") == LINK_AND_FACTS:
             plan = SharePlan(LINK_AND_FACTS, str(meta.get("licence_state") or "unknown"),
-                             str(meta.get("licence") or ""), str(meta.get("share_reason") or "shared as its link "
-                                                                                              "and short facts"))
+                             str(meta.get("licence") or ""),
+                             str(meta.get("share_reason") or "") or say("packs.why.linked"))
             pages += [_scrubbed(source, c["content"], dict(c.get("metadata") or {})) for c in chunks]
         else:
             plan = licences.plan_for(meta, repos)
@@ -513,6 +515,15 @@ def share_pages(records: Iterable[dict]) -> Tuple[List[dict], List[PageShare]]:
     return pages, shares
 
 
+def private_place(f: "export_review.Finding", where: str, *, with_original: bool) -> str:
+    """One private datum for the person; the original only where the person is the reader (never for an AI)."""
+    kind = say(f"packs.private.{f.kind}")
+    if with_original:
+        return say("packs.finding.original", file=where, line=f.line, kind=kind, original=f.original,
+                   proposal=f.proposal)
+    return say("packs.finding", file=where, line=f.line, kind=kind, proposal=f.proposal)
+
+
 class PackReviewNeeded(PackError):
     """The export stopped at data that is private to this computer and cannot be replaced without changing a script or
     a file (a path on a network drive, an internal domain, an SSH configuration line, the key file of `ssh -i`). The
@@ -522,16 +533,19 @@ class PackReviewNeeded(PackError):
 
     def __init__(self, pending: List[Tuple[str, "export_review.Finding"]]):
         self.pending = pending
-        lines = [export_review.describe(f, rel, with_original=False) for rel, f in pending[:20]]
-        more = f"\n- ... and {len(pending) - 20} more" if len(pending) > 20 else ""
-        super().__init__("The export stopped: " + str(len(pending)) + " place(s) hold data that is private to this "
-                         "computer, which a replacement would change in a script or a file. Proposed replacements:\n- "
-                         + "\n- ".join(lines) + more + "\nAccept the proposals (zoo export --accept-proposals, or the "
-                         "tick in the export dialog), or edit or remove these lines and export again.")
+        places = [private_place(f, rel, with_original=False) for rel, f in pending[:20]]
+        if len(pending) > 20:
+            places.append(say("packs.review.more", count=len(pending) - 20))
+        super().__init__(say("packs.review", count=len(pending), places=bullets(places),
+                             option="zoo export --accept-proposals"))
+
+    def places(self) -> List[str]:
+        """The same places with the originals, for the person in the dialog."""
+        return [private_place(f, rel, with_original=True) for rel, f in self.pending]
 
     def details(self) -> str:
-        """The same places with the originals, for the person at the terminal or in the dialog."""
-        return "\n".join(export_review.describe(f, rel, with_original=True) for rel, f in self.pending)
+        """places() in English, for the person at the terminal."""
+        return "\n".join(self.places())
 
 
 @dataclass
@@ -547,27 +561,29 @@ class ExportResult:
     licence_texts: List[pack_licences.IncludedText] = field(default_factory=list)
 
     def summary(self) -> str:
+        """lines() in English, for the command line."""
+        return "\n".join(self.lines())
+
+    def lines(self) -> List[str]:
+        """What the export wrote, for the person's review before the pack is passed on."""
         m = self.manifest
-        lines = [f"{'Encrypted pack' if self.encrypted else 'Contribution'}: {self.path}",
-                 f"{m.kind} {m.id} {m.version} by {m.author} (licence {m.license}), {len(m.files)} files, "
-                 f"signed with key {self.signer}"]
-        lines.append(f"Privacy scrub changed {len(self.changes)} file(s):" if self.changes else
-                     "Privacy scrub: nothing to change.")
+        lines: List[str] = [
+            say("packs.out.encrypted" if self.encrypted else "packs.out.contribution", path=self.path),
+            say("packs.out.pack", kind=m.kind, id=m.id, version=m.version, author=m.author, licence=m.license,
+                count=len(m.files), signer=self.signer),
+            say("packs.out.scrubbed", count=len(self.changes)) if self.changes else say("packs.out.clean")]
         for name, diff in self.changes:
             lines += [f"--- {name}", diff]
         if self.shares:
-            lines.append("What the pack carries of each page, and why:")
-            lines += [f"- {share.line()}" for share in self.shares]
+            lines.append(say("packs.out.shares"))
+            lines += [say("said.bullet", text=share.line()) for share in self.shares]
         if self.licence_texts:
-            lines.append("Licence texts in the pack (unchanged from the SPDX License List "
-                         f"{licence_texts.list_version()}), and why:")
-            lines += [f"- {text.line()}" for text in self.licence_texts]
-            lines.append("- NOTICE (next to them) lists every page with its source address, its copyright line as "
-                         "found and its licence.")
+            lines.append(say("packs.out.texts", version=licence_texts.list_version()))
+            lines += [say("said.bullet", text=text.line()) for text in self.licence_texts]
+            lines.append(say("said.bullet", text=say("packs.out.notice")))
         elif any(share.plan.shared_as == FULL_TEXT for share in self.shares):
-            lines.append("Licence texts in the pack: none; no page carried in full is under a licence that asks for "
-                         "its text.")
-        return "\n".join(lines + [f"Note: {n}" for n in self.notes])
+            lines.append(say("packs.out.no_texts"))
+        return lines + [say("packs.sum.note", note=n) for n in self.notes]
 
 
 def read_provenance(folder: Path) -> Optional[Provenance]:
@@ -631,15 +647,11 @@ def build_trust_check(target_path: Path, cache_dir: Optional[Path]) -> Optional[
     index = CommunityManager.read_cached_index(cache_dir, revocations=True) if cache_dir else None
     trust, reason = trust_of_folder(target_path, index)
     if trust == TrustLevel.REVOKED:
-        raise PackError(f"Target {target_path.name} was revoked by the community index ({reason}); it is not "
-                        f"built. Remove the folder {target_path}.")
+        raise PackError(say("packs.revoked.target", target=target_path.name, why=reason, folder=target_path))
     if trust == TrustLevel.LOCAL:
-        return (f"Target {target_path.name} was imported from a file that is not in the signed community index "
-                "(trust: local); nobody reviewed its scripts.")
+        return (say("packs.trust.local", target=target_path.name))
     if trust is None and ai_generated_target(target_path):
-        return (f"Target {target_path.name} was created by an AI and is untested on real hardware (support level "
-                "community); its build image is built with network access on this computer, from the base image and "
-                "vendor sources its Dockerfile names.")
+        return (say("packs.trust.ai", target=target_path.name))
     return None
 
 
@@ -672,7 +684,7 @@ def own_target_trust(target_path: Path) -> str:
     return "shipped" if shipped else "own"
 
 
-CHANGED = "changed since it was installed"
+CHANGED = "packs.changed"   # the key of the problem verify_installed names
 
 
 def changed_text(prov: Optional["Provenance"]) -> str:
@@ -680,13 +692,7 @@ def changed_text(prov: Optional["Provenance"]) -> str:
     used as it is, and how to go on: the knowledge import's waiting reason and Mojo say it. The content check against
     the signed digest is the security gate and stays: an edited pack is never imported or taken for the signed one."""
     kind = prov.kind if prov is not None else "pack"
-    return ("its files are no longer the ones that were signed and checked, so "
-            + ("its knowledge snapshot is not imported and its builds are not the signed target. To undo the edits, "
-               "uninstall it and install it again; to keep them, copy the target folder under a name of your own and "
-               "export that as a new pack" if kind == "target" else
-               "its pages are not imported. To undo the edits, uninstall it and install it again; to share your "
-               "version, export it as a new knowledge pack" if kind == "knowledge" else
-               "it is not used as the signed pack. Uninstall it and install it again"))
+    return say(f"packs.changed.{kind}" if kind in ("target", "knowledge") else "packs.changed.pack")
 
 
 def _folder_key(path: Path) -> str:
@@ -795,12 +801,12 @@ class CommunityManager:
         try:
             signature = PackSignature.model_validate_json(sig)
         except ValidationError:
-            raise PackError("index.json.sig is not a valid signature file.") from None
+            raise PackError(say("packs.index.sig")) from None
         signer = verify_index(data, signature, keys, now=now)  # before anything of the index is parsed
         try:
             return CommunityIndex.model_validate_json(data), str(signer or "")
         except ValidationError as e:
-            raise PackError(f"The community index is invalid: {e}") from None
+            raise PackError(say("packs.index.invalid", why=said_of(e))) from None
 
     @classmethod
     def read_cached_index(cls, cache_dir: Path, keys=None, *, revocations: bool = False) -> Optional[CommunityIndex]:
@@ -834,12 +840,11 @@ class CommunityManager:
         url = str(self._cfg("community_index_url", "") or "")
         if not url:
             if cached is not None:
-                return IndexState(cached, "cached", "community_index_url is empty")
-            raise PackError("No community index is configured (setting community_index_url).")
+                return IndexState(cached, "cached", say("packs.index.no_url"))
+            raise PackError(say("packs.index.unset"))
         keys = load_trusted_keys() if self._keys is None else self._keys
         if not keys:
-            raise PackError("This version ships no trusted community keys (configs/community_keys.yml), so no "
-                            "community index can be verified.")
+            raise PackError(say("packs.index.no_keys"))
         downloads = self._downloads()
         try:
             data = downloads.get_bytes(url, INDEX_MAX_BYTES, "index.json")
@@ -850,8 +855,7 @@ class CommunityManager:
             raise PackError(said_of(e)) from None
         index, signer = self._verify_signed_index(data, sig, keys)
         if cached is not None and index.version < cached.version:
-            raise PackError(f"The downloaded community index (version {index.version}) is older than the cached one "
-                            f"(version {cached.version}); it was refused.")
+            raise PackError(say("packs.index.older", version=index.version, cached=cached.version))
         ensure_directory(self.cache_dir)
         for name, content in (("index.json", data), ("index.json.sig", sig)):
             tmp = self.cache_dir / f".{name}.{secrets.token_hex(4)}"
@@ -932,12 +936,9 @@ class CommunityManager:
                     loose.append(second / KNOWLEDGE_FILE)
         return packs, loose
 
-    LINK_REASON = ("the framework never follows a link out of its own folders: what is installed and checked must stay "
-                   "where it was checked, and a link can point anywhere")
-
     def ignored_links(self) -> List[str]:
         """The links in the knowledge folder that _knowledge_layout leaves out (the folder itself, or an entry of its
-        first two levels), as labels below community/; what they hold is neither listed nor imported (LINK_REASON).
+        first two levels), as labels below community/; what they hold is neither listed nor imported (links_note).
         Reads the folder only."""
         root = self.knowledge_dir
         if root.is_symlink():
@@ -963,10 +964,9 @@ class CommunityManager:
         links = self.ignored_links()
         if not links:
             return ""
-        what = "community/knowledge is a link" if links == ["knowledge"] else \
-            f"{len(links)} link(s) in community/knowledge ({', '.join('community/' + l for l in links[:5])})"
-        return (f"{what}: ignored, so the packs and files behind it are neither listed nor imported; "
-                f"{self.LINK_REASON}. Move the folder there instead of linking it.")
+        what = say("packs.links.folder") if links == ["knowledge"] else \
+            say("packs.links.some", count=len(links), names=", ".join("community/" + link for link in links[:5]))
+        return say("packs.links", what=what)
 
     def loose_knowledge(self) -> List[LooseKnowledge]:
         """Every loose knowledge file (DESIGN round 23 item 1): not imported until the person sorts it into a topic
@@ -995,11 +995,10 @@ class CommunityManager:
                          if p.name.casefold() == group.casefold() and p.is_dir() and not p.is_symlink()), None)
         old = read_provenance(existing) if existing is not None else None
         if old is not None:
-            raise PackError(f"The folder of the {'target' if old.target else 'topic'} {group} is taken by the "
-                            f"{old.kind} pack {old.id} {old.version}, installed before knowledge was sorted into topic "
-                            f"folders ({existing}). Uninstall that pack, or install it again (it then moves into its "
-                            "own topic folder), and then install this one"
-                            + ("; or choose another topic name." if chosen else ".")).with_steps("pack.remove")
+            raise PackError(say(
+                "packs.group.taken_choose" if chosen else "packs.group.taken",
+                group=say("sources.topic.target" if old.target else "sources.topic.topic", name=group),
+                kind=old.kind, id=old.id, version=old.version, folder=existing)).with_steps("pack.remove")
         return existing or root / group
 
     def _knowledge_destination(self, pack_id: str, topic: Optional[str], target: Optional[str]) -> Path:
@@ -1011,11 +1010,10 @@ class CommunityManager:
         installed = self._knowledge_layout()[0]
         taken = next((folder for folder, _ in installed if folder.name.casefold() == pack_id.casefold()), None)
         if taken is not None:
-            raise PackError(f"{taken} already exists (the knowledge pack {taken.name}); remove it first to install "
-                            f"{pack_id} again.")
+            raise PackError(say("packs.exists.knowledge", folder=taken, name=taken.name, id=pack_id))
         folder = self._knowledge_group(group)
         if folder.is_dir() and any(p.name.casefold() == pack_id.casefold() for p in folder.iterdir()):
-            raise PackError(f"{folder / pack_id} already exists; remove it first to install {pack_id}.")
+            raise PackError(say("packs.exists", folder=folder / pack_id, id=pack_id))
         return folder / pack_id
 
     def _knowledge_choice(self, topic: Optional[str], target: Optional[str]) -> Tuple[Optional[str], Optional[str]]:
@@ -1024,8 +1022,7 @@ class CommunityManager:
         topic = (topic or "").strip() or None
         target = (target or "").strip() or None
         if bool(topic) == bool(target):
-            raise PackError("Knowledge always belongs to a topic or a target: name one of them (a topic such as "
-                            "llama.cpp, or a target such as Rockchip), not both.")
+            raise PackError(say("packs.belongs.one"))
         try:
             check_topic(topic or target or "")
         except ValueError as e:
@@ -1033,8 +1030,7 @@ class CommunityManager:
         if target:
             folder = self._target_folder(target) if re.fullmatch(ID_PATTERN, target) else None
             if folder is None:
-                raise PackError(f"There is no target '{target}' on this computer; give a topic instead, or install "
-                                "the target first.").with_steps("hub.open")
+                raise PackError(say("packs.belongs.no_target", target=target)).with_steps("hub.open")
             target = folder.name
         return topic, target
 
@@ -1048,18 +1044,17 @@ class CommunityManager:
         loose = next((item for item in self.loose_knowledge() if item.label == str(name or "").replace("\\", "/")),
                      None)
         if loose is None:
-            raise PackError(f"There is no loose knowledge file '{name}'.").with_steps("knowledge.loose")
+            raise PackError(say("packs.sort.unknown", file=name)).with_steps("knowledge.loose")
         topic, target = self._knowledge_choice(topic, target)
         if loose.size > MAX_PACK_BYTES:
-            raise PackError(f"{loose.label} is larger than a knowledge pack may be.")
+            raise PackError(say("packs.sort.large", file=loose.label))
         data = loose.path.read_bytes()
         try:
             parsed = json.loads(data.decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
             parsed = None
         if isinstance(parsed, dict) and parsed.get("swarm_encrypted"):
-            raise PackError(f"{loose.label} is in the old 'swarm' format, which is no longer read (no real encryption, "
-                            "no authenticity); ask for a signed knowledge pack instead.")
+            raise PackError(say("packs.sort.swarm", file=loose.label))
         stem = loose.path.parent.name if loose.path.name == KNOWLEDGE_FILE else loose.path.stem
         base = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip("._-")[:56] or "knowledge"
         try:   # the pack's folder name: never one Windows reserves for a device (aux, con, nul, ...)
@@ -1091,16 +1086,14 @@ class CommunityManager:
                                       license="NOASSERTION", topic=topic, target=target)
             problems = problems or self._validate(manifest, root, notes)
             if problems:
-                raise PackError(f"{loose.label} cannot be sorted: it is not a knowledge file the framework imports:\n- "
-                                + "\n- ".join(problems[:20]))
+                raise PackError(say("packs.sort.rejected", file=loose.label, problems=bullets(problems[:20])))
             prov = Provenance(kind="knowledge", id=pack_id, version="1.0.0", trust=TrustLevel.LOCAL.value,
                               source=f"{LOOSE_SOURCE}{loose.label}"[:1000],
                               pack_sha256=hashlib.sha256(data).hexdigest(),
                               content_sha256=manifest.content_sha256(), author=LOOSE_AUTHOR, installed_at=utc_now(),
                               topic=topic, target=target)
             pages = len(parsed) if isinstance(parsed, list) else 0
-            notes.insert(0, f"{pages} page(s); the knowledge base is saved as a snapshot first, then they are imported "
-                            f"under the {'target' if target else 'topic'} {target or topic}")
+            notes.insert(0, say("packs.sort.pages", count=pages, group=belongs_text("knowledge", topic, target)))
             return PreparedInstall(manifest, TrustLevel.LOCAL, quarantine, destination, prov, notes, None,
                                    topic=topic, target=target, loose_file=loose.path, loose_label=loose.label,
                                    knowledge_pages=pages)
@@ -1114,9 +1107,10 @@ class CommunityManager:
         try:
             state = self.load_index(refresh)
         except PackError as e:
-            return self.list_items(None), " ".join(filter(None, (f"No community index: {e}", links)))
-        note = state.note or f"Signed index version {state.index.version} ({state.source})."
-        return self.list_items(state.index), " ".join(filter(None, (note, links)))
+            return self.list_items(None), joined((say("packs.index.none", why=said_of(e)), links))
+        note = state.note or say("packs.index.version", version=state.index.version,
+                                 source=say(f"packs.index.{state.source}"))
+        return self.list_items(state.index), joined((note, links))
 
     def list_items(self, index: Optional[CommunityIndex] = None) -> List[ZooItem]:
         """Index entries (latest version each) and installed packs, with their trust level. Installed packs are
@@ -1184,17 +1178,18 @@ class CommunityManager:
     def prepare_install(self, kind: str, pack_id: str, progress=None) -> PreparedInstall:
         """Downloads the pack the index pins and checks it in quarantine."""
         if kind not in KINDS or not re.fullmatch(ID_PATTERN, str(pack_id)):
-            raise PackError(f"Invalid {kind} id {pack_id!r}.")
+            raise PackError(say("packs.id.invalid", kind=kind, id=repr(pack_id)))
         # The download needs the network anyway: always the current index, so a revocation is never missed.
         state = self.load_index(refresh=True)
         if state.source != "fetched":
-            raise PackError(f"The community index could not be updated ({state.note}); nothing was installed.")
+            raise PackError(say("packs.index.not_updated", why=state.note))
         entry = state.index.latest(kind, pack_id)
         if entry is None:
-            raise PackError(f"There is no {kind} '{pack_id}' in the community index.")
+            raise PackError(say("packs.index.no_pack", kind=kind, id=pack_id))
         revoked = state.index.revocation(kind, entry.id, entry.version, entry.sha256)
         if revoked is not None:
-            raise PackError(f"{kind} {entry.id} {entry.version} was revoked: {revoked.reason}")
+            raise PackError(say("packs.revoked.pack", kind=kind, id=entry.id, version=entry.version,
+                                why=revoked.reason))
         quarantine = self._new_quarantine(kind, entry.id)
         try:
             archive = self._downloads().fetch(entry.url, quarantine / "pack.zip", entry.size, entry.sha256, progress)
@@ -1203,8 +1198,8 @@ class CommunityManager:
             m = prepared.manifest
             if (entry.topic or entry.target) and (entry.topic, entry.target) != (m.topic, m.target):
                 # the listing said where it belongs before the download: the pack must say the same
-                raise PackError(f"The pack does not match its index entry: the entry says it belongs to "
-                                f"{entry.belongs()}, the pack to {belongs_text(m.kind, m.topic, m.target)}.")
+                raise PackError(say("packs.index.belongs", entry=entry.belongs(),
+                                    pack=belongs_text(m.kind, m.topic, m.target)))
             return prepared
         except BaseException as e:
             remove_tree(quarantine)
@@ -1219,7 +1214,7 @@ class CommunityManager:
         lists its sha256; otherwise it is local."""
         path = Path(path)
         if path.stat().st_size > MAX_PACK_BYTES + 2 * 1024 * 1024:
-            raise PackError(f"{path.name} is larger than a pack may be.")
+            raise PackError(say("packs.file.large", file=path.name))
         data = path.read_bytes()
         sender = None
         if is_encrypted_pack(data):
@@ -1239,8 +1234,7 @@ class CommunityManager:
                 data, sender = decrypt_pack(data, identity=identity, passphrase=passphrase,
                                             trusted_senders=trusted_senders, identity_loader=own_identity)
         elif trusted_senders is not None:
-            raise PackError("Trusted senders apply only to encrypted packs; this pack is not encrypted (its author "
-                            "signature is shown in the summary).")
+            raise PackError(say("packs.senders.plain"))
         try:
             index = self.load_index().index  # updated when older than a day, for the latest revocations
         except PackError:  # offline, no index configured, or a download that does not verify
@@ -1250,7 +1244,8 @@ class CommunityManager:
         probe = read_manifest(data)
         revoked = index.revocation(probe.kind, probe.id, probe.version, digest) if index else None
         if revoked is not None:
-            raise PackError(f"{probe.kind} {probe.id} {probe.version} was revoked: {revoked.reason}")
+            raise PackError(say("packs.revoked.pack", kind=probe.kind, id=probe.id, version=probe.version,
+                                why=revoked.reason))
         quarantine = self._new_quarantine(probe.kind, probe.id)
         try:
             archive = quarantine / "pack.zip"
@@ -1269,12 +1264,12 @@ class CommunityManager:
         m = contents.manifest
         if expected is not None and (m.kind, m.id.casefold(), m.version) != (expected[0], expected[1].casefold(),
                                                                               expected[2]):
-            raise PackError("The pack does not match its index entry (kind, id or version differ).")
+            raise PackError(say("packs.index.differs"))
         notes = [n for n in (self._author_note(m, contents.signature),
-                             f"sent by key {sender} (encrypted pack)" if sender else None) if n]
+                             say("packs.author.sent", signer=sender) if sender else None) if n]
         problems = self._validate(m, quarantine / "pack", notes)
         if problems:
-            raise PackError(f"The {m.kind} pack {m.id} was rejected and removed:\n- " + "\n- ".join(problems[:20]))
+            raise PackError(say("packs.rejected", kind=m.kind, id=m.id, problems=bullets(problems[:20])))
         root = self._install_root(m.kind)
         topic, target, from_id, pages = None, None, False, 0
         if m.kind == "knowledge":
@@ -1284,18 +1279,17 @@ class CommunityManager:
                 topic, from_id = derived_topic(m.id), True
             destination = self._knowledge_destination(m.id, topic, target)
             if target and self._target_folder(target) is None:
-                notes.append(f"target {target} is not installed here; its pages are found under that target anyway")
+                notes.append(say("packs.note.target_missing", target=target))
             pages = _count_pages(quarantine / "pack" / KNOWLEDGE_FILE)
         else:
             if any(p.name.casefold() == m.id.casefold() for p in root.iterdir() if p.name != ".quarantine"):
-                raise PackError(f"{root / m.id} already exists; remove it first to install {m.id} {m.version}.")
+                raise PackError(say("packs.exists.version", folder=root / m.id, id=m.id, version=m.version))
             destination = root / m.id
         if m.kind == "target":
             from orchestrator.Core.module_generator import KNOWLEDGE_SNAPSHOT
             pages = _count_pages(quarantine / "pack" / KNOWLEDGE_SNAPSHOT)
             if pages:
-                notes.append(f"its knowledge snapshot ({pages} page(s)) is imported into your knowledge base under the "
-                             f"target {m.id}; the knowledge base is saved as a snapshot first")
+                notes.append(say("packs.note.snapshot", count=pages, target=m.id))
             # Target names resolve to the first match ignoring case (G43): a pack never captures another target's
             # name, also not with other separators (my_board next to My-Board).
             from orchestrator.Core.module_generator import target_name_collision
@@ -1309,12 +1303,11 @@ class CommunityManager:
                 pass
             taken = target_name_collision([root, *self._target_roots()], *names)
             if taken is not None:
-                raise PackError(f"The target pack {m.id} has the same name as the existing target {taken} (ignoring "
-                                "case and separators); it is not installed.")
+                raise PackError(say("packs.target.taken", id=m.id, existing=taken))
         signature = contents.signature
         checked = signature is not None and signature.pubkey is not None  # verified in _author_note
         if trust is TrustLevel.REVOKED:   # the callers give an index entry's trust or local, never this one
-            raise PackError(f"The pack {m.id} is revoked; it is not installed.")
+            raise PackError(say("packs.revoked.not_installed", id=m.id))
         prov = Provenance(kind=m.kind, id=m.id, version=m.version, trust=trust.value, source=source[:1000],
                           pack_sha256=sha256_file(archive),  # in pieces: an archive may have 512 MB
                           content_sha256=m.content_sha256(), index_version=index.version if index else None,
@@ -1328,21 +1321,18 @@ class CommunityManager:
         """Author signatures are provenance: checked when the public key is included, the public key pinned per
         author on first use (finish_install) and a different key reported."""
         if signature is None:
-            return "not signed by its author"
+            return say("packs.author.none")
         key = signature.embedded_key()
         if key is None:
-            return f"signed by author key {signature.key_id} (public key not included, not checked)"
+            return say("packs.author.unchecked", signer=signature.key_id)
         verify_manifest(manifest, signature, [key])  # a broken signature means a changed pack: refused
         try:
             pinned = self._authors().get(manifest.author)
         except AuthorKeysDamaged:
-            return (f"WARNING: signed by key {signature.key_id}, but the store of pinned author keys is damaged (kept "
-                    f"as {AUTHORS_FILE}.bad), so this key could not be compared with the one '{manifest.author}' used "
-                    "before")
+            return (say("packs.author.store", signer=signature.key_id, file=AUTHORS_FILE, author=manifest.author))
         if pinned and pinned != signature.pubkey:  # the whole key: a 64-bit key id can be matched on purpose
-            return (f"WARNING: signed by key {signature.key_id}, but '{manifest.author}' signed with another key "
-                    "before")
-        return f"signed by author key {signature.key_id}" + ("" if pinned else " (first pack seen from this author)")
+            return (say("packs.author.other", signer=signature.key_id, author=manifest.author))
+        return say("packs.author.signed" if pinned else "packs.author.first", signer=signature.key_id)
 
     def _authors(self) -> Dict[str, str]:
         """The pinned author keys ({} when none was pinned yet). A store that exists but cannot be read is never
@@ -1406,7 +1396,7 @@ class CommunityManager:
         allowed = {RECIPE_FILE if manifest.kind == "recipe" else KNOWLEDGE_FILE, "README.md"}
         if manifest.kind == "knowledge":   # the licence texts and the NOTICE its pages need (_check_licence_files)
             allowed |= {licence_texts.NOTICE_NAME} | {n for n in names if n.startswith(licence_texts.LICENSES_DIR + "/")}
-        problems = [f"{name}: not allowed in a {manifest.kind} pack" for name in sorted(names - allowed)]
+        problems = [say("packs.file.not_allowed", file=name, kind=manifest.kind) for name in sorted(names - allowed)]
         if manifest.kind == "recipe":
             return problems + self._check_recipe(root, manifest, notes)
         knowledge = self._check_knowledge(root)
@@ -1453,26 +1443,27 @@ class CommunityManager:
         try:
             recipe = read_recipe(root)
         except FileNotFoundError:
-            return [f"{RECIPE_FILE}: missing"]
+            return [say("packs.file.missing", file=RECIPE_FILE)]
         except RecipeFormatError as e:   # a later format: the sentence names the llmcf version it needs
-            return [f"{RECIPE_FILE}: {e}"]
+            return [say("packs.file", file=RECIPE_FILE, why=said_of(e))]
         except (yaml.YAMLError, ValidationError) as e:
-            return [f"{RECIPE_FILE}: invalid ({str(e).splitlines()[0][:200]})"]
-        problems = [] if recipe.id == manifest.id else [f"{RECIPE_FILE}: id {recipe.id} differs from the pack id"]
+            return [say("packs.file.invalid", file=RECIPE_FILE, why=str(e).splitlines()[0][:200])]
+        problems: List[str] = []
+        if recipe.id != manifest.id:
+            problems.append(say("packs.recipe.id", file=RECIPE_FILE, id=recipe.id))
         folder = self._target_folder(recipe.target.id)
         if folder is None:
-            notes.append(f"target {recipe.target.id} is not installed; install it before building this recipe")
+            notes.append(say("packs.note.recipe_target", target=recipe.target.id))
             return problems
         try:
             caps = TargetCapabilities.model_validate((yaml.safe_load((folder / "target.yml").read_text(
                 encoding="utf-8")) or {}).get("capabilities"))
             problems += recipe.check_target(caps)
         except (OSError, yaml.YAMLError, ValidationError, AttributeError):
-            notes.append(f"target {recipe.target.id} declares no valid capabilities; the recipe was not checked")
+            notes.append(say("packs.note.recipe_unchecked", target=recipe.target.id))
         try:
             if not same_content(folder, recipe.target.pack_sha256):
-                notes.append(f"your copy of target {recipe.target.id} differs from the one the recipe was built "
-                             "with; results may differ")
+                notes.append(say("packs.note.recipe_differs", target=recipe.target.id))
         except (PackError, OSError):
             pass
         return problems
@@ -1484,18 +1475,17 @@ class CommunityManager:
         path = Path(root).joinpath(*rel.split("/"))
         try:
             if path.is_symlink():
-                return [f"{rel}: a link, not a file"]
+                return [say("packs.file.is_link", file=rel)]
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return [f"{rel}: missing"]
+            return [say("packs.file.missing", file=rel)]
         except (OSError, ValueError, UnicodeDecodeError):
-            return [f"{rel}: not valid JSON"]
+            return [say("packs.file.no_json", file=rel)]
         # Every page keeps where it came from: shared knowledge is never without its source.
         good = isinstance(data, list) and all(
             isinstance(e, dict) and isinstance(e.get("source"), str) and e["source"].strip()
             and isinstance(e.get("content"), str) and isinstance(e.get("metadata", {}), dict) for e in data)
-        return [] if good else [f"{rel}: expected a list of {{source, content, metadata}} entries, "
-                                "each with its source"]
+        return [] if good else [say("packs.file.no_pages", file=rel, fields="{source, content, metadata}")]
 
     def finish_install(self, prepared: PreparedInstall) -> Path:
         """Moves the checked pack into place (atomic rename) with its provenance; the quarantine is removed."""
@@ -1517,7 +1507,7 @@ class CommunityManager:
                 self._knowledge_destination(dest.name, prepared.topic, prepared.target)
                 ensure_directory(dest.parent)
             if any(p.name.casefold() == dest.name.casefold() for p in dest.parent.iterdir()):
-                raise PackError(f"{dest} already exists.")
+                raise PackError(say("packs.exists.dest", folder=dest))
             os.rename(pack, dest)  # never merges into an existing folder
         finally:
             remove_tree(prepared.quarantine)
@@ -1596,7 +1586,7 @@ class CommunityManager:
         found = next(((folder, prov) for folder, prov in self.installed()
                       if prov.kind == kind and prov.id.casefold() == str(pack_id).casefold()), None)
         if found is None:
-            raise PackError(f"There is no installed {kind} pack '{pack_id}'.").with_steps("hub.open")
+            raise PackError(say("packs.not_installed", kind=kind, id=pack_id)).with_steps("hub.open")
         return found
 
     def _pack_knowledge(self, folder: Path, prov: Provenance) -> Tuple[Optional[str], List[Path]]:
@@ -1624,27 +1614,25 @@ class CommunityManager:
         from orchestrator.tools.spec import DeletionItem
         folder, prov = self._installed_pack(kind, pack_id)
         holder, markers = self._pack_knowledge(folder, prov)
-        what = f"the installed {kind} pack {prov.id} {prov.version} with its files and provenance"
+        what = say("listed.pack.what", kind=kind, id=prov.id, version=prov.version)
         if holder is not None:
             if rag_manager is None and hasattr(self.framework, "get_component"):
                 rag_manager = self.framework.get_component("rag_manager")
             if rag_manager is None or not callable(getattr(rag_manager, "holding", None)):
-                raise PackError(f"The knowledge base is off, so the excerpts of {kind} pack {prov.id} could not be "
-                                "removed with it; switch the knowledge base on first.")
+                raise PackError(say("packs.base.off", kind=kind, id=prov.id))
             try:
                 held = rag_manager.holding(holder)
             except Exception as e:  # noqa: BLE001 - the knowledge base's own words can name its folder
-                raise PackError(f"The knowledge base cannot be read now ({type(e).__name__}); nothing is "
-                                "uninstalled.") from None
-            what += (f"; its {held['alone']} excerpt(s) of {held['alone_pages']} page(s) that only it holds leave "
-                     f"the knowledge base, {held['shared']} excerpt(s) another pack or your own crawl also holds "
-                     "stay")
-        items = [DeletionItem(kind="pack", speaking_name=f"{kind} pack {prov.id} {prov.version}",
-                              full_path=str(folder), file_name=folder.name, size_bytes=tree_size(folder),
-                              what=what[:300])]
-        items += [DeletionItem(kind="pack", speaking_name=f"import note of {kind} pack {prov.id} ({m.suffix[1:]})",
+                raise PackError(say("packs.base.unread", why=type(e).__name__)) from None
+            what = say("listed.pack.held", text=what, alone=held["alone"], pages=held["alone_pages"],
+                       shared=held["shared"])
+        items = [DeletionItem(kind="pack",
+                              speaking_name=say("listed.pack", kind=kind, id=prov.id, version=prov.version),
+                              full_path=str(folder), file_name=folder.name, size_bytes=tree_size(folder), what=what)]
+        items += [DeletionItem(kind="pack",
+                               speaking_name=say("listed.pack.note", kind=kind, id=prov.id, note=m.suffix[1:]),
                                full_path=str(m), file_name=m.name, size_bytes=tree_size(m),
-                               what="the note that its pages are in the knowledge base")
+                               what=say("listed.pack.note.what"))
                   for m in markers]
         return plan_of(items, tuple(mode_offered))
 
@@ -1662,11 +1650,11 @@ class CommunityManager:
             current = self.uninstall_plan(kind, pack_id, rag_manager, accepted.plan.mode_offered)
         except PackError:
             current = None
-        require_same(accepted, current, f"the list of what uninstalling {kind} pack {pack_id} deletes")
+        require_same(accepted, current, say("listed.list.pack", kind=kind, id=pack_id))
         if accepted.mode == "trash" and trash is None:
-            raise RuntimeError("The trash is not available; nothing was uninstalled.")
+            raise RuntimeError(say("packs.un.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so nothing was uninstalled.")
+            raise RuntimeError(say("packs.un.no_audit"))
         folder, prov = self._installed_pack(kind, pack_id)
         holder, _markers = self._pack_knowledge(folder, prov)
         try:
@@ -1677,7 +1665,7 @@ class CommunityManager:
                                                              else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the uninstall; nothing was uninstalled.") from None
+            raise RuntimeError(say("packs.un.unrecorded")) from None
         result = DeletionResult()
         root = self._install_root(kind)
         for item in accepted.plan.items:
@@ -1695,16 +1683,16 @@ class CommunityManager:
                         continue   # something stays: kept, with its paths for the person
                     result.freed_bytes += item.size_bytes
             except Exception as e:  # noqa: BLE001 - that item stays and is reported
-                result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else str(e)))
+                result.failed.append((item.speaking_name, type(e).__name__ if isinstance(e, OSError) else said_of(e)))
                 continue
             result.done.append(item.speaking_name)
         if holder is not None and not folder.exists():   # the pack is gone: its hold on its excerpts goes too
             if rag_manager is None:
-                result.failed.append((f"the excerpts of {kind} pack {prov.id}",
-                                      "not removed: the knowledge base is not available"))
+                result.failed.append((say("packs.excerpts", kind=kind, id=prov.id),
+                                      say("packs.excerpts.no_base")))
             elif not rag_manager.release_holder(holder):
-                result.failed.append((f"the excerpts of {kind} pack {prov.id}",
-                                      "not removed: the knowledge base could not be written"))
+                result.failed.append((say("packs.excerpts", kind=kind, id=prov.id),
+                                      say("packs.excerpts.unwritten")))
             else:
                 # the pack's import notes may come back from the trash with it: this note makes the next import
                 # store its pages again, since they left the knowledge base now
@@ -1734,12 +1722,12 @@ class CommunityManager:
         results = []
         for folder, prov in self.installed():
             trust, reason = trust_of_folder(folder, index)
-            problems = [f"revoked: {reason}"] if trust == TrustLevel.REVOKED else []
+            problems: List[str] = [say("packs.is_revoked", why=reason)] if trust == TrustLevel.REVOKED else []
             try:
                 if not prov.installed_unchanged(tree_sha256(folder)):
-                    problems.append(CHANGED)
+                    problems.append(say(CHANGED))
             except PackError as e:
-                problems.append(str(e))
+                problems.append(said_of(e))
             if prov.kind in ("knowledge", "target"):   # its licence texts and NOTICE (pack_licences.check)
                 problems += self._check_licence_files(folder, prov.kind, [])
             results.append((folder, prov, trust, problems))
@@ -1761,12 +1749,14 @@ class CommunityManager:
                     continue  # a canonical licence text is checked byte for byte instead (_check_licence_files)
                 text = file.read_text(encoding="utf-8", errors="replace")
                 if scrub(text, words=contents.manifest.kind != "knowledge") != text:
-                    problems.append(f"{rel}: contains personal data the privacy scrub would remove")
+                    problems.append(say("packs.file.personal", file=rel))
                 elif contents.manifest.kind != "knowledge":
                     private = export_review.findings(text)
                     if private:
-                        problems.append(f"{rel}: contains data that is private to the computer it came from "
-                                        f"({', '.join(export_review.kinds(private))}), line {private[0].line}")
+                        what = sorted({f.kind for f in private})
+                        problems.append(say("packs.file.private", file=rel, line=private[0].line,
+                                            kinds=joined((say(f"packs.private.{kind}") for kind in what),
+                                                         by="comma")))
             return contents.manifest, problems
         finally:
             remove_tree(work)
@@ -1791,11 +1781,11 @@ class CommunityManager:
         in with its full text only where its licence allows it (share_pages; the result lists every page). A knowledge
         pack names the topic or the target its pages belong to (exactly one; a target must exist here)."""
         if kind not in KINDS:
-            raise PackError(f"Unknown pack kind {kind!r}.")
+            raise PackError(say("packs.kind.unknown", kind=repr(kind)))
         if kind == "knowledge":
             topic, target = self._knowledge_choice(topic, target)
         elif topic or target:
-            raise PackError(f"Only a knowledge pack names a topic or target, not a {kind} pack.")
+            raise PackError(say("packs.belongs.kind", kind=kind))
         license = license or ("NOASSERTION" if kind == "knowledge" else "MIT")
         out_dir = ensure_directory(Path(out_dir) if out_dir else self.contributions_dir)
         staging = Path(tempfile.mkdtemp(prefix=".export-", dir=out_dir))
@@ -1813,24 +1803,22 @@ class CommunityManager:
                 pack_id = pack_id or f"knowledge-{datetime.now():%Y%m%d}"
                 pages, left_out, shares = self.knowledge_share(root_urls)
                 if left_out:
-                    notes.append(f"{left_out} page(s) imported from installed community knowledge packs were left "
-                                 "out; they are shared by their authors already")
+                    notes.append(say("packs.note.left_out", count=left_out))
                 if not pages:
-                    raise PackError("The knowledge base has nothing to export.")
+                    raise PackError(say("packs.base.nothing"))
                 (root / KNOWLEDGE_FILE).write_text(json.dumps(pages, indent=2), encoding="utf-8")
                 files = pack_licences.write(root, pages)
                 texts += files.texts
-                notes.append("every page keeps its source address; the pages stay under their owners' terms")
+                notes.append(say("packs.note.sources"))
                 notes.append(share_counts(shares))
                 notes += files.notes()
-                notes.append(f"its pages belong to the {'target' if target else 'topic'} {target or topic}: a "
-                             "recipient finds them under it")
+                notes.append(say("packs.note.belongs", group=belongs_text(kind, topic, target)))
             changes = self._scrub_tree(root, review=kind != "knowledge", accept=accept_proposals)
             manifest = build_manifest(root, kind=kind, id=pack_id, version=version, author=author, license=license,
                                       topic=topic, target=target)
             problems = self._validate(manifest, root, notes, exporting=True)
             if problems:
-                raise PackError("The pack would be rejected:\n- " + "\n- ".join(problems[:20]))
+                raise PackError(say("packs.would_reject", problems=bullets(problems[:20])))
             from orchestrator.Core.person_keys import user_keys
             key = user_keys(self._secrets()).signing_key()   # the vault's, or the one in the store service
             signature = sign_manifest(manifest, key)
@@ -1852,32 +1840,29 @@ class CommunityManager:
         guide; its id and version from block.yml."""
         from orchestrator.runtime.bundle.blocks import BLOCK_FILE, GUIDE_FILE, BlockError, parse_block
         if block_id not in self.exportable_blocks():
-            raise PackError(f"No block of your own named '{block_id}' in {self.blocks_dir} (an installed block pack is "
-                            "shared by its author already).")
+            raise PackError(say("packs.block.unknown", id=block_id, folder=self.blocks_dir))
         folder = self.blocks_dir / block_id
         try:
             block = parse_block((folder / BLOCK_FILE).read_text(encoding="utf-8"), folder)
         except (BlockError, OSError, UnicodeDecodeError) as e:
-            raise PackError(f"The block {block_id} cannot be exported: {e}") from None
+            raise PackError(say("packs.block.failed", id=block_id, why=said_of(e))) from None
         for name in (BLOCK_FILE, GUIDE_FILE):
             if (folder / name).is_file():
                 shutil.copy2(folder / name, root / name, follow_symlinks=False)
-        notes.append("a block holds no program and no model: its guide names what the person picks for it")
+        notes.append(say("packs.note.block"))
         return block.id, block.version
 
     def _stage_target(self, target_id: str, root: Path, notes: List[str], shares: List[PageShare],
                       texts: List[pack_licences.IncludedText]) -> Tuple[str, str]:
         folder = self._target_folder(target_id) if re.fullmatch(ID_PATTERN, target_id) else None
         if folder is None:
-            raise PackError(f"Target '{target_id}' not found in {self.targets_dir}.")
+            raise PackError(say("packs.target.unknown", target=target_id, folder=self.targets_dir))
         prov = read_provenance(folder)
         if prov is not None:  # re-signing it would replace its author and licence with yours
-            raise PackError(f"Target {folder.name} is {prov.author}'s community pack (from {prov.source}) and is "
-                            "shared already; a target of your own made from it keeps its author and licence.")
+            raise PackError(say("packs.target.foreign", target=folder.name, author=prov.author, source=prov.source))
         self._own_runner_note(folder, notes)
         if (folder / "knowledge").is_dir():
-            notes.append("knowledge/ holds pages from the web: each keeps its source address, and the pack licence "
-                         "does not cover them")
+            notes.append(say("packs.note.web"))
         for rel, path in list_files(folder):  # links and special files are refused
             dest = root.joinpath(*rel.split("/"))
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1908,19 +1893,18 @@ class CommunityManager:
             stale = [f"{folder.relative_to(root).as_posix()}/{name}" for name in
                      (licence_texts.NOTICE_NAME, licence_texts.LICENSES_DIR) if (folder / name).exists()]
             if remove_tree(folder / licence_texts.LICENSES_DIR):
-                raise PackError(f"{folder.relative_to(root).as_posix()}/{licence_texts.LICENSES_DIR} could not be "
-                                "removed from the export's copy; the export stops so no stale licence file goes out.")
+                raise PackError(say("packs.export.stale", folder=folder.relative_to(root).as_posix(),
+                                    name=licence_texts.LICENSES_DIR))
             (folder / licence_texts.NOTICE_NAME).unlink(missing_ok=True)
             if stale:
-                notes.append(f"{' and '.join(stale)} left out: there is no knowledge snapshot ({KNOWLEDGE_SNAPSHOT}) "
-                             "they belong to")
+                notes.append(say("packs.note.stale", names=", ".join(stale), snapshot=KNOWLEDGE_SNAPSHOT))
             return [], []
         try:
             entries = json.loads(snapshot.read_text(encoding="utf-8"))
         except (OSError, ValueError, UnicodeDecodeError):
-            raise PackError(f"{KNOWLEDGE_SNAPSHOT} cannot be read; repair or remove it before the export.") from None
+            raise PackError(say("packs.snapshot.unread", file=KNOWLEDGE_SNAPSHOT)) from None
         if not isinstance(entries, list):
-            raise PackError(f"{KNOWLEDGE_SNAPSHOT} is not a list of pages; repair or remove it before the export.")
+            raise PackError(say("packs.snapshot.no_list", file=KNOWLEDGE_SNAPSHOT))
         pages, shares = share_pages(e for e in entries if isinstance(e, dict))
         text = json.dumps(pages, indent=2)
         if text != snapshot.read_text(encoding="utf-8"):
@@ -1928,12 +1912,12 @@ class CommunityManager:
         # The staged copy's licence files are made anew (the folder's own copy of them may be older than the rule);
         # only the export's temporary copy is changed, never the target folder.
         if remove_tree(folder / licence_texts.LICENSES_DIR):
-            raise PackError(f"{folder.relative_to(root).as_posix()}/{licence_texts.LICENSES_DIR} could not be "
-                            "removed from the export's copy; the export stops so no stale licence file goes out.")
+            raise PackError(say("packs.export.stale", folder=folder.relative_to(root).as_posix(),
+                                    name=licence_texts.LICENSES_DIR))
         (folder / licence_texts.NOTICE_NAME).unlink(missing_ok=True)
         files = pack_licences.write(folder, pages, prefix=f"{folder.relative_to(root).as_posix()}/")
-        notes.append(f"{KNOWLEDGE_SNAPSHOT}: {share_counts(shares)}")
-        notes += [f"{KNOWLEDGE_SNAPSHOT}: {note}" for note in files.notes()]
+        notes.append(say("packs.file", file=KNOWLEDGE_SNAPSHOT, why=share_counts(shares)))
+        notes += [say("packs.file", file=KNOWLEDGE_SNAPSHOT, why=note) for note in files.notes()]
         return shares, files.texts
 
     def _stage_recipe(self, build_info: Path, root: Path, author: str, model_license: str,
@@ -1944,7 +1928,7 @@ class CommunityManager:
             # with the build's optimization level (format 2), else format 1 as before
             recipe = recipe_optimization.from_build_info(info, author=author, license=model_license)
         except (OSError, ValueError, ValidationError) as e:
-            raise PackError(f"No recipe from {build_info}: {e}") from None
+            raise PackError(say("packs.recipe.failed", file=build_info, why=said_of(e))) from None
         folder = self._target_folder(recipe.target.id)
         if folder is not None and read_provenance(folder) is None:
             try:
@@ -1953,8 +1937,8 @@ class CommunityManager:
             except (OSError, yaml.YAMLError, AttributeError):
                 official = False
             if not official:
-                notes.append(f"target {recipe.target.id} is your own: export it too (zoo export target "
-                             f"{recipe.target.id}), or others cannot build this recipe")
+                notes.append(say("packs.note.own_target", target=recipe.target.id,
+                                 command=f"zoo export target {recipe.target.id}"))
         (root / RECIPE_FILE).write_text(recipe.to_yaml(), encoding="utf-8")
         return recipe.id
 
@@ -1976,7 +1960,7 @@ class CommunityManager:
                     raise UnicodeDecodeError("utf-8", data, 0, 1, "NUL byte")
                 text = data.decode("utf-8")
             except UnicodeDecodeError:
-                raise PackError(f"{rel} is a binary file; packs carry text only.") from None
+                raise PackError(say("packs.file.binary", file=rel)) from None
             cleaned = scrub(text, words=review)   # a script or file of a pack gets shell-safe words
             if review:
                 cleaned = export_review.certain(cleaned)
@@ -2037,9 +2021,8 @@ class CommunityManager:
             except PackError:
                 unchanged = False
             if not unchanged:
-                waiting[_folder_key(item.folder)] = (f"{item.label}: its files changed since it was installed, so it "
-                                                     "is not imported (the check of the installed packs shows it): "
-                                                     f"{changed_text(item.provenance)}")
+                waiting[_folder_key(item.folder)] = say("packs.sync.changed", pack=item.label,
+                                                        why=changed_text(item.provenance))
                 continue
             pending.append(item)
         # A pack that cannot be imported yet stays pending and is tried again at every start: its snapshot is taken
@@ -2050,8 +2033,7 @@ class CommunityManager:
         if pending and not self._service_answers(rag_manager):
             # the knowledge base is in llmcf-store and the service does not run: the packs stay pending and are
             # imported at the next start, instead of each request waiting for it (DESIGN round 155)
-            self.last_sync_problem = ("The store service llmcf-store does not answer; the knowledge packs are "
-                                      "imported once it does (at the next start).")
+            self.last_sync_problem = (say("packs.sync.no_service"))
             self.logger.warning(f"Knowledge packs not imported: {self.last_sync_problem}")
             return 0
         if fresh and callable(getattr(rag_manager, "create_snapshot", None)):
@@ -2060,7 +2042,7 @@ class CommunityManager:
                 self.last_sync_snapshot = rag_manager.create_snapshot(f"pre_pack_{int(time.time())}",
                                                                       "a knowledge pack is imported")
             except SnapshotNoRoom as e:  # no snapshot, no import: there is no "continue anyway"
-                self.last_sync_problem, self.last_sync_no_room = str(e), True
+                self.last_sync_problem, self.last_sync_no_room = said_of(e), True
                 self.logger.warning(f"Knowledge packs not imported: {e}")
                 return 0
             for mark, stamp in fresh:
@@ -2080,10 +2062,10 @@ class CommunityManager:
                 item.marker.write_text(datetime.now().isoformat(), encoding="utf-8")
                 self._released_note(item.origin).unlink(missing_ok=True)
             except Exception as e:  # noqa: BLE001 - one pack never stops the others; the person reads why
-                waiting[_folder_key(item.folder)] = f"{item.label}: not imported ({redact_secrets(str(e))[:300]})"
+                waiting[_folder_key(item.folder)] = say("packs.sync.failed", pack=item.label, why=redacted(said_of(e)))
                 self.logger.error(f"Knowledge import failed for {item.label}: {e}")
         if waiting:
-            self.last_sync_problem = "; ".join(waiting.values())
+            self.last_sync_problem = joined(waiting.values(), by="semicolon")
             self.logger.warning(f"Knowledge packs not imported: {self.last_sync_problem}")
         return imported_count
 
@@ -2115,7 +2097,7 @@ class CommunityManager:
                 pages, size = int(counts.get("pages") or 0), 0
             scope, name = next(iter(item.tags.items()))
             found.append(UntaggedImport(item.label, item.folder, int(counts["excerpts"]), pages, size,
-                                        f"{scope} {name}"))
+                                        say(f"sources.topic.{scope}", name=name)))
         return found
 
     def import_again(self, folder: Path, rag_manager=None) -> int:
@@ -2128,15 +2110,15 @@ class CommunityManager:
         item = next((i for i in self._knowledge_imports() if _folder_key(i.folder) == _folder_key(Path(folder))),
                     None)
         if item is None:
-            raise PackError(f"{folder} is no installed pack with knowledge any more.")
+            raise PackError(say("packs.sync.gone", folder=folder))
         if not rag_manager:
-            raise PackError("The knowledge base is off or not open, so nothing was imported.")
+            raise PackError(say("packs.sync.off"))
         for mark in (item.marker, item.marker.with_suffix(".snapshotted")):
             mark.unlink(missing_ok=True)   # the import then takes its snapshot first, as for a new pack
         pages = self.sync_knowledge_base(rag_manager)
         if not item.marker.exists():   # not finished: it stays pending and is tried again at the next start
             raise PackError(self.last_sync_waiting.get(_folder_key(item.folder)) or self.last_sync_problem
-                            or f"{item.label} was not imported again")
+                            or say("packs.sync.not_again", pack=item.label))
         return pages
 
     def _knowledge_imports(self) -> List[_KnowledgeImport]:
@@ -2157,7 +2139,8 @@ class CommunityManager:
                 parts = prov.source[len(LOOSE_SOURCE):].split("/")
                 old = parts[0] if len(parts) == 1 or (len(parts) == 2 and parts[1] == KNOWLEDGE_FILE) else ""
                 legacy = (old,) if old and old.casefold() not in names and not old.startswith(TARGET_ORIGIN) else ()
-            items.append(_KnowledgeImport(f"knowledge pack {folder.name}", folder / KNOWLEDGE_FILE, folder,
+            items.append(_KnowledgeImport(say("packs.label.knowledge", name=folder.name),
+                                          folder / KNOWLEDGE_FILE, folder,
                                           prov.content_sha256, self.knowledge_dir / f"{folder.name}.imported",
                                           folder.name, {scope: name}, legacy, prov))
         for folder in [f for root in self._target_roots() if root.is_dir() for f in sorted(root.iterdir())]:
@@ -2165,7 +2148,7 @@ class CommunityManager:
             snapshot = folder / KNOWLEDGE_SNAPSHOT
             if prov is None or prov.kind != "target" or not snapshot.is_file() or snapshot.is_symlink():
                 continue
-            items.append(_KnowledgeImport(f"the knowledge of target pack {folder.name}", snapshot, folder,
+            items.append(_KnowledgeImport(say("packs.label.target", name=folder.name), snapshot, folder,
                                           prov.content_sha256,
                                           self.knowledge_dir / TARGET_MARKERS / f"{folder.name}.imported",
                                           f"{TARGET_ORIGIN}{folder.name}", {"target": folder.name}, (), prov))
@@ -2180,7 +2163,7 @@ class CommunityManager:
         self.logger.info(f"Importing {item.label}...")
         data = json.loads(item.file.read_text(encoding="utf-8"))
         if not isinstance(data, list):
-            return 0, f"{item.label}: not a list of pages"
+            return 0, say("packs.sync.no_list", pack=item.label)
         imported = failed = 0
         for entry in data:
             if not isinstance(entry, dict):
@@ -2195,15 +2178,13 @@ class CommunityManager:
         if failed:  # importing again updates the pages already stored in place
             self.logger.warning(f"{item.label}: {failed} page(s) not imported; trying again when the knowledge base "
                                 "starts next time.")
-            return imported, (f"{item.label}: {failed} page(s) not imported yet; tried again when the knowledge base "
-                              "starts next time")
+            return imported, say("packs.sync.some", pack=item.label, count=failed)
         remove = getattr(rag_manager, "remove_pack_leftovers", None)
         released: set = set()
         if callable(remove):
             for origin in (item.origin, *item.legacy_origins):
                 if remove(origin, item.expected) is False:
-                    return imported, (f"{item.label}: the excerpts of its older version could not be removed yet; "
-                                      "tried again when the knowledge base starts next time")
+                    return imported, say("packs.sync.older", pack=item.label)
                 released |= set(getattr(rag_manager, "last_released", None) or ())
         self._reimport_shared(rag_manager, released, item.origin)
         return imported, ""
@@ -2317,24 +2298,22 @@ def submit_contribution(path: Path, repo: str, kind: str, *, runner: Callable = 
     forks for you. The framework never sees a token. Returns what happened."""
     path = Path(path)
     if not REPO_RE.fullmatch(str(repo or "")):
-        raise PackError("No community repository is configured (setting community_repo, owner/name); the pack is "
-                        f"ready at {path}.")
+        raise PackError(say("packs.pr.unset", path=path))
     if kind not in KINDS:
-        raise PackError(f"Unknown pack kind {kind!r}.")
+        raise PackError(say("packs.kind.unknown", kind=repr(kind)))
     upload = f"https://github.com/{repo}/upload/main/contributions/{kind}"
     gh, git = which("gh"), which("git")
-    note = ""
+    note: str = ""
     if gh and git:
         try:
             if runner([gh, "auth", "status"], capture_output=True, text=True, timeout=60,
                       stdin=subprocess.DEVNULL).returncode == 0:
                 return _submit_with_gh(path, repo, kind, gh, git, runner)
-            note = "The GitHub CLI is not logged in ('gh auth login'). "
+            note = say("packs.pr.login", command="gh auth login")
         except (subprocess.SubprocessError, OSError) as e:
-            note = f"The GitHub CLI could not open the pull request ({tool_error_detail(e)}). "
+            note = say("packs.pr.failed", why=tool_error_detail(e))
     opener(upload)
-    return (f"{note}Opened {upload} in your browser: drop {path.name} (in {path.parent}) onto the page and "
-            "propose the change; GitHub forks the repository for you.")
+    return joined((note, say("packs.pr.browser", url=upload, file=path.name, folder=path.parent)))
 
 
 def _submit_with_gh(path: Path, repo: str, kind: str, gh: str, git: str, runner: Callable) -> str:
@@ -2361,6 +2340,6 @@ def _submit_with_gh(path: Path, repo: str, kind: str, gh: str, git: str, runner:
                 "applied). Please review.")
         pr = run([gh, "pr", "create", "--repo", repo, "--head", f"{login}:{branch}", "--title",
                   f"Add {kind} pack {path.stem}", "--body", body], cwd=clone)
-        return f"Pull request opened: {pr.stdout.strip()}"
+        return say("packs.pr.opened", url=pr.stdout.strip())
     finally:
         remove_tree(work)

@@ -633,7 +633,7 @@ def test_check_installed_packs_finds_a_changed_pack(qapp, world, monkeypatch):
         summary, rows = shown[0]
         assert summary == ui_text("zoo.verify.summary", "de", n=1, bad=1)
         assert rows[0][:4] == ["target", "demo-board", "1.2.0", str(folder)]
-        assert "changed since it was installed" in rows[0][4]
+        assert "seit der Installation geändert" in rows[0][4]
     finally:
         hub.close()
 

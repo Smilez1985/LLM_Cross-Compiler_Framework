@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from orchestrator.tools.grants import Grant
 from orchestrator.tools.signing import SIGNATURE_FIELD, RevisionAnchor, SignatureError, sign, verify
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import joined, redacted, said_of, say
 
 
 class ToolTier(str, Enum):
@@ -251,20 +252,21 @@ class ToolPolicy(BaseModel):
         caller = caller or ""
         who = owner or caller
         if tier == ToolTier.FORBIDDEN:
-            return Decision.DENY, "tools in the forbidden tier never run"
+            return Decision.DENY, say("access.policy.why.forbidden")
         section = self.section(caller)
         if section is None:
             if tier != ToolTier.READ:
-                return Decision.DENY, "a new token may only read until you set its permissions"
+                return Decision.DENY, say("access.policy.why.new_token")
             # Never looser than the shared setting for this tool or the tool's own default (an optional read tool
             # that starts as "deny" stays denied for a token too).
             shared = self.overrides.get(name, self.tiers.get(ToolTier.READ, Decision.ALLOW))
             default = _rule(getattr(spec, "default_decision", None), inp, who, Decision.ASK)
-            decision, why = stricter(shared, default) if default is not None else shared, "a new token may read"
+            decision = stricter(shared, default) if default is not None else shared
+            why = say("access.policy.why.token_reads")
             if decision != shared:
-                why += "; the tool's own default"
+                why = joined((why, say("access.policy.why.default")), by="semicolon")
             elif name in self.overrides:
-                why += "; your shared setting for this tool"
+                why = joined((why, say("access.policy.why.shared")), by="semicolon")
             decision, why = _renamed_setting(name, self.overrides, decision, why)
         else:
             tiers, overrides, _ = section
@@ -275,24 +277,24 @@ class ToolPolicy(BaseModel):
             tier_decision = tiers.get(tier, Decision.ASK)
             default = _rule(getattr(spec, "default_decision", None), inp, who, Decision.ASK)
             if name in overrides:
-                decision, why = overrides[name], "your setting for this tool"
+                decision, why = overrides[name], say("access.policy.why.yours")
             elif default is not None and tier_decision == Decision.DENY:
-                decision, why = Decision.DENY, f"you denied the tier {tier.value}"
+                decision, why = Decision.DENY, say("access.policy.why.denied", tier=tier.value)
             elif default is not None:
-                decision, why = default, "the tool's own default"
+                decision, why = default, say("access.policy.why.default")
             elif self.reviewed_tool(caller, name):
-                decision, why = tier_decision, f"your setting for the tier {tier.value}"
+                decision, why = tier_decision, say("access.policy.why.tier", tier=tier.value)
             else:
                 recommended = RECOMMENDED_TIERS.get(tier, Decision.ASK)
                 decision = stricter(tier_decision, recommended)
-                why = (f"new tool: the recommended setting for {tier.value} until you review it"
-                       if decision != tier_decision else f"your setting for the tier {tier.value}")
+                why = say("access.policy.why.new_tool" if decision != tier_decision else "access.policy.why.tier",
+                          tier=tier.value)
             decision, why = _renamed_setting(name, overrides, decision, why)
         cap = (_rule(getattr(spec, "max_decision", None), inp, who, Decision.DENY)
                or TIER_CAPS.get(tier, Decision.ASK))
         capped = stricter(decision, cap)
         if capped != decision:
-            why += f"; capped at {capped.value} for this tool"
+            why = joined((why, say("access.policy.why.capped", decision=capped.value)), by="semicolon")
         return capped, why
 
 
@@ -301,7 +303,7 @@ def _renamed_setting(name: str, overrides: Dict[str, Decision], decision: Decisi
     for other in renamed_names(name):
         setting = overrides.get(other)
         if setting is not None and stricter(decision, setting) != decision:
-            decision, why = setting, f"your setting for {other} (another name of this tool)"
+            decision, why = setting, say("access.policy.why.renamed", name=other)
     return decision, why
 
 
@@ -313,6 +315,7 @@ def restrictive_policy() -> ToolPolicy:
 
 # --- a person's change to one caller's permissions (the CLI's `tools permissions` and the GUI's Tool Permissions) ---
 
+SET_UP = "'llm-cli tools permissions'"   # how a person sets the permissions up at a terminal
 PERSON_CALLERS = (CALLER_DITTO, CALLER_MCP, CALLER_EXPERT)   # callers with permissions of their own (besides tokens)
 SECTION_FIELDS = ("tiers", "overrides", "reviewed", "framework_only")
 
@@ -474,18 +477,15 @@ class PolicyStore:
         except FileNotFoundError as e:
             if os.path.lexists(self.path):
                 # A link whose target is gone (moved folder, unmounted drive): the stored choice is unknown.
-                return restrictive_policy(), (f"{self.path} is a link to a missing file ({e}); all tools are "
-                                              "denied until it is back."), None
+                return restrictive_policy(), say("access.policy.link", path=self.path, why=e), None
             if anchored:
                 # The framework saved permissions here before: the defaults could be looser than what was chosen.
-                return restrictive_policy(), (f"{self.path} was removed after the framework had saved revision "
-                                              f"{anchored} of it; all tools are denied until you set the "
-                                              "permissions up again with 'llm-cli tools permissions' or in the GUI "
-                                              "(Tool Permissions)."), None
+                return restrictive_policy(), say("access.policy.removed", path=self.path, revision=anchored,
+                                                command=SET_UP), None
             return ToolPolicy(), None, None
         except OSError as e:
             # Unreadable right now (permissions, too many open files): deny everything for this call.
-            return restrictive_policy(), f"{self.path} cannot be read ({e}); all tools are denied until it can.", None
+            return restrictive_policy(), say("access.policy.unreadable", path=self.path, why=e), None
         except ValueError as e:  # not UTF-8
             return self._damaged(e)
         try:
@@ -502,18 +502,15 @@ class PolicyStore:
             verify(self.KIND, data, self.key, self.refuse_unkeyed)
         except SignatureError as e:
             self._keep_copy()
-            return restrictive_policy(), (f"{self.path} cannot be trusted: {e}. All tools are denied. A copy was "
-                                          f"kept as {self.path.name}.bad; set the permissions up again with "
-                                          "'llm-cli tools permissions' or in the GUI (Tool Permissions)."), \
+            return restrictive_policy(), say("access.policy.untrusted", path=self.path, why=said_of(e),
+                                            copy=f"{self.path.name}.bad", command=SET_UP), \
                 policy.revision
         if policy.revision < anchored:
             # Genuinely signed, but older than what the framework saved last: put back to undo a later change.
             self._keep_copy()
-            return restrictive_policy(), (f"{self.path} cannot be trusted: it is an older copy (revision "
-                                          f"{policy.revision}; the framework saved revision {anchored} last). All "
-                                          f"tools are denied. A copy was kept as {self.path.name}.bad; set the "
-                                          "permissions up again with 'llm-cli tools permissions' or in the GUI "
-                                          "(Tool Permissions)."), policy.revision
+            return restrictive_policy(), say("access.policy.older", path=self.path, revision=policy.revision,
+                                            saved=anchored, copy=f"{self.path.name}.bad", command=SET_UP), \
+                policy.revision
         if not anchored and self.anchor is not None:  # no revision kept for this home yet: from now on this one
             self.anchor.adopt(self.path, policy.revision)
         return policy, None, policy.revision
@@ -525,8 +522,8 @@ class PolicyStore:
     def _damaged(self, error: Exception) -> Tuple[ToolPolicy, str, None]:
         self._keep_copy()
         first = (str(error).splitlines() or [type(error).__name__])[0][:200]
-        return restrictive_policy(), (f"{self.path} is damaged ({first}); all tools are denied. A copy was kept as "
-                                      f"{self.path.name}.bad; set the permissions up again."), None
+        return restrictive_policy(), say("access.policy.damaged", path=self.path, why=first,
+                                        copy=f"{self.path.name}.bad"), None
 
     @property
     def damaged(self) -> bool:
@@ -582,8 +579,7 @@ class PolicyStore:
         stored = problem is None and os.path.lexists(self.path)  # a usable stored file to compare with
         if stored and policy.revision != before.revision:
             raise PolicyConflict(
-                f"The tool permissions were changed elsewhere (now revision {before.revision}; this change was based "
-                f"on revision {policy.revision}). Nothing was saved: open them again and repeat the change.")
+                say("access.policy.conflict", now=before.revision, based=policy.revision))
         revision = max(stored_revision or 0, policy.revision, self._anchored()) + 1
         policy = policy.model_copy(update={"updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                                            "revision": revision})
@@ -619,6 +615,5 @@ class PolicyStore:
                               arguments={"revision": revision, "changes": changes}, approved=True,
                               detail="; ".join(changes))
         except Exception as e:
-            from orchestrator.utils.helpers import redact_secrets
-            raise PolicyStoreError(f"The audit log cannot record the change ({redact_secrets(str(e))}); the tool "
-                                   "permissions were not changed. Run 'llmcf mojo' to find the cause.") from None
+            raise PolicyStoreError(say("access.policy.audit", why=redacted(said_of(e)),
+                                       command="'llmcf mojo'")) from None

@@ -91,7 +91,7 @@ def test_a_later_format_is_refused_naming_the_version_it_needs(tmp_path, version
         read_recipe(tmp_path)
     assert f"format {version}" in str(e.value) and "a framework version newer than llmcf" in str(e.value)
     assert "Update the framework" in str(e.value) and "formats 1, 2, 3" in str(e.value)
-    assert FORMAT_NEEDS[2] == "llmcf 3.4.0 or later" and FORMAT_NEEDS[3] == "llmcf 3.4.0 or later"
+    assert FORMAT_NEEDS[1] == "" and FORMAT_NEEDS[2] == FORMAT_NEEDS[3] == "3.4.0", "the first version that reads it"
     (tmp_path / "recipe.yml").write_text(json.dumps(recipe_data(schema_version="x")), encoding="utf-8")
     with pytest.raises(RecipeFormatError) as e:
         read_recipe(tmp_path)

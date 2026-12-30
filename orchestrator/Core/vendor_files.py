@@ -139,8 +139,8 @@ def find(folder: Path, name: str) -> VendorEntry:
     for entry in entries(folder):
         if entry.file.name == name:
             return entry
-    names = ", ".join(e.file.name for e in entries(folder)) or "none"
-    raise VendorProblem(f"{Path(folder).name} names no vendor file {name!r} (it names: {names}).", "not_found")
+    names = ", ".join(e.file.name for e in entries(folder)) or say("vendor.none")
+    raise VendorProblem(say("vendor.unknown", target=Path(folder).name, name=repr(name), names=names), "not_found")
 
 
 # --- the person's store ------------------------------------------------------------------------------------------
@@ -200,16 +200,15 @@ class LicenceQuestion:
 
     def facts(self) -> List[str]:
         vf = self.entry.file
-        lines = [f"Vendor file {vf.name} of target {self.entry.target} (format {self.entry.format_id})"]
+        lines = [say("vendor.facts.file", name=vf.name, target=self.entry.target, format=self.entry.format_id)]
         if vf.purpose:
-            lines.append(f"For: {vf.purpose}")
-        lines.append(("The vendor's file: " if vf.direct else "The vendor's download page: ") + vf.url)
-        lines.append(f"Licence: {vf.licence_url}")
-        lines.append(f"Published sha256: {vf.sha256}" if vf.sha256 else
-                     "The vendor publishes no sha256: you confirm the file's own after downloading it.")
-        lines.append(f"In the build image at {vf.dest}" if vf.dest else "Only for the board (you install it there).")
-        lines.append("The framework never passes this file on: it stays in your own vendor store, never in a module, pack, "
-                     "package, preload or bundle.")
+            lines.append(say("vendor.facts.for", purpose=vf.purpose))
+        lines.append(say("vendor.facts.direct" if vf.direct else "vendor.facts.page", url=vf.url))
+        lines.append(say("vendor.facts.licence", url=vf.licence_url))
+        lines.append(say("vendor.facts.sha256", sha256=vf.sha256) if vf.sha256 else
+                     say("vendor.facts.no_sha256"))
+        lines.append(say("vendor.facts.dest", path=vf.dest) if vf.dest else say("vendor.facts.board"))
+        lines.append(say("vendor.facts.stays"))
         return lines
 
 
@@ -230,14 +229,12 @@ def licence_text(folder: Path, entry: VendorEntry, fetch_text: Optional[Callable
         try:
             text = fetch_text(vf.licence_url)
         except Exception as e:  # noqa: BLE001 - every failure means the same: no text to show
-            raise VendorProblem(f"The licence text of {vf.name} could not be read from {vf.licence_url}: {e}",
-                                "failed", "Read it on the vendor's page; without the text shown here nothing can "
-                                          "be accepted.") from None
+            raise VendorProblem(say("vendor.licence.unread", name=vf.name, url=vf.licence_url, why=said_of(e)),
+                                "failed", say("vendor.licence.unread.next")) from None
         if text and text.strip():
             return text
-    raise VendorProblem(f"The licence text of {vf.name} is not in the target folder and was not read from "
-                        f"{vf.licence_url}; without the text there is nothing to accept.", "needs_person",
-                        "Connect to the network (or switch offline mode off) and fetch it again.")
+    raise VendorProblem(say("vendor.licence.none", name=vf.name, url=vf.licence_url), "needs_person",
+                        say("vendor.licence.none.next"))
 
 
 def default_fetch_text(url: str) -> str:
@@ -258,18 +255,17 @@ def question(folder: Path, name: str, fetch_text: Optional[Callable[[str], str]]
     return LicenceQuestion(entry, text, _sha256_bytes(text.encode("utf-8")))
 
 
-def _person(actor: str, what: str) -> None:
+def _person(actor: str, refusal: str) -> None:
     if not is_person(actor):   # the person's own windows; an AI never accepts a licence
-        raise PermissionError(f"Only the person {what}, in the GUI or at a terminal; an AI never accepts a licence or "
-                              "fetches a file that may not be passed on.")
+        raise PermissionError(say(refusal))
 
 
 def accept(state_dir: Any, asked: LicenceQuestion, *, actor: str, accepted: bool) -> Dict[str, Any]:
     """Records the person's own yes to the licence text they were shown (actor gui or cli only). VendorProblem when
     the answer was no."""
-    _person(actor, "accepts a vendor's licence")
+    _person(actor, "vendor.person.accept")
     if not accepted:
-        raise VendorProblem(f"The licence of {asked.entry.file.name} was not accepted; nothing was fetched.",
+        raise VendorProblem(say("vendor.declined", name=asked.entry.file.name),
                             "needs_person")
     record = {"target": asked.entry.target, "name": asked.entry.file.name, "format": asked.entry.format_id,
               "licence_url": asked.entry.file.licence_url, "licence_sha256": asked.text_sha256, "channel": actor,
@@ -293,8 +289,7 @@ class StoredFile:
 
 def _needs_acceptance(state_dir: Any, entry: VendorEntry) -> None:
     if acceptance(state_dir, entry) is None:
-        raise VendorProblem(f"The licence of {entry.file.name} is not accepted yet; its text is shown first and your "
-                            "own yes accepts it.", "needs_person").with_steps(
+        raise VendorProblem(say("vendor.not_accepted", name=entry.file.name), "needs_person").with_steps(
             NextStep("build.vendor_fetch", {"target": entry.target, "name": entry.file.name}))
 
 
@@ -303,15 +298,13 @@ def _keep(state_dir: Any, entry: VendorEntry, part: Path, digest: str, size: int
     """The checked file `part` (in the store folder) under its sha256, or removed when it does not match."""
     from orchestrator.utils.atomic import remove_file
     vf = entry.file
-    problem = ""
+    problem: str = ""
     if vf.sha256 and digest != vf.sha256:
-        problem = (f"{vf.name}: its sha256 is {digest}, not the {vf.sha256} the target names; the file was not "
-                   "kept. Download it again from the vendor's page.")
+        problem = (say("vendor.wrong_sha256", name=vf.name, sha256=digest, wanted=vf.sha256))
     elif vf.size and size != vf.size:
-        problem = f"{vf.name}: it has {size} bytes, not the {vf.size} the target names; the file was not kept."
+        problem = say("vendor.wrong_size", name=vf.name, size=size, wanted=vf.size)
     elif not vf.sha256 and not (confirm_sha256 is not None and confirm_sha256(digest)):
-        problem = (f"{vf.name}: the vendor publishes no sha256, and you did not confirm the file's own ({digest}); "
-                   "the file was not kept.")
+        problem = (say("vendor.unconfirmed", name=vf.name, sha256=digest))
     if problem:
         remove_file(part)
         raise VendorProblem(problem, "mismatch")
@@ -323,19 +316,19 @@ def _keep(state_dir: Any, entry: VendorEntry, part: Path, digest: str, size: int
     index[entry.key] = {"sha256": digest, "size": size, "added": _now(), "channel": actor,
                         "confirmed_by_person": not bool(vf.sha256)}
     _write_json(store_dir(state_dir) / INDEX, index)
-    return StoredFile(vf.name, digest, size, dest, [f"{vf.name} is in your vendor store (sha256 {digest})."])
+    return StoredFile(vf.name, digest, size, dest, [say("vendor.kept", name=vf.name, sha256=digest)])
 
 
 def add_file(state_dir: Any, folder: Path, name: str, path: Path, *, actor: str,
              confirm_sha256: Optional[Callable[[str], bool]] = None) -> StoredFile:
     """Takes the file the person downloaded into their vendor store, after the licence was accepted: copied, its
     sha256 checked (a mismatch is refused and nothing is kept)."""
-    _person(actor, "gives a vendor file")
+    _person(actor, "vendor.person.give")
     entry = find(folder, name)
     _needs_acceptance(state_dir, entry)
     source = Path(path)
     if not source.is_file():
-        raise VendorProblem(f"{source.name} is not a file.", "invalid_value")
+        raise VendorProblem(say("vendor.no_file", name=source.name), "invalid_value")
     folder_store = store_dir(state_dir)
     folder_store.mkdir(parents=True, exist_ok=True)
     import secrets
@@ -355,12 +348,11 @@ def download(state_dir: Any, folder: Path, name: str, *, actor: str, downloader:
              progress: Any = None) -> StoredFile:
     """llmcf downloads the file itself: only when the variables mark its address as the file (`direct`, pinned by
     sha256 and size) and after the licence was accepted; otherwise the person downloads it on the vendor's page."""
-    _person(actor, "lets the framework download a vendor file")
+    _person(actor, "vendor.person.download")
     entry = find(folder, name)
     vf = entry.file
     if not vf.direct:
-        raise VendorProblem(f"{vf.name} is behind the vendor's page ({vf.url}): download it there yourself and "
-                            "give the file.", "needs_person")
+        raise VendorProblem(say("vendor.by_hand", name=vf.name, url=vf.url), "needs_person")
     _needs_acceptance(state_dir, entry)
     from orchestrator.utils.download import DownloadError, PinnedDownloader
     folder_store = store_dir(state_dir)
@@ -405,8 +397,7 @@ def stage(state_dir: Optional[Any], folder: Path, context: Path, log: Optional[C
             continue
         from orchestrator.utils.helpers import sha256_file
         if sha256_file(path) != path.name:
-            raise VendorProblem(f"{entry.file.name} in your vendor store no longer matches its sha256; give the "
-                                "file again.", "mismatch").with_steps(
+            raise VendorProblem(say("vendor.changed", name=entry.file.name), "mismatch").with_steps(
                 NextStep("build.vendor_fetch", {"target": entry.target, "name": entry.file.name}))
         dest = Path(context) / "sources" / "image-files" / entry.file.dest.lstrip("/")
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -419,9 +410,7 @@ def stage(state_dir: Optional[Any], folder: Path, context: Path, log: Optional[C
     if missing:
         first = missing[0]
         names = ", ".join(e.file.name for e in missing)
-        raise VendorProblem(f"The build image of {first.target} needs vendor files that are not in your vendor store "
-                            f"yet: {names}. They may not be passed on, so you fetch them yourself under their "
-                            "licence; nothing was built.", "needs_person",
-                            "Fetch each of them under its licence (the next steps say where).").with_steps(
+        raise VendorProblem(say("vendor.missing", target=first.target, names=names), "needs_person",
+                            say("vendor.missing.next")).with_steps(
             *[NextStep("build.vendor_fetch", {"target": e.target, "name": e.file.name}) for e in missing])
     return count

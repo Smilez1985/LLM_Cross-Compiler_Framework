@@ -126,10 +126,6 @@ def remove_trust(state_dir: Path, device_id: str, *, audit: Any, actor: str, cha
     return True
 
 
-BOARD_FILE_WHAT = {"probe": "the board's hardware probe", "probe_info": "the probe's label and address",
-                   "deploy_settings": "the board's deploy settings", "limits": "the board's measurement (memory, load)"}
-
-
 def board_files_plan(state_dir: Path, device_id: str):
     """The deletion plan of a board's stored files (runtime/profile.ProfileStore.device_files: its probe, the probe's
     label and address, its deploy settings, its measurement), each that exists with its full path, file name, size and
@@ -143,7 +139,7 @@ def board_files_plan(state_dir: Path, device_id: str):
         if path.is_file() and not path.is_symlink():
             items.append(DeletionItem(kind="board_files", speaking_name=f"{device_id} {key}", full_path=str(path),
                                       file_name=path.name, size_bytes=path.stat().st_size,
-                                      what=BOARD_FILE_WHAT[key]))
+                                      what=say(f"listed.board_file.{key}")))
     return plan_of(items, ("trash", "permanent"))
 
 
@@ -159,7 +155,7 @@ def remove_board_files(state_dir: Path, device_id: str, accepted: Any, trash: An
     if not is_person(accepted.actor):
         raise PermissionError(say("brd.files_person"))
     state_dir = Path(state_dir)
-    require_same(accepted, board_files_plan(state_dir, device_id), "the list of the board's files")
+    require_same(accepted, board_files_plan(state_dir, device_id), say("listed.list.board_files"))
     if accepted.mode == "trash" and trash is None:
         raise RuntimeError(say("brd.no_trash_removed"))
     if audit is None or not callable(getattr(audit, "record", None)):
@@ -1263,7 +1259,8 @@ __all__ = ["BoardPrune", "CLOCK_CONSENT", "GROUPS_CONSENT", "ask_clock_once", "c
            "UNTRUSTED_CONSENT", "UNTRUSTED_QUESTION", "add_trusted_board", "board_address", "boards_overview",
            "change_settings", "check_board_entry", "connect_stored", "device_rows", "list_board_builds",
            "load_settings", "not_known_error", "previous_build", "read_host_key", "record_consent", "remember_board",
-           "remove_board_builds", "remove_trust", "board_files_plan", "remove_board_files", "BOARD_FILE_WHAT", "settings_to_change", "trusted_rows", "unreachable_error",
+           "remove_board_builds", "remove_trust", "board_files_plan", "remove_board_files", "settings_to_change",
+           "trusted_rows", "unreachable_error",
            "BoardChange", "CHANGE_QUESTION", "change_board", "change_lines", "framework_key_logs_in",
            "moved_lines", "plan_board_change", "BuildDeploy", "BoardSwitch", "PersonPairer",
            "adopt_switched_board", "switched_text", "deploy_build", "device_audit", "remember_deployed",

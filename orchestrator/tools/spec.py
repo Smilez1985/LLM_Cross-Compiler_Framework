@@ -12,9 +12,9 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, TypedDict, get_args
+from typing import Annotated, Any, Callable, Dict, List, Literal, Mapping, Optional, Tuple, TypedDict, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidatorFunctionWrapHandler, WrapValidator, model_validator
 
 from orchestrator.tools.output import MAX_RESULT_BYTES
 
@@ -335,6 +335,16 @@ def _is_full_path(text: str) -> bool:
     return text.startswith("/") or bool(_WINDOWS_ABSOLUTE.match(text))
 
 
+def _as_given(value: Any, checked: ValidatorFunctionWrapHandler) -> Any:
+    """The checked text as it was given: a sentence of utils/said.py keeps its key, so a window shows it in its own
+    language (pydantic would make a plain str of it)."""
+    text = checked(value)
+    return value if isinstance(value, str) and value == text else text
+
+
+KeptText = Annotated[str, WrapValidator(_as_given)]
+
+
 class DeletionItem(BaseModel):
     """One thing a call would delete, as the person sees it in the framework's own window: the speaking name, the
     full path (person view only; "" for Docker's own objects), the file name, the size and what it is in framework
@@ -342,11 +352,11 @@ class DeletionItem(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: DeletionKind
-    speaking_name: str = Field(min_length=1, max_length=300)
+    speaking_name: KeptText = Field(min_length=1, max_length=300)
     full_path: str = Field(default="", max_length=4096)
     file_name: str = Field(min_length=1, max_length=400)
     size_bytes: int = Field(ge=0)
-    what: str = Field(min_length=1, max_length=300)
+    what: KeptText = Field(min_length=1, max_length=300)
 
     @model_validator(mode="after")
     def _path(self) -> "DeletionItem":

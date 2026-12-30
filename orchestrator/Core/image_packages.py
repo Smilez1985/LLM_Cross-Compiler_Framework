@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from orchestrator.utils.said import said_of, say
+
 # dpkg's names of the build computers' architectures (the image is built for the computer that builds it)
 DPKG_ARCHES = {"linux/amd64": "amd64", "linux/arm64": "arm64"}
 DOCKER_ARCHES = {"amd64": "amd64", "arm64": "arm64", "aarch64": "arm64", "x86_64": "amd64"}
@@ -156,7 +158,7 @@ def _run_packages(run: str, arch: str, values: Dict[str, Any], stage: Stage) -> 
             continue
         state = state_of(stack)
         if _adds_source(tokens):
-            stage.problems.append("the Dockerfile adds a package source of its own")
+            stage.problems.append(say("imgs.dockerfile.source"))
             continue
         assignments = [m.groups() for m in map(_ASSIGN.match, tokens) if m]
         if len(assignments) == len(tokens):   # NAME=VALUE ...: shell variables of this RUN line
@@ -189,28 +191,28 @@ def _run_packages(run: str, arch: str, values: Dict[str, Any], stage: Stage) -> 
             continue
         if sub != "install":
             if state is not False:
-                stage.problems.append(f"`{tokens[0]} {sub}` changes packages a preload cannot bring")
+                stage.problems.append(say("imgs.dockerfile.changes", tool=tokens[0], command=sub))
             continue
         if state is False:
             continue
         if state is None:
-            stage.problems.append("an install runs under a condition this reader cannot evaluate")
+            stage.problems.append(say("imgs.dockerfile.condition"))
             continue
         odd = [o for o in options if o not in _QUIET_OPTIONS]
         if odd:
-            stage.problems.append(f"the install takes the option {odd[0]}")
+            stage.problems.append(say("imgs.dockerfile.option", option=odd[0]))
             continue
         for word in words:
             value = _expand(word, local)
             if value is _UNKNOWN:
-                stage.problems.append(f"the install names {word}, whose value is not known before the build")
+                stage.problems.append(say("imgs.dockerfile.word", word=word))
                 continue
             for package in str(value).split():
                 if not PACKAGE.fullmatch(package):
-                    stage.problems.append(f"{package} is not a package name by Debian's rules")
+                    stage.problems.append(say("imgs.dockerfile.name", package=package))
                 elif package not in stage.packages:
                     if any(p.split("=", 1)[0] == package.split("=", 1)[0] for p in stage.packages):
-                        stage.problems.append(f"{package.split('=', 1)[0]} twice with other versions")
+                        stage.problems.append(say("imgs.dockerfile.twice", package=package.split('=', 1)[0]))
                     else:
                         stage.packages.append(package)
 
@@ -243,7 +245,7 @@ def stages(text: str, arch: str) -> List[Stage]:
             base = parent.image if parent else ("" if image is _UNKNOWN else str(image))
             stage = Stage(name, base)
             if image is _UNKNOWN:
-                stage.problems.append("the stage's base image is named through a build argument without a default")
+                stage.problems.append(say("imgs.dockerfile.base"))
             out.append(stage)
             by_name[name] = stage
             values = {}
@@ -268,7 +270,7 @@ def stages(text: str, arch: str) -> List[Stage]:
             try:
                 _run_packages(body, arch, values, stage)
             except ValueError as error:   # unbalanced quotes
-                stage.problems.append(f"a RUN line could not be read ({error})")
+                stage.problems.append(say("imgs.dockerfile.run", why=said_of(error)))
     return out
 
 

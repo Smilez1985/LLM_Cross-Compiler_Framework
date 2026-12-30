@@ -6526,6 +6526,75 @@ Beim Bau der Prüfungen vor einem Build und des Speicherns eines fertigen unter 
 - **Ein Stopp nennt seinen Ort:** Die Meldung eines Builds, den die Pre-Flight-Prüfung gestoppt hat, sind die Zeilen der
   Prüfung selbst; sie sagt also, ob dieser Computer oder das Board ihn stoppt.
 
+Beim Bau des Build-Service, des Auto-Tunings und eines unterbrochenen Builds unter demselben Mandat festgelegt:
+
+- **Ein Bericht hebt seine Sätze doppelt auf:** Der Bericht eines Auto-Tuning-Laufs ist eine Datei, die ein Fenster
+  später zeigt, vielleicht in einer anderen Sprache. Er enthält jeden Satz auf Englisch und daneben seinen Textschlüssel
+  und seine Werte (`pack` in `orchestrator/utils/said.py`, auch Zahlen); ein Bericht ohne sie wird englisch gezeigt.
+- **Die Empfehlung wird neu formuliert:** Ein erneut gezeigter Bericht wählt mit den seither auf dem Board gemessenen
+  Geschwindigkeiten; sein Grund kommt also aus den Zahlen und nie aus der Datei.
+- **Eine Liste dessen, was gelöscht würde, behält ihre Sätze:** Ein Eintrag im eigenen Löschfenster des Frameworks
+  (`DeletionItem`) hält fest, was er bekam; so lassen sich sein Name und seine Beschreibung in der Sprache des Fensters
+  lesen.
+
+Beim Bau des Build-Container-Images, seines Preloads und der Laufzeit-Schicht unter demselben Mandat festgelegt:
+
+- **Eine Quelle sagt in einem Satz, woher sie kommt:** Jede Quelle eines Offline-Builds (was sie ist, ob sie lokal ist,
+  wie sie sich bereitstellen lässt, der Host dahinter) entsteht aus Sätzen, die ihre Schlüssel behalten. Der Plan, der
+  Stopp eines Offline-Builds und was eine KI liest, kommen so aus denselben Worten.
+- **Was ein Preload mitbringt, ist Englisch:** Das Rezept ist eine Datei, die ihr sha256 benennt; was es als nicht
+  enthalten nennt, bleibt also, wie es geschrieben wurde. Die Zeilen, die das Framework darum setzt, stehen in der
+  Sprache des Fensters.
+- **Die Schritte eines laufenden Builds bleiben englisch:** Was der Build schreibt, während er die Werkzeuge der
+  Laufzeit-Schicht erstellt oder Dateien aus einem Image nimmt, geht in sein Log; der Zustand der Schicht im Fenster ist
+  ein Satz.
+
+Beim Bau der Hersteller-Dateien, der Modell-Archive, der Ordner für KI und der Löschlisten unter demselben Mandat
+festgelegt:
+
+- **Eine Ablehnung, die die Person auslöst, ist übersetzt, eine, die eine KI auslöst, nicht:** Einen Ordner für KI
+  hinzuzufügen, sein Zustand in der Liste und warum ein Ordner nie freigegeben wird, stehen in der Sprache des Fensters;
+  die Ablehnungen eines Datei-Verweises, den eine KI geschrieben hat, bleiben, wie die KI sie liest.
+- **Der Papierkorb behält einen Namen als Satz:** Ein Eintrag hält wie bisher seinen englischen Namen und daneben den
+  Schlüssel des Textes mit seinen Werten. Das Papierkorb-Fenster zeigt den Namen deshalb in der dann gewählten Sprache;
+  eine KI, das Audit-Log und die Kommandozeile bekommen den englischen.
+- **Jeder Speicher sagt selbst, was seine Dinge sind:** Die Texte der Löschlisten stehen in einem Textmodul, aber jeder
+  Speicher wählt seinen Satz, denn nur er weiß, was ein Ding ist und was daran hängt.
+
+Beim Bau des Community Hubs, der Coding-Agenten, von GitHub, der MCP-Token und der Werkzeug-Berechtigungen unter
+demselben Mandat festgelegt:
+
+- **Eine private Angabe hat eine Art, keinen Satz:** Die Prüfung vor einem Export
+  (`orchestrator/security/export_review.py`) benennt jeden Fund nach seiner Art und braucht nur die Standardbibliothek;
+  der Community Hub formuliert ihn für die Person.
+- **Warum eine Seite ganz oder als Link hinausgeht, kommt als Satz durch den Speicherdienst:** Der Dienst schickt mit dem
+  Grund den Schlüssel des Textes und seine Werte, deshalb zeigt ihn das Fenster in seiner Sprache.
+- **Was das Framework verlässt, ist englisch:** Die Commit-Nachricht, der Text des Pull Requests mit seinem KI-Hinweis,
+  die NOTICE eines Packs und die Aufzeichnung, wer eine Berechtigung geändert hat, bleiben, wie sie sind, egal welche
+  Sprache das Fenster hat.
+- **Was einer KI verweigert wird, bleibt englisch:** Zeilen, die nur eine KI liest (ein Werkzeug außerhalb ihres
+  Werkzeugsatzes, eine Handlung, die der Person gehört), sind nicht übersetzt; warum ein Werkzeug erlaubt oder verboten
+  ist, schon, denn das liest die Person.
+
+Beim Bau des Modul-Assistenten, seines Bearbeitungsschritts und der Prüfungen eines Targets unter demselben Mandat
+festgelegt:
+
+- **Die eigene Prüfung eines Schemas hat einen Satz, eine Regel von pydantic eine Übersetzung:** Was ein Validator des
+  Frameworks findet, behält seinen Schlüssel im Prüfungsfehler. Eine einfache Regel (ein Pflichtfeld, eine Länge, ein
+  Muster, eine Auswahl) wird nach ihrer Art übersetzt, und nur wenn das Englische genau das ist, was pydantic sagt; jeder
+  andere Text bleibt, wie er ist.
+- **Die Erklärung eines Feldes bleibt in seinem Schema:** Das Englische steht einmal, in der Beschreibung des Feldes, die
+  die Kommandozeile und eine KI lesen. Das Deutsche steht neben einer Kopie davon, und ein Test lehnt eine Kopie ab, die
+  abweicht.
+- **Ein Reparaturvorschlag, der auf die Person wartet, behält seine Sätze:** Die Aufzeichnung des Moduls hält ihre
+  Schlüssel und Werte, deshalb liest sich ein Vorschlag in der Sprache, die das Fenster dann hat. Was eine KI geschrieben
+  hat, bleibt, wie sie es geschrieben hat.
+- **Was der Assistent einträgt, spricht zur Person:** Die Kommentare neben vorgeschlagenen Abhängigkeiten stehen in der
+  Sprache des Fensters, denn die Person liest sie im Formular; dieselben Einträge auf der Kommandozeile und in einer
+  Datei sind englisch.
+- **Die Aufzeichnung eines Builds ist englisch:** Warum ein Skript oder ein CMake-Flag abgelehnt wird, steht wie bisher
+  im Build-Log.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

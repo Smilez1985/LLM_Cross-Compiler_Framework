@@ -793,9 +793,9 @@ class BuildEngine:
                 elif protected and record is not None:
                     self._passed(progress, "end_folder")
                 elif not protected and record is not None:
-                    from orchestrator.Core.runtime_layer import END_UNPROTECTED
-                    progress.add_warning(f"{prefix}{END_UNPROTECTED}")
-                    self._audit_build(config, "end_folder", "unprotected", END_UNPROTECTED)
+                    from orchestrator.Core.runtime_layer import end_text
+                    progress.add_warning(f"{prefix}{end_text(False)}")
+                    self._audit_build(config, "end_folder", "unprotected", end_text(False))
             return int(result.get("StatusCode", 1))
         finally:
             if "watched" in locals():

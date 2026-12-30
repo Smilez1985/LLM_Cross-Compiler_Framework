@@ -35,6 +35,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from orchestrator.utils.said import said_of, say
+
 SIGNATURE_FIELD = "signature"
 UNKEYED = "unkeyed"
 # confirmed_builds: the builds the person confirmed (orchestrator/Core/confirmed_builds.py), which open build standing
@@ -93,41 +95,35 @@ def verify(kind: str, data: Any, key: Optional[bytes],
     (only when this reader has no key and the file carries an unkeyed signature) whether unkeyed signatures must be
     refused on this machine, e.g. because the audit log is kept with a key."""
     if not isinstance(data, dict):
-        raise SignatureError("invalid", "it is not a JSON object")
+        raise SignatureError("invalid", say("access.signed.no_object"))
     signature = data.get(SIGNATURE_FIELD)
     body = {k: v for k, v in data.items() if k != SIGNATURE_FIELD}
     if signature is None:
-        raise SignatureError("unsigned", "it carries no signature (edited by hand, or written by a framework "
-                                         "version before signing)")
+        raise SignatureError("unsigned", say("access.signed.none"))
     if (not isinstance(signature, dict) or set(signature) != {"key_id", "mac"}
             or not all(isinstance(v, str) for v in signature.values())):
-        raise SignatureError("invalid", "its signature is malformed")
+        raise SignatureError("invalid", say("access.signed.malformed"))
     stored_id, stored_mac = signature["key_id"], signature["mac"]
     if key:
         if stored_id == UNKEYED:
-            raise SignatureError("unkeyed_refused", "it carries only an unkeyed signature, but this computer has a "
-                                                    "signing key (it was edited by hand or written without the "
-                                                    "keyring)")
+            raise SignatureError("unkeyed_refused", say("access.signed.unkeyed"))
         if not hmac.compare_digest(stored_id.encode("utf-8", "replace"), key_id(key).encode("ascii")):
-            raise SignatureError("other_key", "it was signed with another key (the keyring was reset, or the file "
-                                              "comes from another user or computer)")
+            raise SignatureError("other_key", say("access.signed.other_key"))
     elif stored_id != UNKEYED:
-        raise SignatureError("no_key", "it was signed with a key from the OS keyring, which this process cannot "
-                                       "reach (keyring unavailable)")
+        raise SignatureError("no_key", say("access.signed.no_key"))
     elif refuse_unkeyed is not None:
         try:
             refused = bool(refuse_unkeyed())
         except Exception:  # cannot tell: fail closed
             refused = True
         if refused:
-            raise SignatureError("unkeyed_refused", "it carries only an unkeyed signature, while the audit log is "
-                                                    "kept with a key (this process cannot reach the keyring)")
+            raise SignatureError("unkeyed_refused", say("access.signed.unkeyed_audit"))
     try:
         expected = _mac(kind, body, key)
     except (TypeError, ValueError) as e:  # values JSON cannot hold canonically
-        raise SignatureError("invalid", f"its content cannot be checked ({e})") from None
+        raise SignatureError("invalid", say("access.signed.unchecked", why=said_of(e))) from None
     if not hmac.compare_digest(stored_mac.encode("utf-8", "replace"), expected.encode("ascii")):
-        raise SignatureError("invalid", "its signature does not match its content (edited by hand or damaged)")
+        raise SignatureError("invalid", say("access.signed.mismatch"))
     return body
 
 

@@ -45,6 +45,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
 from orchestrator.rag import licence_texts
+from orchestrator.utils.said import say
 
 # The licences the framework recognises: id -> (the text may be passed on in a pack, attribution is required).
 # Copyleft licences (GPL, LGPL, AGPL, GFDL) need the whole licence text and the source with every copy, which a pack
@@ -681,9 +682,7 @@ def share_plan(meta: Mapping[str, Any], repo_licence: Optional[str] = None) -> S
     """How a page with this metadata is shared. repo_licence: the licence of its GitHub repository, when the same
     crawl read the repository's licence file."""
     if meta.get("repo_content"):
-        return SharePlan(LINK_AND_FACTS, "unknown", "", "a page of a GitHub repository that is not its code (an issue, "
-                                                        "a pull request, a discussion, the wiki, a release): the "
-                                                        "repository's licence does not cover it")
+        return SharePlan(LINK_AND_FACTS, "unknown", "", say("packs.why.repo_page"))
     licence = str(meta.get("licence") or "")
     if not licence and meta.get("code_repo") and repo_licence:
         licence = repo_licence
@@ -691,28 +690,23 @@ def share_plan(meta: Mapping[str, Any], repo_licence: Optional[str] = None) -> S
         shareable, attribution = LICENCES[licence]
         if shareable and licence_texts.missing_text(licence):
             return SharePlan(LINK_AND_FACTS, NO_LICENCE_TEXT, licence,
-                             f"the licence {licence} asks for its text with every copy, and the framework has no "
-                             "canonical text of it to ship with the page", attribution)
+                             say("packs.why.no_text", licence=licence), attribution)
         if shareable:
-            return SharePlan(FULL_TEXT, "open", licence, f"the licence {licence} allows passing the text on"
-                             + (", with attribution" if attribution else "")
-                             + (" and its licence text" if licence_texts.needs_text(licence) else ""), attribution)
-        why = ("needs the whole licence text and the source with every copy, which a pack of excerpts does not "
-               "promise" if licence.startswith(("GPL", "LGPL", "AGPL", "GFDL")) else
-               "does not allow passing changed or commercial copies on")
-        return SharePlan(LINK_AND_FACTS, "restricted", licence, f"the licence {licence} {why}", attribution)
+            with_text = licence_texts.needs_text(licence)
+            why = ("packs.why.open.both" if with_text else "packs.why.open.credit") if attribution else \
+                ("packs.why.open.text" if with_text else "packs.why.open")
+            return SharePlan(FULL_TEXT, "open", licence, say(why, licence=licence), attribution)
+        why = "packs.why.copyleft" if licence.startswith(("GPL", "LGPL", "AGPL", "GFDL")) else "packs.why.restricted"
+        return SharePlan(LINK_AND_FACTS, "restricted", licence, say(why, licence=licence), attribution)
     if licence == OTHER:
         return SharePlan(LINK_AND_FACTS, "restricted", OTHER,
-                         "the repository's licence file names a licence the framework does not recognise"
-                         if meta.get("code_repo") else "the page names a licence the framework does not recognise")
+                         say("packs.why.other_file" if meta.get("code_repo") else "packs.why.other_page"))
     if meta.get("code_repo"):
         return SharePlan(LINK_AND_FACTS, "code_without_licence", "",
-                         "code whose repository licence file was not part of the crawl; without a licence it is all "
-                         "rights reserved")
+                         say("packs.why.code"))
     if meta.get("copyright"):
-        return SharePlan(LINK_AND_FACTS, "copyright", "", "a copyright notice and no licence that allows passing the "
-                                                          "text on")
-    return SharePlan(LINK_AND_FACTS, "unknown", "", "no licence found, so the terms are unknown")
+        return SharePlan(LINK_AND_FACTS, "copyright", "", say("packs.why.copyright"))
+    return SharePlan(LINK_AND_FACTS, "unknown", "", say("packs.why.unknown"))
 
 
 def repo_licences(metas: Iterable[Mapping[str, Any]]) -> Dict[Tuple[str, str], str]:

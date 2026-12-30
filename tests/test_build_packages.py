@@ -579,8 +579,9 @@ def test_apt_is_local_from_the_preload_only_when_the_dockerfile_takes_it(tmp_pat
     from orchestrator.Core import build_image
     from orchestrator.Core.build_preload import PreloadSources
     from orchestrator.Core.builder import SOURCE_ONLY_ARGS
+    from orchestrator.utils.locality import Locality
     monkeypatch.setattr("orchestrator.utils.locality.check_reach",
-                        lambda host, config: SimpleNamespace(local=False, why=lambda: "internet"))
+                        lambda host, config: Locality(host, False, "public", ("203.0.113.7",)))
     packages = tmp_path / "apt"
     plan = build_image.offline_plan(DOCKERFILE, {"offline_mode": True}, None, preload=PreloadSources(apt=packages))
     apt = next(s for s in plan.sources if s.kind == "apt")

@@ -85,6 +85,16 @@ def sanitize_untrusted(text: str, max_len: int = 20000) -> str:
     return text
 
 
+def sanitize_said(text: str, max_len: int = 20000) -> str:
+    """sanitize_untrusted for a sentence of the framework (utils/said.py) whose values are external text: each value is
+    cleaned, and the sentence keeps its key, so a window shows it in its own language."""
+    from orchestrator.utils.said import Said, say
+    if not isinstance(text, Said):
+        return sanitize_untrusted(str(text), max_len)
+    return say(text.key, **{name: sanitize_said(value, max_len) if type(value) in (str, Said) else value
+                            for name, value in text.values.items()})
+
+
 _BOUNDARY_ID = re.compile(r'(</?untrusted_data id=")[0-9a-f]{12}(")')
 
 

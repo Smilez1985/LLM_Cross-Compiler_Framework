@@ -24,6 +24,7 @@ from orchestrator.Core.trash import tree_size
 from orchestrator.tools.spec import DeletionItem, DeletionMode, DeletionPlan
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import say
 
 
 class ModuleDeleteError(ValueError):
@@ -57,17 +58,15 @@ def module_folder(roots: Sequence[Path], own: Path, name: str) -> Tuple[str, Pat
     shown = str(name or "").strip()[:80]
     target_id, folder = _resolve(roots, shown)
     if folder is None:
-        raise ModuleDeleteError(f"'{shown}' is no module here (the list of targets shows the ones there are).")
+        raise ModuleDeleteError(say("listed.module.unknown", name=shown))
     if folder.is_symlink():
-        raise ModuleDeleteError(f"The folder of {shown} is a link; delete the link by hand.")
+        raise ModuleDeleteError(say("listed.module.link", name=shown))
     if (folder / PROVENANCE_NAME).exists():
-        raise ModuleDeleteError(f"{shown} was installed from a community pack; it leaves by uninstalling the pack, "
-                                "which has its own list.")
+        raise ModuleDeleteError(say("listed.module.pack", name=shown))
     if own_target_trust(folder) == "shipped":
-        raise ModuleDeleteError(f"{shown} is a target the framework ships; only a module of your own can be deleted.")
+        raise ModuleDeleteError(say("listed.module.shipped", name=shown))
     if not _same(folder.parent, Path(own)):
-        raise ModuleDeleteError(f"{shown} is not in your own targets folder; only a module made on this computer can "
-                                "be deleted.")
+        raise ModuleDeleteError(say("listed.module.elsewhere", name=shown))
     return target_id, folder
 
 
@@ -83,11 +82,10 @@ def module_plan(roots: Sequence[Path], own: Path, name: str, state_dir: Any, bus
     build engine's targets_in_use); the module of one of them is refused. Raises ModuleDeleteError."""
     target_id, folder = module_folder(roots, own, name)
     if _busy(folder, target_id, busy):
-        raise ModuleDeleteError(f"A build is using {target_id} now; delete the module when it has ended, or cancel the "
-                                "build first.")
+        raise ModuleDeleteError(say("listed.module.busy", id=target_id))
     items: List[DeletionItem] = [DeletionItem(
-        kind="module", speaking_name=f"module {target_id}", full_path=str(folder), file_name=folder.name,
-        size_bytes=tree_size(folder), what="the module's folder: its target.yml, scripts and Dockerfile")]
+        kind="module", speaking_name=say("listed.module", id=target_id), full_path=str(folder), file_name=folder.name,
+        size_bytes=tree_size(folder), what=say("listed.module.what"))]
     try:
         values_file = modules_env.path_for(state_dir, folder.name)
         values = modules_env.read(state_dir, folder.name) if values_file.is_file() else {}
@@ -95,9 +93,9 @@ def module_plan(roots: Sequence[Path], own: Path, name: str, state_dir: Any, bus
         values_file, values = None, {}
     if values_file is not None and values_file.is_file() and not values_file.is_symlink():
         items.append(DeletionItem(
-            kind="module", speaking_name=f"private values of module {target_id}", full_path=str(values_file),
+            kind="module", speaking_name=say("listed.module.values", id=target_id), full_path=str(values_file),
             file_name=values_file.name, size_bytes=tree_size(values_file),
-            what=f"{len(values)} value(s) private to this computer (never shown here)"))
+            what=say("listed.module.values.what", count=len(values))))
     plan = plan_of(items, tuple(mode_offered))
     assert plan is not None
     return plan
@@ -112,16 +110,16 @@ def delete_module(roots: Sequence[Path], own: Path, name: str, accepted: Any, st
     (PermissionError otherwise). The caller reads the target registry again. Returns a deletion.DeletionResult."""
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError("Only the person deletes a module, in the GUI or at a terminal.")
+        raise PermissionError(say("listed.person.module"))
     try:
         current: Optional[DeletionPlan] = module_plan(roots, own, name, state_dir, busy, accepted.plan.mode_offered)
     except ModuleDeleteError:
         current = None
-    require_same(accepted, current, f"the list of what deleting the module {str(name)[:80]} removes")
+    require_same(accepted, current, say("listed.list.module", name=str(name)[:80]))
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; the module was not deleted.")
+        raise RuntimeError(say("listed.module.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so the module was not deleted.")
+        raise RuntimeError(say("listed.module.no_audit"))
     target_id, folder = module_folder(roots, own, name)
     try:
         audit.record(accepted.actor, "modules", "framework", "person", "module_removed", approved=True,
@@ -131,7 +129,7 @@ def delete_module(roots: Sequence[Path], own: Path, name: str, accepted: Any, st
                                                      else "deleted for good"),
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        raise RuntimeError("The audit log cannot record the deletion; the module was not deleted.") from None
+        raise RuntimeError(say("listed.module.unrecorded")) from None
     result = DeletionResult()
     folder_stays = False
     for item in accepted.plan.items:

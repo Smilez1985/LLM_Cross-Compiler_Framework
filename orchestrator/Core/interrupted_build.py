@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.process_identity import owner_gone, owner_label
+from orchestrator.utils.said import said_of, say
 
 DECISIONS = ("continue", "delete")
 KIND = "failed_build"
@@ -72,11 +73,13 @@ class KeptBuild:
 
     @property
     def label(self) -> str:
-        return f"the interrupted build {self.build_id[:16]} of the target {self.target or 'unknown'}"
+        return say("stopped.label", id=self.build_id[:16], target=self.target or say("stopped.no_target"))
 
     def done_text(self) -> str:
         n = len(self.stages_done)
-        return f"{n} finished stage{'s' if n != 1 else ''} ({', '.join(self.stages_done)})" if n else "no stage"
+        if not n:
+            return say("stopped.no_stage")
+        return say("stopped.stage" if n == 1 else "stopped.stages", n=n, names=", ".join(self.stages_done))
 
     def ai_view(self) -> Dict[str, Any]:
         """What an AI reads: labels, the fixed stage names and the size; never a path."""
@@ -239,13 +242,18 @@ def require_person(actor: str) -> None:
 
 # --- deleting what it left (Core/deletion.py) and the clean-up container -----------------------------------------
 
+def _left_text(item: KeptBuild) -> str:
+    """What the build left, for the person's list (a list entry holds 300 characters: a longer text loses the names)."""
+    text = say("stopped.left", done=item.done_text())
+    return text if len(text) <= 300 else say("stopped.left", done=say("stopped.stages_count", n=len(item.stages_done)))
+
+
 def deletion_plan(item: KeptBuild):
     from orchestrator.Core.deletion import plan_of
     from orchestrator.tools.spec import DeletionItem
     return plan_of([DeletionItem(kind=KIND, speaking_name=item.label, full_path=str(item.folder),
                                  file_name=item.folder.name, size_bytes=item.size_bytes,
-                                 what=f"what an interrupted build left: {item.done_text()} and their intermediates"
-                                 [:300])],
+                                 what=_left_text(item))],
                    ("permanent",))
 
 
@@ -306,7 +314,7 @@ def run_cleanup(client: Any, image: str, runner_gid: int, folder: Path, cache_di
         container.start()
         result = container.wait(timeout=timeout)
         code = int((result or {}).get("StatusCode", 1)) if isinstance(result, dict) else int(result or 0)
-        return None if code == 0 else f"The clean-up container ended with exit status {code}."
+        return None if code == 0 else say("stopped.container", code=code)
     finally:
         try:
             container.remove(force=True)
@@ -325,13 +333,13 @@ def discard(item: KeptBuild, accepted: Any, *, audit: Any, state_dir: Optional[P
     accepted = accepted_by_person(accepted)
     require_same(accepted, same_items(deletion_plan(item), accepted.plan), item.label)
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("stopped.no_audit"))
     try:
         audit.record(accepted.actor, "interrupted_build", "framework", "person", "started", approved=True,
                      arguments={"build_id": item.build_id, "bytes": item.size_bytes, "mode": accepted.mode},
                      detail=f"Delete what {item.label} left", extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - its words could name a path
-        raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+        raise RuntimeError(say("stopped.no_record")) from None
     result = DeletionResult()
     note = None
     if cleanup is not None and needs_cleanup(item.folder):
@@ -341,7 +349,7 @@ def discard(item: KeptBuild, accepted: Any, *, audit: Any, state_dir: Optional[P
         result.done.append(item.label)
         result.freed_bytes += item.size_bytes
     if note and left:
-        result.failed.append((item.label, f"the clean-up container could not make everything removable: {note}"))
+        result.failed.append((item.label, say("stopped.cleanup_left", why=note)))
     try:
         audit.record(accepted.actor, "interrupted_build", "framework", "person", "error" if left else "ok",
                      approved=True, arguments={"build_id": item.build_id},
@@ -374,7 +382,7 @@ def configuration(item: KeptBuild):
     from orchestrator.Core.build_formats import ModelFormat, OptimizationLevel
     data = read_config(item.folder)
     if data is None:
-        raise InterruptedBuildError(f"The configuration of {item.label} is no longer readable.", "not_resumable")
+        raise InterruptedBuildError(say("stopped.no_configuration", label=item.label), "not_resumable")
     known = {f.name for f in fields(BuildConfiguration)}
     values = {k: v for k, v in data.items() if k in known and k != "local_inputs"}
     for key, kind in (("target_format", ModelFormat), ("source_format", ModelFormat),
@@ -405,14 +413,14 @@ def continue_build(engine: Any, item: KeptBuild, actor: str, state_dir: Optional
             started = service.continue_interrupted(configuration(item), description=f"Continued: {item.label}",
                                                    **override)
         except (RuntimeError, ValidationError, ValueError) as e:
-            raise InterruptedBuildError(f"{item.label} could not be continued now: {e}", "failed",
+            raise InterruptedBuildError(say("stopped.not_now", label=item.label, why=said_of(e)), "failed",
                                         preflight=getattr(e, "preflight", None)) from None
         _settled(state_dir, item.build_id)
         return started.request_id
     try:
         build_id = engine.build_model(configuration(item))
     except (RuntimeError, ValidationError, ValueError) as e:   # every slot busy, the same build still running here
-        raise InterruptedBuildError(f"{item.label} could not be continued now: {e}", "failed") from None
+        raise InterruptedBuildError(say("stopped.not_now", label=item.label, why=said_of(e)), "failed") from None
     _settled(state_dir, item.build_id)
     return build_id
 
@@ -425,10 +433,10 @@ def decide(engine: Any, cache_dir: Path, build_id: str, choice: str, actor: str,
     caller's answer is never taken: its question is recorded as pending and refused with needs_person. `continue`
     with the build `service` returns the request id of the continued build (continue_build)."""
     if choice not in DECISIONS:
-        raise InterruptedBuildError(f"Unknown choice {choice!r}: continue or delete.", "invalid_value")
+        raise InterruptedBuildError(say("stopped.choice", choice=repr(choice)), "invalid_value")
     item = kept_build(cache_dir, build_id)
     if item is None:
-        raise InterruptedBuildError(f"No interrupted build {str(build_id)[:40]} is kept.", "unknown_id")
+        raise InterruptedBuildError(say("stopped.unknown", id=str(build_id)[:40]), "unknown_id")
     if not is_person(actor):
         if state_dir is not None:
             record_pending(state_dir, item, actor)
@@ -436,7 +444,7 @@ def decide(engine: Any, cache_dir: Path, build_id: str, choice: str, actor: str,
     if choice == "continue":
         return continue_build(engine, item, actor, state_dir, service=service, ignore_preflight=ignore_preflight)
     if accepted is None:
-        raise InterruptedBuildError("Deleting what it left needs your yes to its list first.", "needs_person")
+        raise InterruptedBuildError(say("stopped.needs_yes"), "needs_person")
     return discard(item, accepted, audit=audit, state_dir=state_dir, cleanup=cleanup)
 
 
