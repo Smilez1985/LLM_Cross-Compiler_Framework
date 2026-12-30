@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import urlparse, urlsplit
 
 from orchestrator.utils.locality import BUILD_SOURCE_SETTINGS, OPT_OUT_SETTINGS
+from orchestrator.utils.said import said_of, say
 
 # --- the settings an AI may only tighten (MCP update_settings, the dialog's GUI-tool fields) --------------------------
 
@@ -452,7 +453,7 @@ class AISettingsChange:
     # --- the rules ---
     def problems(self, config: Any, secrets: Any) -> List[SettingsProblem]:
         """Every refusal of this change, in the order the dialog checks them (it shows the first)."""
-        from orchestrator.llm.errors import ANTHROPIC_WORKSPACE_INVALID, rejected_key_error
+        from orchestrator.llm.errors import rejected_key_error
         from orchestrator.llm.providers.anthropic import WORKSPACE_ID
         preset, found = self.preset, []
         chain = list(self.fallback_chain or [])
@@ -487,9 +488,10 @@ class AISettingsChange:
             found.append(SettingsProblem("key_missing", "Missing API Key",
                                          "Please provide an API key for this provider."))
         if preset.rejected_key(self.key):
-            found.append(SettingsProblem("key_rejected", "Unsuitable API Key", str(rejected_key_error(preset))))
+            found.append(SettingsProblem("key_rejected", "Unsuitable API Key", said_of(rejected_key_error(preset))))
         if self.workspace and not WORKSPACE_ID.match(self.workspace):
-            found.append(SettingsProblem("workspace_invalid", "Invalid Workspace ID", ANTHROPIC_WORKSPACE_INVALID))
+            found.append(SettingsProblem("workspace_invalid", "Invalid Workspace ID",
+                                         say("autherr.anthropic.workspace_invalid")))
         address = self.address
         if preset.base_url_configurable and not preset.base_url and not address:
             found.append(SettingsProblem("base_url_missing", "Missing Base URL",

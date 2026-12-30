@@ -28,11 +28,11 @@ from urllib.parse import urlparse
 
 from orchestrator.llm.auth.spec import CLAUDE_API_HOST
 from orchestrator.llm.cloud_cache import MAX_BREAKPOINTS
-from orchestrator.llm.errors import (ANTHROPIC_WORKSPACE_INVALID, NotConfigured, Refused, Truncated,
-                                     map_anthropic_error)
+from orchestrator.llm.errors import NotConfigured, Refused, Truncated, map_anthropic_error
 from orchestrator.llm.providers.base import DEFAULT_MAX_TOKENS, ProviderAdapter
 from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, StopReason,
                                     TokenCount, ToolCall, ToolSpecLLM, Usage)
+from orchestrator.utils.said import say
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # pairs with the scalar form fallbacks="default"
 CLAUDE_API_HOSTS = (CLAUDE_API_HOST,)
@@ -97,7 +97,7 @@ class AnthropicAdapter(ProviderAdapter):
     def client(self):
         if self._client is None:
             if self.workspace_id and not WORKSPACE_ID.match(self.workspace_id):
-                raise NotConfigured(ANTHROPIC_WORKSPACE_INVALID, provider=self.provider,
+                raise NotConfigured(say("autherr.anthropic.workspace_invalid"), provider=self.provider,
                                     code="anthropic.workspace_invalid")
             self.check_credential_kind()
             import anthropic
@@ -124,8 +124,7 @@ class AnthropicAdapter(ProviderAdapter):
                     # Passing the key explicitly turns off the SDK's environment and profile fallbacks.
                     self._client = anthropic.Anthropic(api_key=self._api_key, **common)
                 else:
-                    raise NotConfigured("No Claude API key is stored. Add one in the AI settings.",
-                                        provider=self.provider)
+                    raise NotConfigured(say("llmerr.no_key", name=say("llmerr.claude_key")), provider=self.provider)
             except NotConfigured:
                 raise
             except Exception as e:
@@ -244,8 +243,9 @@ class AnthropicAdapter(ProviderAdapter):
             category = getattr(details, "category", None) if details else None
             explanation = getattr(details, "explanation", None) if details else None
             result.refusal_category, result.refusal_explanation = category, explanation
-            reason = f" ({category})" if category else ""
-            raise Refused(f"Claude declined this request{reason}.", category=category, explanation=explanation,
+            said = (say("llmerr.declined_why", label="Claude", reason=category) if category
+                    else say("llmerr.declined", label="Claude"))
+            raise Refused(said, category=category, explanation=explanation,
                           result=result, provider=self.provider)
         return result
 

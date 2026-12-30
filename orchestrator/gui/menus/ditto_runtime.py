@@ -9,7 +9,7 @@ runs; a second click shows the same window again.
 
 CLI_PATHS names, for every person-facing `llm-cli ditto runtime ...` command and option, the object the person
 clicks or fills instead: the menu action, or a widget of the window (its objects exist once the window was opened
-with act_ditto_runtime_open; the mode box's objects also exist in Tools > Configure AI Agent (Ditto)...).
+with act_ditto_runtime_open; the mode box's objects also exist in Ditto > Set up Ditto...).
 MACHINE_ONLY lists the switches that only skip a question or change the output format, with the reason.
 """
 
@@ -52,7 +52,7 @@ CLI_PATHS = {
 }
 
 # Objects that live in Ditto > Local Runtime..., and the menu action that opens it (the mode box's objects also exist
-# in Tools > Configure AI Agent (Ditto)...). Added by the wave 5 integration for tests/test_cli_gui_parity.py.
+# in Ditto > Set up Ditto...). Added by the wave 5 integration for tests/test_cli_gui_parity.py.
 WINDOW_OBJECTS = {name: "act_ditto_runtime_open" for name in CLI_PATHS.values() if name != "act_ditto_runtime_open"}
 
 MACHINE_ONLY = {

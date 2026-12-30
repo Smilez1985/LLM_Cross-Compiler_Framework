@@ -31,6 +31,7 @@ from orchestrator.llm.auth.store import (SERVICE_RECORD, CredentialStore, displa
 from orchestrator.llm.auth.tokens import Refresher, TokenProvider
 from orchestrator.llm.errors import NotConfigured, rejected_key_error
 from orchestrator.security.redaction import SecretStr, reveal
+from orchestrator.utils.said import catalog_said, say
 
 CredentialKind = Literal["none", "api_key", "token_callable", "anthropic_profile", "aws", "google", "azure"]
 
@@ -156,10 +157,11 @@ class CredentialResolver:
             chosen = str(chosen).strip()
             spec = preset.method(chosen)  # also the earlier names ("oauth" for ant_profile)
             if spec is None:
-                raise NotConfigured(f"{preset.label} does not support sign-in method '{chosen}'.", provider=preset.id)
+                raise NotConfigured(say("autherr.no_method", provider_label=catalog_said(preset.label), method=chosen),
+                                    provider=preset.id)
             if spec.opt_in and not explicit:
-                raise NotConfigured(f"{preset.label}: the sign-in method '{spec.id}' is used only when "
-                                    f"ai_auth_{preset.id} is set to it.", provider=preset.id)
+                raise NotConfigured(say("autherr.opt_in", provider_label=catalog_said(preset.label), method=spec.id,
+                                        setting=f"ai_auth_{preset.id}"), provider=preset.id)
             return spec
         for spec in preset.methods:
             if not spec.opt_in and self.available(preset, spec, base_url, adopt=adopt):
@@ -172,15 +174,13 @@ class CredentialResolver:
         if problem is not None:
             return problem
         spec = spec or next((m for m in preset.methods if m.type == "api_key"), None)
-        env = f" or set {' or '.join(spec.env)}" if spec is not None and spec.env else ""
+        env = say("autherr.or_set_env", names=" or ".join(spec.env)) if spec is not None and spec.env else ""
         key_page = spec.key_page if spec is not None else None
         login = f"llm-cli ditto login {preset.id}"
         if preset.adapter == "anthropic":
-            message = (f"Claude API: no API key stored. Add one in the AI settings or with `{login}`{env} (Max and "
-                       "Team plans include monthly API credits for a linked Console organization). To use an `ant "
-                       f"auth login` profile instead: `{login} --method ant_profile` (sets ai_auth_anthropic).")
+            message = say("autherr.no_claude_key_stored", login=login, env=env)
         else:
-            message = f"{preset.label}: no API key stored. Add one in the AI settings or with `{login}`{env}."
+            message = say("autherr.no_key_stored", provider_label=catalog_said(preset.label), login=login, env=env)
         return auth_error("auth.not_signed_in", message=message, provider=preset.id, key_page=key_page)
 
     # --- credentials ----------------------------------------------------------------------------------------
@@ -191,7 +191,8 @@ class CredentialResolver:
         two must come from one read); without it the key is read through the runtime_key callback."""
         spec = method if isinstance(method, AuthMethodSpec) else preset.method(method)
         if spec is None:
-            raise NotConfigured(f"{preset.label} does not support sign-in method '{method}'.", provider=preset.id)
+            raise NotConfigured(say("autherr.no_method", provider_label=catalog_said(preset.label), method=method),
+                                provider=preset.id)
         if preset.runtime_endpoint and spec.type in ("none", *KEY_TYPES):
             key = SecretStr.wrap(self.runtime_key(preset) if runtime_key is _READ else runtime_key)   # stays wrapped
             return ResolvedCredential(kind="api_key" if key is not None else "none", method=spec.id, type=spec.type,
@@ -227,7 +228,8 @@ class CredentialResolver:
             if not value:
                 if item.required:
                     raise auth_error("auth.field_invalid", provider=preset.id, provider_label=preset.label,
-                                     message=f"{preset.label}: the {item.label} is required.")
+                                     message=say("autherr.field_required", provider_label=catalog_said(preset.label),
+                                                 field=catalog_said(item.label)))
                 continue
             if not item.matches(value):
                 raise self.store.field_error(preset, item)

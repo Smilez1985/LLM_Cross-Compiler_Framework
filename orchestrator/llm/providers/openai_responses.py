@@ -21,6 +21,7 @@ from orchestrator.llm.providers.base import DEFAULT_MAX_TOKENS, ProviderAdapter,
 from orchestrator.llm.providers.openai_compat import parse_arguments, prepare_schema
 from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, TokenCount, ToolCall,
                                     Usage)
+from orchestrator.utils.said import say
 
 
 class OpenAIResponsesAdapter(ProviderAdapter):
@@ -36,7 +37,7 @@ class OpenAIResponsesAdapter(ProviderAdapter):
     def client(self):
         if self._client is None:
             if not self._api_key:
-                raise NotConfigured("No OpenAI API key is stored. Add one in the AI settings.", provider=self.provider)
+                raise NotConfigured(say("llmerr.no_key", name=say("llmerr.openai_key")), provider=self.provider)
             self.check_credential_kind()
             import openai
             # http_client None is the SDK's own default client
@@ -172,7 +173,7 @@ class OpenAIResponsesAdapter(ProviderAdapter):
         if stop == "refusal":
             result.refusal_category = "content_filter" if incomplete == "content_filter" else "refusal"
             result.refusal_explanation = " ".join(refusals) or None
-            raise Refused("OpenAI declined this request.", category=result.refusal_category,
+            raise Refused(say("llmerr.declined", label="OpenAI"), category=result.refusal_category,
                           explanation=result.refusal_explanation, result=result, provider=self.provider)
         return result
 

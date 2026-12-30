@@ -72,7 +72,7 @@ from orchestrator.utils.download import IntegrityError as DownloadIntegrityError
 from orchestrator.utils.atomic import remove_file, remove_tree, write_private_exclusive
 from orchestrator.utils.helpers import redact_secrets, safe_extract_archive, safe_json_load
 from orchestrator.utils.logging import get_logger
-from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.next_steps import WithSteps, mouse_path
 from orchestrator.utils.actors import is_person
 
 APP_ROOT = Path(__file__).resolve().parents[2]
@@ -955,9 +955,10 @@ class LocalLLMRuntime:
             if source is None:
                 if fetch_source is not None and not fetch_source():
                     raise LocalRuntimeError("The pinned llama.cpp source is needed for the build and was not "
-                                            "fetched. On a machine without network: Ditto > Local Runtime... > "
-                                            "Import the source... in the GUI, or llm-cli ditto runtime "
-                                            "import-source FILE (made with export-source elsewhere).")
+                                            "fetched. On a machine without network: "
+                                            f"{mouse_path('btn_ditto_runtime_import_source', 'en')} in the GUI, or "
+                                            "llm-cli ditto runtime import-source FILE (made with export-source "
+                                            "elsewhere).")
                 source = llama_source.fetch_source(pin, self.data_dir, log=log,
                                                    **({"settings": self.settings} if self.settings is not None else {}))
         except llama_source.SourceError as e:

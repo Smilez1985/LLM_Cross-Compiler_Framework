@@ -33,6 +33,7 @@ from orchestrator.llm.providers.base import (DEFAULT_MAX_TOKENS, ProviderAdapter
 from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ModelInfo, NativeMessage, StopReason, TokenCount,
                                     ToolCall, Usage)
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import catalog_said, say
 
 _STOP: Dict[str, StopReason] = {"stop": "end", "tool_calls": "tool_use", "function_call": "tool_use",
                                 "length": "max_tokens", "content_filter": "refusal"}
@@ -109,7 +110,7 @@ class OpenAICompatAdapter(ProviderAdapter):
     def client(self):
         if self._client is None:
             if not self.base_url:
-                raise NotConfigured(f"{self.label}: no server URL is set.", provider=self.provider)
+                raise NotConfigured(say("llmerr.no_url", label=catalog_said(self.label)), provider=self.provider)
             self.check_credential_kind()
             import openai
             api_key = self._api_key or NO_KEY
@@ -195,8 +196,8 @@ class OpenAICompatAdapter(ProviderAdapter):
                                    provider=self.provider)
         choice = response.choices[0]
         if choice.finish_reason in _BROKEN_OFF:
-            raise ProviderUnavailable(f"{self.label} broke the answer off before it was complete "
-                                      f"({choice.finish_reason}).", provider=self.provider)
+            raise ProviderUnavailable(say("llmerr.broke_off", label=catalog_said(self.label),
+                                          reason=choice.finish_reason), provider=self.provider)
         msg = choice.message
         text = msg.content or ""
         calls: List[ToolCall] = []
@@ -246,7 +247,7 @@ class OpenAICompatAdapter(ProviderAdapter):
             result.stop = "refusal"
             result.refusal_category = "content_filter" if stop == "refusal" else "refusal"
             result.refusal_explanation = refusal or None
-            raise Refused(f"{self.label} declined this request.", category=result.refusal_category,
+            raise Refused(say("llmerr.declined", label=catalog_said(self.label)), category=result.refusal_category,
                           explanation=refusal or None, result=result, provider=self.provider)
         return result
 

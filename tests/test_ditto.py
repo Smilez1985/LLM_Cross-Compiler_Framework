@@ -20,19 +20,21 @@ from pydantic import BaseModel, ConfigDict
 pytest.importorskip("anthropic")
 pytest.importorskip("openai")
 
-from orchestrator.Core.ditto_manager import (CALL_NOT_RUN, CONSOLE_WORKSPACE_HINT, ChatHistory,  # noqa: E402
+from orchestrator.Core.ditto_manager import (CALL_NOT_RUN, CODE_HINTS, ChatHistory,  # noqa: E402
                                              ChatReply, DittoCoder, DittoError, HealingAnalysis,
                                              ModuleDefinition, OptimizerRecommendation, ToolUse,
                                              conversation_is_consistent, describe_llm_error)
 from orchestrator.llm import (AuthFailed, BadRequest, BillingError, ChatResult, InvalidOutput, LLMClient,  # noqa: E402
                               Message, NativeMessage, NotConfigured, PermissionDenied, ProviderTimeout,
                               ProviderUnavailable, RateLimited, Refused, ToolCall, Truncated)
-from orchestrator.llm.errors import ANTHROPIC_WORKSPACE_REQUIRED  # noqa: E402
+from orchestrator.llm.auth.errors import ERRORS as AUTH_ERRORS  # noqa: E402
 from orchestrator.llm.providers.base import ProviderAdapter  # noqa: E402
 from orchestrator.tools.audit import AuditLog  # noqa: E402
 from orchestrator.tools.policy import Decision, PolicyStore, ToolPolicy, ToolTier  # noqa: E402
 from orchestrator.tools.registry import ToolRegistry, ToolSpec  # noqa: E402
 from orchestrator.utils.untrusted import UNTRUSTED_RULE  # noqa: E402
+
+WORKSPACE_REQUIRED = AUTH_ERRORS["anthropic.workspace_required"].message
 
 ANTHROPIC_KEY = "sk-ant-api03-FAKEKEY0123456789abcdefghijklmnop"
 
@@ -732,13 +734,14 @@ class TestErrors:
         assert "workspace" not in message
 
     def test_key_without_a_workspace_says_where_to_enter_the_id(self, tmp_path, llm):
-        llm.script.append(NotConfigured(f"{ANTHROPIC_WORKSPACE_REQUIRED} (anthropic-workspace-id is required)",
+        llm.script.append(NotConfigured(f"{WORKSPACE_REQUIRED} (anthropic-workspace-id is required)",
                                         provider="anthropic", status=400, code="anthropic.workspace_required"))
         ditto = make_ditto(tmp_path, ai_provider="anthropic", secrets={"cred/anthropic/api_key": ANTHROPIC_KEY})
         with pytest.raises(DittoError) as info:
             ditto.chat("hi")
         text = str(info.value)
-        assert CONSOLE_WORKSPACE_HINT in text and ANTHROPIC_WORKSPACE_REQUIRED in text
+        assert "Claude needs the workspace ID" in text and CODE_HINTS["anthropic.workspace_required"][1] in text
+        assert "Ditto > Set up Ditto..." in text and WORKSPACE_REQUIRED in text
         assert "ai_anthropic_workspace_id" in text and "not set up" not in text and ANTHROPIC_KEY not in text
 
     @pytest.mark.parametrize("error", [

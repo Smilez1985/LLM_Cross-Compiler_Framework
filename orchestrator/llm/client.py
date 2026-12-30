@@ -51,6 +51,7 @@ from orchestrator.llm.types import EFFORTS, TASKS, ChatRequest, ChatResult, Mess
 from orchestrator.security.redaction import SecretStr, reveal
 from orchestrator.utils.locality import offline_mode
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import catalog_said, say
 
 MAX_RETRIES = 2  # the SDKs' own retries are switched off (max_retries=0), so attempts never multiply
 MANAGED_RUNTIME_PROVIDER = "local"  # preset served by the managed llama-server
@@ -197,7 +198,7 @@ class LLMClient:
         removed = self.catalog.removed_message(name)
         if removed:
             return NotConfigured(removed, code="provider.removed")
-        return NotConfigured(f"Unknown AI provider '{name}'. Choose one of: {', '.join(self.catalog.ids())}.")
+        return NotConfigured(say("llmerr.unknown_provider", name=name, names=", ".join(self.catalog.ids())))
 
     def set_runtime_endpoint(self, provider: str, base_url: Optional[str], api_key: Optional[str] = None,
                              model: Optional[str] = None) -> None:
@@ -233,9 +234,9 @@ class LLMClient:
         if preset.runtime_endpoint:
             endpoint = self._runtime_endpoint(preset)
             if not endpoint:
-                hint = (" Start it in the GUI with Ditto > Local Runtime... > Start, or with: llm-cli ditto runtime "
-                        "start" if preset.id == MANAGED_RUNTIME_PROVIDER else "")
-                raise NotConfigured(f"{preset.label}: the local model server is not running.{hint}",
+                hint = (say("llmerr.start_local", command="llm-cli ditto runtime start")
+                        if preset.id == MANAGED_RUNTIME_PROVIDER else "")
+                raise NotConfigured(say("llmerr.local_not_running", label=catalog_said(preset.label), hint=hint),
                                     provider=preset.id)
             return endpoint[0]
         if preset.base_url_configurable:
@@ -285,7 +286,7 @@ class LLMClient:
                     return str(value)
         model = preset.model_for(task)
         if not model:
-            raise NotConfigured(f"{preset.label}: choose a model in the AI settings.", provider=preset.id)
+            raise NotConfigured(say("llmerr.choose_model", label=catalog_said(preset.label)), provider=preset.id)
         return model
 
     def _foreign_model(self, preset: ProviderPreset, model: str) -> bool:
@@ -341,8 +342,8 @@ class LLMClient:
         if target.preset.runtime_endpoint:
             endpoint = self._runtime_endpoint(target.preset)
             if not endpoint or endpoint[0] != target.base_url:
-                raise ProviderUnavailable(f"{target.preset.label}: the local model server was stopped or restarted; "
-                                          "try again.", provider=target.provider)
+                raise ProviderUnavailable(say("llmerr.local_restarted", label=catalog_said(target.preset.label)),
+                                          provider=target.provider)
             credential = self.resolver.resolve(target.preset, target.auth, target.base_url, runtime_key=endpoint[1])
         else:
             credential = self.credential(target)  # raises before any request: no key, admin key, bad workspace ID

@@ -9,6 +9,7 @@ gives the same sentence in another language; a plain str, a server's own message
 
 from typing import Any, Dict, Optional
 
+from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.localization import placeholders, ui_text
 
 
@@ -37,6 +38,22 @@ def said_of(error: BaseException) -> str:
     return first if isinstance(first, Said) else str(error)
 
 
+def catalog_said(text: Any) -> str:
+    """A name or note of configs/llm_providers.yml, found by its English text, as a sentence for either language; any
+    other text, for example of the person's own llm_providers.yml, stays as it is."""
+    if isinstance(text, Said) or not text:
+        return text or ""
+    from orchestrator.utils.l10n_signin import TEXTS
+    key = next((k for k, english in TEXTS["en"].items() if k.startswith("signin.catalog.") and english == text), None)
+    return say(key) if key else str(text)
+
+
+def redacted(text: Any) -> str:
+    """`text` without anything that looks like a secret; a Said with nothing to redact stays one."""
+    clean = redact_secrets(str(text or ""))
+    return text if isinstance(text, Said) and clean == str(text) else clean
+
+
 def pack(text: str) -> Any:
     if not isinstance(text, Said):
         return str(text)
@@ -59,4 +76,4 @@ def unpack(value: Any) -> str:
     return say(key, **values)
 
 
-__all__ = ["Said", "in_language", "pack", "said_of", "say", "unpack"]
+__all__ = ["Said", "catalog_said", "in_language", "pack", "redacted", "said_of", "say", "unpack"]

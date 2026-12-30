@@ -556,7 +556,7 @@ quality that fits a board ([Features](docs/Features.md#auto-tuning-the-best-quan
 Benchmark... and Delete... ([Features](docs/Features.md#the-models-tab-every-model-and-build-in-one-list)); **Build >
 Benchmark...** measures a model with llama-bench ([Features](docs/Features.md#the-benchmark-window)).
 
-Menus: **Security > Set OpenAI API Key**, **Tools > Configure AI Agent (Ditto)...**, **Tools > Create Hardware
+Menus: **Security > Set OpenAI API Key**, **Ditto > Set up Ditto...**, **Tools > Create Hardware
 Module...** (wizard for a new target, including "Deep Ingest" to add documentation to the knowledge base),
 **Tools > Hugging Face Model Browser...** (search models, see whether they are gated and their licence, download
 single files such as a GGUF into the models folder's `hf/` folder, checked like an AI's download, with a Stop button;
@@ -810,7 +810,7 @@ uses the framework's tools within your tool permissions:
   beside the excerpt that says it, for Ditto's proposal. Mojo Oracle lists what a target's list still lacks, and Mojo Miracle writes missing package steps into a module's
   Dockerfile after your yes. Not built yet: the Orange Pi 6 as the first board for it ([roadmap](docs/ROADMAP.md)).
 
-**Set up Ditto** under **Tools > Configure AI Agent (Ditto)...**: provider, model (the list is loaded live from
+**Set up Ditto** under **Ditto > Set up Ditto...**: provider, model (the list is loaded live from
 the provider; you can also type a model name), API key, workspace ID (only for Claude API keys that are valid in
 every workspace of the organization), base URL (Ollama and custom servers), effort, privacy level for cloud
 providers, a fallback chain, the knowledge base and offline mode. **Sign in...** next to the key field shows the

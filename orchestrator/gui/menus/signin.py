@@ -14,8 +14,8 @@ CLI_PATHS names, for each `llmcf` command path of this area, the object that doe
 for an object that lives in a window, the menu action that opens that window. MACHINE_ONLY lists the switches of this
 area that are for scripts only, with the reason (the integrator lists them once).
 
-Sign-in methods per provider (`ditto login`, `ditto logout`) are also reachable from Tools > Configure AI Agent
-(Ditto)... > Sign in... (the same sign-in panel, for the address typed in the AI settings).
+Sign-in methods per provider (`ditto login`, `ditto logout`) are also reachable from Ditto > Set up
+Ditto... > Sign in... (the same sign-in panel, for the address typed in the AI settings).
 """
 
 from typing import Dict

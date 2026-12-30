@@ -915,11 +915,11 @@ class TestOneCodePathDetails:
         with pytest.raises(NotConfigured) as info:
             client.resolve()
         assert "llm-cli ditto runtime start" in str(info.value)
-        assert "Ditto > Local Runtime... > Start" in str(info.value)
+        assert "Ditto > Advanced > Local Runtime... > Start" in str(info.value)
         rt = runtime(tmp_path / "rt")
         with pytest.raises(LocalRuntimeError) as info:
             rt.pinned_source(True, fetch_source=lambda: False)
-        assert "Ditto > Local Runtime... > Import the source..." in str(info.value)
+        assert "Ditto > Advanced > Local Runtime... > Import the source…" in str(info.value)
         assert "llm-cli ditto runtime import-source FILE" in str(info.value)
 
 

@@ -35,10 +35,10 @@ from orchestrator.llm.auth.signin import (STORAGE, EnvKeyError, SignIn, method_i
 from orchestrator.llm.auth.spec import KEY_TYPES, TYPE_LABELS
 from orchestrator.llm.auth.store import display_origin
 from orchestrator.utils.helpers import redact_secrets
-from orchestrator.utils.l10n_signin import TEXTS as SIGNIN_TEXTS
 from orchestrator.utils.localization import get_instance as get_i18n
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import catalog_said, in_language, said_of
 
 logger = get_logger("SignIn")
 
@@ -61,11 +61,7 @@ def _translate(key: str, default: str) -> str:
 def catalog_text(text: Optional[str], lang: Optional[str] = None) -> str:
     """A name or note of configs/llm_providers.yml in the window's language, found by its English text; a text of the
     person's own llm_providers.yml, which no translation knows, stays as it is."""
-    if not text:
-        return ""
-    key = next((k for k, english in SIGNIN_TEXTS["en"].items() if k.startswith("signin.catalog.") and english == text),
-               None)
-    return ui_text(key, lang) if key else text
+    return in_language(catalog_said(text), lang)
 
 
 class Worker(QObject):
@@ -111,7 +107,8 @@ class Worker(QObject):
 
 
 def error_text(error: BaseException) -> str:
-    text = redact_secrets(str(error)).strip()
+    """What went wrong in the window's language (a Said of the core), else the error's own text; never a secret."""
+    text = redact_secrets(in_language(said_of(error), None)).strip()
     return text or type(error).__name__
 
 
@@ -791,7 +788,7 @@ class SignInPanel(QWidget):
         if error is not None:
             self._show(error_text(error), False)
         else:
-            self._show(result.message, result.ok)
+            self._show(in_language(result.message, None), result.ok)
 
     def save(self, method_id: str) -> None:
         spec, form = self._spec(method_id), self.forms[method_id]
@@ -822,7 +819,7 @@ class SignInPanel(QWidget):
         form = self.forms[method_id]
         if isinstance(form, KeyForm):
             form.txt_key.clear()
-        warnings = list(getattr(result, "warnings", []) or [])
+        warnings = [in_language(text, None) for text in getattr(result, "warnings", []) or []]
         self._show(" ".join([_t("signin.saved", "Saved."), *warnings]), True)
         self.changed.emit()
         self.refresh()
@@ -873,13 +870,15 @@ class SignInPanel(QWidget):
             return
         name, result, saved, memory_only = outcome
         if saved is None:  # the check failed: nothing was stored
-            self._show(error_text(result.error) if result.error is not None else result.message, False)
+            self._show(error_text(result.error) if result.error is not None else in_language(result.message, None),
+                       False)
             return
         parts = [ui_text("signin.from_env_memory", self.lang) if memory_only
                  else ui_text("signin.from_env_done", self.lang, name=name)]
         if result is not None:
-            parts.append(ui_text("signin.from_env_checked", self.lang, message=result.message))
-        parts.extend(getattr(saved, "warnings", []) or [])
+            parts.append(ui_text("signin.from_env_checked", self.lang,
+                                 message=in_language(result.message, self.lang)))
+        parts.extend(in_language(text, self.lang) for text in getattr(saved, "warnings", []) or [])
         self._show(" ".join(parts), True)
         self.changed.emit()
         self.refresh()
@@ -920,7 +919,7 @@ class SignInPanel(QWidget):
             parts.append(_t("signin.env_left", "{name} is still set, so Ditto keeps using the key from it.",
                             name=result.env_variable))
         if result.note:
-            parts.append(result.note)
+            parts.append(in_language(result.note, None))
         self._show(" ".join(parts), True)
         self.changed.emit()
         self.refresh()

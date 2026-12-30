@@ -31,6 +31,7 @@ from orchestrator.llm.errors import (AuthFailed, BadRequest, LLMError, NotConfig
 from orchestrator.llm.settings_change import check_base_url, plain_http_to_remote  # noqa: F401 - shared
 from orchestrator.security.redaction import SecretStr
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import catalog_said, say
 
 # Types this version can sign in with; OAuth flows, cloud credential chains and short-lived tokens come later.
 BUILT_TYPES = ("none", "bearer_optional", "api_key")
@@ -56,8 +57,7 @@ STATUS_TEXT = {
     "expired": "Expired: sign in again",
 }
 PROFILE_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
-ANT_LOGOUT_NOTE = ("`ant auth logout` would also sign out the other tools that use this profile; run it yourself "
-                   "if you want that.")
+ANT_LOGOUT_NOTE = say("autherr.ant_logout")
 
 Translate = Callable[[str, str], str]
 
@@ -301,7 +301,7 @@ class SignIn:
         Raises NotConfigured for a managed local server that is not running and ValueError for a bad address."""
         if base_url:
             if preset.runtime_endpoint or not preset.base_url_configurable:
-                raise ValueError(f"{preset.label} has a fixed address; a server address does not apply.")
+                raise ValueError(say("autherr.fixed_address", provider_label=catalog_said(preset.label)))
             return check_base_url(base_url)
         return self.client.endpoint(preset)
 
@@ -320,7 +320,7 @@ class SignIn:
     def storage_problem(self, provider: str = "") -> Optional[AuthError]:
         if self.secrets is None:
             return auth_error("storage.unavailable", provider=provider,
-                              message="The credential vault is not available in this process.")
+                              message=say("autherr.no_vault"))
         return self.store.storage_problem(provider)
 
     def storage_message(self) -> Optional[str]:
@@ -506,7 +506,8 @@ class SignIn:
             if not value:
                 if item.required:
                     raise auth_error("auth.field_invalid", provider=preset.id, provider_label=preset.label,
-                                     message=f"{preset.label}: the {item.label} is required.")
+                                     message=say("autherr.field_required", provider_label=catalog_said(preset.label),
+                                                 field=catalog_said(item.label)))
                 continue
             if not item.matches(value):
                 raise self.store.field_error(preset, item)
@@ -523,7 +524,7 @@ class SignIn:
         if malformed_key(value):
             raise key_malformed_error(preset, spec.key_page)
         if key is not None and not value and spec.type == "api_key":
-            raise auth_error("auth.not_signed_in", provider=preset.id, message="No key was entered.")
+            raise auth_error("auth.not_signed_in", provider=preset.id, message=say("autherr.no_key_entered"))
         typed = self.store.check_fields(preset, spec, fields)
         values = self._merged_fields(preset, spec, origin, typed)
         if key is None:
@@ -614,8 +615,8 @@ class SignIn:
             if source == "environment":
                 current = str(self.resolver.setting(item.setting) or "")
                 if current != value:
-                    warnings.append(f"The environment sets {item.setting} ({'LLM_FRAMEWORK_' + item.setting.upper()}"
-                                    f"), which wins over the {item.label} stored with the key.")
+                    warnings.append(say("autherr.env_wins", setting=item.setting, field=catalog_said(item.label),
+                                        variable="LLM_FRAMEWORK_" + item.setting.upper()))
             elif source in ("file", "override"):
                 self._set(item.setting, value)
         return warnings
@@ -636,7 +637,7 @@ class SignIn:
         if spec.type == "cli_session":
             profile = (profile or "").strip() or None
             if profile is not None and not valid_profile_name(profile):
-                raise ValueError("A profile name has letters, digits, '.', '_' or '-' (at most 64).")
+                raise ValueError(say("autherr.profile_name"))
             self.store.update_metadata(preset.id, spec.id, {"profile": profile, "created_at": self.store.now(),
                                                             "source": "cli"}, replace=True)
             if self._user_set("ai_oauth_profile"):
@@ -652,8 +653,7 @@ class SignIn:
             url = None
         if spec.type in KEY_TYPES and not preset.runtime_endpoint:
             if spec.binds_origin(preset) and not display_origin(url or preset.base_url):
-                raise ValueError(f"{preset.label}: a key belongs to one server address; give the address whose key "
-                                 "is deleted.")
+                raise ValueError(say("autherr.address_needed", provider_label=catalog_said(preset.label)))
             self._require_vault(preset.id)
             result.deleted = self.store.delete_key(preset, spec, url)
             result.revoke_url = spec.key_page
@@ -661,7 +661,7 @@ class SignIn:
             if left is not None and left.source.startswith("env:"):
                 result.env_variable = left.source[4:]
         elif spec.type in KEY_TYPES:
-            result.note = "The managed local server gets a new key at every start; nothing is stored."
+            result.note = say("autherr.managed_key")
         elif spec.type == "cli_session":
             result.deleted = bool(self.store.metadata(preset.id, spec.id)) or self.chosen(preset) is spec
             self.store.remove_metadata(preset.id, spec.id)
@@ -677,7 +677,7 @@ class SignIn:
             result.deleted = self.store.get_record(preset.id, spec.id) is not None
             sign_out_tokens(self.store, preset.id, spec.id)
             result.revoke_url = spec.key_page
-            result.note = "The provider was not asked to revoke the sign-in; revoke it in your account settings."
+            result.note = say("autherr.not_revoked")
         name, explicit = self.client.chosen_method(preset)
         if explicit and preset.method(name) is spec:
             self._set(f"ai_auth_{preset.id}", "")
@@ -708,17 +708,15 @@ class SignIn:
             raise StorageError("storage.invalid_mode", "ephemeral is chosen per run (LLM_SECRET_STORAGE=ephemeral) "
                                                        "and protects no vault.")
         if os.environ.get("LLM_SECRET_STORAGE"):
-            raise StorageError("storage.invalid_mode", "LLM_SECRET_STORAGE decides the storage for this run; "
-                                                       "unset it to choose one.")
+            raise StorageError("storage.invalid_mode", say("autherr.storage_env_decides"))
         sm = self.secrets
         if sm is None:
-            raise StorageError("storage.unavailable", "The credential vault is not available in this process.")
+            raise StorageError("storage.unavailable", say("autherr.no_vault"))
         helper = (helper or "").strip() or None
         if getattr(sm, "storage_error", None) is None and getattr(sm, "storage_mode", None):
             if not sm.change_storage(mode, helper=helper):
                 raise sm.storage_error or StorageError(
-                    "storage.write_failed", "The vault could not be moved to the new protection; it was not "
-                                            "changed (the log says why).")
+                    "storage.write_failed", say("autherr.not_moved"))
             return
         # Saved only once the vault opens with it: a failed choice leaves the user config as it was (no default or
         # environment value is written into it).
@@ -742,12 +740,11 @@ class SignIn:
                     values[key] = value
             else:
                 self.config.set(key, value if value is not None else "")
-        raise error or StorageError("storage.unavailable", f"The {mode} storage cannot be used.")
+        raise error or StorageError("storage.unavailable", say("autherr.storage_unusable", mode=mode))
 
     def rotate_key(self) -> None:
         """A new vault key; every entry is re-encrypted and the old key removed. Raises an AuthError."""
         self._require_vault()
         if not self.secrets.rotate_key():
             raise self.storage_problem() or auth_error(
-                "storage.write_failed", message="The vault key could not be rotated; the vault was not changed "
-                                                "(the log says why).")
+                "storage.write_failed", message=say("autherr.not_rotated"))

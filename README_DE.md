@@ -585,7 +585,7 @@ jedes heruntergeladene Modell und jeder Build in einer Liste, mit Ordner öffnen
 und Löschen… ([Features](docs/Features_DE.md#der-reiter-modelle-jedes-modell-und-jeder-build-in-einer-liste));
 **Build > Benchmark…** misst ein Modell mit llama-bench ([Features](docs/Features_DE.md#das-benchmark-fenster)).
 
-Menüs: **Security > Set OpenAI API Key**, **Tools > Configure AI Agent (Ditto)...**, **Tools > Create Hardware
+Menüs: **Security > Set OpenAI API Key**, **Ditto > Ditto einrichten...**, **Tools > Create Hardware
 Module...** (Assistent für ein neues Target, mit „Deep Ingest“, um Dokumentation in die Wissensbasis aufzunehmen),
 **Tools > Hugging Face Model Browser...** (Modelle suchen, sehen, ob sie zugangsbeschränkt sind und welche Lizenz sie
 haben, einzelne Dateien wie ein GGUF in den Ordner `hf/` des Modellordners laden, geprüft wie ein Download einer KI,
@@ -855,7 +855,7 @@ Hardware-Module vor. Dabei nutzt es die Tools des Frameworks im Rahmen deiner To
   nach deinem Ja in das Dockerfile eines Moduls. Noch nicht gebaut: der Orange Pi 6 als erstes Board dafür
   ([Roadmap](docs/ROADMAP_DE.md)).
 
-**Ditto einrichten** unter **Tools > Configure AI Agent (Ditto)...**: Anbieter, Modell (die Liste wird live beim
+**Ditto einrichten** unter **Ditto > Ditto einrichten...**: Anbieter, Modell (die Liste wird live beim
 Anbieter abgefragt; du kannst auch einen Modellnamen eintippen), API-Schlüssel, Workspace-ID (nur für
 Claude-API-Schlüssel, die in jedem Workspace der Organisation gelten), Basis-URL (Ollama und eigene Server), Aufwand (Effort), Datenschutzstufe für Cloud-Anbieter, eine Ersatzkette, die Wissensbasis und der
 Offline-Modus. **Anmelden...** neben dem Schlüsselfeld zeigt die Anmeldeverfahren des Anbieters mit Prüfen,

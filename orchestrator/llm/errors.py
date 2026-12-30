@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Optional, Sequence, TypedDict
 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import catalog_said, redacted, say
 
 if TYPE_CHECKING:   # auth.errors imports this module: the name only, for the type checker
     from orchestrator.llm.auth.errors import AuthError
@@ -23,7 +24,7 @@ class LLMError(WithSteps, Exception):
 
     def __init__(self, message: str, *, provider: str = "", status: Optional[int] = None,
                  request_id: Optional[str] = None, code: Optional[str] = None, actions: Sequence[Any] = ()):
-        super().__init__(redact_secrets(message))
+        super().__init__(redacted(message))   # a Said stays one: a window shows it in its own language
         self.provider = provider
         self.status = status
         self.request_id = request_id
@@ -95,15 +96,6 @@ class InvalidOutput(LLMError):
     """The answer did not match the requested JSON schema, also after one repair attempt."""
 
 
-# Known Claude API causes in plain language (the texts live in the auth error table).
-ANTHROPIC_WORKSPACE_REQUIRED = (
-    "This Claude API key belongs to your account, not to one workspace. Enter the workspace ID (wrkspc_..., "
-    "Console > Settings > Workspaces) in the AI settings, or create a key limited to one workspace.")
-ANTHROPIC_WORKSPACE_INVALID = "The workspace ID is not valid. It looks like wrkspc_..."
-ANTHROPIC_ADMIN_KEY = "This is an Admin API key. Ditto needs a normal API key (Console > Settings > API keys)."
-ANTHROPIC_AUTH = "Claude rejected the key: it is wrong, was revoked, or has expired."
-
-
 def rejected_key_error(preset: Any) -> "AuthError":
     """The key in use is of a kind the provider refuses for chat (an admin key, the method's reject_prefixes)."""
     from orchestrator.llm.auth.errors import auth_error
@@ -112,8 +104,7 @@ def rejected_key_error(preset: Any) -> "AuthError":
     if preset.id == "openai":
         return auth_error("openai.admin_key", provider=preset.id)
     return auth_error(f"{preset.id}.admin_key", provider=preset.id,
-                      message=f"{preset.label}: this is an admin or management key, which cannot be used for chat. "
-                              "Create a normal API key.")
+                      message=say("autherr.admin_key", provider_label=catalog_said(preset.label)))
 
 
 def parse_retry_after(headers: Any) -> Optional[float]:
@@ -173,24 +164,28 @@ class _ErrorFacts(TypedDict, total=False):
 
 def _status_error(status: int, detail: str, label: str, *, retry_after: Optional[float], code: Optional[str],
                   kw: _ErrorFacts) -> LLMError:
-    lowered = detail.lower()
+    lowered, who = detail.lower(), catalog_said(label)
+
+    def text(key: str, **values: Any) -> str:
+        return say("autherr.with_detail", text=say(key, label=who, **values), detail=detail)
+
     if status == 401:
-        return AuthFailed(f"{label} rejected the credentials. Check the API key or sign in again. ({detail})", **kw)
+        return AuthFailed(text("llmerr.rejected"), **kw)
     if status == 402 or code == "insufficient_quota" or "credit balance" in lowered:
-        return BillingError(f"{label}: no credit or quota left on this account. ({detail})", **kw)
+        return BillingError(text("llmerr.no_credit"), **kw)
     if status == 403:
-        return PermissionDenied(f"{label} does not allow this request for your account. ({detail})", **kw)
+        return PermissionDenied(text("llmerr.not_allowed"), **kw)
     if status == 429:
-        wait = f" Try again in {int(retry_after) + 1} s." if retry_after else ""
-        return RateLimited(f"{label} rate limit reached.{wait} ({detail})", retry_after=retry_after, **kw)
+        waiting = (text("llmerr.rate_limit_wait", seconds=int(retry_after) + 1) if retry_after
+                   else text("llmerr.rate_limit"))
+        return RateLimited(waiting, retry_after=retry_after, **kw)
     if status == 408:
-        return ProviderTimeout(f"{label} timed out. ({detail})", **kw)
+        return ProviderTimeout(text("llmerr.timed_out"), **kw)
     if status == 404:
-        return BadRequest(f"{label}: model or endpoint not found. Check the model id. ({detail})", **kw)
+        return BadRequest(text("llmerr.not_found"), **kw)
     if status >= 500 or status == 409:
-        return ProviderUnavailable(f"{label} is temporarily unavailable ({status}). ({detail})",
-                                   retry_after=retry_after, **kw)
-    return BadRequest(f"{label} rejected the request ({status}). ({detail})", **kw)
+        return ProviderUnavailable(text("llmerr.unavailable", status=status), retry_after=retry_after, **kw)
+    return BadRequest(text("llmerr.refused_request", status=status), **kw)
 
 
 status_error = _status_error  # the generic class and message for an HTTP status (also used by the credential check)
@@ -235,9 +230,9 @@ def map_anthropic_error(err: BaseException, label: str = "Claude API", provider:
         return err
     kw = _ErrorFacts(provider=provider)
     if isinstance(err, anthropic.APITimeoutError):
-        return ProviderTimeout(f"{label} did not answer in time.", **kw)
+        return ProviderTimeout(say("llmerr.no_answer", label=catalog_said(label)), **kw)
     if isinstance(err, anthropic.APIConnectionError):
-        return ProviderUnavailable(f"Could not connect to {label}. Check the network or proxy.", **kw)
+        return ProviderUnavailable(say("llmerr.no_connection", label=catalog_said(label)), **kw)
     if isinstance(err, anthropic.APIStatusError):
         kw["status"], kw["request_id"] = err.status_code, getattr(err, "request_id", None)
         retry_after = parse_retry_after(err.response.headers)
@@ -252,7 +247,8 @@ def map_anthropic_error(err: BaseException, label: str = "Claude API", provider:
         from orchestrator.llm.auth.errors import auth_error
         return auth_error("anthropic.profile", detail=redact_secrets(str(err))[:300],
                           profile=f" '{profile}'" if profile else "", **kw)
-    return LLMError(f"{label} request failed: {redact_secrets(without_secret(str(err), secret))[:300]}", **kw)
+    return LLMError(say("llmerr.failed", label=catalog_said(label),
+                        detail=redact_secrets(without_secret(str(err), secret))[:300]), **kw)
 
 
 def _locality_refusal(err: BaseException):
@@ -295,7 +291,7 @@ def map_openai_error(err: BaseException, label: str = "OpenAI-compatible server"
         return err
     kw = _ErrorFacts(provider=provider)
     if isinstance(err, openai.APITimeoutError):
-        return ProviderTimeout(f"{label} did not answer in time.", **kw)
+        return ProviderTimeout(say("llmerr.no_answer", label=catalog_said(label)), **kw)
     if isinstance(err, openai.APIConnectionError):
         refused = _locality_refusal(err)
         if refused is not None:   # offline mode: the connection was not to a checked local address
@@ -304,8 +300,8 @@ def map_openai_error(err: BaseException, label: str = "OpenAI-compatible server"
             from orchestrator.llm.auth.errors import auth_error, engine_name
             from orchestrator.llm.auth.store import display_origin
             return auth_error("local.not_running", engine=engine_name(preset), url=display_origin(base_url),
-                              hint=" or check the address", **kw)
-        return ProviderUnavailable(f"Could not connect to {label}. Is the server running and the URL correct?", **kw)
+                              hint=say("autherr.or_check_address"), **kw)
+        return ProviderUnavailable(say("llmerr.no_server", label=catalog_said(label)), **kw)
     if isinstance(err, openai.APIStatusError):
         kw["status"], kw["request_id"] = err.status_code, getattr(err, "request_id", None)
         retry_after = parse_retry_after(err.response.headers)
@@ -314,4 +310,5 @@ def map_openai_error(err: BaseException, label: str = "OpenAI-compatible server"
         generic = _status_error(err.status_code, detail, label, retry_after=retry_after, code=code, kw=kw)
         return _known_cause(err, detail, label, kw, generic, preset=preset, base_url=base_url, error_code=code,
                             retry_after=retry_after, during=during)
-    return LLMError(f"{label} request failed: {redact_secrets(without_secret(str(err), secret))[:300]}", **kw)
+    return LLMError(say("llmerr.failed", label=catalog_said(label),
+                        detail=redact_secrets(without_secret(str(err), secret))[:300]), **kw)

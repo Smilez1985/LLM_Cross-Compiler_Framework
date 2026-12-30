@@ -21,6 +21,7 @@ from orchestrator.llm.errors import (LLMError, NotConfigured, parse_retry_after,
                                      without_secret)
 from orchestrator.security.redaction import reveal
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.said import catalog_said, said_of, say
 
 ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_TIMEOUT = 15.0
@@ -44,18 +45,18 @@ class ValidationResult:
 
     @property
     def message(self) -> str:
+        """English, as a Said: a window shows it in its own language (utils/said.py)."""
         if not self.ok:
-            return str(self.error) if self.error is not None else "The credential could not be checked."
-        parts = ["Valid"]
+            return said_of(self.error) if self.error is not None else say("autherr.not_checked")
+        text: str = say("autherr.valid")
         if self.account_label:
-            parts.append(self.account_label)
+            text = say("autherr.and_part", text=text, part=self.account_label)
         if self.models is not None:
-            parts.append(f"{self.models} models")
-        text = ", ".join(parts)
+            text = say("autherr.and_part", text=text, part=say("autherr.models", n=self.models))
         if not self.key_checked:
-            text += " (the server answers without a key, so no key was checked)"
+            text = say("autherr.key_not_checked", text=text)
         if self.error is not None:
-            text += f". {self.error}"
+            text = say("autherr.with_warning", text=text, warning=said_of(self.error))
         return text
 
     def to_dict(self) -> Dict[str, Any]:
@@ -138,7 +139,7 @@ def validate_credential(preset: Any, spec: AuthMethodSpec, credential: Any, base
     elif base_url:  # without a URL the check has its path (ValidateSpec: exactly one of path and url)
         url = base_url.rstrip("/") + (check.path or "")
     else:
-        result.error = NotConfigured(f"{preset.label}: no server URL is set.", provider=preset.id)
+        result.error = NotConfigured(say("llmerr.no_url", label=catalog_said(preset.label)), provider=preset.id)
         return result
     result.checked = f"GET {display_origin(url)}{urlsplit(url).path}"
     if key and credential.origin and display_origin(url) != credential.origin:
@@ -167,7 +168,7 @@ def validate_credential(preset: Any, spec: AuthMethodSpec, credential: Any, base
     except httpx2.ConnectError:
         local = vendor_of(preset, base_url) == "local"
         result.error = auth_error("local.not_running" if local else "auth.network", provider=preset.id,
-                                  hint=" or check the address" if local else "", **values)
+                                  hint=say("autherr.or_check_address") if local else "", **values)
         return result
     except httpx2.HTTPError as e:
         result.error = auth_error("auth.network", provider=preset.id, detail=type(e).__name__, **values)
@@ -189,8 +190,7 @@ def validate_credential(preset: Any, spec: AuthMethodSpec, credential: Any, base
         return result
     if 300 <= response.status_code < 400:
         result.error = auth_error("auth.unexpected", provider=preset.id, status=response.status_code,
-                                  message=f"{display_origin(url)} redirected the check to another address; the key "
-                                          "was not sent there. Check the address.")
+                                  message=say("autherr.redirected", url=display_origin(url)))
         return result
     detail = _detail(response, body, key)
     error_body = body if isinstance(body, (dict, list)) else None

@@ -13,13 +13,15 @@ chat path (orchestrator/llm/errors.py) and the credential check (validate.py).
 
 import re
 from dataclasses import dataclass
+from string import Formatter
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple, TypedDict
 from urllib.parse import urlparse
 
-from orchestrator.llm.errors import (ANTHROPIC_ADMIN_KEY, ANTHROPIC_AUTH, ANTHROPIC_WORKSPACE_INVALID,
-                                     ANTHROPIC_WORKSPACE_REQUIRED, AuthFailed, BadRequest, BillingError, LLMError,
-                                     NotConfigured, PermissionDenied, ProviderUnavailable, RateLimited)
+from orchestrator.llm.errors import (AuthFailed, BadRequest, BillingError, LLMError, NotConfigured, PermissionDenied,
+                                     ProviderUnavailable, RateLimited)
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import catalog_said, say
 
 EXIT_AUTH, EXIT_NETWORK, EXIT_STORAGE, EXIT_POLICY = 3, 4, 5, 6
 
@@ -95,10 +97,20 @@ KINDS = {"not_configured": AuthNotConfigured, "auth_failed": AuthRejected, "perm
 
 @dataclass(frozen=True)
 class ErrorSpec:
-    message: str                       # str.format template; unknown names stay empty
+    """A row of the table; its sentence is the text `autherr.<code>` (utils/l10n_llm_errors.py)."""
+    code: str
     actions: Tuple[AuthAction, ...] = ()
     kind: str = "not_configured"
     exit_code: int = EXIT_AUTH
+
+    @property
+    def key(self) -> str:
+        return f"autherr.{self.code}"
+
+    @property
+    def message(self) -> str:
+        """The English sentence with its {placeholders}."""
+        return ui_text(self.key, "en")
 
 
 CLAUDE_KEYS = "https://platform.claude.com/settings/keys"
@@ -116,86 +128,49 @@ EDIT_WORKSPACE = AuthAction("edit_workspace_id", "Edit workspace ID")
 
 # The rows of the design's error table (section 4.6) for the providers in the catalog today, plus the generic
 # cases of the auth core itself (auth.*).
-ERRORS: Dict[str, ErrorSpec] = {
-    "anthropic.workspace_required": ErrorSpec(
-        ANTHROPIC_WORKSPACE_REQUIRED,
-        (AuthAction("enter_workspace_id", "Enter workspace ID"),
-         AuthAction("open_console_workspaces", "Open Console workspaces", url=CLAUDE_WORKSPACES))),
-    "anthropic.workspace_invalid": ErrorSpec(ANTHROPIC_WORKSPACE_INVALID, (EDIT_WORKSPACE,)),
-    "anthropic.workspace_not_found": ErrorSpec("This key has no access to workspace {workspace}.", (EDIT_WORKSPACE,)),
-    "anthropic.admin_key": ErrorSpec(ANTHROPIC_ADMIN_KEY,
-                                     (AuthAction("open_key_page", "Open key page", url=CLAUDE_KEYS),)),
-    "anthropic.auth": ErrorSpec(ANTHROPIC_AUTH, (AuthAction("open_key_page", "Open key page", url=CLAUDE_KEYS),),
-                                "auth_failed"),
-    "anthropic.billing": ErrorSpec(
-        "Your Claude Console organization has no credits. Add credits, or link your Max/Team plan's monthly API "
-        "credits (claude.ai > Settings > Billing > API credits).",
-        (AuthAction("open_billing", "Open billing", url=CLAUDE_BILLING),), "billing"),
-    "anthropic.spend_limit": ErrorSpec("The spend limit of this organization or workspace is reached.",
-                                       (AuthAction("open_console", "Open Console", url="https://platform.claude.com"),),
-                                       "billing"),
-    "anthropic.profile": ErrorSpec("The Anthropic CLI profile{profile} cannot be used. Run `ant auth login`.",
-                                   (AuthAction("copy_command", "Copy command", command="ant auth login"),)),
-    "openai.auth": ErrorSpec("OpenAI rejected the key. Check that it belongs to a project you can use.",
-                             (AuthAction("open_key_page", "Open key page", url=OPENAI_KEYS),), "auth_failed"),
-    "openai.quota": ErrorSpec("No credit left on this OpenAI project.",
-                              (AuthAction("open_billing", "Open billing", url=OPENAI_BILLING),), "billing"),
-    "openai.no_model_list": ErrorSpec(
-        "The key works but may not list models. Type a model id, or give the key the 'List models' permission.",
-        (AuthAction("enter_model", "Enter model"),), "permission"),
-    "openai.admin_key": ErrorSpec("Admin keys cannot be used for chat.",
-                                  (AuthAction("open_key_page", "Open key page", url=OPENAI_KEYS),)),
-    "gemini.key_rejected": ErrorSpec(
-        "Google rejected this key. Create a new key in AI Studio, or restrict this key to the Gemini API in the "
-        "Cloud console.", (AuthAction("open_ai_studio", "Open AI Studio", url=AI_STUDIO_KEYS),), "auth_failed"),
-    "openrouter.key_limit": ErrorSpec("This OpenRouter key reached its credit limit.",
-                                      (AuthAction("open_key_page", "Open key page", url=OPENROUTER_KEYS),), "billing"),
-    "deepseek.auth": ErrorSpec("DeepSeek rejected the key: it is wrong or was deleted.",
-                               (AuthAction("open_key_page", "Open key page", url=DEEPSEEK_KEYS),), "auth_failed"),
-    "deepseek.balance": ErrorSpec("The balance of this DeepSeek account is used up. Top it up to go on.",
-                                  (AuthAction("open_billing", "Open top-up page", url=DEEPSEEK_TOP_UP),), "billing"),
-    "local.not_running": ErrorSpec("Nothing is listening on {url}. Start {engine}{hint}.",
-                                   (AuthAction("detect_again", "Detect again"),), "unavailable", EXIT_NETWORK),
-    "local.key_needed": ErrorSpec("{engine} requires an API key{where}.", (AuthAction("enter_key", "Enter key"),),
-                                  "auth_failed"),
-    "local.ollama_signin": ErrorSpec(
-        "Ollama is not signed in to ollama.com, so cloud models are unavailable. Run `ollama signin`.",
-        (AuthAction("open_signin", "Open sign-in", url="{signin_url}", command="ollama signin"),), "auth_failed"),
-    "local.wrong_path": ErrorSpec(
-        "{url} answered 404: the address probably lacks the server's path prefix (for example /v1).",
-        (AuthAction("edit_url", "Edit address"),), "bad_request"),
-    "storage.keyring_unavailable": ErrorSpec(
-        "Your system keyring is locked or not available. Choose how to protect your credentials.",
-        (AuthAction("choose_storage", "Choose storage"),), exit_code=EXIT_STORAGE),
-    "storage.vault_unreadable": ErrorSpec(
-        "The credential vault cannot be read and was not changed. Restore it or reset it (you will need to sign "
-        "in again).", (AuthAction("reset_vault", "Reset vault"),), exit_code=EXIT_STORAGE),
-    "auth.not_signed_in": ErrorSpec("{provider_label}: not signed in.",
-                                    (AuthAction("sign_in", "Sign in"), OPEN_KEY_PAGE)),
-    "auth.signed_out": ErrorSpec("{provider_label}: the sign-in expired or was revoked. Sign in again.",
-                                 (AuthAction("sign_in", "Sign in again"),)),
-    "auth.rejected": ErrorSpec("{provider_label} rejected the credentials. Check the key or sign in again.",
-                               (OPEN_KEY_PAGE,), "auth_failed"),
-    "auth.field_invalid": ErrorSpec("{provider_label}: the {field} is not valid.",
-                                    (AuthAction("edit_field", "Edit"),)),
-    "auth.key_malformed": ErrorSpec("{provider_label}: the key contains spaces, line breaks or other characters "
-                                    "that are never part of a key. Paste only the key.", (OPEN_KEY_PAGE,)),
-    "auth.unexpected": ErrorSpec("{provider_label} answered the check unexpectedly.", (AuthAction("retry", "Retry"),),
-                                 "bad_request"),
-    "auth.network": ErrorSpec("Could not reach {provider_label} ({url}). Check the network or proxy.",
-                              (AuthAction("retry", "Retry"),), "unavailable", EXIT_NETWORK),
-    "auth.refresh_busy": ErrorSpec("{provider_label}: another program is renewing this sign-in. Try again.",
-                                   (AuthAction("retry", "Retry"),), "unavailable", EXIT_NETWORK),
-    "auth.refresh_failed": ErrorSpec("{provider_label}: the sign-in could not be renewed{reason}. Try again later "
-                                     "or sign in again.",
-                                     (AuthAction("retry", "Retry"), AuthAction("sign_in", "Sign in again")),
-                                     "unavailable", EXIT_NETWORK),
-    "auth.origin_mismatch": ErrorSpec("{provider_label}: the key belongs to {origin}, so it is not sent to {url}. "
-                                      "Check the address, or save a key for it.",
-                                      (AuthAction("edit_url", "Edit address"),), exit_code=EXIT_POLICY),
-    "auth.not_built": ErrorSpec("{provider_label}: the sign-in method '{method}' is not available in this version.",
-                                (AuthAction("switch_method", "Choose another method"),), exit_code=EXIT_POLICY),
-}
+_ROWS = (
+    ErrorSpec("anthropic.workspace_required",
+              (AuthAction("enter_workspace_id", "Enter workspace ID"),
+               AuthAction("open_console_workspaces", "Open Console workspaces", url=CLAUDE_WORKSPACES))),
+    ErrorSpec("anthropic.workspace_invalid", (EDIT_WORKSPACE,)),
+    ErrorSpec("anthropic.workspace_not_found", (EDIT_WORKSPACE,)),
+    ErrorSpec("anthropic.admin_key", (AuthAction("open_key_page", "Open key page", url=CLAUDE_KEYS),)),
+    ErrorSpec("anthropic.auth", (AuthAction("open_key_page", "Open key page", url=CLAUDE_KEYS),), "auth_failed"),
+    ErrorSpec("anthropic.billing", (AuthAction("open_billing", "Open billing", url=CLAUDE_BILLING),), "billing"),
+    ErrorSpec("anthropic.spend_limit",
+              (AuthAction("open_console", "Open Console", url="https://platform.claude.com"),), "billing"),
+    ErrorSpec("anthropic.profile", (AuthAction("copy_command", "Copy command", command="ant auth login"),)),
+    ErrorSpec("openai.auth", (AuthAction("open_key_page", "Open key page", url=OPENAI_KEYS),), "auth_failed"),
+    ErrorSpec("openai.quota", (AuthAction("open_billing", "Open billing", url=OPENAI_BILLING),), "billing"),
+    ErrorSpec("openai.no_model_list", (AuthAction("enter_model", "Enter model"),), "permission"),
+    ErrorSpec("openai.admin_key", (AuthAction("open_key_page", "Open key page", url=OPENAI_KEYS),)),
+    ErrorSpec("gemini.key_rejected",
+              (AuthAction("open_ai_studio", "Open AI Studio", url=AI_STUDIO_KEYS),), "auth_failed"),
+    ErrorSpec("openrouter.key_limit", (AuthAction("open_key_page", "Open key page", url=OPENROUTER_KEYS),), "billing"),
+    ErrorSpec("deepseek.auth", (AuthAction("open_key_page", "Open key page", url=DEEPSEEK_KEYS),), "auth_failed"),
+    ErrorSpec("deepseek.balance", (AuthAction("open_billing", "Open top-up page", url=DEEPSEEK_TOP_UP),), "billing"),
+    ErrorSpec("local.not_running", (AuthAction("detect_again", "Detect again"),), "unavailable", EXIT_NETWORK),
+    ErrorSpec("local.key_needed", (AuthAction("enter_key", "Enter key"),), "auth_failed"),
+    ErrorSpec("local.ollama_signin",
+              (AuthAction("open_signin", "Open sign-in", url="{signin_url}", command="ollama signin"),), "auth_failed"),
+    ErrorSpec("local.wrong_path", (AuthAction("edit_url", "Edit address"),), "bad_request"),
+    ErrorSpec("storage.keyring_unavailable", (AuthAction("choose_storage", "Choose storage"),), exit_code=EXIT_STORAGE),
+    ErrorSpec("storage.vault_unreadable", (AuthAction("reset_vault", "Reset vault"),), exit_code=EXIT_STORAGE),
+    ErrorSpec("auth.not_signed_in", (AuthAction("sign_in", "Sign in"), OPEN_KEY_PAGE)),
+    ErrorSpec("auth.signed_out", (AuthAction("sign_in", "Sign in again"),)),
+    ErrorSpec("auth.rejected", (OPEN_KEY_PAGE,), "auth_failed"),
+    ErrorSpec("auth.field_invalid", (AuthAction("edit_field", "Edit"),)),
+    ErrorSpec("auth.key_malformed", (OPEN_KEY_PAGE,)),
+    ErrorSpec("auth.unexpected", (AuthAction("retry", "Retry"),), "bad_request"),
+    ErrorSpec("auth.network", (AuthAction("retry", "Retry"),), "unavailable", EXIT_NETWORK),
+    ErrorSpec("auth.refresh_busy", (AuthAction("retry", "Retry"),), "unavailable", EXIT_NETWORK),
+    ErrorSpec("auth.refresh_failed",
+              (AuthAction("retry", "Retry"),
+               AuthAction("sign_in", "Sign in again")), "unavailable", EXIT_NETWORK),
+    ErrorSpec("auth.origin_mismatch", (AuthAction("edit_url", "Edit address"),), exit_code=EXIT_POLICY),
+    ErrorSpec("auth.not_built", (AuthAction("switch_method", "Choose another method"),), exit_code=EXIT_POLICY),
+)
+ERRORS: Dict[str, ErrorSpec] = {spec.code: spec for spec in _ROWS}
 
 
 class _Blank(dict):
@@ -210,17 +185,26 @@ def _fill(template: Optional[str], values: Mapping[str, Any]) -> Optional[str]:
     return filled or None
 
 
+def _sentence(spec: ErrorSpec, values: Mapping[str, Any]) -> str:
+    """The row's sentence with the values it names; one the case does not have stays empty."""
+    names = [name for _, name, _, _ in Formatter().parse(spec.message) if name]
+    found = {name: values.get(name) for name in names}
+    return say(spec.key, **{name: "" if value is None else catalog_said(value) for name, value in found.items()})
+
+
 def auth_error(code: str, *, message: Optional[str] = None, detail: Optional[str] = None,
                kind: Optional[str] = None, provider: str = "", status: Optional[int] = None,
                request_id: Optional[str] = None, retry_after: Optional[float] = None, **values: Any) -> AuthError:
     """The AuthError for `code`, its message and actions filled from `values` (provider_label, url, key_page, ...).
-    `detail` (the provider's own text) is redacted and appended; `kind` overrides the class of the table row."""
+    `detail` (the provider's own text) is redacted and appended; `kind` overrides the class of the table row. The
+    message is a Said (also `message`, when the caller says one): a window shows it in its own language."""
     spec = ERRORS.get(code)
     if spec is None:
-        spec = ErrorSpec(message or code, exit_code=EXIT_STORAGE if code.startswith("storage.") else EXIT_AUTH)
-    text = message or _fill(spec.message, values) or code
+        spec = ErrorSpec(code, exit_code=EXIT_STORAGE if code.startswith("storage.") else EXIT_AUTH)
+        message = message or code
+    text = message or _sentence(spec, values)
     if detail:
-        text = f"{text} ({redact_secrets(str(detail)).strip()[:500]})"
+        text = say("autherr.with_detail", text=text, detail=redact_secrets(str(detail)).strip()[:500])
     actions = []
     for action in spec.actions:
         url, command = _fill(action.url, values), _fill(action.command, values)

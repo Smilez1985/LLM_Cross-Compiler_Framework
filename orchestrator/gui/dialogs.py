@@ -35,6 +35,7 @@ from orchestrator.utils.crawl_notice import CrawlNotice, acknowledge_and_audit, 
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.locality import offline_mode
 from orchestrator.utils.localization import current_language, get_instance as get_i18n, ui_text
+from orchestrator.utils.said import in_language, said_of
 
 class LanguageSelectionDialog(QDialog):
     """
@@ -444,7 +445,7 @@ class AIConfigurationDialog(QDialog):
             try:
                 ids, message = list(lister(config, secrets, preset.id)), ""
             except Exception as e:  # LLMError text is already redacted and readable
-                text = redact_secrets(str(e)).strip()
+                text = redact_secrets(in_language(said_of(e), None)).strip()
                 ids, message = None, (text.splitlines()[0][:300] if text else type(e).__name__)
             relay.done.emit(request, (ids, message))
 

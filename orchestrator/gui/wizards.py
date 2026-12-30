@@ -40,6 +40,7 @@ from orchestrator.tools.confirmation import visible
 from orchestrator.utils import input_history
 from orchestrator.utils.announce import announce
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language, said_of
 
 # The Docker page's packages before anything is imported (a probe import puts them back after Ditto's proposal).
 DEFAULT_PACKAGES = "build-essential cmake git python3-pip"
@@ -1221,7 +1222,7 @@ class ModuleCreationWizard(QWizard):
             try:
                 ditto = ditto.for_run(provider, model)
             except DittoError as e:
-                self._run_problem(ui_text("bld.wizard.run_refused", reason=str(e)))
+                self._run_problem(ui_text("bld.wizard.run_refused", reason=in_language(said_of(e), None)))
                 return
             if not ditto.is_configured("json"):
                 self._run_problem(ui_text("bld.wizard.run_not_ready", provider=self.combo_run_provider.currentText()
@@ -1272,9 +1273,9 @@ class ModuleCreationWizard(QWizard):
             if proposal is not None:
                 result[1][FORMAT_PROPOSAL_KEY] = proposal
         except DittoCannot as e:  # its reason code decides whether Deep Ingest is offered
-            result = ("cannot", (str(e), e.cannot.reason))
+            result = ("cannot", (in_language(said_of(e), None), e.cannot.reason))
         except (DittoError, OSError) as e:
-            result = ("error", str(e))
+            result = ("error", in_language(said_of(e), None))
         except Exception as e:
             result = ("error", ui_text("bld.wizard.ai_unexpected", reason=e))
         relay.done.emit(token, result)
@@ -1321,7 +1322,7 @@ class ModuleCreationWizard(QWizard):
             try:
                 result = ("formats", format_proposal.propose(ditto, probe))
             except (DittoError, OSError, ValueError) as e:
-                result = ("formats_error", str(e))
+                result = ("formats_error", in_language(said_of(e), None))
             relay.done.emit(token, result)
         threading.Thread(target=work, name="ai-formats", daemon=True).start()
         return True
@@ -1354,7 +1355,7 @@ class ModuleCreationWizard(QWizard):
             try:
                 result = ("dependencies", dependency_proposal.propose(ditto, probe))
             except (DittoError, OSError, ValueError) as e:
-                result = ("dependencies_error", str(e))
+                result = ("dependencies_error", in_language(said_of(e), None))
             relay.done.emit(token, result)
         threading.Thread(target=work, name="ai-dependencies", daemon=True).start()
         return True

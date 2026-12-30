@@ -8,7 +8,7 @@ panel shows them through chat_feed.feed_text. German terms: "Freigabe" (approval
 approval), "Dauerfreigabe" (standing approval), "Vollmacht" (delegation).
 
 Every key has the same {placeholders} in both languages (tests/test_chat_panel.py). The main window's menus are not
-translated, so a German text names a menu as it is shown ("Tools > Configure AI Agent (Ditto)…"). This module
+translated, so a German text names a menu as it is shown ("Ditto > Set up Ditto..."). This module
 imports nothing from the framework.
 """
 

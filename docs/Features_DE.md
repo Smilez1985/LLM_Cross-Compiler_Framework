@@ -1096,7 +1096,7 @@ nichts hinzu.
   behält deine Frage im Feld (eine KI-App, die du im Chat gewählt hast, ist nicht Ditto und antwortet weiter). Beide
   werden gemerkt, und nur du schaltest sie: keine KI kann es (`ditto_enabled`, `ditto_off_in`). Ohne eingerichteten
   Ditto erscheinen die Schalter nicht, und die Fenster bieten die Einrichtung an wie bisher.
-- **Abzeichen:** Der Kopf des Chat-Bereichs und die KI-Einstellungen (**Tools > Configure AI Agent (Ditto)...**)
+- **Abzeichen:** Der Kopf des Chat-Bereichs und die KI-Einstellungen (**Ditto > Ditto einrichten...**)
   zeigen **Experimentell** mit diesem Satz; es bleibt.
 - **Hinweis, einmal je Benutzer:** Wenn der Chat-Bereich zum ersten Mal erscheint, sagt ein Hinweis oben darin, dass
   Ditto experimentell und optional ist, dass seine Antworten falsch sein können, dass alles, was er tut, weiter über
@@ -2082,14 +2082,14 @@ Tool-Aufrufe pro Aufgabe, der Anteil fehlerhafter Aufrufe und unbekannter Tool-N
 und die Ablehnungen wiederholter Aufrufe. Cloud-Anbieter berechnen etwa 20 Anfragen pro Lauf und Wiederholung. Alle Optionen:
 [CLI_Usage_DE.md](CLI_Usage_DE.md#ditto-eval).
 
-**GUI: Ditto > Bewertung...** führt dieselbe Bewertung mit der Maus aus: Arten, Retrieval-Varianten (fused, rerank),
-einzelne Fälle, eine andere Falldatei, Läufe pro Fall, mehrere lokale Stufen, oder Anbieter, Modell und Aufwand nur für
-diesen Lauf (die gespeicherten KI-Einstellungen bleiben unverändert). Vor einem Lauf sagt es, was aufgerufen wird und ob
-das Geld kostet, auch wenn die Ersatzkette der KI-Einstellungen einen Cloud-Anbieter nennt, und dass Retrieval seine
-Modelle bei der ersten Verwendung herunterlädt („Nein“ ist die Vorgabe); eine Stufe, die noch nicht heruntergeladen
-ist, wird mit einem Hinweis auf **Ditto > Lokale Modelle...** abgelehnt, und ein Lauf mit lokalen Stufen wartet,
-solange eine andere Aufgabe von Dittos lokaler Laufzeit läuft (er startet seinen eigenen Server). Der Lauf geht im
-Hintergrund mit Fortschritt
+**GUI: Ditto > Erweitert > Bewertung...** führt dieselbe Bewertung mit der Maus aus: Arten, Retrieval-Varianten (fused,
+rerank), einzelne Fälle, eine andere Falldatei, Läufe pro Fall, mehrere lokale Stufen, oder Anbieter, Modell und Aufwand
+nur für diesen Lauf (die gespeicherten KI-Einstellungen bleiben unverändert). Vor einem Lauf sagt es, was aufgerufen
+wird und ob das Geld kostet, auch wenn die Ersatzkette der KI-Einstellungen einen Cloud-Anbieter nennt, und dass
+Retrieval seine Modelle bei der ersten Verwendung herunterlädt („Nein“ ist die Vorgabe); eine Stufe, die noch nicht
+heruntergeladen ist, wird mit einem Hinweis auf **Ditto > Erweitert > Lokale Modelle...** abgelehnt, und ein Lauf mit
+lokalen Stufen wartet, solange eine andere Aufgabe von Dittos lokaler Laufzeit läuft (er startet seinen eigenen Server).
+Der Lauf geht im Hintergrund mit Fortschritt
 und **Abbrechen** (der Fall, der gerade läuft, wird noch fertig; der Server einer Stufe wird wie nach einem normalen
 Lauf gestoppt, und ein Server von dir, den er ersetzt hat, wird gemeldet), das Fenster zeigt dieselben Tabellen, und
 **Bericht speichern...** schreibt den JSON-Bericht von `--json`.
@@ -2151,8 +2151,8 @@ OpenAI eine Prompt-Cache-Lebensdauer von 12 Stunden annimmt (`prompt_cache_optio
 Token-Zählung (`responses.input_tokens.count`) zur Usage des echten Aufrufs passt. Er läuft nie von selbst, nie in CI,
 nie im Offline-Modus und nie durch eine KI: Er startet nur mit `llm-cli ditto eval --kind openai_paid --provider openai
 --i-pay` an einem Terminal, nach einer weiteren Frage mit „Nein“ als Vorgabe, die nennt, was er höchstens kostet
-(6 Anfragen mit je etwa 2.000 Eingabe-Tokens), oder aus **Ditto > Bewertung...** nach derselben Bestätigung. Der Key
-kommt aus deinem eigenen Secrets-Speicher und bleibt auf deinem Computer. Eine abgelehnte 12-Stunden-Lebensdauer
+(6 Anfragen mit je etwa 2.000 Eingabe-Tokens), oder aus **Ditto > Erweitert > Bewertung...** nach derselben Bestätigung.
+Der Key kommt aus deinem eigenen Secrets-Speicher und bleibt auf deinem Computer. Eine abgelehnte 12-Stunden-Lebensdauer
 (HTTP 400) wird als abgelehnt festgehalten, nie als funktionierend, und die beiden Anfragen gehen dann ohne sie
 hinaus, sodass die gecachten Tokens der zweiten in jedem Fall gemessen werden. Das Ergebnis ist
 `openai_cache_check.json` in `evals/` des Zustandsordners des Benutzers: nur Wahrheitswerte und Token-Zahlen, kein
@@ -2211,15 +2211,15 @@ Die verwaltete Laufzeit gibt Ditto ein lokales Modell ohne Cloud-Konto. Gesteuer
 Anbieter `local` findet den laufenden Server von selbst (Adresse, Schlüssel und geladenes Modell werden bei jedem
 Aufruf gelesen).
 
-**GUI: Ditto > Lokale Laufzeit...** erledigt jeden Befehl `llm-cli ditto runtime` mit der Maus, mit demselben Code
-wie die Befehle:
+**GUI: Ditto > Erweitert > Lokale Laufzeit...** erledigt jeden Befehl `llm-cli ditto runtime` mit der Maus, mit
+demselben Code wie die Befehle:
 
 - **Status:** was `ditto runtime status` zeigt (Hardware, Betriebsart, der Build in Gebrauch und seine Prüfungen,
   Probleme und der Rat zum Neubau, was die letzte Installation als Probleme nannte, mit ihrer Zeit (bis zur nächsten Installation), der Plan für den eigenen Build, das fertige Archiv, der Server mit Adresse, Modell
   und Kontext, das empfohlene und das gewählte Modell, die Protokolldatei), in deiner Sprache; **Noch einmal prüfen**
-  liest ihn neu. In **Tools > Configure AI Agent (Ditto)...** öffnet **Status und mehr...** dasselbe Fenster.
-- **Installieren, prüfen oder wechseln:** der Bereich „Dittos lokaler Server“ (auch in **Tools > Configure AI Agent
-  (Ditto)...**) führt `ditto runtime ensure` aus, mit der Betriebsart (Automatisch, Direkt, In Docker), den
+  liest ihn neu. In **Ditto > Ditto einrichten...** öffnet **Status und mehr...** dasselbe Fenster.
+- **Installieren, prüfen oder wechseln:** der Bereich „Dittos lokaler Server“ (auch in **Ditto > Ditto
+  einrichten...**) führt `ditto runtime ensure` aus, mit der Betriebsart (Automatisch, Direkt, In Docker), den
   Build-Optionen (GPU-Backend, wo gebaut wird, Compile-Jobs) und dem Modell-Angebot danach (ohne Haken:
   `--no-model`). Für die installierte Art heißt der Knopf **Prüfen und reparieren...**: Der Build wird geprüft und
   nur neu installiert, wenn er sich nicht nutzen lässt (zum Beispiel ein alter llama.cpp-Build nach einem Update);
@@ -2317,24 +2317,24 @@ deshalb zählt bei ihnen nur der RAM. `runtime start --model <Stufe>` überstimm
 erst angeboten, wenn `llm-cli ditto eval --measure` mit ihr auf diesem Rechner bestanden hat (siehe [Startschwellen
 auf diesem Rechner](#startschwellen-auf-diesem-rechner)). Bis dahin ist das `small-q2` der Regel für 3 GiB RAM oder
 weniger nur ein **Kandidat zum Prüfen**: Die Liste sagt das, nennt den Befehl (oder **Erst prüfen...** in **Ditto >
-Lokale Modelle...**) und die Alternativen (ein Cloud-Anbieter oder eine Stufe, die du per Namen wählst), und ein
-einfaches `ditto runtime start` lädt es nicht. Nach dem Bestehen wird es empfohlen; mit einer KLD zwischen 0,05 und
+Erweitert > Lokale Modelle...**) und die Alternativen (ein Cloud-Anbieter oder eine Stufe, die du per Namen wählst), und
+ein einfaches `ditto runtime start` lädt es nicht. Nach dem Bestehen wird es empfohlen; mit einer KLD zwischen 0,05 und
 0,10 wird es als **brauchbar** angeboten; nach einer nicht bestandenen Messung sagt die Liste „hier nicht bestanden“
 mit den Zahlen. `default-q2` und `large-iq2` werden nie empfohlen und nur per Namen geladen; nach dem Bestehen stehen
 sie als „hier bestanden“ in der Liste. Die CLI, beide Fenster, `get_status` (`recommended_tier_state` und die
 gemessenen Zahlen) und der MCP-Prompt über diesen Rechner zeigen dieselbe Empfehlung. Eine KI kann eine 2-Bit-Stufe
 nicht starten, bevor sie bestanden hat, und kein Werkzeug kann eine als bestanden markieren.
 
-**GUI: Ditto > Lokale Modelle...** zeigt jede Stufe mit Datei, Größe, Lizenz, ob sie heruntergeladen (und geprüft) ist,
-und ihrem Hinweis (empfohlen für diesen Computer, gewählt, auf Wunsch, nicht festgelegt), mit dem Grund der Empfehlung
-und dem vollen Modellordner. **Empfohlenes Modell herunterladen...** und **Ausgewähltes herunterladen...** machen
-`ditto models download` mit derselben Frage (Repository, Datei, Lizenz, Größe, Ordner; „Nein“ ist die Vorgabe); Liste
-und Download laufen im Hintergrund, mit Fortschritt und **Abbrechen** (der Teil bleibt für die Fortsetzung). Der
-empfohlene Download nimmt die Empfehlung, die das Fenster zeigt, damit keine Hardware-Prüfung läuft, während du auf die
-Frage wartest; wurde früher eine Stufe für den lokalen Server gewählt, heißt der Knopf **Gewähltes Modell
-herunterladen...** und nimmt diese Stufe, das Modell, das ein einfacher Start lädt (wie `ditto models download` ohne
-Stufe). Ein Download ist eine Aufgabe von Dittos lokaler Laufzeit: Er wartet, solange in **Ditto > Lokale
-Laufzeit...** oder in den KI-Einstellungen ein Build, ein Serverstart oder ein anderer Download läuft, und diese
+**GUI: Ditto > Erweitert > Lokale Modelle...** zeigt jede Stufe mit Datei, Größe, Lizenz, ob sie heruntergeladen (und
+geprüft) ist, und ihrem Hinweis (empfohlen für diesen Computer, gewählt, auf Wunsch, nicht festgelegt), mit dem Grund
+der Empfehlung und dem vollen Modellordner. **Empfohlenes Modell herunterladen...** und **Ausgewähltes
+herunterladen...** machen `ditto models download` mit derselben Frage (Repository, Datei, Lizenz, Größe, Ordner; „Nein“
+ist die Vorgabe); Liste und Download laufen im Hintergrund, mit Fortschritt und **Abbrechen** (der Teil bleibt für die
+Fortsetzung). Der empfohlene Download nimmt die Empfehlung, die das Fenster zeigt, damit keine Hardware-Prüfung läuft,
+während du auf die Frage wartest; wurde früher eine Stufe für den lokalen Server gewählt, heißt der Knopf **Gewähltes
+Modell herunterladen...** und nimmt diese Stufe, das Modell, das ein einfacher Start lädt (wie `ditto models download`
+ohne Stufe). Ein Download ist eine Aufgabe von Dittos lokaler Laufzeit: Er wartet, solange in **Ditto > Erweitert >
+Lokale Laufzeit...** oder in den KI-Einstellungen ein Build, ein Serverstart oder ein anderer Download läuft, und diese
 warten auf ihn.
 
 ### Wie der Server läuft
@@ -2360,9 +2360,9 @@ warten auf ihn.
   die Hälfte des freien RAMs, der neben dem Modell, seinem Mindestkontext und 1 GiB Abstand für das System übrig ist;
   unter 64 MiB ist er aus) und wie lange das Modell geladen bleibt. Der Server bekommt einen Slot (`-np 1`), damit
   Dittos eine Unterhaltung den ganzen Kontext hat. `llm-cli ditto cache` zeigt die Werte mit weicher und harter Grenze;
-  `ditto cache set` und die Gruppe **Prompt-Cache** (KI-Einstellungen, Ditto > Lokale Modelle...) ändern sie. Auf
-  Computern mit wenig RAM ist der Prompt-Cache jetzt kleiner als in 3.1.0 (4 GiB ohne GPU: etwa 370 MiB statt 512;
-  Boards mit 2 GiB: aus statt 256 MiB).
+  `ditto cache set` und die Gruppe **Prompt-Cache** (KI-Einstellungen, Ditto > Erweitert > Lokale Modelle...) ändern
+  sie. Auf Computern mit wenig RAM ist der Prompt-Cache jetzt kleiner als in 3.1.0 (4 GiB ohne GPU: etwa 370 MiB statt
+  512; Boards mit 2 GiB: aus statt 256 MiB).
 - **Kontextlänge:** aus dem freien Speicher neben dem Modell und dem Prompt-Cache berechnet (freier GPU-Speicher, oder
   freier RAM bei CPUs, Apple Silicon und integrierten GPUs) mit dem KV-Cache des gewählten Typs, auf 256 Tokens
   gerundet, mindestens 4096 und höchstens 32768 (`--ctx` legt sie fest). Nach dem Start liest das Framework das
@@ -2527,9 +2527,9 @@ fehlt; die Installer führen den Befehl als ihren Ditto-Schritt aus (`install.sh
   gebaut wurde; `start_local_runtime` startet den Server der aufgezeichneten Art, und sein Ergebnis nennt, was läuft
   (im Docker-Modus den Build des Images). Die Art wechseln und die alte Art entfernen darf nur die Person: Kein Tool
   tut eins davon, und `build_local_runtime` entfernt keinen alten Build.
-- **Die KI-Einstellungen** und **Ditto > Lokale Laufzeit...** zeigen, wo der Server läuft, und führen `ensure`
-  über denselben Code-Pfad wie der Befehl aus, mit seinen Optionen: installieren, die installierte Art prüfen und
-  reparieren (nur neu installiert, wenn sie sich nicht nutzen lässt) oder wechseln, mit derselben Liste der Reste
+- **Die KI-Einstellungen** und **Ditto > Erweitert > Lokale Laufzeit...** zeigen, wo der Server läuft, und führen
+  `ensure` über denselben Code-Pfad wie der Befehl aus, mit seinen Optionen: installieren, die installierte Art prüfen
+  und reparieren (nur neu installiert, wenn sie sich nicht nutzen lässt) oder wechseln, mit derselben Liste der Reste
   danach.
 
 ### Laufzeit-Tools für KI-Clients (optional)
@@ -4901,8 +4901,8 @@ kann sie sehen, ausfüllen oder drücken. Auf der Kommandozeile gibt es keine so
 **Fenster in deiner Sprache:** Jedes Fenster, seine Meldungen, seine Dateidialoge und die Statusleiste sind in der
 Sprache, die du gewählt hast. Begriffe, die überall verstanden werden (Build, Target, Token, die Namen von Formaten und
 Lizenzen), bleiben, wie sie sind, ebenso die eigenen Worte eines Servers oder Werkzeugs. Einige Sätze, die aus dem Kern
-des Frameworks kommen, sind noch englisch: die Gründe einer abgelehnten Anmeldung, der Plan des Experten und was eine
-Dauerfreigabe umfasst.
+des Frameworks kommen, sind noch englisch: die Gründe einer abgelehnten KI-Einstellung, warum sich der Tresor nicht
+öffnen lässt, der Plan des Experten und was eine Dauerfreigabe umfasst.
 
 **Fehler in deiner Sprache:** Ein Fehler erscheint mit einer verständlichen Zusammenfassung in deiner Sprache, dem
 nächsten Schritt und dem englischen technischen Detail zum Aufklappen und Kopieren (Ditto liest das englische Detail

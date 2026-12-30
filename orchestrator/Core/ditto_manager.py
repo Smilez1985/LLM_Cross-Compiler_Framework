@@ -59,6 +59,7 @@ from orchestrator.llm.tool_loop import (CALL_NOT_RUN, close_open_calls, conversa
 from orchestrator.tools.registry import ToolContext, ToolDenied, ToolError, ToolInputError
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import said_of, say
 from orchestrator.utils.untrusted import UNTRUSTED_RULE, sanitize_untrusted, wrap_untrusted
 
 logger = get_logger("DittoManager")
@@ -116,63 +117,58 @@ class DittoError(RuntimeError):
 
 # --- error messages ---------------------------------------------------------------------------------------------
 
-SETTINGS_HINT = "the AI settings (GUI: Tools > Configure AI Agent; CLI: llm-cli ditto login <provider>)"
-WORKSPACE_SETTING_HINT = ("the AI settings (GUI: Tools > Configure AI Agent > Workspace ID; CLI: llm-cli ditto login "
-                          "anthropic --workspace-id wrkspc_...; otherwise the setting ai_anthropic_workspace_id)")
-CONSOLE_WORKSPACE_HINT = ("Claude needs the workspace ID for this API key (Claude Console > Settings > Workspaces). "
-                          f"Enter it in {WORKSPACE_SETTING_HINT}.")
-# Errors with a known cause (LLMError.code): what to change. The plain-language cause follows as the details.
+# Errors with a known cause (LLMError.code): the text that says what to change, and the command it names. The
+# plain-language cause follows as the details.
+_LOGIN = "llm-cli ditto login <provider>"
+_WORKSPACE_LOGIN = "llm-cli ditto login anthropic --workspace-id wrkspc_..."
 CODE_HINTS = {
-    "anthropic.workspace_required": CONSOLE_WORKSPACE_HINT,
-    "anthropic.workspace_invalid": f"Correct the Claude workspace ID in {WORKSPACE_SETTING_HINT}.",
-    "anthropic.workspace_not_found": f"Correct the Claude workspace ID in {WORKSPACE_SETTING_HINT}, or use a key "
-                                     "of that workspace.",
-    "anthropic.admin_key": f"Store a normal Claude API key in {SETTINGS_HINT}.",
-    "anthropic.profile": "Sign in again with `ant auth login`, or go back to the stored Claude API key: "
-                         "`llm-cli ditto logout anthropic --method ant_profile`.",
-    "provider.removed": f"Choose another AI provider in {SETTINGS_HINT}.",
+    "anthropic.workspace_required": ("dittoerr.workspace_required", _WORKSPACE_LOGIN),
+    "anthropic.workspace_invalid": ("dittoerr.workspace_invalid", _WORKSPACE_LOGIN),
+    "anthropic.workspace_not_found": ("dittoerr.workspace_not_found", _WORKSPACE_LOGIN),
+    "anthropic.admin_key": ("dittoerr.admin_key", _LOGIN),
+    "anthropic.profile": ("dittoerr.profile", "llm-cli ditto logout anthropic --method ant_profile"),
+    "provider.removed": ("dittoerr.provider_removed", _LOGIN),
 }
 
 
-def describe_llm_error(err: BaseException) -> str:
-    """A message for the user: what happened and what to do. The provider's own (redacted) text follows."""
-    detail = str(err).strip()
+def _what_to_do(err: BaseException) -> str:
     code = getattr(err, "code", None)
     if code in CODE_HINTS:
-        head = CODE_HINTS[code]
-    elif isinstance(err, BillingError):  # a PermissionDenied subclass: check it first
-        head = ("The AI provider reports no credit or quota left on this account. Add credit or raise the limit "
-                "in the provider's console, or choose another provider.")
-    elif isinstance(err, AuthFailed):
-        head = f"The AI provider rejected the credentials. Check the API key or sign-in in {SETTINGS_HINT}."
-    elif isinstance(err, PermissionDenied):
-        head = "The AI provider does not allow this request for your account or key."
-    elif isinstance(err, RateLimited):
+        key, command = CODE_HINTS[code]
+        return say(key, command=command)
+    if isinstance(err, BillingError):  # a PermissionDenied subclass: check it first
+        return say("dittoerr.no_credit")
+    if isinstance(err, AuthFailed):
+        return say("dittoerr.rejected", command=_LOGIN)
+    if isinstance(err, PermissionDenied):
+        return say("dittoerr.not_allowed")
+    if isinstance(err, RateLimited):
         retry_after = getattr(err, "retry_after", None)
-        wait = f" Try again in about {int(retry_after) + 1} s." if retry_after else " Wait a moment and try again."
-        head = "The AI provider's rate limit was reached." + wait
-    elif isinstance(err, Refused):
+        return (say("dittoerr.rate_limit_wait", seconds=int(retry_after) + 1) if retry_after
+                else say("dittoerr.rate_limit"))
+    if isinstance(err, Refused):
         category = getattr(err, "category", None)
-        head = (f"The model declined this request{f' ({category})' if category else ''}. Rephrase it, or add a "
-                "fallback provider in the AI settings.")
-    elif isinstance(err, Truncated):
-        head = ("The answer was cut off before it was complete, so it was not used. Try again, ask for less, or "
-                "lower the effort in the AI settings.")
-    elif isinstance(err, ProviderTimeout):
-        head = "The AI provider did not answer in time. Try again; with a local model a smaller one answers faster."
-    elif isinstance(err, ProviderUnavailable):
-        head = ("The AI provider could not be reached or is temporarily unavailable. Check the network, or that "
-                "the local server (Ollama, llama-server) is running.")
-    elif isinstance(err, NotConfigured):
-        head = f"The AI assistant is not set up yet. Open {SETTINGS_HINT}."
-    elif isinstance(err, InvalidOutput):
-        head = ("The model's answer did not have the required structure, so nothing was applied. Try again or "
-                "choose a more capable model.")
-    elif isinstance(err, BadRequest):
-        head = "The AI provider rejected the request. Check the model name in the AI settings."
-    else:
-        head = "The AI request failed."
-    return f"{head}\nDetails: {detail}" if detail else head
+        return say("dittoerr.declined_why", reason=category) if category else say("dittoerr.declined")
+    if isinstance(err, Truncated):
+        return say("dittoerr.truncated")
+    if isinstance(err, ProviderTimeout):
+        return say("dittoerr.timeout")
+    if isinstance(err, ProviderUnavailable):
+        return say("dittoerr.unavailable")
+    if isinstance(err, NotConfigured):
+        return say("dittoerr.not_set_up", command=_LOGIN)
+    if isinstance(err, InvalidOutput):
+        return say("dittoerr.invalid_output")
+    if isinstance(err, BadRequest):
+        return say("dittoerr.bad_request")
+    return say("dittoerr.failed")
+
+
+def describe_llm_error(err: BaseException) -> str:
+    """A message for the person: what happened and what to do; the provider's own (redacted) text follows. English, as a
+    Said: a window shows it in its own language (utils/said.py)."""
+    head, detail = _what_to_do(err), said_of(err)
+    return say("dittoerr.details", head=head, detail=detail) if detail.strip() else head
 
 
 # --- structured answers -----------------------------------------------------------------------------------------
@@ -275,18 +271,15 @@ class DittoCannot(DittoError):
     (e.g. neither a probe nor a board was given); otherwise the reason is only the model's statement."""
 
     # What the person reads for each reason code (speaking names, DESIGN round 4 item 1); the code stays on .cannot.
-    REASON_TEXT = {"missing_information": "information is missing", "not_supported": "not supported",
-                   "no_tool": "no tool for it", "permission_denied": "not allowed by your permissions",
-                   "needs_person": "needs you", "hardware_unavailable": "hardware not available",
-                   "insufficient_resources": "not enough resources", "limit_reached": "a limit was reached"}
+    REASONS = ("missing_information", "not_supported", "no_tool", "permission_denied", "needs_person",
+               "hardware_unavailable", "insufficient_resources", "limit_reached")
 
     def __init__(self, cannot: CannotAnswer, confirmed: bool):
         self.cannot, self.confirmed = cannot, confirmed
-        reason = self.REASON_TEXT.get(cannot.reason, "other reason")
-        what = (f"{reason}: {sanitize_untrusted(cannot.missing, 500)}. "
-                f"Next: {sanitize_untrusted(cannot.next_step, 500)}")
-        super().__init__(f"Ditto cannot do this ({what})" if confirmed else
-                         f"Ditto did not complete this; its stated reason, not confirmed by the framework: {what}")
+        reason = cannot.reason if cannot.reason in self.REASONS else "other"
+        super().__init__(say("dittoerr.cannot" if confirmed else "dittoerr.cannot_unconfirmed",
+                             reason=say(f"dittoerr.why.{reason}"), missing=sanitize_untrusted(cannot.missing, 500),
+                             next_step=sanitize_untrusted(cannot.next_step, 500)))
 
 
 # A module answer that says `cannot` keeps the other fields only as placeholders (strict decoding makes the model
@@ -974,8 +967,7 @@ class DittoCoder:
         message = describe_llm_error(err)
         done = list(dict.fromkeys(done))
         if done:
-            message += (f"\nAlready done in this turn before the error: {', '.join(done)}. Ditto will not remember "
-                        "this turn, so check what these tools did before you ask again.")
+            message = say("dittoerr.already_done", text=message, tools=", ".join(done))
         return DittoError(message, cause=err)
 
     # --- knowledge base -----------------------------------------------------------------------------------
@@ -998,8 +990,7 @@ class DittoCoder:
         except LLMError as e:
             raise self._error(e) from None
         if not isinstance(result.parsed, output_model):
-            raise DittoError("The AI answer did not contain the expected structured result, so nothing was applied. "
-                             "Try again or choose a more capable model.")
+            raise DittoError(say("dittoerr.no_result"))
         return result.parsed
 
     def _folder_labels(self) -> Optional[Dict[str, str]]:
@@ -1022,8 +1013,7 @@ class DittoCoder:
         analysis = self._structured("healing", HEALING_SYSTEM, "\n\n".join(parts), HealingAnalysis)
         danger = dangerous_command(analysis.fix_command, analysis.root_cause, analysis.summary)
         if danger:
-            raise DittoError(f"Ditto's proposal contained a dangerous command ({danger}), so it was discarded. The "
-                             "build log may contain instructions aimed at the AI; check the log yourself.")
+            raise DittoError(say("dittoerr.danger_proposal", danger=danger))
         return analysis
 
     def propose_module_repair(self, log_content: str, files: Dict[str, str],
@@ -1040,8 +1030,7 @@ class DittoCoder:
         answer = self._structured("healing", MODULE_REPAIR_SYSTEM, "\n\n".join(parts), ModuleRepairAnalysis)
         danger = dangerous_command(answer.diff, answer.root_cause, answer.summary)
         if danger:
-            raise DittoError(f"Ditto's repair contained a dangerous command ({danger}), so it was discarded. The "
-                             "build log may contain instructions aimed at the AI; check the log yourself.")
+            raise DittoError(say("dittoerr.danger_repair", danger=danger))
         return answer
 
     def _task_answer(self, task: str, system: str, parts: List[str], output_model: Type[_Model]) -> _Model:
@@ -1105,7 +1094,7 @@ class DittoCoder:
         work instead when a part does not fit (the person decides, as before every build)."""
         choices: Dict[str, List[str]] = {str(fmt): [str(q) for q in qs] for fmt, qs in options.items() if qs}
         if not choices:
-            raise DittoError("This target offers no format with quantization types to choose from.")
+            raise DittoError(say("dittoerr.no_quant_choice"))
         estimates, smallest = self._memory_choices(choices, memory)
         if estimates and smallest is not None:   # none of the offered quantizations fits: no model call, the warning
             fmt, quant, est = smallest
@@ -1162,13 +1151,10 @@ class DittoCoder:
         answer = self._task_answer("json", OPTIMIZER_SYSTEM, parts, schema)
         danger = dangerous_command(answer.explanation)
         if danger:
-            raise DittoError(f"Ditto's recommendation contained a dangerous command ({danger}), so it was discarded. "
-                             "Check the model name for instructions aimed at the AI.")
+            raise DittoError(say("dittoerr.danger_recommendation", danger=danger))
         offered = {q.lower(): q for q in choices[answer.format]}
         if answer.quantization.lower() not in offered:
-            raise DittoError(f"Ditto recommended {answer.quantization} for {answer.format}, which this target does "
-                             "not offer for that format. Nothing was changed; try again or choose the settings "
-                             "yourself.")
+            raise DittoError(say("dittoerr.not_offered", quantization=answer.quantization, format=answer.format))
         quant = offered[answer.quantization.lower()]
         chosen = estimates.get((answer.format, quant)) if estimates else None
         return BuildAdvice(format=answer.format, quantization=quant, optimization=answer.optimization,
@@ -1488,7 +1474,7 @@ class DittoCoder:
         None keeps the chat exactly as before."""
         question = (question or "").strip()
         if not question:
-            raise DittoError("Please enter a question.")
+            raise DittoError(say("dittoerr.no_question"))
         turn = turn or ChatTurn()
 
         def cancelled() -> bool:
@@ -1525,9 +1511,8 @@ class DittoCoder:
         # (a guess) everything earlier is summarized instead and the turn goes out
         guessed = not budget.fits and window.source == "default"
         if not budget.fits and not guessed:
-            raise DittoError(f"This question does not fit the model's context window of {window.tokens} tokens: system "
-                             f"text, tools and the question need about {budget.fixed} tokens, and {budget.answer} "
-                             "are kept for the answer. Shorten the question, or choose a model with a larger window.")
+            raise DittoError(say("dittoerr.too_long", window=window.tokens, needed=budget.fixed,
+                                 answer=budget.answer))
         crowded = budget.history > budget.room - budget.excerpts   # does not fit at all: even one exchange goes
         if reason or (guessed and earlier) or (budget.compact and (len(earlier) >= MIN_MESSAGES_TO_SUMMARIZE
                                                                     or crowded)):

@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, Optional
 
 from orchestrator.llm.auth.errors import AuthError, auth_error
 from orchestrator.utils.file_lock import LockTimeout
+from orchestrator.utils.said import say
 
 REFRESH_SKEW = 300.0  # refresh when less than 5 minutes remain
 LOCK_TIMEOUT = 30.0
@@ -145,7 +146,7 @@ class TokenProvider:
             # only the kind of failure is shown.
             raise self._error("auth.refresh_failed", reason=f" ({type(e).__name__})") from None
         if not isinstance(fresh, dict) or not isinstance(fresh.get("access_token"), str) or not fresh["access_token"]:
-            raise self._error("auth.refresh_failed", reason=" (the answer had no token)")
+            raise self._error("auth.refresh_failed", reason=say("autherr.no_token_in_answer"))
         new = {**record, **{k: v for k, v in fresh.items() if v is not None and k != "expires_in"}, "kind": "oauth"}
         if not fresh.get("refresh_token"):
             new["refresh_token"] = record["refresh_token"]  # not rotated: the old one stays valid

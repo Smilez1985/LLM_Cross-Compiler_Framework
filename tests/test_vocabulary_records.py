@@ -317,6 +317,8 @@ def test_text_modules_are_merged_and_never_replace_a_key(monkeypatch):
                                              "orchestrator.utils.l10n_harness",
                                              "orchestrator.utils.l10n_tools_mcp",
                                              "orchestrator.utils.l10n_signin",
+                                             # what goes wrong at a sign-in or a request to a provider
+                                             "orchestrator.utils.l10n_llm_errors",
                                              # the balance of a provider's account
                                              "orchestrator.utils.l10n_balance",
                                              # the older dialogs, the Builder tab and the other windows

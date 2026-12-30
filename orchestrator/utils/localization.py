@@ -550,6 +550,7 @@ TEXT_MODULES += ("orchestrator.utils.l10n_boards",)   # Boards > Boards and Devi
 TEXT_MODULES += ("orchestrator.utils.l10n_harness",)   # Boards > Board harness... (the person's harness run)
 TEXT_MODULES += ("orchestrator.utils.l10n_tools_mcp",)   # tool permissions, audit log, AI folders, MCP connections
 TEXT_MODULES += ("orchestrator.utils.l10n_signin",)   # Security > Secrets..., Sign-in Overview..., Key Storage...
+TEXT_MODULES += ("orchestrator.utils.l10n_llm_errors",)   # what goes wrong at a sign-in or a request to a provider
 TEXT_MODULES += ("orchestrator.utils.l10n_balance",)   # what a provider's account holds, the euro's rate
 TEXT_MODULES += ("orchestrator.utils.l10n_deploy",)   # Deployment tab and hardware scan by mouse (GUI parity)
 TEXT_MODULES += ("orchestrator.utils.l10n_build",)   # Build menu, File > Settings..., the Builder, the module wizard

@@ -32,6 +32,7 @@ from orchestrator.gui.explain import term_label
 from orchestrator.gui.plain import ask, button_text, editable_field, plain_label, plain_tooltip
 from orchestrator.utils import input_history
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import in_language, said_of
 
 # SSH needs paramiko (used through orchestrator.utils.ssh_trust): true while it imports, asked when first tested.
 from orchestrator.remote.transport import PARAMIKO_AVAILABLE  # noqa: E402
@@ -370,7 +371,7 @@ class AIOptimizerWorker(QThread):
                                                                  memory=memory, alternatives=alternatives, host=host)
             self.recommended.emit(True, recommendation.model_dump(), recommendation.explanation)
         except DittoError as e:
-            self.recommended.emit(False, {}, str(e))
+            self.recommended.emit(False, {}, in_language(said_of(e), None))
         except Exception as e:
             self.recommended.emit(False, {}, ui_text("builder.ai.error", reason=e))
 

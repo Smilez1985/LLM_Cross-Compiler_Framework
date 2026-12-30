@@ -44,6 +44,7 @@ from orchestrator.security.redaction import SecretStr
 from orchestrator.utils.file_lock import LockTimeout, file_lock
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import say
 
 SERVICE_PREFIX = "llmcf-store:"   # the stand-in of a credential kept in the store service: this, then its name
 SERVICE_RECORD = "service"        # get_record's kind for a record kept there (its content stays in the service)
@@ -69,8 +70,7 @@ def vault_name(provider: str, method: str, origin: Optional[str] = None) -> str:
         return credential_name(provider, method, origin)
     except ValueError:
         raise auth_error("auth.field_invalid", provider=provider,
-                         message=f"The provider id '{provider}' cannot name a stored credential: use lower-case "
-                                 "letters, digits, '.', '_' or '-' (at most 64) in your llm_providers.yml.") from None
+                         message=say("autherr.bad_provider_id", provider=provider)) from None
 
 
 def service_key(name: str) -> str:
@@ -198,7 +198,7 @@ class CredentialStore:
     def _failure(self, provider: str) -> AuthError:
         return self.storage_problem(provider) or auth_error(
             "storage.write_failed", provider=provider,
-            message="The credential could not be stored in the vault (the log says why).")
+            message=say("autherr.not_stored"))
 
     # --- metadata (auth.json) -------------------------------------------------------------------------------
     def metadata_path(self) -> Optional[Path]:
@@ -330,7 +330,7 @@ class CredentialStore:
         stored record ends a signed-out state."""
         if not self.records_supported:
             raise auth_error("storage.write_failed", provider=provider,
-                             message="This credential store cannot hold sign-in records.")
+                             message=say("autherr.no_records"))
         if not self._set_record(vault_name(provider, method, origin), record, origin):
             raise self._failure(provider)
         cleared = {"state": None, "signed_out_at": None, "signed_out_reason": None}
@@ -515,7 +515,7 @@ class CredentialStore:
             raise ValueError(f"{preset.label}: '{spec.id}' is not a key method")
         key = (key or "").strip()
         if not key:
-            raise auth_error("auth.not_signed_in", provider=preset.id, message="No key was entered.")
+            raise auth_error("auth.not_signed_in", provider=preset.id, message=say("autherr.no_key_entered"))
         if spec.rejected(key):
             raise rejected_key_error(preset)
         if malformed_key(key):
@@ -566,6 +566,6 @@ class CredentialStore:
                 deleted = bool(deleter(name)) or deleted
             except Exception as e:
                 raise auth_error("storage.write_failed", provider=preset.id,
-                                 message=f"The stored key could not be deleted ({type(e).__name__}).") from None
+                                 message=say("autherr.not_deleted", reason=type(e).__name__)) from None
         self.remove_metadata(preset.id, spec.id, origin)
         return deleted

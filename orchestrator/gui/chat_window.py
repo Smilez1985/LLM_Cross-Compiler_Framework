@@ -27,6 +27,7 @@ from orchestrator.llm.auth.signin import access_text
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import in_language, said_of
 
 logger = get_logger("ChatWindow")
 
@@ -55,7 +56,7 @@ class ChatWorker(QThread):
                                     on_tool=self.tool_used.emit)
             self.answered.emit(reply)
         except DittoError as e:
-            self.failed.emit(str(e))
+            self.failed.emit(in_language(said_of(e), None))
         except Exception as e:  # a bug, not a provider problem: keep the details in the log
             logger.error(f"Chat turn failed: {e}", exc_info=True)
             self.failed.emit(ui_text("chat.unexpected", reason=redact_secrets(str(e))))

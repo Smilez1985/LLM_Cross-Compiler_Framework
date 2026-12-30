@@ -1662,7 +1662,7 @@ board's address is filled in), with **Import from ~/.ssh/config** and the same r
 ## ditto
 
 Ditto is the built-in assistant. Most `ditto` commands use the provider and model from the AI settings (GUI:
-**Tools > Configure AI Agent (Ditto)...**, or `ai_provider` and `ai_model` in `config.yml`). Sign in with
+**Ditto > Set up Ditto...**, or `ai_provider` and `ai_model` in `config.yml`). Sign in with
 [`llm-cli ditto login`](#ditto-login), or with **Sign in...** in the AI settings.
 
 Ditto is optional and experimental. Before the first `ditto` command (or `module generate-ai`) at a terminal, a
@@ -1732,7 +1732,7 @@ In the GUI: **Security > Sign-in Overview...**, then select the provider: its si
 **Store the key from <VARIABLE> in the vault** while that variable is set (`--from-env`; **Check it first (free)**
 is ticked); and, for providers whose address you set, its own **Server address** field (`--base-url`: remembered
 for that provider only, it does not make it Ditto's provider). Without a usable keyring the panel offers the storage
-choices (`--insecure-storage`). The same panel opens from **Tools > Configure AI Agent (Ditto)... > Sign in...** for
+choices (`--insecure-storage`). The same panel opens from **Ditto > Set up Ditto... > Sign in...** for
 the address typed there.
 
 ### ditto logout
@@ -1898,7 +1898,7 @@ llm-cli ditto ask "Explain IQ4_XS" --no-tools --provider local
 ```
 
 Without setup the command explains what is missing, for example "the local model server is not running. Start it in
-the GUI with Ditto > Local Runtime... > Start, or with: llm-cli ditto runtime start".
+the GUI with Ditto > Advanced > Local Runtime... > Start, or with: llm-cli ditto runtime start".
 
 In the GUI: the chat panel on the right (F9, **View > AI Chat Panel**) with **Send**; **Options for this question**
 above the message field gives **Answer without tools** (`--no-tools`), **Provider** (`--provider`) and **Model**
@@ -2116,13 +2116,13 @@ llm-cli ditto eval --provider anthropic --min-pass 0.8
 The result is a table per run: passed share, share per kind and average seconds per case. A cases file that
 cannot be read, or filters that match no case, stop with exit code 2.
 
-In the GUI: **Ditto > Evaluation...**: the kinds (and for retrieval the search variants), single cases, **Choose...**
-for another cases file, the runs per case, the local model tiers, and provider, model and reasoning effort for this
-run only. **Run evaluation...** first says what is called and whether it costs money, also when the fallback chain
-of the AI settings names a cloud provider ("No" is the default); a tier that is not downloaded yet is refused with a
-pointer to **Ditto > Local Models...**. The run goes in the background with progress and **Cancel** and shows the same
-tables (a replaced server of yours is reported, also after Cancel); **Save report...** writes the `--json` report to a
-file you choose. `--min-pass` only sets the exit code for scripts.
+In the GUI: **Ditto > Advanced > Evaluation...**: the kinds (and for retrieval the search variants), single cases,
+**Choose...** for another cases file, the runs per case, the local model tiers, and provider, model and reasoning effort
+for this run only. **Run evaluation...** first says what is called and whether it costs money, also when the fallback
+chain of the AI settings names a cloud provider ("No" is the default); a tier that is not downloaded yet is refused with
+a pointer to **Ditto > Advanced > Local Models...**. The run goes in the background with progress and **Cancel** and
+shows the same tables (a replaced server of yours is reported, also after Cancel); **Save report...** writes the
+`--json` report to a file you choose. `--min-pass` only sets the exit code for scripts.
 
 #### Measurement on this computer
 
@@ -2149,9 +2149,9 @@ llm-cli ditto eval --measure-only --tier small-q2
 llm-cli ditto eval --measure --tier small --tier small-q2 --effort low
 ```
 
-In the GUI: **Ditto > Evaluation...** > **Measure on this computer** (the options above as checkboxes, a number and a
-list; **Run evaluation...** asks before a reference is downloaded), or **Ditto > Local Models...** > **Evaluate
-first...**, which opens the evaluation with the tier and the measurement chosen.
+In the GUI: **Ditto > Advanced > Evaluation...** > **Measure on this computer** (the options above as checkboxes, a
+number and a list; **Run evaluation...** asks before a reference is downloaded), or **Ditto > Advanced > Local
+Models...** > **Evaluate first...**, which opens the evaluation with the tier and the measurement chosen.
 
 #### Token and cache measurement
 
@@ -2175,8 +2175,9 @@ llm-cli ditto eval --kind openai_paid --provider openai --i-pay
 
 The paid test asks once more before it starts ("No" is the default) and names the most it can cost. It writes
 `openai_cache_check.json` into `evals/` of your per-user state folder (booleans and token numbers only; a check this
-run did not measure keeps its earlier result) and prints where. In the GUI: tick the kind in **Ditto > Evaluation...**, the pause is **Pause between turns**, and
-**Run evaluation...** asks the paid test's question with its cost. Details: [Features.md](Features.md#token-and-cache-measurement).
+run did not measure keeps its earlier result) and prints where. In the GUI: tick the kind in **Ditto > Advanced >
+Evaluation...**, the pause is **Pause between turns**, and **Run evaluation...** asks the paid test's question with its
+cost. Details: [Features.md](Features.md#token-and-cache-measurement).
 
 #### Retrieval evaluation
 
@@ -2248,8 +2249,8 @@ file. Checking the rebuild detects the toolchain (it compiles nothing).
 |---|---|
 | `--json` | Machine-readable output (`installed`, `problems`, `rebuild`, `recommended_backend`, `prebuilt_option`, ...). |
 
-In the GUI: **Ditto > Local Runtime...**, box "Status" (the same values as text in your language; "Check again" reads
-them again). In **Tools > Configure AI Agent (Ditto)...**, "Status and more..." opens the same window.
+In the GUI: **Ditto > Advanced > Local Runtime...**, box "Status" (the same values as text in your language; "Check
+again" reads them again). In **Ditto > Set up Ditto...**, "Status and more..." opens the same window.
 
 #### ditto runtime install
 
@@ -2286,8 +2287,8 @@ running server keeps running; the next `runtime start` uses the new build.
 | `--force` | With `--prebuilt`: download and unpack again even if it is installed. |
 | `-y, --yes` | Do not ask before building, fetching the source or downloading. |
 
-In the GUI: **Ditto > Local Runtime... > Build llama-server...** with the build options of the box "Ditto's local
-server" (GPU backend, Build, Compile jobs); `--prebuilt`: **Install the official prebuilt archive...**, `--force`:
+In the GUI: **Ditto > Advanced > Local Runtime... > Build llama-server...** with the build options of the box "Ditto's
+local server" (GPU backend, Build, Compile jobs); `--prebuilt`: **Install the official prebuilt archive...**, `--force`:
 "Download it again even if it is installed". The questions have "No" as the default; Cancel stops before the next build
 step or between two download chunks.
 
@@ -2361,7 +2362,7 @@ llm-cli ditto runtime ensure --mode docker --force        # switch to Docker
 llm-cli ditto runtime ensure --mode bare-metal --force    # and back
 ```
 
-In the GUI: box "Ditto's local server" in **Ditto > Local Runtime...** and in **Tools > Configure AI Agent (Ditto)...**:
+In the GUI: box "Ditto's local server" in **Ditto > Advanced > Local Runtime...** and in **Ditto > Set up Ditto...**:
 the mode (Automatic, Bare metal, In Docker), the build options and "Offer Ditto's model afterwards" (unticked:
 `--no-model`). The button says Install... (nothing installed), Check and repair... (the installed mode: checked, and
 installed again only when it cannot be used; with Automatic chosen it is `--mode auto`, which prefers bare metal when
@@ -2387,8 +2388,8 @@ builds you made yourself.
 |---|---|
 | `-y, --yes` | Do not ask before running the imported programs for the check. |
 
-In the GUI: **Ditto > Local Runtime... > Import a build...** (file dialog; the question before its programs run has "No"
-as the default).
+In the GUI: **Ditto > Advanced > Local Runtime... > Import a build...** (file dialog; the question before its programs
+run has "No" as the default).
 
 #### ditto runtime export
 
@@ -2399,8 +2400,8 @@ llm-cli ditto runtime export FILE
 Writes the self-built build in use to `FILE` (`.tar.gz`: its programs, `build.json` and `manifest.json`, no logs)
 for `ditto runtime import` on another machine of the same kind. The prebuilt archive is never exported.
 
-In the GUI: **Ditto > Local Runtime... > Export the build...** (save dialog; `.tar.gz` is added when the name has no
-such ending).
+In the GUI: **Ditto > Advanced > Local Runtime... > Export the build...** (save dialog; `.tar.gz` is added when the name
+has no such ending).
 
 #### ditto runtime prune
 
@@ -2416,8 +2417,9 @@ running server was started from and the builds of your boards (`llm-cli device r
 never listed, and a build that became one of them after the list was shown is kept. `runtime install` deletes
 nothing: it says how many older builds it kept (before, it kept only the two newest).
 
-In the GUI: **Ditto > Local Runtime... > Remove older builds...** (the deletion dialog: full path, file name, size and
-what each is; nothing ticked, "No" by default; trash or for good). **File > Trash...** restores what went to the trash.
+In the GUI: **Ditto > Advanced > Local Runtime... > Remove older builds...** (the deletion dialog: full path, file name,
+size and what each is; nothing ticked, "No" by default; trash or for good). **File > Trash...** restores what went to
+the trash.
 
 #### ditto runtime start
 
@@ -2440,7 +2442,7 @@ already runs from the same build, it is reused.
 
 The model must be downloaded first (`ditto models download`). Ditto uses the server as the provider `local`.
 
-In the GUI: **Ditto > Local Runtime... > Start** with Model (as before; "Recommended for this computer" is
+In the GUI: **Ditto > Advanced > Local Runtime... > Start** with Model (as before; "Recommended for this computer" is
 `--model auto`; or a tier), Context length (automatic, or 256 and more) and "Unload the model when idle after" (the
 default, or seconds; 0 = never). The window names the model chosen earlier.
 
@@ -2460,7 +2462,7 @@ llm-cli ditto runtime start --model small --sleep-idle 0
 llm-cli ditto runtime stop
 ```
 
-In the GUI: **Ditto > Local Runtime... > Stop**.
+In the GUI: **Ditto > Advanced > Local Runtime... > Stop**.
 
 #### ditto runtime export-source
 
@@ -2482,8 +2484,8 @@ added (files git ignores included) and need no network. A relative `FILE` is rel
 | `--mirror URL` | Fetch from this mirror instead of the pinned repository. The commit is checked the same way. |
 | `-y, --yes` | Fetch without asking when the source is not cached yet. |
 
-In the GUI: **Ditto > Local Runtime... > Export the source...** with the optional field "Mirror" (`--mirror`); the
-question before the source is fetched has "No" as the default.
+In the GUI: **Ditto > Advanced > Local Runtime... > Export the source...** with the optional field "Mirror"
+(`--mirror`); the question before the source is fetched has "No" as the default.
 
 #### ditto runtime import-source
 
@@ -2504,7 +2506,7 @@ llm-cli ditto runtime export-source llama.cpp-source.bundle -y
 llm-cli ditto runtime import-source llama.cpp-source.bundle
 ```
 
-In the GUI: **Ditto > Local Runtime... > Import the source...** (file dialog).
+In the GUI: **Ditto > Advanced > Local Runtime... > Import the source...** (file dialog).
 
 ### ditto models
 
@@ -2520,7 +2522,7 @@ Lists the pinned models: tier, file, size, license, whether it is downloaded (an
 line under the table is the recommendation, or "No local model is recommended yet: ..." with the command to
 evaluate the candidate.
 
-In the GUI: **Ditto > Local Models...** (the same list, with the recommendation for this computer and why).
+In the GUI: **Ditto > Advanced > Local Models...** (the same list, with the recommendation for this computer and why).
 
 #### ditto models download
 
@@ -2545,10 +2547,11 @@ llm-cli ditto models list
 llm-cli ditto models download small-q2
 ```
 
-In the GUI: **Ditto > Local Models...** > **Download the recommended model...** (the recommendation the window
-shows; the button is on once the list is read; **Download the chosen model...** when a tier was chosen earlier for the
-local server), or select a tier and **Download selected...**; the question shows repo, file, licence, size and folder ("No" is the default), the download runs in the
-background with progress and **Cancel** (the part downloaded so far is kept for a resume).
+In the GUI: **Ditto > Advanced > Local Models...** > **Download the recommended model...** (the recommendation the
+window shows; the button is on once the list is read; **Download the chosen model...** when a tier was chosen earlier
+for the local server), or select a tier and **Download selected...**; the question shows repo, file, licence, size and
+folder ("No" is the default), the download runs in the background with progress and **Cancel** (the part downloaded so
+far is kept for a resume).
 
 ### ditto web
 
@@ -2643,8 +2646,8 @@ llm-cli ditto cache set kv q8_0
 llm-cli ditto cache set ram auto
 ```
 
-In the GUI: the **Prompt cache** group in **Ditto > Local Models...** and in the AI settings (fields, the KV-cache
-choice and **Apply**; above the soft cap the same question).
+In the GUI: the **Prompt cache** group in **Ditto > Advanced > Local Models...** and in the AI settings (fields, the
+KV-cache choice and **Apply**; above the soft cap the same question).
 
 ---
 

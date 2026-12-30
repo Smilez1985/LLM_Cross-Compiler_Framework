@@ -1003,7 +1003,7 @@ liable.** This repeats the no-warranty terms of [LICENSE.txt](../LICENSE.txt) an
   main switch off, the chat says Ditto is off and keeps your question in the box (an AI app you picked in the chat is
   not Ditto and still answers). Both are remembered, and only you switch them: no AI can (`ditto_enabled`,
   `ditto_off_in`). Without Ditto set up the switches are not shown and the windows offer the setup as before.
-- **Badge:** the chat panel's header and the AI settings (**Tools > Configure AI Agent (Ditto)...**) show
+- **Badge:** the chat panel's header and the AI settings (**Ditto > Set up Ditto...**) show
   **Experimental** with this sentence; it stays.
 - **Notice, once per user:** the first time the chat panel is shown, a notice at its top says that Ditto is
   experimental and optional, that its answers can be wrong, that what it does still goes through your tool
@@ -1891,12 +1891,12 @@ tool call the model attempted (also refused ones: unknown names, invalid argumen
 `tool_use` summary: tool calls per task, the share of malformed calls and of unknown tool names, the repairs the
 framework applied and the repeat refusals. Cloud providers bill about 20 requests per run and repeat. All options: [CLI_Usage.md](CLI_Usage.md#ditto-eval).
 
-**GUI: Ditto > Evaluation...** runs the same evaluation by mouse: kinds, retrieval variants (fused, rerank), single
-cases, another cases file, runs per case, several local tiers, or provider, model and effort for this run only (the
-saved AI settings stay unchanged). Before a run it says what is called and whether that costs money, also when the
+**GUI: Ditto > Advanced > Evaluation...** runs the same evaluation by mouse: kinds, retrieval variants (fused, rerank),
+single cases, another cases file, runs per case, several local tiers, or provider, model and effort for this run only
+(the saved AI settings stay unchanged). Before a run it says what is called and whether that costs money, also when the
 fallback chain of the AI settings names a cloud provider, and that retrieval downloads its models on first use ("No"
-is the default); a tier that is not downloaded yet is refused with a pointer to **Ditto > Local Models...**, and a
-run of local tiers waits while another task of Ditto's local runtime runs (it starts its own server). The run
+is the default); a tier that is not downloaded yet is refused with a pointer to **Ditto > Advanced > Local Models...**,
+and a run of local tiers waits while another task of Ditto's local runtime runs (it starts its own server). The run
 goes in the background with progress and **Cancel** (the case that runs finishes first; a tier's server is stopped as
 after a normal run, and a server of yours that it replaced is reported), the window shows the same tables, and
 **Save report...** writes the JSON report of `--json`.
@@ -1954,10 +1954,10 @@ OpenAI accepts a 12-hour prompt cache lifetime (`prompt_cache_options.ttl`) and 
 (`responses.input_tokens.count`) compares with the usage of the real call. It never runs by default, never in CI, never
 in offline mode and never from an AI: it starts only with `llm-cli ditto eval --kind openai_paid --provider openai
 --i-pay` at a terminal, after one more question with "No" as the default that names the most it can cost (6 requests
-of about 2,000 input tokens each), or from **Ditto > Evaluation...** after the same confirmation. The key comes from
-your own secrets store and stays on your computer. A refused 12-hour lifetime (HTTP 400) is recorded as refused,
-never as working, and the two requests are then sent without it, so the cached tokens of the second one are measured
-either way. The result is `openai_cache_check.json` in the per-user state folder's `evals/`: booleans and token
+of about 2,000 input tokens each), or from **Ditto > Advanced > Evaluation...** after the same confirmation. The key
+comes from your own secrets store and stays on your computer. A refused 12-hour lifetime (HTTP 400) is recorded as
+refused, never as working, and the two requests are then sent without it, so the cached tokens of the second one are
+measured either way. The result is `openai_cache_check.json` in the per-user state folder's `evals/`: booleans and token
 numbers only, no prompt text and no key; a check a run did not measure keeps its earlier result.
 
 **Memory of the local server** (development): `python scripts/measure_cache_ram.py --tier small` runs the `tokens`
@@ -2009,14 +2009,14 @@ The managed runtime gives Ditto a local model without any cloud account. It is c
 `llm-cli ditto runtime` and `llm-cli ditto models` ([CLI_Usage.md](CLI_Usage.md#ditto-runtime)); Ditto's provider
 `local` finds the running server by itself (address, key and loaded model are read for every call).
 
-**GUI: Ditto > Local Runtime...** does every `llm-cli ditto runtime` command by mouse, with the same code as the
-commands:
+**GUI: Ditto > Advanced > Local Runtime...** does every `llm-cli ditto runtime` command by mouse, with the same code as
+the commands:
 
 - **Status:** what `ditto runtime status` shows (hardware, mode, the build in use and its checks, problems and the
   rebuild advice, what the last install named as problems with its time (until the next install), the self-built plan, the prebuilt option, the server with address, model and context, the
-  recommended and the chosen model, the log file), in your language; **Check again** reads it again. In **Tools >
-  Configure AI Agent (Ditto)...**, **Status and more...** opens the same window.
-- **Install, check or switch:** the box "Ditto's local server" (also in **Tools > Configure AI Agent (Ditto)...**)
+  recommended and the chosen model, the log file), in your language; **Check again** reads it again. In **Ditto >
+  Set up Ditto...**, **Status and more...** opens the same window.
+- **Install, check or switch:** the box "Ditto's local server" (also in **Ditto > Set up Ditto...**)
   runs `ditto runtime ensure` with the mode (Automatic, Bare metal, In Docker), the build options (GPU backend, where
   the build runs, compile jobs) and the model offer afterwards (unticked: `--no-model`). For the installed mode the
   button says **Check and repair...**: the build is checked and installed again only when it cannot be used (an old
@@ -2108,7 +2108,7 @@ recommendation.
 **2-bit tiers only after a passed measurement.** A 2-bit tier (`small-q2`, `default-q2`, `large-iq2`) is offered to
 Ditto only after `llm-cli ditto eval --measure` passed with it on this computer (see [Start thresholds on this
 computer](#start-thresholds-on-this-computer)). Until then the rule's `small-q2` for 3 GiB of RAM or less is only a
-**candidate to evaluate**: the list says so, names the command (or **Evaluate first...** in **Ditto > Local
+**candidate to evaluate**: the list says so, names the command (or **Evaluate first...** in **Ditto > Advanced > Local
 Models...**) and the alternatives (a cloud provider, or a tier you choose by name), and a plain `ditto runtime start`
 does not load it. After a pass it is recommended; with a KLD between 0.05 and 0.10 it is offered as **usable**; after a
 failed measurement the list says "failed here" with the numbers. `default-q2` and `large-iq2` are never recommended and
@@ -2116,8 +2116,8 @@ only downloaded by name; after a pass they are listed as "passed here". The CLI,
 (`recommended_tier_state` and the measured numbers) and the MCP prompt about this computer show the same advice. An AI
 cannot start a 2-bit tier before it passed, and no tool can mark one as passed.
 
-**GUI: Ditto > Local Models...** shows every tier with file, size, licence, whether it is downloaded (and verified)
-and its note (recommended for this computer, chosen, on request, not pinned), with the reason for the
+**GUI: Ditto > Advanced > Local Models...** shows every tier with file, size, licence, whether it is downloaded (and
+verified) and its note (recommended for this computer, chosen, on request, not pinned), with the reason for the
 recommendation and the full models folder. **Download the recommended model...** and **Download selected...** do
 `ditto models download` with the same question (repo, file, licence, size, folder; "No" is the default); the list and
 the download run in the background, with progress and **Cancel** (the part is kept for a resume). The recommended
@@ -2125,7 +2125,7 @@ download takes the recommendation the window shows, so no hardware probe runs wh
 tier was chosen earlier for the local server, the button reads **Download the chosen model...** and takes that tier,
 the model a plain start loads (as `ditto models download` without a tier does). A
 download is a task of Ditto's local runtime: it waits while a build, a server start or another download runs in
-**Ditto > Local Runtime...** or the AI settings, and they wait for it.
+**Ditto > Advanced > Local Runtime...** or the AI settings, and they wait for it.
 
 ### How the server runs
 
@@ -2149,8 +2149,8 @@ download is a task of Ditto's local runtime: it waits while a build, a server st
   RAM left next to the model, its minimum context and a 1 GiB margin for the system; below 64 MiB it is off) and how
   long the model stays loaded. The server gets one slot (`-np 1`), so Ditto's one conversation has the whole context.
   `llm-cli ditto cache` shows the values with their soft cap and hard limit; `ditto cache set` and the **Prompt cache**
-  group (AI settings, Ditto > Local Models...) change them. On computers with little RAM the prompt cache is now
-  smaller than in 3.1.0 (4 GiB without a GPU: about 370 MiB instead of 512; 2 GiB boards: off instead of 256 MiB).
+  group (AI settings, Ditto > Advanced > Local Models...) change them. On computers with little RAM the prompt cache is
+  now smaller than in 3.1.0 (4 GiB without a GPU: about 370 MiB instead of 512; 2 GiB boards: off instead of 256 MiB).
 - **Context length:** computed from the free memory next to the model and the prompt cache (free GPU memory, or free
   RAM on CPUs, Apple Silicon and integrated GPUs) with the KV cache of the chosen type, rounded to 256 tokens, at least
   4096 and at most 32768 (`--ctx` sets it). After the start the framework reads the server's own `/props` (on
@@ -2298,9 +2298,9 @@ run). The mode is recorded in `~/.llm-framework/runtime/llama.cpp/mode.json`.
   or rebuilt; `start_local_runtime` starts the server of the recorded mode, and its result names what runs (the
   image's build in Docker mode). Switching the mode and removing the old mode are the person's alone: no tool does
   either, and `build_local_runtime` removes no old build.
-- **The AI settings** and **Ditto > Local Runtime...** show where the server runs and run `ensure` through the same
-  code path as the command, with its options: install, check and repair the installed mode (installed again only
-  when it cannot be used), or switch, with the same list of leftovers afterwards.
+- **The AI settings** and **Ditto > Advanced > Local Runtime...** show where the server runs and run `ensure` through
+  the same code path as the command, with its options: install, check and repair the installed mode (installed again
+  only when it cannot be used), or switch, with the same list of leftovers afterwards.
 
 ### Local runtime tools for AI clients (optional)
 
@@ -4426,7 +4426,7 @@ On the command line there is no such question: the same step is printed as "Next
 **Windows in your language:** every window, its messages, its file dialogs and the status bar are in the language you
 chose. Terms understood everywhere (Build, Target, Token, the names of formats and licences) stay as they are, and so
 do a server's or a tool's own words. Some sentences that come from the framework's core are still English: the reasons
-of a refused sign-in, the expert's plan and what a standing approval covers.
+of a refused AI setting, why the vault cannot be opened, the expert's plan and what a standing approval covers.
 
 **Errors in your language:** an error is shown with a plain summary in your language, the next step, and the English
 technical detail to expand and copy (Ditto reads the English detail and explains it to you).
