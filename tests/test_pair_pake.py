@@ -253,6 +253,32 @@ def test_a_board_that_sends_slowly_cannot_hold_the_pairing_past_its_time():
     assert time.monotonic() - started < 1.5
 
 
+def test_a_cancel_ends_a_receive_that_the_system_does_not_wake():
+    """Regression (Windows CI): Cancel shut the connection down, which wakes no waiting receive there, so the wait
+    for the root step went on for minutes. The stand-in socket times out like a real one and never wakes otherwise."""
+    import time
+
+    class Deaf:
+        wait = 60.0
+
+        def settimeout(self, seconds):
+            self.wait = seconds
+
+        def recv(self, n):
+            time.sleep(self.wait)
+            raise socket.timeout("timed out")
+    ending = pair_pake._Ending()
+    threading.Timer(0.3, ending.close).start()
+    started = time.monotonic()
+    with pytest.raises(ConnectionAbortedError):
+        pair_pake._Bounded(Deaf(), 60, ending).recv(4)
+    assert time.monotonic() - started < 5
+    started = time.monotonic()
+    with pytest.raises(socket.timeout):   # without a cancel the time still ends it
+        pair_pake._Bounded(Deaf(), 0.6).recv(4)
+    assert 0.5 < time.monotonic() - started < 5
+
+
 @pytest.mark.parametrize("text,ok", [("12345678", True), ("1234 5678", True), ("1234-5678", True),
                                      ("1234567", False), ("123456789", False), ("1234abcd", False), ("", False),
                                      ("１２３４５６７８", False)])
@@ -605,6 +631,8 @@ def test_the_whole_way_a_probe_the_board_program_and_the_framework_agree(tmp_pat
         pytest.skip("ssh-keygen reads the host key and checks the self-test signature")
     if shell != "python" and shutil.which(shell) is None:
         pytest.skip(f"no {shell}")
+    if shell == "busybox" and os.geteuid() != 0:
+        pytest.skip("busybox asks its own id, not the stand-in on PATH: this case needs root (CI's Rust job runs it so)")
     from test_hardware_probe import make_sysroot
     from test_pair_integration import _board, _content
 

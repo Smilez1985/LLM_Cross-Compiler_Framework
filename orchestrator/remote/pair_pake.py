@@ -35,6 +35,7 @@ import os
 import select
 import socket
 import struct
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
@@ -58,6 +59,8 @@ SESSION_SECONDS = 30.0
 # How long the board may take to say how its root step ended: the probe stops the step after 300 seconds and the board's
 # program waits 330 for it, so a board that is still there always answers first.
 RESULT_SECONDS = 360.0
+# How long a waiting receive takes at most to notice that the person cancelled.
+CANCEL_STEP = 0.25
 
 # SPAKE2 over Ed25519 as RustCrypto's spake2 0.4 (and python-spake2) define it: the group order L and the points M, N.
 _L = 2 ** 252 + 27742317777372353535851937790883648493
@@ -330,23 +333,34 @@ def _connect(board: FoundBoard, timeout: float) -> socket.socket:
 class _Bounded:
     """The connection with one end for the whole exchange (`timeout` seconds after it was opened): every receive and
     send gets only the time left, and none starts after the end (socket.timeout, a network failure). A per-read
-    timeout alone would let a board that sends one byte at a time hold the person's pairing as long as it likes."""
+    timeout alone would let a board that sends one byte at a time hold the person's pairing as long as it likes. A
+    receive waits in steps and looks at `ending` between them: closing or shutting down a socket from another thread
+    does not wake a waiting receive on every system (Windows)."""
 
-    def __init__(self, sock: Any, timeout: float):
+    def __init__(self, sock: Any, timeout: float, ending: "Optional[_Ending]" = None):
         self._sock = sock
         self._end = time.monotonic() + max(0.0, float(timeout))
+        self._ending = ending
 
-    def _left(self) -> float:
+    def _left(self, at_most: Optional[float] = None) -> float:
+        if self._ending is not None and self._ending.ended():
+            raise ConnectionAbortedError("the pairing was cancelled")
         left = self._end - time.monotonic()
         if left <= 0:
             raise socket.timeout("the pairing's time ended")
+        if at_most is not None:
+            left = min(left, at_most)
         if hasattr(self._sock, "settimeout"):
             self._sock.settimeout(left)
         return left
 
     def recv(self, n: int) -> bytes:
-        self._left()
-        return self._sock.recv(n)
+        while True:
+            self._left(CANCEL_STEP)
+            try:
+                return self._sock.recv(n)
+            except socket.timeout:   # _left ends the wait when the time is over or the person cancelled
+                continue
 
     def sendall(self, data: bytes) -> None:
         self._left()
@@ -354,14 +368,17 @@ class _Bounded:
 
 
 class _Ending:
-    """What a Cancel closes (remote/session.py CancelToken.hold): the running exchange's connection ends at once, also
-    while it waits for the board's root step; exchange() itself closes the socket."""
+    """What a Cancel closes (remote/session.py CancelToken.hold): the running exchange ends within CANCEL_STEP seconds,
+    also while it waits for the board's root step; exchange() itself closes the socket."""
 
-    def __init__(self, sock: Any):
-        self._sock = sock
+    def __init__(self) -> None:
+        self._event = threading.Event()
 
     def close(self) -> None:
-        self._sock.shutdown(socket.SHUT_RDWR)
+        self._event.set()
+
+    def ended(self) -> bool:
+        return self._event.is_set()
 
 
 def _step_result(facts: PakeResult, value: Dict[str, Any]) -> PakeResult:
@@ -378,10 +395,10 @@ def _step_result(facts: PakeResult, value: Dict[str, Any]) -> PakeResult:
 
 
 def _await_step(raw: Any, keys: Keys, facts: PakeResult, settle: Optional[Callable[[PakeResult], None]],
-                timeout: float) -> PakeResult:
+                timeout: float, ending: Optional[_Ending] = None) -> PakeResult:
     """The end of the session, after the board has the content: waits at most `timeout` seconds for how its root step
     ended, lets `settle` keep or refuse the pairing and answers the board whether it is kept."""
-    sock = _Bounded(raw, timeout)
+    sock = _Bounded(raw, timeout, ending)
     try:
         result = _step_result(facts, _json_object(keys.open_board(2, read_frame(sock))))
     except (OSError, struct.error) as e:
@@ -426,9 +443,10 @@ def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: 
     except OSError as e:
         raise PakeError(f"The board does not answer on its pairing port ({e.__class__.__name__}).",
                         "network") from None
-    raw, sock = sock, _Bounded(sock, timeout)
+    ending = _Ending()
+    raw, sock = sock, _Bounded(sock, timeout, ending)
     if on_session is not None:
-        on_session(_Ending(raw))
+        on_session(ending)
     try:
         hello = read_frame(sock)
         if len(hello) != len(MAGIC) + 33 or hello[:len(MAGIC)] != MAGIC:
@@ -447,7 +465,7 @@ def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: 
         done = _json_object(keys.open_board(1, read_frame(sock)))
         if done.get("received") is not True:
             raise PakeError("The board did not take the pairing content.", "protocol")
-        return _await_step(raw, keys, _facts(board, facts), settle, result_timeout)
+        return _await_step(raw, keys, _facts(board, facts), settle, result_timeout, ending)
     except (OSError, struct.error) as e:
         raise PakeError(f"The connection to the board broke ({e.__class__.__name__}).", "network") from None
     finally:

@@ -5824,7 +5824,8 @@ Settled while it was built, under the same mandate:
 - *The reason in words.* The words the root step answers have a text in both languages, so the person reads why and what
   to do instead of a bare word. A word this framework does not know is shown as it is.
 - *Cancel.* The wait can take minutes now, so the window's Cancel ends the session at once, and Ctrl+C does in the CLI.
-  Nothing is pinned then, and the board does not claim a pairing.
+  The wait looks for a Cancel four times a second, because Windows wakes no waiting receive when another thread shuts
+  the connection down. Nothing is pinned then, and the board does not claim a pairing.
 - *An answer that gets lost.* When the framework keeps the pairing but its last message does not arrive, the board asks
   to pair again although it is paired. That is the harmless side of the two: pairing again replaces the same entry.
 - *The probe's output.* What `llmcf-pair` writes on its standard output no longer lands in a profile written to

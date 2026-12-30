@@ -6237,7 +6237,8 @@ Beim Bau unter demselben Mandat festgelegt:
   Person liest also, warum es scheiterte und was zu tun ist, statt eines bloßen Worts. Ein Wort, das dieses Framework
   nicht kennt, zeigt es, wie es ist.
 - *Abbrechen.* Das Warten kann jetzt Minuten dauern; darum beendet Abbrechen im Fenster die Sitzung sofort, in der CLI
-  tut es Strg+C. Dann wird nichts festgehalten, und das Board behauptet keine Kopplung.
+  tut es Strg+C. Das Warten sieht viermal in der Sekunde nach, ob abgebrochen wurde, weil Windows einen wartenden
+  Empfang nicht weckt, wenn ein anderer Thread die Verbindung herunterfährt. Dann wird nichts festgehalten, und das Board behauptet keine Kopplung.
 - *Eine Antwort, die verloren geht.* Behält das Framework die Kopplung, kommt seine letzte Nachricht aber nicht an,
   bittet das Board um eine neue Kopplung, obwohl es gekoppelt ist. Das ist die harmlose Seite von beiden: Neu zu koppeln
   ersetzt denselben Eintrag.

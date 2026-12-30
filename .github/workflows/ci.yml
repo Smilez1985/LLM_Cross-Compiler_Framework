@@ -393,6 +393,11 @@ jobs:
           cargo build --locked --manifest-path rust/Cargo.toml -p llmcf-pair --features test-mode
           LLMCF_PAIR_TEST_BIN="$GITHUB_WORKSPACE/rust/target/debug/llmcf-pair" \
             python -m pytest -ra tests/test_pair_pake.py
+          # busybox asks its own id, never the tests' stand-in, so the probe under busybox runs as root here
+          command -v busybox
+          sudo env PATH="$PATH" PYTHONDONTWRITEBYTECODE=1 \
+            LLMCF_PAIR_TEST_BIN="$GITHUB_WORKSPACE/rust/target/debug/llmcf-pair" \
+            "$(command -v python)" -m pytest -ra -p no:cacheprovider tests/test_pair_pake.py -k "whole_way and busybox"
 
       - name: The vision engine end to end behind the gateway (the simulated NPU)
         working-directory: .
