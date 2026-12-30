@@ -515,7 +515,8 @@ class BundleWindow(BoardSteps, QDialog):
             for block_id in plan.terms_needed:
                 block = self.catalog.get(block_id) if self.catalog is not None else None
                 if block is None or not ask(self, self._t("bundle.title"),
-                                            self._t("bundle.terms.ask", block=block_id, terms=block.terms_text())):
+                                            self._t("bundle.terms.ask", block=block_id,
+                                                    terms=block.terms_text(self.lang))):
                     self._say(self._t("bundle.not_built"))
                     return
                 self._accepted_terms[block_id] = block.terms_sha256
@@ -1066,11 +1067,7 @@ class BundleWindow(BoardSteps, QDialog):
         why = QPlainTextEdit(dialog)
         why.setObjectName("txt_bundle_propose_reasons")
         why.setReadOnly(True)
-        lines = draft.lines()
-        cut = lines.index("block.yml:") if "block.yml:" in lines else len(lines)
-        tail = lines[cut:]
-        rest = tail[tail.index("Why:"):] if "Why:" in tail else []
-        why.setPlainText("\n".join(lines[:cut] + rest))
+        why.setPlainText(self._lines(draft.fact_lines() + [""] + draft.reason_lines()))
         layout.addWidget(why, stretch=2)
         layout.addWidget(plain_label(self._t("bundle.propose.review.block")))
         edit = QPlainTextEdit(dialog)

@@ -6505,6 +6505,15 @@ Beim Bau der Ablehnung bei fehlendem Speicherplatz und der Sätze der Board-Bund
   Anzeigen, so steht auch ein Bundle, das vor dem Wechsel der Sprache lief, in der neuen.
 - **Was der Installer auf dem Board meldet, bleibt, wie es ist**, wie bei den Harnessen.
 
+Beim Bau der Sätze eines eigenen Bausteins unter demselben Mandat festgelegt:
+
+- **Die Prüfungen sprechen die Sprache der Person, die Namen bleiben:** Was in einer block.yml, einer Route oder einer
+  Modellkarte falsch ist, ist ein Satz; die Namen von Feldern, Protokollen und Arten bleiben, wie sie in der Datei
+  stehen, damit die Person sie dort findet.
+- **Was das Framework in eine Datei schreibt, bleibt englisch:** Anleitung und Notizen eines vorgeschlagenen Bausteins
+  lesen andere, sobald er veröffentlicht ist; das Prüffenster zeigt dieselben Gründe in der Sprache der Person.
+- **Der Text einer Lizenz wird nie übersetzt**, nur die Zeile darüber, die den Teil und die Lizenz nennt.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

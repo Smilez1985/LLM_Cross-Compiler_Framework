@@ -38,6 +38,7 @@ import yaml
 
 from orchestrator.remote.trust import FINGERPRINT, device_id_for
 from orchestrator.utils.atomic import write_private
+from orchestrator.utils.said import joined, said_of, say
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "configs" / "hardware_probe_schema.yml"
 PROFILE_FILE_NAME = "target_hardware_config.txt"
@@ -75,7 +76,7 @@ def _clean(text: str) -> Optional[str]:
     """The reason a value is unusable as one line of text, or None."""
     for ch in text:
         if unicodedata.category(ch) in _FORBIDDEN_CATEGORIES:
-            return f"contains the control or format character U+{ord(ch):04X}"
+            return say("prof.character", code=f"{ord(ch):04X}")
     return None
 
 
@@ -247,64 +248,64 @@ class ProbeSchema:
         if m and m.group(2) in self.gpu_keys:
             digits = m.group(1)
             if (len(digits) > 1 and digits[0] == "0") or int(digits) >= self.max_gpus:
-                raise ProfileError(f"{key}: GPU index out of range (GPU0 to GPU{self.max_gpus - 1}, no leading zeros)")
+                raise ProfileError(say("prof.gpu_index", name=key, last=self.max_gpus - 1))
             return self.gpu_keys[m.group(2)], int(digits)
         return None
 
     def check_value(self, spec: KeySpec, value: str) -> str:
         """The normalised value, or ValueError with the reason. Values are untrusted."""
         if len(value) > self.max_value_length:
-            raise ValueError(f"longer than {self.max_value_length} characters")
+            raise ValueError(say("prof.longer", limit=self.max_value_length))
         problem = _clean(value)
         if problem:
             raise ValueError(problem)
         kind = spec.type
         if kind == "bool":
             if value not in BOOL_VALUES:
-                raise ValueError(f"{_show(value)} is not ON, OFF or UNKNOWN")
+                raise ValueError(say("prof.no_bool", value=_show(value)))
             return value
         if kind == "enum":
             if value not in spec.values:
-                raise ValueError(f"{_show(value)} is not one of {', '.join(spec.values)}")
+                raise ValueError(say("prof.not_one_of", value=_show(value), choices=", ".join(spec.values)))
             return value
         if kind == "int":
             if not _INT.fullmatch(value):
-                raise ValueError(f"{_show(value)} is not a decimal integer")
+                raise ValueError(say("prof.no_integer", value=_show(value)))
             number = int(value)
             low, high = spec.need_range()
             if not low <= number <= high:
-                raise ValueError(f"{number} is outside {low}..{high}")
+                raise ValueError(say("prof.outside", value=number, low=low, high=high))
             return value
         if kind in ("pattern", "version"):
             pattern = spec.need_pattern()
             if not pattern.fullmatch(value):
-                raise ValueError(f"{_show(value)} does not match {pattern.pattern}")
+                raise ValueError(say("prof.no_match", value=_show(value), pattern=pattern.pattern))
             return value
         if kind == "text":
             text = " ".join(value.split())
             if not text:
-                raise ValueError("is empty")
+                raise ValueError(say("prof.empty"))
             if len(text) > spec.need_max_length():
-                raise ValueError(f"longer than {spec.max_length} characters")
+                raise ValueError(say("prof.longer", limit=spec.max_length))
             return text
         if kind == "list":
             items: List[str] = []
             item_pattern = spec.need_item_pattern()
             for item in value.split(","):
                 if not item_pattern.fullmatch(item):
-                    raise ValueError(f"list item {_show(item)} does not match {item_pattern.pattern}")
+                    raise ValueError(say("prof.item", value=_show(item), pattern=item_pattern.pattern))
                 if item not in items:
                     items.append(item)
             if len(items) > spec.need_max_items():
-                raise ValueError(f"more than {spec.max_items} items")
+                raise ValueError(say("prof.items", limit=spec.max_items))
             return ",".join(items)
         if kind == "timestamp":
             if not _TIMESTAMP.fullmatch(value):
-                raise ValueError(f"{_show(value)} is not a UTC time like 2026-10-11T08:15:00Z")
+                raise ValueError(say("prof.no_time", value=_show(value)))
             try:
                 datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
             except ValueError:
-                raise ValueError(f"{_show(value)} is not a valid date and time") from None
+                raise ValueError(say("prof.no_date", value=_show(value))) from None
             return value
         raise SchemaError(f"{spec.name}: unhandled type {kind}")  # pragma: no cover - _spec rejects other types
 
@@ -700,15 +701,15 @@ def _decode(data: Union[str, bytes], schema: ProbeSchema) -> Tuple[str, bool]:
     """(text, strict UTF-8). Schema 2 must be UTF-8; schema 1 files from PowerShell may be UTF-16 or ANSI."""
     if isinstance(data, str):
         if len(data) > schema.max_bytes:
-            raise ProfileError(f"larger than {schema.max_bytes} bytes")
+            raise ProfileError(say("prof.larger", limit=schema.max_bytes))
         return (data[1:] if data.startswith("\ufeff") else data), True
     if len(data) > schema.max_bytes:
-        raise ProfileError(f"larger than {schema.max_bytes} bytes")
+        raise ProfileError(say("prof.larger", limit=schema.max_bytes))
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         try:
             return data.decode("utf-16"), False
         except UnicodeDecodeError as e:
-            raise ProfileError(f"not valid UTF-16: {e.reason}") from None
+            raise ProfileError(say("prof.utf16", why=e.reason)) from None
     if data.startswith(codecs.BOM_UTF8):
         data = data[len(codecs.BOM_UTF8):]
     try:
@@ -743,16 +744,14 @@ def parse_profile(data: Union[str, bytes], *, schema: Optional[ProbeSchema] = No
     if version is None:
         later = next((n for n, key, _, _ in pairs if key.strip() == "PROBE_SCHEMA"), None)
         if later is not None:
-            raise ProfileError(f"line {later}: PROBE_SCHEMA must be the first line that is not a comment, written "
-                               "exactly as PROBE_SCHEMA=2")
+            raise ProfileError(say("prof.schema_first", number=later))
         return _from_schema1(pairs, schema)
     if version == "1":
         return _from_schema1(pairs[1:], schema)
     if version != "2":
-        raise ProfileError(f"PROBE_SCHEMA={_show(version)}: this framework reads schema 1 and 2; "
-                           "update the framework or use its own probe")
+        raise ProfileError(say("prof.schema_unknown", version=_show(version)))
     if not utf8:
-        raise ProfileError("a schema 2 file must be UTF-8")
+        raise ProfileError(say("prof.utf8"))
     return _from_schema2(pairs, schema)
 
 
@@ -778,34 +777,34 @@ def parse_profile_json(text: Union[str, bytes], *, schema: Optional[ProbeSchema]
     """Parses the JSON view (hardware_probe.py --json): one object of string values, schema 2 rules."""
     schema = schema or load_schema()
     if len(text) > schema.max_bytes:
-        raise ProfileError(f"larger than {schema.max_bytes} bytes")
+        raise ProfileError(say("prof.larger", limit=schema.max_bytes))
     if _nested_too_deeply(text):
-        raise ProfileError("not valid JSON: nested too deeply")
+        raise ProfileError(say("prof.nested"))
 
     def unique(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
         seen: Dict[str, Any] = {}
         for key, value in pairs:
             if key in seen:
-                raise ProfileError(f"{_show(key)} appears twice")
+                raise ProfileError(say("prof.twice", name=_show(key)))
             seen[key] = value
         return seen
 
     try:
         data = json.loads(text, object_pairs_hook=unique)
     except RecursionError:  # deep nesting far below the size limit; callers expect ProfileError for bad files
-        raise ProfileError("not valid JSON: nested too deeply") from None
+        raise ProfileError(say("prof.nested")) from None
     except ValueError as e:
         if isinstance(e, ProfileError):
             raise
-        raise ProfileError(f"not valid JSON: {e}") from None
+        raise ProfileError(say("prof.no_json", why=said_of(e))) from None
     if not isinstance(data, dict):
-        raise ProfileError("the JSON view must be one object")
+        raise ProfileError(say("prof.one_object"))
     if data.get("PROBE_SCHEMA") != "2":
-        raise ProfileError('the JSON view needs "PROBE_SCHEMA": "2"')
+        raise ProfileError(say("prof.json_schema"))
     pairs: List[_Pair] = []
     for number, (key, value) in enumerate(data.items(), 1):
         if not isinstance(value, str):
-            raise ProfileError(f"{_show(key)}: values are strings")
+            raise ProfileError(say("prof.strings", name=_show(key)))
         pairs.append((number, key, True, value))
     return _from_schema2(pairs, schema, where="entry")
 
@@ -818,13 +817,13 @@ def read_profile(path: Union[str, Path], *, schema: Optional[ProbeSchema] = None
         with open(p, "rb") as f:
             data = f.read(schema.max_bytes + 1)
     except OSError as e:
-        raise ProfileError(f"cannot read {p.name}: {e.strerror or e}") from None
+        raise ProfileError(say("prof.unread", file=p.name, why=e.strerror or e)) from None
     try:
         if data.lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"{"):
             return parse_profile_json(data, schema=schema)
         return parse_profile(data, schema=schema)
     except ProfileError as e:
-        raise ProfileError(f"{p.name}: {e}") from None
+        raise ProfileError(say("prof.at", at=p.name, why=said_of(e))) from None
 
 
 def _from_schema2(pairs: Sequence[_Pair], schema: ProbeSchema, where: str = "line") -> HardwareProfile:
@@ -832,35 +831,36 @@ def _from_schema2(pairs: Sequence[_Pair], schema: ProbeSchema, where: str = "lin
     first_seen: Dict[str, int] = {}
     unknown: List[str] = []
     for number, key, has_sep, value in pairs:
-        at = f"{where} {number}"
+        at = say(f"prof.at_{where}", number=number)
         if not has_sep:
-            raise ProfileError(f"{at}: not KEY=VALUE")
+            raise ProfileError(say("prof.no_pair", at=at))
         if not schema.key_pattern.fullmatch(key):
-            raise ProfileError(f"{at}: {_show(key)} is not a valid key")
+            raise ProfileError(say("prof.no_key", at=at, name=_show(key)))
         if key in first_seen:
-            raise ProfileError(f"{at}: {key} appears twice (first in {where} {first_seen[key]})")
+            raise ProfileError(say("prof.twice_at", at=at, name=key,
+                                   first=say(f"prof.at_{where}", number=first_seen[key])))
         first_seen[key] = number
         if not value:
-            raise ProfileError(f"{at}: {key} is empty (a value that could not be determined is left out)")
+            raise ProfileError(say("prof.empty_at", at=at, name=key))
         if len(value) > schema.max_value_length:
-            raise ProfileError(f"{at}: {key} is longer than {schema.max_value_length} characters")
+            raise ProfileError(say("prof.longer_at", at=at, name=key, limit=schema.max_value_length))
         try:
             found = schema.lookup(key)
         except ProfileError as e:
-            raise ProfileError(f"{at}: {e}") from None
+            raise ProfileError(say("prof.at", at=at, why=said_of(e))) from None
         if found is None:
             unknown.append(key)
             continue
         try:
             values[key] = schema.check_value(found[0], value)
         except ValueError as e:
-            raise ProfileError(f"{at}: {key}: {e}") from None
+            raise ProfileError(say("prof.at_key", at=at, name=key, why=said_of(e))) from None
     added = _fill_later_booleans(values, schema)
     problems = _violations(values, schema, require=values.get("PROBE_CONVERTED_FROM") is None)
     if problems:
-        shown = "; ".join(f"{key}: {reason}" for key, reason, _kind in problems[:8])
-        more = f" (and {len(problems) - 8} more)" if len(problems) > 8 else ""
-        raise ProfileError(shown + more)
+        shown = joined([say("prof.problem", name=key, why=reason) for key, reason, _kind in problems[:8]],
+                       by="semicolon")
+        raise ProfileError(joined([shown, say("prof.more", count=len(problems) - 8)]) if len(problems) > 8 else shown)
     notes = [f"unknown_key:{k}" for k in unknown] + [f"probe_again:{k}" for k in added]
     source = 1 if values.get("PROBE_CONVERTED_FROM") else 2
     return HardwareProfile(values, schema=schema, source_schema=source, notes=notes)
@@ -896,18 +896,18 @@ def _violations(values: Mapping[str, str], schema: ProbeSchema, *, require: bool
     problems: List[Tuple[str, str, str]] = []
     for key, spec in schema.keys.items():
         if key not in values and (spec.type == "bool" or (require and spec.required)):
-            reason = "missing (booleans are always written)" if spec.type == "bool" else "missing"
+            reason = say("prof.missing_bool" if spec.type == "bool" else "prof.missing")
             problems.append((key, reason, "missing"))
     count_text = values.get("GPU_COUNT")
     count = int(count_text) if count_text is not None else None
     for key in values:
         found = schema.lookup(key)
         if found and found[1] is not None and (count is None or found[1] >= count):
-            problems.append((key, f"GPU index not below GPU_COUNT ({count_text or 'missing'})", "gpu_index"))
+            problems.append((key, say("prof.gpu_count", count=count_text or say("prof.missing")), "gpu_index"))
     for n in range(count or 0):
         for suffix, spec in schema.gpu_keys.items():
             if spec.required and f"GPU{n}_{suffix}" not in values:
-                problems.append((f"GPU{n}_{suffix}", "missing (written for every GPU)", "missing"))
+                problems.append((f"GPU{n}_{suffix}", say("prof.missing_gpu"), "missing"))
     os_name, arch = values.get("OS"), values.get("ARCH")
     for key, value in values.items():
         found = schema.lookup(key)
@@ -924,11 +924,11 @@ def _violations(values: Mapping[str, str], schema: ProbeSchema, *, require: bool
             if vendor and vendor not in spec.only_gpu_vendor:
                 outside = f"GPU{index}_VENDOR {vendor}"
         if outside and (spec.type != "bool" or value == "ON"):
-            reason = f"{'cannot be ON' if spec.type == 'bool' else 'does not exist'} with {outside}"
+            reason = say("prof.not_on" if spec.type == "bool" else "prof.not_there", outside=outside)
             problems.append((key, reason, "outside"))
         allowed = spec.os_values.get(value)
         if allowed and os_name and os_name not in allowed:
-            problems.append((key, f"{value} does not exist with OS {os_name}", "os_value"))
+            problems.append((key, say("prof.no_os_value", value=value, os=os_name), "os_value"))
     return problems
 
 
@@ -1115,8 +1115,7 @@ def _from_schema1(pairs: Sequence[_Pair], schema: ProbeSchema) -> HardwareProfil
             ambiguous.add(key)
         raw.setdefault(key, value)
     if not _SCHEMA1_MARKERS & raw.keys():
-        raise ProfileError("not a hardware probe file (no PROBE_SCHEMA line and none of the keys of today's probe "
-                           "scripts)")
+        raise ProfileError(say("prof.no_probe"))
     for key in sorted(ambiguous):
         del raw[key]
         notes.append(f"ambiguous:{key}")
@@ -1156,7 +1155,7 @@ def _from_schema1(pairs: Sequence[_Pair], schema: ProbeSchema) -> HardwareProfil
             else:
                 del out[key]
     else:  # pragma: no cover - every fix removes the key it is about
-        raise ProfileError("the schema 1 file could not be converted consistently")
+        raise ProfileError(say("prof.no_convert"))
     warnings = ["converted_from_schema_1", "reprobe_before_build"]
     if "cpu_features_unknown" in notes:
         warnings.append("cpu_features_unknown")
@@ -1204,20 +1203,20 @@ def new_device_id() -> str:
 
 def _check_device_id(device_id: str) -> str:
     if not isinstance(device_id, str) or not DEVICE_ID.fullmatch(device_id):
-        raise ValueError("a device ID is 16 lower-case hex characters")
+        raise ValueError(say("prof.device_id"))
     return device_id
 
 
 def _check_label(label: str) -> str:
     text = " ".join(str(label).split())
     if not text or len(text) > 64 or _clean(text):
-        raise ValueError("a label is 1 to 64 printable characters")
+        raise ValueError(say("prof.label"))
     return text
 
 
 def _check_address(address: str) -> str:
     if not isinstance(address, str) or not _ADDRESS.fullmatch(address):
-        raise ValueError("an address is a host name, an IPv4 or IPv6 address, optionally with :port")
+        raise ValueError(say("prof.address"))
     return address
 
 
@@ -1265,7 +1264,7 @@ class ProfileStore:
         # The store only ever holds files its own parser accepts, and exactly the profile it was given: a value with
         # a line break (a HardwareProfile built in code, not parsed) could otherwise add a key of its own.
         if parse_profile(text, schema=self.schema) != stable:
-            raise ProfileError("the profile does not survive a round trip through the probe file format; not stored")
+            raise ProfileError(say("prof.round_trip"))
         self._prepare(path.parent)
         write_private(path, text)
         return path
@@ -1362,13 +1361,13 @@ class ProfileStore:
         except FileNotFoundError:
             return {}
         except OSError as e:
-            raise ValueError(f"the deploy settings of device {device_id} cannot be read: {e.strerror or e}") from None
+            raise ValueError(say("prof.settings.unread", device=device_id, why=e.strerror or e)) from None
         try:
             data = json.loads(raw) if len(raw) <= _META_MAX_BYTES else None
         except (ValueError, RecursionError):
             data = None
         if not isinstance(data, dict):
-            raise ValueError(f"the deploy settings of device {device_id} are damaged ({path}); set them again")
+            raise ValueError(say("prof.settings.damaged", device=device_id, path=path))
         return data
 
     def save_deploy_settings(self, device_id: str, settings: Mapping[str, Any]) -> Path:
@@ -1376,7 +1375,7 @@ class ProfileStore:
         path = self._deploy_path(device_id)
         text = json.dumps(dict(settings), indent=2, sort_keys=True, ensure_ascii=True) + "\n"
         if len(text.encode("ascii")) > _META_MAX_BYTES:
-            raise ValueError("the deploy settings are too large")
+            raise ValueError(say("prof.settings.large"))
         self._prepare(path.parent)
         write_private(path, text)
         return path
@@ -1402,7 +1401,7 @@ class ProfileStore:
         path = self._clock_path(device_id)
         text = json.dumps(dict(record), indent=2, sort_keys=True, ensure_ascii=True) + "\n"
         if len(text.encode("ascii")) > _META_MAX_BYTES:
-            raise ValueError("the clock record is too large")
+            raise ValueError(say("prof.clock.large"))
         self._prepare(path.parent)
         write_private(path, text)
         return path
@@ -1428,7 +1427,7 @@ class ProfileStore:
         path = self._packages_path(device_id)
         text = json.dumps(dict(record), indent=1, sort_keys=True, ensure_ascii=True) + "\n"
         if len(text.encode("ascii")) > _PACKAGES_MAX_BYTES:
-            raise ValueError("the package record is too large")
+            raise ValueError(say("prof.packages.large"))
         self._prepare(path.parent)
         write_private(path, text)
         return path
@@ -1446,13 +1445,13 @@ class ProfileStore:
         except FileNotFoundError:
             return {}
         except OSError as e:
-            raise ValueError(f"the measurement of device {device_id} cannot be read: {e.strerror or e}") from None
+            raise ValueError(say("prof.limits.unread", device=device_id, why=e.strerror or e)) from None
         try:
             data = json.loads(raw) if len(raw) <= _META_MAX_BYTES else None
         except ValueError:
             data = None
         if not isinstance(data, dict):
-            raise ValueError(f"the measurement of device {device_id} is damaged: measure the board again")
+            raise ValueError(say("prof.limits.damaged", device=device_id))
         return data
 
     def save_limits(self, device_id: str, record: Mapping[str, Any]) -> Path:
@@ -1460,7 +1459,7 @@ class ProfileStore:
         path = self._limits_path(device_id)
         text = json.dumps(dict(record), indent=2, sort_keys=True, ensure_ascii=True) + "\n"
         if len(text.encode("ascii")) > _META_MAX_BYTES:
-            raise ValueError("the measurement record is too large")
+            raise ValueError(say("prof.limits.large"))
         self._prepare(path.parent)
         write_private(path, text)
         return path

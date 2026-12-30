@@ -956,3 +956,61 @@ def test_what_a_board_bundle_s_last_run_left_is_german():
                                                 "tokens_per_s": "1.5"}})
     assert str(gateway) == "gateway gateway: not running, TLS, pinned, 1.5 tokens/s"
     assert in_language(gateway, "de") == "Gateway gateway: läuft nicht, TLS, festgehalten, 1,5 Token/s"
+
+
+def test_a_block_yml_that_is_wrong_says_so_in_german(tmp_path):
+    from orchestrator.runtime.bundle import blocks as blk
+    from orchestrator.runtime.bundle.propose import propose_task
+
+    folder = blk.new_block(tmp_path, "detect-mine", kind="detect", title="Mine",
+                           spec={**propose_task("object-detection").spec, "id": "detect-mine"}, guide="## Models\n")
+    path = folder / blk.BLOCK_FILE
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("max_body_kb: 8192", "max_body_kb: 0"), encoding="utf-8")
+    problems = blk.check_block_folder(folder)
+    assert [in_language(p, "de") for p in problems] == [
+        "block.yml: reach: Route /api/detect: max_body_kb ist eine ganze Zahl von 1 bis 204800"]
+    assert problems == ["block.yml: reach: route /api/detect: max_body_kb is a whole number from 1 to 204800"]
+
+
+def test_a_proposed_block_gives_its_reasons_in_german_and_keeps_its_files_in_english():
+    from orchestrator.runtime.bundle.propose import propose_task
+
+    draft = propose_task("object-detection")
+    german = [in_language(line, "de") for line in draft.fact_lines() + draft.reason_lines()]
+    assert "Aufgabe: object-detection" in german and "Warum:" in german and "Du entscheidest:" in german
+    assert any(line.startswith("  kind: die Pipeline-Aufgabe des Modells ist object-detection") for line in german)
+    assert all(hasattr(line, "key") for line in draft.fact_lines() + draft.reason_lines() if line)
+    assert "Why the draft says what it says" in draft.guide_text() and "Aufgabe" not in draft.guide_text()
+    assert "Aufgabe" not in draft.yaml_text()
+
+
+def test_a_model_card_that_is_wrong_says_so_in_german():
+    from orchestrator.runtime.bundle import model_card as mc
+
+    with pytest.raises(mc.CardError) as refused:
+        mc.parse(b'{"schema": "llmcf-model-card/1"}')
+    assert in_language(said_of(refused.value), "de") == "die Modellkarte: model fehlt"
+    assert str(refused.value) == "the model card: model is missing"
+
+
+def test_a_probe_file_that_cannot_be_used_says_why_in_german(tmp_path):
+    from orchestrator.runtime.profile import ProfileError, read_profile
+
+    path = tmp_path / "probe.txt"
+
+    def why(text):
+        path.write_text(text, encoding="utf-8")
+        with pytest.raises(ProfileError) as refused:
+            read_profile(path)
+        return german(refused.value), str(refused.value)
+
+    assert why("PROBE_SCHEMA=2\nGPU_COUNT=x\n") == (
+        "probe.txt: Zeile 2: GPU_COUNT: 'x' ist keine ganze Dezimalzahl",
+        "probe.txt: line 2: GPU_COUNT: 'x' is not a decimal integer")
+    assert why("PROBE_SCHEMA=2\nARCH=x86_64\nARCH=x86_64\n") == (
+        "probe.txt: Zeile 3: ARCH kommt zweimal vor (zuerst in Zeile 2)",
+        "probe.txt: line 3: ARCH appears twice (first in line 2)")
+    missing, english = why("PROBE_SCHEMA=2\nARCH=x86_64\n")
+    assert "OS: fehlt; " in missing and missing.endswith(" weitere)")
+    assert "OS: missing; " in english and english.endswith(" more)")

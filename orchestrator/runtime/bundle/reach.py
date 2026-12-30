@@ -139,39 +139,39 @@ class Reach:
 
 def _whole(value: Any, low: int, high: int, what: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise ReachError(f"{what} is a whole number from {low} to {high}")
+        raise ReachError(say("blk.r.whole", what=what, low=low, high=high))
     return value
 
 
 def _types(raw: Any, what: str) -> Tuple[str, ...]:
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_TYPES or \
             any(not isinstance(t, str) or t not in MAGIC_TYPES for t in raw) or len(set(raw)) != len(raw):
-        raise ReachError(f"{what}: types lists magic types among {', '.join(MAGIC_TYPES)}, each once")
+        raise ReachError(say("blk.r.types", what=what, types=", ".join(MAGIC_TYPES)))
     return tuple(raw)
 
 
 def _fields(raw: Any, what: str) -> Tuple[Field, ...]:
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_FIELDS:
-        raise ReachError(f"{what}: fields is a list of 1 to {MAX_FIELDS} fields")
+        raise ReachError(say("blk.r.fields", what=what, limit=MAX_FIELDS))
     out: List[Field] = []
     for item in raw:
         if not isinstance(item, dict) or set(item) - {"name", "file", "types", "required"} or "name" not in item:
-            raise ReachError(f"{what}: a field is {{name, file, types, required}}")
+            raise ReachError(say("blk.r.field", what=what, shape="{name, file, types, required}"))
         name = item["name"]
         if not isinstance(name, str) or not RE_FIELD.fullmatch(name):
-            raise ReachError(f"{what}: a field name is letters, digits, '_', '.' and '-'")
+            raise ReachError(say("blk.r.field_name", what=what))
         file, required = item.get("file", False), item.get("required", False)
         if not isinstance(file, bool) or not isinstance(required, bool):
-            raise ReachError(f"{what}: field {name}: file and required are yes or no")
+            raise ReachError(say("blk.r.field_flags", what=what, field=name))
         types: Tuple[str, ...] = ()
         if "types" in item:
             if not file:
-                raise ReachError(f"{what}: field {name}: only a file field has types")
-            types = _types(item["types"], f"{what}: field {name}")
+                raise ReachError(say("blk.r.field_types", what=what, field=name))
+            types = _types(item["types"], say("blk.r.at_field", what=what, field=name))
         out.append(Field(name=name, file=file, types=types, required=required))
     names = [f.name for f in out]
     if len(names) != len(set(names)):
-        raise ReachError(f"{what}: a field name twice")
+        raise ReachError(say("blk.r.field_twice", what=what))
     return tuple(out)
 
 
@@ -179,60 +179,63 @@ def _route(raw: Any, table: bool) -> Tuple[Route, Optional[str]]:
     """A route from a block's reach (`table` False: defaults filled in) or from the gateway's table (`table` True:
     every value given, with its engine). Returns the route and, for a table entry, its engine."""
     if not isinstance(raw, dict):
-        raise ReachError("a route is a mapping")
+        raise ReachError(say("blk.r.map"))
     allowed = set(TABLE_ROUTE_REQUIRED + TABLE_ROUTE_OPTIONAL) if table else set(ROUTE_KEYS)
     unknown = set(raw) - allowed
     if unknown:
-        raise ReachError(f"route: unknown fields {', '.join(sorted(map(str, unknown)))}")
+        raise ReachError(say("blk.r.unknown", fields=", ".join(sorted(map(str, unknown)))))
     if table:
         missing = [k for k in TABLE_ROUTE_REQUIRED if k not in raw]
         if missing:
-            raise ReachError(f"route: {', '.join(missing)} missing")
+            raise ReachError(say("blk.r.missing", fields=", ".join(missing)))
     path = raw.get("path")
     if not isinstance(path, str) or not RE_PATH.fullmatch(path):
-        raise ReachError("route path is /v1/... or /api/... (lower-case letters, digits, '.', '_', '-')")
+        raise ReachError(say("blk.r.path"))
     if path in RESERVED or any(path == p or path.startswith(p + "/") for p in RESERVED_PREFIXES):
-        raise ReachError(f"route {path}: a path of the gateway's own")
-    what = f"route {path}"
+        raise ReachError(say("blk.r.own_path", path=path))
+    what = say("blk.r.at", path=path)
     protocol = raw.get("protocol")
     if protocol not in PROTOCOLS:
-        raise ReachError(f"{what}: protocol is one of {', '.join(PROTOCOLS)}")
+        raise ReachError(say("blk.r.protocol", what=what, protocols=", ".join(PROTOCOLS)))
     allowed_methods = METHODS.get(protocol, ("POST",))
     method = raw.get("method", allowed_methods[0])
     if method not in allowed_methods:
-        raise ReachError(f"{what}: protocol {protocol} takes {' or '.join(allowed_methods)}")
+        methods = say("blk.r.or", first=allowed_methods[0], second=allowed_methods[1]) if len(allowed_methods) == 2 \
+            else allowed_methods[0]
+        raise ReachError(say("blk.r.method", what=what, protocol=protocol, methods=methods))
     upstream = raw.get("upstream_path", path)
     if not isinstance(upstream, str) or not RE_UPSTREAM.fullmatch(upstream):
-        raise ReachError(f"{what}: upstream_path is a plain absolute path")
+        raise ReachError(say("blk.r.upstream", what=what))
     body = _whole(raw.get("max_body_kb", MAX_BODY_KB if protocol in ("openai-audio-transcription", "http-multipart",
                                                                      "http-binary") else 16384),
-                  1, MAX_BODY_KB, f"{what}: max_body_kb")
-    timeout = _whole(raw.get("timeout_s", DEFAULT_TIMEOUT_S), 1, MAX_TIMEOUT_S, f"{what}: timeout_s")
+                  1, MAX_BODY_KB, say("blk.r.at_word", what=what, word="max_body_kb"))
+    timeout = _whole(raw.get("timeout_s", DEFAULT_TIMEOUT_S), 1, MAX_TIMEOUT_S,
+                     say("blk.r.at_word", what=what, word="timeout_s"))
     stream = raw.get("stream", protocol == "http-sse")
     if not isinstance(stream, bool):
-        raise ReachError(f"{what}: stream is yes or no")
+        raise ReachError(say("blk.r.stream", what=what))
     if protocol == "http-sse" and not stream:
-        raise ReachError(f"{what}: an http-sse route streams")
+        raise ReachError(say("blk.r.sse", what=what))
     if protocol in ("openai-models", "openai-embeddings", "openai-audio-transcription", "http-binary",
                     "http-multipart") and stream:
-        raise ReachError(f"{what}: protocol {protocol} answers no stream")
+        raise ReachError(say("blk.r.no_stream", what=what, protocol=protocol))
     types: Tuple[str, ...] = ()
     if "types" in raw:
         if protocol != "http-binary":
-            raise ReachError(f"{what}: only an http-binary route has types (a multipart file has its own)")
+            raise ReachError(say("blk.r.binary_only", what=what))
         types = _types(raw["types"], what)
     elif protocol == "http-binary":
-        raise ReachError(f"{what}: an http-binary route names the magic types its body may have")
+        raise ReachError(say("blk.r.binary", what=what))
     fields: Tuple[Field, ...] = ()
     if "fields" in raw:
         if protocol != "http-multipart":
-            raise ReachError(f"{what}: only an http-multipart route has fields")
+            raise ReachError(say("blk.r.multipart_only", what=what))
         fields = _fields(raw["fields"], what)
     elif protocol == "http-multipart":
-        raise ReachError(f"{what}: an http-multipart route names its fields")
+        raise ReachError(say("blk.r.multipart", what=what))
     match = raw.get("match", "")
     if "match" in raw and (match not in MATCHES or protocol != "openai-chat"):
-        raise ReachError(f"{what}: match is images, on an openai-chat route only")
+        raise ReachError(say("blk.r.match", what=what))
     key = raw.get("key" if table else "engine_route_key", None)
     if key is None and not table:
         key = path.rsplit("/", 1)[-1].replace(".", "-").replace("_", "-").lower()
@@ -240,37 +243,35 @@ def _route(raw: Any, table: bool) -> Tuple[Route, Optional[str]]:
         if match:
             key = f"{key}-{match}"[:32]
     if not isinstance(key, str) or not RE_KEY.fullmatch(key):
-        raise ReachError(f"{what}: engine_route_key is a short word (lower-case letters, digits and '-')")
+        raise ReachError(say("blk.r.key", what=what))
     engine = None
     if table:
         engine = raw.get("engine")
         if not isinstance(engine, str) or not RE_ENGINE.fullmatch(engine):
-            raise ReachError(f"{what}: engine is a component id")
+            raise ReachError(say("blk.r.engine", what=what))
     return Route(path=path, method=method, protocol=protocol, upstream_path=upstream, max_body_kb=body,
                  timeout_s=timeout, stream=stream, key=key, types=types, fields=fields, match=match), engine
 
 
-def _collisions(routes: List[Tuple[Route, str]], what: str = "") -> None:
+def _collisions(routes: List[Tuple[Route, str]]) -> None:
     seen: Dict[Tuple[str, str, str], str] = {}
     keys: Dict[Tuple[str, str], str] = {}
     for route, owner in routes:
         other = seen.get(route.collision_key)
         if other is not None:
-            raise ReachError(f"route {route.method} {route.path}"
-                             + (f" ({route.match})" if route.match else "")
-                             + f" is declared by {other} and {owner}{what}")
+            raise ReachError(say("blk.r.declared", route=f"{route.method} {route.path}"
+                                 + (f" ({route.match})" if route.match else ""), one=other, other=owner))
         seen[route.collision_key] = owner
         if (owner, route.key) in keys:
-            raise ReachError(f"{owner}: the route key {route.key} twice (give engine_route_key)")
+            raise ReachError(say("blk.r.key_twice", engine=owner, name=route.key))
         keys[(owner, route.key)] = route.path
     for route, owner in routes:
         if route.match and (route.method, route.path, "") not in seen:
-            raise ReachError(f"route {route.path} ({route.match}) needs the plain openai-chat route on the same path")
+            raise ReachError(say("blk.r.plain_chat", path=route.path, match=route.match))
         if route.match:
             plain = next(r for r, _ in routes if r.collision_key == (route.method, route.path, ""))
             if plain.protocol != "openai-chat":
-                raise ReachError(f"route {route.path} ({route.match}) needs the plain openai-chat route on the same "
-                                 "path")
+                raise ReachError(say("blk.r.plain_chat", path=route.path, match=route.match))
 
 
 def parse_reach(raw: Any, variables: Dict[str, Any]) -> Optional[Reach]:
@@ -279,14 +280,14 @@ def parse_reach(raw: Any, variables: Dict[str, Any]) -> Optional[Reach]:
     if raw is None:
         return None
     if not isinstance(raw, dict) or set(raw) - {"routes", "port"}:
-        raise ReachError("reach is {routes, port}")
+        raise ReachError(say("blk.r.reach", shape="{routes, port}"))
     port = raw.get("port", "port")
     var = variables.get(port) if isinstance(port, str) else None
     if var is None or getattr(var, "type", None) != "port":
-        raise ReachError("reach.port names the block's variable of type port its engine listens on")
+        raise ReachError(say("blk.r.port"))
     items = raw.get("routes")
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_BLOCK_ROUTES:
-        raise ReachError(f"reach.routes is a list of 1 to {MAX_BLOCK_ROUTES} routes")
+        raise ReachError(say("blk.r.routes", limit=MAX_BLOCK_ROUTES))
     routes = [_route(item, table=False)[0] for item in items]
     _block_collisions(routes)
     return Reach(routes=tuple(routes), port=port)
@@ -298,9 +299,9 @@ def _block_collisions(routes: List[Route]) -> None:
     seen, keys = set(), set()
     for r in routes:
         if r.collision_key in seen:
-            raise ReachError(f"route {r.method} {r.path} twice in this block")
+            raise ReachError(say("blk.r.twice", method=r.method, path=r.path))
         if r.key in keys:
-            raise ReachError(f"the route key {r.key} twice in this block (give engine_route_key)")
+            raise ReachError(say("blk.r.block_key_twice", name=r.key))
         seen.add(r.collision_key)
         keys.add(r.key)
 
@@ -354,52 +355,52 @@ def check_table(data: Any) -> Table:
     ReachError with the reason."""
     if isinstance(data, (bytes, bytearray)):
         if len(data) > MAX_TABLE_BYTES:
-            raise ReachError("the route table is larger than 64 KiB")
+            raise ReachError(say("blk.t.large"))
         try:
             data = json.loads(bytes(data).decode("utf-8"))
         except (ValueError, UnicodeDecodeError):
-            raise ReachError("the route table is no JSON") from None
+            raise ReachError(say("blk.t.no_json")) from None
     elif isinstance(data, str):
         if len(data.encode("utf-8")) > MAX_TABLE_BYTES:
-            raise ReachError("the route table is larger than 64 KiB")
+            raise ReachError(say("blk.t.large"))
         try:
             data = json.loads(data)
         except ValueError:
-            raise ReachError("the route table is no JSON") from None
+            raise ReachError(say("blk.t.no_json")) from None
     if not isinstance(data, dict) or set(data) != {"schema", "engines", "routes"}:
-        raise ReachError("the route table is {schema, engines, routes}")
+        raise ReachError(say("blk.t.shape", shape="{schema, engines, routes}"))
     if data["schema"] != ROUTES_SCHEMA:
-        raise ReachError(f"schema must be {ROUTES_SCHEMA}")
+        raise ReachError(say("blk.t.schema", schema=ROUTES_SCHEMA))
     raw_engines, raw_routes = data["engines"], data["routes"]
     if not isinstance(raw_engines, list) or not 1 <= len(raw_engines) <= MAX_ENGINES:
-        raise ReachError(f"engines is a list of 1 to {MAX_ENGINES} engines")
+        raise ReachError(say("blk.t.engines", limit=MAX_ENGINES))
     engines: List[Engine] = []
     for item in raw_engines:
         if not isinstance(item, dict) or set(item) - set(ENGINE_KEYS + ENGINE_OPTIONAL) or \
                 not set(ENGINE_KEYS) <= set(item):
-            raise ReachError("an engine is {id, port, key, ctx_size}")
+            raise ReachError(say("blk.t.engine", shape="{id, port, key, ctx_size}"))
         eid = item["id"]
         if not isinstance(eid, str) or not RE_ENGINE.fullmatch(eid):
-            raise ReachError("an engine id is a component id (lower-case letters, digits and '-')")
-        port = _whole(item["port"], 1024, 65535, f"engine {eid}: port")
+            raise ReachError(say("blk.t.engine_id"))
+        port = _whole(item["port"], 1024, 65535, say("blk.t.engine_port", engine=eid))
         if not isinstance(item["key"], bool):
-            raise ReachError(f"engine {eid}: key is yes or no")
+            raise ReachError(say("blk.t.engine_key", engine=eid))
         ctx = item.get("ctx_size")
         if ctx is not None:
-            ctx = _whole(ctx, 256, 1 << 20, f"engine {eid}: ctx_size")
+            ctx = _whole(ctx, 256, 1 << 20, say("blk.t.engine_ctx", engine=eid))
         engines.append(Engine(id=eid, port=port, key=item["key"], ctx_size=ctx))
     if len({e.id for e in engines}) != len(engines):
-        raise ReachError("an engine id twice")
+        raise ReachError(say("blk.t.id_twice"))
     if len({e.port for e in engines}) != len(engines):
-        raise ReachError("an engine port twice")
+        raise ReachError(say("blk.t.port_twice"))
     if not isinstance(raw_routes, list) or not 1 <= len(raw_routes) <= MAX_ROUTES:
-        raise ReachError(f"routes is a list of 1 to {MAX_ROUTES} routes")
+        raise ReachError(say("blk.t.routes", limit=MAX_ROUTES))
     routes: List[Tuple[Route, str]] = []
     ids = {e.id for e in engines}
     for item in raw_routes:
         route, engine = _route(item, table=True)
         if engine not in ids:
-            raise ReachError(f"route {route.path}: engine {engine} is none of the table's engines")
+            raise ReachError(say("blk.t.no_engine", path=route.path, engine=engine))
         routes.append((route, engine or ""))
     _collisions(routes)
     return Table(engines=tuple(engines), routes=tuple(routes))

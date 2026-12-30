@@ -35,6 +35,7 @@ import yaml
 
 from orchestrator.runtime.bundle.blocks import BLOCK_SCHEMA, Block, BlockError, parse_block
 from orchestrator.runtime.bundle.manifest import ENGINE_ACCOUNT, RE_ID, valid_kind
+from orchestrator.utils.said import say
 
 DRAFT_VERSION = "0.1.0"
 RE_TASK = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$", re.ASCII)
@@ -43,6 +44,11 @@ MB = 1000 ** 2
 
 # Where a field of the draft came from.
 ORIGINS = ("task", "library", "default", "model files", "needs the person")
+# Their words, and the names of the facts, as the person reads them (keys of utils/l10n_block_steps.py).
+ORIGIN_WORDS = {"task": "blk.p.origin.task", "library": "blk.p.origin.library", "default": "blk.p.origin.default",
+                "model files": "blk.p.origin.files", "needs the person": "blk.p.origin.person"}
+FACT_NAMES = {name: f"blk.p.fact.{name}" for name in ("source", "model", "commit", "task", "library", "licence",
+                                                      "gated", "files")}
 
 
 @dataclass(frozen=True)
@@ -80,19 +86,19 @@ LIBRARY_TASKS: Dict[str, str] = {
 MODEL_CARD_TASKS = ("object-detection", "image-classification", "image-segmentation", "keypoint-detection",
                     "video-classification")
 
-# Conservative limits per route family: (max_body_kb, timeout_s), each with its reason.
+# Conservative limits per route family: (max_body_kb, timeout_s), each with its reason (a key of the texts).
 LIMITS: Dict[str, Tuple[int, int, str]] = {
-    "models": (16, 10, "a listing has no body; 10 s is plenty for an answer from memory"),
-    "chat": (1024, 600, "1 MB of chat text; 10 minutes for a long answer on a small board"),
-    "images": (8192, 600, "a few compressed images in one chat (the gateway's own image caps still apply)"),
-    "embed": (512, 60, "a batch of texts; an embedding answers in seconds"),
-    "stt": (25600, 300, "25 MB of audio (the OpenAI limit); 5 minutes to transcribe it on a small board"),
-    "tts": (64, 120, "a text to speak; 2 minutes for the audio"),
-    "image": (8192, 60, "one camera image of up to 8 MB; one minute for the answer"),
-    "events": (16, 30, "an event stream has no body; it ends when the engine is silent for 30 s"),
-    "video": (51200, 300, "a short clip of up to 50 MB; 5 minutes for the answer"),
-    "video-text": (51200, 600, "a short clip of up to 50 MB and a prompt; 10 minutes for the answer"),
-    "generic": (256, 60, "a small JSON object; one minute for the answer"),
+    "models": (16, 10, "blk.p.lim.models"),
+    "chat": (1024, 600, "blk.p.lim.chat"),
+    "images": (8192, 600, "blk.p.lim.images"),
+    "embed": (512, 60, "blk.p.lim.embed"),
+    "stt": (25600, 300, "blk.p.lim.stt"),
+    "tts": (64, 120, "blk.p.lim.tts"),
+    "image": (8192, 60, "blk.p.lim.image"),
+    "events": (16, 30, "blk.p.lim.events"),
+    "video": (51200, 300, "blk.p.lim.video"),
+    "video-text": (51200, 600, "blk.p.lim.video_text"),
+    "generic": (256, 60, "blk.p.lim.generic"),
 }
 
 
@@ -192,15 +198,26 @@ class Draft:
 
     def lines(self) -> List[str]:
         """The draft for the person: the facts, the block, each reason, the model-card hints."""
-        out = [f"{k}: {v}" for k, v in self.facts.items() if v not in ("", None)]
-        out.append(f"rule: {self.rule}")
-        out += ["", "block.yml:"] + ["  " + line for line in self.yaml_text().splitlines()]
-        out += ["", "Why:"] + [f"  {r.field}: {r.text} ({r.origin})" for r in self.reasons]
+        return self.fact_lines() + ["", "block.yml:"] + ["  " + line for line in self.yaml_text().splitlines()] + [
+            ""] + self.reason_lines()
+
+    def fact_lines(self) -> List[str]:
+        """What is known of the model, and the rule the draft came from."""
+        out: List[str] = [say("blk.p.l.fact", name=say(FACT_NAMES[k]), value=v) for k, v in self.facts.items()
+                          if v not in ("", None)]
+        return out + [say("blk.p.l.rule", rule=self.rule)]
+
+    def reason_lines(self) -> List[str]:
+        """Each reason, the model-card hints and what the person decides."""
+        out: List[str] = [say("blk.p.l.why")]
+        out += [say("blk.p.l.reason", field=r.field, why=r.text, origin=say(ORIGIN_WORDS[r.origin]))
+                for r in self.reasons]
         if self.model_card:
-            out += ["", "What the engine needs to know:"] + [
-                f"  {h.what}: {h.found + '; ' if h.found else ''}from {h.source}" for h in self.model_card]
+            out += ["", say("blk.p.l.card")]
+            out += [say("blk.p.l.hint_found", what=h.what, found=h.found, source=h.source) if h.found else
+                    say("blk.p.l.hint", what=h.what, source=h.source) for h in self.model_card]
         if self.needs_person:
-            out += ["", "You decide:"] + [f"  {n}" for n in self.needs_person]
+            out += ["", say("blk.p.l.decide")] + [say("blk.p.l.need", what=n) for n in self.needs_person]
         return out
 
 
@@ -267,19 +284,17 @@ def _model_files(summary: ModelSummary, profile: str) -> _Files:
                                   (onnx, ("onnx",), "ONNX")):
         if found:
             size, name = largest(found)
-            many = f"; the model has {len(found)} {label} files: pick one (a smaller quantization needs less " \
-                   "memory)" if len(found) > 1 else ""
+            many = say("blk.p.many", count=len(found), label=label) if len(found) > 1 else ""
             return _Files(formats, size, name, f"{label} model{many}"[:300], bool(mmproj) and profile == "vision",
-                          "model files", f"the model's files include {label} ({_base(name)}){many}", config)
+                          "model files", say("blk.p.file.found", label=label, file=_base(name), many=many), config)
     if weights:
         total = sum(s or 0 for _, s in weights) or None
         size, name = largest(weights)
         return _Files((), total, name, "converted by the target module that builds the engine",
                       False, "model files",
-                      f"the model's weights ({_ext(name)}) are no format a bundle checks; the target module that "
-                      "builds the engine converts them", config)
+                      say("blk.p.file.weights", format=_ext(name)), config)
     return _Files((), None, "", "the model file the engine reads", False, "needs the person",
-                  "no model file is known; name the format the engine reads", config)
+                  say("blk.p.file.none"), config)
 
 
 # --- the routes ----------------------------------------------------------------------------------------------------
@@ -288,7 +303,7 @@ def _limited(route: Dict[str, Any], family: str, index: int, reasons: List[Reaso
     body, timeout, why = LIMITS[family]
     route["max_body_kb"], route["timeout_s"] = body, timeout
     reasons.append(Reason(f"reach.routes[{index}].limits", "default",
-                          f"{body} KB, {timeout} s: {why}"))
+                          say("blk.p.limits", size=body, seconds=timeout, why=say(why))))
     return route
 
 
@@ -303,56 +318,53 @@ def _routes(profile: Profile, kind: str, task: str, reasons: List[Reason], origi
     p = profile.profile
     if p == "chat":
         add({"path": "/v1/models", "method": "GET", "protocol": "openai-models", "engine_route_key": "models"},
-            "models", f"{task}: clients list the model at /v1/models (OpenAI)")
+            "models", say("blk.p.r.models", task=task))
         add({"path": "/v1/chat/completions", "protocol": "openai-chat", "stream": True, "engine_route_key": "chat"},
-            "chat", f"{task}: a language model answers OpenAI chats, streamed")
+            "chat", say("blk.p.r.chat", task=task))
         add({"path": "/v1/completions", "protocol": "openai-completions", "stream": True,
-             "engine_route_key": "completions"}, "chat", f"{task}: and plain completions")
+             "engine_route_key": "completions"}, "chat", say("blk.p.r.completions", task=task))
     elif p == "vision":
         add({"path": "/v1/chat/completions", "protocol": "openai-chat", "match": "images", "stream": True,
              "engine_route_key": "chat-images"}, "images",
-            f"{task}: the chats that carry images go to this engine (match images); the plain chat route comes "
-            "from the language model's block on the same path")
+            say("blk.p.r.images", task=task))
     elif p == "embed":
         add({"path": "/v1/embeddings", "protocol": "openai-embeddings", "engine_route_key": "embeddings"}, "embed",
-            f"{task}: embeddings the OpenAI way")
+            say("blk.p.r.embed", task=task))
     elif p == "stt":
         add({"path": "/v1/audio/transcriptions", "protocol": "openai-audio-transcription",
-             "engine_route_key": "transcriptions"}, "stt", f"{task}: transcriptions the OpenAI way")
+             "engine_route_key": "transcriptions"}, "stt", say("blk.p.r.stt", task=task))
     elif p == "tts":
         add({"path": "/v1/audio/speech", "protocol": "openai-audio-speech", "engine_route_key": "speech"}, "tts",
-            f"{task}: speech the OpenAI way")
+            say("blk.p.r.tts", task=task))
     elif p in ("image", "video", "video-text"):
         if p == "image":
             fields = [{"name": "image", "file": True, "types": ["jpeg", "png"], "required": True}]
-            what = "an image in as a form (jpeg or png, recognized by its first bytes), the answer as JSON"
+            what = say("blk.p.r.image")
         else:
             fields = [{"name": "video", "file": True, "types": ["mp4", "webm"], "required": True}]
-            what = "a video clip in as a form (mp4 or webm), the answer as JSON"
+            what = say("blk.p.r.video")
             if p == "video-text":
                 fields.append({"name": "prompt", "file": False, "required": True})
-                what = "a video clip and a prompt in as a form, the answer as JSON"
+                what = say("blk.p.r.video_text")
         add({"path": f"/api/{kind}", "protocol": "http-multipart", "upstream_path": f"/{kind}", "fields": fields,
-             "engine_route_key": kind[:32]}, p, f"{task}: {what}")
+             "engine_route_key": kind[:32]}, p, say("blk.p.r.task", task=task, what=what))
         add({"path": f"/api/{kind}/events", "method": "GET", "protocol": "http-sse", "upstream_path": "/events",
              "engine_route_key": "events"}, "events",
-            "the camera variant: the engine's results for its camera as an event stream; leave it out for an engine "
-            "without a camera")
+            say("blk.p.r.events"))
     else:
         add({"path": f"/api/{kind}", "protocol": "http-json", "upstream_path": f"/{kind}",
              "engine_route_key": kind[:32]}, "generic",
-            "the task is none the rules know: one JSON object in and out; the person names the real protocol")
+            say("blk.p.r.generic"))
     for i, route in enumerate(routes):
         if p not in ("chat", "vision"):
             reasons.append(Reason(f"reach.routes[{i}].upstream_path", "needs the person",
-                                  "the engine's own path: the target module that builds the engine says it "
-                                  "(whisper-server's is /inference)"))
+                                  say("blk.p.r.upstream")))
     return routes
 
 
 # --- the model card hints ------------------------------------------------------------------------------------------
 
-CARD_SOURCE = "the model card (llmcf-model-card/1) the target module writes at conversion"
+CARD_SOURCE = "blk.p.card_source"     # a key of the texts: the model card the target module writes at conversion
 
 
 def _model_card(summary: ModelSummary, task: str) -> List[CardHint]:
@@ -362,20 +374,20 @@ def _model_card(summary: ModelSummary, task: str) -> List[CardHint]:
     config = "config.json" in names
     pre = "preprocessor_config.json" in names
     hints = [
-        CardHint("input size (width and height the engine scales an image to)",
-                 "the model's preprocessor_config.json (size)" if pre else
-                 "the model's config.json (image_size)" if config else CARD_SOURCE,
+        CardHint(say("blk.p.c.input"),
+                 say("blk.p.c.from_pre_size") if pre else
+                 say("blk.p.c.from_config_size") if config else say(CARD_SOURCE),
                  f"{summary.image_size} px" if summary.image_size else ""),
-        CardHint("classes (the label of each output index)",
-                 "the model's config.json (id2label)" if config else
-                 "a labels file of the model" if names & {"labels.txt", "classes.txt"} else
-                 CARD_SOURCE,
-                 f"{summary.classes} classes" if summary.classes else ""),
-        CardHint("pre-processing (colour order, mean and standard deviation, letterboxing)",
-                 "the model's preprocessor_config.json" if pre else CARD_SOURCE),
-        CardHint("post-processing (score threshold, non-maximum suppression, box or mask format)"
+        CardHint(say("blk.p.c.classes"),
+                 say("blk.p.c.from_config_labels") if config else
+                 say("blk.p.c.from_labels") if names & {"labels.txt", "classes.txt"} else
+                 say(CARD_SOURCE),
+                 say("blk.p.classes", count=summary.classes) if summary.classes else ""),
+        CardHint(say("blk.p.c.pre"),
+                 say("blk.p.c.from_pre") if pre else say(CARD_SOURCE)),
+        CardHint(say("blk.p.c.post")
                  if task != "image-classification" and task != "video-classification" else
-                 "post-processing (softmax, top-k)", CARD_SOURCE),
+                 say("blk.p.c.post_class"), say(CARD_SOURCE)),
     ]
     return hints
 
@@ -404,55 +416,52 @@ def propose(summary: ModelSummary) -> Draft:
             else "custom"
         profile = Profile(kind, "generic", GENERIC_PORT)
         reasons.append(Reason("kind", "needs the person",
-                              f"the task {task or '(none)'} is none the rules know: a generic engine of kind {kind}"))
-        needs.append("the protocol, paths and limits of the engine (the draft is a generic http-json route)")
+                              say("blk.p.kind.generic", task=task or say("blk.p.no_task"), kind=kind)))
+        needs.append(say("blk.p.need.protocol"))
     else:
-        why = (f"the model's pipeline task is {task}" if origin == "task" else
-               f"the model has no pipeline task; its library {clean_task(summary.library)} is used for {task}")
-        reasons.append(Reason("kind", origin, f"{why}: an engine of kind {profile.kind}"))
+        why = (say("blk.p.kind.task", task=task) if origin == "task" else
+               say("blk.p.kind.library", library=clean_task(summary.library), task=task))
+        reasons.append(Reason("kind", origin, say("blk.p.kind.engine", why=why, kind=profile.kind)))
     kind = profile.kind
     name = summary.name or (summary.repo.rpartition("/")[2] if summary.repo else "")
     block_id = block_id_for(kind, name)
-    reasons.append(Reason("id", "default", f"the kind and the model's name ({block_id}); change it freely"))
+    reasons.append(Reason("id", "default", say("blk.p.why.id", block=block_id)))
     files = _model_files(summary, profile.profile)
     file_needs: List[Dict[str, Any]] = [
         {"role": "program", "from": "person", "note": "the engine program its target module builds"}]
     reasons.append(Reason("files.program", "needs the person",
-                          "the engine program comes from the target module that builds it for the board"))
+                          say("blk.p.why.program")))
     if task == "object-detection":
         reasons.append(Reason("files.program", "task",
-                              "an object-detection model converted for a Rockchip NPU (RKNN) runs with the "
-                              "framework's block vision-rknn-detect: its engine llmcf-detect reads the model card "
-                              "the Rockchip target module writes at conversion; use that block instead of this draft"))
+                              say("blk.p.why.rknn")))
     if kind == "llm" and "gguf" in files.formats:
         reasons.append(Reason("files.program", "model files",
-                              "a GGUF language model also runs with the framework's block llm-llama-server (the "
-                              "board's self-built llama.cpp runtime): use that block instead of this draft"))
+                              say("blk.p.why.gguf")))
     model = {"role": "model", "from": "person", "licence": "required", "note": files.note}
     if files.formats:
         model["formats"] = list(files.formats)
     file_needs.append(model)
     reasons.append(Reason("files.model", files.origin, files.reason))
     reasons.append(Reason("files.model.licence", "default",
-                          f"the person names the model's licence (the model says: {summary.licence or 'unknown'})"))
+                          say("blk.p.why.licence", licence=summary.licence or "unknown")))
     if files.mmproj:
         file_needs.append({"role": "mmproj", "from": "person", "formats": ["mmproj-gguf"], "licence": "required",
                            "note": "the projector of the vision model"})
-        reasons.append(Reason("files.mmproj", "model files", "the model's files include a GGUF projector (mmproj)"))
+        reasons.append(Reason("files.mmproj", "model files", say("blk.p.why.mmproj")))
     if files.config and task in MODEL_CARD_TASKS:
         file_needs.append({"role": "config", "from": "person", "name": _base(files.config), "formats": ["text"],
                            "note": "the classes of the model"})
         reasons.append(Reason("files.config", "model files",
-                              f"the model's {_base(files.config)} holds its classes; the engine reads them"))
+                              say("blk.p.why.config", file=_base(files.config))))
     if files.size:
         limit = max(256, int(math.ceil(files.size * 1.2 / MB)) + 128)
         reasons.append(Reason("variables.memory_limit_mb", "model files",
-                              f"{limit} MB: the model file {_base(files.largest)} is "
-                              f"{math.ceil(files.size / MB)} MB, times 1.2, plus 128 MB for the engine"))
+                              say("blk.p.why.memory", limit=limit, file=_base(files.largest),
+                                  size=math.ceil(files.size / MB))))
     else:
         limit = 1024
         reasons.append(Reason("variables.memory_limit_mb", "default",
-                              "1024 MB: the model's size is not known; measure the board"))
+                              say("blk.p.why.memory_unknown")))
     variables = [
         {"name": "port", "type": "port", "default": profile.port, "help": "Loopback port of the engine"},
         {"name": "threads", "type": "threads", "default": 0, "help": "CPU threads (0: the engine decides)"},
@@ -464,9 +473,8 @@ def propose(summary: ModelSummary) -> Draft:
          "help": "Start at boot through its own unit (needs llmcf-install)"},
     ]
     reasons.append(Reason("variables.port", "default",
-                          f"{profile.port}: the default port of a {kind} engine; loopback only, the gateway reaches "
-                          "it"))
-    routes = _routes(profile, kind, task or "the engine", reasons,
+                          say("blk.p.why.port", port=profile.port, kind=kind)))
+    routes = _routes(profile, kind, task or say("blk.p.the_engine"), reasons,
                      "needs the person" if profile.profile == "generic" else origin)
     hints = _model_card(summary, task)
     origin_words = (f"the model {summary.repo}" if summary.repo else
@@ -475,10 +483,9 @@ def propose(summary: ModelSummary) -> Draft:
     for hint in hints:
         notes.append(f"Needs: {hint.what}, from {hint.source}"[:300])
     if task in MODEL_CARD_TASKS:
-        reasons.append(Reason("notes", "task", "a detection-type engine needs its input size, classes and pre- and "
-                                               "post-processing: the guide's '## Models' section names where from"))
-    needs.append("the engine program and its start arguments (start.program, start.args): the target module says")
-    needs.append("the model file and its licence")
+        reasons.append(Reason("notes", "task", say("blk.p.why.notes")))
+    needs.append(say("blk.p.need.program"))
+    needs.append(say("blk.p.need.model"))
     title = f"{name} ({task})" if name and task else name or f"{task or kind} engine"
     spec: Dict[str, Any] = {
         "schema": BLOCK_SCHEMA, "id": block_id, "version": DRAFT_VERSION, "kind": kind, "title": title[:120],
@@ -492,9 +499,8 @@ def propose(summary: ModelSummary) -> Draft:
         "variables": variables, "files": file_needs, "memory": {"base_mb": 64, "model_factor": 1.2},
         "unit": True, "notes": notes, "reach": {"port": "port", "routes": routes}}
     reasons.append(Reason("status", "default",
-                          "template: a draft is never ready until its program and start arguments are filled in"))
-    reasons.append(Reason("memory", "default", "64 MB for the engine and 1.2 times the model file (the plan's "
-                                               "memory check uses it)"))
+                          say("blk.p.why.status")))
+    reasons.append(Reason("memory", "default", say("blk.p.why.base")))
     facts = {"source": summary.source, "model": summary.repo, "commit": summary.commit, "task": task,
              "library": clean_task(summary.library), "licence": summary.licence, "gated": summary.gated,
              "files": len(summary.files)}
@@ -559,7 +565,7 @@ def spec_from_text(text: str) -> Dict[str, Any]:
     block = parse_block(text, Path("draft"))
     spec = yaml.safe_load(text)
     if not isinstance(spec, dict) or spec.get("id") != block.id:
-        raise BlockError("block.yml is not a mapping")
+        raise BlockError(say("blk.yml.map"))
     return spec
 
 

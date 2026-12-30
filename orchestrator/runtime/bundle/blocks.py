@@ -41,6 +41,7 @@ from orchestrator.runtime.bundle.manifest import (FILE_MODES, RE_ARG, RE_FILE, R
                                                   VARIABLE_TYPES, BlockTrust, FileMode, FileRole, ManifestError,
                                                   check_value, valid_kind)
 from orchestrator.runtime.bundle.reach import Reach, ReachError, parse_reach
+from orchestrator.utils.said import in_language, joined, said_of, say
 
 BLOCK_SCHEMA = "llmcf-bundle-block/1"
 BLOCK_FILE = "block.yml"
@@ -60,8 +61,6 @@ TRUSTS: Tuple[BlockTrust, ...] = get_args(BlockTrust)
 FoundTrust = Union[BlockTrust, Literal["revoked"]]
 ENTERPRISE_TRUSTS = ("framework", "indexed")
 MAX_BLOCK_BYTES = 64 * 1024
-KIND_WORDS = ("kind is llm, stt, tts, vision, gateway, harness or a kind of its own: 2 to 32 lower-case letters, "
-              "digits and '-', starting with a letter")
 
 
 class BlockError(ValueError):
@@ -162,10 +161,11 @@ class Block:
         """Terms that are not a free licence: never part of a preset, used only after the person accepted them."""
         return any(not t.free for t in self.terms)
 
-    def terms_text(self) -> str:
-        """The terms in full, as the person reads them before accepting (CLI and window)."""
-        return "\n\n".join(f"{t.part} ({t.licence}{'' if t.free else ', not a free licence'}):\n{t.text}"
-                           for t in self.terms)
+    def terms_text(self, lang: Optional[str] = "en") -> str:
+        """The terms in full, as the person reads them before accepting (CLI and window; `lang` None: the window's
+        language). A licence's own text stays as its author wrote it."""
+        return "\n\n".join(in_language(say("blk.terms.head" if t.free else "blk.terms.head_not_free", part=t.part,
+                                           licence=t.licence), lang) + "\n" + t.text for t in self.terms)
 
     def variable(self, name: str) -> Optional[Variable]:
         return next((v for v in self.variables if v.name == name), None)
@@ -200,86 +200,84 @@ def _str(spec: dict, key: str, limit: int = 200, default: str = "") -> str:
     if value is None:
         value = default
     if not isinstance(value, str) or len(value) > limit or any(ord(c) < 32 and c not in "\n" for c in value):
-        raise BlockError(f"{key}: a plain text of at most {limit} characters")
+        raise BlockError(say("blk.text", field=key, limit=limit))
     return value
 
 
 def _variable(raw: Any) -> Variable:
     if not isinstance(raw, dict):
-        raise BlockError("a variable is a mapping")
+        raise BlockError(say("blk.var.map"))
     unknown = set(raw) - {"name", "type", "default", "required", "choices", "min", "max", "help"}
     if unknown:
-        raise BlockError(f"variable: unknown fields {', '.join(sorted(unknown))}")
+        raise BlockError(say("blk.var.unknown", fields=", ".join(sorted(unknown))))
     name, kind = raw.get("name"), raw.get("type")
     if not isinstance(name, str) or not RE_VAR.fullmatch(name):
-        raise BlockError(f"variable name {name!r} is not a plain name"[:200])
+        raise BlockError(say("blk.var.name", name=repr(name)[:120]))
     if kind not in VARIABLE_TYPES:
-        raise BlockError(f"variable {name}: type must be one of {', '.join(VARIABLE_TYPES)}")
+        raise BlockError(say("blk.var.type", name=name, types=", ".join(VARIABLE_TYPES)))
     choices = tuple(raw.get("choices") or ())
     if kind == "choice" and (not choices or not all(isinstance(c, str) and re.fullmatch(
             r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", c, re.ASCII) for c in choices)):
-        raise BlockError(f"variable {name}: a choice lists its plain-word choices")
+        raise BlockError(say("blk.var.choices", name=name))
     for bound in ("min", "max"):
         if raw.get(bound) is not None and (isinstance(raw[bound], bool) or not isinstance(raw[bound], int)):
-            raise BlockError(f"variable {name}: {bound} is a whole number")
+            raise BlockError(say("blk.var.whole", name=name, field=bound))
     var = Variable(name=name, type=kind, default=raw.get("default"), required=bool(raw.get("required", False)),
                    choices=choices, min=raw.get("min"), max=raw.get("max"), help=_str(raw, "help", 300))
     if var.default is not None and not (kind == "user" and var.default == ""):
         try:
             object.__setattr__(var, "default", var.check(var.default))
         except ManifestError as e:
-            raise BlockError(f"variable {name}: its default does not pass its own check ({e})") from None
+            raise BlockError(say("blk.var.default", name=name, why=said_of(e))) from None
     return var
 
 
 def _file(raw: Any) -> FileNeed:
     if not isinstance(raw, dict):
-        raise BlockError("a file is a mapping")
+        raise BlockError(say("blk.file.map"))
     unknown = set(raw) - {"role", "from", "name", "mode", "formats", "licence", "min_bytes", "max_bytes", "note",
                           "project"}
     if unknown:
-        raise BlockError(f"file: unknown fields {', '.join(sorted(unknown))}")
+        raise BlockError(say("blk.file.unknown", fields=", ".join(sorted(unknown))))
     given_role, source = raw.get("role"), raw.get("from", "person")
     if given_role not in ROLES:
-        raise BlockError(f"file role must be one of {', '.join(ROLES)}")
+        raise BlockError(say("blk.file.role", roles=", ".join(ROLES)))
     role = ROLES[ROLES.index(given_role)]
     if source not in SOURCES:
-        raise BlockError(f"file {role}: from must be person, runtime, framework, harness or routes")
+        raise BlockError(say("blk.file.source", role=role))
     if source == "routes" and (role, raw.get("name")) != ("config", "routes.json"):
-        raise BlockError("file from routes: role config named routes.json (the gateway's route table)")
+        raise BlockError(say("blk.file.routes"))
     if source == "harness" and HARNESS_FILES.get(role) != raw.get("name"):
-        raise BlockError("file from harness: role data named harness.tar, or role program named harness_watch.sh")
+        raise BlockError(say("blk.file.harness"))
     from orchestrator.runtime.build.projects import PROJECTS
     project = raw.get("project", "llama.cpp")
     if project not in PROJECTS or (project != "llama.cpp" and source != "runtime"):
-        raise BlockError(f"file {role}: project names the framework's self-built runtime package "
-                         f"({', '.join(PROJECTS)}), only for a runtime file")
+        raise BlockError(say("blk.file.project", role=role, projects=", ".join(PROJECTS)))
     name = raw.get("name", "") or ""
     if name and not RE_FILE.fullmatch(str(name)):
-        raise BlockError(f"file {role}: name must be a plain file name")
+        raise BlockError(say("blk.file.name", role=role))
     if source == "runtime" and role != "runtime":
-        raise BlockError("only the runtime role comes from the board's runtime package")
+        raise BlockError(say("blk.file.runtime"))
     if source == "framework":
         # a program the framework builds itself from its Rust workspace (root_helper.FRAMEWORK_PROGRAMS)
         from orchestrator.runtime.bundle.root_helper import FRAMEWORK_PROGRAMS
         if role != "program" or name not in FRAMEWORK_PROGRAMS:
-            raise BlockError(f"file {role}: from framework is only a program the framework builds "
-                             f"({', '.join(FRAMEWORK_PROGRAMS)})")
+            raise BlockError(say("blk.file.framework", role=role, programs=", ".join(FRAMEWORK_PROGRAMS)))
     given_mode = str(raw.get("mode", "0755" if role == "program" else "0644"))
     if given_mode not in FILE_MODES:
-        raise BlockError(f"file {role}: mode must be 0600, 0644, 0700 or 0755")
+        raise BlockError(say("blk.file.mode", role=role))
     mode = FILE_MODES[FILE_MODES.index(given_mode)]
     formats = tuple(raw.get("formats") or ())
     if any(f not in FORMATS for f in formats):
-        raise BlockError(f"file {role}: formats must be among {', '.join(FORMATS)}")
+        raise BlockError(say("blk.file.formats", role=role, formats=", ".join(FORMATS)))
     licence = raw.get("licence", "optional")
     if licence not in ("required", "optional"):
-        raise BlockError(f"file {role}: licence is required or optional")
+        raise BlockError(say("blk.file.licence", role=role))
     sizes = []
     for key in ("min_bytes", "max_bytes"):
         value = raw.get(key, 0) or 0
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise BlockError(f"file {role}: {key} is a whole number")
+            raise BlockError(say("blk.file.whole", role=role, field=key))
         sizes.append(value)
     return FileNeed(role=role, source=source, name=str(name), mode=mode, formats=formats, licence=licence,
                     min_bytes=sizes[0], max_bytes=sizes[1], note=_str(raw, "note", 300), project=project)
@@ -293,50 +291,50 @@ def _terms(raw: Any) -> Tuple[Terms, ...]:
     if raw is None:
         return ()
     if not isinstance(raw, list) or len(raw) > 8:
-        raise BlockError("terms is a list of at most 8 parts")
+        raise BlockError(say("blk.terms.list"))
     out = []
     from orchestrator.runtime.bundle.manifest import RE_LICENCE
     for item in raw:
         if not isinstance(item, dict) or set(item) - {"part", "licence", "free", "text"} or \
                 not {"part", "licence", "free", "text"} <= set(item):
-            raise BlockError("a terms entry is {part, licence, free, text}")
+            raise BlockError(say("blk.terms.entry", shape="{part, licence, free, text}"))
         licence = item.get("licence")
         if not isinstance(licence, str) or not RE_LICENCE.fullmatch(licence):
-            raise BlockError("terms licence is an SPDX identifier or a short word")
+            raise BlockError(say("blk.terms.licence"))
         if not isinstance(item.get("free"), bool):
-            raise BlockError("terms free is yes or no")
+            raise BlockError(say("blk.terms.free"))
         text = item.get("text")
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TERMS_TEXT or \
                 any(ord(c) < 32 and c not in "\n" for c in text):
-            raise BlockError(f"terms text is a plain text of at most {MAX_TERMS_TEXT} characters")
+            raise BlockError(say("blk.terms.text", limit=MAX_TERMS_TEXT))
         out.append(Terms(part=_str(item, "part", 120), licence=licence, free=item["free"], text=text.strip()))
     return tuple(out)
 
 
 def _check_args(args: Any, variables: Dict[str, Variable], roles: set, depth: int = 0) -> Tuple[Any, ...]:
     if not isinstance(args, list) or len(args) > 64:
-        raise BlockError("start.args is a list of at most 64 items")
+        raise BlockError(say("blk.args.list"))
     out: List[Any] = []
     for item in args:
         if isinstance(item, dict):
             if depth or set(item) != {"when", "args"} or item["when"] not in variables:
-                raise BlockError("a conditional argument is {when: VARIABLE, args: [...]} (not nested)")
+                raise BlockError(say("blk.args.when", shape="{when: VARIABLE, args: [...]}"))
             out.append({"when": item["when"], "args": _check_args(item["args"], variables, roles, 1)})
             continue
         if not isinstance(item, str):
-            raise BlockError("an argument is a text")
+            raise BlockError(say("blk.args.text"))
         m = re.fullmatch(r"\{([a-z][a-z0-9_]{0,31})\}", item)
         f = re.fullmatch(r"@FILE:([a-z]+)@", item)
         if m:
             if m.group(1) not in variables:
-                raise BlockError(f"argument {item}: no such variable")
+                raise BlockError(say("blk.args.no_variable", argument=item))
             if variables[m.group(1)].type in ("bool", "file"):
-                raise BlockError(f"argument {item}: a yes/no or file variable is no argument value")
+                raise BlockError(say("blk.args.no_value", argument=item))
         elif f:
             if f.group(1) not in roles:
-                raise BlockError(f"argument {item}: the block has no file of that role")
+                raise BlockError(say("blk.args.no_file", argument=item))
         elif not RE_ARG.fullmatch(item) or item.startswith("@"):
-            raise BlockError(f"argument {item!r} holds characters a program argument never takes"[:200])
+            raise BlockError(say("blk.args.characters", argument=repr(item)[:120]))
         out.append(item)
     return tuple(out)
 
@@ -344,84 +342,83 @@ def _check_args(args: Any, variables: Dict[str, Variable], roles: set, depth: in
 def parse_block(text: str, folder: Path, trust: BlockTrust = "own", sha256: str = "") -> Block:
     """A block from its block.yml text; BlockError with the field that is wrong."""
     if len(text.encode("utf-8")) > MAX_BLOCK_BYTES:
-        raise BlockError("block.yml is larger than 64 KiB")
+        raise BlockError(say("blk.yml.large"))
     try:
         spec = yaml.safe_load(text)
     except yaml.YAMLError as e:
-        raise BlockError(f"block.yml is no YAML: {str(e)[:200]}") from None
+        raise BlockError(say("blk.yml.no_yaml", why=str(e)[:200])) from None
     if not isinstance(spec, dict):
-        raise BlockError("block.yml is not a mapping")
+        raise BlockError(say("blk.yml.map"))
     allowed = {"schema", "id", "version", "kind", "title", "status", "summary", "variables", "files", "start",
                "memory", "keygen", "unit", "notes", "terms", "reach", "system_packages"}
     unknown = set(spec) - allowed
     if unknown:
-        raise BlockError(f"unknown fields: {', '.join(sorted(map(str, unknown)))}")
+        raise BlockError(say("blk.yml.unknown", fields=", ".join(sorted(map(str, unknown)))))
     if spec.get("schema") != BLOCK_SCHEMA:
-        raise BlockError(f"schema must be {BLOCK_SCHEMA}")
+        raise BlockError(say("blk.yml.schema", schema=BLOCK_SCHEMA))
     block_id, version = spec.get("id"), str(spec.get("version", ""))
     if not isinstance(block_id, str) or not RE_ID.fullmatch(block_id):
-        raise BlockError("id is lower-case letters, digits, '.', '_' and '-'")
+        raise BlockError(say("blk.yml.id"))
     if not RE_VERSION.fullmatch(version):
-        raise BlockError("version is MAJOR.MINOR.PATCH")
+        raise BlockError(say("blk.yml.version"))
     kind, status = spec.get("kind"), spec.get("status", "ready")
     if not valid_kind(kind):
-        raise BlockError(KIND_WORDS)
+        raise BlockError(say("blk.yml.kind"))
     if status not in STATUSES:
-        raise BlockError("status is ready or template")
+        raise BlockError(say("blk.yml.status"))
     variables = tuple(_variable(v) for v in (spec.get("variables") or []))
     names = [v.name for v in variables]
     if len(names) != len(set(names)):
-        raise BlockError("a variable name twice")
+        raise BlockError(say("blk.yml.variable_twice"))
     files = tuple(_file(f) for f in (spec.get("files") or []))
     roles = [f.role for f in files]
     if len(roles) != len(set(roles)):
-        raise BlockError("a file role twice")
+        raise BlockError(say("blk.yml.role_twice"))
     start = spec.get("start") or {}
     if not isinstance(start, dict) or set(start) - {"program", "args"}:
-        raise BlockError("start is {program, args}")
+        raise BlockError(say("blk.yml.start", shape="{program, args}"))
     program = str(start.get("program", ""))
     if any(f.source == "routes" for f in files) and kind != "gateway":
-        raise BlockError("the route table (from routes) belongs to a block of kind gateway")
+        raise BlockError(say("blk.yml.routes"))
     if any(f.source == "harness" for f in files) != (kind == "harness") and status == "ready":
-        raise BlockError("files from harness belong to a ready block of kind harness, and it takes only those")
+        raise BlockError(say("blk.yml.harness"))
     if kind == "harness" and status == "ready":
         if program or sorted(f.role for f in files) != ["data", "program"] or \
                 any(f.source != "harness" for f in files):
-            raise BlockError("a ready harness block has no start and exactly its two files from harness")
+            raise BlockError(say("blk.yml.harness_ready"))
     elif status == "ready":
         if not program:
-            raise BlockError("a ready block names its program")
+            raise BlockError(say("blk.yml.program"))
         parts = program.replace("@RUNTIME@", "0" * 16).split("/")
         if not 1 <= len(parts) <= 4 or any(not RE_FILE.fullmatch(p) for p in parts):
-            raise BlockError("start.program is a plain relative path (runtime/@RUNTIME@/... or a file of the block)")
+            raise BlockError(say("blk.yml.program_path"))
         if parts[0] == "runtime" and "runtime" not in roles:
-            raise BlockError("start.program lies in the runtime package, but the block needs none")
+            raise BlockError(say("blk.yml.program_runtime"))
     args = _check_args(start.get("args") or [], {v.name: v for v in variables}, set(roles))
     memory = spec.get("memory") or {}
     if not isinstance(memory, dict):
-        raise BlockError("memory is {base_mb, model_factor}")
+        raise BlockError(say("blk.yml.memory", shape="{base_mb, model_factor}"))
     base = memory.get("base_mb", 64)
     factor = memory.get("model_factor", 1.0)
     if isinstance(base, bool) or not isinstance(base, int) or not 0 <= base <= 1 << 20:
-        raise BlockError("memory.base_mb is a whole number of MB")
+        raise BlockError(say("blk.yml.base_mb"))
     if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not 0 <= factor <= 8:
-        raise BlockError("memory.model_factor is a number from 0 to 8")
+        raise BlockError(say("blk.yml.factor"))
     notes = spec.get("notes") or []
     if not isinstance(notes, list) or not all(isinstance(n, str) and len(n) <= 300 for n in notes):
-        raise BlockError("notes is a list of short texts")
+        raise BlockError(say("blk.yml.notes"))
     try:
         reach = parse_reach(spec.get("reach"), {v.name: v for v in variables})
     except ReachError as e:
-        raise BlockError(f"reach: {e}") from None
+        raise BlockError(say("blk.yml.reach", why=said_of(e))) from None
     if reach is not None and (kind in ("gateway", "harness") or (status == "ready" and not program)):
-        raise BlockError("reach belongs to a block that runs an engine (not the gateway, not a harness)")
+        raise BlockError(say("blk.yml.reach_engine"))
     packages = spec.get("system_packages") or []
     from orchestrator.runtime.bundle.manifest import MAX_PACKAGES, RE_PACKAGE, package_name
     if not isinstance(packages, list) or len(packages) > MAX_PACKAGES or \
             not all(isinstance(p, str) and RE_PACKAGE.fullmatch(p) for p in packages) or \
             len({package_name(p) for p in packages}) != len(packages):
-        raise BlockError(f"system_packages is a list of up to {MAX_PACKAGES} packages of the distribution, each "
-                         "NAME or NAME=VERSION by its naming rules, each name once")
+        raise BlockError(say("blk.yml.packages", limit=MAX_PACKAGES))
     return Block(id=block_id, version=version, kind=kind, title=_str(spec, "title", 120, block_id), status=status,
                  summary=_str(spec, "summary", 500), variables=variables, files=files, program=program, args=args,
                  memory_base_mb=base, memory_model_factor=float(factor), keygen=bool(spec.get("keygen", False)),
@@ -445,23 +442,22 @@ def check_block_folder(folder: Path) -> List[str]:
         from orchestrator.Core.community_pack import RESERVED_NAMES, list_files
         names = {rel for rel, _ in list_files(folder)} - set(RESERVED_NAMES)
     except Exception as e:  # noqa: BLE001 - a link, a special file: the pack check's own words
-        return [str(e)[:300]]
+        return [said_of(e)]
     for extra in sorted(names - {BLOCK_FILE, GUIDE_FILE}):
-        problems.append(f"{extra}: not allowed in a block (only {BLOCK_FILE} and {GUIDE_FILE})")
+        problems.append(say("blk.dir.extra", file=extra, block=BLOCK_FILE, guide=GUIDE_FILE))
     if BLOCK_FILE not in names:
-        return problems + [f"{BLOCK_FILE} is missing"]
+        return problems + [say("blk.dir.missing", file=BLOCK_FILE)]
     if GUIDE_FILE not in names:
-        problems.append(f"{GUIDE_FILE} is missing: every block has a guide naming the models it needs")
+        problems.append(say("blk.dir.no_guide", file=GUIDE_FILE))
     try:
         block = parse_block((folder / BLOCK_FILE).read_text(encoding="utf-8"), folder)
     except (BlockError, OSError, UnicodeDecodeError) as e:
-        return problems + [f"{BLOCK_FILE}: {e}"]
+        return problems + [say("blk.dir.reason", file=BLOCK_FILE, why=said_of(e))]
     guide = (folder / GUIDE_FILE).read_text(encoding="utf-8", errors="replace") if GUIDE_FILE in names else ""
     if guide and "## Models" not in guide:
-        problems.append(f"{GUIDE_FILE} has no '## Models' section naming the models, formats, memory and licences "
-                        "the block needs")
+        problems.append(say("blk.dir.no_models", file=GUIDE_FILE))
     if block.status == "ready" and not block.files:
-        problems.append("a ready block names the files it needs")
+        problems.append(say("blk.dir.files"))
     return problems
 
 
@@ -485,11 +481,10 @@ def _provenance_trust(folder: Path, index: Any = None) -> Tuple[FoundTrust, str]
         return "own", ""
     if index is not None and index.revocation("block", prov.get("id"), prov.get("version"),
                                               prov.get("pack_sha256")) is not None:
-        return "revoked", f"block {folder.name}: revoked in the signed index; not used"
+        return "revoked", say("blk.cat.revoked", block=folder.name)
     digest = _tree_sha256(folder)
     if digest not in {prov.get("content_sha256"), prov.get("local_sha256")} - {None, ""}:
-        return "own", (f"block {folder.name}: changed since it was installed; it counts as your own block (install "
-                       "it again to use it as installed)")
+        return "own", say("blk.cat.changed", block=folder.name)
     if prov.get("trust") in ("verified", "community"):
         return "indexed", ""
     return ("signed" if prov.get("signer") else "own"), ""
@@ -544,7 +539,8 @@ def load_catalog(app_root: Optional[Path] = None, *, builtin: Path = BUILTIN_DIR
         for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith(".")):
             try:
                 if trust is None and check_block_folder(folder):
-                    notes.append(f"block {folder.name}: " + "; ".join(check_block_folder(folder))[:300])
+                    notes.append(say("blk.cat.reason", block=folder.name,
+                                     why=joined(check_block_folder(folder), by="semicolon")))
                     continue
                 found, note = (trust, "") if trust else _provenance_trust(folder, index)
                 if note:
@@ -554,13 +550,13 @@ def load_catalog(app_root: Optional[Path] = None, *, builtin: Path = BUILTIN_DIR
                 block = parse_block((folder / BLOCK_FILE).read_text(encoding="utf-8"), folder, found,
                                     _tree_sha256(folder))
             except (BlockError, OSError, UnicodeDecodeError, ValueError) as e:
-                notes.append(f"block {folder.name}: {str(e)[:300]}")
+                notes.append(say("blk.cat.reason", block=folder.name, why=said_of(e)))
                 continue
             if block.id != folder.name:
-                notes.append(f"block {folder.name}: its id is {block.id}; the folder must carry the id")
+                notes.append(say("blk.cat.folder", block=folder.name, id=block.id))
                 continue
             if block.id in blocks:
-                notes.append(f"block {block.id}: the framework has a block of that id; the other one is not used")
+                notes.append(say("blk.cat.taken", block=block.id))
                 continue
             blocks[block.id] = block
     return BlockCatalog(blocks, notes)
@@ -593,14 +589,14 @@ def new_block(dest_root: Path, block_id: str, *, kind: str, title: str, summary:
     (or `guide`, the proposal's). It is not signed: private mode warns before it is used, enterprise mode refuses it
     until it is published and installed from the signed index. BlockError when the id is taken or not valid."""
     if not RE_ID.fullmatch(block_id or ""):
-        raise BlockError("the block id is lower-case letters, digits, '.', '_' and '-'")
+        raise BlockError(say("blk.new.id"))
     if not valid_kind(kind):
-        raise BlockError(KIND_WORDS)
+        raise BlockError(say("blk.yml.kind"))
     if (builtin / block_id).exists():
-        raise BlockError(f"the framework has a block {block_id}; choose another id")
+        raise BlockError(say("blk.new.taken", block=block_id))
     dest = Path(dest_root) / block_id
     if dest.exists():
-        raise BlockError(f"a block {block_id} exists already")
+        raise BlockError(say("blk.new.exists", block=block_id))
     clean_title = " ".join(str(title or block_id).split())[:120]
     clean_summary = " ".join(str(summary or "").split())[:500]
     if spec is not None:
@@ -611,7 +607,7 @@ def new_block(dest_root: Path, block_id: str, *, kind: str, title: str, summary:
     elif template:
         source = builtin / template / BLOCK_FILE
         if not source.is_file():
-            raise BlockError(f"no framework block {template} to start from")
+            raise BlockError(say("blk.new.no_template", block=template))
         spec = yaml.safe_load(source.read_text(encoding="utf-8"))
         spec.update({"id": block_id, "version": "1.0.0", "title": clean_title, "kind": kind})
         if clean_summary:

@@ -8,6 +8,7 @@ import pytest
 
 from orchestrator.runtime.bundle import propose as p
 from orchestrator.runtime.bundle.blocks import BlockError, check_block_folder, new_block, parse_block
+from orchestrator.utils.said import say
 
 EXPECTED = {
     "text-generation": ("llm", ["openai-models", "openai-chat", "openai-completions"]),
@@ -128,8 +129,8 @@ def test_the_model_card_hints_of_the_detection_type_tasks():
         hints = p.propose_task(task).model_card
         assert [h.what.split(" (")[0] for h in hints] == ["input size", "classes", "pre-processing",
                                                           "post-processing"], task
-        assert all(h.source == p.CARD_SOURCE for h in hints)
-        assert "llmcf-model-card/1" in p.CARD_SOURCE
+        assert all(h.source == say(p.CARD_SOURCE) for h in hints)
+        assert "llmcf-model-card/1" in say(p.CARD_SOURCE)
     detect = p.propose_task("object-detection")
     assert any("vision-rknn-detect" in r.text for r in detect.reasons if r.field == "files.program")
     for task in ("text-generation", "text-to-speech", "zero-shot-classification"):

@@ -6079,6 +6079,14 @@ mandate:
   before the language was changed is read in the new one.
 - **What the installer on the board reports stays as it is**, as with the harnesses.
 
+Settled while the sentences of a building block of one's own were built, under the same mandate:
+
+- **The checks speak the person's language, the names stay:** what is wrong in a block.yml, a route or a model card is a
+  sentence; the names of fields, protocols and kinds stay as they stand in the file, so the person finds them there.
+- **What the framework writes into a file stays English:** a proposed block's guide and notes are read by others once
+  the block is published; the review window shows the same reasons in the person's language.
+- **A licence's own text is never translated**, only the line above it that names the part and the licence.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.
