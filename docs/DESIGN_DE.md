@@ -6296,6 +6296,53 @@ Beim Bau unter demselben Mandat festgelegt:
 
 Jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattformen-und-abhängigkeiten)
 
+### Runde 169
+
+<a id="decision-round-169"></a>
+Entschieden am 2026-12-30 vom Assistenten unter dem Mandat des Maintainers, vor dem Bau: wie das Preset `deepseek` aus
+[Runde 150](#decision-round-150) heute aussieht. DeepSeeks Seiten wurden am 2026-12-30 neu gelesen (Referenz der Chat
+Completions, Denkmodus, Werkzeugaufrufe, Kontext-Cache, Modellliste, Fehlercodes, Ratenlimit, Modelle und Preise, alle
+unter https://api-docs.deepseek.com, und die Datenschutzerklärung vom 2026-02-10); ein bezahlter Aufruf fand nicht
+statt.
+
+- **Modelle:** `deepseek-flash` ist die Vorgabe für jede Aufgabe, `deepseek-v4-pro` wird daneben vorgeschlagen. Das
+  sind die zwei Namen, die die Seite nennt; die Live-Liste zeigt, was das Konto nutzen kann.
+- **Aufwand:** `reasoning_effort` mit DeepSeeks eigenen Stufen `low`, `high` und `max`. Unser `medium` und `xhigh`
+  gehen als `high` hinaus; genau das macht DeepSeek daraus. Nur die JSON-Aufgabe hat einen eigenen Aufwand (`low`);
+  ohne Angabe denkt DeepSeek auf `high`. Das eigene Feld `thinking` ist nicht nötig: Der Aufwand schaltet es.
+- **JSON-Antworten:** DeepSeek kennt `json_object` und kein JSON-Schema. Ein neues Preset-Feld sagt das; das Schema
+  steht dann im Systemtext, und `json_object` wird nur ohne Werkzeuge verlangt, weil DeepSeek eine Antwort, die kein
+  JSON ist, durch Leerzeichen ersetzt und so die Worte neben einem Werkzeugaufruf verschlucken würde. Geprüft wird die
+  Antwort hier wie jede andere.
+- **Strikte Werkzeuge:** eine Beta-Funktion unter einer anderen Adresse, also wird `strict` nicht gesendet (ein
+  zweites Preset-Feld). Die Argumente werden ohnehin hier geprüft.
+- **Das Denken geht zurück.** Mit Werkzeugen verlangt DeepSeek das `reasoning_content` jeder früheren Antwort und
+  lehnt die Anfrage sonst ab. Was DeepSeek schickte, gibt der Adapter schon zurück. Eine Antwort ohne das Feld, etwa
+  die eines anderen Anbieters vor dem Wechsel zu DeepSeek, bekommt nun ein leeres: Das Projekt chimera des Maintainers
+  hat an der echten API gemessen (2026-11-15), dass sonst jede weitere Anfrage dieses Gesprächs abgelehnt wird.
+- **Eine abgebrochene Antwort ist ein Fehler.** DeepSeek beendet eine Antwort mit `insufficient_system_resource` oder
+  `aborted`, wenn sie abbrach. Heute gilt ein unbekanntes Ende als fertige Antwort; diese zwei werden zu „nicht
+  verfügbar“, was erneut versucht wird.
+- **Kontextfenster:** DeepSeeks Modellliste nennt `context_window` und `max_output_tokens`; der Adapter liest sie
+  neben den Feldern der anderen Server, und die feste Tabelle kennt beide Modelle für den Fall, dass die Liste nicht
+  lesbar ist.
+- **Fehler:** Ein abgelehnter Schlüssel nennt die Schlüsselseite, ein leeres Guthaben die Seite zum Aufladen. Das
+  folgt dem Host, gilt also auch für den, der DeepSeek als eigenen Server eingetragen hat.
+- **Das Guthaben, für jeden Anbieter mit Anmeldung.** Vom Maintainer gewünscht, mit chimera als Vorbild. Das Framework
+  liest DeepSeeks `GET /user/balance` und die der anderen Anbieter, die einen dokumentieren, schon heute, zeigt sie
+  aber nur für den Experten des Archivs. Dasselbe Lesen dient nun jedem angemeldeten Anbieter: `llm-cli ditto auth
+  balance [ANBIETER]` und ein Reiter Guthaben in der Anmelde-Übersicht. Die Regeln bleiben: jede Währung für sich, der
+  Euro in Klammern, die Quelle an jeder Zahl, ein alter Stand als alt, ein Grund statt einer 0. Nur die Person liest
+  es, nie eine KI.
+- **Was die Person erfährt:** DeepSeeks Erklärung sagt, dass persönliche Daten in der Volksrepublik China verarbeitet
+  und gespeichert und zum Verbessern der Modelle genutzt werden. Die Anmeldekarte sagt das, mit der Erklärung als
+  Quelle; der Datenschutzfilter gilt wie bei jedem Cloud-Anbieter.
+- **Unverändert aus Runde 150:** Für den Cache wird nichts gesendet, seine Treffer kommen aus `cached_tokens` mit
+  `prompt_cache_hit_tokens` als Rückfall, kein Preis wird festgehalten, und `user_id` wird nicht gesendet. DeepSeeks
+  Web-Werkzeuge werden nicht eingeschaltet: Ditto hat seine eigene Websuche.
+
+Jetzt in: die [Roadmap](ROADMAP_DE.md) (Dittos Kontext)
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

@@ -5880,6 +5880,51 @@ Settled while it was built, under the same mandate:
 
 Now in: [Installer, platforms and dependencies](#installer-platforms-and-dependencies)
 
+### Round 169
+
+<a id="decision-round-169"></a>
+Decided 2026-12-30 by the assistant under the maintainer's mandate, before it was built: how the preset `deepseek` of
+[round 150](#decision-round-150) looks today. DeepSeek's pages were read again on 2026-12-30 (chat completion
+reference, thinking mode, tool calls, context caching, list models, error codes, rate limit, models and pricing, all
+below https://api-docs.deepseek.com, and the privacy policy of 2026-02-10); no paid call was made.
+
+- **Models:** `deepseek-flash` is the default for every task, `deepseek-v4-pro` is suggested beside it. They are the
+  two names the page lists; the live list shows what the account can use.
+- **Effort:** `reasoning_effort` with DeepSeek's own levels `low`, `high` and `max`. Our `medium` and `xhigh` are sent
+  as `high`, which is what DeepSeek makes of them. Only the JSON task has an effort of its own (`low`); without one
+  DeepSeek thinks at `high`. The separate field `thinking` is not needed: the effort switches it.
+- **JSON answers:** DeepSeek knows `json_object` and no JSON schema. A new preset field says so; the schema then goes
+  into the system text, and `json_object` is asked for only without tools, because DeepSeek replaces an answer that is
+  no JSON with spaces, which would swallow the words beside a tool call. The answer is checked here as every other
+  one.
+- **Strict tools:** a beta feature under another address, so `strict` is not sent (a second preset field). Arguments
+  are checked here anyway.
+- **Reasoning is sent back.** With tools DeepSeek demands the `reasoning_content` of every earlier answer and refuses
+  the request without it. The adapter already returns what DeepSeek sent. An answer without the field, for example one
+  another provider gave before the person changed to DeepSeek, now gets an empty one: the maintainer's project chimera
+  measured on the real API (2026-11-15) that otherwise every further request of that conversation is refused.
+- **An interrupted answer is an error.** DeepSeek ends an answer with `insufficient_system_resource` or `aborted` when
+  it broke off. Today an unknown end counts as a finished answer; these two become "unavailable", which is tried
+  again.
+- **Context window:** DeepSeek's model list names `context_window` and `max_output_tokens`; the adapter reads them
+  beside the fields of the other servers, and the pinned table has both models for when the list cannot be read.
+- **Errors:** a rejected key names the key page, an empty balance the page to top it up. This follows the host, so it
+  also holds for whoever entered DeepSeek as a custom server.
+- **The balance, for every provider with a sign-in.** Asked for by the maintainer, with chimera as the model. The
+  framework already reads DeepSeek's `GET /user/balance` and those of the other providers that document one, but shows
+  them for the archive's expert only. The same reading now serves every signed-in provider: `llm-cli ditto auth
+  balance [PROVIDER]` and a tab Balance in the sign-in overview. The rules stay: each currency on its own, the euro in
+  brackets, the source at every number, an old state shown as old, a reason instead of a 0. Only the person reads it,
+  never an AI.
+- **What the person is told:** DeepSeek's policy says that personal data are processed and stored in the People's
+  Republic of China and used to improve its models. The sign-in card says so, with the policy as its source; the
+  privacy filter applies as for every cloud provider.
+- **Unchanged from round 150:** nothing is sent for the cache, its hits are read from `cached_tokens` with
+  `prompt_cache_hit_tokens` as the fallback, no price is pinned, and `user_id` is not sent. DeepSeek's web tools are
+  not switched on: Ditto has its own web search.
+
+Now in: the [roadmap](ROADMAP.md) (Ditto's context)
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.
