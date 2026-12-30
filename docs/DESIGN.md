@@ -5942,6 +5942,29 @@ Settled while it was built, under the same mandate:
 
 Now in: [Ditto, the local runtime and the LLM layer](#ditto-the-local-runtime-and-the-llm-layer)
 
+### Round 170
+
+<a id="decision-round-170"></a>
+Decided 2026-12-30 by the maintainer; the details by the assistant under the maintainer's mandate, before it was
+finished: every window speaks the chosen language.
+
+- **The rule:** in a German window everything a person reads is German, in an English one everything is English. Terms
+  understood everywhere stay as they are (Build, Target, Token, the names of formats, levels and licences), and so do
+  names, addresses, commands, a setting's name and the words of a server or a tool.
+- **Two steps.** First the texts that stand in the windows' own code. Then the sentences the core hands to a window
+  ready-made: the reasons of a refused sign-in or AI setting, the expert's plan, what a standing approval covers. They
+  get their text keys as the balance has them (`orchestrator/utils/said.py`), so the commands, the log and JSON stay
+  English.
+- **One table, no second way.** The texts go into `l10n_*` modules beside the others, with the form for "Sie" where a
+  text addresses the person. The older calls that carried an English text as a fallback in the code are replaced where
+  a window is touched: a key without a German text showed English there, and nobody noticed.
+- **A value is not a text.** What a window compares, stores or writes into the audit log stays the English value; only
+  what is shown is translated (the kind and the trust of a community pack, for example).
+- **A check keeps it.** A test reads the code of every window and refuses a sentence written there, and a key that has
+  no text in one of the two languages. What stays as written is listed in the test with its reason.
+- **What an AI reads stays English:** the hints of a form's fields and the names of places for AI apps are read by a
+  model, not by the person.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

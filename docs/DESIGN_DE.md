@@ -6361,6 +6361,32 @@ Beim Bau unter demselben Mandat festgelegt:
 
 Jetzt in: [Ditto, die lokale Laufzeit und die LLM-Schicht](#ditto-die-lokale-laufzeit-und-die-llm-schicht)
 
+### Runde 170
+
+<a id="decision-round-170"></a>
+Entschieden am 2026-12-30 vom Maintainer; die Einzelheiten vom Assistenten unter dem Mandat des Maintainers, bevor es
+fertig war: Jedes Fenster spricht die gewählte Sprache.
+
+- **Die Regel:** In einem deutschen Fenster ist alles deutsch, was die Person liest, in einem englischen alles
+  englisch. Begriffe, die überall verstanden werden, bleiben (Build, Target, Token, die Namen von Formaten, Stufen und
+  Lizenzen), ebenso Namen, Adressen, Befehle, der Name einer Einstellung und die Worte eines Servers oder Werkzeugs.
+- **Zwei Schritte.** Zuerst die Texte, die im Code der Fenster selbst stehen. Dann die Sätze, die der Kern einem
+  Fenster fertig gibt: die Gründe einer abgelehnten Anmeldung oder KI-Einstellung, der Plan des Experten, was eine
+  Dauerfreigabe umfasst. Sie bekommen ihre Textschlüssel so wie das Guthaben (`orchestrator/utils/said.py`); die
+  Befehle, das Protokoll und JSON bleiben also englisch.
+- **Eine Tabelle, kein zweiter Weg.** Die Texte kommen in `l10n_*`-Module neben die anderen, mit der Form für „Sie“, wo
+  ein Text die Person anspricht. Die älteren Aufrufe, die einen englischen Text als Ersatz im Code trugen, werden
+  ersetzt, wo ein Fenster angefasst wird: Ein Schlüssel ohne deutschen Text zeigte dort Englisch, und niemand merkte
+  es.
+- **Ein Wert ist kein Text.** Was ein Fenster vergleicht, speichert oder ins Prüfprotokoll schreibt, bleibt der
+  englische Wert; übersetzt wird nur, was angezeigt wird (zum Beispiel die Art und das Vertrauen eines
+  Community-Pakets).
+- **Eine Prüfung hält es fest.** Ein Test liest den Code jedes Fensters und lehnt einen dort geschriebenen Satz ab,
+  ebenso einen Schlüssel, dem in einer der zwei Sprachen der Text fehlt. Was bleibt, wie es dasteht, steht im Test mit
+  seinem Grund.
+- **Was eine KI liest, bleibt englisch:** Die Hinweise zu den Feldern eines Formulars und die Namen der Orte für
+  KI-Programme liest ein Modell, nicht die Person.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für
