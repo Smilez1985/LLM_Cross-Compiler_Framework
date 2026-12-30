@@ -118,12 +118,12 @@ def test_the_board_s_own_fingerprint_strings_count_for_nothing():
 
 # --- the probe's install of the received content (the seam of both ways) -------------------------------------------
 
-def _board(tmp_path):
+def _board(tmp_path, **kw):
     """The board-signing harness (fake sudo, install, sshd, systemctl; `id -u` answers 0) and a sysroot with the
     board's SSH host key."""
     from test_board_signing import PUBLIC, _root_board
     from orchestrator.runtime.device import board_ops
-    run, paths, home, config, log = _root_board(tmp_path / "rb", account="root")
+    run, paths, home, config, log = _root_board(tmp_path / "rb", account="root", **kw)
     signer = _signer()
     package = board_ops.bundle(signer)
     line = _host_key_line()
@@ -160,11 +160,13 @@ def test_the_python_probe_installs_the_received_content_with_the_kits_root_step(
 @POSIX
 @KEYGEN
 @pytest.mark.parametrize("shell", ["dash", "bash"])
-def test_the_shell_probe_pairs_by_code_like_the_kit(tmp_path, shell):
+@pytest.mark.parametrize("heard", [True, False])
+def test_the_shell_probe_pairs_by_code_like_the_kit(tmp_path, shell, heard):
     """Regression (the seam of the two ways): `hardware_probe.sh --pair-code` with a stand-in llmcf-pair ends with the
     root-owned key line and the signer files installed, by the probe's own function pair_install_content running the
     kit's root step, and the result reports PAIR_* like the kit. Before, the shell probe had no install: the content
-    was dropped with 'This probe has no pairing install'."""
+    was dropped with 'This probe has no pairing install'. llmcf-pair hears on its standard input that the step went
+    through; when the framework did not confirm the pairing (its exit status 5), the result claims none."""
     if shutil.which(shell) is None:
         pytest.skip(f"no {shell}")
     from test_hardware_probe import make_sysroot
@@ -180,7 +182,8 @@ def test_the_shell_probe_pairs_by_code_like_the_kit(tmp_path, shell):
     fake = kit / "llmcf-pair"
     fake.write_bytes(("#!/bin/sh\n"
                       'while [ $# -gt 0 ]; do case "$1" in --out) out=$2; shift 2;; *) shift;; esac; done\n'
-                      f'cp "{sent}" "$out"\nexit 0\n').encode())
+                      f'cp "{sent}" "$out.part"\nmv "$out.part" "$out"\ncat > "{tmp_path / "said"}"\n'
+                      f'echo "llmcf-pair: result=x"\nexit {0 if heard else 5}\n').encode())
     fake.chmod(0o755)
     env = {"PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}", "HOME": str(home), "TMPDIR": str(tmp_path),
            "HW_PROBE_SYSROOT": str(sysroot), "SUDO_USER": "radxa", "LC_ALL": "C"}
@@ -188,7 +191,15 @@ def test_the_shell_probe_pairs_by_code_like_the_kit(tmp_path, shell):
                            "--output", "-"], capture_output=True, text=True, timeout=300, env=env,
                           stdin=subprocess.DEVNULL, check=False)
     from orchestrator.runtime.profile import parse_profile
+    assert "llmcf-pair" not in done.stdout, "the program's own output is no part of the profile"
+    assert (tmp_path / "said").read_text() == "installed\n"
+    assert not list(tmp_path.glob("llmcf-pair.*")), "the private folder is removed"
     profile = parse_profile(done.stdout)
+    if not heard:
+        assert (profile.get("PAIR_STATE"), profile.get("PAIR_REASON")) == ("failed", "not-heard"), done.stderr
+        assert not profile.get("PAIR_NONCE") and not profile.get("PAIR_HOSTKEY_ED25519")
+        assert "did not confirm the pairing" in done.stderr and "Paired by code" not in done.stderr
+        return
     assert profile.get("PAIR_STATE") == "installed", done.stderr
     assert profile.get("PAIR_NONCE") == NONCE and profile.get("PAIR_HOSTKEY_ED25519") == _fingerprint(line)
     assert (Path(paths.keys_dir) / "radxa").read_text().strip() == gate.root_key_line(public, paths.gate)
@@ -393,8 +404,10 @@ def test_every_refusal_has_its_english_and_german_text(kind):
 def test_a_board_reason_is_said_in_the_person_s_language():
     refused = pairing.PairingRefused("x", "skipped", "not-root")
     assert "sudo" in refused.text("en") and "nicht gekoppelt" in refused.text("de")
-    odd = pairing.PairingRefused("x", "failed", "sshd-match")
-    assert "sshd-match" in odd.text("en") and "sshd-match" in odd.text("de")
+    odd = pairing.PairingRefused("x", "failed", "a-newer-word")   # one this framework has no text for
+    assert "a-newer-word" in odd.text("en") and "a-newer-word" in odd.text("de")
+    known = pairing.PairingRefused("x", "failed", "sshd-match")
+    assert "another key file" in known.text("en") and "andere Schlüsseldatei" in known.text("de")
 
 
 @pytest.mark.parametrize("kind", list(pair_pake.KINDS))

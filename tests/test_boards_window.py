@@ -1530,3 +1530,43 @@ def test_pair_by_code_says_plainly_what_is_missing(qapp, window, monkeypatch):
     window.pair_board(_found_board(), "12345678")
     wait(qapp, window)
     assert "three tries" in boxes.asked[-1].text
+
+    def root_step_failed(*a, **k):
+        from orchestrator.remote.pairing import PairingRefused
+        raise PairingRefused("x", "failed", "sshd-config")
+    monkeypatch.setattr(person_steps, "pair_by_code", root_step_failed)
+    window.pair_board(_found_board(), "12345678")
+    assert "root step" in window.lbl_busy.text() and "minutes" in window.lbl_busy.text()
+    wait(qapp, window)
+    assert "did not pair" in boxes.asked[-1].text and "did not accept its configuration" in boxes.asked[-1].text
+
+
+def test_cancel_ends_the_wait_for_the_board_s_root_step_and_nothing_is_paired(qapp, window, monkeypatch):
+    """The real exchange over a socket pair whose board has the content and says nothing about its root step yet."""
+    pytest.importorskip("nacl.bindings")
+    import time
+
+    from orchestrator.remote import pair_pake, trust
+    from orchestrator.runtime.device import person_steps
+    from test_pair_pake import CONTENT, fake_board
+    waits = threading.Event()
+    connect, got = fake_board("12345678", {"identity": {}}, hold=waits)
+
+    def pair(state, board, code, **kw):
+        return pair_pake.pair_by_code(board, code, CONTENT, state_dir=state, via=kw["via"], audit=kw["audit"],
+                                      connect=connect, on_session=kw["on_session"])
+    monkeypatch.setattr(person_steps, "pair_by_code", pair)
+    boxes = Boxes(monkeypatch)
+    window.pair_board(_found_board(), "12345678")
+    end = time.monotonic() + 20
+    while "content" not in got:
+        assert time.monotonic() < end and "verdict" not in got, got
+        qapp.processEvents()
+        time.sleep(0.01)
+    started = time.monotonic()
+    window.btn_cancel.click()
+    wait(qapp, window)
+    assert time.monotonic() - started < 10, "the wait went on after Cancel"
+    waits.set()
+    assert got["done"].wait(10) and "kept" not in got
+    assert trust.paired_boards(window.state_dir) == [] and boxes.asked == []

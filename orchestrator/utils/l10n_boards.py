@@ -403,7 +403,7 @@ TEXTS = {
         "boards.pair.board": "Board:",
         "boards.pair.code": "Code:",
         "boards.pair.links": "Local links: {links}",
-        "boards.pair.pairing": "pairing with {board}",
+        "boards.pair.pairing": "pairing with {board}; the board then runs its root step, which can take a few minutes",
         "boards.pair.err.code": "The code is the 8 digits the board shows on its console.",
         "boards.pair.err.wrong_code": "The code was wrong: the board did not accept it. Each wrong code uses one of "
                                       "its three tries; after the third the board stops and the probe can be "
@@ -412,6 +412,8 @@ TEXTS = {
                                      "cable, a hotspot or WLAN of the computer or the board, or your own network.",
         "boards.pair.err.network": "The board did not answer ({reason}). Its pairing window may have ended (10 "
                                    "minutes) or its three tries are used up: start the probe again.",
+        "boards.pair.err.no_result": "Not paired: the connection to the board ended before it said how its root step "
+                                     "went ({reason}). Start the probe again and pair again.",
         "boards.pair.err.protocol": "The other side is not a pairing board of this framework ({reason}).",
         # the framework's own SSH settings (round 25 Q4)
         "boards.btn.ssh": "SSH settings...",
@@ -1278,7 +1280,8 @@ TEXTS = {
         "boards.pair.board": "Board:",
         "boards.pair.code": "Code:",
         "boards.pair.links": "Lokale Verbindungen: {links}",
-        "boards.pair.pairing": "kopple mit {board}",
+        "boards.pair.pairing": "kopple mit {board}; das Board führt dann seinen Root-Schritt aus, das kann einige "
+                               "Minuten dauern",
         "boards.pair.err.code": "Der Code sind die 8 Ziffern, die das Board auf seiner Konsole zeigt.",
         "boards.pair.err.wrong_code": "Der Code war falsch: Das Board hat ihn nicht angenommen. Jeder falsche Code "
                                       "verbraucht einen seiner drei Versuche; nach dem dritten hört das Board auf, und "
@@ -1289,6 +1292,8 @@ TEXTS = {
         "boards.pair.err.network": "Das Board hat nicht geantwortet ({reason}). Sein Kopplungsfenster ist vielleicht "
                                    "abgelaufen (10 Minuten), oder seine drei Versuche sind verbraucht: Starte den "
                                    "Probe neu.",
+        "boards.pair.err.no_result": "Nicht gekoppelt: Die Verbindung zum Board endete, bevor es sagte, wie sein "
+                                     "Root-Schritt ausging ({reason}). Starte den Probe neu und kopple noch einmal.",
         "boards.pair.err.protocol": "Die Gegenseite ist kein koppelndes Board dieses Frameworks ({reason}).",
         "boards.btn.ssh": "SSH-Einstellungen...",
         "boards.ssh.title": "SSH-Einstellungen des Frameworks",

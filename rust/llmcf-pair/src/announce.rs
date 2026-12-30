@@ -2,7 +2,7 @@
 //! `attempts` sessions that tried a code, and nothing after the deadline.
 
 use crate::local::peer_allowed;
-use crate::proto::{board_session, Failure};
+use crate::proto::{board_result, board_session, Failure, Keys, StepResult};
 use rand_core::{OsRng, RngCore};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -14,6 +14,8 @@ pub const MAX_WINDOW: Duration = Duration::from_secs(600);
 pub const MAX_ATTEMPTS: u32 = 3;
 /// How long one session may take at most (a peer that stops answering does not hold the window).
 pub const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the framework may take to answer the root step's result (it writes its audit log and the pin first).
+pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One session's stream with an end for the whole session (the window's end or SESSION_TIMEOUT after the accept,
 /// whichever comes first): every read and write gets only the time left, and none starts after the end. A per-read
@@ -57,11 +59,35 @@ impl Write for Bounded<'_> {
     }
 }
 
+/// The session of the peer that proved the code, still open: the pairing content it sent, and the way to tell it how
+/// the board's root step ended.
+pub struct Proven {
+    pub content: serde_json::Value,
+    stream: TcpStream,
+    keys: Keys,
+}
+
+impl Proven {
+    /// Tells the framework how the root step ended; true when it answered that it keeps the pairing. Bounded by
+    /// ANSWER_TIMEOUT, however slowly the peer answers.
+    pub fn finish(self, result: &StepResult) -> Result<bool, Failure> {
+        let end = Instant::now() + ANSWER_TIMEOUT;
+        board_result(&mut Bounded { stream: &self.stream, end }, &self.keys, result)
+    }
+}
+
+impl std::fmt::Debug for Proven {
+    // the session's keys and the framework's content never reach a log line
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Proven").finish_non_exhaustive()
+    }
+}
+
 /// How a window ended.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Outcome {
-    /// A peer proved the code; the pairing content it sent is the value.
-    Paired(serde_json::Value),
+    /// A peer proved the code and sent the pairing content; its session waits for the root step's result.
+    Proven(Box<Proven>),
     /// The window's time ran out.
     WindowEnded,
     /// `attempts` sessions tried a wrong code.
@@ -89,9 +115,10 @@ pub fn shown(code: &str) -> String {
     }
 }
 
-/// Serves the pairing on `listener` until a peer proves `code` (the content it sent comes back), the deadline passes
-/// or `attempts` sessions tried a wrong code. A peer outside the local links (local.rs) is closed at once and costs no
-/// attempt; nor does a peer that leaves before it tried a code. `report` gets one plain line per event.
+/// Serves the pairing on `listener` until a peer proves `code` (its open session comes back with the content it sent),
+/// the deadline passes or `attempts` sessions tried a wrong code. A peer outside the local links (local.rs) is closed
+/// at once and costs no attempt; nor does a peer that leaves before it tried a code. `report` gets one plain line per
+/// event.
 pub fn serve(
     listener: &TcpListener,
     code: &str,
@@ -126,7 +153,7 @@ pub fn serve(
         stream.set_nonblocking(false)?;
         let _ = stream.set_nodelay(true);
         match board_session(&mut Bounded { stream: &stream, end }, code, facts) {
-            Ok(content) => return Ok(Outcome::Paired(content)),
+            Ok((content, keys)) => return Ok(Outcome::Proven(Box::new(Proven { content, stream, keys }))),
             Err(Failure::Io(_)) => report("a peer left before it tried a code"),
             Err(failure) => {
                 used += 1;

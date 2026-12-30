@@ -674,18 +674,21 @@ def remember_board(state_dir: Path, host: str, port: int, user: str, key: Any, *
                                  actor=actor, label=label)
 
 
-def pair_by_code(state_dir: Path, board: Any, code: str, *, signer: Any = None, via: str, audit: Any):
+def pair_by_code(state_dir: Path, board: Any, code: str, *, signer: Any = None, via: str, audit: Any,
+                 on_session: Optional[Callable[[Any], None]] = None):
     """The person's pairing of a board by the code its hardware probe shows (`llmcf deploy devices pair-code` and the
     Boards window's Pair by code...): the framework's pairing content (remote/pair_pake.pairing_content with the
     caller's framework signer, board_ops.pairing_bundle: the same content pairing's root step installs), a pairing
     offer of the way pake (the session's record), the exchange with the person's `code`, and the one end of every
-    pairing, remote/pairing.py complete_pairing(), with the host keys the board proved. Returns
+    pairing, remote/pairing.py complete_pairing(), with the host keys the board proved, once the board said that its
+    root step went through (it may take minutes; `on_session` gets what ends the wait when it is closed). Returns
     pair_pake.PairedByCode; pair_pake.PakeError (with its kind) when the exchange failed, pairing.PairingRefused when
-    the core refused (no signing key: no-key)."""
+    the core refused (no signing key: no-key; a root step that failed or was skipped: its reason)."""
     from orchestrator.remote import pair_pake
     from orchestrator.runtime.device import board_ops
     content = pair_pake.pairing_content(state_dir, board_ops.pairing_bundle(signer, state_dir))
-    return pair_pake.pair_by_code(board, code, content, state_dir=state_dir, via=via, audit=audit)
+    return pair_pake.pair_by_code(board, code, content, state_dir=state_dir, via=via, audit=audit,
+                                  on_session=on_session)
 
 
 def paired_by_code_lines(paired: Any, lang: Optional[str] = None) -> List[str]:

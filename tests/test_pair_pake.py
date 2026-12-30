@@ -4,6 +4,9 @@
   rust/llmcf-pair/src/proto.rs): the right code pairs and the content reaches the board, a wrong code fails without
   anything of the board being read, a board off the local links is refused before any connection, a forged
   confirmation is a wrong code, a stranger's greeting is refused.
+- A pairing is kept only when the board's root step went through: a failed or skipped one is refused with the board's
+  reason, a connection that breaks before the result is no pairing, neither touches an earlier pairing, and the board
+  hears whether the pairing is kept.
 - The mDNS answers: only local senders count, an IPv6 link-local board keeps its zone, the code is 8 digits.
 - The local links of this computer (utils/locality.local_links): cable, hotspot, lan; public and loopback addresses
   are no link.
@@ -26,6 +29,7 @@ import subprocess
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Dict
 
 import pytest
 
@@ -49,7 +53,7 @@ def _sent(got):
     return content
 
 
-# --- a fake board: SPAKE2 side A and the board's half of protocol version 1 -------------------------------------------
+# --- a fake board: SPAKE2 side A and the board's half of protocol version 2 -------------------------------------------
 
 def _side_a(code: str):
     pw = pair_pake.password_scalar(code)
@@ -77,10 +81,14 @@ def _open(key: bytes, counter: int, sealed: bytes, aad: bytes) -> bytes:
     return ChaCha20Poly1305(key).decrypt(b"\0\0\0\0" + struct.pack(">Q", counter), sealed, aad)
 
 
-def fake_board(code: str, facts: dict, *, forge: bool = False, hello: bytes = b""):
-    """A connect() stand-in: a socket pair whose far end runs the board's half in a thread. Returns (connect, got),
-    `got` holding what the board received ("content") or its verdict ("verdict")."""
-    got = {}
+def fake_board(code: str, facts: dict, *, forge: bool = False, hello: bytes = b"", step=None,
+               hold=None):
+    """A connect() stand-in: a socket pair whose far end runs the board's half in a thread. `step` is what the board
+    says about its root step (None: installed; "" closes the connection instead), said once
+    the event `hold` is set. Returns (connect, got), `got` holding
+    what the board received ("content", and "kept", the framework's last word) or its verdict ("verdict"); "done" is an
+    event set when the board's half ended."""
+    got: Dict[str, Any] = {"done": threading.Event()}
 
     def connect(board, timeout):
         near, far = socket.socketpair()
@@ -114,11 +122,20 @@ def fake_board(code: str, facts: dict, *, forge: bool = False, hello: bytes = b"
                 pair_pake.write_frame(far, confirm + _seal(b2h, 0, json.dumps(facts).encode(), t))
                 got["content"] = json.loads(_open(h2b, 0, pair_pake.read_frame(far), t))
                 pair_pake.write_frame(far, _seal(b2h, 1, b'{"received":true}', t))
+                if hold is not None:
+                    hold.wait(30)
+                if step == "":
+                    got["verdict"] = "left"
+                    return
+                result = {"state": "installed"} if step is None else step
+                pair_pake.write_frame(far, _seal(b2h, 2, json.dumps(result).encode(), t))
+                got["kept"] = json.loads(_open(h2b, 1, pair_pake.read_frame(far), t))
                 got["verdict"] = "paired"
             except Exception as e:  # noqa: BLE001 - the test reads the verdict
                 got.setdefault("verdict", f"error {e!r}")
             finally:
                 far.close()
+                got["done"].set()
         threading.Thread(target=run, daemon=True).start()
         return near
     return connect, got
@@ -134,7 +151,44 @@ def test_the_right_code_pairs_and_the_content_reaches_the_board():
     result = pair_pake.exchange(BOARD, "1234 5678", CONTENT, connect=connect)
     assert result.identity == {"probe_id": "p-1"}
     assert result.fingerprints == ("SHA256:abc",)
+    assert (result.state, result.reason) == ("installed", "")
+    assert got["done"].wait(10) and got["kept"] == {"paired": True}
     assert got["content"] == CONTENT
+
+
+@pytest.mark.parametrize("step,state,reason", [
+    ({"state": "failed", "reason": "sshd-config"}, "failed", "sshd-config"),
+    ({"state": "skipped", "reason": "account"}, "skipped", "account"),
+    ({"state": "failed", "reason": "Not a word\x1b[2J"}, "failed", "unknown"),
+    ({"state": "failed"}, "failed", "unknown")])
+def test_a_root_step_that_did_not_go_through_is_told_and_not_kept(step, state, reason):
+    connect, got = fake_board("12345678", {"identity": {}}, step=step)
+    result = pair_pake.exchange(BOARD, "12345678", CONTENT, connect=connect)
+    assert (result.state, result.reason) == (state, reason)
+    assert got["done"].wait(10) and got["kept"] == {"paired": False}
+
+
+def test_a_state_the_framework_does_not_know_is_no_pairing():
+    connect, _ = fake_board("12345678", {"identity": {}}, step={"state": "fine"})
+    with pytest.raises(PakeError) as e:
+        pair_pake.exchange(BOARD, "12345678", CONTENT, connect=connect, settle=lambda r: pytest.fail("settled"))
+    assert e.value.kind == "protocol"
+
+
+def test_the_wait_for_the_root_step_is_longer_than_the_exchange_and_still_ends():
+    """The probe stops the root step after its limit, the board's program waits a little longer for the probe and the
+    framework a little longer than that: whoever is still there always answers first."""
+    import re
+
+    from orchestrator.runtime import hardware_probe
+    main = (REPO_ROOT / "rust" / "llmcf-pair" / "src" / "main.rs").read_text(encoding="utf-8")
+    wait = re.search(r"const STEP_WAIT: Duration = Duration::from_secs\((\d+)\)", main)
+    assert wait is not None
+    assert hardware_probe.PAIR_STEP_SECONDS < int(wait.group(1)) < pair_pake.RESULT_SECONDS
+    connect, got = fake_board("12345678", {"identity": {}}, step="")
+    with pytest.raises(PakeError) as e:
+        pair_pake.exchange(BOARD, "12345678", CONTENT, connect=connect, result_timeout=5)
+    assert e.value.kind == "no_result" and got["verdict"] == "left"
 
 
 def test_a_wrong_code_fails_and_the_board_counts_it():
@@ -346,6 +400,82 @@ def test_pair_by_code_pins_the_proven_host_key(tmp_path):
     assert [b["device_id"] for b in trust.paired_boards(tmp_path)] == [paired.done.device_id]
 
 
+@pytest.mark.parametrize("step,kind,words", [
+    ({"state": "failed", "reason": "sshd-config"}, "failed", ("SSH-Server", "nicht angenommen")),
+    ({"state": "skipped", "reason": "no-host-keys"}, "skipped", ("keinen SSH-Host-Key",)),
+    ("", "no_result", ("Nicht gekoppelt", "Root-Schritt"))])
+def test_a_failed_root_step_pins_nothing_and_leaves_an_earlier_pairing_as_it_was(tmp_path, step, kind, words):
+    pytest.importorskip("paramiko")
+    from orchestrator.remote import pairing, trust
+    line, code = _host_key_line(), "24682468"
+    facts = {"identity": {}, "host_keys": [{"type": "ssh-ed25519", "key": line, "fingerprint": "SHA256:x"}]}
+    board = FoundBoard("llmcf-cd34." + pair_pake.SERVICE, "192.168.137.20", 40000, link="hotspot")
+
+    def again(step):
+        connect, got = fake_board(code, facts, step=step)
+        audit = Audit()
+        try:
+            return pair_pake.pair_by_code(board, code, CONTENT, state_dir=tmp_path, via="cli", audit=audit,
+                                          connect=connect), got, audit
+        except (PakeError, pairing.PairingRefused) as e:
+            return e, got, audit
+
+    refused, got, audit = again(step)
+    assert isinstance(refused, (PakeError, pairing.PairingRefused)) and refused.kind == kind
+    assert all(word in refused.text("de") for word in words), refused.text("de")
+    assert trust.paired_boards(tmp_path) == []
+    assert [r[1] for r in audit.rows] == ["board_pairing_offered"], "no pairing in the audit log"
+    assert got["done"].wait(10)
+    assert got.get("kept") == ({"paired": False} if step else None)
+    assert pairing.offer_problem(tmp_path, got["content"]["nonce"], way="pake") == "", "the offer was not used"
+    paired, got, _ = again(None)
+    assert paired.done.way == "pake" and got["done"].wait(10) and got["kept"] == {"paired": True}
+    before = trust.paired_boards(tmp_path)
+    assert len(before) == 1
+    again(step)
+    assert trust.paired_boards(tmp_path) == before
+
+
+def test_a_pairing_the_core_refuses_is_not_kept_on_the_board_either(tmp_path):
+    """The root step went through, but the framework cannot write the pairing down: the board hears that it is not
+    kept, so its probe does not claim a pairing."""
+    pytest.importorskip("paramiko")
+    from orchestrator.remote import pairing, trust
+
+    class Broken(Audit):
+        def record(self, actor, tool, *args, **kw):
+            taken(actor, tool, *args, **kw)
+            if tool == "board_paired":
+                raise OSError("disk full")
+            super().record(actor, tool, *args, **kw)
+    facts = {"identity": {}, "host_keys": [{"type": "ssh-ed25519", "key": _host_key_line(),
+                                              "fingerprint": "SHA256:x"}]}
+    connect, got = fake_board("24682468", facts)
+    with pytest.raises(pairing.PairingRefused) as e:
+        pair_pake.pair_by_code(BOARD, "24682468", CONTENT, state_dir=tmp_path, audit=Broken(), connect=connect)
+    assert e.value.kind == "audit"
+    assert got["done"].wait(10) and got["kept"] == {"paired": False}
+    assert trust.paired_boards(tmp_path) == []
+
+
+def test_every_word_of_the_root_step_has_its_text_in_both_languages():
+    import re
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from orchestrator.Core.community_pack import BoardSigner
+    from orchestrator.remote import gate, pairing
+    from orchestrator.runtime.device import board_ops
+    from orchestrator.utils.l10n_pairing import TEXTS
+    step = gate.probe_kit_root_step(CONTENT["public_key"], board_ops.bundle(BoardSigner(Ed25519PrivateKey.generate())))
+    said = set(re.findall(r"\bno ([a-z][a-z-]+)\b", step)) | set(re.findall(r"llmcf_why=([a-z-]+)", step)) - {"bad"}
+    known = set(pairing.BOARD_REASONS) | set(pairing.ROOT_STEP_REASONS)
+    assert said and said <= known, said - known
+    assert set(pairing.ROOT_STEP_REASONS) <= set(gate.SETUP_REASONS)
+    for word in known:
+        assert all(f"pairing.board.{word}" in TEXTS[lang] for lang in ("en", "de")), word
+
+
 def test_the_old_method_vocabulary_delegates_to_the_pairing_ways():
     """One vocabulary for the two ways: 'file' (the probe kit's result file) and 'pake' (the short code); the old
     name PAIRING_METHODS (which said 'kit') delegates to remote/trust.py PAIRING_WAYS."""
@@ -389,7 +519,7 @@ def _start(binary, tmp_path, **extra):
     out = tmp_path / "content.json"
     proc = subprocess.Popen([binary, "announce", "--out", str(out), "--identity", str(identity), "--host-keys",
                              str(keys), "--window", "60", "--test-loopback", "0"],
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     assert proc.stderr is not None
     tcp = mdns = 0
     code = ""
@@ -418,6 +548,9 @@ def test_end_to_end_with_the_board_program(tmp_path):
             pair_pake.exchange(boards[0], wrong, CONTENT, allow_loopback=True)
         assert e.value.kind == "wrong_code"
         state = tmp_path / "state"
+        assert proc.stdin is not None
+        proc.stdin.write("installed\n")   # the probe's word about the root step
+        proc.stdin.flush()
         paired = pair_pake.pair_by_code(boards[0], code, CONTENT, state_dir=state, audit=Audit(),
                                         allow_loopback=True)
         assert paired.result.identity["probe_id"] == "p-e2e"
@@ -452,6 +585,93 @@ def test_end_to_end_three_wrong_codes_end_the_board_window(tmp_path):
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+@pytest.mark.parametrize("shell", ["python", "dash", "bash", "busybox"])
+@pytest.mark.parametrize("ending", ["installed", "failed", "framework-left"])
+def test_the_whole_way_a_probe_the_board_program_and_the_framework_agree(tmp_path, shell, ending):
+    """The probe, llmcf-pair, the root step and the framework's side together, nothing of the pairing replaced: the
+    framework keeps the pairing only when the root step went through, and the board claims one only when the framework
+    keeps it."""
+    import shutil
+    import sys
+    import time
+
+    pytest.importorskip("paramiko")
+    binary, why = _pair_binary()
+    if binary is None:
+        pytest.skip(why)
+    if shutil.which("ssh-keygen") is None:
+        pytest.skip("ssh-keygen reads the host key and checks the self-test signature")
+    if shell != "python" and shutil.which(shell) is None:
+        pytest.skip(f"no {shell}")
+    from test_hardware_probe import make_sysroot
+    from test_pair_integration import _board, _content
+
+    from orchestrator.remote import pairing, trust
+    from orchestrator.runtime.profile import parse_profile
+    public, signer, package, paths, home, config, line, _, stubs = _board(
+        tmp_path, sshd_t=1 if ending == "failed" else 0)
+    sysroot = make_sysroot(tmp_path / "sys", "rk3566")
+    (sysroot / "etc" / "ssh").mkdir(parents=True, exist_ok=True)
+    (sysroot / "etc" / "ssh" / "ssh_host_ed25519_key.pub").write_bytes((line + "\n").encode("ascii"))
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    name = "hardware_probe.py" if shell == "python" else "hardware_probe.sh"
+    shutil.copyfile(REPO_ROOT / "scripts" / name, kit / name)
+    console = tmp_path / "console.txt"
+    wrapper = kit / "llmcf-pair"   # the real program in its loopback-as-link mode; its console lines go to a file
+    wrapper.write_bytes(f'#!/bin/sh\nexec "{binary}" "$@" --host-keys "{sysroot}/etc/ssh" --window 60 '
+                        f'--test-loopback 0 2> "{console}"\n'.encode())
+    wrapper.chmod(0o755)
+    options = ["--no-toolchain", "--pair-code", "--output", "-"]
+    if shell == "python":   # the test may run without root; the probe asks the system who it is
+        command = [sys.executable, "-c", "import os, runpy, sys; os.geteuid = lambda: 0; sys.argv = sys.argv[1:]; "
+                   "runpy.run_path(sys.argv[0], run_name='__main__')", str(kit / name), *options]
+    else:
+        command = [shell, *(["sh"] if shell == "busybox" else []), str(kit / name), *options]
+    env = {"PATH": f"{stubs}{os.pathsep}{os.environ.get('PATH', '')}", "HOME": str(home), "TMPDIR": str(tmp_path),
+           "HW_PROBE_SYSROOT": str(sysroot), "SUDO_USER": "radxa", "LC_ALL": "C"}
+    out, err = tmp_path / "out.txt", tmp_path / "err.txt"
+    with open(out, "wb") as o, open(err, "wb") as e:
+        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=o, stderr=e, env=env)
+    try:
+        end, text = time.monotonic() + 60, ""
+        while "pairing code " not in text or "tcp=" not in text:
+            assert time.monotonic() < end and proc.poll() is None, err.read_text()
+            time.sleep(0.05)
+            text = console.read_text() if console.exists() else ""
+        port, code = int(text.split("tcp=")[1].split()[0]), text.split("pairing code ")[1][:9]
+        board, state = FoundBoard("llmcf-e2e." + pair_pake.SERVICE, "127.0.0.1", port), tmp_path / "state"
+        content = dict(json.loads(_content(public, package, paths)), signing_key_pem=package.pem)
+        if ending == "framework-left":
+            with pytest.raises(PakeError) as left:
+                pair_pake.exchange(board, code, dict(content), allow_loopback=True, result_timeout=0.0)
+            assert left.value.kind == "no_result"
+        elif ending == "failed":
+            with pytest.raises(pairing.PairingRefused) as refused:
+                pair_pake.pair_by_code(board, code, content, state_dir=state, audit=Audit(), allow_loopback=True)
+            assert (refused.value.kind, refused.value.reason) == ("failed", "sshd-config")
+        else:
+            paired = pair_pake.pair_by_code(board, code, content, state_dir=state, audit=Audit(), allow_loopback=True)
+            assert paired.done.fingerprints and not paired.done.again
+        proc.wait(timeout=60)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+    said, profile = err.read_text(), parse_profile(out.read_text())
+    assert len(trust.paired_boards(state)) == (1 if ending == "installed" else 0)
+    got = (profile.get("PAIR_STATE"), profile.get("PAIR_REASON"))
+    if ending == "installed":
+        assert got[0] == "installed" and profile.get("PAIR_NONCE") and "Paired by code" in said, said
+        assert public in (Path(paths.keys_dir) / "radxa").read_text()
+    elif ending == "failed":
+        assert got == ("failed", "sshd-config") and "Pairing failed on this board (sshd-config)" in said, said
+        assert "Match User radxa" not in config.read_text()
+    else:
+        assert got == ("failed", "not-heard") and "did not confirm the pairing" in said, said
+    assert not list(tmp_path.glob("llmcf-pair.*")) and not list(tmp_path.glob("llmcf-kit.*"))
 
 
 # --- llmcf deploy devices pair-code -------------------------------------------------------------------------------------
@@ -536,7 +756,8 @@ def test_the_shell_probe_starts_llmcf_pair_and_installs_nothing_that_is_not_the_
                       'while [ $# -gt 0 ]; do case "$1" in --out) out=$2; shift 2;; --identity) id=$2; shift 2;; '
                       '*) shift;; esac; done\n'
                       f'cp "$id" "{seen_id}"\n'
-                      "printf '{\"format\":\"x\"}' > \"$out\"\nexit 0\n").encode())
+                      "printf '{\"format\":\"x\"}' > \"$out.part\"\nmv \"$out.part\" \"$out\"\n"
+                      f'cat > "{tmp_path / "said"}"\nexit 0\n').encode())
     fake.chmod(0o755)
     # the probe asks id -u: a stand-in says root, as under the probe's sudo
     bindir = tmp_path / "bin"
@@ -561,6 +782,7 @@ def test_the_shell_probe_starts_llmcf_pair_and_installs_nothing_that_is_not_the_
     assert "pairing files of the probe kit are missing or damaged" in proc.stderr, proc.stderr
     result = (tmp_path / "p.txt").read_text()
     assert "PAIR_STATE=skipped" in result and "PAIR_REASON=no-kit" in result
+    assert (tmp_path / "said").read_text() == "skipped no-kit\n", "llmcf-pair hears how the install ended"
     assert not stray_ran.exists(), "a program named pair_install_content on PATH ran as the probe's install"
 
 
@@ -576,13 +798,15 @@ def test_the_shell_probe_hands_the_content_to_its_install_function(tmp_path):
     got = tmp_path / "installed.json"
     text = (REPO_ROOT / "scripts" / "hardware_probe.sh").read_text(encoding="utf-8")
     assert "\npair_by_code() {" in text
-    text = text.replace("\npair_by_code() {", f'\npair_install_content() {{ cp "$1" "{got}"; }}\npair_by_code() {{', 1)
+    install = f'\npair_install_content() {{ cp "$1" "{got}"; emit PAIR_STATE installed; PAIR_WORD=installed; }}\n'
+    text = text.replace("\npair_by_code() {", install + "pair_by_code() {", 1)
     probe = kit / "hardware_probe.sh"
     probe.write_bytes(text.encode())
     fake = kit / "llmcf-pair"
     fake.write_bytes(("#!/bin/sh\n"
                       'while [ $# -gt 0 ]; do case "$1" in --out) out=$2; shift 2;; *) shift;; esac; done\n'
-                      "printf '{\"format\":\"x\"}' > \"$out\"\nexit 0\n").encode())
+                      "printf '{\"format\":\"x\"}' > \"$out.part\"\nmv \"$out.part\" \"$out\"\n"
+                      f'cat > "{tmp_path / "said"}"\nexit 0\n').encode())
     fake.chmod(0o755)
     bindir = tmp_path / "bin"
     bindir.mkdir()
@@ -595,6 +819,7 @@ def test_the_shell_probe_hands_the_content_to_its_install_function(tmp_path):
                           capture_output=True, text=True, timeout=300, env=env)
     assert json.loads(got.read_text()) == {"format": "x"}, proc.stderr
     assert "no pairing install" not in proc.stderr and "did not finish" not in proc.stderr, proc.stderr
+    assert (tmp_path / "said").read_text() == "installed\n" and "Paired by code" in proc.stderr
 
 
 def test_ci_and_the_release_build_llmcf_pair_static_and_refuse_its_test_mode():
@@ -630,7 +855,8 @@ def test_the_python_probe_starts_llmcf_pair_and_hands_the_content_to_its_install
                       'while [ $# -gt 0 ]; do case "$1" in --out) out=$2; shift 2;; --identity) id=$2; shift 2;; '
                       '*) shift;; esac; done\n'
                       f'cp "$id" "{seen_id}"\n'
-                      "printf '{\"format\":\"x\"}' > \"$out\"\nexit 0\n").encode())
+                      "printf '{\"format\":\"x\"}' > \"$out.part\"\nmv \"$out.part\" \"$out\"\n"
+                      f'cat > "{tmp_path / "said"}"\nexit 0\n').encode())
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}")
     monkeypatch.setenv("SUDO_USER", "dietpi")
@@ -639,6 +865,7 @@ def test_the_python_probe_starts_llmcf_pair_and_hands_the_content_to_its_install
     # behaviour changed on purpose: the probe's own install (the kit's pairing step) takes the content; one that is
     # not the framework's installs nothing and says so in the pairing block
     assert probe.pair_by_code() == {"PAIR_STATE": "skipped", "PAIR_REASON": "no-kit"}
+    assert (tmp_path / "said").read_text() == "skipped no-kit\n"
     got = []
 
     def install(path, account=None):
@@ -647,6 +874,24 @@ def test_the_python_probe_starts_llmcf_pair_and_hands_the_content_to_its_install
     monkeypatch.setattr(probe, "pair_install_content", install)
     assert probe.pair_by_code() == {"PAIR_STATE": "installed"}
     assert got == [({"format": "x"}, "dietpi")]
+    assert (tmp_path / "said").read_text() == "installed\n"
+    # the framework did not confirm the pairing: an installed step is no pairing then, a failed one keeps its reason
+    fake.write_bytes(fake.read_bytes().replace(b"exit 0\n", b"exit 5\n"))
+    assert probe.pair_by_code() == {"PAIR_STATE": "failed", "PAIR_REASON": "not-heard"}
+    monkeypatch.setattr(probe, "pair_install_content",
+                        lambda path, account=None: {"PAIR_STATE": "failed", "PAIR_REASON": "reload"})
+    assert probe.pair_by_code() == {"PAIR_STATE": "failed", "PAIR_REASON": "reload"}
+    assert (tmp_path / "said").read_text() == "failed reload\n"
+    # an install that stops leaves llmcf-pair the end of its input without a line, never a word of success
+    def stopped(path, account=None):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(probe, "pair_install_content", stopped)
+    with pytest.raises(KeyboardInterrupt):
+        probe.pair_by_code()
+    assert (tmp_path / "said").read_text() == ""
+    # no content (the window ended, wrong codes): no pairing block at all
+    fake.write_bytes(b"#!/bin/sh\nexit 3\n")
+    assert probe.pair_by_code() is None
     identity = json.loads(seen_id.read_text())
     assert identity["account"] == "dietpi" and identity["probe_version"] == probe.TOOL_VERSION
     monkeypatch.setattr(probe.os, "geteuid", lambda: 1000, raising=False)

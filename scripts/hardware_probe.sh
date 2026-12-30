@@ -2048,6 +2048,9 @@ pairing_text() {
         no-kit) echo "Pairing was skipped: the pairing files of the probe kit are missing or damaged. The hardware" \
             "data is complete." ;;
         opted-out) echo "Pairing is switched off for this probe kit. The hardware data is complete." ;;
+        not-heard) echo "Not paired: the framework's key line and signing key are in place on this board, but the" \
+            "framework did not confirm the pairing. Run the probe again and pair again. The hardware data is" \
+            "complete." ;;
         *) echo "Pairing failed on this board ($PAIR_WORD); nothing of the framework's key was changed. The" \
             "hardware data is complete; import the file as usual." ;;
     esac
@@ -2056,8 +2059,10 @@ pairing_text() {
 # The probe's part: find llmcf-pair, give it the probe's identity (the version and the calling account, never a host
 # name or an address), let it show the code and wait for the framework, then install the content it received with
 # pair_install_content, which writes it as a probe kit's pairing folder and runs the kit's own pairing step on it
-# (pairing above): one install for both ways, the same PAIR_* block in the result. llmcf-pair's exit status: 0 paired,
-# 3 the 10 minutes ended, 4 three wrong codes.
+# (pairing above): one install for both ways, the same PAIR_* block in the result. llmcf-pair keeps the session open
+# meanwhile and reads one line about the root step from its standard input, which it tells the framework: only an
+# installed one is a pairing. Its exit status: 0 paired (the framework confirmed it), 3 the 10 minutes ended, 4 three
+# wrong codes, 5 the root step did not go through or the framework did not confirm the pairing.
 pair_field() {  # FILE NAME: the value of "NAME":"..." in the one-line JSON FILE, when it is base64 or hex only
     sed -n 's|.*"'"$2"'":"\([A-Za-z0-9+/=]*\)".*|\1|p' "$1" | head -n1
 }
@@ -2081,6 +2086,24 @@ pair_install_content() {  # FILE: the framework's pairing content llmcf-pair rec
     rm -rf "$pi_dir" || log "The private pairing folder could not be removed."
     [ "$PAIR_WORD" = installed ]
 }
+pair_code_step() {  # FOLDER: waits for the content llmcf-pair writes there, installs it, says how that ended on stdout
+    # Runs in the pipe's own shell: what pairing() sets goes back to the probe through files of the private folder.
+    # llmcf-pair gives the file its name last, so it is complete; "ended" says that llmcf-pair is gone.
+    while [ ! -f "$1/ended" ] && [ ! -f "$1/content.json" ]; do sleep 1; done
+    if [ -f "$1/ended" ]; then return 0; fi
+    OUT=""; PAIR_WORD=""
+    # only the probe's own shell function counts, never a program of that name on PATH (this runs as root)
+    case $(command -V pair_install_content 2>/dev/null) in
+        *" is a function"*|*" is a shell function"*)
+            PAIR_ACCOUNT=$pair_account pair_install_content "$1/content.json" >&2 ;;
+        *) log "This probe has no pairing install; the framework's content was not installed." ;;
+    esac
+    [ -n "$PAIR_WORD" ] || pair_skip unknown failed
+    printf '%s' "$OUT" > "$1/block"
+    if [ "$PAIR_WORD" = installed ]; then echo installed
+    else echo "$(getv PAIR_STATE) $PAIR_WORD"
+    fi
+}
 pair_by_code() {
     # against a sysroot (HW_PROBE_SYSROOT) the board's files are read from it, as the kit's pairing reads them
     if [ "$(tool id -u)" != 0 ]; then
@@ -2097,21 +2120,27 @@ pair_by_code() {
     case $pair_account in ""|root|-*|*[!A-Za-z0-9._-]*) pair_account="" ;; esac
     printf '{"probe_version":"%s","account":"%s","ssh_port":22}\n' "$PROBE_VERSION" "$pair_account" \
         > "$pair_tmp/identity.json"
-    "$pair_bin" announce --out "$pair_tmp/content.json" --identity "$pair_tmp/identity.json"
-    pair_rc=$?
-    if [ "$pair_rc" -ne 0 ]; then rm -rf "$pair_tmp"; log "Not paired (llmcf-pair ended with $pair_rc)."; return 1; fi
-    # only the probe's own shell function counts, never a program of that name on PATH (this runs as root)
-    case $(command -V pair_install_content 2>/dev/null) in
-        *" is a function"*|*" is a shell function"*) pair_install=1 ;;
-        *) pair_install=0 ;;
-    esac
-    if [ "$pair_install" = 1 ]; then
-        PAIR_ACCOUNT=$pair_account pair_install_content "$pair_tmp/content.json"; pair_rc=$?
+    # a pipe, no background job: Ctrl+C ends both sides, and the end of its input tells llmcf-pair the probe is gone
+    pair_code_step "$pair_tmp" | {
+        "$pair_bin" announce --out "$pair_tmp/content.json" --identity "$pair_tmp/identity.json" >/dev/null
+        echo "$?" > "$pair_tmp/ended"
+    }
+    pair_rc=$(head -n1 "$pair_tmp/ended")
+    if [ ! -f "$pair_tmp/block" ]; then
+        rm -rf "$pair_tmp"; log "Not paired (llmcf-pair ended with $pair_rc)."; return 1
+    fi
+    pair_state=""; pair_reason=""
+    while IFS='=' read -r pair_key pair_value; do
+        case $pair_key in PAIR_STATE) pair_state=$pair_value ;; PAIR_REASON) pair_reason=$pair_value ;; esac
+    done < "$pair_tmp/block"
+    if [ "$pair_state" = installed ] && [ "$pair_rc" != 0 ]; then pair_skip not-heard failed
     else
-        log "This probe has no pairing install; the framework's content was not installed."; pair_rc=1
+        while IFS='=' read -r pair_key pair_value; do emit "$pair_key" "$pair_value"; done < "$pair_tmp/block"
+        PAIR_WORD=$pair_reason
+        if [ "$pair_state" = installed ]; then PAIR_WORD=installed; fi
     fi
     rm -rf "$pair_tmp"
-    return "$pair_rc"
+    [ "$PAIR_WORD" = installed ]
 }
 
 if [ "$PAIR_CODE" = 1 ]; then   # the person chose pairing by code: it installs and reports like the kit

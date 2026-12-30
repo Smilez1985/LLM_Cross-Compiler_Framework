@@ -567,7 +567,7 @@ OFFER_TTL_HOURS = 24
 PAIRING_METHODS = PAIRING_WAYS
 NONCE_RE = re.compile(r"^[0-9a-f]{32}$", re.ASCII)
 PAIR_STATES = ("installed", "skipped", "failed")
-_REASON_RE = re.compile(r"^[a-z][a-z-]{0,23}$", re.ASCII)
+REASON_RE = re.compile(r"^[a-z][a-z-]{0,23}$", re.ASCII)
 _PAIR_LOCK = ".pairing.lock"
 # The probe file keys of the pairing block (configs/hardware_probe_schema.yml, group pairing, never stored).
 PAIR_KEYS = {"ed25519": "PAIR_HOSTKEY_ED25519", "ecdsa": "PAIR_HOSTKEY_ECDSA", "rsa": "PAIR_HOSTKEY_RSA"}
@@ -579,7 +579,15 @@ BOARD_REASONS = {
     "windows": "pairing of a Windows board is not there yet (the hardware data is complete)",
     "account": "the probe could not tell which board account to pair (run it with sudo from that account)",
     "no-host-keys": "the board has no SSH host key the probe could read",
+    "not-heard": "the framework did not confirm the pairing before the connection ended; pair the board again",
+    "interrupted": "the hardware probe on the board ended before the root step did; run it and pair again",
+    "timeout": "the board's root step did not end in time; run the hardware probe and pair again",
+    "not-written": "the board could not write the framework's pairing content to its temporary folder",
 }
+# The words the root step itself answers (gate.probe_kit_root_step), in the person's language under pairing.board.<word>
+# too; their English meaning is gate.SETUP_REASONS.
+ROOT_STEP_REASONS = ("no-signer", "no-sshd", "no-verifier", "old-ssh", "reload", "sh", "sshd-config", "sshd-match",
+                     "sudo", "tmp")
 
 
 def _now_stamp(now: Optional[datetime] = None) -> str:
@@ -609,7 +617,7 @@ class PairingRefused(ValueError):
 def board_reason_text(word: str, lang: Optional[str] = None) -> str:
     """What the board's own word for a pairing it did not do (PAIR_REASON) means, in the person's language."""
     from orchestrator.utils.localization import ui_text
-    if word in BOARD_REASONS:
+    if word in BOARD_REASONS or word in ROOT_STEP_REASONS:
         return ui_text(f"pairing.board.{word}", lang)
     return ui_text("pairing.board.other", lang, word=word or "unknown")
 
@@ -688,7 +696,7 @@ class PairingResult:
         from orchestrator.remote.trust import FINGERPRINT, HOST_KEY_FAMILIES, PAIRING_WAYS
         if self.state not in PAIR_STATES:
             return "the pairing state is not one the framework knows"
-        if self.reason and not _REASON_RE.fullmatch(self.reason):
+        if self.reason and not REASON_RE.fullmatch(self.reason):
             return "the board's reason is not a plain word"
         if self.state != "installed":
             return ""
@@ -894,5 +902,6 @@ __all__ = ["PairOutcome", "TierChooser", "FirstUse", "KeyReplaceError", "KeyRepl
            "BOARD_REASONS", "NONCE_RE", "OFFER_TTL_HOURS", "PAIR_KEYS", "PAIR_STATES", "PairingDone", "PairingOffer",
            "PairingRefused", "PairingResult", "REFUSAL_TEXTS", "board_reason_text", "complete_pairing", "create_offer",
            "offer_problem", "refusal_text",
+           "REASON_RE", "ROOT_STEP_REASONS",
            "PersonChannel", "first_use", "pair",
            "plan_replacement", "record_consent", "replace_key", "trust_presented_key"]

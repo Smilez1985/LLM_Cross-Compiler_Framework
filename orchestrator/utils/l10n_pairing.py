@@ -37,6 +37,28 @@ TEXTS = {
         "pairing.board.account": "the probe could not tell which board account to pair (run it with sudo or doas "
                                  "from that account)",
         "pairing.board.no-host-keys": "the board has no SSH host key the probe could read",
+        "pairing.board.not-heard": "the framework did not confirm the pairing before the connection ended; pair the "
+                                   "board again",
+        "pairing.board.interrupted": "the hardware probe on the board ended before the root step did; run it and "
+                                     "pair again",
+        "pairing.board.timeout": "the board's root step did not end in time; run the hardware probe and pair again",
+        "pairing.board.not-written": "the board could not write the framework's pairing content to its temporary "
+                                     "folder",
+        # the words of the root step itself (remote/pairing.py ROOT_STEP_REASONS)
+        "pairing.board.no-signer": "the framework sent no signing key the board could install",
+        "pairing.board.no-sshd": "the board's SSH server is not OpenSSH, which a root-owned key line needs",
+        "pairing.board.no-verifier": "the board can check the framework's signature neither with ssh-keygen (OpenSSH "
+                                     "8.1 or later) nor with openssl (1.1.1 or later); install one of them there",
+        "pairing.board.old-ssh": "the board's ssh-keygen cannot check the framework's signature (OpenSSH 8.1 or later "
+                                 "needed), and openssl could not check it either",
+        "pairing.board.reload": "the board's SSH server could not be reloaded; its earlier configuration was put back",
+        "pairing.board.sh": "the board's shell could not run the root step",
+        "pairing.board.sshd-config": "the board's SSH server did not accept its configuration with the framework's "
+                                     "part; nothing was changed",
+        "pairing.board.sshd-match": "the board's SSH configuration already names another key file for this account; "
+                                    "nothing was changed",
+        "pairing.board.sudo": "the root step could not write the framework's files on the board as root",
+        "pairing.board.tmp": "the board cannot make a private temporary folder",
         "pairing.board.other": "the board's pairing step answered '{word}'; nothing of the framework's key was "
                                "changed there",
         # after a pairing
@@ -151,6 +173,32 @@ TEXTS = {
         "pairing.board.account": "Die Probe konnte nicht erkennen, welches Board-Konto gekoppelt werden soll "
                                  "(starte sie mit sudo oder doas aus diesem Konto)",
         "pairing.board.no-host-keys": "Das Board hat keinen SSH-Host-Key, den die Probe lesen konnte",
+        "pairing.board.not-heard": "Das Framework hat die Kopplung nicht bestätigt, bevor die Verbindung endete; "
+                                   "kopple das Board neu",
+        "pairing.board.interrupted": "Die Hardware-Probe auf dem Board endete vor dem Root-Schritt; starte sie und "
+                                     "kopple neu",
+        "pairing.board.timeout": "Der Root-Schritt des Boards wurde nicht rechtzeitig fertig; starte die "
+                                 "Hardware-Probe und kopple neu",
+        "pairing.board.not-written": "Das Board konnte den Kopplungsinhalt des Frameworks nicht in seinen temporären "
+                                     "Ordner schreiben",
+        "pairing.board.no-signer": "Das Framework hat keinen Signierschlüssel geschickt, den das Board installieren "
+                                   "konnte",
+        "pairing.board.no-sshd": "Der SSH-Server des Boards ist nicht OpenSSH, das eine Schlüsselzeile in "
+                                 "root-Besitz braucht",
+        "pairing.board.no-verifier": "Das Board kann die Signatur des Frameworks weder mit ssh-keygen (OpenSSH ab "
+                                     "8.1) noch mit openssl (ab 1.1.1) prüfen; installiere dort eines davon",
+        "pairing.board.old-ssh": "ssh-keygen auf dem Board kann die Signatur des Frameworks nicht prüfen (OpenSSH ab "
+                                 "8.1 nötig), und openssl konnte es auch nicht",
+        "pairing.board.reload": "Der SSH-Server des Boards ließ sich nicht neu laden; seine frühere Konfiguration "
+                                "wurde wiederhergestellt",
+        "pairing.board.sh": "Die Shell des Boards konnte den Root-Schritt nicht ausführen",
+        "pairing.board.sshd-config": "Der SSH-Server des Boards hat seine Konfiguration mit dem Teil des Frameworks "
+                                     "nicht angenommen; nichts wurde geändert",
+        "pairing.board.sshd-match": "Die SSH-Konfiguration des Boards nennt für dieses Konto schon eine andere "
+                                    "Schlüsseldatei; nichts wurde geändert",
+        "pairing.board.sudo": "Der Root-Schritt konnte die Dateien des Frameworks auf dem Board nicht als root "
+                              "schreiben",
+        "pairing.board.tmp": "Das Board kann keinen privaten temporären Ordner anlegen",
         "pairing.board.other": "Der Kopplungsschritt des Boards antwortete '{word}'; am Schlüssel des Frameworks "
                                "wurde dort nichts geändert",
         "pairing.import.already": "Schon gekoppelt: Der Host-Key dieses Boards wurde durch diese Kopplung schon "

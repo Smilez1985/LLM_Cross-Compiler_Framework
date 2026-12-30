@@ -1,37 +1,46 @@
 //! llmcf-pair: pairing of a board with the LLM Cross-Compiler Framework by a short code.
 //!
-//! `llmcf-pair announce --out FILE [--identity FILE] [--host-keys DIR] [--window SECONDS] [--attempts N]
-//! [--port PORT]` is started by the hardware probe on the board (under the probe's sudo) when pairing by code is on.
-//! It shows an 8-digit code on the console, announces `_llmcf-pair._tcp` by mDNS on the local links for at most 10
-//! minutes (then exits and answers nothing more), listens on a TCP port (any free one unless --port; the mDNS answer
-//! names it) and talks only to peers on a local link (private addresses, 169.254/16, fe80::/10, ULA). A peer that
-//! proves the code (SPAKE2, proto.rs) gets the board's SSH host keys and the probe's identity (--identity, a JSON
-//! object) over the channel the code keyed, and sends the framework's pairing content (its public key line and
-//! signer file), which is written to --out (created new, mode 0600) for the probe to install the same way as the
-//! content of a probe kit. At most 3 wrong codes (--attempts lowers it), then it exits. No network beyond the local
-//! links, no shell, nothing from the environment; a test build (cargo feature test-mode, never in a release) takes
-//! `--test-loopback MDNS_PORT`: the loopback address counts as the link and mDNS answers on 127.0.0.1:MDNS_PORT.
+//! `llmcf-pair announce --out FILE [--identity FILE] [--host-keys DIR] [--window SECONDS] [--attempts N] [--port PORT]`
+//! is started by the hardware probe on the board (under the probe's sudo) when pairing by code is on. It shows an
+//! 8-digit code on the console, announces `_llmcf-pair._tcp` by mDNS on the local links for at most 10 minutes (then
+//! exits and answers nothing more), listens on a TCP port (any free one unless --port; the mDNS answer names it) and
+//! talks only to peers on a local link (private addresses, 169.254/16, fe80::/10, ULA). A peer that proves the code
+//! (SPAKE2, proto.rs) gets the board's SSH host keys and the probe's identity (--identity, a JSON object) over the
+//! channel the code keyed, and sends the framework's pairing content (its public key line and signer file), which is
+//! written to --out (complete or not at all, mode 0600) for the probe to install the same way as the content of a probe
+//! kit. The session stays open meanwhile: the probe writes one line to this program's standard input, "installed",
+//! "failed WORD" or "skipped WORD" (nothing before the input ends: the probe is gone), and the framework hears it and
+//! answers whether it keeps the pairing. At most 3 wrong codes (--attempts lowers it), then it exits. No network beyond
+//! the local links, no shell, nothing from the environment; a test build (cargo feature test-mode, never in a release)
+//! takes `--test-loopback MDNS_PORT`: the loopback address counts as the link and mDNS answers on 127.0.0.1:MDNS_PORT.
 //!
-//! Exit status: 0 paired, 2 not a call it takes, 3 the window ended, 4 too many wrong codes, 1 another failure.
+//! Exit status: 0 paired (the root step went through and the framework keeps the pairing), 2 not a call it takes, 3 the
+//! window ended, 4 too many wrong codes, 5 the content came but no pairing (the root step did not go through or the
+//! framework did not confirm it), 1 another failure.
 #![forbid(unsafe_code)]
 
-use llmcf_pair::announce::{self, Outcome, MAX_ATTEMPTS, MAX_WINDOW};
+use llmcf_pair::announce::{self, Outcome, Proven, MAX_ATTEMPTS, MAX_WINDOW};
+use llmcf_pair::proto::StepResult;
 use llmcf_pair::{hostkeys, mdns};
 use rand_core::{OsRng, RngCore};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, UdpSocket};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const USAGE: &str = "usage: llmcf-pair announce --out FILE [--identity FILE] [--host-keys DIR] [--window SECONDS] \
                      [--attempts N] [--port PORT]";
 const MAX_IDENTITY: u64 = 16 * 1024;
+/// How long the probe may take to say how the root step ended: the step's own limit in the probe is 300 seconds.
+const STEP_WAIT: Duration = Duration::from_secs(330);
+const MAX_LINE: u64 = 256;
 
 struct Options {
     out: PathBuf,
@@ -135,10 +144,61 @@ fn listener(o: &Options) -> std::io::Result<TcpListener> {
     TcpListener::bind((Ipv6Addr::UNSPECIFIED, o.port)).or_else(|_| TcpListener::bind((Ipv4Addr::UNSPECIFIED, o.port)))
 }
 
-fn write_content(out: &PathBuf, content: &serde_json::Value) -> std::io::Result<()> {
-    let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(out)?;
+/// Writes the content next to `out` and gives it its name last: the probe waits for the file and must never read a
+/// part of it.
+fn write_content(out: &Path, content: &serde_json::Value) -> std::io::Result<()> {
+    let mut part = out.as_os_str().to_owned();
+    part.push(".part");
+    let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part)?;
     f.write_all(&serde_json::to_vec(content).expect("a JSON value serializes"))?;
-    f.sync_all()
+    f.sync_all()?;
+    fs::rename(&part, out)
+}
+
+/// The probe's line about the root step from standard input. An input that ends without one: the probe is gone.
+fn step_result(wait: Duration) -> StepResult {
+    let (tell, told) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let read = BufReader::new(std::io::stdin().take(MAX_LINE)).read_line(&mut line);
+        let _ = tell.send(match read {
+            Ok(n) if n > 0 => StepResult::parse(&line),
+            _ => StepResult::failed("interrupted"),
+        });
+    });
+    told.recv_timeout(wait).unwrap_or_else(|_| StepResult::failed("timeout"))
+}
+
+/// From the received content to the framework's answer: the file for the probe, the probe's line, the framework's word.
+fn finish(out: &Path, proven: Proven) -> ExitCode {
+    let step = match write_content(out, &proven.content) {
+        Ok(()) => {
+            say("the framework's content was received; the board's root step runs now");
+            step_result(STEP_WAIT)
+        }
+        Err(e) => {
+            say(&format!("the content could not be written ({})", e.kind()));
+            StepResult::failed("not-written")
+        }
+    };
+    let installed = step == StepResult::Installed;
+    match proven.finish(&step) {
+        Ok(true) if installed => {
+            say("paired: the root step went through and the framework keeps the pairing");
+            println!("llmcf-pair: result=paired");
+            ExitCode::SUCCESS
+        }
+        heard => {
+            say(match (installed, heard) {
+                (true, Ok(_)) => "not paired: the framework did not take the pairing",
+                (true, Err(_)) => "not paired: the framework did not confirm the pairing",
+                (false, Ok(_)) => "not paired: the root step did not go through; the framework was told",
+                (false, Err(_)) => "not paired: the root step did not go through; the framework could not be told",
+            });
+            println!("llmcf-pair: result=not-paired");
+            ExitCode::from(5)
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -204,17 +264,7 @@ fn main() -> ExitCode {
         let _ = t.join();
     }
     match outcome {
-        Ok(Outcome::Paired(content)) => match write_content(&o.out, &content) {
-            Ok(()) => {
-                say("paired: the framework's content was received");
-                println!("llmcf-pair: result=paired");
-                ExitCode::SUCCESS
-            }
-            Err(e) => {
-                say(&format!("the content could not be written ({})", e.kind()));
-                ExitCode::from(1)
-            }
-        },
+        Ok(Outcome::Proven(proven)) => finish(&o.out, *proven),
         Ok(Outcome::WindowEnded) => {
             say("the pairing window ended; the board no longer answers");
             println!("llmcf-pair: result=window-ended");

@@ -647,7 +647,9 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   holds it, since when and how it was trusted, the last deploy, the system of its probe, its deploy settings and the
   deployed runtime). Its buttons call the same functions as the CLI, with the same questions ("No" is the default)
   and audit records: **Pair by code...** (`deploy devices pair-code`: the boards whose probe shows a pairing code on
-  this computer's local links, the code you type, then the board's host keys pinned without a host-key question, through the same pairing core as a probe kit's result, with the board's address on the link),
+  this computer's local links, the code you type, then, once the board's root step went through, the board's host keys
+  pinned without a host-key question, through the same pairing core as a probe kit's result, with the board's address
+  on the link; a step that failed is no pairing, and you read why),
   **Add a trusted board...** (`deploy devices add`), **Edit address or key...** (`deploy devices
   edit`: host name or IP address, port and the key pasted or read from the board, old and new side by side; with a
   new key the board's probe, deploy settings, deployed runtime, deploy record and "tested on" records move to its new

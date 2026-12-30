@@ -2838,6 +2838,8 @@ PAIR_TEXTS = {
               "complete.",
     "windows": "Pairing was skipped: pairing a Windows board is not there yet. The hardware data is complete.",
     "opted-out": "Pairing is switched off for this probe kit. The hardware data is complete.",
+    "not-heard": "Not paired: the framework's key line and signing key are in place on this board, but the framework "
+                 "did not confirm the pairing. Run the probe again and pair again. The hardware data is complete.",
 }
 _PAIR_ACCOUNT = re.compile(r"^[A-Za-z0-9._][A-Za-z0-9._-]{0,63}$")
 # The root step's time limit (both probes; a board's sshd -t and reload take seconds, never minutes).
@@ -2984,6 +2986,23 @@ def render_json(values):
     return json.dumps(values, indent=2, ensure_ascii=True) + "\n"
 
 
+def wait_for_content(path, process, pause=0.2):
+    """True once `process` (llmcf-pair) wrote the framework's content to `path` (it gives the file its name last, so
+    the file is complete) and still runs; False when it ended without one."""
+    while process.poll() is None:
+        if os.path.exists(path):
+            return True
+        time.sleep(pause)
+    return False
+
+
+def outcome_line(pairing):
+    """The pairing block as the one line llmcf-pair tells the framework: installed, or failed/skipped and a word."""
+    if pairing.get("PAIR_STATE") == "installed":
+        return "installed\n"
+    return "{} {}\n".format(pairing.get("PAIR_STATE", "failed"), pairing.get("PAIR_REASON", "unknown"))
+
+
 # The pairing content llmcf-pair receives (the framework's remote/pair_pake.py pairing_content): at most this size.
 PAIR_CONTENT_MAX = 4 * 1024 * 1024
 
@@ -3028,9 +3047,11 @@ def pair_by_code(version=None, account=None):
     this console and waits at most 10 minutes for the framework on a local link (a cable straight to the computer, the
     computer's hotspot, this board's WLAN or the own network; never the internet). The person types the code into the
     framework; the content it then sends goes to pair_install_content(path), which installs it exactly as a probe
-    kit's pairing does. The identity llmcf-pair sends holds the probe's version and the calling account only (never a
-    host name or an address). Returns the pairing block for the result (PAIR_*), or None when no pairing came about
-    (no llmcf-pair, the window ended, wrong codes)."""
+    kit's pairing does. llmcf-pair keeps the session open meanwhile and hears on its standard input how that ended, so
+    the framework keeps the pairing only when the root step went through; without the framework's answer an installed
+    step is reported as failed/not-heard. The identity llmcf-pair sends holds the probe's version and the calling
+    account only (never a host name or an address). Returns the pairing block for the result (PAIR_*), or None when no
+    pairing came about (no llmcf-pair, the window ended, wrong codes)."""
     import tempfile
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
         sys.stderr.write("[PROBE] Pairing by code needs the probe run as root (it installs root-owned files).\n")
@@ -3051,11 +3072,29 @@ def pair_by_code(version=None, account=None):
         with open(identity, "w", encoding="utf-8", newline="\n") as f:
             json.dump({"probe_version": version or TOOL_VERSION, "account": account, "ssh_port": 22}, f)
         content = os.path.join(folder, "content.json")
-        code = subprocess.call([binary, "announce", "--out", content, "--identity", identity])
-        if code != 0:
+        process = subprocess.Popen([binary, "announce", "--out", content, "--identity", identity],
+                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)   # it speaks on stderr
+        listener, block = process.stdin, None
+        try:
+            if wait_for_content(content, process):
+                block = pair_install_content(content, account=account or None)
+                try:
+                    if listener:
+                        listener.write(outcome_line(block).encode("ascii"))
+                except OSError:   # llmcf-pair is gone: its exit status says that nobody heard it
+                    pass
+        finally:   # the end of its input without a line tells llmcf-pair that this probe stopped
+            try:
+                if listener:
+                    listener.close()
+            except OSError:
+                pass
+            code = process.wait()
+        if block is None:
             sys.stderr.write("[PROBE] Not paired (llmcf-pair ended with {}).\n".format(code))
-            return None
-        return pair_install_content(content, account=account or None)
+        elif code != 0 and block.get("PAIR_STATE") == "installed":
+            return {"PAIR_STATE": "failed", "PAIR_REASON": "not-heard"}
+        return block
     finally:
         try:
             shutil.rmtree(folder)

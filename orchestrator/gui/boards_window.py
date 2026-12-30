@@ -705,7 +705,8 @@ class BoardsWindow(BoardSteps, QDialog):
         state, signer, audit = self.state_dir, self._signer(), self.audit
 
         def pair():
-            return person_steps.pair_by_code(state, board, code, signer=signer, via="gui", audit=audit)
+            return person_steps.pair_by_code(state, board, code, signer=signer, via="gui", audit=audit,
+                                             on_session=self._keep_client)
 
         def done(paired: Any) -> None:
             text = "\n".join(person_steps.paired_by_code_lines(paired, self.lang))
@@ -716,7 +717,7 @@ class BoardsWindow(BoardSteps, QDialog):
 
         def failed(error: BaseException) -> bool:
             from orchestrator.remote.pairing import PairingRefused
-            if isinstance(error, PairingRefused):   # the pairing core's refusal (no signing key, an AI's channel)
+            if isinstance(error, PairingRefused):   # the core's refusal (no signing key, a failed root step)
                 self._info(error.text(self.lang), "warning")
                 return True
             if not isinstance(error, pair_pake.PakeError):

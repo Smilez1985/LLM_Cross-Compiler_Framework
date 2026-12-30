@@ -10959,11 +10959,13 @@ def deploy_devices_add(ctx: FrameworkContext, host: str, user: str, port: int, l
 def deploy_devices_pair_code(ctx: FrameworkContext, wait: float):
     """Pair a board whose hardware probe shows a pairing code (8 digits on its console): only over a local link (a
     cable between the computer and the board, the computer's hotspot, the board's WLAN or the own network). You type
-    the code yourself; the board's SSH host keys are then pinned without a host-key question. Needs a terminal."""
+    the code yourself; once the board's root step went through, its SSH host keys are pinned without a host-key
+    question. Needs a terminal."""
     from orchestrator.remote import pair_pake
     from orchestrator.remote.pairing import PairingRefused
     from orchestrator.runtime.device import person_steps
     from orchestrator.utils.locality import local_links
+    from orchestrator.utils.localization import ui_text
     if not _interactive():
         console.print("[red]'deploy devices pair-code' needs a terminal: you type the code the board shows "
                       "yourself.[/red]")
@@ -10986,6 +10988,7 @@ def deploy_devices_pair_code(ctx: FrameworkContext, wait: float):
     board = boards[choice - 1]
     text = click.prompt("The 8-digit code the board shows", hide_input=True)
     state_dir = _state_dir(ctx)
+    console.print(escape(ui_text("boards.pair.pairing", _config_language(ctx), board=board.label)) + "...")
     try:
         paired = person_steps.pair_by_code(state_dir, board, text, signer=_board_signer(ctx), via="cli",
                                            audit=_device_audit(ctx, state_dir))

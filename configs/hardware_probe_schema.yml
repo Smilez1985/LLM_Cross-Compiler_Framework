@@ -814,9 +814,9 @@ keys:
     sources:
       linux: >-
         installed: the kit's root step (the framework's root-owned key line, its signer files in /etc/llmcf, sshd's
-        Match block) answered root-board=installed; failed: it answered root-board=unavailable (PAIR_REASON says
-        why); skipped: the probe did not run as root (not-root), could not tell the board account (account) or found
-        no host key (no-host-keys)
+        Match block) answered root-board=installed; failed: it answered root-board=unavailable (PAIR_REASON says why),
+        or it went through in a pairing by code the framework did not confirm (not-heard); skipped: the probe did not
+        run as root (not-root), could not tell the board account (account) or found no host key (no-host-keys)
       windows: "constant skipped with PAIR_REASON windows (the Windows target port has no pairing yet)"
     normalise: "left out when the probe ran without a pairing kit or with --no-pair"
     consumers: [deploy, gui]

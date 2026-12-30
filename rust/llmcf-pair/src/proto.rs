@@ -1,4 +1,4 @@
-//! The pairing protocol, version 1 (the framework's host side is orchestrator/remote/pair_pake.py; the two must stay
+//! The pairing protocol, version 2 (the framework's host side is orchestrator/remote/pair_pake.py; the two must stay
 //! byte for byte the same):
 //!
 //! Every message is a frame: a 4-byte big-endian length, then that many bytes (at most MAX_FRAME).
@@ -9,6 +9,11 @@
 //!    or             WELCOME = board confirmation (32 bytes) || AEAD(board key, nonce 0, board facts JSON)
 //! 4. host  -> board KIT     = AEAD(host key, nonce 0, the framework's pairing content JSON)
 //! 5. board -> host  DONE    = AEAD(board key, nonce 1, {"received": true})
+//! 6. board -> host  RESULT  = AEAD(board key, nonce 2, STEP) once the board's root step ended
+//! 7. host  -> board KEPT    = AEAD(host key, nonce 1, {"paired": true or false})
+//!
+//! STEP is {"state": "installed"}, or {"state": "failed", "reason": WORD} or the same with "skipped". The framework
+//! keeps the pairing only after "installed", and the board claims none before it read {"paired": true}.
 //!
 //! SPAKE2 runs over Ed25519 with the identities ID_A (the board) and ID_B (the framework) and the 8-digit code as the
 //! password; its 32-byte key K never leaves either side. T = SHA-256(MAGIC || HELLO's message || PROOF's message) is
@@ -27,10 +32,10 @@ use sha2::{Digest, Sha256};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use std::io::{self, Read, Write};
 
-pub const MAGIC: &[u8; 12] = b"LLMCF-PAIR/1";
+pub const MAGIC: &[u8; 12] = b"LLMCF-PAIR/2";
 pub const ID_A: &[u8] = b"llmcf-pair board";
 pub const ID_B: &[u8] = b"llmcf-pair framework";
-pub const SALT: &[u8] = b"llmcf-pair/1";
+pub const SALT: &[u8] = b"llmcf-pair/2";
 pub const WRONG: &[u8] = b"WRONG";
 pub const MAX_FRAME: usize = 256 * 1024;
 const MSG_LEN: usize = 33;
@@ -171,6 +176,39 @@ impl Keys {
     }
 }
 
+/// How the board's root step ended, as the probe says it in one line: "installed", "failed WORD" or "skipped WORD".
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StepResult {
+    Installed,
+    Not { state: &'static str, reason: String },
+}
+
+impl StepResult {
+    pub fn failed(reason: &str) -> StepResult {
+        StepResult::Not { state: "failed", reason: reason.to_string() }
+    }
+
+    /// The probe's line; anything but the three forms counts as a failed step, never as an installed one.
+    pub fn parse(line: &str) -> StepResult {
+        let mut words = line.split_ascii_whitespace();
+        match (words.next(), words.next(), words.next()) {
+            (Some("installed"), None, None) => StepResult::Installed,
+            (Some(state @ ("failed" | "skipped")), Some(word), None) if plain_word(word) => {
+                let state = if state == "skipped" { "skipped" } else { "failed" };
+                StepResult::Not { state, reason: word.to_string() }
+            }
+            _ => StepResult::failed("unknown"),
+        }
+    }
+}
+
+/// A reason word as the probe's result file and the framework take it: ^[a-z][a-z-]{0,23}$.
+fn plain_word(word: &str) -> bool {
+    (1..=24).contains(&word.len())
+        && word.as_bytes()[0].is_ascii_lowercase()
+        && word.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+}
+
 /// A JSON object of at most MAX_FRAME bytes, else a protocol failure.
 pub fn json_object(bytes: &[u8]) -> Result<serde_json::Value, Failure> {
     match serde_json::from_slice::<serde_json::Value>(bytes) {
@@ -181,8 +219,12 @@ pub fn json_object(bytes: &[u8]) -> Result<serde_json::Value, Failure> {
 
 /// The board's side of one session over `stream`: proves nothing before the host proved the code, then sends
 /// `facts` (a JSON object: the probe's identity and the board's SSH host keys) and returns the host's pairing content
-/// (a JSON object) after it acknowledged it.
-pub fn board_session<S: Read + Write>(stream: &mut S, code: &str, facts: &[u8]) -> Result<serde_json::Value, Failure> {
+/// (a JSON object) after it acknowledged it, with the session's keys for board_result.
+pub fn board_session<S: Read + Write>(
+    stream: &mut S,
+    code: &str,
+    facts: &[u8],
+) -> Result<(serde_json::Value, Keys), Failure> {
     let (state, msg_a) =
         Spake2::<Ed25519Group>::start_a(&Password::new(code.as_bytes()), &Identity::new(ID_A), &Identity::new(ID_B));
     let mut hello = Vec::with_capacity(MAGIC.len() + MSG_LEN);
@@ -206,12 +248,28 @@ pub fn board_session<S: Read + Write>(stream: &mut S, code: &str, facts: &[u8]) 
     let kit = keys.open_host(0, &read_frame(stream)?)?;
     let content = json_object(&kit)?;
     write_frame(stream, &keys.seal_board(1, br#"{"received":true}"#))?;
-    Ok(content)
+    Ok((content, keys))
 }
 
-/// The framework's side of one session (the tests' stand-in for orchestrator/remote/pair_pake.py): returns the
-/// board's facts after it proved the code, having sent `content`.
-pub fn host_session<S: Read + Write>(stream: &mut S, code: &str, content: &[u8]) -> Result<serde_json::Value, Failure> {
+/// The end of the board's session: tells the host how the board's root step ended and returns whether the host keeps
+/// the pairing. A failure means that the board does not know, so no pairing may be claimed on the board.
+pub fn board_result<S: Read + Write>(stream: &mut S, keys: &Keys, result: &StepResult) -> Result<bool, Failure> {
+    let value = match result {
+        StepResult::Installed => serde_json::json!({"state": "installed"}),
+        StepResult::Not { state, reason } => serde_json::json!({"state": state, "reason": reason}),
+    };
+    write_frame(stream, &keys.seal_board(2, value.to_string().as_bytes()))?;
+    let kept = json_object(&keys.open_host(1, &read_frame(stream)?)?)?;
+    Ok(kept.get("paired") == Some(&serde_json::Value::Bool(true)))
+}
+
+/// The framework's side of one session up to the content (the tests' stand-in for orchestrator/remote/pair_pake.py):
+/// returns the board's facts after it proved the code, having sent `content`, with the session's keys for host_result.
+pub fn host_session<S: Read + Write>(
+    stream: &mut S,
+    code: &str,
+    content: &[u8],
+) -> Result<(serde_json::Value, Keys), Failure> {
     let hello = read_frame(stream)?;
     if hello.len() != MAGIC.len() + MSG_LEN || &hello[..MAGIC.len()] != MAGIC {
         return Err(Failure::Protocol("not a pairing board"));
@@ -237,7 +295,16 @@ pub fn host_session<S: Read + Write>(stream: &mut S, code: &str, content: &[u8])
     if done.get("received") != Some(&serde_json::Value::Bool(true)) {
         return Err(Failure::Protocol("the board did not take the content"));
     }
-    Ok(facts)
+    Ok((facts, keys))
+}
+
+/// The end of the framework's session (the tests' stand-in): the board's result, answered with whether the pairing is
+/// kept, which is so only after "installed".
+pub fn host_result<S: Read + Write>(stream: &mut S, keys: &Keys) -> Result<serde_json::Value, Failure> {
+    let result = json_object(&keys.open_board(2, &read_frame(stream)?)?)?;
+    let kept = result.get("state") == Some(&serde_json::Value::from("installed"));
+    write_frame(stream, &keys.seal_host(1, serde_json::json!({"paired": kept}).to_string().as_bytes()))?;
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -246,27 +313,74 @@ mod tests {
     use std::os::unix::net::UnixStream;
     use std::thread;
 
+    type Both<T, U> = (Result<T, Failure>, Result<U, Failure>);
+
+    /// Both halves of one session: the board's content and what it learnt about the pairing, the host's facts and the
+    /// result it read.
     fn run(
         board_code: &'static str,
         host_code: &'static str,
-    ) -> (Result<serde_json::Value, Failure>, Result<serde_json::Value, Failure>) {
+        step: StepResult,
+    ) -> Both<(serde_json::Value, bool), (serde_json::Value, serde_json::Value)> {
         let (mut a, mut b) = UnixStream::pair().unwrap();
-        let board = thread::spawn(move || board_session(&mut a, board_code, br#"{"host_keys":[]}"#));
-        let host = host_session(&mut b, host_code, br#"{"public_key":"ssh-ed25519 AAAA"}"#);
+        let board = thread::spawn(move || {
+            let (content, keys) = board_session(&mut a, board_code, br#"{"host_keys":[]}"#)?;
+            Ok((content, board_result(&mut a, &keys, &step)?))
+        });
+        let host = host_session(&mut b, host_code, br#"{"public_key":"ssh-ed25519 AAAA"}"#)
+            .and_then(|(facts, keys)| Ok((facts, host_result(&mut b, &keys)?)));
         drop(b);
         (board.join().unwrap(), host)
     }
 
     #[test]
     fn the_right_code_pairs_both_ways() {
-        let (board, host) = run("12345678", "12345678");
-        assert_eq!(board.unwrap()["public_key"], "ssh-ed25519 AAAA");
-        assert_eq!(host.unwrap()["host_keys"], serde_json::json!([]));
+        let (board, host) = run("12345678", "12345678", StepResult::Installed);
+        let (content, kept) = board.unwrap();
+        assert_eq!(content["public_key"], "ssh-ed25519 AAAA");
+        assert!(kept);
+        let (facts, result) = host.unwrap();
+        assert_eq!(facts["host_keys"], serde_json::json!([]));
+        assert_eq!(result, serde_json::json!({"state": "installed"}));
+    }
+
+    #[test]
+    fn a_failed_root_step_reaches_the_host_with_its_reason_and_is_not_kept() {
+        let (board, host) = run("12345678", "12345678", StepResult::failed("sshd-config"));
+        assert!(!board.unwrap().1);
+        assert_eq!(host.unwrap().1, serde_json::json!({"state": "failed", "reason": "sshd-config"}));
+    }
+
+    #[test]
+    fn a_host_that_leaves_before_the_result_keeps_nothing() {
+        let (mut a, mut b) = UnixStream::pair().unwrap();
+        let board = thread::spawn(move || {
+            let (_, keys) = board_session(&mut a, "12345678", b"{}").unwrap();
+            thread::sleep(std::time::Duration::from_millis(100));
+            board_result(&mut a, &keys, &StepResult::Installed)
+        });
+        host_session(&mut b, "12345678", b"{}").unwrap();
+        drop(b);
+        assert!(matches!(board.join().unwrap(), Err(Failure::Io(_))));
+    }
+
+    #[test]
+    fn only_the_three_forms_of_the_probe_s_line_count() {
+        assert_eq!(StepResult::parse("installed\n"), StepResult::Installed);
+        assert_eq!(StepResult::parse("failed sshd-config\n"), StepResult::failed("sshd-config"));
+        assert_eq!(
+            StepResult::parse("skipped account"),
+            StepResult::Not { state: "skipped", reason: "account".into() }
+        );
+        for odd in ["", "\n", "installed yes", "failed", "failed Not_a_word", "failed a b", "failed -x", "ok"] {
+            assert_eq!(StepResult::parse(odd), StepResult::failed("unknown"), "{odd:?}");
+        }
+        assert_eq!(StepResult::parse(&format!("failed {}", "a".repeat(25))), StepResult::failed("unknown"));
     }
 
     #[test]
     fn a_wrong_code_fails_on_both_sides() {
-        let (board, host) = run("12345678", "12345679");
+        let (board, host) = run("12345678", "12345679", StepResult::Installed);
         assert_eq!(board.unwrap_err(), Failure::WrongCode);
         assert_eq!(host.unwrap_err(), Failure::WrongCode);
     }
@@ -293,13 +407,13 @@ mod tests {
 
     #[test]
     fn the_derived_keys_and_sealed_frames_stay_the_same() {
-        // Known answers: a change of the key derivation or the nonce would break pairing with an older board.
+        // Known answers: a change of the key derivation or the nonce would break pairing with a board of this version.
         let a = Keys::derive(&[7u8; 32], &[1u8; 33], &[2u8; 33]);
         let h = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
-        assert_eq!(h(&a.host_confirmation()), "234b05f5aa37b3e7fa4dae3afb58abb453c3a41d25d9f16f150d057c5d700737");
-        assert_eq!(h(&a.board_confirmation()), "d8def5264752604257e64c6c5f67e1b4c818c3e951c29d1622b91a4bfb0d0e68");
-        assert_eq!(h(&a.seal_host(0x0102_0304_0506_0708, b"frame")), "0a73db471ff6283667f2b8115ea00be01ebeb5a2c9");
-        assert_eq!(h(&a.seal_board(5, b"frame")), "be9f9c5e75866a1c12620b9a93bf66e3a4c87b04a3");
+        assert_eq!(h(&a.host_confirmation()), "c93c94467e65c5c03cb2999e6e41d97d440d283bf4af245ec636f1829b9583ad");
+        assert_eq!(h(&a.board_confirmation()), "a78ea3897cdc92c2ce33fdf06f7daefc03afab4c8595711ea9cca178eb1562cc");
+        assert_eq!(h(&a.seal_host(0x0102_0304_0506_0708, b"frame")), "5276de1ea5261248937b57bbd0e0624a777bfea92d");
+        assert_eq!(h(&a.seal_board(5, b"frame")), "ea448c18174ae9bbc611c3465315146b60664f8aa2");
     }
 
     #[test]

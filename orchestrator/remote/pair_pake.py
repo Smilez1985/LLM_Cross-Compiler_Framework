@@ -8,7 +8,9 @@ no module an AI can reach imports this one, tests/test_pair_pake.py follows the 
 with it over TCP: the code never crosses the network, a wrong code costs one of the board's three tries, and only
 after both sides proved the code does the board send its SSH host keys and the probe's identity and the framework send
 its pairing content (its public key line, the root-owned key line and the signer files: the same rendered content the
-root step of pairing installs, gate.root_board_script). The result goes to the one end of every pairing,
+root step of pairing installs, gate.root_board_script). The session then stays open until the board says how its root
+step ended: only "installed" is a pairing, a failed or skipped step is refused with the board's reason, and a
+connection that breaks before that is no pairing. The result goes to the one end of every pairing,
 remote/pairing.py complete_pairing(), which pins the host keys: no trust-on-first-use question follows.
 
 Why the framework's side is Python (and not a host program from the same Rust crate): the framework runs on Windows,
@@ -22,7 +24,7 @@ Local links only (DESIGN: no internet relay): browse() asks only over this compu
 addresses (utils/locality.py local_links: a direct cable without router, the computer's own hotspot, a board as access
 point, a LAN) and keeps only answers from such addresses; exchange() refuses any other address before it connects.
 
-The protocol (version 1) is described in rust/llmcf-pair/src/proto.rs; the constants below are the same.
+The protocol (version 2) is described in rust/llmcf-pair/src/proto.rs; the constants below are the same.
 """
 
 import hashlib
@@ -34,16 +36,16 @@ import select
 import socket
 import struct
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 from orchestrator.utils.fields import dict_field
 
 # --- the protocol's constants (rust/llmcf-pair/src/proto.rs and mdns.rs) -----------------------------------------------
 
-MAGIC = b"LLMCF-PAIR/1"
+MAGIC = b"LLMCF-PAIR/2"
 ID_A = b"llmcf-pair board"
 ID_B = b"llmcf-pair framework"
-SALT = b"llmcf-pair/1"
+SALT = b"llmcf-pair/2"
 WRONG = b"WRONG"
 MAX_FRAME = 256 * 1024
 SERVICE = "_llmcf-pair._tcp.local"
@@ -53,6 +55,9 @@ MDNS_V6 = "ff02::fb"
 CODE_DIGITS = 8
 BROWSE_SECONDS = 3.0
 SESSION_SECONDS = 30.0
+# How long the board may take to say how its root step ended: the probe stops the step after 300 seconds and the board's
+# program waits 330 for it, so a board that is still there always answers first.
+RESULT_SECONDS = 360.0
 
 # SPAKE2 over Ed25519 as RustCrypto's spake2 0.4 (and python-spake2) define it: the group order L and the points M, N.
 _L = 2 ** 252 + 27742317777372353535851937790883648493
@@ -61,9 +66,10 @@ _N = bytes.fromhex("f04f2e7eb734b2a8f8b472eaf9c3c632576ac64aea650b496a8a20ff00e5
 
 # Why a pairing failed: wrong_code (the board's confirmation did not match: the code was wrong, the board counted the
 # try), not_local (the board's address is no local link), network (no answer, the connection broke, the board's
-# window ended or its tries were used up), protocol (the other side is no pairing board or broke the protocol), code
+# window ended or its tries were used up), no_result (the board has the content, but the connection broke before it said
+# how its root step ended: no pairing), protocol (the other side is no pairing board or broke the protocol), code
 # (the typed text is not an 8-digit code).
-KINDS = ("wrong_code", "not_local", "network", "protocol", "code")
+KINDS = ("wrong_code", "not_local", "network", "no_result", "protocol", "code")
 
 
 class PakeError(Exception):
@@ -267,10 +273,13 @@ class HostKeyFact:
 
 @dataclass(frozen=True)
 class PakeResult:
-    """What the board proved over the channel the code keyed: the probe's identity and the board's SSH host keys."""
+    """What the board proved over the channel the code keyed: the probe's identity and the board's SSH host keys, and
+    how its root step ended (`state`, one of pairing.PAIR_STATES, with the board's `reason` word unless installed)."""
     board: FoundBoard
     identity: Dict[str, Any]
     host_keys: Tuple[HostKeyFact, ...] = field(default_factory=tuple)
+    state: str = "installed"
+    reason: str = ""
 
     @property
     def fingerprints(self) -> Tuple[str, ...]:
@@ -344,12 +353,70 @@ class _Bounded:
         self._sock.sendall(data)
 
 
+class _Ending:
+    """What a Cancel closes (remote/session.py CancelToken.hold): the running exchange's connection ends at once, also
+    while it waits for the board's root step; exchange() itself closes the socket."""
+
+    def __init__(self, sock: Any):
+        self._sock = sock
+
+    def close(self) -> None:
+        self._sock.shutdown(socket.SHUT_RDWR)
+
+
+def _step_result(facts: PakeResult, value: Dict[str, Any]) -> PakeResult:
+    """`facts` with how the board's root step ended, from the board's sealed answer; PakeError for a state the
+    framework does not know. A reason that is no plain word counts as unknown."""
+    from orchestrator.remote.pairing import PAIR_STATES, REASON_RE
+    state, reason = value.get("state"), value.get("reason")
+    if state not in PAIR_STATES:
+        raise PakeError("The board did not say how its root step ended.", "protocol")
+    if state == "installed":
+        return replace(facts, state="installed", reason="")
+    return replace(facts, state=str(state),
+                   reason=reason if isinstance(reason, str) and REASON_RE.fullmatch(reason) else "unknown")
+
+
+def _await_step(raw: Any, keys: Keys, facts: PakeResult, settle: Optional[Callable[[PakeResult], None]],
+                timeout: float) -> PakeResult:
+    """The end of the session, after the board has the content: waits at most `timeout` seconds for how its root step
+    ended, lets `settle` keep or refuse the pairing and answers the board whether it is kept."""
+    sock = _Bounded(raw, timeout)
+    try:
+        result = _step_result(facts, _json_object(keys.open_board(2, read_frame(sock))))
+    except (OSError, struct.error) as e:
+        raise PakeError(e.__class__.__name__, "no_result") from None
+    except PakeError as e:
+        if e.kind != "network":
+            raise
+        raise PakeError(str(e), "no_result") from None
+    kept = False
+    try:
+        if settle is not None:
+            settle(result)
+        kept = result.state == "installed"
+    finally:
+        # a board that no longer listens claims no pairing and asks the person to pair again; one that is kept stays
+        try:
+            write_frame(_Bounded(raw, SESSION_SECONDS), keys.seal_host(1, json.dumps({"paired": kept}).encode("ascii")))
+        except OSError:
+            pass
+    return result
+
+
 def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: float = SESSION_SECONDS,
-             allow_loopback: bool = False, connect: Optional[Callable[[FoundBoard, float], Any]] = None) -> PakeResult:
-    """Runs the pairing with `board` (protocol version 1): SPAKE2 with the person's `code`, the board's confirmation
+             result_timeout: float = RESULT_SECONDS, allow_loopback: bool = False,
+             connect: Optional[Callable[[FoundBoard, float], Any]] = None,
+             settle: Optional[Callable[[PakeResult], None]] = None,
+             on_session: Optional[Callable[[Any], None]] = None) -> PakeResult:
+    """Runs the pairing with `board` (protocol version 2): SPAKE2 with the person's `code`, the board's confirmation
     checked before anything of it is read, then `content` (the framework's pairing content, a JSON object) sealed to
-    the board. Returns the board's proven facts; PakeError with its kind otherwise. Only a board on a local link
-    (`allow_loopback`: the tests' loopback-as-link mode); `connect` is the tests' stand-in for the TCP connection."""
+    the board, all within `timeout` seconds; then the wait for how the board's root step ended, at most
+    `result_timeout` seconds. `settle` gets the result and keeps the pairing, or raises when it is refused: only when
+    it returned for an installed step does the board hear that the pairing is kept. Returns the board's proven facts
+    with that result; PakeError with its kind otherwise. `on_session` gets what ends the session when it is closed (the
+    GUI's Cancel). Only a board on a local link (`allow_loopback`: the tests'
+    loopback-as-link mode); `connect` is the tests' stand-in for the TCP connection."""
     code = normal_code(code)
     if not _address_allowed(board.address, allow_loopback):
         raise PakeError("The board's address is not on a local link; pairing by code works only over a cable, the "
@@ -360,6 +427,8 @@ def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: 
         raise PakeError(f"The board does not answer on its pairing port ({e.__class__.__name__}).",
                         "network") from None
     raw, sock = sock, _Bounded(sock, timeout)
+    if on_session is not None:
+        on_session(_Ending(raw))
     try:
         hello = read_frame(sock)
         if len(hello) != len(MAGIC) + 33 or hello[:len(MAGIC)] != MAGIC:
@@ -378,7 +447,7 @@ def exchange(board: FoundBoard, code: str, content: Dict[str, Any], *, timeout: 
         done = _json_object(keys.open_board(1, read_frame(sock)))
         if done.get("received") is not True:
             raise PakeError("The board did not take the pairing content.", "protocol")
-        return _facts(board, facts)
+        return _await_step(raw, keys, _facts(board, facts), settle, result_timeout)
     except (OSError, struct.error) as e:
         raise PakeError(f"The connection to the board broke ({e.__class__.__name__}).", "network") from None
     finally:
@@ -618,7 +687,7 @@ PAKE_OFFER_HOURS = 1
 def pairing_result(result: "PakeResult", nonce: str, tier: str = "root") -> Any:
     """The remote/pairing.py PairingResult of what the board proved: the host keys' fingerprints RECOMPUTED here from
     the key lines the board sent (never its own fingerprint strings), one per key family (the first of each), the
-    offer's `nonce`, the way pake and the key tier the root step gives (root)."""
+    offer's `nonce`, the way pake, the key tier the root step gives (root) and how that step ended."""
     from orchestrator.remote.pairing import PairingResult
     from orchestrator.remote.trust import FAMILY_ORDER, KeyTextError, fingerprint, key_family, parse_public_key
     found: Dict[str, str] = {}
@@ -631,7 +700,7 @@ def pairing_result(result: "PakeResult", nonce: str, tier: str = "root") -> Any:
         if family and family not in found:
             found[family] = fingerprint(key)
     keys = tuple((f, found[f]) for f in FAMILY_ORDER if f in found)
-    return PairingResult(state="installed", nonce=nonce, host_keys=keys, way="pake", tier=tier)
+    return PairingResult(state=result.state, reason=result.reason, nonce=nonce, host_keys=keys, way="pake", tier=tier)
 
 
 @dataclass(frozen=True)
@@ -645,12 +714,15 @@ class PairedByCode:
 
 def pair_by_code(board: FoundBoard, code: str, content: Dict[str, Any], *, state_dir: Any, via: str = "cli",
                  audit: Any = None, ssh_port: int = 22, allow_loopback: bool = False,
-                 connect: Optional[Callable[[FoundBoard, float], Any]] = None) -> PairedByCode:
+                 connect: Optional[Callable[[FoundBoard, float], Any]] = None,
+                 on_session: Optional[Callable[[Any], None]] = None) -> PairedByCode:
     """The person's pairing by code, end to end, through the one pairing core (remote/pairing.py): a pairing offer of
     the way pake first (create_offer: the session's record, single use, audited; PairingRefused no-key without the
     framework's signer), its nonce sent with the framework's pairing `content` (pairing_content), the exchange with
-    the code the person typed, then complete_pairing() with a PairingResult of the host keys the board proved
-    (pairing_result: fingerprints recomputed from the key lines). The board's SSH address (FoundBoard.ssh_host, with
+    the code the person typed, then, once the board said how its root step ended, complete_pairing() with a
+    PairingResult of the host keys the board proved (pairing_result: fingerprints recomputed from the key lines). A
+    step that did not go through is refused there with the board's reason, nothing is pinned, and an earlier pairing
+    of the board stays as it was. The board's SSH address (FoundBoard.ssh_host, with
     the SSH port of the probe's identity) is kept with the pin. Only the person's channels call this (`via` cli or
     gui), through runtime/device/person_steps.pair_by_code. PakeError when the exchange fails, PairingRefused when the
     core refuses."""
@@ -661,16 +733,23 @@ def pair_by_code(board: FoundBoard, code: str, content: Dict[str, Any], *, state
                                  signers=content.get("signers", ""), pem=content.get("signing_key_pem", ""), via=via,
                                  audit=audit, actor=via, way="pake", ttl_hours=PAKE_OFFER_HOURS)
     sent = dict(content, nonce=offer.nonce)
-    result = exchange(board, code, sent, allow_loopback=allow_loopback, connect=connect)
-    port = result.identity.get("ssh_port", ssh_port)
-    port = port if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536 else ssh_port
-    done = pairing.complete_pairing(state_dir, pairing_result(result, offer.nonce), via=via, audit=audit, actor=via,
-                                    label=board.label[:64], address=Endpoint(board.ssh_host, port).store_form)
-    return PairedByCode(result=result, done=done, offer=offer)
+    done: List[pairing.PairingDone] = []
+
+    def settle(result: PakeResult) -> None:
+        port = result.identity.get("ssh_port", ssh_port)
+        port = port if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536 else ssh_port
+        done.append(pairing.complete_pairing(state_dir, pairing_result(result, offer.nonce), via=via, audit=audit,
+                                             actor=via, label=board.label[:64],
+                                             address=Endpoint(board.ssh_host, port).store_form))
+
+    result = exchange(board, code, sent, allow_loopback=allow_loopback, connect=connect, settle=settle,
+                      on_session=on_session)
+    return PairedByCode(result=result, done=done[0], offer=offer)
 
 
 __all__ = ["BROWSE_SECONDS", "CODE_DIGITS", "CONTENT_FORMAT", "FoundBoard", "HostKeyFact", "KINDS", "Keys", "MAGIC",
-           "PAKE_OFFER_HOURS", "PairedByCode", "PakeError", "PakeResult", "SERVICE", "Spake2B", "boards_in", "browse",
+           "PAKE_OFFER_HOURS", "PairedByCode", "PakeError", "PakeResult",
+           "RESULT_SECONDS", "SERVICE", "Spake2B", "boards_in", "browse",
            "exchange", "normal_code", "pair_by_code", "pairing_content", "pairing_result", "parse_answer",
            "password_scalar", "query_packet",
            "read_frame", "write_frame"]
