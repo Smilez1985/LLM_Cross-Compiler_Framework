@@ -5833,6 +5833,39 @@ Settled while it was built, under the same mandate:
 
 Now in: [SSH, host keys and the remote package](#ssh-host-keys-and-the-remote-package) and the [roadmap](ROADMAP.md)
 
+### Round 168
+
+<a id="decision-round-168"></a>
+Decided 2026-12-30 by the assistant under the maintainer's mandate, before it was built: how `scripts/uninstall.sh`
+removes the installation itself, as the roadmap row asks for. Read from the code before: the script removes the service
+at once, also when everything else is to stay; `install.sh` writes down every file it copied, so what a person added is
+known exactly and need not be guessed; the installation can serve several persons; the menu entry and `~/.llm-framework`
+belong to one person each.
+
+- **One question for the installation, first.** The script shows the folder with everything in it and its sizes, the
+  launcher, the menu entry, the group, who else uses it and which of its programs still run. "No" is the default, and
+  then everything of it stays, the service included. Only after a yes come the service, the account and the packages
+  with their questions as before.
+- **What is not the installer's.** Files in the folder that `install.sh` did not copy or make are named. When there are
+  some, the question has four answers, as on Windows: back up and remove, keep them and remove the rest, remove
+  everything, or cancel, which is the default. The backup goes to a new folder in the person's home that only they can
+  read; when it does not succeed, nothing is removed.
+- **What goes with it without a further question,** because it is useless alone: the launcher, when it starts this
+  installation, and the menu entry of the person who called sudo, when the framework wrote it. A file of the same name
+  from elsewhere stays.
+- **The person's folder `~/.llm-framework`** has a question of its own, also when the installation stays: keep (the
+  default), move aside to a backup folder, or delete for good, after a list with sizes. Only the folder of the person
+  who called sudo is offered; those of others are never opened. What happens in a person's home is done with that
+  person's rights, never with root's, so a link there cannot lead the removal elsewhere.
+- **The group `llmcf`** goes last: the person is taken out, and the group is removed only when nobody is left in it and
+  no account has it as its main group. Otherwise the script says who is left.
+- **The installation under the old name** gets the same question on its own, never together with the new one.
+- **Never touched:** a folder that is a link or a git checkout, the data in `/var/lib/llmcf`, images and containers of
+  the container engine, folders the person chose in the settings. The script names what stays.
+- **What did not go is said**, with the path and how to remove it by hand, and the exit code is then 1.
+
+Now in: [Installer, platforms and dependencies](#installer-platforms-and-dependencies) and the [roadmap](ROADMAP.md)
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

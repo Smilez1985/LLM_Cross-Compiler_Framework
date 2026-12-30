@@ -6248,6 +6248,41 @@ Beim Bau unter demselben Mandat festgelegt:
 Jetzt in: [SSH, Host-Schlüssel und das Paket remote](#ssh-host-schlüssel-und-das-paket-remote) und die
 [Roadmap](ROADMAP_DE.md)
 
+### Runde 168
+
+<a id="decision-round-168"></a>
+Entschieden am 2026-12-30 vom Assistenten unter dem Mandat des Maintainers, vor dem Bau: wie `scripts/uninstall.sh` die
+Installation selbst entfernt, wie es die Roadmap-Zeile verlangt. Vorher im Code nachgelesen: Das Skript entfernt den
+Dienst sofort, auch wenn alles andere bleiben soll; `install.sh` schreibt jede Datei auf, die es kopiert hat, also ist
+genau bekannt und muss nicht geraten werden, was eine Person dazugelegt hat; die Installation kann mehreren Personen
+dienen; der Menüeintrag und `~/.llm-framework` gehören je einer Person.
+
+- **Eine Frage für die Installation, zuerst.** Das Skript zeigt den Ordner mit allem darin und den Größen, den Starter,
+  den Menüeintrag, die Gruppe, wer sie noch nutzt und welche ihrer Programme noch laufen. „Nein“ ist die Vorgabe, und
+  dann bleibt alles davon, auch der Dienst. Erst nach einem Ja kommen der Dienst, das Konto und die Pakete mit ihren
+  Fragen wie bisher.
+- **Was nicht vom Installer ist.** Dateien im Ordner, die `install.sh` weder kopiert noch angelegt hat, werden genannt.
+  Gibt es welche, hat die Frage vier Antworten wie unter Windows: sichern und entfernen, behalten und den Rest
+  entfernen, alles entfernen oder abbrechen, und das ist die Vorgabe. Die Sicherung geht in einen neuen Ordner im Home
+  der Person, den nur sie lesen kann; gelingt sie nicht, wird nichts entfernt.
+- **Was ohne weitere Frage mitgeht,** weil es allein nutzlos ist: der Starter, wenn er diese Installation startet, und
+  der Menüeintrag der Person, die sudo aufgerufen hat, wenn das Framework ihn geschrieben hat. Eine Datei gleichen
+  Namens von anderswo bleibt.
+- **Der Ordner der Person `~/.llm-framework`** hat eine eigene Frage, auch wenn die Installation bleibt: behalten (die
+  Vorgabe), in einen Sicherungsordner beiseitelegen oder endgültig löschen, nach einer Liste mit Größen. Angeboten wird
+  nur der Ordner der Person, die sudo aufgerufen hat; die der anderen werden nie geöffnet. Was im Home einer Person
+  geschieht, geschieht mit den Rechten dieser Person, nie mit denen von root, damit ein Link dort das Entfernen nicht
+  anderswohin führt.
+- **Die Gruppe `llmcf`** kommt zuletzt: Die Person wird herausgenommen, und die Gruppe wird nur entfernt, wenn niemand
+  mehr darin ist und kein Konto sie als Hauptgruppe hat. Sonst sagt das Skript, wer noch darin ist.
+- **Die Installation unter dem alten Namen** bekommt dieselbe Frage für sich, nie zusammen mit der neuen.
+- **Nie angefasst:** ein Ordner, der ein Link oder ein git-Checkout ist, die Daten in `/var/lib/llmcf`, Images und
+  Container der Container-Engine, Ordner, die die Person in den Einstellungen gewählt hat. Das Skript nennt, was bleibt.
+- **Was nicht wegging, wird gesagt**, mit dem Pfad und wie es von Hand geht, und der Exit-Code ist dann 1.
+
+Jetzt in: [Installer, Plattformen und Abhängigkeiten](#installer-plattformen-und-abhängigkeiten) und die
+[Roadmap](ROADMAP_DE.md)
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für
