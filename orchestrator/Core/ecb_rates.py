@@ -176,10 +176,10 @@ def user_agent() -> str:
 def _download(url: str) -> bytes:
     from orchestrator.utils.download import DownloadError, PinnedDownloader
     try:
-        return PinnedDownloader().get_bytes(url, MAX_BYTES, "the ECB's reference rates",
+        return PinnedDownloader().get_bytes(url, MAX_BYTES, say("buildplan.dl.what.rates"),
                                             headers={"User-Agent": user_agent(), "Accept": "text/csv"})
     except DownloadError as e:
-        raise RatesError(str(e), getattr(e, "retry_after", None)) from None
+        raise RatesError(said_of(e), getattr(e, "retry_after", None)) from None
 
 
 def rates_for(state_dir: Path, currencies: Iterable[str], *, config: Any = None, refresh: bool = False,

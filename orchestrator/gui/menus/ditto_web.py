@@ -57,7 +57,7 @@ MACHINE_ONLY: Dict[str, str] = {
 
 def open_web(window: Any) -> Any:
     """Ditto > Web Search... (the same window again on a second click, what is set read again)."""
-    from orchestrator.gui.plain import plain_box
+    from orchestrator.gui.plain import error_text, plain_box
     existing = getattr(window, "ditto_web_window", None)
     try:
         if existing is None:
@@ -67,7 +67,7 @@ def open_web(window: Any) -> Any:
         else:
             existing.refresh()
     except Exception as e:  # noqa: BLE001 - plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("websearch.title"), str(e))
+        plain_box(window, "critical", ui_text("websearch.title"), error_text(e))
         return None
     existing.show()
     existing.raise_()

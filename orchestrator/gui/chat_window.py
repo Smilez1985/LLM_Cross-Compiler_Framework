@@ -22,6 +22,7 @@ from PySide6.QtCore import QThread, Signal
 
 from orchestrator.Core.ditto_manager import DittoError
 from orchestrator.gui.chat_panel.panel import ChatPanel
+from orchestrator.gui.plain import error_text
 from orchestrator.gui.sign_in import catalog_text
 from orchestrator.llm.auth.signin import access_text
 from orchestrator.utils.helpers import redact_secrets
@@ -59,7 +60,7 @@ class ChatWorker(QThread):
             self.failed.emit(in_language(said_of(e), None))
         except Exception as e:  # a bug, not a provider problem: keep the details in the log
             logger.error(f"Chat turn failed: {e}", exc_info=True)
-            self.failed.emit(ui_text("chat.unexpected", reason=redact_secrets(str(e))))
+            self.failed.emit(ui_text("chat.unexpected", reason=redact_secrets(error_text(e))))
 
 
 def describe_access(ditto, translate=None) -> str:

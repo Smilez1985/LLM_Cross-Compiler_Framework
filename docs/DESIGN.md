@@ -6011,6 +6011,14 @@ Settled while the sentences of Ditto's local server were built, under the same m
 - **A test compares every sentence with its text:** the key exists in both languages and gets exactly the values its
   text names.
 
+Settled while the sentences of build plans and downloads were built, under the same mandate:
+
+- **Every window reads an error through one function** (`error_text` in `orchestrator/gui/plain.py`, or `one_line` for
+  a single line): `str(error)` gives the English sentence and forgets its key, so a test refuses it in the windows'
+  code. An error the core still raises as plain English text appears as it is, until its own part is built.
+- **What the framework writes into files stays English:** the reasons in a plan's record, in a target's files and in a
+  build log.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

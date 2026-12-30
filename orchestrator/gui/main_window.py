@@ -40,7 +40,7 @@ from orchestrator.gui.dialogs import HealingConfirmDialog, ToolPermissionsDialog
 from orchestrator.gui.wizards import ModuleCreationWizard
 from orchestrator.gui.builder_tab import BuilderTab
 from orchestrator.gui.chat_window import ChatWindow
-from orchestrator.gui.plain import ask, button_text, notify, one_line, plain_box, plain_tooltip
+from orchestrator.gui.plain import ask, button_text, error_text, notify, one_line, plain_box, plain_tooltip
 from orchestrator.gui.shared_records import EVERY, SharedRecords
 from orchestrator.gui.sign_in import STORAGE_CHOICE_CODES, UserConfigSnapshot, choose_storage_at_start, error_text
 from orchestrator.gui.deployment_window import DeploymentWindow
@@ -786,7 +786,7 @@ class MainOrchestrator(QMainWindow):
         try:
             KnowledgeSnapshotsDialog(self.framework.config.user_state_dir, self, framework=self.framework).exec()
         except Exception as e:  # e.g. no per-user folder; the error's text is shown as plain text (SEC-M2)
-            plain_box(self, "critical", ui_text("win.snapshots.title"), str(e))
+            plain_box(self, "critical", ui_text("win.snapshots.title"), error_text(e))
 
     def _add_trash_action(self, menu):
         """File > Trash...: what deletions moved to the trash; only the person restores or empties it."""
@@ -803,7 +803,7 @@ class MainOrchestrator(QMainWindow):
             # once the person's data moved into llmcf-store, its own trash of the person is offered too
             TrashDialog(Trash.for_framework(self.framework), self, service=service_trash(self.framework)).exec()
         except Exception as e:  # e.g. no per-user folder; plain text (SEC-M2)
-            plain_box(self, "critical", ui_text("win.trash.title"), str(e))
+            plain_box(self, "critical", ui_text("win.trash.title"), error_text(e))
 
     def _add_output_folder_action(self, menu):
         """File > Output Folder...: where finished models are saved (eighth round, answer 3); set once by the person,
@@ -824,7 +824,7 @@ class MainOrchestrator(QMainWindow):
             folder = set_output_folder(self.framework, chosen)
         except DestinationRefused as e:
             plain_box(self, "warning", ui_text("win.output.title"),
-                      ui_text("output.refused", reason=f"{e} {e.next}".strip()))
+                      ui_text("output.refused", reason=f"{error_text(e)} {e.next}".strip()))
             return
         except OSError:
             plain_box(self, "warning", ui_text("win.output.title"), ui_text("output.not_saved"))
@@ -843,7 +843,7 @@ class MainOrchestrator(QMainWindow):
         try:
             free_framework_images(self, self.framework)
         except Exception as e:  # plain text (SEC-M2)
-            plain_box(self, "critical", ui_text("win.images.title"), str(e))
+            plain_box(self, "critical", ui_text("win.images.title"), error_text(e))
 
     def _open_tool_sets(self):
         """Ditto > Tool Sets...: File > Settings... at Ditto > Tool sets (`llm-cli tools sets`)."""

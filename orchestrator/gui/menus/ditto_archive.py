@@ -72,7 +72,7 @@ MACHINE_ONLY: Dict[str, str] = {
 
 def open_archive(window: Any) -> Any:
     """Ditto > Ditto's Archive... (the same window again on a second click, the archive read again)."""
-    from orchestrator.gui.plain import plain_box
+    from orchestrator.gui.plain import error_text, plain_box
     existing = getattr(window, "ditto_archive_window", None)
     try:
         if existing is None:
@@ -82,7 +82,7 @@ def open_archive(window: Any) -> Any:
         else:
             existing.refresh()
     except Exception as e:  # noqa: BLE001 - e.g. no archive; plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("archive.title"), str(e))
+        plain_box(window, "critical", ui_text("archive.title"), error_text(e))
         return None
     existing.show()
     existing.raise_()

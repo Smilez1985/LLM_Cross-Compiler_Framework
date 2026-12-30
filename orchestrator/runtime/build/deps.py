@@ -41,6 +41,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 from orchestrator.runtime.build.recipe import DEPENDENCY_OF_OPTION
 from orchestrator.utils.helpers import hash_stream, sha256_file
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import said_of, say
 
 CACHE_FOLDER = "build-deps"          # below the framework's cache folder
 PINS_FILE = "pins.json"
@@ -88,17 +89,17 @@ DEPENDENCIES: Mapping[str, Dependency] = {
     "BORINGSSL": Dependency(
         "BORINGSSL", "LLAMA_BUILD_BORINGSSL", "git", "https://boringssl.googlesource.com/boringssl",
         "0.20260929.0", "vendor/cpp-httplib/CMakeLists.txt:44-59 (BORINGSSL_GIT, BORINGSSL_VERSION)",
-        "BoringSSL, the TLS library llama-server can be built with", size_estimate=80 * 1024 ** 2),
+        say("buildplan.dep.what.boringssl"), size_estimate=80 * 1024 ** 2),
     "LIBRESSL": Dependency(
         "LIBRESSL", "LLAMA_BUILD_LIBRESSL", "archive",
         "https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/libressl-4.3.2.tar.gz", "4.3.2",
         "vendor/cpp-httplib/CMakeLists.txt:85-102 (LIBRESSL_VERSION, URL)",
-        "LibreSSL, the TLS library llama-server can be built with", size_estimate=40 * 1024 ** 2),
+        say("buildplan.dep.what.libressl"), size_estimate=40 * 1024 ** 2),
     "KLEIDIAI": Dependency(
         "KLEIDIAI", "GGML_CPU_KLEIDIAI", "archive",
         "https://github.com/ARM-software/kleidiai/releases/download/v1.24.0/kleidiai-v1.24.0-src.tar.gz", "v1.24.0",
         "ggml/src/ggml-cpu/CMakeLists.txt:648-662 (KLEIDIAI_COMMIT_TAG, KLEIDIAI_DOWNLOAD_URL, URL_HASH MD5)",
-        "KleidiAI, Arm's optimized CPU kernels", declared_hash="md5:2f02ebe29573d45813e671eb304f2a00",
+        say("buildplan.dep.what.kleidiai"), declared_hash="md5:2f02ebe29573d45813e671eb304f2a00",
         size_estimate=20 * 1024 ** 2),
 }
 
@@ -160,14 +161,14 @@ class Fetcher:
         git = self._git or Git()
         local = url.startswith("file://") or "://" not in url
         if local and not self.allow_local:
-            raise DependencyError(f"{url} is not an https address; a dependency comes from where llama.cpp names it")
+            raise DependencyError(say("buildplan.dep.no_https", url=url))
         if not local and not url.startswith("https://"):
-            raise DependencyError("a dependency is fetched over https only")
+            raise DependencyError(say("buildplan.dep.https_only"))
         git(["clone", "--depth", "1", "--branch", ref, "--", url, str(dest)], allow_file=local,
             timeout=3600 if not local else LOCAL_TIMEOUT)
         commit = git(["rev-parse", "HEAD"], cwd=dest).stdout.strip()
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
-            raise DependencyError("the fetched source has no valid commit")
+            raise DependencyError(say("buildplan.dep.commit"))
         return commit
 
     def download(self, url: str, max_bytes: int) -> bytes:
@@ -175,15 +176,15 @@ class Fetcher:
             import requests
             r = (self._session or requests).get(url, timeout=30)
             if r.status_code != 200:
-                raise DependencyError(f"the download failed: HTTP {r.status_code}")
+                raise DependencyError(say("buildplan.dep.http", status=r.status_code))
             if len(r.content) > max_bytes:
-                raise DependencyError("the archive is larger than the cap; refusing it")
+                raise DependencyError(say("buildplan.dep.too_big"))
             return r.content
         from orchestrator.utils.download import DownloadError, PinnedDownloader
         try:
             return PinnedDownloader(self._session).get_bytes(url, max_bytes, url.rsplit("/", 1)[-1])
         except DownloadError as e:
-            raise DependencyError(str(e)) from None
+            raise DependencyError(said_of(e)) from None
 
 
 def _extract(data: bytes, dest: Path) -> None:
@@ -197,19 +198,19 @@ def _extract(data: bytes, dest: Path) -> None:
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:*") as tar:
             for member in tar.getmembers():   # the plain reasons; safe_extract_tar refuses these and more
                 if member.issym() or member.islnk() or member.isdev():
-                    raise DependencyError(f"the archive holds a link or device ({member.name}); refusing it")
+                    raise DependencyError(say("buildplan.dep.link", name=member.name))
                 parts = Path(member.name).parts
                 if member.name.startswith(("/", "\\")) or ".." in parts:
-                    raise DependencyError(f"the archive holds a path outside its folder ({member.name}); refusing it")
+                    raise DependencyError(say("buildplan.dep.outside", name=member.name))
             try:
                 safe_extract_tar(tar, staging, links=False)
             except UnsafeArchive as e:
-                raise DependencyError(f"the archive holds a member that is not allowed ({e}); refusing it") from None
+                raise DependencyError(say("buildplan.dep.member", why=said_of(e))) from None
         entries = list(staging.iterdir())
         top = entries[0] if len(entries) == 1 and entries[0].is_dir() else staging
         os.replace(top, dest)
     except (tarfile.TarError, OSError) as e:
-        raise DependencyError(f"the archive could not be unpacked ({type(e).__name__})") from None
+        raise DependencyError(say("buildplan.dep.unpack", error=type(e).__name__)) from None
     finally:
         from orchestrator.utils.atomic import remove_tree
         remove_tree(staging)  # members may be read-only: rmtree(ignore_errors=True) kept them on Windows
@@ -266,7 +267,7 @@ class DependencyCache:
 
     def folder(self, dep: Dependency) -> Path:
         if not _SAFE_NAME.fullmatch(dep.name) or not _SAFE_REF.fullmatch(dep.ref):
-            raise DependencyError("a dependency's name or pin is not a plain word")
+            raise DependencyError(say("buildplan.dep.name"))
         return self.root / dep.name / dep.ref
 
     # --- what is here ---
@@ -308,16 +309,12 @@ class DependencyCache:
         if entry is None:
             raise DependencyMissing(self.missing_text(dep))
         if tree_sha256(entry.path) != entry.sha256:
-            raise DependencyError(f"{dep.what} in the dependency cache does not match the sha256 recorded when it was "
-                                  "fetched; it is not used. Delete it in the build dependencies list and fetch it "
-                                  "again.")
+            raise DependencyError(say("buildplan.dep.changed", what=dep.what))
         return entry
 
     def missing_text(self, dep: Dependency) -> str:
-        return (f"The module needs {dep.what} ({dep.source}, {('tag' if dep.kind == 'git' else 'version')} "
-                f"{dep.ref}), which is not in the dependency cache, and offline mode is on, so nothing is downloaded. "
-                "Fetch it while online: switch offline mode off and fetch it in the build dependencies window, or "
-                "start this build once online; then build again.")
+        return say("buildplan.dep.missing_tag" if dep.kind == "git" else "buildplan.dep.missing_version",
+                   what=dep.what, source=dep.source, version=dep.ref)
 
     # --- fetching ---
     def ensure(self, dep: Dependency, *, offline: bool, owner: str = "", progress: Optional[Callable] = None) -> Entry:
@@ -352,31 +349,28 @@ class DependencyCache:
             src = work / "src"
             commit, archive_sha = "", ""
             if progress:
-                progress(f"Fetching {dep.what} ({dep.source}, {dep.ref}) before the build...")
+                progress(say("buildplan.dep.fetching", what=dep.what, source=dep.source, version=dep.ref))
             if dep.kind == "git":
                 commit = self.fetcher.git_clone(dep.source, dep.ref, src)
                 # git keeps its objects read-only: on Windows shutil.rmtree(ignore_errors=True) left .git in place
                 # without a word, and its files went into the sha256 and the cache
                 remove_tree(src / ".git")
                 if (src / ".git").exists():
-                    raise DependencyError(f"the git metadata of {dep.what} could not be removed; it was not kept.")
+                    raise DependencyError(say("buildplan.dep.git", what=dep.what))
             elif dep.kind == "archive":
                 data = self.fetcher.download(dep.source, MAX_ARCHIVE_BYTES)
                 algo, _, want = dep.declared_hash.partition(":")
                 if algo and hashlib.new(algo, data).hexdigest() != want.lower():
-                    raise DependencyError(f"{dep.what} does not have the {algo.upper()} the pinned llama.cpp declares; "
-                                          "it was not kept.")
+                    raise DependencyError(say("buildplan.dep.declared", what=dep.what, algo=algo.upper()))
                 archive_sha = hashlib.sha256(data).hexdigest()
                 _extract(data, src)
             else:
-                raise DependencyError(f"unknown dependency kind {dep.kind!r}")
+                raise DependencyError(say("buildplan.dep.kind", kind=repr(dep.kind)))
             digest = tree_sha256(src)
             pins = self._pins()
             known = pins.get(self._key(dep))
             if isinstance(known, dict) and known.get("sha256") and known["sha256"] != digest:
-                raise DependencyError(f"{dep.what} ({dep.ref}) is not what was fetched before: its sha256 differs from "
-                                      "the one recorded on the first fetch, so the source changed under the same pin. "
-                                      "It was not kept.")
+                raise DependencyError(say("buildplan.dep.other", what=dep.what, version=dep.ref))
             if target.exists():
                 remove_tree(target)
             target.mkdir(parents=True)
@@ -391,7 +385,7 @@ class DependencyCache:
                 rid = ""
             entry = self.entry(dep)
             if entry is None:   # the folder and its pin were just written; gone again means another process removed it
-                raise DependencyError(f"{dep.what} was fetched but is no longer in the cache; run the build again.")
+                raise DependencyError(say("buildplan.dep.gone", what=dep.what))
             return entry
         finally:
             remove_tree(work)
@@ -412,10 +406,10 @@ class DependencyCache:
         """One line for the question and the AI's facts: what, source, pin, size (no path)."""
         entry = self.entry(dep)
         if entry is not None:
-            return (f"{dep.what}: {dep.source}, {dep.ref}, in the dependency cache ({entry.size_bytes} bytes, sha256 "
-                    f"{entry.sha256[:16]}...)")
-        return (f"{dep.what}: fetched before the build from {dep.source}, {dep.ref}, about "
-                f"{dep.size_estimate // 1024 ** 2} MB (estimate)")
+            return (say("buildplan.dep.here", what=dep.what, source=dep.source, version=dep.ref, size=entry.size_bytes,
+                        sha=entry.sha256[:16]))
+        return (say("buildplan.dep.first", what=dep.what, source=dep.source, version=dep.ref,
+                    mb=dep.size_estimate // 1024 ** 2))
 
     # --- deletion (Core/deletion.py) ---
     def deletion_plan(self):
@@ -436,12 +430,12 @@ class DependencyCache:
         from orchestrator.utils.atomic import remove_tree
         accepted = require_person(accepted)
         if not is_person(accepted.actor):
-            raise PermissionError("Only the person deletes build dependencies, in the GUI or at a terminal.")
+            raise PermissionError(say("buildplan.dep.person"))
         require_same(accepted, same_items(self.deletion_plan(), accepted.plan), "the list of build dependencies")
         if accepted.mode == "trash" and trash is None:
-            raise RuntimeError("The trash is not available; nothing was deleted.")
+            raise RuntimeError(say("buildplan.dep.no_trash"))
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise RuntimeError("The audit log is not available, so nothing was deleted.")
+            raise RuntimeError(say("buildplan.dep.no_audit"))
         names = [i.speaking_name for i in accepted.plan.items]
         try:
             audit.record(accepted.actor, "build_deps", "framework", "person", "started", approved=True,
@@ -450,7 +444,7 @@ class DependencyCache:
                                 + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("buildplan.dep.audit_failed")) from None
         result = DeletionResult()
         pins = self._pins()
         for item in accepted.plan.items:

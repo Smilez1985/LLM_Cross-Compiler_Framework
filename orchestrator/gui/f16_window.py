@@ -10,7 +10,7 @@ from typing import Any, Optional
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
-from orchestrator.gui.plain import plain_box
+from orchestrator.gui.plain import error_text, plain_box
 from orchestrator.utils.localization import ui_text
 
 
@@ -83,7 +83,7 @@ class F16IntermediatesDialog(QDialog):
                                        audit=getattr(self.framework, "audit", None)
                                        or getattr(getattr(self.framework, "tool_registry", None), "audit", None))
         except (PlanChanged, PermissionError, RuntimeError) as e:
-            plain_box(self, "warning", ui_text("bld.f16.title"), str(e))
+            plain_box(self, "warning", ui_text("bld.f16.title"), error_text(e))
             return None
         self.reload()
         self.status.setText(ui_text("bld.f16.deleted", count=len(result.done)))

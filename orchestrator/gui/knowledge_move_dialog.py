@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.Core.deletion import size_text
+from orchestrator.gui.plain import error_text
 from orchestrator.utils.localization import current_language, ui_text
 
 KEEP = "keep"
@@ -81,7 +82,7 @@ def delete_old_copy(parent: Optional[QWidget], framework: Any, lang: Optional[st
         plain_box(parent, "warning", title, ui_text("deletion.changed", lang))
         return False
     except (PermissionError, RuntimeError) as e:
-        plain_box(parent, "warning", title, ui_text("deletion.failed", lang, reason=one_line(str(e))))
+        plain_box(parent, "warning", title, ui_text("deletion.failed", lang, reason=one_line(e)))
         return False
     done = "deletion.done.trash" if accepted.mode == "trash" else "deletion.done.permanent"
     lines = [ui_text(done, lang, name=one_line(name)) for name in result.deleted]
@@ -282,7 +283,7 @@ class KnowledgeMoveDialog(QDialog):
                     step, flow.phase_text(phase, done, total)))
             except Exception as e:  # noqa: BLE001 - the window must hear of every end
                 told = (move_flow.NoMove, vault_move_flow.VaultMoveFailed, records_move_flow.RecordsMoveFailed)
-                reason = str(e) if isinstance(e, told) else type(e).__name__
+                reason = error_text(e) if isinstance(e, told) else type(e).__name__
                 lines.append(ui_text(f"{what}.move.failed", lang, reason=one_line(reason)))
                 return None
             count = records_move_flow.moved_count(found) if what == RECORDS else found.get("count", 0)
@@ -316,7 +317,7 @@ class KnowledgeMoveDialog(QDialog):
                     if marker.get("settings_carried"):
                         lines.append(ui_text("move.settings", lang, files=marker["settings_carried"]))
             except Exception as e:  # noqa: BLE001 - the window must hear of every end (MoveFailed, NoMove, ...)
-                reason = str(e) if isinstance(e, (KnowledgeBaseError, move_flow.NoMove)) else type(e).__name__
+                reason = error_text(e) if isinstance(e, (KnowledgeBaseError, move_flow.NoMove)) else type(e).__name__
                 lines.append(ui_text("move.failed", lang, reason=one_line(reason)))
                 return None
             for name, way in chosen:
@@ -324,7 +325,7 @@ class KnowledgeMoveDialog(QDialog):
                     found = move_flow.move_old_snapshot(framework, name, way, "gui", report)
                     lines.append(ui_text("move.snapshot.done", lang, name=name, moved_as=found.get("moved_as") or name))
                 except Exception as e:  # noqa: BLE001 - each snapshot on its own; the others still move
-                    reason = str(e) if isinstance(e, (KnowledgeBaseError, ValueError, PermissionError,
+                    reason = error_text(e) if isinstance(e, (KnowledgeBaseError, ValueError, PermissionError,
                                                       move_flow.NoMove)) else type(e).__name__
                     lines.append(ui_text("move.snapshot.failed", lang, name=name, reason=one_line(reason)))
             return marker

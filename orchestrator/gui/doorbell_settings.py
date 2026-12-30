@@ -85,7 +85,7 @@ class DoorbellSettings(QWidget):
                                          "mqtt_topic_prefix": self.edit_prefix.text() or "llmcf",
                                          "mqtt_ca_file": self.edit_ca.text()})
         except (DoorbellRefused, OSError) as e:
-            self.lbl_result.setText(one_line(str(e)))
+            self.lbl_result.setText(one_line(e))
             return False
         if self.edit_password.text():
             from orchestrator.Core.secret_entries import store_secret

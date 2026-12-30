@@ -26,7 +26,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit, QPlainTextEdit,
                                QPushButton, QSpinBox, QVBoxLayout)
 
-from orchestrator.gui.plain import button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
 
 LEVELS = ("info", "warning", "error", "debug", "trace")   # the CLI's --level choices, the default first
@@ -182,7 +182,8 @@ class FrameworkLogWindow(QDialog):
         try:
             set_part_level(self.config, self.txt_part_level_part.text().strip(), level)
         except (OSError, ValueError) as e:
-            plain_box(self, "warning", self._t("logs.part_level"), self._t("logs.part_level.failed", reason=str(e)))
+            plain_box(self, "warning", self._t("logs.part_level"),
+                      self._t("logs.part_level.failed", reason=error_text(e)))
             return False
         self._show_part_levels()
         return True
@@ -260,7 +261,8 @@ class FrameworkLogWindow(QDialog):
             framework_log.export(entries, path, "json" if path.suffix.lower() == ".json" else "text")
         except (OSError, ValueError) as e:
             plain_box(self, "warning", self._t("logs.export.title"),
-                      self._t("logs.export.failed", path=str(path), reason=getattr(e, "strerror", None) or str(e)))
+                      self._t("logs.export.failed", path=str(path),
+                              reason=getattr(e, "strerror", None) or error_text(e)))
             return None
         problem = one_line(found.problem)
         self.lbl_log_status.setText(self._t("logs.export.done", n=len(entries), path=str(path))

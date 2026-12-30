@@ -36,6 +36,7 @@ from orchestrator.runtime.build import ggml_cpu_options as _cpu_options
 from orchestrator.runtime.build import projects as _projects
 from orchestrator.runtime.catalog import BuildBase, CudaToolkit, RuntimeCatalog, version_key, version_tuple
 from orchestrator.runtime.profile import HardwareProfile
+from orchestrator.utils.said import Said, joined, said_of, say
 
 RECIPE_VERSION = 4  # bump when the same inputs give different options: every build ID changes with it
 # 2: Linux Clang builds use OpenMP only with a usable libomp; ARM CPU variants need a compiler that knows +sme;
@@ -232,25 +233,25 @@ class ToolchainInfo:
 
     def __post_init__(self) -> None:
         if self.host_os not in _SUPPORTED_OS:
-            raise PlanError(f"build host OS {self.host_os!r} is not supported (linux, windows, macos)")
+            raise PlanError(say("buildplan.host_os", os=repr(self.host_os)))
         if self.host_arch not in _SUPPORTED_ARCH:
-            raise PlanError(f"build host architecture {self.host_arch!r} is not supported (x86_64, arm64)")
+            raise PlanError(say("buildplan.host_arch", arch=repr(self.host_arch)))
         if self.compiler is not None and not _RE_TOOL.fullmatch(self.compiler):
-            raise PlanError("compiler must look like gcc-13.3.0 or clang-19.1.5")
+            raise PlanError(say("buildplan.form.compiler"))
         for name in ("cmake", "msvc", "cuda", "glslc", "rocm"):
             value = getattr(self, name)
             if value is not None and not _RE_VERSION.fullmatch(value):
-                raise PlanError(f"{name} must be a dotted version number")
+                raise PlanError(say("buildplan.form.version", name=name))
         if self.base_image is not None and not _RE_IMAGE.fullmatch(self.base_image):
-            raise PlanError("base_image is not an image reference")
+            raise PlanError(say("buildplan.form.image"))
         if self.cuda_image is not None and not re.fullmatch(r"^[a-z0-9][a-z0-9._-]{0,63}$", self.cuda_image):
-            raise PlanError("cuda_image is not an image id of the catalog")
+            raise PlanError(say("buildplan.form.cuda_image"))
         if self.base_libc not in ("glibc", "musl"):
-            raise PlanError("base_libc must be glibc or musl")
+            raise PlanError(say("buildplan.form.libc"))
         if self.native_expansion is not None and not _RE_NATIVE.fullmatch(self.native_expansion):
-            raise PlanError("native_expansion contains unexpected characters")
+            raise PlanError(say("buildplan.form.native"))
         if self.openmp not in (None, True, False):
-            raise PlanError("openmp must be true, false or unset")
+            raise PlanError(say("buildplan.form.openmp"))
 
     @classmethod
     def from_profile(cls, profile: HardwareProfile, **overrides: Any) -> "ToolchainInfo":
@@ -354,19 +355,19 @@ class BuildPlan:
         PlanError. The build ID is taken as written; build_id_of(plan.id_inputs()) tells whether it fits."""
         def mapping(value: Any, what: str) -> Mapping[str, Any]:
             if not isinstance(value, Mapping):
-                raise PlanError(f"{what} is not a mapping")
+                raise PlanError(say("buildplan.read.mapping", what=what))
             return value
 
         def text(value: Any, what: str) -> str:
             if not isinstance(value, str):
-                raise PlanError(f"{what} is not text")
+                raise PlanError(say("buildplan.read.text", what=what))
             return value
 
         if not isinstance(data, Mapping):
-            raise PlanError("the plan is not a mapping")
+            raise PlanError(say("buildplan.read.plan"))
         raw_steps = data.get("steps")
         if not isinstance(raw_steps, list) or not 1 <= len(raw_steps) <= 4:
-            raise PlanError("the plan has no build steps")
+            raise PlanError(say("buildplan.read.steps"))
         steps = []
         for raw in raw_steps:
             raw = mapping(raw, "a build step")
@@ -374,10 +375,10 @@ class BuildPlan:
             pairs = tuple(sorted((text(k, "an option name"), text(v, "an option value")) for k, v in options.items()))
             for name, value in pairs:
                 if not _RE_OPTION_NAME.fullmatch(name) or not _RE_OPTION_VALUE.fullmatch(value):
-                    raise PlanError(f"option {name[:64]!r} has unexpected characters")
+                    raise PlanError(say("buildplan.read.option", name=repr(name[:64])))
             targets = raw.get("targets")
             if not isinstance(targets, list) or not all(isinstance(t, str) for t in targets):
-                raise PlanError("the targets of a build step are not a list of names")
+                raise PlanError(say("buildplan.read.targets"))
             toolchain_file = raw.get("toolchain_file")
             if toolchain_file is not None:
                 text(toolchain_file, "the toolchain file")
@@ -391,19 +392,19 @@ class BuildPlan:
             text(target.get(key), f"target.{key}")
         recipe_version = data.get("recipe_version")
         if not isinstance(recipe_version, int) or isinstance(recipe_version, bool):
-            raise PlanError("recipe_version is not a number")
+            raise PlanError(say("buildplan.read.version"))
         notes = data.get("notes") or []
         if not isinstance(notes, list):
-            raise PlanError("notes is not a list")
+            raise PlanError(say("buildplan.read.notes"))
         features = mapping(data.get("cpu_features") or {}, "cpu_features")  # absent in plans before 3.3.0
         used = features.get("used") or []
         unusable = features.get("unusable") or []
         if not isinstance(used, list) or not all(isinstance(u, str) and _RE_FEATURE.fullmatch(u) for u in used):
-            raise PlanError("cpu_features.used is not a list of feature names")
+            raise PlanError(say("buildplan.read.used"))
         if not isinstance(unusable, list) or not all(
                 isinstance(u, Mapping) and isinstance(u.get("feature"), str) and _RE_FEATURE.fullmatch(u["feature"])
                 and isinstance(u.get("reason"), str) for u in unusable):
-            raise PlanError("cpu_features.unusable is not a list of features with their reason")
+            raise PlanError(say("buildplan.read.unusable"))
         return cls(recipe_version=recipe_version, purpose=text(data.get("purpose"), "purpose"),
                    placement=text(data.get("placement"), "placement"), backend=text(data.get("backend"), "backend"),
                    source=dict(source), target={"libc": None, **target},
@@ -436,19 +437,19 @@ def refused_option(name: str, value: Optional[str]) -> Optional[str]:
     subprocesses (LLAMA_SUBPROCESS other than OFF, decision D22). The one rule: check_download_options applies it to
     a plan, the module generator to the CMake flags of a target module (module_generator.download_flag_problems)."""
     if name in NEVER_SET:
-        return f"{name} must never be set: {NEVER_SET[name]}"
+        return say("buildplan.option.never", name=name, why=NEVER_SET[name])
     if SCRIPT_VARIABLE_RE.match(name):
-        return f"{name} makes CMake run a CMake script, which can set any option"
+        return say("buildplan.option.script", name=name)
     if name in DOWNLOAD_OPTIONS_OFF and value != "OFF":
-        return f"{name} must be OFF on every build: {DOWNLOAD_OPTIONS_OFF[name]}"
+        return say("buildplan.option.off", name=name, why=DOWNLOAD_OPTIONS_OFF[name])
     if name in WHISPER_DOWNLOAD_OPTIONS_OFF and value != "OFF":
-        return f"{name} must be OFF on every build: {WHISPER_DOWNLOAD_OPTIONS_OFF[name]}"
+        return say("buildplan.option.off", name=name, why=WHISPER_DOWNLOAD_OPTIONS_OFF[name])
     if name in DEPRECATED_DOWNLOAD_OPTIONS and value != "OFF":
-        return f"{name} must be OFF on every build: {DEPRECATED_DOWNLOAD_OPTIONS[name]}"
+        return say("buildplan.option.off", name=name, why=DEPRECATED_DOWNLOAD_OPTIONS[name])
     if name == "FETCHCONTENT_FULLY_DISCONNECTED" and value != "ON":
-        return "FETCHCONTENT_FULLY_DISCONNECTED must be ON on every build"
+        return say("buildplan.option.fetch")
     if name == "LLAMA_SUBPROCESS" and value != "OFF":
-        return "LLAMA_SUBPROCESS must be OFF on every build (decision D22)"
+        return say("buildplan.option.subprocess")
     return None
 
 
@@ -607,7 +608,7 @@ def _d_verdict(words: Tuple[str, ...], context: str, prefetched: Sequence[str]) 
         return FlagVerdict(word, words, "refused", f"{name} downloads at configure time and is never set",
                            "download", name)
     if SCRIPT_VARIABLE_RE.match(name):
-        return FlagVerdict(word, words, "refused", f"{name} makes CMake run a CMake script, which can set any option",
+        return FlagVerdict(word, words, "refused", say("buildplan.option.script", name=name),
                            "download", name)
     if context == "call":
         problem = None if (dependency and dependency in prefetched) else refused_option(name, value)
@@ -713,27 +714,26 @@ def unplanned_features(profile: HardwareProfile) -> str:
                 found.append(f"{value} ({row.name}={value})")
         elif _flag(profile, row.probe_key) == "ON":
             found.append(f"{_cpu_options.feature_label(row.probe_key)} ({row.name}: {row.flag})")
-    return f"; the probe found these CPU features: {', '.join(found)}" if found else ""
+    return ", ".join(found)
 
 
 def _target_of(profile: HardwareProfile, purpose: str, placement: str, toolchain: ToolchainInfo) -> _Target:
     os_name, arch = profile.os, profile.arch
     if os_name not in _SUPPORTED_OS:
-        raise PlanError(f"the recipe has no plan for OS {os_name!r} yet (supported: linux, windows, macos); "
-                        "a build on the device itself is not offered for it either")
+        raise PlanError(say("buildplan.no_os", os=repr(os_name)))
     if arch not in _SUPPORTED_ARCH:
-        raise PlanError(f"the recipe has no plan for architecture {arch!r} yet (supported: x86_64, arm64)"
-                        + unplanned_features(profile))
+        features = unplanned_features(profile)
+        raise PlanError(say("buildplan.no_arch_features", arch=repr(arch), features=features) if features else
+                        say("buildplan.no_arch", arch=repr(arch)))
     if purpose == "host-tools" and placement == "container":
         # The tools run inside the target's toolchain image (a Linux container) on this machine's CPU.
         return _Target("linux", arch, toolchain.base_libc, None)
     libc = profile.libc
     libc_version = profile.libc_version
     if libc is not None and libc not in _LIBC_OF_OS[os_name]:
-        raise PlanError(f"the recipe has no plan for C library {libc!r} on {os_name} yet "
-                        f"(supported: {', '.join(_LIBC_OF_OS[os_name])})")
+        raise PlanError(say("buildplan.no_libc", libc=repr(libc), os=os_name, known=', '.join(_LIBC_OF_OS[os_name])))
     if libc_version is not None and not _RE_LIBC_VERSION.fullmatch(libc_version):
-        raise PlanError("LIBC_VERSION is not a version number")
+        raise PlanError(say("buildplan.libc_version"))
     return _Target(os_name, arch, libc, libc_version)
 
 
@@ -742,31 +742,28 @@ def _check_placement(target: _Target, purpose: str, placement: str, toolchain: T
     machine = f"{target.os}/{target.arch}"
     if placement in ("native", "on-device"):
         if (toolchain.host_os, toolchain.host_arch) != (target.os, target.arch):
-            raise PlanError(f"a {placement} build runs on the machine itself, but the build host is {host} and the "
-                            f"profile describes {machine}")
+            raise PlanError(say("buildplan.place.native", placement=placement, host=host, machine=machine))
         return
     if placement == "container":
         if target.os != "linux":
-            raise PlanError("container builds produce Linux binaries; this profile describes " + machine)
+            raise PlanError(say("buildplan.place.container", machine=machine))
         if target.arch != toolchain.host_arch:
-            raise PlanError(f"a container build runs on the build host ({host}); for {machine} use a cross build")
+            raise PlanError(say("buildplan.place.cross", host=host, machine=machine))
         if purpose != "host-tools" and toolchain.host_os != "linux":
-            raise PlanError("the host runtime from a container build runs on Linux only; on "
-                            f"{toolchain.host_os} build it natively")
+            raise PlanError(say("buildplan.place.linux_only", os=toolchain.host_os))
         if purpose == "device-runtime":
-            raise PlanError("a device runtime is built natively on the device or as a cross build")
+            raise PlanError(say("buildplan.place.device"))
         return
     # cross: built on the build host for another machine
     if purpose != "device-runtime":
-        raise PlanError("a cross build is for another machine: purpose device-runtime")
+        raise PlanError(say("buildplan.place.other"))
     if target.os == "linux":
         return  # in the builder container, on any host that runs Linux containers
     if target.os == "windows":
         if toolchain.host_os != "windows" or toolchain.host_arch != target.arch:
-            raise PlanError("Windows binaries are built on Windows: build on that PC (native) or on another "
-                            f"Windows PC with the same architecture ({target.arch}) and import the build")
+            raise PlanError(say("buildplan.place.windows", arch=target.arch))
         return
-    raise PlanError(f"{target.os} binaries are only built on the machine itself (placement native)")
+    raise PlanError(say("buildplan.place.itself", os=target.os))
 
 
 def _leaves_userland(target: _Target, purpose: str, placement: str) -> bool:
@@ -785,7 +782,7 @@ def _nvidia_caps(profile: HardwareProfile) -> List[str]:
         cap = gpu.get("COMPUTE_CAP")
         if cap is not None:
             if not _RE_COMPUTE_CAP.fullmatch(cap):
-                raise PlanError("a GPU<n>_COMPUTE_CAP value is not major.minor")
+                raise PlanError(say("buildplan.cap_form"))
             caps.append(cap)
     return sorted(set(caps), key=version_key)
 
@@ -798,8 +795,7 @@ def _missing_caps(profile: HardwareProfile) -> List[str]:
 
 
 def _missing_caps_message(missing: Sequence[str]) -> str:
-    return (f"CUDA needs the compute capability of every NVIDIA GPU, and {', '.join(missing)} is missing: probe the "
-            "machine again with the NVIDIA driver loaded")
+    return (say("buildplan.cuda.caps", names=', '.join(missing)))
 
 
 def _vulkan_worthy(gpu: Mapping[str, str]) -> bool:
@@ -819,15 +815,15 @@ def choose_backend(profile: HardwareProfile, *, purpose: str, placement: str, ca
     Vulkan for GPUs where it beats the CPU, else the CPU. ROCm only when asked for; Vulkan on boards only after
     llama-bench showed it beats the CPU build (D8); conversion tools are CPU builds."""
     if purpose == "host-tools":
-        return "cpu", "conversion tools are CPU builds"
+        return "cpu", say("buildplan.why.tools")
     target = _target_of(profile, purpose, placement, toolchain)
     if target.os == "macos" and target.arch == "arm64" and profile.flag("METAL") != "OFF":
-        return "metal", "Apple Silicon: Metal"
-    notes = []
+        return "metal", say("buildplan.why.metal")
+    notes: List[str] = []
     if any(g.get("VENDOR") == "nvidia" for g in profile.gpus()):
         missing = _missing_caps(profile)
         if placement == "cross":
-            notes.append("CUDA cross builds are not offered")
+            notes.append(say("buildplan.why.no_cuda_cross"))
         elif missing:
             notes.append(_missing_caps_message(missing))
         else:
@@ -836,17 +832,17 @@ def choose_backend(profile: HardwareProfile, *, purpose: str, placement: str, ca
                 toolkit, why = choose_cuda_toolkit(profile, catalog, toolchain, placement=placement,
                                                    target_os=target.os, base=base)
             except PlanError as e:
-                toolkit, why = None, [str(e)]
+                toolkit, why = None, [said_of(e)]
             if toolkit is not None:
                 update = driver_update_note(why)
-                return "cuda", (f"NVIDIA GPU(s), compute {', '.join(_nvidia_caps(profile))}: CUDA {toolkit.version}"
-                                + (f"; {update}" if update else ""))
-            notes.append("no pinned CUDA toolkit fits: " + "; ".join(why))
+                chosen = say("buildplan.why.cuda", caps=", ".join(_nvidia_caps(profile)), version=toolkit.version)
+                return "cuda", joined([chosen, update], by="semicolon") if update else chosen
+            notes.append(say("buildplan.why.no_toolkit", why=joined(why, by="semicolon")))
     if profile.flag("VULKAN") == "ON" and any(_vulkan_worthy(g) for g in profile.gpus()):
-        return "vulkan", "; ".join(notes + ["a GPU on which the Vulkan build beats the CPU"])
+        return "vulkan", joined(notes + [say("buildplan.why.vulkan")], by="semicolon")
     if any(g.get("VENDOR") == "arm" for g in profile.gpus()):
-        notes.append("Vulkan on Mali only after llama-bench shows it beats the CPU build (decision D8)")
-    return "cpu", "; ".join(notes + ["CPU build"])
+        notes.append(say("buildplan.why.mali"))
+    return "cpu", joined(notes + [say("buildplan.why.cpu")], by="semicolon")
 
 
 # --- CUDA toolkit ------------------------------------------------------------------------------------------------
@@ -863,16 +859,15 @@ def _in_range(version: str, bounds: Tuple[str, str], parts: int) -> bool:
     return lo <= v <= hi
 
 
-DRIVER_TOO_OLD = "is newer than the driver supports"
+DRIVER_TOO_OLD = "buildplan.cuda.driver"   # the key of the reason that names the driver (utils/said.py)
 
 
 def driver_update_note(skipped: Sequence[str]) -> Optional[str]:
     """What the person is told when `choose_cuda_toolkit` left a newer toolkit out because of the NVIDIA driver (the
     reasons it returns): the first such reason and that a driver update unlocks it; None when no toolkit was left out
     for that. Without it an older toolkit would be used quietly."""
-    from orchestrator.runtime.hardware import DRIVER_UPDATE_HINT
-    reason = next((r for r in skipped if DRIVER_TOO_OLD in r), None)
-    return None if reason is None else f"{reason.split(';')[0]}: {DRIVER_UPDATE_HINT}"
+    reason = next((r for r in skipped if isinstance(r, Said) and r.key == DRIVER_TOO_OLD), None)
+    return None if reason is None else say("buildplan.cuda.update", **reason.values)
 
 
 def cuda_toolkit_problems(toolkit: CudaToolkit, profile: HardwareProfile, catalog: RuntimeCatalog, *,
@@ -883,42 +878,41 @@ def cuda_toolkit_problems(toolkit: CudaToolkit, profile: HardwareProfile, catalo
     problems = []
     arch = profile.arch or ""
     if _cuda_platform(target_os, arch) not in toolkit.platforms:
-        problems.append(f"CUDA {toolkit.version} has no {target_os}/{arch} archives")
+        problems.append(say("buildplan.cuda.archives", version=toolkit.version, os=target_os, arch=arch))
     if target_os == "linux" and profile.libc not in (None, "glibc"):
-        other = "musl" if profile.libc == "musl" else "this machine's C library"  # no raw probe text in messages
-        problems.append(f"NVIDIA's CUDA toolkit is built for glibc, not {other} (decision 8: the build follows the "
-                        "machine's C library)")
+        other = "musl" if profile.libc == "musl" else say("buildplan.cuda.this_libc")  # no raw probe text in messages
+        problems.append(say("buildplan.cuda.glibc", other=other))
     missing = _missing_caps(profile)
     if missing:
         problems.append(_missing_caps_message(missing))
     cuda_max = profile.get("NVIDIA_DRIVER_CUDA_MAX")
     if cuda_max is None:
-        problems.append("the driver's CUDA version is unknown (NVIDIA_DRIVER_CUDA_MAX): probe again with the NVIDIA "
-                        "driver loaded")
+        problems.append(say("buildplan.cuda.unknown"))
     elif not _RE_CUDA_MAX.fullmatch(cuda_max):
-        problems.append("NVIDIA_DRIVER_CUDA_MAX is not a version")
+        problems.append(say("buildplan.cuda.max_form"))
     elif version_key(toolkit.major_minor) > version_key(cuda_max):
-        problems.append(f"CUDA {toolkit.version} {DRIVER_TOO_OLD} (CUDA {cuda_max}); a newer driver allows it")
+        problems.append(say(DRIVER_TOO_OLD, version=toolkit.version, max=cuda_max))
     for cap in _nvidia_caps(profile):
         if not version_key(toolkit.compute_caps.min) <= version_key(cap) <= version_key(toolkit.compute_caps.max):
-            problems.append(f"CUDA {toolkit.version} supports compute capability {toolkit.compute_caps.min} to "
-                            f"{toolkit.compute_caps.max}, not {cap}")
+            problems.append(say("buildplan.cuda.cap", version=toolkit.version, min=toolkit.compute_caps.min,
+                                max=toolkit.compute_caps.max, cap=cap))
     if target_os == "windows":
         bounds = toolkit.host_compilers.msvc
         if msvc and bounds and not _in_range(msvc, bounds, 2):
-            problems.append(f"CUDA {toolkit.version} accepts MSVC {bounds[0]} to {bounds[1]}, not {msvc}")
+            problems.append(say("buildplan.cuda.msvc", version=toolkit.version, min=bounds[0], max=bounds[1],
+                                there=msvc))
     elif host_compiler is not None:
         family, version = host_compiler
         bounds = getattr(toolkit.host_compilers, family, None) if family in ("gcc", "clang") else None
         if bounds and not _in_range(version, bounds, 1):
-            problems.append(f"CUDA {toolkit.version} accepts {family} {bounds[0]} to {bounds[1]}, not {version}")
+            problems.append(say("buildplan.cuda.compiler", version=toolkit.version, compiler=family, min=bounds[0],
+                                max=bounds[1], there=version))
     if cmake and catalog.cuda:
         have = version_tuple(cmake)
         if have is None:
-            problems.append(f"the CMake version {cmake!r} cannot be read; CUDA builds need CMake "
-                            f"{catalog.cuda.cmake_min} or newer")
+            problems.append(say("buildplan.cuda.cmake_unread", there=repr(cmake), needed=catalog.cuda.cmake_min))
         elif have < version_key(catalog.cuda.cmake_min):
-            problems.append(f"CUDA builds need CMake {catalog.cuda.cmake_min} or newer, not {cmake}")
+            problems.append(say("buildplan.cuda.cmake", needed=catalog.cuda.cmake_min, there=cmake))
     return problems
 
 
@@ -934,20 +928,20 @@ def choose_cuda_toolkit(profile: HardwareProfile, catalog: RuntimeCatalog, toolc
     """The newest pinned toolkit that meets all four constraints, and the reasons the newer ones were skipped. A
     toolkit named by the toolchain (found or provisioned) must be a pinned one and must fit."""
     if catalog.cuda is None or not catalog.cuda.toolkits:
-        return None, ["the catalog lists no CUDA toolkit"]
+        return None, [say("buildplan.cuda.none")]
     target_os = target_os or profile.os or ""
     compiler = _host_compiler(toolchain, base)
     wanted = toolchain.cuda
     if toolchain.cuda_image:
         image = next((i for i in catalog.cuda.prebuilt_images if i.id == toolchain.cuda_image), None)
         if image is None:
-            return None, [f"prebuilt CUDA image {toolchain.cuda_image!r} is not in the catalog"]
+            return None, [say("buildplan.cuda.no_image", image=repr(toolchain.cuda_image))]
         wanted = image.cuda
     candidates = sorted(catalog.cuda.toolkits, key=lambda t: version_key(t.version), reverse=True)
     if wanted is not None:
         candidates = [t for t in candidates if t.version == wanted]
         if not candidates:
-            return None, [f"CUDA {wanted} is not a pinned toolkit of the catalog"]
+            return None, [say("buildplan.cuda.unpinned", version=wanted)]
     skipped: List[str] = []
     for toolkit in candidates:
         problems = cuda_toolkit_problems(toolkit, profile, catalog, target_os=target_os, host_compiler=compiler,
@@ -964,24 +958,23 @@ def choose_build_base(catalog: RuntimeCatalog, libc: Optional[str], libc_version
     """The builder base for a Linux target: the newest base whose C library (glibc or musl) is not newer than the
     target's. A target without LIBC_VERSION, or with an older C library than every base, is refused."""
     if libc is None:
-        raise PlanError("the profile has no LIBC: probe the machine again before a build for it")
+        raise PlanError(say("buildplan.base.no_libc"))
     bases = [b for b in catalog.build_bases if b.libc == libc and not b.opt_in]
     if not bases:
-        raise PlanError(f"the catalog has no builder base for {libc}")
+        raise PlanError(say("buildplan.base.none", libc=libc))
     bases.sort(key=lambda b: version_key(b.libc_version), reverse=True)
     if libc_version is None:
         # Required for glibc and musl alike (design 2.4, 3.10): a binary linked against a newer musl can need symbols
         # an older one lacks, so the newest base is no safe guess.
-        raise PlanError(f"the profile has no LIBC_VERSION; the builder base must not have a newer {libc} than the "
-                        "machine: probe it again before a build for it")
+        raise PlanError(say("buildplan.base.no_version", libc=libc))
     wanted = version_tuple(libc_version)
     if wanted is None:
-        raise PlanError(f"the profile's LIBC_VERSION {libc_version!r} is not a version: probe the machine again")
+        raise PlanError(say("buildplan.base.version_form", version=repr(libc_version)))
     fitting = [b for b in bases if version_key(b.libc_version) <= wanted]
     if not fitting:
         oldest = bases[-1]
-        raise PlanError(f"{libc} {libc_version} on the machine is older than every builder base (oldest: "
-                        f"{oldest.id} with {oldest.libc_version}); upgrade its OS or build on the device itself")
+        raise PlanError(say("buildplan.base.too_old", libc=libc, version=libc_version, base=oldest.id,
+                            oldest=oldest.libc_version))
     return fitting[0]
 
 
@@ -996,17 +989,22 @@ def _base_for(target: _Target, purpose: str, placement: str, catalog: RuntimeCat
 
 # --- options ----------------------------------------------------------------------------------------------------
 
+def _sme_compilers() -> str:
+    """The compilers that know +sme, for a sentence: "GCC 14 or Clang 18" (SME_COMPILER_MIN)."""
+    return say("buildplan.either", first=f"GCC {'.'.join(map(str, SME_COMPILER_MIN['gcc']))}",
+               second=f"Clang {'.'.join(map(str, SME_COMPILER_MIN['clang']))}")
+
+
 def sme_problem(compiler: Optional[Tuple[str, Optional[str]]]) -> Optional[str]:
     """Why the compiler (family, version) cannot build +sme, None when it can (SME_COMPILER_MIN: GCC 14, Clang 18)."""
     family, version = compiler if compiler is not None else ("", None)
     minimum = SME_COMPILER_MIN.get(family)
-    need = (f"GCC {'.'.join(map(str, SME_COMPILER_MIN['gcc']))} or Clang "
-            f"{'.'.join(map(str, SME_COMPILER_MIN['clang']))}")
+    need = _sme_compilers()
     if minimum is None or version is None:
-        return f"compiler too old or not known: +sme needs {need}, and the build's compiler version is not known"
+        return say("buildplan.sme.unknown", needed=need)
     if (version_tuple(version) or (0,))[:len(minimum)] < minimum:
         name = "GCC" if family == "gcc" else "Clang"
-        return f"compiler too old: +sme needs {need}, and the build compiles with {name} {version}"
+        return say("buildplan.sme.old", needed=need, compiler=name, version=version)
     return None
 
 
@@ -1031,7 +1029,7 @@ def arm_plan(profile: HardwareProfile, compiler: Optional[Tuple[str, Optional[st
         base = ARM_NEEDS.get(key)
         if base and base not in planned:
             unusable.append({"feature": _cpu_options.feature_label(key),
-                             "reason": f"builds on {_cpu_options.feature_label(base)}, which the build does not use"})
+                             "reason": say("buildplan.builds_on", base=_cpu_options.feature_label(base))})
             continue
         problem = sme_problem(compiler) if tag == "sme" else None
         if problem:
@@ -1093,19 +1091,15 @@ def _check_arm_variants(compiler: Optional[Tuple[str, Optional[str]]], base: Opt
     """Upstream's ARM CPU variants include armv9.2-a+sme: a compiler known to be too old for it is refused."""
     family, version = compiler if compiler is not None else ("", None)
     minimum = SME_COMPILER_MIN.get(family)
-    need = (f"GCC {'.'.join(map(str, SME_COMPILER_MIN['gcc']))} or Clang "
-            f"{'.'.join(map(str, SME_COMPILER_MIN['clang']))}")
+    need = _sme_compilers()
     if minimum is None or version is None:
-        notes.append(f"upstream's ARM CPU variants include armv9.2-a+sme, which needs {need}; the compiler version is "
-                     "not known (unverified)")
+        notes.append(say("buildplan.note.arm_unknown", needed=need))
         return
     if (version_tuple(version) or (0,))[:len(minimum)] < minimum:
-        where = f"the builder base {base.id} has" if base is not None else "the build machine has"
+        where = say("buildplan.where.base", base=base.id) if base is not None else \
+            say("buildplan.where.machine")
         name = "GCC" if family == "gcc" else "Clang"
-        raise PlanError(f"the probe could not tell this machine's CPU features, so all of upstream's ARM CPU variants "
-                        f"would be built, and they include armv9.2-a+sme, which needs {need}; {where} {name} "
-                        f"{version}. Probe the machine again with hardware_probe.py or hardware_probe.sh (both read "
-                        "its CPU features), and the build uses exactly those")
+        raise PlanError(say("buildplan.arm_variants", needed=need, where=where, compiler=name, version=version))
 
 
 def avx512_missing(cpu_flags: Sequence[str]) -> List[str]:
@@ -1125,22 +1119,19 @@ def _x86_options(profile: HardwareProfile, notes: List[str],
     missing = avx512_missing(profile.items_of("CPU_FLAGS_ALL")) if state["SUPPORTS_AVX512"] else []
     if missing:
         state["SUPPORTS_AVX512"] = False
-        notes.append(f"SUPPORTS_AVX512 is ON, but GGML_AVX512 also compiles for {', '.join(missing)}, which the "
-                     "probe's CPU flags do not name (a Xeon Phi has AVX-512 F without BW, VL and DQ; a probe without "
-                     "CPU flags cannot tell): the AVX2 plan, no AVX-512")
-        dropped.append({"feature": "AVX512", "reason": f"GGML_AVX512 also compiles for {', '.join(missing)}, which "
-                                                       "the probe's CPU flags do not name"})
+        notes.append(say("buildplan.note.avx512", names=', '.join(missing)))
+        dropped.append({"feature": "AVX512", "reason": say("buildplan.avx512_reason", names=', '.join(missing))})
     for key in X86_FEATURES:  # dependents follow their base (in table order, so chains resolve)
         base = _X86_NEEDS.get(key)
         if base and state[key] and not state[base]:
             state[key] = False
-            notes.append(f"{key} is ON without {base} in the probe; not used")
+            notes.append(say("buildplan.note.without", name=key, base=base))
             dropped.append({"feature": _cpu_options.feature_label(key),
-                            "reason": f"builds on {_cpu_options.feature_label(base)}, which the build does not use"})
+                            "reason": say("buildplan.builds_on", base=_cpu_options.feature_label(base))})
     options = {X86_FEATURES[k]: ("ON" if on else "OFF") for k, on in state.items()}
     flags = [f for opt, opt_flags in _X86_FLAGS.items() if options[opt] == "ON" for f in opt_flags]  # ggml order
     if state["SUPPORTS_AVX512"]:
-        notes.append("GGML_AVX512 also enables AVX-512 CD, VL, DQ and BW (every AVX-512 CPU since Skylake-X)")
+        notes.append(say("buildplan.note.avx512_more"))
     return options, flags
 
 
@@ -1267,9 +1258,9 @@ def _gfx_targets(profile: HardwareProfile) -> List[str]:
             continue
         gfx = gpu.get("GFX_TARGET")
         if gfx is None:
-            raise PlanError(f"GPU{n}_GFX_TARGET is missing: the HIP build needs the gfx target of every AMD GPU")
+            raise PlanError(say("buildplan.gfx.missing", gpu=n))
         if not _RE_GFX.fullmatch(gfx):
-            raise PlanError(f"GPU{n}_GFX_TARGET is not a gfx target")
+            raise PlanError(say("buildplan.gfx.form", gpu=n))
         targets.append(gfx)
     return sorted(set(targets))
 
@@ -1292,41 +1283,40 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
     the same CPU plan of the probe; a whisper.cpp plan names its project in plan.source["project"] and its build ID
     covers it."""
     if purpose not in PURPOSES:
-        raise PlanError(f"purpose must be one of {', '.join(PURPOSES)}")
+        raise PlanError(say("buildplan.arg.purpose", known=', '.join(PURPOSES)))
     if placement not in PLACEMENTS:
-        raise PlanError(f"placement must be one of {', '.join(PLACEMENTS)}")
+        raise PlanError(say("buildplan.arg.placement", known=', '.join(PLACEMENTS)))
     if backend not in BACKENDS:
-        raise PlanError(f"backend must be one of {', '.join(BACKENDS)}")
+        raise PlanError(say("buildplan.arg.backend", known=', '.join(BACKENDS)))
     if not isinstance(profile, HardwareProfile):
-        raise PlanError("expected a parsed HardwareProfile")
+        raise PlanError(say("buildplan.arg.profile"))
     try:
         proj = _projects.project(project)
     except _projects.ProjectError as e:
-        raise PlanError(str(e)) from None
+        raise PlanError(said_of(e)) from None
     whisper = proj.name == _projects.WHISPER_CPP
     if whisper and (purpose not in proj.targets or placement != "cross" or backend not in ("auto", "cpu")):
-        raise PlanError("whisper.cpp is built for a board only: purpose device-runtime, a cross build, the CPU")
+        raise PlanError(say("buildplan.whisper"))
     source = _projects.pin_of(catalog, proj.name)
     if source is None:
-        raise PlanError(f"configs/llama_runtime.yml has no {proj.name.replace('.', '_')}.source: there is no pinned "
-                        "commit to build")
+        raise PlanError(say("buildplan.no_pin", project=proj.name.replace('.', '_')))
 
     notes: List[str] = []
     target = _target_of(profile, purpose, placement, toolchain)
     _check_placement(target, purpose, placement, toolchain)
     if toolchain.cuda_image and placement in ("native", "on-device"):
-        raise PlanError("a prebuilt NVIDIA image is only used for container builds")
+        raise PlanError(say("buildplan.cuda.container_only"))
     if profile.needs_reprobe and placement == "cross":
-        notes.append("the profile is converted or incomplete; probe the machine again for a tuned build")
+        notes.append(say("buildplan.note.reprobe"))
 
     if backend == "auto" and whisper:
         backend = "cpu"   # the board's speech recognition: the CPU build (its GPU backends are not planned)
     if backend == "auto":
         backend, reason = choose_backend(profile, purpose=purpose, placement=placement, catalog=catalog,
                                          toolchain=toolchain)
-        notes.append(f"backend {backend}: {reason}")
+        notes.append(say("buildplan.note.backend", backend=backend, why=reason))
     if purpose == "host-tools" and backend != "cpu":
-        raise PlanError("conversion tools are CPU builds here (GPU host tools are a later step)")
+        raise PlanError(say("buildplan.tools_cpu"))
 
     # The builder: on the machine itself, in a builder container chosen by the target's C library, in the target's
     # toolchain image (conversion tools), or in a prebuilt NVIDIA image (opt-in, D6).
@@ -1338,38 +1328,33 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
             builder["host"] = "another Windows PC"
         cid = toolchain.compiler_id()
         if target.os == "windows" and cid is not None and cid[0] != "clang":
-            raise PlanError(f"Windows builds compile the CPU part with Clang (decision D9; MSVC only hosts nvcc), but "
-                            f"the build machine reports {cid[0]} {cid[1]}: install the Visual Studio component "
-                            "'C++ Clang tools for Windows' and probe again")
+            raise PlanError(say("buildplan.windows_clang", compiler=cid[0], version=cid[1]))
     elif purpose == "host-tools":
         if not toolchain.base_image:
-            raise PlanError("conversion tools are built in the target's toolchain image: ToolchainInfo.base_image "
-                            "must name it")
+            raise PlanError(say("buildplan.tools_image"))
         builder = {"kind": "container", "base": "target-image", "image": toolchain.base_image,
                    "libc": toolchain.base_libc}
     elif backend == "cuda" and toolchain.cuda_image:
         image = next((i for i in (catalog.cuda.prebuilt_images if catalog.cuda else ())
                       if i.id == toolchain.cuda_image), None)
         if image is None:
-            raise PlanError(f"prebuilt CUDA image {toolchain.cuda_image!r} is not in the catalog")
+            raise PlanError(say("buildplan.cuda.no_image", image=repr(toolchain.cuda_image)))
         if target.libc != "glibc":
-            raise PlanError("the prebuilt CUDA images are glibc based")
+            raise PlanError(say("buildplan.cuda.image_glibc"))
         builder = {"kind": "container", "base": image.id, "image": image.image, "libc": "glibc", "prebuilt": True}
-        notes.append("prebuilt NVIDIA image (explicit opt-in, decision D6), not a toolkit provisioned from the "
-                     "pinned manifest")
+        notes.append(say("buildplan.note.nvidia_image"))
     else:
         base = choose_build_base(catalog, target.libc, target.libc_version)
         builder = {"kind": "container", "base": base.id, "image": base.image, "libc": base.libc,
                    "libc_version": base.libc_version, "gcc": base.gcc}
         if version_key(base.gcc) < (11,):
-            notes.append(f"{base.id} has GCC {base.gcc}, below upstream's oldest tested compiler (GCC 11); whether "
-                         "the pin builds with it is unverified")
+            notes.append(say("buildplan.note.old_gcc", base=base.id, version=base.gcc))
 
     leaves = _leaves_userland(target, purpose, placement)
     windows_cuda = target.os == "windows" and backend == "cuda"
     mode = _cpu_mode(profile, target, placement, backend_dl=windows_cuda, purpose=purpose)
     if profile.needs_reprobe and mode == "explicit":
-        notes.append("CPU features the probe could not tell are left out (treated as OFF)")
+        notes.append(say("buildplan.note.unknown_off"))
 
     cpu_opts: Dict[str, str] = {}
     compile_flags: List[str] = []
@@ -1396,8 +1381,7 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
         if target.arch == "arm64":
             _check_arm_variants(_variants_compiler(target, toolchain, base), base, notes)
         cpu_opts.update({"GGML_BACKEND_DL": "ON", "GGML_CPU_ALL_VARIANTS": "ON"})
-        notes.append("CPU features the probe could not tell: all CPU variants are built and the best one is chosen "
-                     "at run time")
+        notes.append(say("buildplan.note.all_variants"))
     shared = mode == "variants" or windows_cuda
 
     options = _every_build(source, shared=shared, native=(mode == "native"), ccache=toolchain.ccache,
@@ -1425,7 +1409,7 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
         toolchain_text, compiler, triple = _toolchain_file(target, toolchain)
         if compiler == "clang":
             openmp = False  # clang against the musl sysroot: no libgomp; ggml's thread pool
-            notes.append("musl cross build with clang and the target's sysroot (unverified)")
+            notes.append(say("buildplan.note.musl"))
     else:
         cid = toolchain.compiler_id()
         compiler = cid[0] if cid else "cc"
@@ -1433,11 +1417,10 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
             # CMake's FindOpenMP fails quietly without libomp and the build loses OpenMP: switch it off openly, so
             # the build ID tells the two builds apart.
             openmp = False
-            notes.append("Clang without a usable OpenMP runtime (libomp): ggml's own thread pool (GGML_OPENMP=OFF); "
-                         "install libomp (for example libomp-dev) and detect the toolchain again for an OpenMP build")
+            notes.append(say("buildplan.note.clang_openmp"))
         elif toolchain.openmp is False:
             openmp = False
-            notes.append("the compiler cannot build OpenMP code: ggml's own thread pool (GGML_OPENMP=OFF)")
+            notes.append(say("buildplan.note.no_openmp"))
     options["GGML_OPENMP"] = "ON" if openmp else "OFF"
 
     runtime_libs: List[str] = []
@@ -1466,15 +1449,15 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
         if missing:
             raise PlanError(_missing_caps_message(missing))
         if not caps:
-            raise PlanError("CUDA needs the compute capability of every NVIDIA GPU (GPU<n>_COMPUTE_CAP)")
+            raise PlanError(say("buildplan.cuda.need_caps"))
         if placement == "cross":
-            raise PlanError("CUDA cross builds are not offered; build on that machine")
+            raise PlanError(say("buildplan.cuda.no_cross"))
         if target.arch != "x86_64":
-            raise PlanError("CUDA builds are offered for x86_64 machines only")
+            raise PlanError(say("buildplan.cuda.x86"))
         cuda_toolkit, why = choose_cuda_toolkit(profile, catalog, toolchain, placement=placement,
                                                 target_os=target.os, base=base)
         if cuda_toolkit is None:
-            raise PlanError("no pinned CUDA toolkit fits: " + "; ".join(why))
+            raise PlanError(say("buildplan.why.no_toolkit", why=joined(why, by="semicolon")))
         update = driver_update_note(why)
         if update and not any(update in n for n in notes):   # the automatic choice's reason already says it
             notes.append(update)
@@ -1484,43 +1467,43 @@ def plan_build(profile: HardwareProfile, *, purpose: str, placement: str, backen
         count = sum(1 for g in profile.gpus() if g.get("VENDOR") == "nvidia")
         devices = [f"CUDA{n}" for n in range(count)]
         tool_versions["cuda"] = cuda_toolkit.version
-        notes.append(f"real code for compute {', '.join(caps)} only: another GPU needs a rebuild")
+        notes.append(say("buildplan.note.caps", caps=', '.join(caps)))
     elif backend == "vulkan":
         options["GGML_VULKAN"] = "ON"
         devices = ["Vulkan0"]
         if toolchain.glslc:
             tool_versions["glslc"] = toolchain.glslc
         if profile.flag("VULKAN") != "ON":
-            notes.append("the probe found no Vulkan loader on the machine")
+            notes.append(say("buildplan.note.no_vulkan"))
         if any(g.get("VENDOR") == "arm" for g in profile.gpus()):
-            notes.append("Vulkan on Mali: keep it only if llama-bench beats the CPU build (decision D8)")
+            notes.append(say("buildplan.note.mali"))
     elif backend == "rocm":
         if target.os != "linux":
-            raise PlanError("self-built HIP (ROCm) is offered on Linux only; on Windows use Vulkan")
+            raise PlanError(say("buildplan.rocm.linux"))
         if placement not in ("native", "on-device"):
-            raise PlanError("HIP builds run on the machine itself, with the ROCm installation of its user")
+            raise PlanError(say("buildplan.rocm.native"))
         gfx = _gfx_targets(profile)
         if not gfx:
-            raise PlanError("ROCm needs an AMD GPU with a gfx target")
+            raise PlanError(say("buildplan.rocm.gpu"))
         rocm = toolchain.rocm or profile.get("ROCM_VERSION")
         if rocm is not None and not _RE_VERSION.fullmatch(rocm):
-            raise PlanError("ROCM_VERSION is not a version number")
+            raise PlanError(say("buildplan.rocm.form"))
         if rocm is not None and version_key(rocm) < (6, 1):
-            raise PlanError(f"llama.cpp's HIP backend needs ROCm 6.1 or newer, not {rocm}")
+            raise PlanError(say("buildplan.rocm.old", version=rocm))
         options["GGML_HIP"] = "ON"
         options["GPU_TARGETS"] = ";".join(gfx)
         devices = ["ROCm0"]
         if rocm:
             tool_versions["rocm"] = rocm
         else:
-            notes.append("ROCm version unknown; llama.cpp's HIP backend needs 6.1 or newer")
+            notes.append(say("buildplan.note.rocm"))
     elif backend == "metal":
         if target.os != "macos":
-            raise PlanError("Metal exists on macOS only")
+            raise PlanError(say("buildplan.metal.macos"))
         options["GGML_METAL"] = "ON"
         options["GGML_METAL_EMBED_LIBRARY"] = "ON"
         devices = ["MTL0"]
-        notes.append("macOS builds are untested (no Mac in the maintainer's hardware)")
+        notes.append(say("buildplan.note.macos"))
 
     targets = proj.targets[purpose]
     steps: List[BuildStep] = []
@@ -1612,6 +1595,6 @@ def _check_options(options: Sequence[Tuple[str, str]], project: Optional[str] = 
     as_dict = dict(options)
     for name, value in options:
         if not _RE_OPTION_NAME.fullmatch(name) or not _RE_OPTION_VALUE.fullmatch(value):
-            raise PlanError(f"refusing option {name!r}: unexpected characters")  # pragma: no cover - computed values
+            raise PlanError(say("buildplan.option.refused", name=repr(name)))  # pragma: no cover - computed values
     check_download_options(as_dict, project=project)
 

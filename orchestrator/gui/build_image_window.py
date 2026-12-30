@@ -23,7 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
                                QHBoxLayout, QLineEdit, QListWidget, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import ask, button_text, one_line, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 
@@ -191,7 +191,7 @@ class BuildImageDialog(QDialog):
             try:
                 result = ("ok", work())
             except Exception as e:  # noqa: BLE001 - shown as plain text
-                result = ("error", f"{e} {getattr(e, 'next', '')}".strip())
+                result = ("error", f"{error_text(e)} {getattr(e, 'next', '')}".strip())
             relay.done.emit(token, result)
 
         threading.Thread(target=run, name=f"build-image-{kind}", daemon=True).start()
@@ -232,7 +232,7 @@ class BuildImageDialog(QDialog):
             for key, edit in self.source_edits.items():
                 set_build_source(self.config, key, edit.text().strip(), self.lang)
         except LocalNetworkError as e:
-            self.txt_result.setPlainText(str(e))
+            self.txt_result.setPlainText(error_text(e))
             return
         self.txt_result.setPlainText(self._t("bimg.sources.saved"))
 
@@ -260,7 +260,7 @@ class BuildImageDialog(QDialog):
         try:
             way = runtime_layer.set_toolbox_way(self.config, str(self.combo_toolbox.currentData() or "build"))
         except runtime_layer.ToolboxWayError as e:
-            self.txt_result.setPlainText(str(e))
+            self.txt_result.setPlainText(error_text(e))
             return
         self.txt_result.setPlainText(self._t("bimg.layer.saved", way=way))
         self.refresh_layer()
@@ -430,7 +430,7 @@ class PreloadDialog(QDialog):
         try:
             return written_text(self.framework, self.target, self.gpu, self.lang)
         except build_preload.PreloadProblem as e:   # nothing a preload brings: the build's own stop says the rest
-            return f"\x00{e} {e.next}".strip()
+            return f"\x00{error_text(e)} {e.next}".strip()
 
     def _run(self, kind: str, work: Callable[[], str]) -> None:
         token = (kind, object())
@@ -441,7 +441,7 @@ class PreloadDialog(QDialog):
             try:
                 result = ("ok", work())
             except Exception as e:  # noqa: BLE001 - shown as plain text
-                result = ("error", f"{e} {getattr(e, 'next', '')}".strip())
+                result = ("error", f"{error_text(e)} {getattr(e, 'next', '')}".strip())
             relay.done.emit(token, result)
 
         threading.Thread(target=run, name=f"build-preload-{kind}", daemon=True).start()

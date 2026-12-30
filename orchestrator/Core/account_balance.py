@@ -389,7 +389,7 @@ def _download(url: str, key: str) -> bytes:
     from orchestrator.Core.ecb_rates import user_agent
     from orchestrator.utils.download import DownloadError, PinnedDownloader
     try:
-        return PinnedDownloader().get_bytes(url, MAX_BYTES, "the balance",
+        return PinnedDownloader().get_bytes(url, MAX_BYTES, say("buildplan.dl.what.balance"),
                                             headers={"Authorization": f"Bearer {key}", "User-Agent": user_agent(),
                                                      "Accept": "application/json"})
     except DownloadError as e:
@@ -468,18 +468,18 @@ def _service_get(secrets: Any, name: str) -> Callable[[str, str], bytes]:
     from orchestrator.utils.download import DownloadError
 
     def never(*_args: Any) -> Any:
-        raise DownloadError("the key is kept in the store service")
+        raise DownloadError(say("buildplan.service.kept"))
 
     def get(url: str, _key: str) -> bytes:
         try:
             sent = send(secrets, name, "GET", url, request=never,
                         headers={"User-Agent": user_agent(), "Accept": "application/json"}, limit=MAX_BYTES)
         except SendFailed as e:
-            raise DownloadError(f"the call through the store service failed: {e}") from None
+            raise DownloadError(say("buildplan.service.failed", why=said_of(e))) from None
         if sent is None:
-            raise DownloadError(f"the secret {name} is not stored")
+            raise DownloadError(say("buildplan.service.no_secret", name=name))
         if sent.status != 200:
-            failure = DownloadError(f"the balance: HTTP {sent.status}")
+            failure = DownloadError(say("buildplan.service.http", status=sent.status))
             failure.status = sent.status
             failure.retry_after = sent.headers.get("retry-after")   # the server's wait, as it sent it
             raise failure

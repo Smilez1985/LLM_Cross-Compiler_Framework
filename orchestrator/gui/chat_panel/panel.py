@@ -39,7 +39,7 @@ from orchestrator.gui.chat_panel.composer import Composer
 from orchestrator.gui.chat_panel.feed_view import PAGE, FeedView, away_summary
 from orchestrator.gui.chat_panel.question_options import QuestionChoice, QuestionOptions
 from orchestrator.gui.chat_panel.watcher import FeedWatcher
-from orchestrator.gui.plain import button_text, one_line, plain_box, plain_tooltip
+from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_tooltip
 from orchestrator.gui.tool_confirmation import ToolConfirmation
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.announce import announce
@@ -475,7 +475,7 @@ class ChatPanel(QWidget):
                     QTimer.singleShot(1000, self._load)
                     return
                 self._imported = True    # the transcript stays in its own file; the next start imports it
-                self.header.warn(text("chat.view.not_stored", self.lang, reason=str(e)))
+                self.header.warn(text("chat.view.not_stored", self.lang, reason=error_text(e)))
             except Exception as e:  # noqa: BLE001 - a transcript that cannot be taken over never stops the chat
                 self._imported = True
                 logger.warning(f"Ditto's transcript was not imported into the chat: {e}")
@@ -584,7 +584,7 @@ class ChatPanel(QWidget):
             try:
                 stored = self.feed.append(entry, timeout=GUI_WRITE_TIMEOUT)
             except FeedWriteError as e:
-                self.header.warn(text("chat.view.not_stored", self.lang, reason=str(e)))
+                self.header.warn(text("chat.view.not_stored", self.lang, reason=error_text(e)))
                 self.feed_view.append_entries([StoredEntry(-1, entry)], announce=announce_row)
                 return None
             self.feed_view.append_entries([stored], announce=announce_row)
@@ -1035,7 +1035,7 @@ class ChatPanel(QWidget):
                 self._tell("warning", text("chat.clear.changed", self.lang))
                 return False
             except (FeedWriteError, PermissionError) as e:
-                self._tell("warning", text("chat.clear.failed", self.lang, reason=one_line(str(e))))
+                self._tell("warning", text("chat.clear.failed", self.lang, reason=one_line(e)))
                 return False
 
         def failed(reason: str) -> bool:

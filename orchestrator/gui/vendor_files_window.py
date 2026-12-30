@@ -146,7 +146,7 @@ class VendorFilesDialog(QDialog):
         self.btn_download.setEnabled(bool(row and row["accepted"] and row["direct"]))
 
     def _problem(self, e: Exception) -> None:
-        plain_box(self, "warning", self.windowTitle(), self._t("bld.vendor.refused", reason=one_line(str(e))))
+        plain_box(self, "warning", self.windowTitle(), self._t("bld.vendor.refused", reason=one_line(e)))
 
     # --- the person's steps --------------------------------------------------------------------------------------
     def fetch(self) -> bool:

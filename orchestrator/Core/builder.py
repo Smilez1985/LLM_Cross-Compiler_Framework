@@ -53,7 +53,7 @@ from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
 
 class StagingLock(DownloadLock):
     """The lock of one staging folder (a Hugging Face model's commit); its message names no path."""
-    busy = "Another build is staging the same model commit and did not finish within 15 minutes; try again later."
+    busy = "buildplan.dl.staging"   # the key of the sentence
 
 
 # Files a build may produce that are models (data to install), never programs to execute.

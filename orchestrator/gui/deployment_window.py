@@ -46,8 +46,9 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QThread, Signal
 from orchestrator.utils.localization import get_instance as get_i18n, ui_text
+from orchestrator.utils.said import said_of, say
 from orchestrator.gui.dialogs import fill_recent, select_recent
-from orchestrator.gui.plain import ask, editable_field, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, editable_field, error_text, plain_box, plain_label, plain_tooltip
 from orchestrator.utils import input_history
 
 KV_CHOICES = ("auto", "f16", "q8_0", "q4_0")
@@ -158,7 +159,9 @@ class DeploymentWorker(QThread):
                 from orchestrator.utils.localization import current_language
                 from orchestrator.utils.next_steps import render, steps_of
                 error = done.package_error
-                reason = str(error) if self.package is not None else ui_text("deploy.package_failed", reason=str(error))
+                reason = error_text(error)
+                if self.package is None:
+                    reason = ui_text("deploy.package_failed", reason=reason)
                 steps = render(steps_of(error), "gui", current_language())   # the catalogue's step, as the GUI shows it
                 self.deployed.emit(False, "\n\n".join(p for p in (reason, getattr(error, "next", ""), steps) if p))
                 return
@@ -181,7 +184,7 @@ class DeploymentWorker(QThread):
                 self.deployed.emit(False, self._failure_text(result))
 
         except Exception as e:
-            self.deployed.emit(False, str(e))
+            self.deployed.emit(False, error_text(e))
 
     def _on_step(self, kind: str) -> None:
         """The deploy's step for the button text: packaging the build, then the deploy."""
@@ -277,11 +280,11 @@ class PackageWorker(QThread):
             self.package = make_package(manager, self.framework, str(self.source), self.profile_name, self.docker,
                                         self.folder, kv_cache=self.kv_cache, cancelled=self._stop.is_set, **extra)
         except DeployError as e:
-            self.packaged.emit(False, "\n\n".join(p for p in (ui_text("deploy.package.failed", reason=str(e)),
+            self.packaged.emit(False, "\n\n".join(p for p in (ui_text("deploy.package.failed", reason=error_text(e)),
                                                                e.next) if p))
             return
         except Exception as e:  # noqa: BLE001 - shown to the person; no package stays (create_package)
-            self.packaged.emit(False, ui_text("deploy.package.failed", reason=str(e)))
+            self.packaged.emit(False, ui_text("deploy.package.failed", reason=error_text(e)))
             return
         self.packaged.emit(True, ui_text("deploy.package.done", path=str(self.package)))
 
@@ -320,8 +323,7 @@ class BoardBenchWorker(QThread):
             record_consent(audit, tool, {"device": self.device_id, "model_sha256": digest}, detail,
                            channel="framework-gui")
         except Exception as e:  # noqa: BLE001 - without its record there is no consent
-            raise DeviceRuntimeError(f"The consent could not be written to the audit log ({e}); nothing was "
-                                     "loaded.") from None
+            raise DeviceRuntimeError(say("deploy.consent_unwritten", why=said_of(e))) from None
 
     def run(self):
         from orchestrator.remote import reasons
@@ -344,16 +346,16 @@ class BoardBenchWorker(QThread):
                                 consent=self._consent, output_dirs=artifact_folders(self.framework),
                                 mode=framework_mode(config), cancel=self._stop, on_client=self._stop.hold)
         except SettingsError as e:
-            self.ended.emit(False, str(e))
+            self.ended.emit(False, error_text(e))
             return
         except dev.DeviceRuntimeError as e:
             parts = [reasons.person_text(e.reason, address=device.host, port=device.port, error=e.error)
-                     if e.reason in reasons.CODES else str(e)]
+                     if e.reason in reasons.CODES else error_text(e)]
             parts += e.external_text[-10:]  # the board's own words, shown as plain text
             self.ended.emit(False, "\n".join(parts))
             return
         except Exception as e:  # noqa: BLE001 - a failure no step expected
-            self.ended.emit(False, str(e))
+            self.ended.emit(False, error_text(e))
             return
         self.measured.emit(dict(out))
         lines = [f"{ui_text('device.bench.prompt')}: {out.get('prompt_ts') or '-'} t/s",
@@ -765,7 +767,8 @@ class DeploymentWindow(QWidget):
         try:
             return check_destination(self.framework, chosen)
         except DestinationRefused as e:
-            plain_box(self, "warning", ui_text("deploy.package.title"), "\n\n".join(p for p in (str(e), e.next) if p))
+            plain_box(self, "warning", ui_text("deploy.package.title"),
+                      "\n\n".join(p for p in (error_text(e), e.next) if p))
             return None
 
     def _on_package(self):

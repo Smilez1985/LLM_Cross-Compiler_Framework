@@ -213,7 +213,7 @@ def _registry(window):
 
 def open_audit_log(window, lang: Optional[str] = None):
     """Security > Audit Log...: the audit window (fresh entries each time it opens; an open one comes to the front)."""
-    from orchestrator.gui.plain import plain_box
+    from orchestrator.gui.plain import error_text, plain_box
     current = getattr(window, "audit_window", None)
     try:
         if current is not None and current.isVisible():
@@ -227,7 +227,7 @@ def open_audit_log(window, lang: Optional[str] = None):
         from orchestrator.gui.audit_window import AuditLogWindow
         dialog = AuditLogWindow(_registry(window), window, lang=lang)
     except Exception as e:  # noqa: BLE001 - plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("tmcp.audit.title", lang), str(e))
+        plain_box(window, "critical", ui_text("tmcp.audit.title", lang), error_text(e))
         return None
     if current is not None:
         current.deleteLater()
@@ -259,7 +259,7 @@ def open_crawl_notice(window, lang: Optional[str] = None) -> str:
         needed = notice.needed()
     except (OSError, AttributeError, TypeError) as e:
         plain_box(window, "warning", title, f"{text}\n\n" + ui_text("tmcp.crawl.not_saved", lang,
-                                                                     reason=one_line(str(e))))
+                                                                     reason=one_line(e)))
         return "failed"
     if not needed:
         via = notice.acknowledged_via()
@@ -272,7 +272,7 @@ def open_crawl_notice(window, lang: Optional[str] = None) -> str:
     try:
         problem = acknowledge_and_audit(notice, "gui", getattr(_registry(window), "audit", None))
     except OSError as e:
-        plain_box(window, "warning", title, ui_text("tmcp.crawl.not_saved", lang, reason=one_line(str(e))))
+        plain_box(window, "warning", title, ui_text("tmcp.crawl.not_saved", lang, reason=one_line(e)))
         return "failed"
     message = ui_text("tmcp.crawl.ack", lang)
     if problem:

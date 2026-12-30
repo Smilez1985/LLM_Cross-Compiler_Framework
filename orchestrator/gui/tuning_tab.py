@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import plain_tooltip
+from orchestrator.gui.plain import error_text, plain_tooltip
 from orchestrator.utils.localization import ui_text
 
 
@@ -170,7 +170,7 @@ class TuningTab(QWidget):
         try:
             request = self._request()
         except Exception as e:  # noqa: BLE001 - a request the schema refuses: said plainly
-            self.txt_tuning_plan.setPlainText(ui_text("tuning.failed", reason=str(e)))
+            self.txt_tuning_plan.setPlainText(ui_text("tuning.failed", reason=error_text(e)))
             return
         token = self._token = object()
         types, imatrix, chunks = self._types(), self.cmb_tuning_imatrix.currentData(), self.spin_tuning_chunks.value()
@@ -184,7 +184,7 @@ class TuningTab(QWidget):
                                                  local_paths=True, recipes=recipes)
                 result: Any = ("plan", plan, request)
             except Exception as e:  # noqa: BLE001 - every refusal is shown as it is
-                result = ("error", str(e), None)
+                result = ("error", error_text(e), None)
             worker_relay().done.emit(token, result)
         threading.Thread(target=work, name="tuning-plan", daemon=True).start()
 
@@ -205,7 +205,7 @@ class TuningTab(QWidget):
         try:
             handle = self._service().start_tuning(self._request_shown, plan=self._plan, local_paths=True)
         except Exception as e:  # noqa: BLE001 - a refusal (disk, pre-flight) is shown as it is
-            self.txt_tuning_plan.appendPlainText(ui_text("tuning.failed", reason=str(e)))
+            self.txt_tuning_plan.appendPlainText(ui_text("tuning.failed", reason=error_text(e)))
             return
         self.btn_tuning_start.setEnabled(False)
         self.txt_tuning_plan.appendPlainText(ui_text("tuning.started", request=handle.request_id))
@@ -245,6 +245,6 @@ class TuningTab(QWidget):
         try:
             handle = self._service().build_tuned(self._reports[row]["id"], local_paths=True)
         except Exception as e:  # noqa: BLE001 - shown as it is
-            self.txt_tuning_report.appendPlainText(ui_text("tuning.failed", reason=str(e)))
+            self.txt_tuning_report.appendPlainText(ui_text("tuning.failed", reason=error_text(e)))
             return
         self.txt_tuning_report.appendPlainText(ui_text("tuning.build_started", request=handle.request_id))

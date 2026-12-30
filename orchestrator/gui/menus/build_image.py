@@ -65,7 +65,7 @@ def open_window(window):
     try:
         dialog = open_build_images(window)
     except Exception as e:  # noqa: BLE001 - plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("bimg.title"), one_line(str(e)))
+        plain_box(window, "critical", ui_text("bimg.title"), one_line(e))
         return None
     window.build_images_window = dialog
     return dialog

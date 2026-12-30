@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 from orchestrator.gui.boards_window import BoardSteps, _exec, _form_dialog
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 # object name -> (text key, slot, what it needs: "" nothing, "bundle" a harness bundle, "run" a chosen run)
@@ -164,7 +164,7 @@ class HarnessWindow(BoardSteps, QDialog):
             bundles = gen.BundleStore(self.state_dir).list()
         except Exception as e:  # noqa: BLE001 - e.g. no per-user folder: plain text
             bundles = []
-            self._say(self._t("harness.failed", reason=one_line(str(e))))
+            self._say(self._t("harness.failed", reason=one_line(e)))
         chosen = self.cmb_bundle.currentData()
         parts = [(built, comp.id, comp.harness) for built in bundles for comp in built.manifest.components]
         offered = [(built, comp, part) for built, comp, part in parts if part is not None]
@@ -229,7 +229,7 @@ class HarnessWindow(BoardSteps, QDialog):
             built = BundleStore(self.state_dir).get(bundle_id)
             comp = hr.harness_component(built, comp_id)
         except (BundleError, hr.HarnessRunError) as e:
-            self._info(self._t("harness.failed", reason=one_line(str(e))), "warning")
+            self._info(self._t("harness.failed", reason=one_line(e)), "warning")
             return None
         opener = self._opener(built)   # the person's login with the framework's key only
         if opener is None:
@@ -250,7 +250,7 @@ class HarnessWindow(BoardSteps, QDialog):
     def _failed_text(self, error: BaseException) -> Optional[str]:
         from orchestrator.runtime.bundle import harness_run as hr
         if isinstance(error, hr.HarnessRunError):
-            return str(error) + (f"\n\n{error.next_step}" if error.next_step else "")
+            return error_text(error) + (f"\n\n{error.next_step}" if error.next_step else "")
         return None
 
     def _harness_ready(self, built: Any, opener: Any, then=None) -> None:
@@ -314,7 +314,7 @@ class HarnessWindow(BoardSteps, QDialog):
             self.following = None
             self._fill_runs()
             if built is not None and again is not None and self._not_ready(error):
-                self._say(self._failed_text(error) or str(error))
+                self._say(self._failed_text(error) or error_text(error))
                 self._harness_ready(built, opener, then=again)
                 return True
             text = self._failed_text(error)
@@ -494,7 +494,7 @@ class HarnessWindow(BoardSteps, QDialog):
                 work()
                 tell(ok_text)
             except Exception as e:  # noqa: BLE001 - the person's words, the run goes on
-                tell(self._t(failed_key, reason=one_line(self._failed_text(e) or str(e))))
+                tell(self._t(failed_key, reason=one_line(self._failed_text(e) or error_text(e))))
         threading.Thread(target=run, name="harness-beside", daemon=True).start()
 
     def _current(self):
@@ -613,7 +613,7 @@ class HarnessWindow(BoardSteps, QDialog):
                 if asked:
                     self._take_in(spec, asked, tries)
                 return True
-            self._info(self._t("harness.failed", reason=one_line(str(error))), "warning")
+            self._info(self._t("harness.failed", reason=one_line(error)), "warning")
             return True
         self._start(self._t("harness.take.title"), work, done, failed=failed)
 
@@ -636,7 +636,7 @@ def open_harness(window: Any) -> Optional[HarnessWindow]:
     try:
         dialog.reload()
     except Exception as e:  # noqa: BLE001 - e.g. no per-user folder; plain text
-        plain_box(window, "critical", ui_text("harness.title"), str(e))
+        plain_box(window, "critical", ui_text("harness.title"), error_text(e))
         return None
     dialog.show()
     dialog.raise_()

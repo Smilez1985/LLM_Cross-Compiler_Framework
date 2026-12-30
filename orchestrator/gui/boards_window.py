@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.remote.session import CancelToken
 from orchestrator.gui.worker_relay import WorkerQuestion, ask_from_worker
 from orchestrator.utils.localization import current_language, ui_text
@@ -316,7 +316,7 @@ class BoardSteps:
             if error.reason in reasons.CODES:   # a local problem also names what failed (the file's name)
                 text = reasons.person_text(error.reason, self.lang, address=address, port=port, error=error.error)
                 if error.kind == "host_key_changed":
-                    text += "\n\n" + str(error)
+                    text += "\n\n" + error_text(error)
                 if error.kind == "login_failed":
                     text += "\n\n" + t("boards.err.pair")
                 return text
@@ -345,7 +345,7 @@ class BoardSteps:
             if error.kind == "login_failed":
                 return t("boards.err.login_failed", user=user, address=address, reason=str(error.error or error)) \
                     + "\n\n" + t("boards.err.pair")
-        return t("boards.err.failed", reason=str(error))
+        return t("boards.err.failed", reason=error_text(error))
 
     def _show_error(self, error: BaseException, **where: Any) -> None:
         text = self._error_text(error, **where)
@@ -364,7 +364,7 @@ class BoardSteps:
         try:
             host, port, user, label = service.board_contact(state, device_id)
         except BundleError as e:
-            self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.err.failed", reason=one_line(e)), "warning")
             return None
 
         def open_session():
@@ -469,7 +469,7 @@ class BoardsWindow(BoardSteps, QDialog):
             self.entries = boards_overview(self.state_dir)
         except Exception as e:  # noqa: BLE001 - e.g. no per-user folder: shown as plain text
             self.entries = []
-            self.intro.setText(f"{self._t('boards.intro')}\n\n{self._t('boards.err.failed', reason=one_line(str(e)))}")
+            self.intro.setText(f"{self._t('boards.intro')}\n\n{self._t('boards.err.failed', reason=one_line(e))}")
         else:
             self.intro.setText(self._t("boards.intro") if self.entries else
                                f"{self._t('boards.intro')}\n\n{self._t('boards.empty')}")
@@ -569,7 +569,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             profile = self._store().load_device(entry["device_id"])
         except ProfileError as e:
-            self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.err.failed", reason=one_line(e)), "warning")
             return None
         if profile is None:
             self._info(self._t("boards.need_stored"), "warning")
@@ -581,7 +581,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             return load_settings(self._store(), entry["device_id"])
         except (SettingsError, ValueError) as e:
-            self._info(self._t("boards.settings.damaged_text", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.settings.damaged_text", reason=one_line(e)), "warning")
             return None
 
     def _address(self, entry: Dict[str, Any]):
@@ -589,7 +589,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             return board_address(self._store(), entry["device_id"])
         except ValueError as e:
-            self._info(self._t("boards.need_address", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.need_address", reason=one_line(e)), "warning")
             return None
 
     def _pin(self):
@@ -906,7 +906,7 @@ class BoardsWindow(BoardSteps, QDialog):
         elif isinstance(error, OSError):
             detail = t("boards.edit.err.local", detail=reasons.local_detail(error))
         else:
-            detail = t("boards.edit.err.stopped", reason=str(error) or error.__class__.__name__)
+            detail = t("boards.edit.err.stopped", reason=error_text(error) or error.__class__.__name__)
         return reasons.person_text(reasons.LOCAL_PROBLEM, self.lang, address=address, port=port) + "\n\n" + detail
 
     def _change_failed(self, error: BaseException, address: str, port: int) -> bool:
@@ -1045,7 +1045,7 @@ class BoardsWindow(BoardSteps, QDialog):
                 self._info(self._t("deletion.changed"), "warning")
                 return True
             if isinstance(error, (PermissionError, RuntimeError)):
-                self._info(self._t("deletion.failed", reason=one_line(str(error))), "warning")
+                self._info(self._t("deletion.failed", reason=one_line(error)), "warning")
                 return True
             return False
 
@@ -1161,7 +1161,7 @@ class BoardsWindow(BoardSteps, QDialog):
             person_steps.save_ssh_block(state, plan, via="gui", knowingly=bool(plan.knowingly), audit=self.audit,
                                         actor="gui")
         except person_steps.BoardStepError as e:
-            self._info(t(f"boards.ssh.err.{e.kind}") if e.kind == "ssh_stale" else str(e), "warning")
+            self._info(t(f"boards.ssh.err.{e.kind}") if e.kind == "ssh_stale" else error_text(e), "warning")
             return False
         except OSError as e:
             self._ssh_file_failed(e)
@@ -1293,7 +1293,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             return person_steps.settings_to_change(self._store(), entry["device_id"], may_replace=may_replace)
         except person_steps.BoardStepError as e:
-            self._info(self._t("boards.settings.damaged_text", reason=one_line(e.facts.get("detail") or str(e))),
+            self._info(self._t("boards.settings.damaged_text", reason=one_line(e.facts.get("detail") or error_text(e))),
                        "warning")
             return None
 
@@ -1343,7 +1343,7 @@ class BoardsWindow(BoardSteps, QDialog):
                     audit, person_steps.GROUPS_CONSENT[0], {"device": device_id, "answer": answer},
                     person_steps.GROUPS_CONSENT[1], channel="framework-gui"))
         except SettingsError as e:
-            self._info(self._t("boards.settings.bad_value", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.settings.bad_value", reason=one_line(e)), "warning")
             return False
         except person_steps.BoardStepError as e:
             text = {"no_systemd": self._t("boards.settings.no_systemd", init=e.facts.get("init") or
@@ -1353,7 +1353,7 @@ class BoardsWindow(BoardSteps, QDialog):
             self._info(text, "warning")
             return False
         except Exception as e:  # noqa: BLE001 - the consent could not be written: nothing was changed
-            self._info(self._t("boards.settings.consent_failed", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.settings.consent_failed", reason=one_line(e)), "warning")
             return False
         self._say(self._t("boards.settings.saved", label=entry["label"]) + "\n"
                   + self._settings_text(new, profile, device_id))
@@ -1385,7 +1385,7 @@ class BoardsWindow(BoardSteps, QDialog):
     def _plan_failed(self, error: BaseException) -> bool:
         from orchestrator.runtime.build.recipe import PlanError
         if isinstance(error, PlanError):
-            self._show_text(self._t("boards.plan.none", reason=str(error)), warn=True)
+            self._show_text(self._t("boards.plan.none", reason=error_text(error)), warn=True)
             return True
         return False
 
@@ -1410,7 +1410,7 @@ class BoardsWindow(BoardSteps, QDialog):
                    or t("boards.plan.features_base")),
                  *(t("boards.plan.feature_unusable", feature=u["feature"], reason=u["reason"])
                    for u in view["cpu_features_unusable"]),
-                 *view["notes"],
+                 *(one_line(note) for note in view["notes"]),
                  t("boards.plan.built", path=view["built_path"]) if view["built"] else t("boards.plan.not_built")]
         self._say("\n".join(lines))
 
@@ -1537,7 +1537,7 @@ class BoardsWindow(BoardSteps, QDialog):
             return True
         if self._plan_failed(error):
             return True
-        text = self._t("boards.build.failed", reason=str(error))
+        text = self._t("boards.build.failed", reason=error_text(error))
         if isinstance(error, BuildFailed) and error.log:
             text += "\n" + self._t("boards.build.logs", path=str(error.log))
         self._show_text(text, warn=True)
@@ -1584,7 +1584,7 @@ class BoardsWindow(BoardSteps, QDialog):
                 self._info(self._t("deletion.changed"), "warning")
                 return True
             if isinstance(error, (PermissionError, RuntimeError)):
-                self._info(self._t("deletion.failed", reason=one_line(str(error))), "warning")
+                self._info(self._t("deletion.failed", reason=one_line(error)), "warning")
                 return True
             return False
 
@@ -1671,7 +1671,7 @@ class BoardsWindow(BoardSteps, QDialog):
                 return True
             if isinstance(error, (PermissionError, RuntimeError)) and not isinstance(
                     error, person_steps.BoardStepError):
-                self._info(self._t("deletion.failed", reason=one_line(str(error))), "warning")
+                self._info(self._t("deletion.failed", reason=one_line(error)), "warning")
                 return True
             self._show_error(error, address=host, port=port, user=user, device_id=device_id)
             return True
@@ -2041,7 +2041,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             scope, words = board_packages.scope_words(state, scope, ())
         except (board_packages.PackageError, ValueError, OSError) as e:
-            self._info(self._t("boards.packages.not_done", label=label, reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.packages.not_done", label=label, reason=one_line(e)), "warning")
             return
 
         def work():
@@ -2071,7 +2071,7 @@ class BoardsWindow(BoardSteps, QDialog):
 
         def failed(error: BaseException) -> bool:
             if isinstance(error, board_packages.PackageError):
-                text = self._t("boards.packages.not_done", label=label, reason=one_line(str(error)))
+                text = self._t("boards.packages.not_done", label=label, reason=one_line(error))
                 if getattr(error, "offer", "") == "preload":
                     # the way on: a board preload for exactly these packages ("No" is the default)
                     if ask(self, self._t("boards.packages.title", label=label),
@@ -2125,7 +2125,7 @@ class BoardsWindow(BoardSteps, QDialog):
             recipe = board_packages.recipe_for(self.state_dir, entry["device_id"], scope, words)
             sh, ps, what = board_packages.write_preload(recipe, Path(folder))
         except (board_packages.PackageError, ValueError, OSError) as e:
-            self._info(self._t("boards.packages.not_done", label=label, reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.packages.not_done", label=label, reason=one_line(e)), "warning")
             return
         text = self._t("boards.packages.written", sh=str(sh), ps=str(ps), what=what)
         self._say(text)
@@ -2155,7 +2155,7 @@ class BoardsWindow(BoardSteps, QDialog):
 
         def failed(error: BaseException) -> bool:
             if isinstance(error, (board_packages.PackageError, OSError)):
-                self._info(self._t("boards.packages.not_done", label=label, reason=one_line(str(error))), "warning")
+                self._info(self._t("boards.packages.not_done", label=label, reason=one_line(error)), "warning")
                 return True
             host, port, _s, user = contact
             self._show_error(error, address=host, port=port, user=user, device_id=device_id)
@@ -2219,7 +2219,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             settings = settings.changed(ssh_user=user) if user else settings
         except SettingsError as e:
-            self._info(self._t("boards.settings.bad_value", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.settings.bad_value", reason=one_line(e)), "warning")
             return
         if settings.ssh_user is None:
             self._info(self._t("boards.need_user"), "warning")
@@ -2323,7 +2323,7 @@ class BoardsWindow(BoardSteps, QDialog):
 
     def _runtime_failed(self, error: BaseException, host: str, port: int, user: str, device_id: str) -> bool:
         if isinstance(error, _Refusal):
-            self._show_text(str(error), warn=True)
+            self._show_text(error_text(error), warn=True)
             return True
         if self._plan_failed(error):
             return True
@@ -2359,7 +2359,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             user = settings.changed(ssh_user=user).ssh_user if user else settings.ssh_user
         except SettingsError as e:
-            self._info(self._t("boards.settings.bad_value", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.settings.bad_value", reason=one_line(e)), "warning")
             return
         if user is None:
             self._info(self._t("boards.need_user"), "warning")
@@ -2433,7 +2433,7 @@ class BoardsWindow(BoardSteps, QDialog):
         label = next((e.get("label") for e in self.entries if e.get("device_id") == device_id), "") or device_id
 
         def failed(error: BaseException) -> bool:
-            self._checked(label, None, str(error) or type(error).__name__)
+            self._checked(label, None, error_text(error) or type(error).__name__)
             return True
 
         self._start(self._t("boards.check.running"), lambda: check_board(framework, device_id),
@@ -2467,7 +2467,7 @@ def open_boards(window: Any) -> Optional[BoardsWindow]:
     try:
         dialog.reload()
     except Exception as e:  # noqa: BLE001 - e.g. no per-user folder; plain text
-        plain_box(window, "critical", ui_text("boards.title"), str(e))
+        plain_box(window, "critical", ui_text("boards.title"), error_text(e))
         return None
     dialog.show()
     dialog.raise_()

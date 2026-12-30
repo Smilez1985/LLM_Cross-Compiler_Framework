@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QHeaderView, QLa
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.gui.empty_state import EmptyState, EmptyStateStack
-from orchestrator.gui.plain import button_text, plain_box, plain_label
+from orchestrator.gui.plain import button_text, error_text, plain_box, plain_label
 from orchestrator.utils.localization import ui_text
 
 COLUMNS = ("name", "kind", "format", "type", "size", "where", "date", "target", "state")
@@ -119,7 +119,7 @@ class ModelsTab(QWidget):
             self.rows = library(self.framework)
         except Exception as e:  # noqa: BLE001 - a folder that cannot be read: nothing listed, the reason shown
             self.rows = []
-            self.lbl_status.setText(str(e))
+            self.lbl_status.setText(error_text(e))
         self.loaded = True
         self.apply_filter()
 
@@ -192,7 +192,7 @@ class ModelsTab(QWidget):
         try:
             text = build_info_text(self.framework, row)
         except Exception as e:  # noqa: BLE001 - an unknown id meanwhile: plain text
-            plain_box(self, "warning", ui_text("models.info.title"), str(e))
+            plain_box(self, "warning", ui_text("models.info.title"), error_text(e))
             return None
         dialog = QDialog(self)
         dialog.setObjectName("dlg_models_info")
@@ -302,7 +302,7 @@ class ModelsTab(QWidget):
                 result = lib.delete_downloads(self.framework, accepted, trash=trash, audit=self._audit())
                 done = len(result.done)
         except Exception as e:  # noqa: BLE001 - refused, changed meanwhile, no trash or audit: plain text, nothing gone
-            plain_box(self, "warning", title, str(e))
+            plain_box(self, "warning", title, error_text(e))
             self.refresh()
             return None
         from orchestrator.Core.deletion import kept_lines

@@ -113,7 +113,7 @@ def openrouter_price(model: str, fetch: Callable[[str], bytes]) -> Optional[Pric
 
 def _fetch_public(url: str) -> bytes:
     from orchestrator.utils.download import PinnedDownloader
-    return PinnedDownloader().get_bytes(url, OPENROUTER_MAX_BYTES, "OpenRouter's model list")
+    return PinnedDownloader().get_bytes(url, OPENROUTER_MAX_BYTES, say("buildplan.dl.what.prices"))
 
 
 def price_of(provider: str, model: str, *, today: Optional[date] = None, config: Any = None,

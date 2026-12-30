@@ -33,7 +33,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QGr
                                QVBoxLayout, QWidget)
 
 from orchestrator.gui.deletion_dialog import ask_deletion
-from orchestrator.gui.plain import ask, button_text, display_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import (ask, button_text, display_text, error_text, one_line, plain_box, plain_label,
+                                    plain_tooltip)
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 
@@ -78,7 +79,7 @@ def run_off_gui_thread(kind: str, work: Callable[[object, Any], Any], name: str)
         try:
             payload: Tuple[str, Any, str] = (kind, work(token, relay), "")
         except Exception as e:  # noqa: BLE001 - shown to the person; nothing is left half done by the GUI
-            payload = (kind, None, str(e) or type(e).__name__)
+            payload = (kind, None, error_text(e) or type(e).__name__)
         relay.done.emit(token, payload)
 
     threading.Thread(target=target, name=name, daemon=True).start()
@@ -353,7 +354,7 @@ class MojoWindow(QDialog):
                                             intro=intro, lang=self.lang)
         except Exception as e:  # noqa: BLE001 - nothing is deleted without the person's yes
             request.accepted = None
-            self.status.setText(self._t("mojo.failed", reason=one_line(str(e))))
+            self.status.setText(self._t("mojo.failed", reason=one_line(e)))
         finally:
             request.answered.set()
 
@@ -371,7 +372,7 @@ class MojoWindow(QDialog):
                                            steps=display_text(steps)))
         except Exception as e:  # noqa: BLE001 - nothing is changed without the person's yes
             request.accepted = False
-            self.status.setText(self._t("mojo.failed", reason=one_line(str(e))))
+            self.status.setText(self._t("mojo.failed", reason=one_line(e)))
         finally:
             request.answered.set()
 

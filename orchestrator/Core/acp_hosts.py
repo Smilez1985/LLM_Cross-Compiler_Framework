@@ -45,6 +45,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import confirm_channel, is_person
+from orchestrator.utils.said import said_of, say
 
 logger = get_logger("AcpHosts")
 
@@ -390,7 +391,7 @@ class AgentStore:
             try:
                 data = PinnedDownloader(logger=logger).get_bytes(REGISTRY_URL, REGISTRY_MAX_BYTES, "registry.json")
             except DownloadError as e:
-                raise AgentError(f"The ACP registry could not be fetched: {e}", "registry") from None
+                raise AgentError(say("buildplan.acp.registry", why=said_of(e)), "registry") from None
         else:
             data = fetch(REGISTRY_URL)
         agents = parse_registry(data)
@@ -587,7 +588,7 @@ class AgentStore:
             archive = downloader.fetch(preview.download, self.root / "downloads" / archive_name, size, preview.sha256,
                                        progress=progress)
         except DownloadError as e:
-            raise AgentError(f"The download of {entry.name} failed: {e}", "failed") from None
+            raise AgentError(say("buildplan.acp.failed", name=entry.name, why=said_of(e)), "failed") from None
         if folder.exists():
             from orchestrator.utils.atomic import remove_tree
             remove_tree(folder)
@@ -806,17 +807,17 @@ class AgentDownloader:
     def remote_size(self, url: str) -> int:
         from orchestrator.utils.download import DownloadError
         if not url.startswith("https://"):
-            raise DownloadError("only HTTPS downloads are fetched")
+            raise DownloadError(say("buildplan.acp.https"))
         try:
             r = self._downloader.session.head(url, allow_redirects=True, timeout=(15, 60),
                                               headers={"Accept-Encoding": "identity"})
         except Exception as e:  # noqa: BLE001 - requests errors
-            raise DownloadError(f"the server did not answer ({type(e).__name__})") from None
+            raise DownloadError(say("buildplan.acp.no_answer", error=type(e).__name__)) from None
         if not str(r.url).startswith("https://"):
-            raise DownloadError("the download was redirected away from HTTPS")
+            raise DownloadError(say("buildplan.acp.redirected"))
         length = str(r.headers.get("Content-Length") or "")
         if r.status_code != 200 or not length.isdigit() or int(length) <= 0:
-            raise DownloadError(f"the server gives no size for it (HTTP {r.status_code})")
+            raise DownloadError(say("buildplan.acp.no_size", status=r.status_code))
         return int(length)
 
     def fetch(self, url: str, dest: Path, size: int, sha256: str, progress=None) -> Path:

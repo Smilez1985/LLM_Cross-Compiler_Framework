@@ -41,7 +41,7 @@ def open_job_records(window) -> Optional[object]:
     try:
         dialog = JobRecordsDialog(window.framework, window)
     except Exception as e:  # noqa: BLE001 - e.g. no job folder; plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("jobs.title"), one_line(str(e)))
+        plain_box(window, "critical", ui_text("jobs.title"), one_line(e))
         return None
     dialog.exec()
     return dialog

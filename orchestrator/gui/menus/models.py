@@ -62,7 +62,7 @@ MACHINE_ONLY: Dict[str, str] = {
 def open_benchmark(window: Any, model_key: Optional[str] = None) -> Any:
     """Build > Benchmark... (the same window again on a second click, its lists read again unless a run is going);
     with `model_key` that model is chosen."""
-    from orchestrator.gui.plain import plain_box
+    from orchestrator.gui.plain import error_text, plain_box
     existing = getattr(window, "benchmark_window", None)
     try:
         if existing is None:
@@ -72,7 +72,7 @@ def open_benchmark(window: Any, model_key: Optional[str] = None) -> Any:
         elif not existing.busy():
             existing.reload(select=model_key)
     except Exception as e:  # noqa: BLE001 - e.g. no per-user folder; plain text
-        plain_box(window, "critical", ui_text("bench.title"), str(e))
+        plain_box(window, "critical", ui_text("bench.title"), error_text(e))
         return None
     existing.show()
     existing.raise_()

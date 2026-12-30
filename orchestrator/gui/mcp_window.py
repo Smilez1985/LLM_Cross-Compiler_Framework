@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, 
                                QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from orchestrator.gui.dialogs import TokenListMixin
-from orchestrator.gui.plain import ask, button_text, display_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, display_text, error_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 
@@ -113,7 +113,7 @@ class McpHttpServer(QObject):
         try:
             command: Dict[str, Any] = self.command(host, port, container)   # the args grow by serve_args below
         except ValueError as e:   # e.g. an installation path that PYTHONPATH cannot hold (launch_command)
-            return str(e)
+            return error_text(e)
         if serve_args:
             command = {**command, "args": [*command["args"], *serve_args]}
         env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
@@ -128,7 +128,7 @@ class McpHttpServer(QObject):
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                 creationflags=flags)
         except OSError as e:
-            return ui_text("tmcp.http.start_failed", reason=str(e))
+            return ui_text("tmcp.http.start_failed", reason=error_text(e))
         self.process, self.exit_code = process, None
         self.url = mcp_server.http_url(host, port, container)
         self.state = "starting"
@@ -302,7 +302,7 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
             snippets = mcp_server.client_snippets(self.app_root)
             problem = ""
         except (ValueError, OSError) as e:
-            snippets, problem = {}, str(e)
+            snippets, problem = {}, error_text(e)
         if problem:
             layout.addWidget(plain_label(self._t("tmcp.mcp.snippets_failed", reason=one_line(problem))))
         for key, title_key in SNIPPETS if snippets else ():
@@ -428,7 +428,7 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
         try:
             plan = mcp_server.plan_claude_desktop_config(self.app_root, path, self.serve_args())
         except (ValueError, OSError) as e:
-            plain_box(self, "warning", title, self._t("tmcp.mcp.write.failed", reason=one_line(str(e))))
+            plain_box(self, "warning", title, self._t("tmcp.mcp.write.failed", reason=one_line(e)))
             return False
         if plan.unchanged:
             plain_box(self, "information", title, self._t("tmcp.mcp.write.unchanged", path=str(plan.path)))
@@ -447,7 +447,7 @@ class McpConnectionsWindow(QDialog, TokenListMixin):
         try:
             written = mcp_server.write_claude_desktop_config(self.app_root, plan.path, plan=plan)
         except (ValueError, OSError) as e:
-            plain_box(self, "warning", title, self._t("tmcp.mcp.write.failed", reason=one_line(str(e))))
+            plain_box(self, "warning", title, self._t("tmcp.mcp.write.failed", reason=one_line(e)))
             return False
         plain_box(self, "information", title, self._t("tmcp.mcp.write.done", path=str(written)))
         return True
@@ -489,7 +489,7 @@ def open_mcp_window(window, lang: Optional[str] = None) -> Optional[McpConnectio
         dialog = McpConnectionsWindow(window.framework, server_of(window), window, lang=lang,
                                       app_root=None)
     except Exception as e:  # noqa: BLE001 - plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("tmcp.mcp.title", lang), str(e))
+        plain_box(window, "critical", ui_text("tmcp.mcp.title", lang), error_text(e))
         return None
     if current is not None:
         current.deleteLater()

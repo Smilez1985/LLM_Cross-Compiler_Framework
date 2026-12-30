@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QColor
 
+from orchestrator.gui.plain import error_text
 from orchestrator.utils.localization import current_language, ui_text
 from orchestrator.utils.localization import get_instance as get_i18n
 
@@ -141,7 +142,7 @@ class TakeOverScanWorker(QThread):
         try:
             self.scanned.emit(self.manager.old_downloads(), self.manager.old_copies_plan())
         except Exception as e:
-            self.error.emit(str(e))
+            self.error.emit(error_text(e))
 
 
 class TakeOverWorker(QThread):
@@ -185,7 +186,7 @@ class RemoveOldCopiesWorker(QThread):
             self.error.emit(ui_text("deletion.changed", self.lang))
         except Exception as e:
             from orchestrator.gui.plain import one_line
-            self.error.emit(ui_text("deletion.failed", self.lang, reason=one_line(str(e))))
+            self.error.emit(ui_text("deletion.failed", self.lang, reason=one_line(e)))
 
 def _running(*workers) -> bool:
     """A worker may only be replaced once its thread has ended: PySide6 aborts the whole program when a QThread

@@ -34,7 +34,7 @@ from orchestrator.Core.module_edit import (ModuleEdit, commit_staged, discard_st
                                            template_for)
 from orchestrator.Core.module_generator import KNOWLEDGE_SNAPSHOT, ModuleGenerator
 from orchestrator.gui.dialogs import AIConfigurationDialog, URLInputDialog, show_crawl_notice_once
-from orchestrator.gui.plain import editable_field, plain_tooltip
+from orchestrator.gui.plain import editable_field, error_text, plain_tooltip
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.tools.confirmation import visible
 from orchestrator.utils import input_history
@@ -209,7 +209,7 @@ class CrawlWorker(QThread):
         except Exception as e:
             # Pages of earlier sites are stored: say so instead of "nothing was stored".
             self._announce(self.summary(outcomes + ["failure"], pages, chunks, stopped)[1])
-            self.error.emit(str(e))
+            self.error.emit(error_text(e))
             return
         outcome, message = self.summary(outcomes, pages, chunks, stopped)
         self._announce(message)
@@ -870,7 +870,7 @@ class ModuleCreationWizard(QWizard):
         try:
             _values, problems = format_problems(parse_formats(text))
         except ValueError as e:
-            problems = [str(e)]
+            problems = [error_text(e)]
         if problems:
             return "; ".join(problems)
         return "\n  " + "\n  ".join(format_fact_lines({"formats": text}))
@@ -1266,7 +1266,7 @@ class ModuleCreationWizard(QWizard):
                     definition = pin_base_image(definition, offline=offline, config=getattr(ditto, "config", None))
                 except ImageLookupError as e:
                     relay.done.emit(token, ("error", ui_text("bld.wizard.pin_failed", image=definition.base_os,
-                                                             reason=str(e), next=e.next)))
+                                                             reason=error_text(e), next=e.next)))
                     return
             result = ("done", definition.model_dump())
             proposal = ModuleCreationWizard._format_proposal_of(ditto, path)
@@ -1648,7 +1648,7 @@ class ModuleCreationWizard(QWizard):
             try:
                 result = ("pinned", image, pin_reference(image, offline=offline, config=config), "")
             except Exception as e:  # noqa: BLE001 - ImageLookupError (offline, no registry, unknown tag) and others
-                result = ("failed", image, str(e), str(getattr(e, "next", "") or ""))
+                result = ("failed", image, error_text(e), str(getattr(e, "next", "") or ""))
             relay.done.emit(token, result)
 
         threading.Thread(target=work, name="ai-image-pin", daemon=True).start()
@@ -1848,7 +1848,7 @@ class ModuleCreationWizard(QWizard):
                 discard_staged(scratch)
                 raise
         except Exception as e:  # noqa: BLE001 - the reason is shown on the page; Finish says it again
-            self._stage_error = str(e)
+            self._stage_error = error_text(e)
             self.edit_panel.show_error(ui_text("bld.edit.make_failed", reason=e))
             return
         self._staged, self._staged_key = folder, key

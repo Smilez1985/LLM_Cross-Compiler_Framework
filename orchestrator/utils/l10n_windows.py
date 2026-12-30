@@ -68,7 +68,7 @@ TEXTS = {
         "hub.import.tip": (
             "Install a pack file someone gave you (trust: local unless the signed index lists it), or an "
             "encrypted pack sent to your key or protected with a passphrase."),
-        "hub.no_manager": "Error: Community Manager missing.",
+        "hub.no_manager": "The Community Manager is not available.",
         "hub.loading": "Loading the community index...",
         "hub.error": "Error: {reason}",
         "hub.revoked": "Revoked",

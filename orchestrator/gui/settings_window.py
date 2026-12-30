@@ -49,7 +49,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QTabWidget, QVBoxLayout, QWidget)
 
 from orchestrator.gui import settings_pages
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.gui.settings_pages import LazyPage, PageList
 from orchestrator.utils.localization import current_language, ui_text
 
@@ -478,7 +478,7 @@ class SettingsDialog(QDialog):
         try:
             set_build_default(self.config, key, value)
         except (ValueError, OSError) as e:
-            self.lbl_defaults_result.setText(self._t("bld.settings.defaults.not_saved", reason=one_line(str(e))))
+            self.lbl_defaults_result.setText(self._t("bld.settings.defaults.not_saved", reason=one_line(e)))
             return False
         self.lbl_defaults_result.setText(self._t("bld.settings.defaults.saved", name=key))
         self.refresh_effective()
@@ -685,7 +685,7 @@ class SettingsDialog(QDialog):
                 plain_box(self, "warning", self._t("bld.settings.tab.repos"),
                           self._t("bld.settings.repos.credential", what=what, url=one_line(shown_repo_url(url))))
             else:
-                plain_box(self, "warning", self._t("bld.settings.tab.repos"), one_line(str(e)))
+                plain_box(self, "warning", self._t("bld.settings.tab.repos"), one_line(e))
             return
         self.lbl_repo_result.setText(self._t("bld.settings.repos.added", name=one_line(name.lower()),
                                              url=one_line(shown_repo_url(url)), variable=variable))
@@ -707,7 +707,7 @@ class SettingsDialog(QDialog):
         try:
             removed = remove_repo_override(self.config, name)
         except RepoOverrideError as e:
-            plain_box(self, "warning", self._t("bld.settings.tab.repos"), one_line(str(e)))
+            plain_box(self, "warning", self._t("bld.settings.tab.repos"), one_line(e))
             return
         self.lbl_repo_result.setText(self._t("bld.settings.repos.removed" if removed
                                              else "bld.settings.repos.not_found", name=one_line(name)))
@@ -808,7 +808,7 @@ class SettingsDialog(QDialog):
             try:
                 result = ("ok", work())
             except Exception as e:  # noqa: BLE001 - shown as plain text
-                result = ("error", str(e))
+                result = ("error", error_text(e))
             relay.done.emit(token, result)
 
         threading.Thread(target=run, name=f"local-network-{kind}", daemon=True).start()
@@ -866,7 +866,7 @@ class SettingsDialog(QDialog):
         try:
             stored = normalize(kind, value, self.lang)
         except LocalNetworkError as e:
-            plain_box(self, "warning", self._t("net.tab"), one_line(str(e)))
+            plain_box(self, "warning", self._t("net.tab"), one_line(e))
             return
         question = self._t("net.ask", explanation=explain(kind, stored, self.lang))
         if not ask(self, self._t("net.ask.title"), question):   # "No" is the default
@@ -874,7 +874,7 @@ class SettingsDialog(QDialog):
         try:
             added = add_opt_out(self.config, kind, stored, self.lang)
         except LocalNetworkError as e:
-            plain_box(self, "warning", self._t("net.tab"), one_line(str(e)))
+            plain_box(self, "warning", self._t("net.tab"), one_line(e))
             return
         self.lbl_net_result.setText(self._t("net.added", value=one_line(added.label(self.lang))))
         if kind != "vpn":
@@ -902,7 +902,7 @@ class SettingsDialog(QDialog):
         try:
             removed = remove_opt_out(self.config, entry.kind, entry.value, self.lang)
         except LocalNetworkError as e:
-            plain_box(self, "warning", self._t("net.tab"), one_line(str(e)))
+            plain_box(self, "warning", self._t("net.tab"), one_line(e))
             return
         self.lbl_net_result.setText(self._t("net.removed" if removed else "net.not_found",
                                             value=one_line(entry.label(self.lang))))

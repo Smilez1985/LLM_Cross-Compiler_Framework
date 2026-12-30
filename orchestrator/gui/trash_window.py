@@ -95,7 +95,7 @@ class TrashDialog(QDialog):
             due = set() if self._in_service() else {e.id for e in self.trash.due()}
         except (TrashError, KnowledgeBaseError) as e:
             self.entries, due = [], set()
-            self.intro.setText(self._t("trash.problem", reason=one_line(str(e))))
+            self.intro.setText(self._t("trash.problem", reason=one_line(e)))
         else:
             total = sum(e.size for e in self.entries if self.trash.present(e))
             self.intro.setText(self._t("trash.intro", n=len(self.entries), size=size_text(total))
@@ -141,7 +141,7 @@ class TrashDialog(QDialog):
             try:
                 dest = self.trash.restore(entry_id, "gui")
             except (TrashError, KnowledgeBaseError) as e:
-                lines.append(self._t("trash.restore_failed", name=one_line(name), reason=one_line(str(e))))
+                lines.append(self._t("trash.restore_failed", name=one_line(name), reason=one_line(e)))
                 continue
             lines.append(self._t("trash.restored", name=one_line(name), path=one_line(str(dest))))
         plain_box(self, "information", self._t("trash.title"), "\n".join(lines))
@@ -155,7 +155,7 @@ class TrashDialog(QDialog):
         try:
             plan = self.trash.plan(ids)
         except (TrashError, KnowledgeBaseError) as e:
-            plain_box(self, "warning", self._t("trash.title"), self._t("deletion.failed", reason=one_line(str(e))))
+            plain_box(self, "warning", self._t("trash.title"), self._t("deletion.failed", reason=one_line(e)))
             return
         if plan is None:
             self.reload()
@@ -170,7 +170,7 @@ class TrashDialog(QDialog):
             self.reload()
             return
         except (PermissionError, RuntimeError, TrashError, KnowledgeBaseError) as e:
-            plain_box(self, "warning", self._t("trash.title"), self._t("deletion.failed", reason=one_line(str(e))))
+            plain_box(self, "warning", self._t("trash.title"), self._t("deletion.failed", reason=one_line(e)))
             return
         lines = [self._t("deletion.done.permanent", name=one_line(n)) for n in result.deleted]
         from orchestrator.Core.deletion import kept_lines
@@ -185,7 +185,7 @@ class TrashDialog(QDialog):
         try:
             self.trash.remind_later(ids, "gui")
         except (PermissionError, TrashError) as e:
-            plain_box(self, "warning", self._t("trash.title"), one_line(str(e)))
+            plain_box(self, "warning", self._t("trash.title"), one_line(e))
         self.reload()
 
 

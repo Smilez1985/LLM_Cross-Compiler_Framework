@@ -20,6 +20,7 @@ from typing import Any, Callable, Optional, Tuple
 from PySide6.QtCore import QObject, Qt
 
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import in_language, said_of
 
 
 def state_dir(framework: Any) -> Path:
@@ -55,7 +56,7 @@ def unreachable_text(host: str, port: int, error: BaseException, lang: Optional[
     code = reasons.reach_code(error)
     if code in reasons.CODES:   # a local problem also names what failed on this computer (the file's name)
         return reasons.person_text(code, lang, address=host, port=port, error=error)
-    return ui_text("deploy.hostkey.unreachable", lang, address=host, port=port, error=str(error))
+    return ui_text("deploy.hostkey.unreachable", lang, address=host, port=port, error=in_language(said_of(error), lang))
 
 
 def question_text(host: str, port: int, key: Any, lang: Optional[str] = None) -> str:

@@ -23,6 +23,7 @@ from typing import Any, Callable, List, Optional
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
+from orchestrator.gui.plain import error_text
 from orchestrator.utils.localization import current_language, ui_text
 
 
@@ -57,10 +58,10 @@ class SaveWorker(QThread):
         try:
             result = save_artifact(self.framework, self.folder, self.destination)
         except DestinationRefused as e:
-            self.done.emit(False, ui_text("save.failed", self.lang, reason=str(e), next=e.next or ""))
+            self.done.emit(False, ui_text("save.failed", self.lang, reason=error_text(e), next=e.next or ""))
             return
         except Exception as e:  # noqa: BLE001 - shown to the person; the model stays where it was
-            self.done.emit(False, ui_text("save.failed", self.lang, reason=str(e), next=""))
+            self.done.emit(False, ui_text("save.failed", self.lang, reason=error_text(e), next=""))
             return
         self.done.emit(True, result_text(result, self.lang))
 
@@ -120,13 +121,13 @@ class CopyWorker(QThread):
             audit = getattr(getattr(self.framework, "tool_registry", None), "audit", None)
             result = copy_artifact(self.framework, self.plan, replace=self.accepted, trash=trash, audit=audit)
         except DestinationRefused as e:
-            self.done.emit(False, ui_text("earlier.copy_failed", self.lang, reason=str(e), next=e.next or ""))
+            self.done.emit(False, ui_text("earlier.copy_failed", self.lang, reason=error_text(e), next=e.next or ""))
             return
         except (PlanChanged, PermissionError) as e:
-            self.done.emit(False, ui_text("earlier.copy_failed", self.lang, reason=str(e), next=""))
+            self.done.emit(False, ui_text("earlier.copy_failed", self.lang, reason=error_text(e), next=""))
             return
         except Exception as e:  # noqa: BLE001 - shown to the person; the earlier build stays where it was
-            self.done.emit(False, ui_text("earlier.copy_failed", self.lang, reason=str(e), next=""))
+            self.done.emit(False, ui_text("earlier.copy_failed", self.lang, reason=error_text(e), next=""))
             return
         lines = [ui_text("earlier.copied", self.lang, path=str(result.folder), files=result.files,
                          size=size_text(result.bytes, self.lang), source=str(self.plan.source))]
@@ -161,7 +162,7 @@ def ask_and_use(parent, framework: Any, earlier: Any, on_done: Callable[[bool, s
     try:
         plan = plan_copy(framework, source, chosen, relative=relative)
     except DestinationRefused as e:
-        on_done(False, ui_text("earlier.copy_failed", lang, reason=str(e), next=e.next or ""))
+        on_done(False, ui_text("earlier.copy_failed", lang, reason=error_text(e), next=e.next or ""))
         return None
     if plan.there:
         on_done(True, ui_text("earlier.there", lang, path=str(plan.target)))

@@ -12,7 +12,7 @@ from typing import Any, List, Optional
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
-from orchestrator.gui.plain import one_line, plain_box
+from orchestrator.gui.plain import error_text, one_line, plain_box
 from orchestrator.utils.localization import ui_text
 
 
@@ -76,7 +76,7 @@ class JobRecordsDialog(QDialog):
         try:
             records = self.service.records()
         except RunsNotReached as e:
-            records, problem = [], ui_text("jobs.unreachable", reason=str(e))
+            records, problem = [], ui_text("jobs.unreachable", reason=error_text(e))
         self.table.setRowCount(len(records))
         for row, r in enumerate(records):
             values = (r.job_id, r.kind, r.state, r.ended[:16].replace("T", " "), size_text(r.size_bytes, None))
@@ -119,7 +119,7 @@ class JobRecordsDialog(QDialog):
         try:
             plan = job_records.deletion_plan(self.service, job_ids or (), older_than)
         except (JobError, RunsNotReached) as e:
-            plain_box(self, "warning", ui_text("jobs.title"), str(e))
+            plain_box(self, "warning", ui_text("jobs.title"), error_text(e))
             self.reload()
             return None
         if plan is None:
@@ -135,7 +135,7 @@ class JobRecordsDialog(QDialog):
                 audit=getattr(self.framework, "audit", None)
                 or getattr(getattr(self.framework, "tool_registry", None), "audit", None))
         except (PlanChanged, PermissionError, RuntimeError) as e:
-            plain_box(self, "warning", ui_text("jobs.title"), str(e))
+            plain_box(self, "warning", ui_text("jobs.title"), error_text(e))
             return None
         self.reload()
         self.status.setText(ui_text("jobs.deleted", count=len(result.done)))

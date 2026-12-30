@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout)
 
 from orchestrator.Core.confirmed_builds import unattended_parts
+from orchestrator.gui.plain import error_text
 from orchestrator.tools.grants import offer_summary, offer_warning
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
@@ -268,7 +269,7 @@ class ApprovalsDialog(QDialog):
                               record_decision=lambda decided: apply_decision(self.registry, decided, "gui"),
                               choice=choice)
         except (ApprovalStoreError, ValueError) as e:  # ValueError: "do not ask again" cannot be saved for it
-            QMessageBox.warning(self, ui_text("appr.box"), str(e))
+            QMessageBox.warning(self, ui_text("appr.box"), error_text(e))
             self.refresh()
             return False
         except Exception as e:  # the audit log cannot record it

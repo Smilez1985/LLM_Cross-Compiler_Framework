@@ -13,7 +13,7 @@ from typing import Any, List, Optional
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QSpinBox, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
-from orchestrator.gui.plain import button_text, display_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import button_text, display_text, error_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 COLUMNS = ("build", "request", "model", "quantization", "when", "size")
@@ -78,7 +78,7 @@ class BuildLogsDialog(QDialog):
         try:
             self.logs = ended_logs(*framework_settings(self.framework))
         except RunsNotReached as e:
-            self.logs, problem = [], str(e)
+            self.logs, problem = [], error_text(e)
         self.table.setRowCount(len(self.logs))
         for row, log in enumerate(self.logs):
             values = (log.build_id, log.request_id, log.model, log.quantization, f"{log.changed:%Y-%m-%d %H:%M}",
@@ -115,7 +115,7 @@ class BuildLogsDialog(QDialog):
         try:
             text = "\n".join(display_text(strip_escapes(line)) for line in chosen[0].lines())
         except RunsNotReached as e:
-            plain_box(self, "warning", self._t("bld.logs.title"), self._t("bld.logs.unreachable", reason=str(e)))
+            plain_box(self, "warning", self._t("bld.logs.title"), self._t("bld.logs.unreachable", reason=error_text(e)))
             return None
         dialog = BuildDetailsDialog(self._t("bld.logs.show_title", id=one_line(chosen[0].build_id)), text, self)
         dialog.exec()
@@ -149,7 +149,7 @@ class BuildLogsDialog(QDialog):
         try:
             plan = build_log_deletion.deletion_plan(config, resolve, build_ids or (), older_than)
         except (build_log_deletion.UnknownBuildLog, RunsNotReached) as e:
-            plain_box(self, "warning", title, str(e))
+            plain_box(self, "warning", title, error_text(e))
             self.reload()
             return None
         if plan is None:
@@ -165,7 +165,7 @@ class BuildLogsDialog(QDialog):
                 audit=getattr(self.framework, "audit", None)
                 or getattr(getattr(self.framework, "tool_registry", None), "audit", None))
         except (PlanChanged, PermissionError, RuntimeError) as e:
-            plain_box(self, "warning", title, str(e))
+            plain_box(self, "warning", title, error_text(e))
             return None
         self.reload()
         self.status.setText(self._t("bld.logs.deleted", count=len(result.done)))

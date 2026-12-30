@@ -551,3 +551,82 @@ def test_a_switch_of_the_runtime_mode_that_does_not_fit_is_said_in_both_language
     assert "Docker passt nicht neben Bare Metal, deshalb wurde nichts gebaut." in translated
     assert "1,5 GB frei" in translated and "Dittos Laufzeitordner und Dockers Image-Speicher" in translated
     assert "nicht genug" in translated and "not enough" not in translated
+
+
+# --- build plans, build dependencies, downloads (round 170) ---------------------------------------------------------
+
+def test_no_window_shows_an_error_with_str():
+    """str(error) forgets the key of a sentence of the core: a window would show the English one. Windows use
+    gui/plain.error_text or one_line; the log lines and what is no exception stay out."""
+    import ast
+    found = []
+    for path in sorted((Path(__file__).resolve().parents[1] / "orchestrator" / "gui").rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for handler in (n for n in ast.walk(tree) if isinstance(n, ast.ExceptHandler) and n.name):
+            logged = {id(x) for call in ast.walk(handler) if isinstance(call, ast.Call)
+                      and isinstance(call.func, ast.Attribute)
+                      and call.func.attr in ("debug", "info", "warning", "error", "exception")
+                      and "log" in ast.unparse(call.func.value).lower() for x in ast.walk(call)}
+            for node in ast.walk(handler):
+                if id(node) in logged:
+                    continue
+                text = (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "str"
+                        and len(node.args) == 1 and isinstance(node.args[0], ast.Name)
+                        and node.args[0].id == handler.name)
+                part = (isinstance(node, ast.FormattedValue) and isinstance(node.value, ast.Name)
+                        and node.value.id == handler.name)
+                if text or part:
+                    found.append(f"{path.name}:{node.lineno}")
+    assert found == ["app.py:43"], found   # app.py: PySide6 itself is missing, there is no window yet
+
+
+def test_why_no_build_plan_fits_is_german():
+    from orchestrator.runtime.build.recipe import (PlanError, check_download_options, choose_build_base,
+                                                   driver_update_note)
+    from orchestrator.runtime.catalog import load_catalog
+    catalog = load_catalog()
+    with pytest.raises(PlanError) as caught:
+        choose_build_base(catalog, "glibc", "2.5")
+    german = in_language(said_of(caught.value), "de")
+    assert "älter als jede Builder-Basis" in german and "older than every" in str(caught.value)
+    with pytest.raises(PlanError) as caught:
+        check_download_options({"LLAMA_BUILD_TESTS": "ON"})
+    assert "muss bei jedem Build" in in_language(said_of(caught.value), "de") or \
+        "darf nie" in in_language(said_of(caught.value), "de")
+    from orchestrator.utils.said import say
+    old = say("buildplan.cuda.driver", version="13.0", max="12.4")
+    note = driver_update_note(["something else", old])
+    assert str(note) == ("CUDA 13.0 is newer than the driver supports (CUDA 12.4): update the NVIDIA driver to use the "
+                         "newer CUDA build")
+    assert "den NVIDIA-Treiber aktualisieren" in in_language(note, "de")
+    assert driver_update_note(["something else"]) is None
+
+
+def test_a_missing_build_dependency_is_german(tmp_path):
+    from orchestrator.runtime.build.deps import DEPENDENCIES, DependencyCache, DependencyMissing
+    with pytest.raises(DependencyMissing) as caught:
+        DependencyCache(tmp_path / "deps").ensure(DEPENDENCIES["KLEIDIAI"], offline=True)
+    german = in_language(said_of(caught.value), "de")
+    assert "Das Modul braucht KleidiAI, Arms optimierte CPU-Kernel" in german and "Offline-Modus" in german
+    assert "The module needs KleidiAI, Arm's optimized CPU kernels" in str(caught.value)
+
+
+def test_a_failed_download_is_german(tmp_path):
+    from orchestrator.utils.download import DownloadError, FileLock, IntegrityError, PinnedDownloader
+    with pytest.raises(IntegrityError) as caught:
+        PinnedDownloader().fetch("https://example.org/a.bin", tmp_path / "a.bin", None, None)
+    assert "kein sha256 und keine Größe festgelegt" in in_language(said_of(caught.value), "de")
+    with FileLock(tmp_path / "x.lock"):
+        with pytest.raises(DownloadError) as caught:
+            with FileLock(tmp_path / "x.lock", timeout=-1, sleep=lambda _s: None):
+                pass
+    assert "wird von einem anderen Befehl" in in_language(said_of(caught.value), "de")
+
+
+def test_a_hub_failure_is_german():
+    from orchestrator.Core.hf_hub import hub_error, offline_refusal
+    from orchestrator.utils.said import say
+    error = hub_error(OSError("x"), say("buildplan.hf.lookup", repo="o/n"), False)
+    assert str(error).startswith("The lookup of o/n failed: Hugging Face could not be reached")
+    assert in_language(said_of(error), "de").startswith("Das Nachschlagen von o/n ist fehlgeschlagen: Hugging Face")
+    assert "Offline-Modus" in in_language(said_of(offline_refusal()), "de")

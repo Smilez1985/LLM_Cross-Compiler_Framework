@@ -31,7 +31,7 @@ from PySide6.QtGui import QFontDatabase
 from PySide6.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QLineEdit, QPlainTextEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import button_text, plain_label
+from orchestrator.gui.plain import button_text, error_text, plain_label
 from orchestrator.utils.logging import get_logger
 
 logger = get_logger("AllowCommand")
@@ -219,7 +219,7 @@ class AllowCommandDialog(QDialog):
                                  config_path=_config_path(self.window_), cancel=self.cancel_event)
             self.lines.put(("result", result))
         except ProposalRefused as e:
-            self.lines.put(("refused", str(e)))
+            self.lines.put(("refused", error_text(e)))
         except Exception as e:  # noqa: BLE001 - shown as a refusal; the GUI keeps running
             self.lines.put(("refused", type(e).__name__))
         finally:

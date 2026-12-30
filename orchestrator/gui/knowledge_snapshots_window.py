@@ -62,6 +62,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QFi
 from orchestrator.Core.deletion import size_text as _size_text
 from orchestrator.Core.knowledge_snapshots import (delete_snapshots, export_snapshots, list_snapshots, snapshot_folder,
                                                    snapshot_plan)
+from orchestrator.gui.plain import error_text
 from orchestrator.utils.localization import current_language, ui_text
 
 COLUMNS = ("snapshots.col.name", "snapshots.col.taken", "snapshots.col.size", "snapshots.col.what",
@@ -184,7 +185,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             try:
                 self.snapshots = service.snapshot_files()
             except KnowledgeBaseError as e:
-                self.snapshots, problem = [], str(e)
+                self.snapshots, problem = [], error_text(e)
             folder = self._service_folder()
         else:
             self.snapshots = list_snapshots(self.folder)
@@ -394,7 +395,7 @@ class KnowledgeSnapshotsDialog(QDialog):
                 rag = framework.ensure_rag_manager()
                 result = {"phase": phase, "off": True} if rag is None else {"phase": phase, "value": operation(rag)}
             except Exception as e:  # noqa: BLE001 - shown to the person; the store in use stays as it was
-                result = {"phase": phase, "error": str(e) or type(e).__name__}
+                result = {"phase": phase, "error": error_text(e) or type(e).__name__}
             relay.done.emit(token, result)
 
         threading.Thread(target=work, name=f"knowledge-store-{phase}", daemon=True).start()
@@ -462,7 +463,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             self.reload()
             return
         except (PermissionError, RuntimeError) as e:
-            self._box("warning", self._t("deletion.failed", reason=one_line(str(e))))
+            self._box("warning", self._t("deletion.failed", reason=one_line(e)))
             return
         if result.done:
             key = "store.unused.done.trash" if accepted.mode == "trash" else "store.unused.done.permanent"
@@ -526,7 +527,7 @@ class KnowledgeSnapshotsDialog(QDialog):
                 rag = framework.ensure_rag_manager()
                 result = rag.convert_storage() if rag is not None else {"off": True}
             except Exception as e:  # noqa: BLE001 - shown to the person; the old storage keeps working
-                result = {"error": f"{type(e).__name__}: {e}"}
+                result = {"error": f"{type(e).__name__}: {error_text(e)}"}
             relay.done.emit(token, result)
 
         threading.Thread(target=work, name="knowledge-conversion", daemon=True).start()
@@ -619,7 +620,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             self.reload()
             return
         except (PermissionError, RuntimeError) as e:
-            self._box("warning", self._t("deletion.failed", reason=one_line(str(e))))
+            self._box("warning", self._t("deletion.failed", reason=one_line(e)))
             return
         done = "deletion.done.trash" if accepted.mode == "trash" else "deletion.done.permanent"
         lines = [self._t(done, name=one_line(n)) for n in result.done]
@@ -661,7 +662,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             self.reload()
             return
         except (PermissionError, RuntimeError) as e:
-            self._box("warning", self._t("deletion.failed", reason=one_line(str(e))))
+            self._box("warning", self._t("deletion.failed", reason=one_line(e)))
             return
         if result.done:
             key = "storage.old.done.trash" if accepted.mode == "trash" else "storage.old.done.permanent"
@@ -725,7 +726,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             self.reload()
             return
         except (PermissionError, RuntimeError) as e:
-            self._box("warning", self._t("deletion.failed", reason=one_line(str(e))))
+            self._box("warning", self._t("deletion.failed", reason=one_line(e)))
             return
         done = "deletion.done.trash" if accepted.mode == "trash" else "deletion.done.permanent"
         lines = [self._t(done, name=one_line(n)) for n in result.done]
@@ -746,7 +747,7 @@ class KnowledgeSnapshotsDialog(QDialog):
         try:
             plan = rag.clear_plan() if rag is not None else None
         except KnowledgeBaseError as e:
-            self._box("warning", self._t("knowledge.clear.failed", reason=one_line(str(e))))
+            self._box("warning", self._t("knowledge.clear.failed", reason=one_line(e)))
             return None
         if rag is None or plan is None:
             self._box("information", self._t("knowledge.clear.none"))
@@ -763,7 +764,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             self.reload()
             return None
         except (PermissionError, RuntimeError, SnapshotNoRoom) as e:
-            self._box("warning", self._t("knowledge.clear.failed", reason=one_line(str(e))))
+            self._box("warning", self._t("knowledge.clear.failed", reason=one_line(e)))
             return None
         if result:
             self._box("information", self._t("knowledge.clear.done", snapshot=result.snapshot or "-"))
@@ -786,7 +787,7 @@ class KnowledgeSnapshotsDialog(QDialog):
             results = (service.export_snapshots(names, Path(target)) if service is not None else
                        export_snapshots(self.folder, names, Path(target)))
         except ValueError as e:
-            self._box("warning", one_line(str(e)))
+            self._box("warning", one_line(e))
             return
         lines = [self._t("snapshots.exported", name=one_line(r.name), path=one_line(r.copy)) if r.ok else
                  self._t("snapshots.not_exported", name=one_line(r.name), reason=one_line(r.problem))

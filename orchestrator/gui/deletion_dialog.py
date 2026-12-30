@@ -205,7 +205,7 @@ def free_framework_images(parent: Optional[QWidget], framework,
     try:
         plan = framework_image_plan(framework)
     except DockerUnavailable as e:
-        plain_box(parent, "warning", title, ui_text("images.unavailable", lang, reason=one_line(str(e))))
+        plain_box(parent, "warning", title, ui_text("images.unavailable", lang, reason=one_line(e)))
         return None
     if plan is None:
         plain_box(parent, "information", title, ui_text("images.none", lang))
@@ -221,7 +221,7 @@ def free_framework_images(parent: Optional[QWidget], framework,
         plain_box(parent, "warning", title, ui_text("deletion.changed", lang))
         return None
     except (DockerUnavailable, PermissionError, RuntimeError) as e:
-        plain_box(parent, "warning", title, ui_text("deletion.failed", lang, reason=one_line(str(e))))
+        plain_box(parent, "warning", title, ui_text("deletion.failed", lang, reason=one_line(e)))
         return None
     lines = [ui_text("deletion.done.permanent", lang, name=one_line(n)) for n in result.deleted]
     from orchestrator.Core.deletion import kept_lines

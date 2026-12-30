@@ -29,7 +29,7 @@ from orchestrator.gui.builder_parts import (BoardAdvice, BuildProgressPanel, Pil
 from orchestrator.gui.dialogs import fill_recent, select_recent
 from orchestrator.gui.ditto_switch import SwitchBox
 from orchestrator.gui.explain import term_label
-from orchestrator.gui.plain import ask, button_text, editable_field, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, button_text, editable_field, error_text, plain_label, plain_tooltip
 from orchestrator.utils import input_history
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.said import in_language, said_of
@@ -173,14 +173,14 @@ class LocalScanWorker(QThread):
                 write_profile_file(scan.profile, self.gui_copy)
                 load = self.gui_copy
         except ProbeError as e:
-            self.scanned.emit(False, "\n".join(p for p in (ui_text("deploy.scan.failed", reason=str(e)), e.detail,
-                                                              e.next) if p), "")
+            self.scanned.emit(False, "\n".join(p for p in (
+                ui_text("deploy.scan.failed", reason=error_text(e)), e.detail, e.next) if p), "")
             return
         except ProfileWriteError as e:
-            self.scanned.emit(False, ui_text("deploy.scan.write_failed", path=str(e.path), reason=str(e)), "")
+            self.scanned.emit(False, ui_text("deploy.scan.write_failed", path=str(e.path), reason=error_text(e)), "")
             return
         except Exception as e:  # noqa: BLE001 - shown to the person
-            self.scanned.emit(False, ui_text("deploy.scan.failed", reason=str(e)), "")
+            self.scanned.emit(False, ui_text("deploy.scan.failed", reason=error_text(e)), "")
             return
         how = ui_text("deploy.scan.how.script" if scan.how == "fallback script" else "deploy.scan.how.python")
         lines = [ui_text("deploy.scan.done", how=how, path=str(scan.output_file))]
@@ -332,7 +332,7 @@ class CancelBuildWorker(QThread):
             warnings = self.service.get_status(self.request_id).warnings
             self.answered.emit(outcome, " ".join(warnings))
         except Exception as e:  # BuildServiceError (it ended meanwhile) or the service is unavailable
-            self.answered.emit("error", str(e))
+            self.answered.emit("error", error_text(e))
 
 
 class AIOptimizerWorker(QThread):
@@ -861,7 +861,7 @@ class BuilderTab(QWidget):
                                    audit=lambda: device_audit(self.framework, home))
         except Exception as e:  # noqa: BLE001 - the folder could not be written: the person reads why
             text = getattr(e, "text", None)
-            reason = text() if callable(text) else str(e)   # a refusal in the person's words
+            reason = text() if callable(text) else error_text(e)   # a refusal in the person's words
             plain_box(self, "warning", ui_text("deploy.kit.title"), ui_text("deploy.kit.failed", reason=reason))
             return None
         said = (ui_text("deploy.kit.paired", expires=kit.offer.expires_at) if kit.pairing
@@ -909,7 +909,7 @@ class BuilderTab(QWidget):
         except Exception as e:  # not a probe file the framework can read: the match below still runs
             self._probe_id = None
             text = getattr(e, "text", None)   # PairedButNotStored: the board IS paired, only its data is missing
-            self._log(text() if callable(text) else ui_text("deploy.import.failed", reason=str(e)))
+            self._log(text() if callable(text) else ui_text("deploy.import.failed", reason=error_text(e)))
             next_step = getattr(e, "next", "")
             if next_step:   # the next step, as `llmcf scan --import` prints it
                 self._log(str(next_step))
@@ -1741,7 +1741,7 @@ class BuilderTab(QWidget):
         try:
             result = check(service.validate(self._service_request(values), local_paths=True))
         except Exception as e:  # noqa: BLE001 - a check that cannot be made is said, never a stop
-            self._log(ui_text("bld.large.resources.not_made", reason=str(e)[:200]))
+            self._log(ui_text("bld.large.resources.not_made", reason=error_text(e)[:200]))
             return True
         for line in result.lines():
             self._log(line)
@@ -1901,7 +1901,8 @@ class BuilderTab(QWidget):
         except BuildServiceError as e:
             self._set_state("fail")
             self._log(ui_text("builder.not_started", reason=e))
-            QMessageBox.warning(self, ui_text("builder.settings"), "\n".join(getattr(e, "problems", None) or [str(e)]))
+            QMessageBox.warning(self, ui_text("builder.settings"),
+                                "\n".join(getattr(e, "problems", None) or [error_text(e)]))
             return
         for line in preflight.lines() if preflight is not None else []:
             self._log(line)
@@ -1952,7 +1953,8 @@ class BuilderTab(QWidget):
         except BuildServiceError as e:  # refused by the service's checks: nothing was started
             self._set_state("fail")
             self._log(ui_text("builder.not_started", reason=e))
-            QMessageBox.warning(self, ui_text("builder.settings"), "\n".join(getattr(e, "problems", None) or [str(e)]))
+            QMessageBox.warning(self, ui_text("builder.settings"),
+                                "\n".join(getattr(e, "problems", None) or [error_text(e)]))
         except Exception as e:
             self._set_state("fail")
             self._log(ui_text("builder.not_started", reason=e))
@@ -1984,7 +1986,7 @@ class BuilderTab(QWidget):
                                            quantization=self.quant_combo.currentText().strip() or None)
         except BuildServiceError as e:
             plain_box(self, "warning", ui_text("bld.preflight.title"),
-                      "\n".join(getattr(e, "problems", None) or [str(e)]))
+                      "\n".join(getattr(e, "problems", None) or [error_text(e)]))
             return None
         lines = result.lines()
         for line in lines:

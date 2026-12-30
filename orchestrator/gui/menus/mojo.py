@@ -57,7 +57,7 @@ def install(window, menubar) -> None:
 
 def open_mojo_window(window) -> Optional[object]:
     """Shows the Mojo window (a new check each time it opens; an open one comes to the front)."""
-    from orchestrator.gui.plain import plain_box
+    from orchestrator.gui.plain import error_text, plain_box
     current = getattr(window, "mojo_window", None)
     try:
         if current is not None and current.isVisible():
@@ -70,7 +70,7 @@ def open_mojo_window(window) -> Optional[object]:
         from orchestrator.gui.mojo_window import MojoWindow
         dialog = MojoWindow(window.framework, window)
     except Exception as e:  # noqa: BLE001 - plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("mojo.title"), str(e))
+        plain_box(window, "critical", ui_text("mojo.title"), error_text(e))
         return None
     if current is not None:
         current.deleteLater()

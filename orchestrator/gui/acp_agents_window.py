@@ -519,7 +519,7 @@ def open_agents_window(window: Any, framework: Any = None, panel: Any = None) ->
     try:
         dialog = ManageAgentsWindow(framework, window)
     except Exception as e:  # noqa: BLE001 - no framework home: said, never a crash
-        plain_box(window, "warning", ui_text("acp.window.title"), one_line(str(e)))
+        plain_box(window, "warning", ui_text("acp.window.title"), one_line(e))
         return None
     window.acp_agents_window = dialog
     panel = panel if panel is not None else getattr(window, "chat_window", None)

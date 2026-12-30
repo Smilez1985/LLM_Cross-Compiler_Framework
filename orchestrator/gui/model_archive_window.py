@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import ask, button_text, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 
@@ -238,7 +238,7 @@ class ModelArchiveDialog(QDialog):
         try:
             ma.finish_take(prepared, actor="gui", licence_accepted=True)
         except Exception as e:  # noqa: BLE001 - refused meanwhile (taken in already): plain text, nothing stays
-            self.txt_result.setPlainText(str(e))
+            self.txt_result.setPlainText(error_text(e))
             return
         label = f"{prepared.manifest.repo}@{prepared.manifest.commit}"
         self.txt_result.setPlainText(self._t("models.archive.taken", label=label))
@@ -274,7 +274,7 @@ class ModelArchiveDialog(QDialog):
         try:
             result = ma.delete(models, accepted, trash=trash, audit=audit)
         except Exception as e:  # noqa: BLE001 - refused, changed meanwhile, no trash or audit: nothing gone
-            plain_box(self, "warning", title, str(e))
+            plain_box(self, "warning", title, error_text(e))
             self.refresh()
             return None
         self.refresh()

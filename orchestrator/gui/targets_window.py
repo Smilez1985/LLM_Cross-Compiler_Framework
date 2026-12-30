@@ -160,7 +160,7 @@ class TargetsDialog(QDialog):
             self.targets = list(build_service(self.framework).list_targets().targets)
         except Exception as e:  # noqa: BLE001 - BuildServiceError or no framework: said in the window
             self.targets = []
-            self.intro.setText(self._t("bld.targets.unavailable", reason=one_line(str(e))))
+            self.intro.setText(self._t("bld.targets.unavailable", reason=one_line(e)))
         else:
             self.intro.setText(self._t("bld.targets.intro", n=len(self.targets), path=one_line(self._folder()))
                                if self.targets else self._t("bld.targets.empty", path=one_line(self._folder())))
@@ -318,7 +318,7 @@ class TargetsDialog(QDialog):
             plan = module_plan(roots, own, name, state, busy)
         except (ModuleDeleteError, AttributeError, OSError) as e:
             plain_box(self, "warning", self._t("bld.delete.title", target=shown),
-                      self._t("bld.delete.refused", target=shown, reason=one_line(str(e))))
+                      self._t("bld.delete.refused", target=shown, reason=one_line(e)))
             return
         accepted = ask_deletion(self, plan, title=self._t("bld.delete.title", target=shown),
                                 intro=self._t("bld.delete.intro"), lang=self.lang)
@@ -330,7 +330,7 @@ class TargetsDialog(QDialog):
                                    trash=Trash.for_framework(self.framework), audit=audit)
         except (ModuleDeleteError, PlanChanged, PermissionError, RuntimeError) as e:
             plain_box(self, "critical", self._t("bld.delete.title", target=shown),
-                      self._t("bld.delete.failed", target=shown, reason=one_line(str(e))))
+                      self._t("bld.delete.failed", target=shown, reason=one_line(e)))
             return
         if result.failed:
             from orchestrator.Core.deletion import kept_lines
@@ -358,7 +358,7 @@ def open_targets_dialog(parent: Optional[QWidget], framework: Any, select: Optio
     try:
         dialog = TargetsDialog(framework, parent, select=select, on_retry=on_retry)
     except Exception as e:  # noqa: BLE001 - no framework: said in plain text
-        plain_box(parent, "critical", ui_text("bld.targets.title"), one_line(str(e)))
+        plain_box(parent, "critical", ui_text("bld.targets.title"), one_line(e))
         return None
     dialog.exec()
     if dialog.reloaded and on_reload is not None:

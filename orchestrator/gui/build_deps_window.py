@@ -12,7 +12,7 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QTableWidget, QTableWidgetItem,
                                QVBoxLayout)
 
-from orchestrator.gui.plain import plain_box
+from orchestrator.gui.plain import error_text, plain_box
 from orchestrator.utils.localization import ui_text
 
 
@@ -28,7 +28,7 @@ class _FetchWorker(QThread):
         try:
             entry = self.cache.ensure(self.dep, offline=self.offline, owner="gui")
         except DependencyError as e:
-            self.done.emit(False, str(e))
+            self.done.emit(False, error_text(e))
             return
         self.done.emit(True, ui_text("bld.deps.fetched", name=self.dep.name, sha=entry.sha256[:16]))
 
@@ -128,7 +128,7 @@ class BuildDependenciesDialog(QDialog):
                                        audit=getattr(self.framework, "audit", None)
                                        or getattr(getattr(self.framework, "tool_registry", None), "audit", None))
         except (PlanChanged, PermissionError, RuntimeError) as e:
-            plain_box(self, "warning", ui_text("bld.deps.title"), str(e))
+            plain_box(self, "warning", ui_text("bld.deps.title"), error_text(e))
             return None
         self.status.setText(ui_text("bld.deps.deleted", count=len(result.done)))
         self.reload()

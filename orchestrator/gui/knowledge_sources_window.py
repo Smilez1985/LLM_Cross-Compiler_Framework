@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
                                QHeaderView, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
                                QWidget)
 
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
 
 # the order of knowledge_sources.COLUMNS (the CLI's list): the topic or target is the third column on both
@@ -149,9 +149,9 @@ class KnowledgeSourcesDialog(QDialog):
             except knowledge_sources.KnowledgeOff:
                 result = ("off", "")
             except KnowledgeBaseError as e:
-                result = ("unreadable", str(e))
+                result = ("unreadable", error_text(e))
             except Exception as e:  # noqa: BLE001 - shown to the person; nothing was changed
-                result = ("unreadable", f"{type(e).__name__}: {e}")
+                result = ("unreadable", f"{type(e).__name__}: {error_text(e)}")
             relay.done.emit(token, (kind, result))
 
         threading.Thread(target=work, name="knowledge-sources", daemon=True).start()

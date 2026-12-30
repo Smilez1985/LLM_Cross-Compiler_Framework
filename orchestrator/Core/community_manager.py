@@ -84,6 +84,7 @@ from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.helpers import ensure_directory, redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.atomic import remove_tree
+from orchestrator.utils.said import said_of, say
 
 if TYPE_CHECKING:
     from orchestrator.tools.spec import DeletionMode
@@ -845,8 +846,8 @@ class CommunityManager:
             sig = downloads.get_bytes(url + ".sig", 4096, "index.json.sig")
         except DownloadError as e:
             if cached is not None:
-                return IndexState(cached, "cached", f"offline, using the cached index: {e}")
-            raise PackError(str(e)) from None
+                return IndexState(cached, "cached", say("buildplan.index.cached", why=said_of(e)))
+            raise PackError(said_of(e)) from None
         index, signer = self._verify_signed_index(data, sig, keys)
         if cached is not None and index.version < cached.version:
             raise PackError(f"The downloaded community index (version {index.version}) is older than the cached one "
@@ -1028,7 +1029,7 @@ class CommunityManager:
         try:
             check_topic(topic or target or "")
         except ValueError as e:
-            raise PackError(str(e)) from None
+            raise PackError(said_of(e)) from None
         if target:
             folder = self._target_folder(target) if re.fullmatch(ID_PATTERN, target) else None
             if folder is None:
@@ -1208,7 +1209,7 @@ class CommunityManager:
         except BaseException as e:
             remove_tree(quarantine)
             if isinstance(e, DownloadError):   # a disk refusal keeps its numbers for the Community Hub (A4)
-                raise with_reason(PackError(str(e)), e) from None
+                raise with_reason(PackError(said_of(e)), e) from None
             raise
 
     def prepare_install_file(self, path: Path, *, identity=None, passphrase: Optional[str] = None,

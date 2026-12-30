@@ -37,6 +37,7 @@ TEXTS = {
                           "continued where it stopped.",
         "deploy.trusted": "Trusted board {device_id} ({label}): AI tools may deploy to it with your confirmation.",
         "deploy.package_failed": "Package generation failed: {reason}",
+        "deploy.consent_unwritten": "The consent could not be written to the audit log ({why}); nothing was loaded.",
 
         # Create package only... (deploy package)
         "deploy.package.button": "Create package only…",
@@ -237,6 +238,8 @@ TEXTS = {
         "deploy.trusted": "Vertrauenswürdiges Board {device_id} ({label}): KI-Werkzeuge dürfen mit deiner "
                           "Bestätigung darauf deployen.",
         "deploy.package_failed": "Das Paket konnte nicht erstellt werden: {reason}",
+        "deploy.consent_unwritten": "Die Zustimmung ließ sich nicht ins Audit-Log schreiben ({why}); nichts wurde "
+                                    "geladen.",
 
         "deploy.package.button": "Nur Paket erstellen…",
         "deploy.package.tip": "Erstellt das Deployment-ZIP, ohne ein Board zu kontaktieren: das Modell, deploy.sh "

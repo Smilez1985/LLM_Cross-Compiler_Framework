@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.Core import web_search
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 
@@ -201,7 +201,8 @@ class DittoWebWindow(QDialog):
         try:
             info = web_search.status(self._factory())
         except Exception as e:  # noqa: BLE001 - e.g. no settings; plain text
-            self.lbl_status.setText(self._t("websearch.failed", reason=one_line(f"{type(e).__name__}: {e}")))
+            self.lbl_status.setText(self._t("websearch.failed",
+                                            reason=one_line(f"{type(e).__name__}: {error_text(e)}")))
             return
         for way, box in self.way_boxes.items():
             box.setChecked(way in info["ways"])
@@ -249,7 +250,7 @@ class DittoWebWindow(QDialog):
                 raise RuntimeError(self._t("websearch.key.nostore"))
             store_secret(manager, provider.secret, value)
         except Exception as e:  # noqa: BLE001 - plain text; the key itself is never in a message
-            self._tell("warning", self._t("websearch.key.failed", reason=one_line(type(e).__name__ if str(e) == "" else e)))
+            self._tell("warning", self._t("websearch.key.failed", reason=one_line(error_text(e) or type(e).__name__)))
             return
         self.edt_key.clear()
         self.refresh()

@@ -20,6 +20,7 @@ styles. Everything here keeps text literal:
                     a notification body as markup).
 * `display_text()`  multi-line text with hidden characters shown as escapes, line by line; `one_line()` the same
                     for a value that must stay on one line (a parameter can never start a line of its own).
+* `error_text()`    why something failed, in the window's language (never str(error)).
 """
 
 import html
@@ -51,6 +52,13 @@ def display_text(value: Any) -> str:
     text = value if isinstance(value, str) else str(value)
     text = text.replace("\r\n", "\n")
     return "\n".join("\t".join(visible(part) for part in line.split("\t")) for line in text.split("\n"))
+
+
+def error_text(error: BaseException, lang: Optional[str] = None) -> str:
+    """Why something failed, as a window shows it: the message of `error` in `lang` (None: the UI language) when it was
+    raised with a sentence of the core (utils/said.py), else its own text; line breaks stay. str(error) would show the
+    English sentence in every window."""
+    return in_language(said_of(error), lang)
 
 
 def one_line(value: Any, lang: Optional[str] = None) -> str:

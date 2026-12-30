@@ -13,7 +13,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLineEdit, QPlainTextEdit, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import button_text, one_line, plain_label
+from orchestrator.gui.plain import button_text, error_text, one_line, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 
@@ -40,7 +40,7 @@ class AcpSettings(QWidget):
             entries = acp_entries(app_root or installation_root())
             problem = ""
         except ValueError as e:
-            entries, problem = {"command": "", "json": "", "zed": ""}, str(e)
+            entries, problem = {"command": "", "json": "", "zed": ""}, error_text(e)
         layout.addWidget(plain_label(self._t("acp.command.label"), self))
         row = QHBoxLayout()
         self.edit_command = QLineEdit(entries["command"], self)
@@ -153,7 +153,7 @@ class AcpSettings(QWidget):
         try:
             changed = self._store().set_enabled(self._ids[item.row()], enabled)
         except OSError as e:
-            self.lbl_result.setText(self._t("acp.servers.failed", reason=one_line(str(e))))
+            self.lbl_result.setText(self._t("acp.servers.failed", reason=one_line(e)))
             return
         if changed is not None:
             state = self._t("acp.servers.state.on" if enabled else "acp.servers.state.off")

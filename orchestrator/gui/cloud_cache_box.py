@@ -93,7 +93,7 @@ class CloudCacheBox(QGroupBox):
             self.view = cloud_cache_view(ditto, self._history_factory(), config)
         except Exception as e:  # noqa: BLE001 - shown to the person as text
             self.view = None
-            self.lbl_info.setText(self._t("cloud_cache.failed", reason=one_line(str(e))))
+            self.lbl_info.setText(self._t("cloud_cache.failed", reason=one_line(e)))
             return
         self.lbl_info.setText(self.text())
 
@@ -130,7 +130,7 @@ class CloudCacheBox(QGroupBox):
         try:
             saved = set_cache_settings(config, self.cb_ttl.currentData(), self.spn_limit.value())
         except ValueError as e:
-            plain_box(self, "warning", title, self._t("cloud_cache.not_saved", reason=one_line(str(e))))
+            plain_box(self, "warning", title, self._t("cloud_cache.not_saved", reason=one_line(e)))
             return False
         if not saved:
             plain_box(self, "warning", title, self._t("cloud_cache.not_saved", reason="config.yml"))

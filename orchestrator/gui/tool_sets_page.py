@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QGroupBox, QHBoxLayout, QHeaderView, QLineEdit, QListWidget, QListWidgetItem,
                                QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 COLUMNS = ("name", "kind", "title", "tools", "windows", "tokens")
@@ -185,7 +185,7 @@ class ToolSetsPage(QWidget):
             self.sets = list(store.all().values())
             problem = store.own_problem()
         except Exception as e:  # noqa: BLE001 - shown, never hidden
-            self.sets, problem = [], str(e)
+            self.sets, problem = [], error_text(e)
         self.lbl_problem.setText(self._t("tsets.problem", reason=one_line(problem)) if problem else "")
         self.lbl_problem.setVisible(bool(problem))
         self.table.setRowCount(len(self.sets))
@@ -239,7 +239,7 @@ class ToolSetsPage(QWidget):
             _, problem = save_own_set(self.registry, name, list(tools), "gui", title=title, description=description,
                                       windows=list(windows), create=create, via="gui")
         except Exception as e:  # noqa: BLE001 - plain text
-            plain_box(self, "warning", self._t("tsets.edit.title"), self._t("tsets.failed", reason=one_line(str(e))))
+            plain_box(self, "warning", self._t("tsets.edit.title"), self._t("tsets.failed", reason=one_line(e)))
             return False
         self.reload()
         self.select(name)
@@ -276,7 +276,7 @@ class ToolSetsPage(QWidget):
         try:
             _, problem = delete_own_set(self.registry, name, "gui", via="gui")
         except Exception as e:  # noqa: BLE001 - plain text
-            plain_box(self, "warning", self._t("tsets.edit.title"), self._t("tsets.failed", reason=one_line(str(e))))
+            plain_box(self, "warning", self._t("tsets.edit.title"), self._t("tsets.failed", reason=one_line(e)))
             return False
         self.reload()
         self._audit_warning(problem)
@@ -328,7 +328,7 @@ class ToolSetsPage(QWidget):
             problem = set_token_tool_set(self.registry, token, tool_set, "gui", follow_window=follow_window, via="gui")
         except Exception as e:  # noqa: BLE001 - plain text
             plain_box(self, "warning", self._t("tsets.choice.box"),
-                      self._t("tsets.choice.failed", reason=one_line(str(e))))
+                      self._t("tsets.choice.failed", reason=one_line(e)))
             return False
         self.reload()
         index = self.cb_token.findData(token)

@@ -91,7 +91,7 @@ class LazyPage(QWidget):
             try:
                 self.content = self._build(self)
             except Exception as e:  # noqa: BLE001 - e.g. no per-user folder or no tool registry; plain text (SEC-M2)
-                self.content = plain_label(one_line(str(e)) or type(e).__name__, self)
+                self.content = plain_label(one_line(e) or type(e).__name__, self)
                 self.content.setWordWrap(True)
             self.layout_.addWidget(self.content)
         return self.content

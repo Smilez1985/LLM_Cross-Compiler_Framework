@@ -65,7 +65,7 @@ def app_root_of(window) -> Path:
 def run_update(window, flags: Sequence[str] = (), parent=None) -> bool:
     """Checks, asks, starts the update with the installer's `flags` (e.g. --offline); True when it started. `parent`
     holds the questions (the Update page); `window` is the main window, which closes on Windows."""
-    from orchestrator.gui.plain import ask, plain_box
+    from orchestrator.gui.plain import ask, error_text, plain_box
     from orchestrator.utils.updater import UpdateError, UpdateManager
     title = ui_text("update.title")
     holder = parent if parent is not None else window
@@ -93,7 +93,7 @@ def run_update(window, flags: Sequence[str] = (), parent=None) -> bool:
             return False
         subprocess.Popen(command, cwd=str(manager.app_root))
     except (UpdateError, OSError) as e:
-        plain_box(holder, "critical", title, ui_text("update.failed", reason=str(e)))
+        plain_box(holder, "critical", title, ui_text("update.failed", reason=error_text(e)))
         return False
     plain_box(holder, "information", title, ui_text("update.started"))
     return True

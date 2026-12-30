@@ -69,7 +69,7 @@ def ask_interrupted(parent: Optional[QWidget], framework: Any, build_id: str, la
                 started = interrupted_build.decide(engine, cache, build_id, "continue", "gui", state_dir=state,
                                                    service=service, ignore_preflight=True)
         except interrupted_build.InterruptedBuildError as e:
-            plain_box(parent, "warning", title, one_line(str(e)))
+            plain_box(parent, "warning", title, one_line(e))
             return "failed"
         if on_continued is not None and service is not None:   # a request id only with the build service
             on_continued(str(started))
@@ -101,7 +101,7 @@ def _delete(parent, framework, engine, item, state, lang) -> str:
         plain_box(parent, "warning", title, ui_text("deletion.changed", lang))
         return "failed"
     except (interrupted_build.InterruptedBuildError, PermissionError, RuntimeError) as e:
-        plain_box(parent, "warning", title, ui_text("deletion.failed", lang, reason=one_line(str(e))))
+        plain_box(parent, "warning", title, ui_text("deletion.failed", lang, reason=one_line(e)))
         return "failed"
     lines = [ui_text("deletion.done.permanent", lang, name=one_line(n)) for n in result.done]
     lines += [one_line(line) for line in kept_lines(result, lang)]   # the person's own text: every path that stayed

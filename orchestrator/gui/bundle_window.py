@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.gui.boards_window import BoardSteps, _exec, _form_dialog
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 if TYPE_CHECKING:
@@ -243,7 +243,7 @@ class BundleWindow(BoardSteps, QDialog):
             self.rows = service.bundle_rows(gen.BundleStore(self.state_dir))
         except Exception as e:  # noqa: BLE001 - e.g. no per-user folder: shown as plain text
             self.boards, self.rows = [], []
-            self._say(self._t("boards.err.failed", reason=one_line(str(e))))
+            self._say(self._t("boards.err.failed", reason=one_line(e)))
         chosen = self.cmb_board.currentData()
         self.cmb_board.blockSignals(True)
         self.cmb_board.clear()
@@ -380,7 +380,7 @@ class BundleWindow(BoardSteps, QDialog):
         try:
             value = var.check(text)
         except ManifestError as e:
-            self.lbl_var_check.setText(self._t("bundle.var.bad", component=cid, name=name, reason=one_line(str(e))))
+            self.lbl_var_check.setText(self._t("bundle.var.bad", component=cid, name=name, reason=one_line(e)))
             return
         self.lbl_var_check.setText(self._t("bundle.var.ok", component=cid, name=name, value=value))
 
@@ -462,7 +462,7 @@ class BundleWindow(BoardSteps, QDialog):
         try:
             selection = self.selection()
         except BundleError as e:
-            self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.err.failed", reason=one_line(e)), "warning")
             return None
         state, config, framework = self.state_dir, getattr(self.framework, "config", None), self.framework
         app_root, index = self._sources()
@@ -579,7 +579,7 @@ class BundleWindow(BoardSteps, QDialog):
         try:
             return store, store.get(bundle_id)
         except BundleError as e:
-            self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.err.failed", reason=one_line(e)), "warning")
             return None
 
     def _run(self, action: str, then=None, gateway: str = "complete") -> None:
@@ -904,7 +904,7 @@ class BundleWindow(BoardSteps, QDialog):
                 self._info(self._t("deletion.changed"), "warning")
                 return True
             if isinstance(error, (PermissionError, RuntimeError)):
-                self._info(self._t("deletion.failed", reason=one_line(str(error))), "warning")
+                self._info(self._t("deletion.failed", reason=one_line(error)), "warning")
                 return True
             return False
 
@@ -949,7 +949,7 @@ class BundleWindow(BoardSteps, QDialog):
                                    title=txt_title.text().strip(), summary=txt_summary.text().strip(),
                                    template=cmb_from.currentData() or None)
         except (blk.BlockError, OSError) as e:
-            self._info(self._t("boards.err.failed", reason=one_line(str(e))), "warning")
+            self._info(self._t("boards.err.failed", reason=one_line(e)), "warning")
             return
         text = self._t("bundle.new.done", id=txt_id.text().strip(), path=str(folder))
         self._say(text)
@@ -1094,7 +1094,7 @@ class BundleWindow(BoardSteps, QDialog):
             folder = blk.new_block(blk.community_dir(app_root), block_id, kind=str(spec.get("kind", "")),
                                    title=str(spec.get("title", block_id)), spec=spec, guide=draft.guide_text())
         except (blk.BlockError, OSError) as e:
-            self._info(self._t("bundle.propose.invalid", reason=one_line(str(e))), "warning")
+            self._info(self._t("bundle.propose.invalid", reason=one_line(e)), "warning")
             return
         text = self._t("bundle.propose.done", id=block_id, path=str(folder))
         self._say(text)
@@ -1110,7 +1110,7 @@ def open_bundle(window: Any) -> Optional[BundleWindow]:
     try:
         dialog.reload()
     except Exception as e:  # noqa: BLE001 - e.g. no per-user folder; plain text
-        plain_box(window, "critical", ui_text("bundle.title"), str(e))
+        plain_box(window, "critical", ui_text("bundle.title"), error_text(e))
         return None
     dialog.show()
     dialog.raise_()

@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayo
                                QTabWidget, QVBoxLayout, QWidget)
 
 from orchestrator.Core.module_edit import EditRefused, ModuleEdit
-from orchestrator.gui.plain import button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
 
 PROPOSAL_FIELD = "proposal"
@@ -228,7 +228,7 @@ class ModuleEditPanel(QWidget):
             entries = self.dependencies()
         except ValueError as e:
             entries = []
-            self.lbl_deps.setText(self._t("bld.deps.invalid", reason=one_line(str(e))))
+            self.lbl_deps.setText(self._t("bld.deps.invalid", reason=one_line(e)))
             self.deps_box.setVisible(True)
             self.btn_deps_check.setEnabled(False)
             return
@@ -468,7 +468,7 @@ class ModuleEditPanel(QWidget):
         try:
             trial.apply_diff(text)
         except ValueError as e:
-            return str(e)
+            return error_text(e)
         return ""
 
     def _set_proposal(self, value: Any) -> None:
@@ -723,7 +723,7 @@ class ModuleEditDialog(QDialog):
         try:
             self.panel._set_proposal("")
         except ValueError as e:   # a file changed after the proposal: kept as it is
-            plain_box(self, "warning", ui_text("bld.repair.undo", self.lang), one_line(str(e)))
+            plain_box(self, "warning", ui_text("bld.repair.undo", self.lang), one_line(e))
             return
         self.panel.refresh()
         self.proposal_by = None
@@ -828,7 +828,7 @@ def open_module_edit(parent: Optional[QWidget], folder: Path, registry: Any = No
                                   on_retry=on_retry)
     except (OSError, ValueError) as e:
         plain_box(parent, "critical", ui_text("bld.edit.refused_title"),
-                  ui_text("bld.edit.open_failed", target=one_line(Path(folder).name), reason=one_line(str(e))))
+                  ui_text("bld.edit.open_failed", target=one_line(Path(folder).name), reason=one_line(e)))
         return None
     dialog.exec()
     return dialog

@@ -6435,6 +6435,15 @@ Beim Bau der Sätze von Dittos lokalem Server unter demselben Mandat festgelegt:
 - **Ein Test vergleicht jeden Satz mit seinem Text:** Der Schlüssel existiert in beiden Sprachen und bekommt genau die
   Werte, die sein Text nennt.
 
+Beim Bau der Sätze von Build-Plänen und Downloads unter demselben Mandat festgelegt:
+
+- **Jedes Fenster liest einen Fehler über eine Funktion** (`error_text` in `orchestrator/gui/plain.py`, für eine
+  einzelne Zeile `one_line`): `str(error)` gibt den englischen Satz und vergisst seinen Schlüssel, deshalb lehnt ein
+  Test es im Code der Fenster ab. Ein Fehler, den der Kern noch als reinen englischen Text auslöst, erscheint so, wie
+  er ist, bis sein eigener Teil gebaut ist.
+- **Was das Framework in Dateien schreibt, bleibt englisch:** die Gründe im Eintrag eines Plans, in den Dateien eines
+  Targets und in einem Build-Log.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

@@ -28,6 +28,7 @@ from orchestrator.utils.atomic import remove_file
 from orchestrator.utils.helpers import digest_matches
 from orchestrator.utils.process_identity import is_running, this_process
 from orchestrator.utils.helpers import sha256_file  # download.sha256_file: community zoo, Hugging Face
+from orchestrator.utils.said import said_of, say
 
 MIB = 1024 ** 2
 ProgressFn = Callable[[str, int, Optional[int]], None]
@@ -65,7 +66,7 @@ class FileLock:
     process reading it at that moment makes the delete fail for a moment."""
 
     error = DownloadError
-    busy = "{path} is in use by another llm-cli or GUI; try again when it has finished."
+    busy = "buildplan.dl.busy"   # the key of the sentence (utils/said.py), with its {path}
 
     def __init__(self, path: Path, timeout: float = 900, sleep: Callable[[float], None] = time.sleep):
         self.path, self.timeout, self.sleep = Path(path), timeout, sleep
@@ -98,7 +99,7 @@ class FileLock:
                     remove_file(self.path)
                     continue
                 if time.monotonic() > deadline:
-                    raise self.error(self.busy.format(path=self.path)) from None
+                    raise self.error(say(self.busy, path=self.path)) from None
                 self.sleep(0.2)
                 continue
             with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -174,12 +175,11 @@ class PinnedDownloader:
         if self.space is not None:
             refusal = self.space(folder, int(needed), what)
             if refusal is not None:
-                raise with_reason(self.error(str(refusal)), refusal)
+                raise with_reason(self.error(said_of(refusal)), refusal)
             return
         free = shutil.disk_usage(folder).free
         if free < needed + SPACE_MARGIN:
-            raise self.error(f"Not enough free disk space in {folder} for {what}: {_gib(needed)} needed, "
-                             f"{_gib(free)} free.")
+            raise self.error(say("buildplan.dl.space", folder=folder, what=what, needed=_gib(needed), free=_gib(free)))
 
     def fetch(self, url: str, dest: Path, size: Optional[int], sha256: Optional[str],
               progress: Optional[ProgressFn] = None, attempts: int = 5, stop: Optional[Any] = None) -> Path:
@@ -187,7 +187,7 @@ class PinnedDownloader:
         `stop` event (threading.Event) that is set, the download ends between two chunks with DownloadStopped and the
         `.part` file is kept, so a later call resumes it."""
         if not (sha256 and size):
-            raise self.integrity_error(f"No sha256 and size pinned for {dest.name}; refusing to download it.")
+            raise self.integrity_error(say("buildplan.dl.unpinned", name=dest.name))
         dest.parent.mkdir(parents=True, exist_ok=True)
         with self.lock_class(dest.with_name(f".{dest.name}.lock"), sleep=self._sleep):
             if dest.is_file():
@@ -205,7 +205,7 @@ class PinnedDownloader:
                 if have == size:
                     break
                 if stop is not None and stop.is_set():
-                    raise DownloadStopped(f"The download of {dest.name} was stopped; the part is kept for a resume.")
+                    raise DownloadStopped(say("buildplan.dl.stopped", name=dest.name))
                 try:
                     self._download_range(url, part, have, size, dest.name, progress, stop)
                     if part.stat().st_size >= size:
@@ -214,8 +214,7 @@ class PinnedDownloader:
                     if self.logger:
                         self.logger.warning(f"Download of {dest.name} interrupted ({e}), attempt {attempt}/{attempts}")
                 if attempt == attempts:
-                    raise self.error(f"Download of {dest.name} did not complete after {attempts} attempts; "
-                                     "run the command again to resume.")
+                    raise self.error(say("buildplan.dl.attempts", name=dest.name, attempts=attempts))
                 self._sleep(min(2 ** attempt, 15))
             self.verify(part, size, sha256, dest.name)
             os.replace(part, dest)
@@ -231,11 +230,11 @@ class PinnedDownloader:
         """Refuses a response before anything of it is written: a download redirected away from HTTPS. A subclass
         refuses more (hf_hub.HubFetcher: a host outside Hugging Face's own servers, HTTP 401 and 403)."""
         if not str(r.url).startswith("https://"):
-            raise self.error(f"Refusing a download that was redirected away from HTTPS: {r.url}")
+            raise self.error(say("buildplan.dl.redirected", url=r.url))
 
     def _stopped(self, name: str) -> Exception:
         """What a set stop event raises (a subclass keeps its own class and words)."""
-        return DownloadStopped(f"The download of {name} was stopped; the part is kept for a resume.")
+        return DownloadStopped(say("buildplan.dl.stopped", name=name))
 
     def _download_range(self, url: str, part: Path, have: int, size: int, name: str,
                         progress: Optional[ProgressFn], stop: Optional[Any] = None) -> None:
@@ -254,7 +253,7 @@ class PinnedDownloader:
                 if r.status_code == 429 or r.status_code >= 500:
                     raise _Retry(f"HTTP {r.status_code}")
                 if r.status_code not in (200, 206):
-                    raise self.error(f"Download of {name} failed: HTTP {r.status_code}")
+                    raise self.error(say("buildplan.dl.http", name=name, status=r.status_code))
                 resumed = bool(have) and r.status_code == 206
                 if resumed:
                     match = re.match(r"bytes (\d+)-\d+/(\d+|\*)", str(r.headers.get("Content-Range", "")))
@@ -268,8 +267,7 @@ class PinnedDownloader:
                     length = r.headers.get("Content-Length")
                     remote = int(length) if length and length.isdigit() else None
                 if remote is not None and remote != size:
-                    raise self.integrity_error(f"{name} has {remote} bytes on the server, but {size} are pinned; "
-                                               "refusing it.")
+                    raise self.integrity_error(say("buildplan.dl.size", name=name, there=remote, pinned=size))
                 with open(part, "ab" if resumed else "wb") as f:
                     for chunk in r.iter_content(chunk_size=1 << 20):
                         if stop is not None and stop.is_set():
@@ -290,24 +288,21 @@ class PinnedDownloader:
             # A certificate that cannot be verified does not go away on its own: trying again only wastes time. The
             # host whose certificate failed: after a redirect (a release CDN) that is the request requests sent.
             failed = getattr(getattr(e, "request", None), "url", None) or url
-            raise self.error(f"Download of {name} failed: the TLS certificate of {urlparse(failed).hostname} could "
-                             "not be verified (behind a proxy that inspects TLS, its CA certificate belongs in "
-                             "REQUESTS_CA_BUNDLE).") from e
+            raise self.error(say("buildplan.dl.certificate", name=name, host=urlparse(failed).hostname)) from e
         except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as e:
             raise _Retry(e.__class__.__name__) from e
         except requests.RequestException as e:  # too many redirects, an invalid URL, ... (also an OSError)
-            raise self.error(f"Download of {name} failed ({e.__class__.__name__}).") from e
+            raise self.error(say("buildplan.dl.failed", name=name, error=e.__class__.__name__)) from e
         except OSError as e:  # writing the .part file: a full disk, no permission
-            raise self.error(f"Could not write {part}: {e.strerror or e.__class__.__name__}. The partial download is "
-                             "kept and resumes on the next run.") from e
+            raise self.error(say("buildplan.dl.write", path=part, why=e.strerror or e.__class__.__name__)) from e
 
     def verify(self, path: Path, size: int, sha256: str, name: str) -> None:
         actual_size = path.stat().st_size
         digest = sha256_file(path)
         if actual_size != size or not digest_matches(digest, sha256):
             path.unlink(missing_ok=True)
-            raise self.integrity_error(f"{name} does not match its pin (expected {size} bytes, sha256 {sha256}; got "
-                                       f"{actual_size} bytes, {digest}). The file was deleted and will not be used.")
+            raise self.integrity_error(say("buildplan.dl.pin", name=name, size=size, sha=sha256, there=actual_size,
+                                           there_sha=digest))
 
     def get_bytes(self, url: str, max_bytes: int, name: str = "",
                   headers: Optional[Dict[str, str]] = None) -> bytes:
@@ -316,17 +311,17 @@ class PinnedDownloader:
         them (requests drops the authorization header there, and a key header is refused on a redirect at all)."""
         name = name or url.rsplit("/", 1)[-1]
         if not url.startswith("https://"):
-            raise self.error(f"Refusing to download {name} without HTTPS: {url}")
+            raise self.error(say("buildplan.dl.no_https", name=name, url=url))
         sent = {"Accept-Encoding": "identity", **(headers or {})}
         try:
             with self.session.get(url, headers=sent, stream=True, timeout=(15, 60),
                                   allow_redirects=not headers) as r:
                 if headers and r.is_redirect:
-                    raise self.error(f"Refusing a redirect of {name}: a request with a key is not sent on")
+                    raise self.error(say("buildplan.dl.key_redirect", name=name))
                 if not str(r.url).startswith("https://"):
-                    raise self.error(f"Refusing a download that was redirected away from HTTPS: {r.url}")
+                    raise self.error(say("buildplan.dl.redirected", url=r.url))
                 if r.status_code != 200:
-                    error = self.error(f"Download of {name} failed: HTTP {r.status_code}")
+                    error = self.error(say("buildplan.dl.http", name=name, status=r.status_code))
                     error.status = r.status_code                       # a caller tells 401 from 429 by it
                     error.retry_after = r.headers.get("Retry-After")   # the server's wait, as it sent it
                     raise error
@@ -334,10 +329,10 @@ class PinnedDownloader:
                 for chunk in r.iter_content(chunk_size=1 << 16):
                     data += chunk
                     if len(data) > max_bytes:
-                        raise self.integrity_error(f"{name} is larger than {max_bytes} bytes; refusing it.")
+                        raise self.integrity_error(say("buildplan.dl.too_big", name=name, max=max_bytes))
                 return bytes(data)
         except (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError) as e:
-            raise self.error(f"Download of {name} failed: {e.__class__.__name__}") from e
+            raise self.error(say("buildplan.dl.broken", name=name, error=e.__class__.__name__)) from e
 
 
 class SnapshotProgress:

@@ -33,8 +33,9 @@ from PySide6.QtWidgets import (
     QWidget
 )
 
-from orchestrator.gui.plain import button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import say
 
 PACK_FILTER = "filter.pack"   # the text's key
 
@@ -46,7 +47,7 @@ def _community(window: Any) -> Any:
     starts, so the steps after that check, a worker's among them, read it here; a missing one is a fault then."""
     manager = window.comm_manager
     if manager is None:
-        raise RuntimeError("Community Manager missing.")
+        raise RuntimeError(say("hub.no_manager"))
     return manager
 
 
@@ -266,7 +267,7 @@ class CommunityHubWindow(QMainWindow):
             self.status_label.setText(ui_text("zoo.choose_first", self.lang))
             return
         if not self.comm_manager:
-            self.on_error("Community Manager missing.")
+            self.on_error(ui_text("hub.no_manager", self.lang))
             return
         self._details_for = item.id
         self.status_label.setText(ui_text("zoo.details.loading", self.lang, kind=item.kind, id=item.id))
@@ -291,7 +292,7 @@ class CommunityHubWindow(QMainWindow):
             self.status_label.setText(ui_text("zoo.choose_first", self.lang))
             return
         if not self.comm_manager:
-            self.on_error("Community Manager missing.")
+            self.on_error(ui_text("hub.no_manager", self.lang))
             return
         if not item.installed_version:
             self.status_label.setText(ui_text("zoo.uninstall.not_installed", self.lang, id=item.id))
@@ -299,7 +300,7 @@ class CommunityHubWindow(QMainWindow):
         try:
             plan = self.comm_manager.uninstall_plan(item.kind, item.id)
         except PackError as e:
-            self.on_error(str(e))
+            self.on_error(error_text(e))
             return
         accepted = ask_deletion(self, plan, title=ui_text("zoo.uninstall.title", self.lang, kind=item.kind,
                                                           id=item.id), lang=self.lang)
@@ -326,7 +327,7 @@ class CommunityHubWindow(QMainWindow):
         except PlanChanged:
             return "changed", None
         except (PermissionError, RuntimeError) as e:
-            return "failed", str(e)
+            return "failed", error_text(e)
 
     def _uninstall_failed(self, error: str) -> None:
         self._set_actions_enabled(True)
@@ -370,7 +371,7 @@ class CommunityHubWindow(QMainWindow):
         default (`llm-cli zoo install --file FILE [--passphrase] [--from KEYFILE...]`)."""
         from orchestrator.gui.community_dialogs import ImportPackDialog, key_file_problem
         if not self.comm_manager:
-            self.on_error("Community Manager missing.")
+            self.on_error(ui_text("hub.no_manager", self.lang))
             return
         dialog = ImportPackDialog(self, self.lang)
         if not dialog.exec():
@@ -386,7 +387,7 @@ class CommunityHubWindow(QMainWindow):
                 self.on_error(key_file_problem(e, self.lang))
                 return
             except (PackError, OSError) as e:
-                self.on_error(str(e))
+                self.on_error(error_text(e))
                 return
         self.status_label.setText(ui_text("zoo.import.checking", self.lang, name=path.name))
         self._run(self._prepare_file, self.confirm_install, path, [passphrase] if passphrase else [], senders)
@@ -400,7 +401,7 @@ class CommunityHubWindow(QMainWindow):
         """Check installed packs: CommunityManager.verify_installed (`llm-cli zoo verify`) in a worker thread; every
         installed pack with its problems (revoked, changed since it was installed, licence files). Nothing changes."""
         if not self.comm_manager:
-            self.on_error("Community Manager missing.")
+            self.on_error(ui_text("hub.no_manager", self.lang))
             return
         self.status_label.setText(ui_text("zoo.verify.checking", self.lang))
         self._run(self.comm_manager.verify_installed, self._show_verified)
@@ -416,7 +417,7 @@ class CommunityHubWindow(QMainWindow):
         """Check a pack file...: CommunityManager.verify_file (`llm-cli zoo verify FILE`: format, hashes, validators,
         privacy scrub) before installing or sharing it, in a worker thread. Nothing is installed."""
         if not self.comm_manager:
-            self.on_error("Community Manager missing.")
+            self.on_error(ui_text("hub.no_manager", self.lang))
             return
         path, _ = QFileDialog.getOpenFileName(self, ui_text("zoo.verify_file.choose", self.lang), "",
                                               ui_text(PACK_FILTER, self.lang))
@@ -444,7 +445,7 @@ class CommunityHubWindow(QMainWindow):
         CommunityExportDialog (author, licence, pack id, encryption, folder): `llm-cli zoo export KIND SOURCE`."""
         from orchestrator.gui.community_dialogs import ExportSourceDialog
         if not self.comm_manager:
-            self.on_error("Community Manager missing.")
+            self.on_error(ui_text("hub.no_manager", self.lang))
             return
         blocks = self.comm_manager.exportable_blocks() if hasattr(self.comm_manager, "exportable_blocks") else ()
         dialog = ExportSourceDialog(self.comm_manager.exportable_targets(), self._build_start(), self, self.lang,
@@ -460,7 +461,7 @@ class CommunityHubWindow(QMainWindow):
         into its folder and imports it (`llm-cli knowledge loose`, `llm-cli knowledge sort NAME --topic|--target`)."""
         from orchestrator.gui.community_dialogs import SortKnowledgeDialog
         if not self.comm_manager:
-            self.on_error("Community Manager missing.")
+            self.on_error(ui_text("hub.no_manager", self.lang))
             return
         dialog = SortKnowledgeDialog(self.comm_manager.loose_knowledge(), self.comm_manager.knowledge_topics(),
                                      self.comm_manager.exportable_targets(), self, self.lang)
@@ -559,7 +560,7 @@ class CommunityHubWindow(QMainWindow):
         try:
             recipe, _provenance = service.installed_recipe(item.id)
         except BuildServiceError as e:
-            self.on_error(str(e))
+            self.on_error(error_text(e))
             return
         if self.on_build_recipe is None:
             self.on_error(ui_text("hub.no_builder"))
@@ -744,7 +745,7 @@ class CommunityExportDialog(QDialog):
                 self._warn(key_file_problem(e, self.lang))
                 return
             except (PackError, OSError) as e:
-                self._warn(str(e))
+                self._warn(error_text(e))
                 return
         elif mode == "passphrase":   # the CLI's --passphrase, asked twice
             first, second = self.passphrase_edit.text(), self.passphrase2_edit.text()

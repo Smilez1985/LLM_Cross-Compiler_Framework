@@ -110,14 +110,14 @@ MACHINE_ONLY: Dict[str, str] = {
 
 def _show(window: Any, attribute: str, make: Any, title_key: str) -> Any:
     """Shows the window kept in `attribute` (made by `make()` on the first click)."""
-    from orchestrator.gui.plain import plain_box
+    from orchestrator.gui.plain import error_text, plain_box
     existing = getattr(window, attribute, None)
     try:
         if existing is None:
             existing = make()
             setattr(window, attribute, existing)
     except Exception as e:  # noqa: BLE001 - e.g. no per-user folder; plain text (SEC-M2)
-        plain_box(window, "critical", ui_text(title_key), str(e))
+        plain_box(window, "critical", ui_text(title_key), error_text(e))
         return None
     existing.show()
     existing.raise_()

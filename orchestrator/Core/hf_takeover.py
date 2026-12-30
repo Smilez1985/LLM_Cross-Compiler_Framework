@@ -44,6 +44,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.Core.hf_hub import COMMIT, REPO_ID, HubError, download_path, hub_error, safe_filename
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import say
 
 STATES = ("new", "taken", "conflict")
 OWNER = "gui"
@@ -178,7 +179,7 @@ def _expected(file: OldFile, lookup: Optional[Callable[[str, str], Dict[str, Any
         try:
             listed[key] = lookup(file.repo, file.commit)
         except Exception as e:  # noqa: BLE001 - offline, a gated repository without a stored token, ...
-            listed[key] = hub_error(e, f"Hugging Face could not list {file.repo}", False)
+            listed[key] = hub_error(e, say("buildplan.hf.list", repo=file.repo), False)
     hub = listed[key]
     if isinstance(hub, HubError) and hub.blocker == "offline_mode":
         return None, None, "offline"   # the lookup asked nobody (hf_hub.offline_refusal)

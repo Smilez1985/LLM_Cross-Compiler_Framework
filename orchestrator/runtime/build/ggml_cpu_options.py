@@ -21,6 +21,8 @@ llama.cpp pin").
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
+from orchestrator.utils.said import say
+
 # The pin this inventory was read from (configs/llama_runtime.yml, llama_cpp.source).
 PIN_COMMIT = "d81235049384534c167caea52b85a694f6103d14"
 PIN_TAG = "b11429"
@@ -115,7 +117,7 @@ OPTIONS: Tuple[CpuOption, ...] = (
               "switches SVE off; only upstream's Apple M4 variant uses it, a plan names only what the board has",
               variant="NOSVE"),
     CpuOption("+bf16", "arm64", ARM_ARCH_TAG, "SUPPORTS_BF16_ARM", "+bf16", None, NOT_USABLE,
-              "the pin has no BF16 kernel for ARM: its ggml-cpu build files neither check nor tag BF16 on ARM"),
+              say("buildplan.no_bf16")),
     CpuOption("+fma", "arm64", ARM_ARCH_TAG, None, "", None, NOT_USABLE,
               "FMA is mandatory on ARMv8-A and needs no flag (ggml probes it only for MSVC)"),
     CpuOption("GGML_CPU_KLEIDIAI", "arm64", CMAKE_OPTION, None, "KleidiAI kernels", "SUPPORTS_DOTPROD", NOT_USABLE,

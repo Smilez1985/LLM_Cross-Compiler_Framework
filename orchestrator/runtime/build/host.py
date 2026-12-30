@@ -348,16 +348,16 @@ def planned_backend(profile: HardwareProfile, toolchain: ToolchainInfo, catalog:
         chosen, reason = choose_backend(profile, purpose=PURPOSE, placement=placement, catalog=catalog,
                                         toolchain=toolchain)
     except PlanError as e:
-        return "cpu", str(e)
+        return "cpu", said_of(e)
     if chosen == "cpu":
         return "cpu", reason
     try:
         refusal = BuildExecutor.refusal(plan_build(profile, purpose=PURPOSE, placement=placement, backend=chosen,
                                                    catalog=catalog, toolchain=toolchain))
     except PlanError as e:
-        return "cpu", f"{chosen}: {e}"
+        return "cpu", say("hostbuild.host.role", backend=chosen, why=said_of(e))
     if refusal:
-        return "cpu", f"{chosen} would fit ({reason}), but {refusal}"
+        return "cpu", say("buildplan.backend.refused", backend=chosen, why=reason, refusal=refusal)
     return chosen, reason
 
 

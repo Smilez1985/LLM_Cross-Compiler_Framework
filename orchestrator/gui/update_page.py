@@ -112,7 +112,7 @@ class UpdatePage(QWidget):
         try:
             entries = launcher.status()
         except (OSError, ValueError) as e:
-            self.lbl_launcher_status.setText(self._t("launcher.result.error", reason=one_line(str(e))))
+            self.lbl_launcher_status.setText(self._t("launcher.result.error", reason=one_line(e)))
             return
         lines = []
         for entry in entries:
@@ -127,7 +127,7 @@ class UpdatePage(QWidget):
             result = launcher.install() if action == "install" else launcher.remove()
             text = self._t(f"launcher.result.{result}")
         except (OSError, ValueError) as e:
-            result, text = "error", self._t("launcher.result.error", reason=one_line(str(e)))
+            result, text = "error", self._t("launcher.result.error", reason=one_line(e))
         self.lbl_launcher_result.setText(text)
         self.show_start_entry()
         return result
@@ -162,7 +162,7 @@ class UpdatePage(QWidget):
 
     def _checked(self, new, error) -> None:
         if error is not None:
-            self.lbl_check.setText(self._t("update.failed", reason=one_line(str(error))))
+            self.lbl_check.setText(self._t("update.failed", reason=one_line(error)))
             return
         self.lbl_check.setText(self._t("update.page.new", new=int(new or 0)) if new else self._t("update.page.none"))
 

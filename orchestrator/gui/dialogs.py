@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, QTimer
 from orchestrator.Core.self_healing_manager import AUTOMATIC_STRATEGIES
-from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.gui.sign_in import catalog_text
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.gui.settings_pages import embedded, page_done
@@ -787,7 +787,7 @@ class URLInputDialog(QDialog):
             try:
                 check_topic(self.get_topic())
             except ValueError as e:
-                QMessageBox.warning(self, ui_text("ingest.topic.title"), str(e))
+                QMessageBox.warning(self, ui_text("ingest.topic.title"), error_text(e))
                 return
 
         self.accept()
@@ -980,10 +980,10 @@ class TokenListMixin:
         try:
             records = self._tokens().list()
         except Exception as e:  # a damaged or unreadable store is shown, not hidden
-            self.token_store_problem = str(e)
+            self.token_store_problem = error_text(e)
             self.token_table.setRowCount(1)
             self.token_table.setItem(0, 0, QTableWidgetItem(self._tt("tmcp.tokens.unusable",
-                                                                     reason=one_line(str(e)))))
+                                                                     reason=one_line(e))))
             return
         self.token_table.setRowCount(len(records))
         for i, record in enumerate(records):
@@ -1032,7 +1032,7 @@ class TokenListMixin:
             token, problem = mcp_tokens.add_token(self.registry, name, "gui", policy_from=start_with if copy else None,
                                                   link="ditto" if start_with == "link" else None, via="gui")
         except Exception as e:
-            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), str(e))
+            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), error_text(e))
             return False
         self._tokens_changed()
         self._show_token(name, token)
@@ -1056,7 +1056,7 @@ class TokenListMixin:
         try:
             token = self._tokens().rotate(name)
         except Exception as e:
-            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), str(e))
+            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), error_text(e))
             return False
         problem = person_change(self.registry, "gui", "mcp_token.rotate", {"token": name, "via": "gui"})
         self._tokens_changed()
@@ -1071,7 +1071,7 @@ class TokenListMixin:
         try:
             result = mcp_tokens.revoke_token(self.registry, name, "gui", via="gui")
         except Exception as e:
-            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), str(e))
+            QMessageBox.warning(self._widget(), self._tt("tmcp.token.title"), error_text(e))
             return False
         self._tokens_changed()
         lang = self._lang()
@@ -1096,7 +1096,7 @@ class TokenListMixin:
             if record is None:
                 raise mcp_tokens.TokenStoreError(f"There is no token named '{name}'.")
         except Exception as e:  # noqa: BLE001 - shown as plain text
-            plain_box(self._widget(), "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(str(e))))
+            plain_box(self._widget(), "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(e)))
             return False
         if record.link is None and record.policy == mcp_tokens.read_only_policy():
             plain_box(self._widget(), "information", title,
@@ -1110,7 +1110,7 @@ class TokenListMixin:
         try:
             problem = mcp_tokens.reset_token_policy(self.registry, name, "gui", via="gui")
         except Exception as e:  # noqa: BLE001
-            plain_box(self._widget(), "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(str(e))))
+            plain_box(self._widget(), "warning", title, ui_text("tmcp.perm.failed", lang, reason=one_line(e)))
             return False
         self._tokens_changed()
         plain_box(self._widget(), "information", title, ui_text("tmcp.token.reset.done", lang, name=one_line(name)))
@@ -1146,7 +1146,7 @@ class TokenListMixin:
             record = self._tokens().get(name)
         except Exception as e:  # noqa: BLE001 - an unusable store: said in plain text, nothing opens
             plain_box(self._widget(), "warning", self._tt("tmcp.token.title"),
-                      self._tt("tmcp.tokens.unusable", reason=one_line(str(e))))
+                      self._tt("tmcp.tokens.unusable", reason=one_line(e)))
             return
         if record is not None and record.link and not ask(
                 self._widget(), self._tt("tmcp.token.title"),
@@ -1507,7 +1507,8 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             self._reload()
             return False
         except Exception as e:  # noqa: BLE001 - e.g. the audit log cannot record it: nothing changed
-            plain_box(self, "warning", title, self._t("tmcp.perm.failed", reason=one_line(redact_secrets(str(e)))))
+            plain_box(self, "warning", title,
+                      self._t("tmcp.perm.failed", reason=one_line(redact_secrets(error_text(e)))))
             return False
         plain_box(self, "information", title, self._t("tmcp.perm.reset_caller.done", who=self._who(caller)) if caller
                   else self._t("tmcp.perm.reset.done"))
@@ -1609,7 +1610,7 @@ class AIFoldersDialog(QDialog):
             store = self.files.folder_store()
             real = store.check_new(Path(path), self.files.data_folders())
         except LocalFileError as e:
-            QMessageBox.warning(self, ui_text("ai_folders.title"), str(e))
+            QMessageBox.warning(self, ui_text("ai_folders.title"), error_text(e))
             return False
         answer = QMessageBox.question(
             self, ui_text("ai_folders.title"),
@@ -1622,7 +1623,7 @@ class AIFoldersDialog(QDialog):
         try:
             entry = store.add(Path(path), label, kind, self.files.data_folders(), expected_real=real)
         except LocalFileError as e:
-            QMessageBox.warning(self, ui_text("ai_folders.title"), str(e))
+            QMessageBox.warning(self, ui_text("ai_folders.title"), error_text(e))
             return False
         try:
             record_folder_change(getattr(self.registry, "audit", None), "gui", "added", entry)
@@ -1645,7 +1646,7 @@ class AIFoldersDialog(QDialog):
         try:
             removed = self.files.folder_store().remove(label)
         except LocalFileError as e:
-            QMessageBox.warning(self, ui_text("ai_folders.title"), str(e))
+            QMessageBox.warning(self, ui_text("ai_folders.title"), error_text(e))
             return False
         if not removed:
             QMessageBox.information(self, ui_text("ai_folders.title"),

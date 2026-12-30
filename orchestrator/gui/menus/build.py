@@ -299,7 +299,7 @@ def open_build_history(window):
     try:
         dialog = BuildHistoryDialog(window.framework, window, on_continued=follow_continued)
     except Exception as e:  # noqa: BLE001 - e.g. no cache folder; plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("bld.history.title"), one_line(str(e)))
+        plain_box(window, "critical", ui_text("bld.history.title"), one_line(e))
         return None
     dialog.exec()
     return dialog
@@ -311,7 +311,7 @@ def open_build_deps(window):
     try:
         dialog = BuildDependenciesDialog(window.framework, window)
     except Exception as e:  # noqa: BLE001 - e.g. no cache folder; plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("bld.deps.title"), one_line(str(e)))
+        plain_box(window, "critical", ui_text("bld.deps.title"), one_line(e))
         return None
     dialog.exec()
     return dialog
@@ -323,7 +323,7 @@ def open_build_f16(window):
     try:
         dialog = F16IntermediatesDialog(window.framework, window)
     except Exception as e:  # noqa: BLE001 - e.g. no cache folder; plain text (SEC-M2)
-        plain_box(window, "critical", ui_text("bld.f16.title"), one_line(str(e)))
+        plain_box(window, "critical", ui_text("bld.f16.title"), one_line(e))
         return None
     dialog.exec()
     return dialog
@@ -350,7 +350,7 @@ def open_settings(window, page: Optional[str] = None, section: Optional[str] = N
             if provider:
                 dialog.select_provider(provider)
         except Exception as e:  # noqa: BLE001 - plain text (SEC-M2)
-            plain_box(window, "critical", ui_text("bld.settings.title"), one_line(str(e)))
+            plain_box(window, "critical", ui_text("bld.settings.title"), one_line(e))
             return None
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         dialog.exec()

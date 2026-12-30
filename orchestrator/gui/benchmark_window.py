@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QHeaderView,
                                QWidget)
 
 from orchestrator.Core.model_library import record_rows
-from orchestrator.gui.plain import ask, button_text, plain_box, plain_label
+from orchestrator.gui.plain import ask, button_text, error_text, plain_box, plain_label
 from orchestrator.utils.localization import ui_text
 
 MAX_EARLIER = 20
@@ -68,10 +68,10 @@ class LocalBenchWorker(QThread):
             self.stopped.emit()
             return
         except BenchError as e:
-            self.failed.emit(" ".join(x for x in (str(e), e.next) if x))
+            self.failed.emit(" ".join(x for x in (error_text(e), e.next) if x))
             return
         except Exception as e:  # noqa: BLE001 - a failure no step expected: shown as plain text
-            self.failed.emit(str(e))
+            self.failed.emit(error_text(e))
             return
         self.done.emit(asdict(run))
 

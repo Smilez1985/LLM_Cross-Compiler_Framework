@@ -21,6 +21,7 @@ from orchestrator.runtime.build.recipe import (DOWNLOAD_OPTIONS_OFF, NEVER_SET, 
 from orchestrator.runtime.catalog import LlamaCppSource, RuntimeCatalog, load_catalog
 from orchestrator.runtime.profile import HardwareProfile, load_schema, parse_profile, read_profile
 from orchestrator.utils import llama_pin
+from orchestrator.utils.said import say
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBES = ROOT / "tests" / "fixtures" / "hardware_probe"
@@ -171,10 +172,9 @@ class TestDerivedOptions:
         assert all("CUDA 13.4.2 is newer than the driver supports (CUDA 13.0)" in n for n in said)
 
     def test_the_note_is_made_from_the_reasons_and_only_for_the_driver(self):
-        assert driver_update_note(["CUDA 13.4.2 has no linux/arm64 archives"]) is None
+        assert driver_update_note([say("buildplan.cuda.archives", version="13.4.2", os="linux", arch="arm64")]) is None
         assert driver_update_note([]) is None
-        note = driver_update_note(["CUDA 13.4.2 is newer than the driver supports (CUDA 12.9); a newer driver allows it",
-                                   "CUDA 13.0.2 is newer than the driver supports (CUDA 12.9); a newer driver allows it"])
+        note = driver_update_note([say("buildplan.cuda.driver", version=v, max="12.9") for v in ("13.4.2", "13.0.2")])
         assert note == ("CUDA 13.4.2 is newer than the driver supports (CUDA 12.9): update the NVIDIA driver to use "
                         "the newer CUDA build")
 

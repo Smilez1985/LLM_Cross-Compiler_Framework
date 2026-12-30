@@ -53,6 +53,7 @@ from orchestrator.tools.grants import PERMISSIVE_LICENSES
 from orchestrator.utils.download import DownloadError, IntegrityError, PinnedDownloader, _Retry, sha256_file
 from orchestrator.utils.atomic import replace_file
 from orchestrator.utils.helpers import digest_matches
+from orchestrator.utils.said import say
 
 HUB_HOST = "huggingface.co"
 HUB_URL = f"https://{HUB_HOST}"
@@ -386,7 +387,7 @@ def offline(config: Any) -> bool:
 def offline_refusal() -> "HubError":
     """The refusal of a Hugging Face call in offline mode, raised before any network request: reason code
     not_supported, the facts catalogue's blocker offline_mode and the AI's next step; a person reads person_text."""
-    return HubError("Hugging Face is not used in offline mode.", code="not_supported", next=OFFLINE_NEXT,
+    return HubError(say("buildplan.hf.offline"), code="not_supported", next=OFFLINE_NEXT,
                     blocker="offline_mode")
 
 
@@ -414,16 +415,16 @@ def hub_error(e: BaseException, what: str, with_token: Any) -> "HubError":
     if isinstance(e, HubError):
         return e
     if GatedRepoError and isinstance(e, GatedRepoError):
-        return HubError(f"{what}: the repository is gated and the stored token has no access.",
+        return HubError(say("buildplan.hf.gated_no_access", what=what),
                         code="permission_denied" if (with_token() if callable(with_token) else with_token)
                         else "needs_person", next=TOKEN_NEXT)
     if RevisionNotFoundError and isinstance(e, RevisionNotFoundError):
-        return HubError(f"{what}: that revision does not exist.", code="unknown_id",
+        return HubError(say("buildplan.hf.revision_missing", what=what), code="unknown_id",
                         next="Call get_hf_model_info without a revision for the current commit.")
     if RepositoryNotFoundError and isinstance(e, RepositoryNotFoundError):
-        return HubError(f"{what}: no such repository (or a private one the stored token cannot read).",
+        return HubError(say("buildplan.hf.repo_missing", what=what),
                         code="unknown_id", next="Check the repository id; search_hf_models finds models.")
-    return HubError(f"{what}: Hugging Face could not be reached or answered with an error ({_error_name(e)}).",
+    return HubError(say("buildplan.hf.unreachable", what=what, error=_error_name(e)),
                     code="failed", next="Try again later; tell the person if it keeps failing.")
 
 
@@ -509,10 +510,10 @@ class HubClient:
     def info(self, repo: str, revision: Optional[str] = None, with_files: bool = True) -> ModelFacts:
         self.check_online()
         if not REPO_ID.match(repo or ""):
-            raise HubError(f"'{repo}' is not a Hugging Face repository id (owner/name).", code="invalid_value",
+            raise HubError(say("buildplan.hf.repo", repo=repo), code="invalid_value",
                            next="Give owner/name, e.g. Qwen/Qwen2.5-0.5B-Instruct.")
         if revision is not None and not COMMIT.match(revision):
-            raise HubError("A revision is a 40-character commit hash.", code="invalid_value",
+            raise HubError(say("buildplan.hf.revision"), code="invalid_value",
                            next="Leave revision out for the current commit.")
         sent: List[Any] = []
 
@@ -617,13 +618,13 @@ class HubFetcher(PinnedDownloader):
 
     def _check_response(self, r: Any, name: str) -> None:
         if not str(r.url).startswith("https://") or not _is_hub(str(r.url)):
-            raise self.error("Refusing a download that left Hugging Face's own servers.")
+            raise self.error(say("buildplan.hf.left"))
         if r.status_code in (401, 403):
-            raise HubError(f"Hugging Face refused {name} (HTTP {r.status_code}).", code="permission_denied",
+            raise HubError(say("buildplan.hf.refused", name=name, status=r.status_code), code="permission_denied",
                            next=TOKEN_NEXT)
 
     def _stopped(self, name: str) -> Exception:
-        return DownloadStopped(f"The download of {name} was stopped; the part already downloaded is kept.")
+        return DownloadStopped(say("buildplan.hf.stopped", name=name))
 
     def fetch_file(self, repo: str, commit: str, file: HubFile, dest: Path, progress=None,
                    attempts: int = 5) -> Tuple[Path, str]:
@@ -631,9 +632,9 @@ class HubFetcher(PinnedDownloader):
         sha256. A file with an LFS sha256 must match it; a small file without one is pinned by its size and commit,
         its sha256 computed after the download."""
         if not COMMIT.match(commit or ""):
-            raise IntegrityError("No commit pinned; refusing to download.")
+            raise IntegrityError(say("buildplan.hf.no_commit"))
         if not isinstance(file.size, int) or file.size < 0:
-            raise IntegrityError(f"The Hub lists no size for {file.name}; refusing to download it.")
+            raise IntegrityError(say("buildplan.hf.no_size", name=file.name))
         url = self.url(repo, commit, file.name)
         dest.parent.mkdir(parents=True, exist_ok=True)
         with self.lock_class(dest.with_name(f".{dest.name}.lock"), sleep=self._sleep):
@@ -659,16 +660,15 @@ class HubFetcher(PinnedDownloader):
                     if self.logger:
                         self.logger.warning(f"Download of {file.name} interrupted ({e}), attempt {attempt}/{attempts}")
                 if attempt == attempts:
-                    raise self.error(f"Download of {file.name} did not complete after {attempts} attempts; start it "
-                                     "again to resume.")
+                    raise self.error(say("buildplan.hf.attempts", name=file.name, attempts=attempts))
                 self._sleep(min(2 ** attempt, 15))
             actual = part.stat().st_size
             digest = sha256_file(part)
             if actual != file.size or (file.sha256 is not None and not digest_matches(digest, file.sha256)):
                 part.unlink(missing_ok=True)
-                raise IntegrityError(f"{file.name} does not match what Hugging Face lists for commit {commit[:12]} "
-                                     f"(expected {file.size} bytes" + (f", sha256 {file.sha256}" if file.sha256 else "")
-                                     + f"; got {actual} bytes, sha256 {digest}). It was deleted and is not used.")
+                expected = f"{file.size} bytes" + (f", sha256 {file.sha256}" if file.sha256 else "")
+                raise IntegrityError(say("buildplan.hf.mismatch", name=file.name, commit=commit[:12],
+                                         expected=expected, got=f"{actual} bytes, sha256 {digest}"))
             replace_file(part, dest)   # tried again for a moment on Windows while a reader has `dest` open
             return dest, digest
 
@@ -736,21 +736,20 @@ def fetch_snapshot(cache_dir: Path, repo: str, required: Any, optional: Any = ()
     if found is not None or offline:
         return found
     if not REPO_ID.match(repo or "") or not all(safe_filename(n) for n in required):
-        raise HubError(f"'{repo}' cannot be fetched as a model of the knowledge base.", code="invalid_value")
+        raise HubError(say("buildplan.hf.no_model", repo=repo), code="invalid_value")
     try:
         info = _api_for(api or hub_api)(False).model_info(repo, files_metadata=True, token=False)
     except Exception as e:  # noqa: BLE001 - every failure is the caller's error message
-        raise hub_error(e, f"The lookup of {repo} failed", False) from None
+        raise hub_error(e, say("buildplan.hf.lookup", repo=repo), False) from None
     commit = str(getattr(info, "sha", "") or "")
     if not COMMIT.match(commit):
-        raise HubError(f"The commit of {repo} could not be found out on Hugging Face; nothing was downloaded.")
+        raise HubError(say("buildplan.hf.commit_unknown", repo=repo))
     if needs_token(info):
-        raise HubError(f"{repo} is gated or private; the knowledge base's models are downloaded only from public "
-                       "repositories, without a token.", code="not_supported")
+        raise HubError(say("buildplan.hf.gated", repo=repo), code="not_supported")
     files = {f.name: f for f in (hub_file(s) for s in getattr(info, "siblings", None) or [])}
     missing = [n for n in required if n not in files]
     if missing:
-        raise HubError(f"{repo} has no file {missing[0]} at commit {commit[:12]}; nothing was downloaded.",
+        raise HubError(say("buildplan.hf.no_file_nothing", repo=repo, name=missing[0], commit=commit[:12]),
                        code="unknown_id")
     names = required + [str(n) for n in optional if str(n) in files and str(n) not in required and safe_filename(n)]
     folder = cache_folder(cache_dir, repo) / "snapshots" / commit
@@ -881,9 +880,9 @@ def repository_file(api: Any, repo: str, filename: str, token: Any = False,
     the person's token or False (never an implicit one), sent only when the Hub refuses the look-up without it.
     HubError when the repository, the commit or the file is not there or the Hub lists no size."""
     if not REPO_ID.match(repo or ""):
-        raise HubError(f"'{repo}' is not a Hugging Face repository id (owner/name).", code="invalid_value")
+        raise HubError(say("buildplan.hf.repo", repo=repo), code="invalid_value")
     if not safe_filename(filename):
-        raise HubError("That file name cannot be used as a file on this computer.", code="invalid_value")
+        raise HubError(say("buildplan.hf.file_name"), code="invalid_value")
     api_for, sent = _api_for(api), []
 
     def model_info(t: Any):
@@ -892,15 +891,15 @@ def repository_file(api: Any, repo: str, filename: str, token: Any = False,
     try:
         info = tokenless_first(model_info, token or None)
     except Exception as e:  # noqa: BLE001 - every failure is the person's error message
-        raise hub_error(e, f"The lookup of {repo} failed", bool(token)) from None
+        raise hub_error(e, say("buildplan.hf.lookup", repo=repo), bool(token)) from None
     commit = str(getattr(info, "sha", "") or "")
     if not COMMIT.match(commit):
-        raise HubError(f"The commit of {repo} could not be found out on Hugging Face; nothing was downloaded.")
+        raise HubError(say("buildplan.hf.commit_unknown", repo=repo))
     file = next((hub_file(s) for s in getattr(info, "siblings", None) or [] if str(s.rfilename) == filename), None)
     if file is None:
-        raise HubError(f"{repo} has no file '{filename}' at commit {commit[:12]}.", code="unknown_id")
+        raise HubError(say("buildplan.hf.no_file", repo=repo, name=filename, commit=commit[:12]), code="unknown_id")
     if file.size is None:
-        raise HubError(f"Hugging Face lists no size for {filename}; it is not downloaded.", code="invalid_value")
+        raise HubError(say("buildplan.hf.lists_no_size", name=filename), code="invalid_value")
     return commit, file, file.size, needs_token(info) or bool(sent and sent[-1])
 
 

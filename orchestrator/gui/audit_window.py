@@ -210,7 +210,7 @@ class AuditLogWindow(QDialog):
             rows = list(audit_rows(self.registry, self.audit.entries(limit, self.offset), details))
         except (sqlite3.Error, OSError, RuntimeError) as e:   # RuntimeError: the store service is away
             self.total, rows = 0, []
-            self.page.setText(self._t("tmcp.audit.unreadable", path=self._audit_path(), reason=one_line(str(e))))
+            self.page.setText(self._t("tmcp.audit.unreadable", path=self._audit_path(), reason=one_line(e)))
         else:
             self.page.setText(self._t("tmcp.audit.page", first=self.offset + 1, last=self.offset + len(rows),
                                       total=self.total) if rows else self._t("tmcp.audit.empty"))

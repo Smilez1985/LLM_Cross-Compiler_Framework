@@ -37,6 +37,7 @@ import yaml
 from orchestrator.utils.next_steps import NextStep, WithSteps
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
+from orchestrator.utils.said import said_of, say
 
 STORE = "vendor-files"
 ACCEPTANCES = "acceptances.json"
@@ -243,7 +244,7 @@ def default_fetch_text(url: str) -> str:
     """A licence text from its https address (at most LICENCE_MAX bytes; a web page read as text the way Deep Ingest
     reads one)."""
     from orchestrator.utils.download import PinnedDownloader
-    data = PinnedDownloader().get_bytes(url, LICENCE_MAX, name="the licence text")
+    data = PinnedDownloader().get_bytes(url, LICENCE_MAX, name=say("buildplan.dl.what.licence"))
     text = data.decode("utf-8", errors="replace")
     from orchestrator.rag.html_text import is_html_document, page_markdown
     if is_html_document(text):
@@ -368,7 +369,7 @@ def download(state_dir: Any, folder: Path, name: str, *, actor: str, downloader:
     try:
         (downloader or PinnedDownloader()).fetch(vf.url, part, vf.size, vf.sha256, progress=progress)
     except DownloadError as e:
-        raise VendorProblem(f"{vf.name} could not be downloaded: {e}", "failed") from None
+        raise VendorProblem(say("buildplan.vendor.failed", name=vf.name, why=said_of(e)), "failed") from None
     return _keep(state_dir, entry, part, vf.sha256, part.stat().st_size, actor, None)
 
 
