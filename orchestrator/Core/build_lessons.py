@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from orchestrator.utils.said import joined, say
+
 _WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
 _PINS = re.compile(r"^[0-9a-f]{12}$")
 PINS_LENGTH = 12
@@ -54,9 +56,8 @@ class Lesson:
     healed: bool
 
     def text(self) -> str:
-        healed = " That step healed such a build of this target before." if self.healed else ""
-        return (f"An earlier build with the same target, format, quantization and target pins failed with the known "
-                f"cause \"{self.cause.rstrip('.')}\". The pattern library's step: {self.step}{healed}")
+        text = say("chk.lesson", cause=self.cause.rstrip("."), step=self.step)
+        return joined([text, say("chk.lesson_healed")]) if self.healed else text
 
 
 def _word(value: Any) -> str:

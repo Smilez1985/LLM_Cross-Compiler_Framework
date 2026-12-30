@@ -6087,6 +6087,16 @@ Settled while the sentences of a building block of one's own were built, under t
   the block is published; the review window shows the same reasons in the person's language.
 - **A licence's own text is never translated**, only the line above it that names the part and the licence.
 
+Settled while the checks before a build and the saving of a finished one were built, under the same mandate:
+
+- **What a check says is a sentence, what a build keeps is English:** the pre-flight check, the disk and memory of this
+  computer, the format refused for a board and the question about a module's CMake options read in the window's
+  language, line by line. The notes a started build keeps in its record, and what an AI reads, stay English.
+- **What to do goes with the reason:** a window that shows the next step of a refusal reads it in its own language like
+  the refusal itself (`next_text` in `orchestrator/gui/plain.py`); the steps written for an AI stay English.
+- **A stop names its place:** the message of a build the pre-flight check stopped is the check's own lines, so it says
+  whether this computer or the board stops it.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

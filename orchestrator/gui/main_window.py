@@ -40,7 +40,7 @@ from orchestrator.gui.dialogs import HealingConfirmDialog, ToolPermissionsDialog
 from orchestrator.gui.wizards import ModuleCreationWizard
 from orchestrator.gui.builder_tab import BuilderTab
 from orchestrator.gui.chat_window import ChatWindow
-from orchestrator.gui.plain import ask, button_text, error_text, notify, one_line, plain_box, plain_tooltip
+from orchestrator.gui.plain import ask, button_text, error_text, next_text, notify, one_line, plain_box, plain_tooltip
 from orchestrator.gui.shared_records import EVERY, SharedRecords
 from orchestrator.gui.sign_in import STORAGE_CHOICE_CODES, UserConfigSnapshot, choose_storage_at_start, error_text
 from orchestrator.gui.deployment_window import DeploymentWindow
@@ -824,7 +824,7 @@ class MainOrchestrator(QMainWindow):
             folder = set_output_folder(self.framework, chosen)
         except DestinationRefused as e:
             plain_box(self, "warning", ui_text("win.output.title"),
-                      ui_text("output.refused", reason=f"{error_text(e)} {e.next}".strip()))
+                      ui_text("output.refused", reason=f"{error_text(e)} {next_text(e)}".strip()))
             return
         except OSError:
             plain_box(self, "warning", ui_text("win.output.title"), ui_text("output.not_saved"))

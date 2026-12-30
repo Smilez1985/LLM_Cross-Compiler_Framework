@@ -1014,3 +1014,88 @@ def test_a_probe_file_that_cannot_be_used_says_why_in_german(tmp_path):
     missing, english = why("PROBE_SCHEMA=2\nARCH=x86_64\n")
     assert "OS: fehlt; " in missing and missing.endswith(" weitere)")
     assert "OS: missing; " in english and english.endswith(" more)")
+
+
+def test_a_folder_that_is_refused_for_a_model_says_why_and_what_to_do_in_german(tmp_path, monkeypatch):
+    from orchestrator.Core import artifact_output as out
+
+    framework = SimpleNamespace(config=SimpleNamespace(get=lambda key, default=None: {
+        "build_dir": str(tmp_path / "builds"), "output_dir": str(tmp_path / "out")}.get(key, default),
+        user_state_dir=str(tmp_path / "state")), info=None)
+    with pytest.raises(out.DestinationRefused) as refused:
+        out.check_destination(framework, tmp_path / "builds" / "x")
+    path = (tmp_path / "builds" / "x").resolve()
+    assert german(refused.value) == (f"Dort wurde nicht gespeichert: {path} liegt im Build-Ordner des Frameworks, wo "
+                                     "Builds darauf warten, gespeichert zu werden.")
+    assert in_language(refused.value.next, "de").startswith("Wähle einen anderen Ordner (zum Beispiel")
+    assert str(refused.value).startswith("Not saved there: ")
+
+    build = tmp_path / "builds" / "t" / "m" / "q"
+    build.mkdir(parents=True)
+    (build / out.MANIFEST).write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(out, "_device", lambda path, seen=iter(range(9)): next(seen))
+    monkeypatch.setattr(out, "_disk_usage", lambda path: SimpleNamespace(total=1000, used=1000, free=0))
+    (tmp_path / "out").mkdir()
+    with pytest.raises(out.DestinationRefused) as full:
+        out.save_artifact(framework, build, tmp_path / "out")
+    text = german(full.value)
+    assert text.startswith("Nicht gespeichert: Dort ist nicht genug Speicherplatz; das Modell braucht ") and \
+        "needs" not in text and "free" not in text, text
+
+
+def test_the_check_before_a_build_reads_in_the_windows_language(monkeypatch):
+    from orchestrator.Core import consistency_manager as cm
+    from orchestrator.Core.build_service import PreflightStopped
+
+    sdk = SimpleNamespace(toolkit="RKLLM-Toolkit", version="1.3.1", driver_key="NPU_DRIVER_VERSION", driver_min="0.9.7",
+                          driver_recommended="0.9.8", runtime_key=None)
+    board = SimpleNamespace(get=lambda key: "0.8.8", warnings=[])
+    result = cm.check(fmt="rkllm", board_name="rk3588", sdk=sdk, board_profile=board, use_gpu=True,
+                      image=cm.GpuImage(True, "12.4", "Dockerfile.gpu"), lessons=[])
+    lines = [in_language(line, "de") for line in result.lines()]
+    assert lines[0] == "Pre-Flight-Prüfung: Der Build kann so nicht gelingen (1 Grund); nichts wurde gestartet."
+    assert lines[1].startswith("Stoppt den Build (das Board): Der NPU-Treiber von rk3588 ist 0.8.8, und "
+                               "RKLLM-Modelle brauchen mindestens 0.9.7:")
+    assert lines[2].startswith("Verglichen: der NPU-Treiber 0.8.8 von rk3588 mit dem, was RKLLM braucht; frühere ")
+    assert lines[3].startswith("Nicht geprüft: Die GPUs dieses Computers ließen sich nicht erkennen")
+    stopped = PreflightStopped(result, for_ai=False)
+    assert german(stopped) == lines[0] + " " + lines[1]
+    assert in_language(stopped.next, "de").endswith("Das entscheidest nur du, für diesen einen Build.")
+    # what goes into the build's record stays English
+    assert result.notes(overridden=True)[0].startswith("Pre-flight check overridden by the person: the NPU driver")
+
+
+def test_the_disk_and_memory_of_a_build_read_in_german(tmp_path):
+    from orchestrator.Core import build_resources
+    from orchestrator.Core.build_formats import format_refusal
+
+    check = build_resources.check(size=0, cached=0, fmt="gguf", quantization="Q4_K_M", use_imatrix=False,
+                                  cache_dir=tmp_path, output_dir=tmp_path, parameters=8_000_000_000,
+                                  hardware=SimpleNamespace(ram_total=16 * 1000 ** 3), quantize_on="gpu",
+                                  gguf=build_resources.GgufInput("Q8_0", "Q4_K_M", "quantize", True))
+    lines = [in_language(line, "de") for line in check.lines()]
+    assert lines[0] == "Festplatte: unbekannt (die Größe des Modells ist vor dem Build nicht bekannt)"
+    assert lines[1] == ("Arbeitsspeicher dieses Computers für die Umwandlung: passt (etwa 2,9 GB nötig, 13,6 GB nutzbar; "
+                        "Umwandlung und Quantisierung; 16,0 GB RAM laut Hardware-Probe; Parameterzahl vom Hub; Schätzung)")
+    assert lines[2].endswith("passt nicht (etwa 0 MB nötig, 0 MB nutzbar; dieses Format quantisiert auf der GPU; die "
+                             "Hardware-Probe fand keine GPU mit eigenem Speicher; Schätzung)")
+    assert lines[3].startswith("GGUF-Eingabe mit Q8_0: wird noch einmal zu Q4_K_M quantisiert.")
+    assert in_language(format_refusal("rkllm", board="rk3566"), "de").endswith(
+        "nicht für RK3566: Dort läuft ein LLM auf der CPU, baue also GGUF.")
+    assert in_language(format_refusal("rkllm", host_arch="arm64"), "de").startswith(
+        "RKLLM-Toolkit 1.3.1 gibt es nur mit Wheels für Linux x86_64, und dieser Build-Computer ist arm64:")
+
+
+def test_the_question_about_a_modules_cmake_options_reads_in_german(tmp_path):
+    from orchestrator.Core import module_flags
+
+    (tmp_path / "modules").mkdir()
+    (tmp_path / "modules" / "config_module.sh").write_text("CMAKE_OPTIONS='-DGGML_NATIVE=OFF --log-level=DEBUG'\n",
+                                                           encoding="utf-8")
+    question = module_flags.question_for("Mine", tmp_path, model="own/model", quantization="Q4_K_M", board="rk3588")
+    assert question is not None
+    text = question.text("de")
+    assert "Das Modul Mine (Version unbekannt) setzt CMake-Optionen" in text
+    assert "--log-level=DEBUG: ändert, wie viel CMake beim Konfigurieren ausgibt" in text
+    assert "Empfehlung: Für own/model mit Q4_K_M für rk3588 sind die Standard-Flags" in text
+    assert "You decide" in question.text() and "Du entscheidest" in text

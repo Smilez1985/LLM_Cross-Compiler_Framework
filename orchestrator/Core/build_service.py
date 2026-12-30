@@ -41,7 +41,7 @@ from orchestrator.utils.logging import get_logger
 from orchestrator.utils.logtext import clean_lines
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.fields import dict_field, list_field
-from orchestrator.utils.said import say
+from orchestrator.utils.said import joined, say
 
 MODEL_NEXT = ("Give a Hugging Face repo id (owner/name), or a local model file or a folder with config.json as "
               "<label>:<relative path>.")
@@ -138,11 +138,10 @@ class PreflightStopped(BuildServiceError):
     only with exactly the stops the person accepted in the start question (preflight_accepted)."""
 
     def __init__(self, preflight: Any, for_ai: bool):
-        reasons = " ".join(f.message[:1].upper() + f.message[1:] + " " + f.next for f in preflight.stops())
-        super().__init__(f"{preflight.summary()} {reasons}".strip(), code="needs_person",
+        super().__init__(joined([preflight.summary()] + [f.line() for f in preflight.stops()]), code="needs_person",
                          next=("Tell the person why; only they can start this build anyway (in the GUI or CLI, or by "
                                "answering the start question)." if for_ai else
-                               "Fix what is named, or build anyway: only you decide that, for this one build."))
+                               say("chk.next.stopped")))
         self.preflight = preflight
         self.problems = preflight.lines()
 
@@ -1026,16 +1025,15 @@ class BuildService:
             folder = None
         found = fingerprint(target_id, fmt, quantization, target_pins(Path(folder) if folder is not None else None))
         if found is None:
-            return None, "earlier failed builds: the target's folder gives no fingerprint, so none were looked at."
+            return None, say("chk.lessons.no_pins")
         archive = getattr(self.framework, "ditto_archive", None)
         if archive is None:
-            return None, ("earlier failed builds: Ditto's archive is not set up (it needs the knowledge base), so none "
-                          "were looked at.")
+            return None, (say("chk.lessons.none"))
         try:
             return lessons_for(archive, found), ""
         except Exception as e:  # noqa: BLE001 - an archive that cannot be opened is said, never guessed
             self.logger.info(f"The archive's lessons could not be read: {redact_secrets(str(e))}")
-            return None, "earlier failed builds: Ditto's archive could not be opened, so none were looked at."
+            return None, say("chk.lessons.closed")
 
     def _preflight_gate(self, target: str, fmt: str, board: Optional[str], probe: Optional[str], use_gpu: bool, *,
                         local_paths: bool, ignore: bool = False,
@@ -1540,12 +1538,12 @@ class BuildService:
         if facts is not None:
             config = self.hub_config(facts)
             if config is not None:
-                return me.shape_from_config(config, facts.parameters, source="the model's config.json on the Hub")
+                return me.shape_from_config(config, facts.parameters, source=say("chk.basis.config"))
             if facts.parameters:
-                return me.ModelShape(parameters=facts.parameters, source="the Hub's parameter count")
+                return me.ModelShape(parameters=facts.parameters, source=say("chk.basis.count"))
             if facts.weights == "safetensors" and facts.download_bytes:   # the disk rule's guess: 16-bit weights
                 return me.ModelShape(parameters=facts.download_bytes // 2,
-                                     source="the parameter count guessed from the download size")
+                                     source=say("chk.basis.guessed"))
         try:
             copy = self.local_copy(model, revision)
         except Exception:  # noqa: BLE001 - no copy here
@@ -1765,7 +1763,7 @@ class BuildService:
             vram=_best_vram(hw) if hw is not None else None, quantize_on=str(values.get("quantize_on") or "cpu"),
             gpu_memory=values.get("gpu_memory"), ledger=self.disk_ledger(), disk_usage=self.disk_usage)
         if hw is None:
-            found.problem = host_probe_error() or "this computer's hardware probe could not be read"
+            found.problem = host_probe_error() or say("chk.no_host_probe")
         return found
 
     def probe_host_again(self):

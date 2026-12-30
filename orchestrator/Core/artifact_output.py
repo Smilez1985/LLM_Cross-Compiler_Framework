@@ -55,6 +55,7 @@ from orchestrator.utils.file_lock import file_lock
 from orchestrator.utils.helpers import copy_hashed
 from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.atomic import remove_tree
+from orchestrator.utils.said import joined, said_of, say
 
 BUILDS, OUTPUT, SAVED = "builds", "output", "saved"
 INDEX_FILE = "saved_artifacts.json"
@@ -198,13 +199,13 @@ def windows_system_folder(path: PureWindowsPath, env: Mapping[str, str], users: 
     for folder in trees:
         for form in dict.fromkeys(windows_plain_path(f) for f in (folder, resolve(folder))):
             if _inside(path, form):
-                return f"{path} is a system folder or lies inside one ({folder})"
+                return say("saving.system_tree", path=path, folder=folder)
     top = path.parts[1] if path.drive and len(path.parts) > 1 else ""
     for name in _WINDOWS_VOLUME_TREES:
         if top.casefold() == name.casefold():
-            return f"{path} is a system folder or lies inside one ({PureWindowsPath(path.anchor, top)})"
+            return say("saving.system_tree", path=path, folder=PureWindowsPath(path.anchor, top))
     if path == root:
-        return f"{path} is a system folder; choose a folder inside it"
+        return say("saving.system_exact", path=path)
     return ""
 
 
@@ -222,23 +223,23 @@ def refusal(framework, destination: Path) -> str:
     else:
         for folder in (Path(p) for p in _POSIX_TREES):
             if _inside(real, _real(folder)):
-                return f"{real} is a system folder or lies inside one ({folder})"
+                return say("saving.system_tree", path=real, folder=folder)
         for folder in (Path(p) for p in _POSIX_EXACT):
             if real == _real(folder):
-                return f"{real} is a system folder; choose a folder inside it"
+                return say("saving.system_exact", path=real)
     if real == home.parent:
-        return f"{real} holds the home folders of every user; choose a folder inside your own"
+        return say("saving.homes", path=real)
     for program in _program_folders(framework):
         if _inside(real, _real(program)):
-            return f"{real} lies inside the framework's program folder; keep programs and models apart"
+            return say("saving.in_program", path=real)
     if _inside(real, _real(build_folder(framework))):
-        return f"{real} lies inside the framework's build folder, where builds wait to be saved"
+        return say("saving.in_builds", path=real)
     state = _state_dir(framework)
     if state is not None and _inside(real, _real(state)):
-        return f"{real} lies inside the framework's own per-user folder"
+        return say("saving.in_state", path=real)
     from orchestrator.Core.trash import TRASH_FOLDER
     if TRASH_FOLDER in real.parts:
-        return f"{real} lies inside a trash folder of the framework"
+        return say("saving.in_trash", path=real)
     return ""
 
 
@@ -247,27 +248,27 @@ def check_destination(framework, destination: Any, create: bool = False) -> Path
     `refusal`; DestinationRefused otherwise. `create`: make the folder when it does not exist yet (the CLI's
     --output); it must be writable."""
     if destination is None or not str(destination).strip():
-        raise DestinationRefused("No folder was given.", "Choose a folder for the finished model.")
+        raise DestinationRefused(say("saving.none"), say("saving.next.folder_for"))
     path = _real(Path(str(destination).strip()))
     why = refusal(framework, path)
     if why:
-        raise DestinationRefused(f"Not saved there: {why}.", "Choose another folder (for example the output folder "
-                                                             "or a folder on another disk).")
+        raise DestinationRefused(say("saving.not_there", why=why), say("saving.next.other_eg"))
     if path.exists() and not path.is_dir():
-        raise DestinationRefused(f"{path} is a file, not a folder.", "Choose a folder.")
+        raise DestinationRefused(say("saving.file", path=path), say("saving.next.folder"))
     if not path.exists():
         if not create:
-            raise DestinationRefused(f"{path} does not exist.", "Choose an existing folder.")
+            raise DestinationRefused(say("saving.missing", path=path), say("saving.next.existing"))
         try:
             path.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            raise DestinationRefused(f"{path} cannot be created ({e.strerror or e}).", "Choose another folder.") \
+            raise DestinationRefused(say("saving.no_create", path=path,
+                                         why=e.strerror or e), say("saving.next.other")) \
                 from None
     try:
         with tempfile.TemporaryFile(dir=path):
             pass
     except OSError:
-        raise DestinationRefused(f"You cannot write to {path}.", "Choose a folder you can write to.") from None
+        raise DestinationRefused(say("saving.no_write", path=path), say("saving.next.writable")) from None
     return path
 
 
@@ -512,30 +513,28 @@ def _copy_verified(folder: Path, zip_file: Optional[Path], target: Path,
         for item in entries:
             dest = partial / item.relative_to(folder)
             if item.is_symlink():
-                skipped.append(f"{item.relative_to(folder).as_posix()} (a link; links are never followed)")
+                skipped.append(say("saving.link", name=item.relative_to(folder).as_posix()))
                 continue
             if item.is_dir():
                 dest.mkdir(parents=True, exist_ok=True)
                 continue
             if not item.is_file():
-                skipped.append(f"{item.relative_to(folder).as_posix()} (not a plain file)")
+                skipped.append(say("saving.no_plain", name=item.relative_to(folder).as_posix()))
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             read = _copy_file(item, dest)
             written = _sha256(dest)
             expected = listed.get(item.name) if item.parent == folder else None
             if written != read or (expected and expected.lower() != read):
-                raise DestinationRefused(f"The copy of {item.name} does not match its original (sha256); nothing "
-                                         "was saved and the artifact stays where it was.",
-                                         "Check the disks, then try again.", code="failed")
+                raise DestinationRefused(say("saving.mismatch", name=item.name),
+                                         say("saving.next.disks"), code="failed")
             files += 1
             size += dest.stat().st_size
         if zip_file is not None:
             read = _copy_file(zip_file, partial_zip)
             if _sha256(partial_zip) != read:
-                raise DestinationRefused(f"The copy of {zip_file.name} does not match its original (sha256); nothing "
-                                         "was saved and the artifact stays where it was.",
-                                         "Check the disks, then try again.", code="failed")
+                raise DestinationRefused(say("saving.mismatch", name=zip_file.name),
+                                         say("saving.next.disks"), code="failed")
             files += 1
             size += partial_zip.stat().st_size
         os.rename(partial, target)
@@ -577,16 +576,16 @@ def _rename(folder: Path, target: Path, zip_move: Optional[Tuple[Path, Path]]) -
     except OSError as e:
         if e.errno == errno.EXDEV:
             return False
-        raise DestinationRefused(f"Not saved: {folder} could not be moved ({e.strerror or e}); it stays where it was.",
-                                 "Choose another folder.", code="failed") from None
+        raise DestinationRefused(say("saving.no_move", folder=folder, why=e.strerror or e),
+                                 say("saving.next.other"), code="failed") from None
     if zip_move is not None:
         zip_file, target_zip = zip_move
         try:
             os.rename(zip_file, target_zip)
         except OSError as e:
             os.rename(target, folder)
-            raise DestinationRefused(f"Not saved: {zip_file} could not be moved ({e.strerror or e}); the model stays "
-                                     "where it was.", "Choose another folder.", code="failed") from None
+            raise DestinationRefused(say("saving.no_move_zip", file=zip_file,
+                                         why=e.strerror or e), say("saving.next.other"), code="failed") from None
     return True
 
 
@@ -601,13 +600,13 @@ def save_artifact(framework, folder: Any, destination: Any, *, create: bool = Fa
     try:
         real = source.resolve(strict=True)
     except OSError:
-        raise DestinationRefused(f"{source} is no longer there.", "Look at the list of builds again.",
+        raise DestinationRefused(say("saving.gone", path=source), say("saving.next.list"),
                                  code="unknown_id") from None
     if source.is_symlink() or real == real_builds or real_builds not in real.parents:
-        raise DestinationRefused(f"{source} does not lie in the framework's build folder; only a build waiting "
-                                 "there is saved.", "Choose a build that is not saved yet.", code="not_supported")
+        raise DestinationRefused(say("saving.not_in_builds",
+                                     path=source), say("saving.next.unsaved"), code="not_supported")
     if not (real / MANIFEST).is_file():
-        raise DestinationRefused(f"{source} is not a finished build (no {MANIFEST}).", "Choose a finished build.",
+        raise DestinationRefused(say("saving.unfinished", path=source, file=MANIFEST), say("saving.next.finished"),
                                  code="not_supported")
     root = check_destination(framework, destination, create=create)
     relative = real.relative_to(real_builds)
@@ -636,21 +635,19 @@ def save_artifact(framework, folder: Any, destination: Any, *, create: bool = Fa
                             disk_usage=_disk_usage)
         short = [c for c in checks if not c.fits]
         if short:
-            raise DestinationRefused("Not saved: not enough disk space there; the model "
-                                     + "; ".join(c.sentence() for c in short) + ".",
-                                     "Free space there or choose a folder on another disk; the model stays in the "
-                                     "build folder.", code="insufficient_resources")
+            raise DestinationRefused(say("saving.no_space_model",
+                                         why=joined([c.sentence() for c in short], by="semicolon")),
+                                     say("saving.next.space_model"), code="insufficient_resources")
         try:
             result.files, result.bytes, skipped = _copy_verified(real, zip_file, target, listed)
         except OSError as e:  # a disk that ran full or a file that cannot be read: only the unfinished copy went
-            raise DestinationRefused(f"Not saved: the copy failed ({e.strerror or e}); the model stays in the build "
-                                     "folder.", "Check the disk there, then try again.", code="failed") from None
+            raise DestinationRefused(say("saving.copy_failed_model",
+                                         why=e.strerror or e), say("saving.next.disk"), code="failed") from None
         if skipped:  # the new copy does not hold everything: the build folder's copy stays, nothing is removed
             result.kept = True
-            result.notes += [f"Not copied: {', '.join(skipped)}. The build folder's copy stays in {real}, so the "
-                             "model is in both places now."]
+            result.notes.append(say("saving.skipped_kept", files=joined(skipped, by="comma"), folder=real))
         else:
-            result.notes += [f"Could not remove the build folder's copy of {p}; the model is in both places now."
+            result.notes += [say("saving.both_left", what=p)
                              for p in _remove_moved_source(real, zip_file)]
     out = output_folder(framework)
     state = _state_dir(framework)
@@ -658,7 +655,7 @@ def save_artifact(framework, folder: Any, destination: Any, *, create: bool = Fa
         try:
             SavedIndex(state).add(target, root)
         except (OSError, TimeoutError) as e:
-            result.notes.append(f"It is not listed by the framework ({e}); it is saved in {target}.")
+            result.notes.append(say("saving.unlisted_saved", why=said_of(e), folder=target))
     return result
 
 
@@ -745,10 +742,10 @@ def plan_copy(framework, folder: Any, destination: Any, *, relative: Optional[st
     try:
         real = source.resolve(strict=True)
     except OSError:
-        raise DestinationRefused(f"{source} is no longer there.", "Look at the list of builds again.",
+        raise DestinationRefused(say("saving.gone", path=source), say("saving.next.list"),
                                  code="unknown_id") from None
     if source.is_symlink() or not (real / MANIFEST).is_file():
-        raise DestinationRefused(f"{source} is not a finished build (no {MANIFEST}).", "Choose a finished build.",
+        raise DestinationRefused(say("saving.unfinished", path=source, file=MANIFEST), say("saving.next.finished"),
                                  code="not_supported")
     root = check_destination(framework, destination, create=create)
     parts = Path(str(relative or real.name).replace("\\", "/")).parts
@@ -764,8 +761,8 @@ def plan_copy(framework, folder: Any, destination: Any, *, relative: Optional[st
         plan.there = True
         return plan
     if _inside(real_target, real) or _inside(real, real_target):
-        raise DestinationRefused(f"Not copied: {target} and the earlier build {real} lie inside each other.",
-                                 "Choose another folder.", code="not_supported")
+        raise DestinationRefused(say("saving.nested", target=target, source=real),
+                                 say("saving.next.other"), code="not_supported")
     if target.is_dir() and not target.is_symlink() and _same_build(real, target):
         plan.there = True
         return plan
@@ -792,15 +789,15 @@ def copy_artifact(framework, plan: CopyPlan, *, replace: Any = None, trash: Any 
     accepted = None
     if plan.replaces is not None:
         if replace is None:
-            raise DestinationRefused(f"{target} exists already; nothing was copied.",
-                                     "Accept replacing it, or choose another folder.", code="needs_person")
+            raise DestinationRefused(say("saving.exists", path=target),
+                                     say("saving.next.replace"), code="needs_person")
         accepted = require_person(replace)
         if accepted.mode == "trash" and trash is None:
-            raise DestinationRefused("The trash is not available; nothing was copied or replaced.",
-                                     "Delete for good instead, or choose another folder.", code="failed")
+            raise DestinationRefused(say("saving.no_trash"),
+                                     say("saving.next.for_good"), code="failed")
         if audit is None or not callable(getattr(audit, "record", None)):
-            raise DestinationRefused("The audit log is not available, so nothing was copied or replaced.",
-                                     "Choose another folder, or try again once the framework has started.",
+            raise DestinationRefused(say("saving.no_audit"),
+                                     say("saving.next.started"),
                                      code="failed")
     state = _state_dir(framework)
     ledger = ReservationLedger(state) if state is not None else None
@@ -808,10 +805,9 @@ def copy_artifact(framework, plan: CopyPlan, *, replace: Any = None, trash: Any 
                         disk_usage=_disk_usage)
     short = [c for c in checks if not c.fits]
     if short:
-        raise DestinationRefused("Not copied: not enough disk space there; the copy "
-                                 + "; ".join(c.sentence() for c in short) + ".",
-                                 "Free space there or choose a folder on another disk; the earlier build stays where "
-                                 "it is.", code="insufficient_resources")
+        raise DestinationRefused(say("saving.no_space_build",
+                                     why=joined([c.sentence() for c in short], by="semicolon")),
+                                 say("saving.next.space_build"), code="insufficient_resources")
     try:
         manifest = json.loads((plan.source / MANIFEST).read_text(encoding="utf-8"))
         listed = {a["file"]: a["sha256"] for a in manifest.get("artifacts") or []
@@ -823,16 +819,15 @@ def copy_artifact(framework, plan: CopyPlan, *, replace: Any = None, trash: Any 
     try:
         files, size, skipped = _copy_verified(plan.source, plan.zip, copy, listed)
     except OSError as e:  # a disk that ran full or a file that cannot be read: only the unfinished copy went
-        raise DestinationRefused(f"Not copied: the copy failed ({e.strerror or e}); the earlier build stays where it "
-                                 "is.", "Check the disk there, then try again.", code="failed") from None
+        raise DestinationRefused(say("saving.copy_failed_build",
+                                     why=e.strerror or e), say("saving.next.disk"), code="failed") from None
     result = SaveResult(folder=copy, zip=(copy.parent / f"{copy.name}.zip") if plan.zip else None, files=files,
                         bytes=size)
     if skipped:
         result.kept = True
-        result.notes.append(f"Not copied: {', '.join(skipped)}.")
+        result.notes.append(say("saving.skipped", files=joined(skipped, by="comma")))
         if accepted is not None:   # only a complete copy replaces what lies under the name
-            result.notes.append(f"The copy is not complete, so nothing was replaced: {target} stays as it is, and the "
-                                f"copy is in {result.folder}.")
+            result.notes.append(say("saving.incomplete", target=target, folder=result.folder))
     elif accepted is not None:
         result.notes += _replace_with_copy(framework, plan, accepted, trash, audit, result)
     out = output_folder(framework)
@@ -840,7 +835,7 @@ def copy_artifact(framework, plan: CopyPlan, *, replace: Any = None, trash: Any 
         try:
             SavedIndex(state).add(result.folder, plan.root)
         except (OSError, TimeoutError) as e:
-            result.notes.append(f"It is not listed by the framework ({e}); it is in {result.folder}.")
+            result.notes.append(say("saving.unlisted", why=said_of(e), folder=result.folder))
     return result
 
 
@@ -853,9 +848,9 @@ def _replace_with_copy(framework, plan: CopyPlan, accepted: Any, trash: Any, aud
     target = plan.target
     current = _replace_plan(framework, target, accepted.plan.mode_offered)
     try:
-        require_same(accepted, current, f"what lies at {target}")
+        require_same(accepted, current, say("saving.what_lies", path=target))
     except PlanChanged as e:
-        return [f"{e} The copy is in {result.folder}."]
+        return [say("saving.changed", why=said_of(e), folder=result.folder)]
     paths = [Path(item.full_path) for item in current.items]
     try:
         audit.record(accepted.actor, "artifacts", "framework", "person", "earlier_build_replaced", approved=True,
@@ -864,7 +859,7 @@ def _replace_with_copy(framework, plan: CopyPlan, accepted: Any, trash: Any, aud
                             + ("moved to the trash" if accepted.mode == "trash" else "deleted for good") + ")",
                      extra=accepted.audit_extra())
     except Exception:  # noqa: BLE001 - the reason could name a host path
-        return [f"The audit log cannot record the replacement; nothing was replaced. The copy is in {result.folder}."]
+        return [say("saving.no_record", folder=result.folder)]
     if accepted.mode == "trash":
         from orchestrator.Core.trash import TrashError
         where = OUTPUT if _inside(_real(plan.root), _real(output_folder(framework))) else SAVED
@@ -872,7 +867,7 @@ def _replace_with_copy(framework, plan: CopyPlan, accepted: Any, trash: Any, aud
             try:
                 trash.move("artifact", path, plan.root, where, item.speaking_name, accepted, accepted.actor)
             except TrashError as e:
-                return [f"{e} Nothing more was replaced; the copy is in {result.folder}."]
+                return [say("saving.stopped", why=said_of(e), folder=result.folder)]
     else:
         for path in paths:
             try:
@@ -881,13 +876,13 @@ def _replace_with_copy(framework, plan: CopyPlan, accepted: Any, trash: Any, aud
                 else:
                     path.unlink()
             except OSError as e:
-                return [f"{path} could not be deleted ({e.strerror or e}); the copy is in {result.folder}."]
+                return [say("saving.no_delete", path=path, why=e.strerror or e, folder=result.folder)]
     try:
         os.rename(result.folder, target)
         if result.zip is not None:
             os.rename(result.zip, target.parent / f"{target.name}.zip")
     except OSError as e:
-        return [f"The copy could not take the name {target.name} ({e.strerror or e}); it is in {result.folder}."]
+        return [say("saving.no_name", name=target.name, why=e.strerror or e, folder=result.folder)]
     result.folder = target
     if result.zip is not None:
         result.zip = target.parent / f"{target.name}.zip"
@@ -903,15 +898,14 @@ def set_output_folder(framework, folder: Any) -> Path:
     as the output folder; a single model may still be saved there."""
     holds = _holds_framework_folders(framework, folder)
     if holds:
-        raise DestinationRefused(f"Not the output folder: {holds}.", "Choose a folder inside it that holds none of "
-                                                                     "them, for example ~/llmcf/output.")
+        raise DestinationRefused(say("saving.not_output", why=holds), say("saving.next.inside"))
     chosen = check_destination(framework, folder, create=True)
     old_value, old = _config_get(framework, "output_dir", None), output_folder(framework)
     config = framework.config
     if not (config.set("output_dir", str(chosen)) and config.save_user_config()):
         if old_value is not None:
             config.set("output_dir", old_value)
-        raise OSError("the settings file could not be written")
+        raise OSError(say("saving.no_settings"))
     if _real(old) != chosen:
         try:
             keep_listing(framework, old)
@@ -926,14 +920,14 @@ def _holds_framework_folders(framework, folder: Any) -> str:
     if folder is None or not str(folder).strip():
         return ""
     real = _real(Path(str(folder).strip()))
-    own = [("the framework's build folder", build_folder(framework))]
+    own = [(say("saving.own.build"), build_folder(framework))]
     state = _state_dir(framework)
     if state is not None:
-        own.append(("the framework's per-user folder", state))
-    own += [("the framework's program folder", program) for program in _program_folders(framework)]
+        own.append((say("saving.own.state"), state))
+    own += [(say("saving.own.program"), program) for program in _program_folders(framework)]
     for what, path in own:
         if real in _real(Path(path)).parents:
-            return f"{real} holds {what}"
+            return say("saving.holds", path=real, what=what)
     return ""
 
 

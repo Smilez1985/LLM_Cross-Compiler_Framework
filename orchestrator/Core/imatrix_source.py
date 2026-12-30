@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from orchestrator.utils.said import said_of, say
+
 MAX_BYTES = 2 * 1024 ** 3
 HF_PREFIX = "hf:"
 # owner/name/path: the repository id as the Hub writes it, then the file's path in the repository
@@ -57,8 +59,7 @@ def parse_hub(value: str) -> ImatrixSource:
     """`hf:owner/name/path` as a source; ImatrixError when it is not one."""
     match = _HF_REF.match(str(value or "").strip())
     if not match or ".." in match.group(3).split("/"):
-        raise ImatrixError(f"'{value}' is not a Hugging Face file: write hf:owner/name/path/in/the/repository, e.g. "
-                           "hf:owner/model-GGUF/imatrix.gguf.")
+        raise ImatrixError(say("chk.matrix.hub", value=value))
     return ImatrixSource(HUGGINGFACE, repo=f"{match.group(1)}/{match.group(2)}", filename=match.group(3))
 
 
@@ -67,11 +68,10 @@ def _gguf_type(path: Path) -> Dict[str, Any]:
     try:
         meta = gguf_header(path)
     except (BundleError, OSError) as e:
-        raise ImatrixError(f"{path.name} is no readable GGUF file ({e}).") from None
+        raise ImatrixError(say("chk.matrix.no_gguf", name=path.name, why=said_of(e))) from None
     kind = str(meta.get("general.type") or "")
     if kind != "imatrix":
-        raise ImatrixError(f"{path.name} is a GGUF file, but no importance matrix (its general.type is "
-                           f"'{kind or 'model'}'); name the matrix, not a model.")
+        raise ImatrixError(say("chk.matrix.a_model", name=path.name, kind=kind or 'model'))
     return {"format": "gguf", "chunks": meta.get("imatrix.chunk_count"),
             "dataset": None}
 
@@ -83,25 +83,24 @@ def _dat(path: Path, size: int) -> Dict[str, Any]:
         def take(n: int) -> bytes:
             data = f.read(n)
             if len(data) != n:
-                raise ImatrixError(f"{path.name} is not an importance matrix (its entries end early).")
+                raise ImatrixError(say("chk.matrix.short", name=path.name))
             return data
         count = struct.unpack("<i", take(4))[0]
         if not 0 < count <= MAX_ENTRIES:
-            raise ImatrixError(f"{path.name} is not an importance matrix (neither the GGUF format nor the .dat "
-                               "format of llama-imatrix).")
+            raise ImatrixError(say("chk.matrix.format", name=path.name))
         for _ in range(count):
             length = struct.unpack("<i", take(4))[0]
             if not 0 < length <= MAX_NAME:
-                raise ImatrixError(f"{path.name} is not an importance matrix (a damaged entry name).")
+                raise ImatrixError(say("chk.matrix.entry", name=path.name))
             name = take(length)
             try:
                 name.decode("ascii")
             except UnicodeDecodeError:
-                raise ImatrixError(f"{path.name} is not an importance matrix (an entry name is no tensor name).") \
+                raise ImatrixError(say("chk.matrix.tensor", name=path.name)) \
                     from None
             _calls, values = struct.unpack("<ii", take(8))
             if values <= 0 or f.tell() + values * 4 > size:
-                raise ImatrixError(f"{path.name} is not an importance matrix (an entry is larger than the file).")
+                raise ImatrixError(say("chk.matrix.large_entry", name=path.name))
             f.seek(values * 4, 1)
     return {"format": "dat", "entries": count}
 
@@ -111,15 +110,14 @@ def check_file(path: Path) -> Dict[str, Any]:
     path = Path(path)
     try:
         if not path.is_file():
-            raise ImatrixError(f"The importance matrix {path.name} was not found.")
+            raise ImatrixError(say("chk.matrix.missing", name=path.name))
         size = path.stat().st_size
         with open(path, "rb") as f:
             magic = f.read(4)
     except OSError:
-        raise ImatrixError(f"The importance matrix {path.name} cannot be read.") from None
+        raise ImatrixError(say("chk.matrix.unreadable", name=path.name)) from None
     if size > MAX_BYTES:
-        raise ImatrixError(f"{path.name} is larger than {MAX_BYTES // 1024 ** 3} GiB; no importance matrix is that "
-                           "large.")
+        raise ImatrixError(say("chk.matrix.too_large", name=path.name, gib=MAX_BYTES // 1024 ** 3))
     info = _gguf_type(path) if magic == b"GGUF" else _dat(path, size)
     info["bytes"] = size
     return {k: v for k, v in info.items() if v is not None}

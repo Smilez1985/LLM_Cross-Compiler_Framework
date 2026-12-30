@@ -675,10 +675,9 @@ class Fit:
 
     def sentence(self, where: str) -> str:
         if self.state == "unknown":
-            return f"{where}: unknown ({self.source})"
-        words = {"fits": "fits", "tight": "tight", "does_not_fit": "does not fit"}[self.state]
-        return (f"{where}: {words} (about {gb(self.needed or 0)} needed, {gb(self.usable or 0)} usable; "
-                f"{self.source}; estimate)")
+            return say("chk.fit.unknown", where=where, source=self.source)
+        return say(f"chk.fit.{self.state}", where=where, needed=_size(self.needed or 0),
+                   usable=_size(self.usable or 0), source=self.source)
 
 
 def _verdict(needed: int, usable: int) -> str:
@@ -690,9 +689,9 @@ def _verdict(needed: int, usable: int) -> str:
 def parameters_from(download: int, parameters: Optional[int]) -> Tuple[Optional[int], str]:
     """The parameter count: the Hub's safetensors metadata, else the download size read as 16-bit weights."""
     if parameters:
-        return int(parameters), "parameter count from the Hub"
+        return int(parameters), say("chk.basis.hub")
     if download:
-        return int(download // 2), "parameter count guessed from the download size"
+        return int(download // 2), say("chk.basis.size")
     return None, ""
 
 
@@ -702,17 +701,18 @@ def host_fit(fmt: str, use_imatrix: bool, parameters: Optional[int], ram_total: 
     matrix runs the model at about its Q8_0 size; RKLLM and RKNN export load the model in PyTorch at 2-3 x its BF16
     size (2.5 x used)."""
     if not parameters or not ram_total:
-        return Fit("unknown", source="the model size or this computer's memory is unknown")
+        return Fit("unknown", source=say("chk.fit.no_numbers"))
     fmt = (fmt or "").lower()
     if fmt == "gguf":
         needed = int(parameters * 1.0625) if use_imatrix else 2 * GIB + int(parameters * 2 * 0.05)
-        what = "importance matrix" if use_imatrix else "conversion and quantization"
+        what = say("chk.fit.matrix" if use_imatrix else "chk.fit.convert")
     else:
         needed = int(parameters * 2 * 2.5)
-        what = f"{fmt.upper()} export"
+        what = say("chk.fit.export", format=fmt.upper())
     usable = int(ram_total * 0.85) + (int(vram * 0.95) if use_gpu and vram else 0)
-    memory = gb(ram_total) + " RAM" + (f" and {gb(vram)} GPU memory" if use_gpu and vram else "")
-    return Fit(_verdict(needed, usable), needed, usable, f"{what}; {memory} from the hardware probe; {basis}".strip("; "))
+    memory = say("chk.fit.ram_gpu", ram=_size(ram_total), gpu=_size(vram)) if use_gpu and vram else \
+        say("chk.fit.ram", ram=_size(ram_total))
+    return Fit(_verdict(needed, usable), needed, usable, joined([what, memory, basis], by="semicolon"))
 
 
 # The calibration a GPU quantizer runs: 128 samples of 2048 tokens (the common default of GPTQ tools; AWQ's default of
@@ -750,29 +750,27 @@ def gpu_fit(gpu_memory: Optional[str], parameters: Optional[int], shape: Any, vr
     Usable is 95 % of the largest GPU of the hardware probe that does not share its memory (unified memory is not
     counted: it is the RAM). Without a GPU in the probe it does not fit; without a probe or a shape it is unknown."""
     if not hardware_known:
-        return Fit("unknown", source="this computer's hardware probe is not known")
+        return Fit("unknown", source=say("chk.fit.no_probe"))
     if not vram:
-        return Fit("does_not_fit", 1, 0, "this format quantizes on the GPU; the hardware probe found no GPU with "
-                                         "memory of its own")
+        return Fit("does_not_fit", 1, 0, say("chk.fit.no_gpu"))
     usable = int(vram * 0.95)
     if (gpu_memory or "model") == "model":
         if not parameters:
-            return Fit("unknown", source="the model size is unknown")
+            return Fit("unknown", source=say("chk.fit.no_size"))
         needed = int(parameters * 2 * 1.1) + GPU_CONTEXT
-        what = "the whole model in graphics memory"
+        what = say("chk.fit.whole")
     else:
         layer = layer_bytes(shape)
         hidden = getattr(shape, "hidden", None)
         if layer is None or not hidden:
-            return Fit("unknown", source="the model's shape (hidden size, layers) is unknown, so its largest layer is "
-                                         "not known")
+            return Fit("unknown", source=say("chk.fit.no_shape"))
         intermediate = getattr(shape, "intermediate", None) or 4 * hidden
         statistics = 4 * (2 * hidden * hidden + intermediate * intermediate)
         activations = 2 * CALIBRATION_SAMPLES * CALIBRATION_TOKENS * hidden * 2
         needed = 2 * layer + statistics + activations + GPU_CONTEXT
-        what = (f"calibrated layer by layer ({CALIBRATION_SAMPLES} samples x {CALIBRATION_TOKENS} tokens)")
+        what = say("chk.fit.layers", samples=CALIBRATION_SAMPLES, tokens=CALIBRATION_TOKENS)
     return Fit(_verdict(needed, usable), needed, usable,
-               f"{what}; {gb(vram)} GPU memory from the hardware probe; {basis}".strip("; "))
+               joined([what, say("chk.fit.vram", gpu=_size(vram)), basis], by="semicolon"))
 
 
 def target_fit(output: int, board_ram: Optional[int], board: Optional[str], board_max_gb: Optional[float] = None) -> Fit:

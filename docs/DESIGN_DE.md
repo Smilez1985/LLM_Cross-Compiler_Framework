@@ -6514,6 +6514,18 @@ Beim Bau der Sätze eines eigenen Bausteins unter demselben Mandat festgelegt:
   lesen andere, sobald er veröffentlicht ist; das Prüffenster zeigt dieselben Gründe in der Sprache der Person.
 - **Der Text einer Lizenz wird nie übersetzt**, nur die Zeile darüber, die den Teil und die Lizenz nennt.
 
+Beim Bau der Prüfungen vor einem Build und des Speicherns eines fertigen unter demselben Mandat festgelegt:
+
+- **Was eine Prüfung sagt, ist ein Satz, was ein Build aufhebt, ist Englisch:** Die Pre-Flight-Prüfung, Festplatte und
+  Speicher dieses Computers, das für ein Board abgelehnte Format und die Frage nach den CMake-Optionen eines Moduls
+  stehen Zeile für Zeile in der Sprache des Fensters. Die Hinweise, die ein gestarteter Build in seinem Eintrag aufhebt,
+  und was eine KI liest, bleiben englisch.
+- **Was zu tun ist, gehört zum Grund:** Ein Fenster, das den nächsten Schritt einer Ablehnung zeigt, liest ihn wie die
+  Ablehnung selbst in seiner Sprache (`next_text` in `orchestrator/gui/plain.py`); die Schritte, die für eine KI
+  geschrieben sind, bleiben englisch.
+- **Ein Stopp nennt seinen Ort:** Die Meldung eines Builds, den die Pre-Flight-Prüfung gestoppt hat, sind die Zeilen der
+  Prüfung selbst; sie sagt also, ob dieser Computer oder das Board ihn stoppt.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

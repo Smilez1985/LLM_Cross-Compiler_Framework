@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from orchestrator.utils.said import in_language, joined, say
+
 DECISIONS = ("allow", "standard")
 KIND = "module_flags"   # the kind in Core/confirmed_builds.py
 # The generator's form of a module's CMake flags in config_module.sh (module_generator._process_template)
@@ -78,15 +80,14 @@ class FlagQuestion:
     def flags_sha256(self) -> str:
         return flag_set_sha256([o for o, _ in self.options])
 
-    def text(self) -> str:
-        lines = [f"The module {self.target} (version {self.version or 'unknown'}) sets CMake options that are valid "
-                 "but outside llmcf's list of allowed flags:"]
-        lines += [f"  {option}: {what}" for option, what in self.options]
+    def text(self, lang: str = "en") -> str:
+        """The question in the language the person reads."""
+        lines = [say("chk.flags.head", module=self.target, version=self.version or say("chk.flags.no_version"))]
+        lines += [say("chk.flags.option", option=option, what=what) for option, what in self.options]
         if self.recommendation:
-            lines.append(f"Recommendation: {self.recommendation}")
-        lines.append("You decide: allow these options for this build, or go on with the standard flags (they are "
-                     "left out).")
-        return "\n".join(lines)
+            lines.append(say("chk.flags.advice", text=self.recommendation))
+        lines.append(say("chk.flags.decide"))
+        return "\n".join(in_language(line, lang) for line in lines)
 
     def ai_text(self) -> str:
         """The refusal an AI gets: the options and that only the person decides (no path, no recommendation to act
@@ -159,12 +160,12 @@ def _runtime_summary(target_folder: Optional[Path]) -> str:
         return ""
     parts = []
     if block.get("backends"):
-        parts.append("backend " + "/".join(str(b) for b in block["backends"]))
+        parts.append(say("chk.flags.backend", names="/".join(str(b) for b in block["backends"])))
     if block.get("cpu"):
-        parts.append(f"CPU options {block['cpu']}")
+        parts.append(say("chk.flags.cpu", options=block["cpu"]))
     if block.get("arch"):
         parts.append(str(block["arch"]))
-    return ", ".join(parts)
+    return joined(parts, by="comma")
 
 
 def recommendation(options: List[Tuple[str, str]], *, target_folder: Optional[Path], model: str = "",
@@ -172,23 +173,18 @@ def recommendation(options: List[Tuple[str, str]], *, target_folder: Optional[Pa
     """A recommendation that fits the model and quantization being built and the target's recipe plan for that
     hardware: options that change only how the programs are built or what CMake prints do not change the model; the
     standard flags are what the recipe plans for this hardware."""
-    what = f"{model or 'the model'} as {quantization or 'the default quantization'}" + (f" for {board}" if board else "")
+    what = say("chk.flags.build_board" if board else "chk.flags.build", model=model or say("chk.flags.the_model"),
+               quantization=quantization or say("chk.flags.default"), **({"board": board} if board else {}))
     plan = _runtime_summary(target_folder)
     quants = _recommended_quantizations(target_folder, board)
     only_output = all(any(k in o for k in ("--log", "--debug", "--trace", "--warn", "--no-warn", "--check"))
                       for o, _ in options)
-    sentence = (f"for {what}, the standard flags are what the build recipe plans for this hardware"
-                + (f" ({plan})" if plan else "") + ". ")
-    if only_output:
-        sentence += ("These options change only what CMake prints while it configures; allowing them is harmless and "
-                     "useful when you look for a build problem.")
-    else:
-        sentence += ("These options do not make the converted model or its quantization better; go on with the "
-                     "standard flags unless the module's author asked you for them.")
+    parts = [say("chk.flags.standard_plan", what=what, plan=plan) if plan else say("chk.flags.standard", what=what),
+             say("chk.flags.only_output" if only_output else "chk.flags.no_better")]
     if quantization and quants:
-        sentence += (f" {quantization} is " + ("" if quantization in quants else "not ") +
-                     f"among the quantizations this target recommends ({', '.join(quants)}).")
-    return sentence[:1].upper() + sentence[1:]
+        parts.append(say("chk.flags.among" if quantization in quants else "chk.flags.not_among",
+                         quantization=quantization, quants=", ".join(quants)))
+    return joined(parts)
 
 
 def question_for(target: str, target_folder: Optional[Path], *, model: str = "", quantization: Optional[str] = None,

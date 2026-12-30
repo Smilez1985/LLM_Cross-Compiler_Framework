@@ -29,9 +29,10 @@ from orchestrator.gui.builder_parts import (BoardAdvice, BuildProgressPanel, Pil
 from orchestrator.gui.dialogs import fill_recent, select_recent
 from orchestrator.gui.ditto_switch import SwitchBox
 from orchestrator.gui.explain import term_label
-from orchestrator.gui.plain import ask, button_text, editable_field, error_text, plain_label, plain_tooltip
+from orchestrator.gui.plain import (ask, button_text, editable_field, error_text, lines_text, next_text, plain_label,
+                                    plain_tooltip, problems_text)
 from orchestrator.utils import input_history
-from orchestrator.utils.localization import ui_text
+from orchestrator.utils.localization import current_language, ui_text
 from orchestrator.utils.said import in_language, said_of
 
 # SSH needs paramiko (used through orchestrator.utils.ssh_trust): true while it imports, asked when first tested.
@@ -174,7 +175,7 @@ class LocalScanWorker(QThread):
                 load = self.gui_copy
         except ProbeError as e:
             self.scanned.emit(False, "\n".join(p for p in (
-                ui_text("deploy.scan.failed", reason=error_text(e)), e.detail, e.next) if p), "")
+                ui_text("deploy.scan.failed", reason=error_text(e)), e.detail, next_text(e)) if p), "")
             return
         except ProfileWriteError as e:
             self.scanned.emit(False, ui_text("deploy.scan.write_failed", path=str(e.path), reason=error_text(e)), "")
@@ -798,7 +799,7 @@ class BuilderTab(QWidget):
             if isinstance(new_wid, SpriteAnimationWidget): new_wid.start()
 
     def _log(self, msg):
-        self.log_area.appendPlainText(f"> {msg}")
+        self.log_area.appendPlainText(f"> {in_language(msg, None)}")
 
     # --- NEW SCAN LOGIC ---
 
@@ -1730,7 +1731,7 @@ class BuilderTab(QWidget):
             return
         colors = {"does_not_fit": "color: #c62828;", "tight": "color: #b26a00;"}
         self.lbl_resources.setStyleSheet(colors.get(check.state, ""))
-        self.lbl_resources.setText("\n".join(check.lines()))
+        self.lbl_resources.setText(lines_text(check.lines()))
         self.lbl_resources.setVisible(True)
 
     def _resources_fit(self, service, values) -> bool:
@@ -1749,7 +1750,7 @@ class BuilderTab(QWidget):
         if not result.risky:
             return True
         return ask(self, ui_text("bld.large.resources.title"),
-                   ui_text("bld.large.resources.question", lines="\n".join(result.lines())))
+                   ui_text("bld.large.resources.question", lines=lines_text(result.lines())))
 
     def _update_memory_estimate(self):
         """Asks the service for the estimate of the form's build in a worker; the line says it is reading meanwhile."""
@@ -1901,9 +1902,9 @@ class BuilderTab(QWidget):
                               values["use_gpu"]) if callable(check) else None
         except BuildServiceError as e:
             self._set_state("fail")
-            self._log(ui_text("builder.not_started", reason=e))
+            self._log(ui_text("builder.not_started", reason=error_text(e)))
             QMessageBox.warning(self, ui_text("builder.settings"),
-                                "\n".join(getattr(e, "problems", None) or [error_text(e)]))
+                                problems_text(e))
             return
         for line in preflight.lines() if preflight is not None else []:
             self._log(line)
@@ -1953,12 +1954,12 @@ class BuilderTab(QWidget):
             QMessageBox.information(self, ui_text("builder.success"), ui_text("builder.started.box", id=rid))
         except BuildServiceError as e:  # refused by the service's checks: nothing was started
             self._set_state("fail")
-            self._log(ui_text("builder.not_started", reason=e))
+            self._log(ui_text("builder.not_started", reason=error_text(e)))
             QMessageBox.warning(self, ui_text("builder.settings"),
-                                "\n".join(getattr(e, "problems", None) or [error_text(e)]))
+                                problems_text(e))
         except Exception as e:
             self._set_state("fail")
-            self._log(ui_text("builder.not_started", reason=e))
+            self._log(ui_text("builder.not_started", reason=error_text(e)))
 
     def _preload_ready(self, values) -> bool:
         """Offline mode: the dialog of the build's preload (gui/build_image_window.PreloadDialog). True: go on."""
@@ -1987,13 +1988,13 @@ class BuilderTab(QWidget):
                                            quantization=self.quant_combo.currentText().strip() or None)
         except BuildServiceError as e:
             plain_box(self, "warning", ui_text("bld.preflight.title"),
-                      "\n".join(getattr(e, "problems", None) or [error_text(e)]))
+                      problems_text(e))
             return None
         lines = result.lines()
         for line in lines:
             self._log(line)
         plain_box(self, "warning" if result.findings else "information", ui_text("bld.preflight.title"),
-                  "\n\n".join(lines))
+                  lines_text(lines, by="\n\n"))
         return result
 
     def _ask_module_flags(self, question):
@@ -2003,7 +2004,7 @@ class BuilderTab(QWidget):
         box = QMessageBox(self)
         box.setWindowTitle(ui_text("bld.flags.title"))
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setText(question.text())
+        box.setText(question.text(current_language()))
         allow = box.addButton(ui_text("bld.flags.allow"), QMessageBox.ButtonRole.AcceptRole)
         standard = box.addButton(ui_text("bld.flags.standard"), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(QMessageBox.StandardButton.Cancel)

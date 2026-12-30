@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from orchestrator.utils.said import Number, joined, say
+
 ORDER = {"fits": 0, "unknown": 1, "tight": 2, "does_not_fit": 3}
 # llama.cpp's file types (general.file_type, llama_ftype in include/llama.h at the pin) as quantization names
 FILE_TYPES = {0: "F32", 1: "F16", 2: "Q4_0", 3: "Q4_1", 7: "Q8_0", 8: "Q5_0", 9: "Q5_1", 10: "Q2_K", 11: "Q3_K_S",
@@ -57,14 +59,12 @@ class GgufInput:
 
     def note(self) -> str:
         if self.mode == "passthrough":
-            return (f"GGUF input at {self.file_type}: passed through as it is (nothing is quantized; it is checked, "
-                    "packaged and tested).")
+            return (say("chk.gguf.passed", type=self.file_type))
         if not self.requantize:
-            return f"GGUF input at {self.file_type or 'an unknown type'}: quantized to {self.wanted}."
-        text = (f"GGUF input at {self.file_type}: quantized again to {self.wanted}. Quantizing a quantized file loses "
-                "more than quantizing its 16-bit original; build from the original model when you have it.")
+            return say("chk.gguf.quantized", type=self.file_type or say("chk.gguf.unknown"), wanted=self.wanted)
+        text = (say("chk.gguf.again", type=self.file_type, wanted=self.wanted))
         if self.upward:
-            text += f" {self.wanted} has more bits than {self.file_type}: the file gets larger and gains nothing."
+            text = joined([text, say("chk.gguf.upward", wanted=self.wanted, type=self.file_type)])
         return text
 
     def as_dict(self) -> Dict[str, Any]:
@@ -130,19 +130,18 @@ class ResourceCheck:
         """The person's lines (the CLI, the Builder): the disk per file system, this computer's memory, the notes."""
         out = []
         if self.disk:
-            out += [f"Disk: {c.sentence()}" for c in self.disk]
+            out += [say("chk.disk", text=c.sentence()) for c in self.disk]
         else:
-            out.append("Disk: unknown (the model's size is not known before the build)")
+            out.append(say("chk.disk_unknown"))
         if self.host is not None:
-            out.append(self.host.sentence("Memory of this computer for the conversion"))
+            out.append(self.host.sentence(say("chk.memory")))
         if self.gpu is not None:
-            out.append(self.gpu.sentence("Graphics memory of this computer for the quantization"))
+            out.append(self.gpu.sentence(say("chk.graphics")))
         if self.f16_kept_bytes and self.disk_state == "does_not_fit":
             from orchestrator.Core.disk_plan import gb
-            from orchestrator.utils.next_steps import command_line, get, target_path
+            from orchestrator.utils.next_steps import command_line, get
             step = get("build.f16_delete")
-            out.append(f"Kept F16 intermediates use {gb(self.f16_kept_bytes)} of the build cache "
-                       f"({command_line(step)}; {target_path(step, 'en')}).")
+            out.append(say("chk.f16_kept", size=Number(gb(self.f16_kept_bytes)), command=command_line(step)))
         return out + list(self.notes)
 
     def as_dict(self) -> Dict[str, Any]:
@@ -183,8 +182,7 @@ def check(*, size: int, cached: int, fmt: str, quantization: Optional[str], use_
     if gguf is not None:
         out.notes.append(gguf.note())
     if f16_cached:
-        out.notes.append("The F16 intermediate of this model is kept from an earlier build: it is reused, nothing is "
-                         "converted again.")
+        out.notes.append(say("chk.f16_reused"))
     return out
 
 
@@ -266,7 +264,7 @@ def largest_model(*, fmt: str, quantization: Optional[str], cache_dir: Path, out
     if hardware is not None:
         out.memory = part(lambda c: c.memory_state)
         if out.memory is None:
-            out.problem = "the hardware probe found no memory size"
+            out.problem = say("chk.no_memory_size")
         if quantize_on == "gpu" and not layer:
             out.gpu = part(lambda c: c.gpu_state)
         elif layer and not vram:

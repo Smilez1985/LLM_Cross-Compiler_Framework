@@ -48,7 +48,7 @@ from PySide6.QtCore import Qt, QThread, Signal
 from orchestrator.utils.localization import get_instance as get_i18n, ui_text
 from orchestrator.utils.said import said_of, say
 from orchestrator.gui.dialogs import fill_recent, select_recent
-from orchestrator.gui.plain import ask, editable_field, error_text, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.plain import ask, editable_field, error_text, next_text, plain_box, plain_label, plain_tooltip
 from orchestrator.utils import input_history
 
 KV_CHOICES = ("auto", "f16", "q8_0", "q4_0")
@@ -281,7 +281,7 @@ class PackageWorker(QThread):
                                         self.folder, kv_cache=self.kv_cache, cancelled=self._stop.is_set, **extra)
         except DeployError as e:
             self.packaged.emit(False, "\n\n".join(p for p in (ui_text("deploy.package.failed", reason=error_text(e)),
-                                                               e.next) if p))
+                                                               next_text(e)) if p))
             return
         except Exception as e:  # noqa: BLE001 - shown to the person; no package stays (create_package)
             self.packaged.emit(False, ui_text("deploy.package.failed", reason=error_text(e)))
@@ -768,7 +768,7 @@ class DeploymentWindow(QWidget):
             return check_destination(self.framework, chosen)
         except DestinationRefused as e:
             plain_box(self, "warning", ui_text("deploy.package.title"),
-                      "\n\n".join(p for p in (error_text(e), e.next) if p))
+                      "\n\n".join(p for p in (error_text(e), next_text(e)) if p))
             return None
 
     def _on_package(self):

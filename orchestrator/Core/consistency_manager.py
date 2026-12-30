@@ -37,15 +37,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from orchestrator.runtime.catalog import version_tuple
+from orchestrator.utils.said import joined, say
 
 # The closed codes of a finding: the facts catalogue's warning preflight_error names one of them as its `check`
 STOP_CODES = ("cuda_driver", "npu_driver")
 WARNING_CODES = ("cuda_minor", "no_nvidia_gpu", "no_gpu_image", "npu_driver_old", "npu_runtime", "known_failure")
 CODES = STOP_CODES + WARNING_CODES
 
+# Where a finding was found (Finding.where)
 THIS_COMPUTER = "this computer"
 THE_BOARD = "the board"
 EARLIER_BUILDS = "earlier builds"
+_WHERE = {THIS_COMPUTER: "chk.at.computer", THE_BOARD: "chk.at.board", EARLIER_BUILDS: "chk.at.earlier"}
 
 _CUDA_ARG = re.compile(r"^\s*ARG\s+CUDA_VERSION\s*=\s*\"?(\d{1,2}\.\d{1,3}(?:\.\d{1,3})?)\"?\s*$", re.MULTILINE)
 _CUDA_IMAGE = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*\S*nvidia/cuda:(\d{1,2}\.\d{1,3}(?:\.\d{1,3})?)", re.MULTILINE |
@@ -64,8 +67,9 @@ class Finding:
     next: str
 
     def line(self) -> str:
-        kind = "Stops the build" if self.stop else "Warning"
-        return f"{kind} ({self.where}): {self.message} {self.next}".strip()
+        where = say(_WHERE[self.where]) if self.where in _WHERE else self.where
+        return say("chk.line.stop" if self.stop else "chk.line.warning", where=where,
+                   text=joined([self.message, self.next]))
 
     def as_dict(self) -> Dict[str, Any]:
         return {"code": self.code, "stop": self.stop, "where": self.where, "message": self.message, "next": self.next}
@@ -99,21 +103,20 @@ class Preflight:
     def summary(self) -> str:
         if self.stopped:
             n = len(self.stops())
-            return (f"Pre-flight check: the build cannot succeed as asked ({n} reason{'s' if n != 1 else ''}); "
-                    "nothing was started.")
+            return say("chk.stopped_one" if n == 1 else "chk.stopped", n=n)
         if self.findings:
-            return "Pre-flight check: passed with warnings."
+            return say("chk.passed_warnings")
         if self.checked:
-            return "Pre-flight check: passed."
-        return "Pre-flight check: nothing to compare for this build."
+            return say("chk.passed")
+        return say("chk.nothing")
 
     def lines(self) -> List[str]:
         """The summary, every finding (stops first), what was compared and what was not."""
         out = [self.summary()]
         out += [f.line() for f in self.stops()] + [f.line() for f in self.warnings()]
         if self.checked:
-            out.append("Compared: " + "; ".join(self.checked) + ".")
-        out += [f"Not checked: {u}" for u in self.unchecked]
+            out.append(say("chk.compared", what=joined(self.checked, by="semicolon")))
+        out += [say("chk.unchecked", what=u) for u in self.unchecked]
         return out
 
     def notes(self, overridden: bool = False) -> List[str]:
@@ -149,7 +152,7 @@ def gpu_image(target_folder: Optional[Path], build_args: Optional[Mapping[str, A
         return GpuImage(False)
     arg = str((build_args or {}).get("CUDA_VERSION") or "").strip()
     if re.fullmatch(r"\d{1,2}\.\d{1,3}(\.\d{1,3})?", arg):
-        return GpuImage(True, arg, "the target's build_args")
+        return GpuImage(True, arg, say("chk.source.args"))
     try:
         text = path.read_text(encoding="utf-8", errors="replace")[:200_000]
     except OSError:
@@ -159,7 +162,7 @@ def gpu_image(target_folder: Optional[Path], build_args: Optional[Mapping[str, A
         return GpuImage(True, match.group(1), "Dockerfile.gpu")
     match = _CUDA_IMAGE.search(text)
     if match:
-        return GpuImage(True, match.group(1), "the nvidia/cuda base image of Dockerfile.gpu")
+        return GpuImage(True, match.group(1), say("chk.source.base"))
     return GpuImage(True)
 
 
@@ -201,61 +204,52 @@ def _host_findings(result: Preflight, host: Any, image: GpuImage) -> None:
     if not image.present:
         result.findings.append(Finding(
             "no_gpu_image", False, THIS_COMPUTER,
-            "the target has no GPU image (Dockerfile.gpu), so a GPU build runs its CPU image on the CPU.",
-            "Build without the GPU option, or add a Dockerfile.gpu to the target."))
+            say("chk.no_gpu_image"),
+            say("chk.next.no_gpu_image")))
         return
     if host is None:
-        result.unchecked.append("this computer's GPUs could not be probed, so the driver was not compared with the "
-                                "target's CUDA version; probe this computer again to see what the probe finds.")
+        result.unchecked.append(say("chk.not.host"))
         return
     nvidia = _nvidia_gpus(host)
     if not nvidia:
         result.findings.append(Finding(
             "no_nvidia_gpu", False, THIS_COMPUTER,
-            "the probe finds no NVIDIA GPU with a working driver, so the build runs on the CPU (much slower).",
-            "Install or load the NVIDIA driver and the NVIDIA Container Toolkit, or build without the GPU option."))
+            say("chk.no_nvidia"),
+            say("chk.next.no_nvidia")))
         return
     if image.cuda is None:
-        result.unchecked.append("the CUDA version of the target's GPU image is not named in its Dockerfile.gpu (ARG "
-                                "CUDA_VERSION or an nvidia/cuda base image), so the driver was not compared with it.")
+        result.unchecked.append(say("chk.not.image"))
         return
     driver_cuda = _version(_get(host, "NVIDIA_DRIVER_CUDA_MAX"))
     if driver_cuda is None:
-        result.unchecked.append("the NVIDIA driver's CUDA version is not in this computer's probe, so it was not "
-                                "compared with the image's CUDA "
-                                f"{image.cuda}; probe this computer again with the driver loaded.")
+        result.unchecked.append(say("chk.not.driver_cuda", cuda=image.cuda))
         return
-    result.checked.append(f"the NVIDIA driver of this computer (CUDA {driver_cuda}) with the image's CUDA {image.cuda}")
+    result.checked.append(say("chk.did.cuda", driver=driver_cuda, cuda=image.cuda))
     need, have = _major_minor(image.cuda), _major_minor(driver_cuda)
     if need[0] > have[0]:
         result.findings.append(Finding(
             "cuda_driver", True, THIS_COMPUTER,
-            f"the NVIDIA driver supports CUDA up to {driver_cuda}, and the target's GPU image uses CUDA {image.cuda} "
-            f"(from {image.source}): CUDA {need[0]} refuses a driver of CUDA {have[0]}, so the build's GPU work "
-            "cannot run.",
-            f"Update the NVIDIA driver to one that supports CUDA {need[0]}.{need[1]} or newer, or build with an older "
-            "toolkit of the catalogue (the target's docker.build_args: CUDA_VERSION, CUDA_REDIST_MANIFEST_SHA256 and "
-            "CUDA_COMPONENTS), or build without the GPU option."))
+            say("chk.cuda_driver", driver=driver_cuda, cuda=image.cuda, source=image.source, need=need[0],
+                have=have[0]),
+            say("chk.next.cuda_driver", major=need[0], minor=need[1])))
     elif need > have:
         result.findings.append(Finding(
             "cuda_minor", False, THIS_COMPUTER,
-            f"the NVIDIA driver supports CUDA up to {driver_cuda}, and the target's GPU image uses CUDA {image.cuda}: "
-            "it runs through CUDA's minor version compatibility, but code compiled at run time can fail.",
-            f"Update the NVIDIA driver to one that supports CUDA {need[0]}.{need[1]} or newer to be sure."))
+            say("chk.cuda_minor", driver=driver_cuda, cuda=image.cuda),
+            say("chk.next.cuda_minor", major=need[0], minor=need[1])))
 
 
 # --- the board: what the format's SDK needs -------------------------------------------------------------------------
 
 def _board_findings(result: Preflight, fmt: str, sdk: Any, board: Any, board_name: str) -> None:
-    toolkit = str(getattr(sdk, "toolkit", "") or "the toolkit")
+    toolkit = getattr(sdk, "toolkit", "") or say("chk.toolkit")
     version = _version(getattr(sdk, "version", None))
     label = fmt.upper()
     if board is None:
         what = [k for k in (getattr(sdk, "driver_key", None), getattr(sdk, "runtime_key", None)) if k]
         if what:
             result.unchecked.append(
-                f"no hardware probe of {board_name} is stored, so its NPU driver and runtime were not compared with "
-                f"what {label} needs; probe the board and store its probe.")
+                say("chk.not.board", board=board_name, format=label))
         return
     driver_key = getattr(sdk, "driver_key", None)
     if driver_key:
@@ -263,44 +257,39 @@ def _board_findings(result: Preflight, fmt: str, sdk: Any, board: Any, board_nam
         minimum = _version(getattr(sdk, "driver_min", None))
         recommended = _version(getattr(sdk, "driver_recommended", None))
         if driver is None:
-            why = ("the probe needs root for it: run the probe on the board with sudo" if _needs_root(board, driver_key)
-                   else "the probe did not find it")
-            result.unchecked.append(f"the NPU driver version of {board_name} ({why}), so it was not compared with "
-                                    f"what {label} needs.")
+            why = (say("chk.why.root") if _needs_root(board, driver_key)
+                   else say("chk.why.not_found"))
+            result.unchecked.append(say("chk.not.npu", board=board_name, why=why, format=label))
         else:
-            result.checked.append(f"the NPU driver {driver} of {board_name} with what {label} needs")
+            result.checked.append(say("chk.did.npu", driver=driver, board=board_name, format=label))
             have = version_tuple(driver) or (0,)
             if minimum and have < (version_tuple(minimum) or (0,)):
                 result.findings.append(Finding(
                     "npu_driver", True, THE_BOARD,
-                    f"the NPU driver of {board_name} is {driver}, and {label} models need at least {minimum}: the "
-                    "board's runtime does not run the converted model on it (an NPU job on an unsupported driver can "
-                    "hang the NPU).",
-                    f"Update the board's kernel or NPU driver to {minimum} or newer (recommended "
-                    f"{recommended or minimum}), probe it again, then build; or build GGUF, which runs on its CPU."))
+                    say("chk.npu_driver", board=board_name, driver=driver, format=label, minimum=minimum),
+                    say("chk.next.npu_driver", minimum=minimum, recommended=recommended or minimum)))
             elif recommended and have < (version_tuple(recommended) or (0,)):
                 result.findings.append(Finding(
                     "npu_driver_old", False, THE_BOARD,
-                    f"the NPU driver of {board_name} is {driver}, older than the recommended {recommended}.",
-                    f"Update the board's kernel or NPU driver to {recommended} when you can."))
+                    say("chk.npu_driver_old", board=board_name, driver=driver, recommended=recommended),
+                    say("chk.next.npu_driver_old", recommended=recommended)))
     runtime_key = getattr(sdk, "runtime_key", None)
     if runtime_key and version:
         runtime = _version(_get(board, runtime_key))
         name = str(getattr(sdk, "runtime_name", "") or "runtime")
         if runtime is None:
-            result.unchecked.append(f"the {name} version on {board_name} (not in its probe: not installed, or not "
-                                    "readable), so it was not compared with "
-                                    f"{toolkit} {version}; the board package or bundle brings what it needs.")
+            result.unchecked.append(say("chk.not.runtime", name=name, board=board_name, toolkit=toolkit,
+                                        version=version))
             return
-        result.checked.append(f"the {name} {runtime} of {board_name} with {toolkit} {version}")
+        result.checked.append(say("chk.did.runtime", name=name, runtime=runtime, board=board_name, toolkit=toolkit,
+                                  version=version))
         have, need = version_tuple(runtime) or (0,), version_tuple(version) or (0,)
         if have[0] != need[0] or _major_minor(runtime) < _major_minor(version):
             result.findings.append(Finding(
                 "npu_runtime", False, THE_BOARD,
-                f"the {name} on {board_name} is {runtime}, and the model is converted with {toolkit} {version}: "
-                f"the board's {name} must be at least {'.'.join(str(p) for p in _major_minor(version))} of the same "
-                "major version to load it.",
-                f"Update {name} on the board (its vendor package), or let the bundle bring its pinned runtime."))
+                say("chk.npu_runtime", name=name, board=board_name, runtime=runtime, toolkit=toolkit, version=version,
+                    least='.'.join(str(p) for p in _major_minor(version))),
+                say("chk.next.npu_runtime", name=name)))
 
 
 def check(*, fmt: str, board_name: Optional[str] = None, use_gpu: bool = False, sdk: Any = None,
@@ -314,7 +303,7 @@ def check(*, fmt: str, board_name: Optional[str] = None, use_gpu: bool = False, 
     looked at, with `lessons_unchecked` saying why)."""
     result = Preflight()
     fid = str(fmt or "").strip().lower()
-    shown = str(board_name or "the board")
+    shown = str(board_name) if board_name else say("chk.board")
     if use_gpu:
         _host_findings(result, host_profile, image or GpuImage(False))
     if sdk is not None:
@@ -331,10 +320,10 @@ def _lesson_findings(result: Preflight, lessons: Optional[List[Any]], unchecked:
         if unchecked:
             result.unchecked.append(unchecked)
         return
-    result.checked.append("earlier failed builds of this target, format, quantization and target pins")
+    result.checked.append(say("chk.did.lessons"))
     for lesson in lessons:
         result.findings.append(Finding("known_failure", False, EARLIER_BUILDS, lesson.text(),
-                                       "Do the step before you start, or the build may fail the same way again."))
+                                       say("chk.next.lesson")))
 
 
 __all__ = ["CODES", "EARLIER_BUILDS", "Finding", "GpuImage", "Preflight", "STOP_CODES", "THE_BOARD", "THIS_COMPUTER",

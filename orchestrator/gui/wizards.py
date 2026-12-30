@@ -34,7 +34,7 @@ from orchestrator.Core.module_edit import (ModuleEdit, commit_staged, discard_st
                                            template_for)
 from orchestrator.Core.module_generator import KNOWLEDGE_SNAPSHOT, ModuleGenerator
 from orchestrator.gui.dialogs import AIConfigurationDialog, URLInputDialog, show_crawl_notice_once
-from orchestrator.gui.plain import editable_field, error_text, plain_tooltip
+from orchestrator.gui.plain import editable_field, error_text, next_text, plain_tooltip
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.tools.confirmation import visible
 from orchestrator.utils import input_history
@@ -1266,7 +1266,7 @@ class ModuleCreationWizard(QWizard):
                     definition = pin_base_image(definition, offline=offline, config=getattr(ditto, "config", None))
                 except ImageLookupError as e:
                     relay.done.emit(token, ("error", ui_text("bld.wizard.pin_failed", image=definition.base_os,
-                                                             reason=error_text(e), next=e.next)))
+                                                             reason=error_text(e), next=next_text(e))))
                     return
             result = ("done", definition.model_dump())
             proposal = ModuleCreationWizard._format_proposal_of(ditto, path)

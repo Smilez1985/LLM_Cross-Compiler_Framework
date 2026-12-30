@@ -15,6 +15,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, Tuple
 
+from orchestrator.utils.said import say
+
 
 class ModelFormat(Enum):
     HUGGINGFACE = "hf"
@@ -170,8 +172,8 @@ def format_problem(fmt: Optional[str], found: Iterable[TargetFormats], target: s
 NPU_FORMATS = {"rkllm": "rockchip", "rknn": "rockchip"}
 # The SoCs RKLLM-Toolkit 1.3.1 converts for
 RKLLM_SOCS = ("rk3588", "rk3576", "rk3562", "rv1126b")
-# Format -> (the one build-computer architecture its toolkit has wheels for, the toolkit in words)
-SINGLE_ARCH_FORMATS = {"rkllm": ("x86_64", "RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only")}
+# Format -> (the one build-computer architecture its toolkit has wheels for, the text key that says so)
+SINGLE_ARCH_FORMATS = {"rkllm": ("x86_64", "chk.format.rkllm_wheels")}
 _MACHINES = {"x86_64": "x86_64", "amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}
 
 
@@ -220,17 +222,14 @@ def format_refusal(fmt: Optional[str], *, profile: Any = None, board: Optional[s
     label = fid.upper()
     vendor = NPU_FORMATS.get(fid)
     if vendor and profile is not None and probe_npu(profile) != vendor:
-        return (f"The board's hardware probe shows no {vendor.title()} NPU, and {label} runs on that NPU only: build "
-                "GGUF, which runs on the board's CPU.")
+        return (say("chk.format.no_npu", vendor=vendor.title(), format=label))
     if fid == "rkllm":
         soc = _soc_of(profile, board)
         if soc and soc not in RKLLM_SOCS:
-            return (f"RKLLM-Toolkit 1.3.1 converts for the RK3588, RK3576, RK3562 and RV1126B only, not for the "
-                    f"{soc.upper()}: an LLM runs on its CPU there, so build GGUF.")
+            return (say("chk.format.soc", soc=soc.upper()))
     single = SINGLE_ARCH_FORMATS.get(fid)
     if single and host_arch and host_arch != single[0]:
-        return (f"{single[1]}, and this build computer is {host_arch}: build GGUF here (it converts natively), or "
-                f"build {label} on an {single[0]} computer.")
+        return (say("chk.format.arch", why=say(single[1]), host=host_arch, format=label, arch=single[0]))
     return None
 
 

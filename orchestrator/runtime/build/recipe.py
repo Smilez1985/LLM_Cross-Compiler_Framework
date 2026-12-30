@@ -519,26 +519,24 @@ PROGRAM_VARIABLE_RE = re.compile(r"^CMAKE_(?:[A-Za-z0-9]+_)?(?:COMPILER_LAUNCHER
 CMAKE_WARNING_RE = re.compile(r"^-W(?:no-)?(?:error=)?(?:dev|deprecated)$")
 # Switches that take the next word as their value when it is not attached (-G Ninja, -GNinja).
 _PAIRED = ("-D", "-U", "-G", "-T", "-A", "-C", "-P", "-S", "-B")
-# Valid CMake switches outside the allowlist: what each does, in the person's words (the warning explains it).
+# Valid CMake switches outside the allowlist: the text key of what each does (the warning explains it).
 DECISION_SWITCHES: Mapping[str, str] = {
-    "-G": "chooses another build tool (generator) instead of the plan's; the programs are the same, only the way "
-          "they are built changes, and the image must have that tool",
-    "-T": "chooses a toolset of the generator (Visual Studio, Xcode); on Linux builds it has no use",
-    "-A": "chooses a platform of the generator (Visual Studio); on Linux builds it has no use",
-    "-U": "removes entries from the CMake cache; the build starts from a fresh cache anyway",
-    "--fresh": "starts from a fresh CMake cache; the build does that anyway",
-    "--log-level": "changes how much CMake prints while it configures; the programs stay the same",
-    "--log-context": "adds context to CMake's messages; the programs stay the same",
-    "--debug-output": "makes CMake print debug output; the programs stay the same",
-    "--debug-find": "makes CMake print how it looks for packages; the programs stay the same",
-    "--trace": "makes CMake print every line it runs (a very long log); the programs stay the same",
-    "--trace-expand": "makes CMake print every line it runs with its variables expanded (a very long log)",
-    "--warn-uninitialized": "warns about variables used before they are set; the programs stay the same",
-    "--no-warn-unused-cli": "hides the warning about command-line variables nobody reads",
-    "--check-system-vars": "also warns about problems in the system's CMake files",
-    "--compile-no-warning-as-error": "ignores COMPILE_WARNING_AS_ERROR of the project",
-    "--install-prefix": "changes the install folder; the package takes the programs from the build folder, so it has "
-                        "no effect on the package",
+    "-G": "chk.flag.generator",
+    "-T": "chk.flag.toolset",
+    "-A": "chk.flag.platform",
+    "-U": "chk.flag.unset",
+    "--fresh": "chk.flag.fresh",
+    "--log-level": "chk.flag.log_level",
+    "--log-context": "chk.flag.log_context",
+    "--debug-output": "chk.flag.debug_output",
+    "--debug-find": "chk.flag.debug_find",
+    "--trace": "chk.flag.trace",
+    "--trace-expand": "chk.flag.trace_expand",
+    "--warn-uninitialized": "chk.flag.warn_uninitialized",
+    "--no-warn-unused-cli": "chk.flag.no_warn_unused_cli",
+    "--check-system-vars": "chk.flag.check_system_vars",
+    "--compile-no-warning-as-error": "chk.flag.compile_no_warning_as_error",
+    "--install-prefix": "chk.flag.install_prefix",
 }
 # Valid CMake switches that are never allowed in a module's flags.
 REFUSED_SWITCHES: Mapping[str, str] = {
@@ -673,8 +671,8 @@ def cmake_flag_verdicts(words: Sequence[str], *, context: str = "module",
             out.append(FlagVerdict(shown, pair, "refused", REFUSED_SWITCHES.get(key) or
                                    REFUSED_SWITCHES.get(short or "", ""), "rule"))
         elif key in DECISION_SWITCHES or (short and short in DECISION_SWITCHES):
-            out.append(FlagVerdict(shown, pair, "decision", DECISION_SWITCHES.get(key) or
-                                   DECISION_SWITCHES.get(short or "", "")))
+            out.append(FlagVerdict(shown, pair, "decision", say(DECISION_SWITCHES.get(key) or
+                                                                DECISION_SWITCHES[short or ""])))
         else:
             out.append(FlagVerdict(shown, pair, "refused", "not a CMake option the framework knows", "rule"))
     return out

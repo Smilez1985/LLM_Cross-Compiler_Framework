@@ -24,7 +24,7 @@ styles. Everything here keeps text literal:
 """
 
 import html
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QMessageBox, QWidget
@@ -59,6 +59,22 @@ def error_text(error: BaseException, lang: Optional[str] = None) -> str:
     raised with a sentence of the core (utils/said.py), else its own text; line breaks stay. str(error) would show the
     English sentence in every window."""
     return in_language(said_of(error), lang)
+
+
+def next_text(error: BaseException, lang: Optional[str] = None) -> str:
+    """What the person can do about a refusal of the core (its `next`; "" when it says none), in `lang` (None: the UI
+    language) when it is a sentence of utils/said.py."""
+    return in_language(getattr(error, "next", "") or "", lang)
+
+
+def lines_text(lines: Iterable[Any], lang: Optional[str] = None, by: str = "\n") -> str:
+    """Sentences of the core under one another (`by` between them), each in `lang` (None: the UI language)."""
+    return by.join(in_language(line, lang) for line in lines)
+
+
+def problems_text(error: BaseException, lang: Optional[str] = None) -> str:
+    """Why the build service refused: each of its `problems` on a line of its own, else its message."""
+    return lines_text(getattr(error, "problems", None) or [said_of(error)], lang)
 
 
 def one_line(value: Any, lang: Optional[str] = None) -> str:
@@ -171,6 +187,7 @@ def notify(tray: Any, title: str, body: str) -> str:
     return shown
 
 
-__all__ = ["TOOLTIP_PREFIX", "display_text", "one_line", "plain_label", "editable_field", "plain_box", "ask",
-           "plain_tooltip",
+__all__ = ["TOOLTIP_PREFIX", "display_text", "next_text", "lines_text", "problems_text",
+           "one_line", "plain_label", "editable_field", "plain_box",
+           "ask", "plain_tooltip",
            "button_text", "mnemonic_text", "plain_error", "notification_text", "notify"]
