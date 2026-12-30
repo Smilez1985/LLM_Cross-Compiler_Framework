@@ -573,12 +573,13 @@ class MainOrchestrator(QMainWindow):
     def _grant_used(self, tool: str, grant_id: str, actor: str, detail: str):
         """A notice in speaking names: who acted, the tool's title and what the standing approval covers."""
         from orchestrator.tools.approvals import actor_label, tool_title
+        from orchestrator.tools.grants import grant_covers
         self._used_grant = grant_id
         registry = getattr(self.framework, "tool_registry", None)
         summary = ""
         try:
             found = registry.policy().grant_by_id(grant_id) if registry is not None else None
-            summary = found[1].summary if found else ""
+            summary = grant_covers(registry, found[1]) if found else ""
         except Exception:
             pass
         self.status.showMessage(ui_text("win.grant.used", who=actor_label(actor), title=tool_title(registry, tool),
@@ -624,9 +625,10 @@ class MainOrchestrator(QMainWindow):
         if not rows:
             return
         from orchestrator.tools.approvals import caller_label, tool_title
+        from orchestrator.tools.grants import grant_covers
         listing = "\n".join(ui_text("win.grants.cli.line", id=r["grant"].id, tool=tool_title(registry, r["grant"].tool),
-                                    who=caller_label(r["caller"]), covers=r["grant"].summary, when=r["grant"].created,
-                                    via=r["grant"].created_via) for r in rows)
+                                    who=caller_label(r["caller"]), covers=grant_covers(registry, r["grant"]),
+                                    when=r["grant"].created, via=r["grant"].created_via) for r in rows)
         plain_box(self, "information", ui_text("win.grants.cli.title"),
                   ui_text("win.grants.cli", listing=listing))
         shown = {r["grant"].id for r in rows}

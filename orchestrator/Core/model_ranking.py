@@ -35,6 +35,8 @@ from urllib.parse import quote
 
 import yaml
 from orchestrator.utils.actors import require_person as person_only
+from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import Number, in_language, said_of, say
 
 ALIASES_FILE = Path(__file__).resolve().parents[2] / "configs" / "model_ranking_aliases.yml"
 RANKING_FILE = "model_ranking.json"
@@ -133,9 +135,9 @@ def parse_artificial_analysis(pages: List[bytes]) -> Ranking:
         try:
             data = json.loads(raw)
         except ValueError:
-            raise RankingError("Artificial Analysis sent no JSON.") from None
+            raise RankingError(say("ranking.said.aa_no_json")) from None
         if not isinstance(data, dict) or not isinstance(data.get("data"), list):
-            raise RankingError("Artificial Analysis' answer has no list of models.")
+            raise RankingError(say("ranking.said.aa_no_list"))
         version = str(data.get("intelligence_index_version") or version)
         for item in data["data"]:
             evaluations = item.get("evaluations") if isinstance(item, dict) else None
@@ -153,7 +155,7 @@ def parse_lmarena(pages: List[bytes]) -> Ranking:
         try:
             data = json.loads(raw)
         except ValueError:
-            raise RankingError("Hugging Face's rows API sent no JSON.") from None
+            raise RankingError(say("ranking.said.hf_no_json")) from None
         for item in (data.get("rows") if isinstance(data, dict) else None) or []:
             row = item.get("row") if isinstance(item, dict) else None
             if not isinstance(row, dict) or row.get("category") != "overall":
@@ -172,10 +174,10 @@ def parse_epoch(archive: bytes) -> Ranking:
         with zipfile.ZipFile(io.BytesIO(archive)) as z:
             text = z.read("epoch_capabilities_index/eci_scores.csv").decode("utf-8")
     except (zipfile.BadZipFile, KeyError, UnicodeDecodeError):
-        raise RankingError("Epoch AI's benchmark data holds no readable Capabilities Index.") from None
+        raise RankingError(say("ranking.said.epoch_no_index")) from None
     reader = csv.DictReader(io.StringIO(text))
     if not {"Model", "eci"} <= set(reader.fieldnames or []):
-        raise RankingError("Epoch AI's Capabilities Index has no columns Model and eci.")
+        raise RankingError(say("ranking.said.epoch_no_columns"))
     rows, newest = [], ""
     for row in reader:
         name, score = _name(row.get("Model")), _number(row.get("eci"))
@@ -192,15 +194,14 @@ def fetch(source: str, actor: str, *, key: Optional[str] = None, config: Any = N
     require_person(actor)
     meta = SOURCES.get(source)
     if meta is None:
-        raise RankingError(f"No model ranking named {source!r}; one of: {', '.join(SOURCES)}.")
+        raise RankingError(say("ranking.said.unknown_source", source=repr(source), known=", ".join(SOURCES)))
     from orchestrator.utils.locality import LocalityRefused, check_reach, offline_mode
     if offline_mode(config):
         verdict = check_reach(meta.url, config)
         if not verdict.local:
-            raise LocalityRefused(verdict, f"Fetching the {meta.label}")
+            raise LocalityRefused(verdict, say("ranking.said.fetching", label=meta.label))
     if meta.needs_key and not key:
-        raise RankingError(f"The {meta.label} needs your own key from Artificial Analysis (stored as the secret "
-                           f"{SECRET}).")
+        raise RankingError(say("ranking.said.needs_key", label=meta.label, secret=SECRET))
     if get is None:
         from orchestrator.utils.download import DownloadError, PinnedDownloader
         downloader = PinnedDownloader()
@@ -209,7 +210,7 @@ def fetch(source: str, actor: str, *, key: Optional[str] = None, config: Any = N
             try:
                 return downloader.get_bytes(url, MAX_BYTES, meta.label, headers=headers or None)
             except DownloadError as e:
-                raise RankingError(f"The {meta.label} could not be fetched: {e}") from None
+                raise RankingError(say("ranking.said.not_fetched", label=meta.label, reason=said_of(e))) from None
     if source == "artificial_analysis":
         pages = []
         for page in range(1, MAX_PAGES + 1):
@@ -238,7 +239,7 @@ def fetch(source: str, actor: str, *, key: Optional[str] = None, config: Any = N
     else:
         ranking = parse_epoch(get(meta.url, {}))
     if not ranking.rows:
-        raise RankingError(f"The {meta.label} listed no model with a score.")
+        raise RankingError(say("ranking.said.no_scores", label=meta.label))
     ranking.fetched = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return ranking
 
@@ -303,18 +304,21 @@ class Comparison:
     ranking: Optional[Ranking] = None
     notes: List[str] = field(default_factory=list)
 
-    def lines(self) -> List[str]:
-        out = []
+    def lines(self, lang: Optional[str] = "en") -> List[str]:
+        """The comparison as the person reads it, in `lang` (None: the UI language; the commands: English)."""
+        return [in_language(line, lang) for line in self.said_lines()]
+
+    def said_lines(self) -> List[str]:
+        out: List[str] = []
         r = self.ranking
         if r is None:
-            out.append("No model ranking was fetched on this computer yet.")
+            out.append(say("ranking.said.none"))
         else:
-            when = r.source_date or "no date given"
-            out.append(f"{r.meta.label} (as of {when}, fetched {r.fetched[:10] or 'at an unknown time'}"
-                       f"{', version ' + r.version if r.version else ''}; {r.meta.attribution}).")
-            for who, s in (("Ditto's model", self.ditto), ("The expert", self.expert)):
-                out.append(f"{who} {s.model}: " + (f"place {s.place} of {len(r.rows)} as {s.name}, score "
-                                                    f"{s.score:g}" if s.listed else "not listed in this ranking"))
+            out.append(say("ranking.said.head", label=r.meta.label, attribution=r.meta.attribution, **_dates(r)))
+            for who, s in (("ditto", self.ditto), ("expert", self.expert)):
+                out.append(say(f"ranking.said.{who}_listed", model=s.model, place=s.place, count=len(r.rows),
+                               name=s.name, score=Number(f"{s.score:g}")) if s.score is not None
+                           else say(f"ranking.said.{who}_unlisted", model=s.model))
         return out + list(self.notes)
 
 
@@ -333,21 +337,20 @@ def compare(ranking: Optional[Ranking], ditto_model: str, expert_model: str,
     without a ranking (another model of the same provider is allowed)."""
     if ditto_model == expert_model:
         return Comparison("refused", Standing(ditto_model), Standing(expert_model), ranking,
-                          ["The expert is Ditto's own model; choose another model (another model of the same "
-                           "provider is fine)."])
+                          [say("ranking.said.same_model")])
     if ranking is None:
         return Comparison("unknown", Standing(ditto_model), Standing(expert_model), None,
-                          ["Without a ranking it is not known whether the expert is the stronger model: you decide."])
+                          [say("ranking.said.you_decide")])
     names = (table or aliases()).get(ranking.source, {})
     ditto, expert = standing(ranking, names, ditto_model), standing(ranking, names, expert_model)
     if ditto.score is None or expert.score is None:   # not listed
-        missing = " and ".join(s.model for s in (ditto, expert) if not s.listed)
+        missing = [s.model for s in (ditto, expert) if not s.listed]
         return Comparison("unknown", ditto, expert, ranking,
-                          [f"{missing} is not listed in this ranking (or not in the framework's table of its names): "
-                           "you decide whether the expert is the stronger model."])
+                          [say("ranking.said.missing", model=missing[0]) if len(missing) == 1 else
+                           say("ranking.said.missing_both", model=missing[0], other=missing[1])])
     if expert.score <= ditto.score:
         return Comparison("refused", ditto, expert, ranking,
-                          ["The expert does not rank above Ditto's model: choose a stronger model."])
+                          [say("ranking.said.weaker")])
     return Comparison("stronger", ditto, expert, ranking)
 
 
@@ -387,7 +390,7 @@ def _service_get(secrets: Any, label: str) -> Callable[[str, Dict[str, str]], by
     from orchestrator.Core.secret_send import SendFailed, send
 
     def never(*_args: Any) -> Any:
-        raise RankingError("The key is kept in the store service.")
+        raise RankingError(say("ranking.said.key_in_service"))
 
     def get(url: str, headers: Dict[str, str]) -> bytes:
         rest = {k: v for k, v in headers.items() if k.lower() != "x-api-key"}
@@ -395,27 +398,31 @@ def _service_get(secrets: Any, label: str) -> Callable[[str, Dict[str, str]], by
             sent = send(secrets, SECRET, "GET", url, request=never, headers=rest,
                         put={"header": "x-api-key", "prefix": ""}, limit=MAX_BYTES)
         except SendFailed as e:
-            raise RankingError(f"The {label} could not be fetched: {e}") from None
+            raise RankingError(say("ranking.said.not_fetched", label=label, reason=said_of(e))) from None
         if sent is None:
-            raise RankingError(f"The {label} needs your own key from Artificial Analysis (stored as the secret "
-                               f"{SECRET}).")
+            raise RankingError(say("ranking.said.needs_key", label=label, secret=SECRET))
         if sent.status != 200:
-            raise RankingError(f"The {label} could not be fetched: HTTP {sent.status}")
+            raise RankingError(say("ranking.said.not_fetched", label=label, reason=f"HTTP {sent.status}"))
         return sent.body
     return get
 
 
-def summary_lines(ranking: Optional[Ranking], top: int = 5) -> List[str]:
-    """The kept ranking as the person reads it: its source, dates, licence and attribution, and its first places."""
+def _dates(ranking: Ranking) -> Dict[str, str]:
+    return {"when": ranking.source_date or say("ranking.said.no_date"),
+            "fetched": ranking.fetched[:10] or say("ranking.said.no_time"),
+            "version": say("ranking.said.version", version=ranking.version) if ranking.version else ""}
+
+
+def summary_lines(ranking: Optional[Ranking], top: int = 5, lang: Optional[str] = "en") -> List[str]:
+    """The kept ranking as the person reads it, in `lang` (None: the UI language; the commands: English): its source,
+    dates, licence and attribution, and its first places."""
     if ranking is None:
-        return ["No model ranking was fetched on this computer yet."]
+        return [ui_text("ranking.said.none", lang)]
     meta = ranking.meta
-    out = [f"{meta.label}: {len(ranking.rows)} models, as of {ranking.source_date or 'no date given'}, fetched "
-           f"{ranking.fetched[:10] or 'at an unknown time'}" + (f", version {ranking.version}" if ranking.version
-                                                                else "") + ".",
-           f"{meta.attribution}. Licence: {meta.licence}."]
+    out = [in_language(say("ranking.said.summary", label=meta.label, count=len(ranking.rows), **_dates(ranking)), lang),
+           ui_text("ranking.said.licence", lang, attribution=meta.attribution, licence=meta.licence)]
     for row in sorted(ranking.rows, key=lambda r: -r.score)[:top]:
-        out.append(f"  {ranking.position(row.name)}. {row.name} ({row.score:g})")
+        out.append(f"  {ranking.position(row.name)}. {row.name} ({in_language(Number(f'{row.score:g}'), lang)})")
     return out
 
 

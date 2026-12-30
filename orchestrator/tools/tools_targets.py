@@ -51,6 +51,7 @@ from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, ToolL
 
 # Target folders the framework ships (in its own targets folder): trust "shipped" (Core/community_manager.py).
 from orchestrator.Core.community_manager import SHIPPED_TARGET_FOLDERS, own_target_trust  # noqa: E402,F401
+from orchestrator.utils.said import say
 
 TrustValue = Literal["shipped", "verified", "community", "local", "revoked", "ai-generated", "own", "unknown"]
 TRUST_VALUES: Tuple[str, ...] = get_args(TrustValue)
@@ -804,7 +805,7 @@ def register_target_tools(registry: ToolRegistry, framework: Any, *, service: An
                  takes_context=True, max_decision=Decision.ALLOW,
                  limits=ToolLimits(concurrent=1, running=running_probes, per_day=30, what="probes"),
                  grant=GrantRule(rule=tool_rule("probe_local_hardware"), facts=lambda i, c: {},
-                                 warning="probe this computer's hardware and store the result"),
+                                 warning=say("grant.may.probe")),
                  consequence=f"Runs the hardware probe on this computer for at most {int(PROBE_TIMEOUT)} seconds: it "
                              "reads system information, starts tools such as nvidia-smi or vulkaninfo, and stores "
                              "the result as probe 'local' (no host name).",

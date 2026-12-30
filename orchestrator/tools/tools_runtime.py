@@ -48,6 +48,7 @@ from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Choices, Fact, FieldMeta, GrantRule, ToolLimits
+from orchestrator.utils.said import say
 
 GpuBackend = Literal["auto", "cpu", "cuda", "vulkan", "rocm", "metal"]
 BACKENDS: Tuple[str, ...] = get_args(GpuBackend)
@@ -594,8 +595,7 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                      examples=({}, {"backend": "cpu", "model_tier": "small"}),
                      limits=ToolLimits(concurrent=1, running=lambda ctx: running("runtime_build", ctx), per_day=10,
                                        what="runtime builds"),
-                     grant=local_grant("build_local_runtime", "build llama.cpp's server for this computer from the "
-                                                              "pinned commit"),
+                     grant=local_grant("build_local_runtime", say("grant.may.runtime_build")),
                      summary=lambda o: f"Runtime build job {fact(o.job_id)} is {fact(o.state)}."),
             ToolSpec("start_local_runtime", "Start the local runtime",
                      "Starts Ditto's local model server (the self-built llama-server) on 127.0.0.1 with a catalog "
@@ -606,14 +606,14 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                      examples=({}, {"tier": "small", "context_length": 8192}),
                      limits=ToolLimits(concurrent=1, running=lambda ctx: running("runtime_start", ctx),
                                        what="runtime starts"),
-                     grant=local_grant("start_local_runtime", "start Ditto's local model server"),
+                     grant=local_grant("start_local_runtime", say("grant.may.runtime_start")),
                      summary=lambda o: f"Runtime start job {fact(o.job_id)} is {fact(o.state)}."),
             ToolSpec("stop_local_runtime", "Stop the local runtime",
                      "Stops Ditto's local model server on this computer (and leftovers of a crash).",
                      ToolTier.LOCAL_WRITE, NoInput, StopOut, stop_local_runtime, idempotent=True,
                      default_decision=Decision.DENY, max_decision=Decision.ALLOW,
                      consequence="Stops Ditto's local model server on this computer.",
-                     grant=local_grant("stop_local_runtime", "stop Ditto's local model server"),
+                     grant=local_grant("stop_local_runtime", say("grant.may.runtime_stop")),
                      summary=lambda o: f"Stopped {fact(o.stopped_processes)} server processes."),
         ]
 
@@ -774,7 +774,7 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                               what="benchmarks"),
             grant=GrantRule(rule=_tool_rule("run_benchmark"),
                             facts=lambda i, c: (getattr(getattr(c, "facts", None), "bound", None) or {}).get("grant"),
-                            warning="benchmark catalog models, and other models only in the Docker sandbox"),
+                            warning=say("grant.may.benchmark")),
             summary=lambda o: f"Benchmark job {fact(o.job_id)} is {fact(o.state)}."))
 
     # ================================================================ a board

@@ -32,7 +32,7 @@ from urllib.parse import urlparse
 from orchestrator.utils.actors import require_person
 from orchestrator.utils.fields import dict_field
 from orchestrator.utils.localization import ui_text
-from orchestrator.utils.said import in_language, pack, said_of, say, unpack
+from orchestrator.utils.said import Number, in_language, pack, said_of, say, unpack
 
 BALANCE_FILE = "account_balance.json"
 FRESH = timedelta(seconds=600)
@@ -216,7 +216,7 @@ def _xai(raw: bytes) -> List[Amount]:
 
 def _cloudflare(raw: bytes) -> List[Amount]:
     result = _data(raw).get("result") or {}
-    cents = _need(_dec(result.get(say("balance.said.plain")) if isinstance(result, dict) else None), "result.balance")
+    cents = _need(_dec(result.get("balance") if isinstance(result, dict) else None), "result.balance")
     return [Amount("USD", cents / 100, say("balance.said.credit"))]
 
 
@@ -656,7 +656,7 @@ def coverage(balances: List[Balance], estimate_usd: Optional[float], rates: Any 
     """("covers" | "short" | "unknown", the line that says why): only spendable, certain amounts in US dollars or
     convertible through the ECB's rates are compared with the most the call can cost; the smallest one binds."""
     if estimate_usd is None:
-        return "unknown", "The most the call can cost is not known, so the balance cannot be compared with it."
+        return "unknown", say("balance.said.cover_no_cost")
     known: List[Tuple[Decimal, str]] = []
     for b in balances:
         if b.state != "ok" or b.old:
@@ -667,15 +667,14 @@ def coverage(balances: List[Balance], estimate_usd: Optional[float], rates: Any 
             usd = a.value if a.currency == "USD" else (rates.convert(a.value, a.currency, "USD")
                                                        if rates is not None and a.currency else None)
             if usd is not None:
-                known.append((usd, f"{b.provider}: {a.label}"))
+                known.append((usd, say("balance.said.cover_what", provider=b.provider, label=a.label)))
     if not known:
-        return "unknown", "No checked balance can be compared with the most the call can cost."
+        return "unknown", say("balance.said.cover_no_balance")
     usd, what = min(known, key=lambda item: item[0])
     need = Decimal(str(estimate_usd))
     if usd >= need:
-        return "covers", f"The balance covers the most the call can cost ({what}: about {_money(usd)} USD)."
-    return "short", (f"The balance may not cover the most the call can cost ({what}: about {_money(usd)} USD, the call "
-                     f"up to {_money(need)} USD).")
+        return "covers", say("balance.said.covers", what=what, amount=Number(_money(usd)))
+    return "short", say("balance.said.cover_short", what=what, amount=Number(_money(usd)), need=Number(_money(need)))
 
 
 __all__ = ["Amount", "BALANCE_FILE", "Balance", "NO_ENDPOINT", "SECRETS", "STATES", "WAYS", "Way", "XAI_TEAM_SETTING",

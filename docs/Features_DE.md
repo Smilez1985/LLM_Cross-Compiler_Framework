@@ -4901,8 +4901,8 @@ kann sie sehen, ausfüllen oder drücken. Auf der Kommandozeile gibt es keine so
 **Fenster in deiner Sprache:** Jedes Fenster, seine Meldungen, seine Dateidialoge und die Statusleiste sind in der
 Sprache, die du gewählt hast. Begriffe, die überall verstanden werden (Build, Target, Token, die Namen von Formaten und
 Lizenzen), bleiben, wie sie sind, ebenso die eigenen Worte eines Servers oder Werkzeugs. Einige Sätze, die aus dem Kern
-des Frameworks kommen, sind noch englisch: die Gründe, die der Speicherdienst nennt, der Plan des Experten, was
-eine Dauerfreigabe umfasst und was beim Bau oder Start von Dittos lokalem Server schiefgeht.
+des Frameworks kommen, sind noch englisch: die Gründe, die der Speicherdienst nennt, und was beim Bau oder Start von
+Dittos lokalem Server schiefgeht.
 
 **Fehler in deiner Sprache:** Ein Fehler erscheint mit einer verständlichen Zusammenfassung in deiner Sprache, dem
 nächsten Schritt und dem englischen technischen Detail zum Aufklappen und Kopieren (Ditto liest das englische Detail

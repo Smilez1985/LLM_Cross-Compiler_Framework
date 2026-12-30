@@ -29,6 +29,8 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Tuple, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from orchestrator.utils.said import in_language, joined, say, unpack
+
 GRANT_ID_RE = r"^g_[0-9a-f]{16}$"
 LAPSE_AFTER = timedelta(days=90)          # without use
 DURATIONS: Dict[str, Optional[timedelta]] = {"revoke": None, "30d": timedelta(days=30), "24h": timedelta(hours=24)}
@@ -132,6 +134,9 @@ class GrantOffer(BaseModel):
     summaries: Dict[str, str]                   # width -> scope in plain words
     durations: List[str]                        # keys of DURATIONS this caller may choose
     warning: str = Field(max_length=4000)
+    # The same texts by their keys (utils/said.pack: "warning", "covers:<width>"), so a window shows them in its own
+    # language, also for an offer another process stored (offer_warning, offer_summary).
+    said: Dict[str, Any] = Field(default_factory=dict)
     # The named token that asked (Grant.token_created): a request of a token revoked since never becomes a standing
     # approval of a new token with the same name.
     token_created: Optional[str] = None
@@ -197,8 +202,7 @@ def _pack_covers(scope: Dict[str, Any], facts: Dict[str, Any]) -> bool:
 
 PACK_RULE = ScopeRule(
     scope=_pack_scope, covers=_pack_covers,
-    summary=lambda s: (f"{s['kind']} packs from the signed index with trust {s['trust']}, verified with the index key "
-                       f"{str(s['signing_key'])[:16]}"))
+    summary=lambda s: say("grant.covers.pack", kind=s["kind"], trust=s["trust"], signing=str(s["signing_key"])[:16]))
 
 
 def size_class(size_bytes: Any) -> Optional[int]:
@@ -257,12 +261,15 @@ def _build_covers(scope: Dict[str, Any], facts: Dict[str, Any]) -> bool:
     return True
 
 
-BUILD_RULE = ScopeRule(
-    scope=_build_scope, covers=_build_covers, widths=("this", "any"),
-    summary=lambda s: (f"builds for {s['target']} of {'the model ' + str(s['model']) if s['model'] != '*' else 'any model'}"
-                       + (f" from Hugging Face up to {s['max_gb']} GB" if s["source"] == "hf" and s["max_gb"] else
-                          " from Hugging Face of any size" if s["source"] == "hf" else " from a local file")
-                       + " (safetensors or GGUF, ungated, permissive licence)"))
+def _build_summary(scope: Dict[str, Any]) -> str:
+    any_model, limit = scope["model"] == "*", scope["max_gb"]
+    source = (say("grant.source.local") if scope["source"] != "hf" else say("grant.source.hf_limit", gb=limit) if limit
+              else say("grant.source.hf_any"))
+    return say("grant.covers.build", target=scope["target"], source=source,
+               model=say("grant.model.any") if any_model else say("grant.model.this", name=scope["model"]))
+
+
+BUILD_RULE = ScopeRule(scope=_build_scope, covers=_build_covers, widths=("this", "any"), summary=_build_summary)
 
 
 def _download_scope(facts: Dict[str, Any], width: str) -> Optional[Dict[str, Any]]:
@@ -287,18 +294,22 @@ def _download_covers(scope: Dict[str, Any], facts: Dict[str, Any]) -> bool:
     return allowed == 0 or (needed != 0 and needed <= allowed)
 
 
-DOWNLOAD_RULE = ScopeRule(
-    scope=_download_scope, covers=_download_covers, widths=("this", "any"),
-    summary=lambda s: (f"single-file downloads from {'the repository ' + str(s['repo']) if s['repo'] != '*' else 'any repository'}"
-                       + (f" up to {s['max_gb']} GB" if s["max_gb"] else " of any size")
-                       + " (GGUF, safetensors or small text files; ungated, permissive licence)"))
+def _download_summary(scope: Dict[str, Any]) -> str:
+    limit = scope["max_gb"]
+    return say("grant.covers.download",
+               repo=say("grant.repo.any") if scope["repo"] == "*" else say("grant.repo.this", name=scope["repo"]),
+               size=say("grant.size.limit", gb=limit) if limit else say("grant.size.any"))
+
+
+DOWNLOAD_RULE = ScopeRule(scope=_download_scope, covers=_download_covers, widths=("this", "any"),
+                          summary=_download_summary)
 
 
 def tool_rule(name: str) -> ScopeRule:
     """The scope is the tool itself (probe_local_hardware, propose_healing_fix, the local runtime tools)."""
     return ScopeRule(scope=lambda facts, width: {"tool": name} if width == "this" else None,
                      covers=lambda scope, facts: scope == {"tool": name},
-                     summary=lambda s: f"every call of {name}")
+                     summary=lambda s: say("grant.covers.tool", tool=name))
 
 
 # --- the warning ----------------------------------------------------------------------------------------------
@@ -308,24 +319,40 @@ def warning_text(rule_warning: str, caller: str, client: str = "", linked: Optio
     """The warning shown before "Approve and do not ask again": who may then act without asking (the caller class,
     with the client's own name as self-reported), what the rule allows, and how to take it back."""
     if caller == SHARED_CALLER:
-        who = ("Every local stdio client (they all share one set of permissions"
-               + (f"; this request came from {client}, as it reports itself" if client else "") + ")")
+        text = (say("grant.warn.shared_client", may=rule_warning, client=client) if client
+                else say("grant.warn.shared", may=rule_warning))
+        text = joined([text, say("grant.warn.own_token", command="llm-cli mcp token add NAME")])
     elif caller.startswith("mcp:"):
-        who = f"The client with the MCP token '{caller[4:]}'"
+        text = say("grant.warn.token", may=rule_warning, name=caller[4:])
     elif caller == "ditto":
-        who = "Ditto" + (f" and the MCP tokens linked to it ({', '.join(linked)})" if linked else "")
+        text = (say("grant.warn.ditto_linked", may=rule_warning, names=", ".join(linked)) if linked
+                else say("grant.warn.ditto", may=rule_warning))
     else:
-        who = caller
-    parts = [f"{who} may then {rule_warning} whenever it decides to, without asking you. You will see a notice and an "
-             "audit entry for each use. You can revoke this in Tool Permissions at any time."]
-    if caller == SHARED_CALLER:
-        parts.append("To give one client its own permissions instead, create a token for it with 'llm-cli mcp token "
-                     "add NAME' and put it into that client's server entry as LCF_MCP_TOKEN. For all local stdio "
-                     "clients together only the narrowest scope and at most 30 days are offered.")
-    if external:
-        parts.append("Claude Code still shows its own prompt for every call of this tool; this removes only the "
-                     "framework's question.")
-    return " ".join(parts)
+        text = say("grant.warn.other", may=rule_warning, name=caller)
+    return joined([text, say("grant.warn.external")]) if external else text
+
+
+# --- the window's language ------------------------------------------------------------------------------------
+
+def offer_warning(offer: GrantOffer, lang: Optional[str] = None) -> str:
+    """The offer's warning in `lang` (None: the UI language); the English one when its texts are not known."""
+    return in_language(unpack(offer.said.get("warning")) or offer.warning, lang)
+
+
+def offer_summary(offer: GrantOffer, width: str, lang: Optional[str] = None) -> str:
+    """What `width` of the offer covers, in `lang` (None: the UI language)."""
+    return in_language(unpack(offer.said.get(f"covers:{width}")) or offer.summaries[width], lang)
+
+
+def grant_covers(registry: Any, grant: Grant, lang: Optional[str] = None) -> str:
+    """What a stored standing approval covers, in `lang` (None: the UI language): said anew by the tool's rule from the
+    stored scope, or the stored English summary when the tool or its rule changed since."""
+    try:
+        rule = registry.get(grant.tool).grant
+        said = rule.rule.summary(grant.scope) if rule is not None and rule.version == grant.rule_version else ""
+    except Exception:   # noqa: BLE001 - an unknown tool, or a scope of another version: the stored text says it
+        said = ""
+    return in_language(said or grant.summary, lang)
 
 
 # --- the GUI session lock --------------------------------------------------------------------------------------

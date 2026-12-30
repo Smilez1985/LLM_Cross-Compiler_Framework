@@ -23,6 +23,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPushButton, QSpi
 from orchestrator.gui.plain import button_text, one_line, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language, joined
 
 PLAN_DELAY_MS = 400   # the plan is built this long after the last change of a number
 
@@ -167,10 +168,10 @@ class ExpertDialog(QDialog):
 
     def _checked(self, ok: bool, value: Any) -> None:
         if not ok:
-            self.lbl_check.setText(self._t("expert.plan.failed", reason=one_line(value)))
+            self.lbl_check.setText(self._t("expert.plan.failed", reason=one_line(value, self.lang)))
             return
         self.check, self.web = value
-        self.lbl_check.setText("\n".join(self.check.lines()))
+        self.lbl_check.setText("\n".join(self.check.lines(self.lang)))
         self._searching = self.check.usable and self.web != self._call.WEB_NONE
         self.lbl_searches.setVisible(self._searching)
         self.spin_searches.setVisible(self._searching)
@@ -196,7 +197,8 @@ class ExpertDialog(QDialog):
         if self.check is None or self.expert_result is not None:
             return
         if not self.check.usable:
-            self.lbl_plan.setText(self._t("expert.plan.failed", reason=" ".join(self.check.notes) or "-"))
+            why = in_language(joined(self.check.notes), self.lang)
+            self.lbl_plan.setText(self._t("expert.plan.failed", reason=why or "-"))
             return
         if numbers is None:
             self.lbl_plan.setText(self._t("expert.plan.waiting"))
@@ -208,10 +210,10 @@ class ExpertDialog(QDialog):
             if generation != self._plan_generation or self.expert_result is not None:
                 return   # the numbers changed since, or the expert has answered
             if not ok:
-                self.lbl_plan.setText(self._t("expert.plan.failed", reason=one_line(value)))
+                self.lbl_plan.setText(self._t("expert.plan.failed", reason=one_line(value, self.lang)))
                 return
             self.plan = value
-            self.lbl_plan.setText("\n".join(value.preview_lines()))
+            self.lbl_plan.setText("\n".join(value.preview_lines(self.lang)))
             self.chk_without_balance.setChecked(False)
             self.chk_without_balance.setVisible(value.needs_consent)
             self._ask_allowed()
@@ -241,13 +243,13 @@ class ExpertDialog(QDialog):
 
         def done(ok: bool, value: Any) -> None:
             if not ok:
-                self.lbl_result.setText(self._t("expert.failed", reason=one_line(value)))
+                self.lbl_result.setText(self._t("expert.failed", reason=one_line(value, self.lang)))
                 for widget in (self.btn_ask, self.spin_output, self.spin_searches, self.chk_without_balance):
                     widget.setEnabled(True)
                 self._ask_allowed()
                 return
             self.expert_result = value
-            self.verdict_lines = list(value.lines())
+            self.verdict_lines = list(value.lines(self.lang))
             self.lbl_result.setText("\n".join(self.verdict_lines))
             verdict = value.verdict
             self.btn_accept.setEnabled(verdict is not None)
@@ -266,8 +268,8 @@ class ExpertDialog(QDialog):
 
         def done(ok: bool, value: Any) -> None:
             if not ok:
-                self.lbl_result.setText("\n".join(self.verdict_lines + ["", self._t("expert.accept_failed",
-                                                                                    reason=one_line(value))]))
+                failed = self._t("expert.accept_failed", reason=one_line(value, self.lang))
+                self.lbl_result.setText("\n".join(self.verdict_lines + ["", failed]))
                 self.btn_accept.setEnabled(True)
                 self.btn_accept_corrected.setEnabled(bool(result.verdict.corrected_value))
                 return

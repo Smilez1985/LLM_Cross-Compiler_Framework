@@ -29,6 +29,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit, QMessageBox, QWidget
 
 from orchestrator.tools.confirmation import visible
+from orchestrator.utils.said import in_language, said_of
 
 # A tooltip from plain_tooltip() starts with this container; the panel's test recognizes escaped tooltips by it.
 TOOLTIP_PREFIX = "<p style='white-space:pre-wrap'>"
@@ -52,10 +53,11 @@ def display_text(value: Any) -> str:
     return "\n".join("\t".join(visible(part) for part in line.split("\t")) for line in text.split("\n"))
 
 
-def one_line(value: Any) -> str:
+def one_line(value: Any, lang: Optional[str] = None) -> str:
     """`value` on one line: every line break and hidden character shown as an escape (a parameter can never pose
-    as a line of the framework's own text, design 5.2 R2)."""
-    return visible(value if isinstance(value, str) else str(value))
+    as a line of the framework's own text, design 5.2 R2). A sentence of the core, or an exception raised with one
+    (utils/said.py), in `lang` (None: the UI language)."""
+    return visible(in_language(said_of(value) if isinstance(value, BaseException) else value, lang))
 
 
 def plain_label(text: str = "", parent: Optional[QWidget] = None, *, wrap: bool = True,

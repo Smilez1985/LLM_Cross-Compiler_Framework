@@ -912,6 +912,7 @@ class ToolRegistry:
         GrantRule, a tool that never gets one, a tool the person wants confirmed in the framework, or facts outside
         every scope. The shared stdio caller gets only the narrowest scope and the shorter durations."""
         from orchestrator.tools.grants import GrantOffer, durations_for, warning_text
+        from orchestrator.utils.said import pack
         caller, token_created = self._grant_caller(ctx.actor)
         if not caller or self.framework_channel_required(spec, ctx.actor, getattr(ctx, "facts", None)):
             return None
@@ -936,10 +937,11 @@ class ToolRegistry:
                 linked = [t.name for t in self.tokens.list() if t.link == "ditto"]
             except TokenStoreError:
                 linked = []
+        warning = warning_text(grant.warning, caller, ctx.client, linked, external=spec.tier == ToolTier.EXTERNAL)
         return GrantOffer(tool=spec.name, caller=caller, rule_version=grant.version, scopes=scopes,
-                          summaries=summaries, durations=durations_for(caller),
-                          warning=warning_text(grant.warning, caller, ctx.client, linked,
-                                               external=spec.tier == ToolTier.EXTERNAL),
+                          summaries=summaries, durations=durations_for(caller), warning=warning,
+                          said={"warning": pack(warning),
+                                **{f"covers:{width}": pack(text) for width, text in summaries.items()}},
                           token_created=token_created)
 
     def matching_grant(self, spec: ToolSpec, inp: Any, ctx: "ToolContext"):

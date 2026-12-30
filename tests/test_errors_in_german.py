@@ -5,6 +5,7 @@ says it in its own language, the command line, the log and JSON say it in Englis
 import json
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -18,7 +19,8 @@ from orchestrator.llm.catalog import load_catalog
 from orchestrator.llm.errors import map_anthropic_error, status_error
 from orchestrator.llm.settings_change import AISettingsChange
 from orchestrator.utils.localization import placeholders, text_tables
-from orchestrator.utils.said import Said, catalog_said, in_language, redacted, said_of, say
+from orchestrator.tools import grants
+from orchestrator.utils.said import Number, Said, catalog_said, in_language, joined, pack, redacted, said_of, say
 
 KEY = "sk-" + "proj-" + "O" * 40
 
@@ -244,3 +246,177 @@ def test_a_vault_held_by_another_process_is_said_in_german(tmp_path, monkeypatch
     assert problem is not None and problem.code == "storage.locked"
     assert str(problem) == str(held.value), "the same English sentence as the lock's own"
     assert "anderen Prozess benutzt" in german(problem)
+
+
+# --- standing approvals (tools/grants.py, utils/l10n_grants.py) ------------------------------------------------------
+
+@pytest.mark.parametrize("rule, scope, english, german_text", [
+    (grants.PACK_RULE, {"kind": "recipe", "trust": "verified", "signing_key": "ab" * 32},
+     "recipe packs from the signed index with trust verified, verified with the index key abababababababab",
+     "Pakete der Art recipe aus dem signierten Index"),
+    (grants.BUILD_RULE, {"target": "rk3588", "source": "hf", "max_gb": 5, "model": "*"},
+     "builds for rk3588 of any model from Hugging Face up to 5 GB (safetensors or GGUF, ungated, permissive licence)",
+     "Builds für rk3588 von jedem Modell aus Hugging Face bis 5 GB"),
+    (grants.BUILD_RULE, {"target": "rk3588", "source": "hf", "max_gb": 0, "model": "a/b"},
+     "builds for rk3588 of the model a/b from Hugging Face of any size (safetensors or GGUF, ungated, permissive "
+     "licence)", "von dem Modell a/b aus Hugging Face in jeder Größe"),
+    (grants.BUILD_RULE, {"target": "rk3588", "source": "local", "max_gb": None, "model": "m"},
+     "builds for rk3588 of the model m from a local file (safetensors or GGUF, ungated, permissive licence)",
+     "aus einer lokalen Datei"),
+    (grants.DOWNLOAD_RULE, {"repo": "a/b", "max_gb": 20},
+     "single-file downloads from the repository a/b up to 20 GB (GGUF, safetensors or small text files; ungated, "
+     "permissive licence)", "aus dem Repository a/b bis 20 GB"),
+    (grants.tool_rule("run_benchmark"), {"tool": "run_benchmark"}, "every call of run_benchmark",
+     "jeder Aufruf von run_benchmark")])
+def test_what_a_standing_approval_covers_is_said_in_both_languages(rule, scope, english, german_text):
+    said = rule.summary(scope)
+    assert said == english and len(said) <= 500 and german_text in in_language(said, "de")
+
+
+@pytest.mark.parametrize("caller, client, linked, external, english, german_text", [
+    ("mcp", "", None, False, "Every local stdio client (they all share one set of permissions) may then",
+     "Jeder lokale stdio-Client"),
+    ("mcp", "X", None, True, "this request came from X, as it reports itself", "diese Anfrage kam von X"),
+    ("mcp:desk", "", None, False, "The client with the MCP token 'desk' may then", "MCP-Token „desk“ darf"),
+    ("ditto", "", None, False, "Ditto may then", "Ditto darf dann"),
+    ("ditto", "", ["a", "b"], False, "Ditto and the MCP tokens linked to it (a, b) may then", "(a, b) dürfen")])
+def test_the_warning_before_a_standing_approval_is_said_in_both_languages(caller, client, linked, external, english,
+                                                                           german_text):
+    text = grants.warning_text(say("grant.may.runtime_stop"), caller, client, linked, external=external)
+    shown = in_language(text, "de")
+    assert english in text and "stop Ditto's local model server whenever it decides to, without asking you." in text
+    assert german_text in shown and "Dittos lokalen Modellserver stoppen" in shown and "{" not in shown
+    assert ("llm-cli mcp token add NAME" in shown) == (caller == "mcp")
+    assert ("Claude Code zeigt" in shown) == ("Claude Code still shows" in text) == external
+    assert len(text) <= 4000
+
+
+def test_an_offer_another_process_stored_is_still_german():
+    warning = grants.warning_text(say("grant.may.pack"), "ditto")
+    offer = grants.GrantOffer(tool="t", caller="ditto", rule_version=1, scopes={"this": {"tool": "t"}},
+                              summaries={"this": str(say("grant.covers.tool", tool="t"))}, durations=["24h"],
+                              warning=warning, said={"warning": pack(warning),
+                                                     "covers:this": pack(say("grant.covers.tool", tool="t"))})
+    offer = grants.GrantOffer.model_validate_json(offer.model_dump_json())
+    assert grants.offer_warning(offer, "de").startswith("Ditto darf dann ohne Rückfrage")
+    assert grants.offer_summary(offer, "this", "de") == "jeder Aufruf von t"
+    plain = offer.model_copy(update={"said": {}})
+    assert grants.offer_warning(plain, "de") == offer.warning == grants.offer_warning(offer, "en")
+
+
+def test_a_stored_standing_approval_is_said_anew_from_its_scope():
+    grant = grants.Grant(id="g_" + "0" * 16, tool="t", scope={"tool": "t"}, summary="every call of t", rule_version=2,
+                         created="2026-01-01T00:00:00+00:00", created_via="gui")
+    rule = SimpleNamespace(rule=grants.tool_rule("t"), version=2)
+    registry = SimpleNamespace(get=lambda name: SimpleNamespace(grant=rule))
+    assert grants.grant_covers(registry, grant, "de") == "jeder Aufruf von t"
+    rule.version = 3
+    assert grants.grant_covers(registry, grant, "de") == "every call of t", "an outdated one keeps its stored text"
+    assert grants.grant_covers(None, grant, "de") == "every call of t"
+
+
+def test_every_tools_warning_is_a_sentence_of_the_table(tmp_path, monkeypatch):
+    from orchestrator.tools.framework_tools import build_tool_registry
+    monkeypatch.setattr(vault_key, "keyring_usable", lambda: False)
+    config = SimpleNamespace(user_state_dir=tmp_path)
+    registry = build_tool_registry(SimpleNamespace(config=config, build_service=Mock()))
+    rules = {spec.name: spec.grant for spec in registry.list() if spec.grant is not None}
+    assert len(rules) >= 8
+    for name, rule in rules.items():
+        assert isinstance(rule.warning, Said) and in_language(rule.warning, "de") != rule.warning, name
+
+
+# --- the expert of Ditto's archive: check, plan, verdict, costs, ranking ----------------------------------------------
+
+def test_joined_sentences_and_numbers_keep_what_they_are():
+    both = joined([say("ranking.said.weaker"), "", say("expert.said.no_corrected")])
+    assert both == "The expert does not rank above Ditto's model: choose a stronger model. The expert gave no " \
+                   "corrected value."
+    assert in_language(both, "de").endswith("Der Experte hat keinen korrigierten Wert genannt.")
+    assert joined([]) == "" and joined(["a"]) == "a"
+    assert in_language(Number("1.875"), "de") == "1,875" and in_language(Number("1.875"), "en") == "1.875"
+
+
+def test_costs_are_said_in_both_languages_with_the_languages_decimal_sign():
+    from orchestrator.llm import model_prices as prices
+    price = prices.Price(1.875, 10, "https://x.example", "2026-12-01", search=0.01)
+    cost = prices.estimate(price, 1000, 2000, searches_max=5)
+    assert cost.lines[0] == ("Estimated cost: at most $0.0719 (1000 prompt tokens at $1.875, up to 2000 output tokens "
+                             "at $10 per million, up to 5 web searches at $0.01 each).")
+    shown = "\n".join(in_language(line, "de") for line in cost.lines)
+    assert "höchstens 0,0719 $" in shown and "zu 1,875 $" in shown and "je 0,01 $" in shown
+    assert "Preis: 1,875 $ für die Eingabe" in shown and "geprüft am 2026-12-01" in shown and "{" not in shown
+    after = prices.actual(price, SimpleNamespace(input_tokens=10, output_tokens=10), 2)
+    assert in_language(after.lines[0], "de").startswith("Kosten: 0,0201 $ (10 Prompt-Token")
+    assert in_language(prices.estimate(None, 1, 1).lines[0], "de").startswith("Für dieses Modell ist kein Preis")
+    table = {"prices": {"p": {"source": "s", "checked": "c", "models": {"m": {
+        "input": 1, "output": 2, "until": "2999-01-01", "then_input": 1.5, "then_output": 2.5}}}}}
+    noted = prices.table_price("p", "m", table=table)
+    assert noted is not None and in_language(noted.notes[0], "de") == (
+        "Dieser Preis gilt bis 2999-01-01; danach sind es 1,5 $ für die Eingabe und 2,5 $ für die Ausgabe.")
+
+
+def test_the_ranking_and_the_experts_check_are_german_in_a_german_window():
+    from orchestrator.Core import archive_expert, model_ranking as mr
+    from orchestrator.llm.catalog import load_catalog
+    ranking = mr.Ranking("lmarena", [mr.Row("a", 1500.5), mr.Row("b", 1400)], "2026-12-01", "2026-12-02T00:00:00")
+    table = {"lmarena": {"a": "openai:a", "b": "anthropic:b"}}
+    stronger = mr.compare(ranking, "anthropic:b", "openai:a", table)
+    shown = stronger.lines("de")
+    assert "Stand 2026-12-01, geholt 2026-12-02" in shown[0]
+    assert shown[2] == "Der Experte openai:a: Platz 1 von 2 als a, Wertung 1500,5"
+    assert stronger.lines()[2] == "The expert openai:a: place 1 of 2 as a, score 1500.5"
+    assert "Nötig ist ein stärkeres Modell" in mr.compare(ranking, "openai:a", "anthropic:b", table).lines("de")[-1]
+    assert "x:1 und x:2 stehen nicht" in mr.compare(ranking, "x:1", "x:2", table).lines("de")[-1]
+    assert mr.summary_lines(ranking, lang="de")[2] == "  1. a (1500,5)"
+    assert mr.summary_lines(None, lang="de") == ["Auf diesem Computer wurde noch keine Modell-Rangliste geholt."]
+    checked = archive_expert.check("openai:a", "anthropic:b", load_catalog(), ranking, "high", table)
+    assert checked.lines("de")[0] == "Der Experte: openai:a (Aufwand high); Dittos Modell: anthropic:b."
+    assert checked.lines()[0] == "The expert: openai:a (effort high); Ditto's model: anthropic:b."
+    for expert, ditto, effort, words in (("", "", "", "kein Experte gesetzt"), ("x", "", "", "Anbieter:Modell"),
+                                         ("nobody:x", "", "", "gibt es im Katalog nicht"),
+                                         ("openai:a", "openai:a", "", "Dittos eigenes Modell"),
+                                         ("openai:a", "", "", "nicht eingerichtet"),
+                                         ("openai:a", "", "huge", "Den Aufwand 'huge' gibt es nicht")):
+        assert words in archive_expert.check(expert, ditto, load_catalog(), None, effort).lines("de")[-1]
+
+
+def test_the_experts_plan_and_verdict_are_german_and_its_own_words_stay():
+    from orchestrator.Core import archive_expert_call as call
+    from orchestrator.llm.model_prices import estimate
+    check = SimpleNamespace(expert="openai:a", effort="high", web_search=SimpleNamespace(tool="web_search"))
+    for web, words in ((call.WEB_PROVIDER, "die eigene des Anbieters (web_search), höchstens 3"),
+                       (call.WEB_FRAMEWORK, "die des Frameworks, höchstens 3"), (call.WEB_NONE, "Websuche: keine")):
+        plan = call.ExpertPlan(SimpleNamespace(key="k"), check, "s", "p", "SENT", web, 256, estimate(None, 1, 1), 3)
+        german_lines, english = plan.preview_lines("de"), plan.preview_lines()
+        assert german_lines[0] == "Der Experte openai:a (Aufwand high) wird zum Archiv-Eintrag k gefragt."
+        assert any(words in line for line in german_lines) and "SENT" in german_lines
+        assert english[0] == "The expert openai:a (effort high) is asked about the archive entry k."
+        assert english[-1] == "Asking the expert needs your yes to ask without a confirmed balance."
+        assert len(english) == len(german_lines) and "ausdrückliches Ja" in german_lines[-1]
+    verdict = call.ExpertVerdict(verdict="made_up", reasons=["My own words."], corrected_value="int8", searched=True)
+    result = call.ExpertResult(verdict, estimate(None, 1, 1), 2)
+    assert result.lines("de")[:3] == ["Urteil: erfunden (2 Suchen)", "Gründe:", "  - My own words."]
+    assert result.lines()[0] == "Verdict: made_up (2 searches)" and "Korrigierter Wert: int8" in result.lines("de")
+    assert call.ExpertResult(None, estimate(None, 1, 1), stop="max_tokens").lines("de")[0] == (
+        "Der Experte hat kein Urteil abgegeben (max_tokens).")
+
+
+def test_whether_the_balance_covers_the_call_is_said_in_both_languages():
+    from orchestrator.Core import account_balance as ab
+    from decimal import Decimal
+    balance = ab.Balance("ok", "OpenAI", [ab.Amount("USD", Decimal("5.5"), "credit")])
+    state, line = ab.coverage([balance], 7.25)
+    assert state == "short" and "about 5.50 USD, the call up to 7.25 USD" in line
+    assert "etwa 5,50 USD, der Aufruf bis zu 7,25 USD" in in_language(line, "de")
+    assert "deckt, was der Aufruf" in in_language(ab.coverage([balance], 1)[1], "de")
+    assert "nicht bekannt" in in_language(ab.coverage([balance], None)[1], "de")
+    assert "Kein geprüftes Guthaben" in in_language(ab.coverage([], 1)[1], "de")
+
+
+def test_a_window_shows_a_raised_sentence_in_its_language():
+    pytest.importorskip("PySide6")
+    from orchestrator.gui.plain import one_line
+    error = ValueError(say("expert.said.nothing_to_accept"))
+    assert one_line(error, "de") == "Es gibt kein Urteil, das sich annehmen lässt."
+    assert one_line(error, "en") == "There is no verdict to accept." and one_line("a\nb") == one_line("a\nb", "de")

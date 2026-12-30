@@ -20,6 +20,7 @@ from orchestrator.schemas.build import (ArtifactDetails, ArtifactList, BuildList
                                         LogTail, StartBuildIn)
 from orchestrator.tools.output import ToolOutput, Untrusted, count, fact
 from orchestrator.tools.registry import ToolError
+from orchestrator.utils.said import say
 
 HF_REPO = re.compile(r"^[A-Za-z0-9][\w.-]*/[\w.-]+$")
 PREFLIGHT_NOTE = ("Measured quantization recommendations are not part of this framework version yet; fit values are "
@@ -439,12 +440,7 @@ def build_tool_specs(registry, service, fields: Dict[str, Any], request_id: Dict
                  # version 2: a digest-pinned base image the person confirmed in a build of the target counts like
                  # an official one, so standing approvals of the narrower version 1 lapse
                  grant=GrantRule(rule=BUILD_RULE, facts=build_grant_facts, version=2,
-                                 warning="start builds on shipped or verified targets (safetensors or GGUF weights; "
-                                         "ungated Hugging Face models with a permissive licence, or local files; no "
-                                         "image from outside the Docker Official Images unless you confirmed a build "
-                                         "with that pinned image; a target or recipe installed under a standing "
-                                         "approval only after you confirmed one build of it; up to the size class "
-                                         "you chose)"),
+                                 warning=say("grant.may.build")),
                  consequence="Converts and quantizes a model in a Docker build on this computer; it may download "
                              "the model first and take a long time."),
         ToolSpec("check_build_request", "Check a build request",

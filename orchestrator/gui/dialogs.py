@@ -1397,13 +1397,15 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
 
     def refresh_grants(self):
         from orchestrator.tools.approvals import caller_label, tool_title
+        from orchestrator.tools.grants import grant_covers
         rows = self.registry.grant_rows(f"mcp:{self.token}" if self.token else None)
         self.grant_table.setRowCount(len(rows))
         for i, row in enumerate(rows):
             grant = row["grant"]
-            uses = f"{row['uses']}" + (f", last {row['last_use']}" if row["last_use"] else "")
-            texts = (grant.id, caller_label(row["caller"]), f"{tool_title(self.registry, grant.tool)}: {grant.summary}",
-                     row["state"], uses)
+            uses = (self._t("grant.uses_last", uses=row["uses"], when=row["last_use"]) if row["last_use"]
+                    else str(row["uses"]))
+            covers = f"{tool_title(self.registry, grant.tool)}: {grant_covers(self.registry, grant)}"
+            texts = (grant.id, caller_label(row["caller"]), covers, self._t(f"grant.state.{row['state']}"), uses)
             for col, text in enumerate(texts):
                 self.grant_table.setItem(i, col, QTableWidgetItem(text))
 

@@ -6411,6 +6411,18 @@ Beim Bau der Ablehnungen von KI-Einstellungen und Tresor unter demselben Mandat 
   nächsten Schritte lesen sie dort und nicht mehr bei den Werkzeugen; so wächst der Importkreis nicht mit jedem Modul,
   das einen Satz über seinen Schlüssel sagt.
 
+Beim Bau der Dauerfreigaben und des Archiv-Experten unter demselben Mandat festgelegt:
+
+- **Eine gespeicherte Dauerfreigabe wird neu gesagt.** Was sie umfasst, sagt die Regel des Werkzeugs aus dem
+  gespeicherten Umfang in der Sprache des Fensters; der gespeicherte englische Text erscheint nur, wenn sich das
+  Werkzeug oder seine Regel seither geändert hat. Ein Angebot, das ein anderer Prozess gespeichert hat, trägt seine
+  Sätze neben den englischen auch über ihre Schlüssel.
+- **Eine Zahl folgt der Sprache.** Deutsch schreibt 1,875 $ mit Komma; mit dem englischen Punkt läse man 1875
+  (`Number` in `orchestrator/utils/said.py`).
+- **Die eigenen Worte des Experten, die Namensnennung einer Quelle und der Name einer Lizenz bleiben, wie sie sind.**
+- **Was ein Fenster von einer Ausnahme zeigt, entscheidet eine Stelle** (`one_line` in `orchestrator/gui/plain.py`): Ein
+  mit seinem Schlüssel ausgelöster Satz erscheint in der Sprache des Fensters.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

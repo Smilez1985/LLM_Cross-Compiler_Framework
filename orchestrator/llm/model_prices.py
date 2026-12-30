@@ -23,6 +23,7 @@ from datetime import date
 from typing import Any, Callable, Dict, List, Optional
 
 from orchestrator.llm.cloud_cache import load_table
+from orchestrator.utils.said import Number, say
 
 OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models"
 OPENROUTER_MAX_BYTES = 16 * 1024 * 1024
@@ -50,9 +51,13 @@ class Price:
         return self
 
     def line(self) -> str:
-        when = f", checked {self.checked}" if self.checked else ""
-        return (f"Price: ${self.input:g} input and ${self.output:g} output per million tokens ({self.source}{when})"
-                + (f"; ${self.search:g} per web search" if self.search is not None else ""))
+        return say("price.said.line", input=_usd(self.input), output=_usd(self.output), source=self.source,
+                   checked=say("price.said.checked", day=self.checked) if self.checked else "",
+                   search=say("price.said.per_search", price=_usd(self.search)) if self.search is not None else "")
+
+
+def _usd(value: float) -> Number:
+    return Number(f"{value:g}")
 
 
 def _number(value: Any) -> Optional[float]:
@@ -78,14 +83,14 @@ def table_price(provider: str, model: str, today: Optional[date] = None,
     if until and (today or date.today()).isoformat() > until and _number(entry.get("then_input")) is not None:
         price.input, price.output = float(entry["then_input"]), float(entry.get("then_output", price.output))
     elif until:
-        price.notes.append(f"This price holds until {until}; it is "
-                           f"${float(entry.get('then_input', price.input)):g} input and "
-                           f"${float(entry.get('then_output', price.output)):g} output after that.")
+        price.notes.append(say("price.said.until", until=until,
+                               input=_usd(float(entry.get("then_input", price.input))),
+                               output=_usd(float(entry.get("then_output", price.output)))))
     if isinstance(entry.get("long_over"), int):
         price.long_over = int(entry["long_over"])
         price.long_input, price.long_output = _number(entry.get("long_input")), _number(entry.get("long_output"))
     if entry.get("long_context") == "unknown":
-        price.notes.append("A long prompt is priced higher, and the page does not say from how many tokens on.")
+        price.notes.append(say("price.said.long_unknown"))
     return price
 
 
@@ -101,7 +106,7 @@ def openrouter_price(model: str, fetch: Callable[[str], bytes]) -> Optional[Pric
             prompt, completion = _number(pricing.get("prompt")), _number(pricing.get("completion"))
             if prompt is None or completion is None:
                 return None
-            return Price(prompt * MILLION, completion * MILLION, f"OpenRouter's API, GET {OPENROUTER_MODELS}",
+            return Price(prompt * MILLION, completion * MILLION, say("price.said.openrouter", url=OPENROUTER_MODELS),
                          search=_number(pricing.get("web_search")))
     return None
 
@@ -119,7 +124,7 @@ def price_of(provider: str, model: str, *, today: Optional[date] = None, config:
     if provider == "openrouter":
         from orchestrator.utils.locality import LocalityRefused, check_reach, offline_mode
         if offline_mode(config) and not check_reach(OPENROUTER_MODELS, config).local:
-            raise LocalityRefused(check_reach(OPENROUTER_MODELS, config), "Reading OpenRouter's prices")
+            raise LocalityRefused(check_reach(OPENROUTER_MODELS, config), say("price.said.reading"))
         try:
             price = openrouter_price(model, fetch or _fetch_public)
         except Exception:  # noqa: BLE001 - not reachable now: no price known, said as such
@@ -145,21 +150,21 @@ def estimate(price: Optional[Price], prompt_tokens: int, output_limit: int, *, s
     (the most searches the person allows for the call) all of them are counted, so the estimate stays the most the
     call can cost; without it the number of searches is not known before."""
     if price is None:
-        return Cost(None, ["No price known for this model: the cost cannot be estimated before the call."])
+        return Cost(None, [say("price.said.none_before")])
     p = price.for_prompt(prompt_tokens)
     dollars = (prompt_tokens * p.input + output_limit * p.output) / MILLION
-    searches = f"up to {output_limit} output tokens at ${p.output:g} per million"
+    searches = ""
     extra: List[str] = []
     if searches_max and p.search is not None:
         dollars += searches_max * p.search
-        searches += f", up to {searches_max} web searches at ${p.search:g} each"
+        searches = say("price.said.up_to_searches", count=searches_max, price=_usd(p.search))
     elif searches_max:
-        extra.append(f"Plus up to {searches_max} web searches, whose price is not known.")
+        extra.append(say("price.said.searches_no_price", count=searches_max))
     elif searches_possible:
-        extra.append(f"Plus ${p.search:g} per web search; how many searches the expert makes is not known before."
-                     if p.search is not None else
-                     "Plus its web searches, whose price is not known; how many it makes is not known before.")
-    lines = [f"Estimated cost: at most ${dollars:.4f} ({prompt_tokens} prompt tokens at ${p.input:g}, {searches})."]
+        extra.append(say("price.said.searches_open", price=_usd(p.search)) if p.search is not None else
+                     say("price.said.searches_open_no_price"))
+    lines = [say("price.said.estimate", dollars=Number(f"{dollars:.4f}"), prompt=prompt_tokens, input=_usd(p.input),
+                 limit=output_limit, output=_usd(p.output), searches=searches)]
     return Cost(dollars, lines + extra + [price.line()] + list(price.notes))
 
 
@@ -168,19 +173,20 @@ def actual(price: Optional[Price], usage: Any, searches: int = 0) -> Cost:
     read and write tokens, which count at the input price here, as no read price is known) and the searches it
     reports."""
     if price is None:
-        return Cost(None, ["No price known for this model: the cost of the call is not known."])
+        return Cost(None, [say("price.said.none_after")])
     prompt = sum(int(getattr(usage, name, 0) or 0) for name in ("input_tokens", "cache_read_tokens",
                                                                  "cache_write_tokens"))
     output = int(getattr(usage, "output_tokens", 0) or 0)
     p = price.for_prompt(prompt)
     dollars = (prompt * p.input + output * p.output) / MILLION
-    lines = [f"Cost: ${dollars:.4f} ({prompt} prompt tokens, {output} output tokens)."]
+    lines = [say("price.said.cost", dollars=Number(f"{dollars:.4f}"), prompt=prompt, output=output)]
     if searches:
         if p.search is None:
-            lines.append(f"Plus {searches} web searches at a price that is not known.")
+            lines.append(say("price.said.cost_plus", searches=searches))
             return Cost(dollars, lines)
         dollars += searches * p.search
-        lines[0] = f"Cost: ${dollars:.4f} ({prompt} prompt tokens, {output} output tokens, {searches} web searches)."
+        lines[0] = say("price.said.cost_searches", dollars=Number(f"{dollars:.4f}"), prompt=prompt, output=output,
+                       searches=searches)
     return Cost(dollars, lines)
 
 

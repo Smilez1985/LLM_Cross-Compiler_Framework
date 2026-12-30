@@ -5989,6 +5989,17 @@ Settled while the refusals of the AI settings and of the vault were built, under
   read it there and no longer from the tools, which keeps the import cycle from growing with every module that says a
   sentence by its key.
 
+Settled while the standing approvals and the expert of the archive were built, under the same mandate:
+
+- **A stored standing approval is said anew.** What it covers is said by the tool's rule from the stored scope, in the
+  language of the window; the stored English text is shown only when the tool or its rule changed since. An offer
+  another process stored carries its sentences by their keys beside the English ones.
+- **A number follows the language.** German writes $1.875 with a comma; with the English point it would read as 1875
+  (`Number` in `orchestrator/utils/said.py`).
+- **The expert's own words, a source's attribution and the name of a licence stay as they are.**
+- **What the window shows of an exception is decided in one place** (`one_line` in `orchestrator/gui/plain.py`): a
+  sentence raised with its key appears in the window's language.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

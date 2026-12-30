@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.tools.output import fact
 from orchestrator.tools.registry import ToolError
+from orchestrator.utils.said import say
 
 RECIPE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$"
 RECIPE_TEXT = "from the recipe pack"
@@ -202,10 +203,7 @@ def recipe_tool_specs(registry, service, fields: Dict[str, Any], limits, handle_
         examples=({"recipe_id": "qwen2.5-0.5b-instruct-rk3588-gguf-q4_k_m"},
                   {"recipe_id": "qwen2.5-0.5b-instruct-rk3588-gguf-q4_k_m", "quantization": "Q8_0"}),
         grant=GrantRule(rule=BUILD_RULE, facts=build_grant_facts,
-                        warning="build community recipes on shipped or verified targets (safetensors or GGUF "
-                                "weights of ungated Hugging Face models with a permissive licence; no image from "
-                                "outside the Docker Official Images unless you confirmed a build with that pinned "
-                                "image; up to the size class you chose)"),
+                        warning=say("grant.may.recipe")),
         summary=lambda o: f"Recipe build request {fact(o.request_id)} is {fact(o.status)}.",
         consequence="Converts and quantizes a community recipe's model in a Docker build on this computer; it "
                     "downloads the model first and may take a long time.")]

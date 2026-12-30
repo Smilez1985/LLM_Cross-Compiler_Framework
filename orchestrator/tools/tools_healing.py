@@ -21,6 +21,7 @@ from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import FieldMeta, GrantRule
+from orchestrator.utils.said import say
 
 PROPOSAL_NOTE = ("Shown to the person as a manual step, marked as written by an AI client; the framework never runs "
                  "it, and resolve_healing cannot apply it.")
@@ -85,7 +86,7 @@ def register_healing_tools(registry: ToolRegistry, framework, request_field: Fie
         examples=(EXAMPLE,),
         # It only stores text the person reads later, so a standing approval may cover the tool itself (design 6.10).
         grant=GrantRule(rule=tool_rule("propose_healing_fix"),
-                        warning="store fix proposals for failed builds (text you read; the framework never runs it)",
+                        warning=say("grant.may.proposal"),
                         facts=lambda inp, ctx: {"tool": "propose_healing_fix"}),
         consequence="Stores a fix proposal for a failed build; it is shown to you as a manual step written by an AI "
                     "client and is never run by the framework.",

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout)
 
 from orchestrator.Core.confirmed_builds import unattended_parts
+from orchestrator.tools.grants import offer_summary, offer_warning
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
 
@@ -108,13 +109,13 @@ class GrantChoiceDialog(QDialog):
         self.setWindowTitle(ui_text("appr.always.title"))
         self.resize(640, 360)
         layout = QVBoxLayout(self)
-        warning = QLabel(offer.warning)
+        warning = QLabel(offer_warning(offer))
         warning.setWordWrap(True)
         warning.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(warning)
         self.widths = {}
-        for width, summary in offer.summaries.items():
-            button = QRadioButton(summary)
+        for width in offer.summaries:
+            button = QRadioButton(offer_summary(offer, width))
             button.setChecked(width == offer.default_width())
             self.widths[width] = button
             layout.addWidget(button)

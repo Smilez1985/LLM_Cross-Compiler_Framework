@@ -22,9 +22,10 @@ adapter (`web_search` with `usable`), else the framework's web search is the exp
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple
 
 from orchestrator.utils.actors import require_person
+from orchestrator.utils.said import in_language, joined, say
 
 SETTING = "archive_expert"
 EFFORT_SETTING = "archive_expert_effort"
@@ -57,25 +58,29 @@ class ExpertCheck:
         """The person may ask it (after the warning when there is one)."""
         return self.state in ("ok", "warn")
 
-    def lines(self) -> List[str]:
-        out = [f"The expert: {self.expert or 'none'} (effort {self.effort}); Ditto's model: {self.ditto or 'unknown'}."]
+    def lines(self, lang: Optional[str] = "en") -> List[str]:
+        """The check as the person reads it, in `lang` (None: the UI language; the commands: English)."""
+        return [in_language(line, lang) for line in self._said_lines()]
+
+    def _said_lines(self) -> List[str]:
+        out: List[str] = [say("expert.said.head", expert=self.expert or say("expert.said.nobody"), effort=self.effort,
+                              ditto=self.ditto or say("expert.said.unknown"))]
         if self.comparison is not None and self.comparison.ranking is not None:
-            out += self.comparison.lines()[:3]
+            out += self.comparison.said_lines()[:3]
         if self.expert and self.state != "refused":
             ws = self.web_search
             if ws is not None and ws.usable:
-                out.append(f"Web search: the provider's own ({ws.tool}, {ws.source}, checked {ws.checked})")
+                out.append(say("expert.said.search_provider", tool=ws.tool, source=ws.source, checked=ws.checked))
             elif ws is not None:
-                out.append(f"Web search: the framework's own (the provider's {ws.tool} is documented for another "
-                           f"endpoint than the one the framework uses, checked {ws.checked})")
+                out.append(say("expert.said.search_elsewhere", tool=ws.tool, checked=ws.checked))
             else:
-                out.append("Web search: the framework's own (the provider has none through the framework)")
+                out.append(say("expert.said.search_none"))
             if split(self.expert)[0] == "openrouter":
-                out.append("Price: read from OpenRouter's own API before each call.")
+                out.append(say("expert.said.price_openrouter"))
             elif self.price is not None:
                 out += [self.price.line()] + list(self.price.notes)
             else:
-                out.append("Price: no price known for this model (the cost cannot be estimated).")
+                out.append(say("expert.said.price_none"))
         return out + list(self.notes)
 
     def as_json(self) -> dict:
@@ -98,23 +103,23 @@ def check(expert: Any, ditto: Any, catalog: Any, ranking: Any = None, effort: An
     expert = str(expert or "").strip()
     ditto = str(ditto or "").strip()
     if not expert:
-        return ExpertCheck("none", ditto=ditto, effort=effort, notes=["No expert is set (archive_expert)."])
+        return ExpertCheck("none", ditto=ditto, effort=effort, notes=[say("expert.said.not_set")])
     out = ExpertCheck("ok", expert, ditto, effort)
     if effort not in EFFORTS:
         out.state = "refused"
-        out.notes.append(f"The effort {effort!r} is none of {', '.join(EFFORTS)}.")
+        out.notes.append(say("expert.said.effort", effort=repr(effort), known=", ".join(EFFORTS)))
         return out
     provider, name = split(expert)
     if not provider:
         out.state = "refused"
-        out.notes.append("The expert is written as provider:model, for example anthropic:claude-opus-5-5.")
+        out.notes.append(say("expert.said.form"))
         return out
     removed = catalog.removed_message(provider) if hasattr(catalog, "removed_message") else None
     preset = catalog.providers.get(provider) if not removed else None
     if preset is None:
         out.state = "refused"
-        out.notes.append(removed or f"The provider {provider!r} is not in the catalogue "
-                                    f"({', '.join(sorted(catalog.providers))}).")
+        out.notes.append(removed or say("expert.said.provider", provider=repr(provider),
+                                    known=", ".join(sorted(catalog.providers))))
         return out
     out.web_search = preset.web_search
     from orchestrator.llm.model_prices import table_price
@@ -123,13 +128,11 @@ def check(expert: Any, ditto: Any, catalog: Any, ranking: Any = None, effort: An
         out.price.search = out.web_search.price_per_1000 / 1000
     if expert == ditto:
         out.state = "refused"
-        out.notes.append("The expert is Ditto's own model; choose another model (another model of the same provider "
-                         "is fine).")
+        out.notes.append(say("ranking.said.same_model"))
         return out
     if not ditto:
         out.state = "warn"
-        out.notes.append("Ditto's model is not set up, so it is not known whether the expert is the stronger model: "
-                         "you decide.")
+        out.notes.append(say("expert.said.ditto_not_set"))
         return out
     out.comparison = model_ranking.compare(ranking, ditto, expert, table)
     if out.comparison.state == "refused":
@@ -176,13 +179,13 @@ def set_expert(framework: Any, expert: Any, effort: Any, actor: str) -> ExpertCh
     effort = str(effort or "").strip().lower()
     result = check_for(framework, expert, effort)
     if expert and not result.usable:
-        raise ValueError(" ".join(result.notes) or "This model cannot be the expert.")
+        raise ValueError(joined(result.notes) or say("expert.said.not_usable"))
     if effort and effort not in EFFORTS:
-        raise ValueError(f"The effort {effort!r} is none of {', '.join(EFFORTS)}.")
+        raise ValueError(say("expert.said.effort", effort=repr(effort), known=", ".join(EFFORTS)))
     config = framework.config
     for key, value in ((SETTING, expert), (EFFORT_SETTING, effort)):
         if config.set(key, value) is False:
-            raise ValueError(f"{key} cannot be {value!r}.")
+            raise ValueError(say("expert.said.not_accepted", setting=key, value=repr(value)))
     saver = getattr(config, "save_user_config", None)
     if callable(saver):
         saver()

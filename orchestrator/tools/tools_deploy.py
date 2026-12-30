@@ -38,6 +38,7 @@ from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, To
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, Rate, ToolLimits
 from orchestrator.utils.helpers import HashCache
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import say
 
 logger = get_logger("DeployTools")
 
@@ -749,8 +750,7 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
                                    what="packages"),
                  # a standing approval only without Docker images (they come from outside this computer)
                  grant=GrantRule(rule=_package_rule(), facts=lambda i, c: (None if i.include_docker_images else {}),
-                                 warning="package built models for a device profile into the output folder (without "
-                                         "Docker images)"),
+                                 warning=say("grant.may.package")),
                  summary=lambda o: f"Packaging job {fact(o.job_id)} is {fact(o.state)}."),
         ToolSpec("deploy_to_device", "Deploy to a device",
                  "Copies a package to a device the person trusted and paired (list_devices) and runs its framework-"

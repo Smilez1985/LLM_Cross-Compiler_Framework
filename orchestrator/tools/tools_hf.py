@@ -30,6 +30,7 @@ from orchestrator.tools.output import ToolOutput, Untrusted, count, fact
 from orchestrator.tools.policy import ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, CallWarning, Fact, FieldMeta, GrantRule, Rate, ToolLimits
+from orchestrator.utils.said import say
 
 REPO_PATTERN = r"^[A-Za-z0-9][\w.-]*/[\w.-]+$"
 COMMIT_PATTERN = r"^[0-9a-f]{40}$"
@@ -492,8 +493,7 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
                  examples=({"model": "Qwen/Qwen2.5-0.5B-Instruct-GGUF", "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf"},),
                  limits=ToolLimits(per_day=5, concurrent=1, running=lambda ctx: active_downloads(), what="downloads"),
                  grant=GrantRule(rule=DOWNLOAD_RULE, facts=download_grant_facts,
-                                 warning="download single files from Hugging Face (GGUF, safetensors or small text "
-                                         "files of ungated repositories with a permissive licence)"),
+                                 warning=say("grant.may.download")),
                  summary=lambda o: f"Download job {fact(o.job_id)}: {fact(o.state)} (commit {fact(o.commit[:12])})."),
         ToolSpec("list_local_files", "List local model and dataset files",
                  "Model and dataset files the person put into the folders the AI may use (the models and datasets "

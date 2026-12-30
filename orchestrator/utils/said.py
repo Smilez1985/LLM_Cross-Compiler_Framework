@@ -7,10 +7,10 @@ gives the same sentence in another language; a plain str, a server's own message
 `unpack` keep one in a JSON file by its key, so a kept state can be shown in either language too.
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterable, Optional
 
 from orchestrator.utils.helpers import redact_secrets
-from orchestrator.utils.localization import placeholders, ui_text
+from orchestrator.utils.localization import current_language, placeholders, ui_text
 
 
 class Said(str):
@@ -25,8 +25,26 @@ def say(key: str, **values: Any) -> Said:
     return said
 
 
+class Number(str):
+    """A number written the English way ("1.5") that German shows with its comma: "1.875" would read as 1875 there."""
+
+
+def joined(parts: Iterable[str]) -> str:
+    """Several sentences one after another as one, which keeps the keys of each ("" for none)."""
+    kept = [part for part in parts if part]
+    if not kept:
+        return ""
+    text = kept[0]
+    for part in kept[1:]:
+        text = say("said.joined", first=text, more=part)
+    return text
+
+
 def in_language(text: Any, lang: Optional[str]) -> str:
-    """`text` in `lang` (None: the UI language) when it is a Said, else as it is."""
+    """`text` in `lang` (None: the UI language) when it is a Said, else as it is (a Number with the language's decimal
+    sign)."""
+    if isinstance(text, Number):
+        return text.replace(".", ",") if (lang or current_language()) == "de" else str(text)
     if not isinstance(text, Said):
         return str(text)
     return ui_text(text.key, lang, **{name: in_language(value, lang) for name, value in text.values.items()})
@@ -76,4 +94,4 @@ def unpack(value: Any) -> str:
     return say(key, **values)
 
 
-__all__ = ["Said", "catalog_said", "in_language", "pack", "redacted", "said_of", "say", "unpack"]
+__all__ = ["Number", "Said", "catalog_said", "in_language", "joined", "pack", "redacted", "said_of", "say", "unpack"]

@@ -267,7 +267,7 @@ class DittoArchiveWindow(QDialog):
 
     def _show(self, ok: bool, value: Any) -> None:
         if not ok:
-            self.lbl_state.setText(self._t("archive.failed", reason=one_line(value)))
+            self.lbl_state.setText(self._t("archive.failed", reason=one_line(value, self.lang)))
             return
         overview, found, kept = value
         self.entries, self.copies = list(found), list(kept)
@@ -349,7 +349,7 @@ class DittoArchiveWindow(QDialog):
                 self.lbl_state.setText(self._t(done_key, entry=one_line(entry.key)))
                 self.refresh()
             else:
-                self._tell("warning", self._t("archive.failed", reason=one_line(value)))
+                self._tell("warning", self._t("archive.failed", reason=one_line(value, self.lang)))
         self._start(run, finished)
 
     def confirm(self) -> None:
@@ -410,7 +410,7 @@ class DittoArchiveWindow(QDialog):
             self.btn_export.setEnabled(True)
             if not ok:
                 self.lbl_state.setText("")
-                self._tell("warning", self._t("archive.export.failed", reason=one_line(value)))
+                self._tell("warning", self._t("archive.export.failed", reason=one_line(value, self.lang)))
                 return
             text = self._t("archive.export.done", entries=value.entries, topics=value.topics, folder=str(value.folder))
             if value.copies_left_out:
@@ -436,7 +436,7 @@ class DittoArchiveWindow(QDialog):
         """The ranking kept on this computer, as `ditto archive ranking` prints it."""
         from orchestrator.Core import model_ranking
         kept = model_ranking.load(model_ranking.state_dir_of(self.framework))
-        self.lbl_ranking.setText("\n".join(model_ranking.summary_lines(kept)))
+        self.lbl_ranking.setText("\n".join(model_ranking.summary_lines(kept, lang=self.lang)))
 
     def fetch_ranking(self) -> None:
         """Fetch: the chosen source on this click only (the person's; off the GUI thread), kept on this computer."""
@@ -449,7 +449,7 @@ class DittoArchiveWindow(QDialog):
             self.btn_ranking_fetch.setEnabled(True)
             self.show_ranking()
             if not ok:
-                self._tell("warning", self._t("archive.ranking.failed", reason=one_line(value)))
+                self._tell("warning", self._t("archive.ranking.failed", reason=one_line(value, self.lang)))
         self._start(lambda: model_ranking.fetch_for_person(self.framework, source, "gui"), finished)
 
     # --- the expert (`ditto archive expert`) --------------------------------------------------------------------------
@@ -458,7 +458,8 @@ class DittoArchiveWindow(QDialog):
         """The expert set now and its check (off the GUI thread: the check resolves Ditto's model)."""
         from orchestrator.Core import archive_expert
         self._start(lambda: archive_expert.check_for(self.framework),
-                    lambda ok, value: self.lbl_expert.setText("\n".join(value.lines()) if ok else one_line(value)))
+                    lambda ok, value: self.lbl_expert.setText("\n".join(value.lines(self.lang)) if ok
+                                                              else one_line(value, self.lang)))
 
     def show_balance(self, refresh: bool = False) -> None:
         """The balance of the expert's account with its euro value (off the GUI thread: it may ask the provider and
@@ -478,7 +479,7 @@ class DittoArchiveWindow(QDialog):
         def finished(ok: bool, value: Any) -> None:
             self.btn_balance_refresh.setEnabled(True)
             self.lbl_balance.setText("\n".join(value) if ok else self._t("archive.balance.failed",
-                                                                          reason=one_line(value)))
+                                                                          reason=one_line(value, self.lang)))
         self._start(read, finished)
 
     def set_expert(self) -> None:
@@ -490,7 +491,7 @@ class DittoArchiveWindow(QDialog):
         def finished(ok: bool, value: Any) -> None:
             self.btn_expert_set.setEnabled(True)
             if not ok:
-                self._tell("warning", self._t("archive.expert.refused", reason=one_line(value)))
+                self._tell("warning", self._t("archive.expert.refused", reason=one_line(value, self.lang)))
             self.show_expert()
             self.show_balance()   # the new expert's account
         self._start(lambda: archive_expert.set_expert(self.framework, model, effort, "gui"), finished)

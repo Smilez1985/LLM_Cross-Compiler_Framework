@@ -42,6 +42,7 @@ from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, To
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, Rate, ToolLimits
 from orchestrator.utils.lazy_imports import lazy_attributes
 from orchestrator.utils.atomic import remove_tree
+from orchestrator.utils.said import say
 
 PACK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
 # = Core/community_pack.TOPIC_PATTERN (the pack code loads on first use; tests/test_knowledge_order.py keeps them equal)
@@ -958,7 +959,7 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
                  examples=({"kind": "knowledge", "pack_id": "rk3588-docs"},),
                  limits=ToolLimits(per_day=5, rate=Rate(10, 3600.0), what="pack imports"),
                  grant=GrantRule(rule=PACK_RULE, facts=pack_grant_facts,
-                                 warning="install community packs of this kind and trust level from the signed index"),
+                                 warning=say("grant.may.pack")),
                  summary=lambda o: f"Pack import job {fact(o.job_id)}: {fact(o.state)}."),
         ToolSpec("export_pack", "Export a community pack to a file",
                  "Writes a target, recipe or knowledge pack to a local file in the contributions folder, privacy-"

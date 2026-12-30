@@ -69,6 +69,14 @@ TEXTS = {
             "{provider} offers no balance over its API (its documentation shows the balance in its web console only).",
         "balance.said.unknown": "The framework knows no balance endpoint of {where}.",
         "balance.said.no_team": "Not read: the setting {setting} (xAI's team id) is not set.",
+        "balance.said.cover_no_cost":
+            "The most the call can cost is not known, so the balance cannot be compared with it.",
+        "balance.said.cover_no_balance": "No checked balance can be compared with the most the call can cost.",
+        "balance.said.cover_what": "{provider}: {label}",
+        "balance.said.covers": "The balance covers the most the call can cost ({what}: about {amount} USD).",
+        "balance.said.cover_short": (
+            "The balance may not cover the most the call can cost ({what}: about {amount} USD, the call up to "
+            "{need} USD)."),
         "balance.said.line_without": "Balance ({provider}): {reason}",
         "balance.said.line_source": " Source: {docs}",
         "balance.said.the_expert": "the expert",
@@ -152,6 +160,16 @@ TEXTS = {
             "{provider} bietet kein Guthaben über seine API an (laut Dokumentation steht es nur in der Web-Konsole).",
         "balance.said.unknown": "Das Framework kennt keine Abfrage des Guthabens bei {where}.",
         "balance.said.no_team": "Nicht gelesen: Die Einstellung {setting} (xAIs Team-ID) ist nicht gesetzt.",
+        "balance.said.cover_no_cost": (
+            "Was der Aufruf höchstens kosten kann, ist nicht bekannt, deshalb lässt sich das Guthaben nicht damit "
+            "vergleichen."),
+        "balance.said.cover_no_balance":
+            "Kein geprüftes Guthaben lässt sich mit dem vergleichen, was der Aufruf höchstens kosten kann.",
+        "balance.said.cover_what": "{provider}: {label}",
+        "balance.said.covers": "Das Guthaben deckt, was der Aufruf höchstens kosten kann ({what}: etwa {amount} USD).",
+        "balance.said.cover_short": (
+            "Das Guthaben deckt womöglich nicht, was der Aufruf höchstens kosten kann ({what}: etwa {amount} USD, "
+            "der Aufruf bis zu {need} USD)."),
         "balance.said.line_without": "Guthaben ({provider}): {reason}",
         "balance.said.line_source": " Quelle: {docs}",
         "balance.said.the_expert": "der Experte",

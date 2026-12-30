@@ -36,6 +36,8 @@ from typing import Any, Callable, Iterable, List, Literal, Optional, Set, Tuple
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from orchestrator.utils.actors import require_person
+from orchestrator.utils.localization import current_language
+from orchestrator.utils.said import in_language, joined, say
 
 WEB_PROVIDER, WEB_FRAMEWORK, WEB_NONE = "provider", "framework", "none"
 MAX_OUTPUT_LIMIT = 64_000           # the most the person can set for one call (no provider answers more in one turn)
@@ -107,34 +109,33 @@ class ExpertPlan:
     balances: List[Any] = field(default_factory=list)   # Core/account_balance.Balance of the expert's account
     rates: Any = None               # Core/ecb_rates.Rates for the euro values
     coverage: str = "unknown"       # covers, short or unknown (account_balance.coverage)
-    coverage_line: str = "The balance of the expert's account was not read."
+    coverage_line: str = say("expert.said.balance_unread")
 
     @property
     def needs_consent(self) -> bool:
         """Whether asking needs the person's explicit yes to ask without a confirmed balance (step 3d)."""
         return self.coverage != "covers"
 
-    def preview_lines(self) -> List[str]:
-        """What the person reads before the yes: the expert, what leaves this computer, the search, the cost."""
-        out = [f"The expert {self.check.expert} (effort {self.check.effort}) is asked about the archive entry "
-               f"{self.entry.key}.", "", "What leaves this computer (after the privacy filter):", self.sent, ""]
+    def preview_lines(self, lang: Optional[str] = "en") -> List[str]:
+        """What the person reads before the yes, in `lang` (None: the UI language; the commands: English): the expert,
+        what leaves this computer, the search, the cost."""
+        lang = lang or current_language()
+        out: List[str] = [say("expert.said.plan_head", expert=self.check.expert, effort=self.check.effort,
+                              entry=self.entry.key), "", say("expert.said.leaves"), self.sent, ""]
         if self.web == WEB_PROVIDER:
-            out.append(f"Web search: the provider's own ({self.check.web_search.tool}), at most {self.max_searches} "
-                       "searches, billed by the provider per search.")
+            out.append(say("expert.said.plan_provider", tool=self.check.web_search.tool, count=self.max_searches))
         elif self.web == WEB_FRAMEWORK:
-            out.append(f"Web search: the framework's own, at most {self.max_searches} searches, under the tool "
-                       "permissions of the archive's expert.")
+            out.append(say("expert.said.plan_framework", count=self.max_searches))
         else:
-            out.append("Web search: none (the web search is off and the provider has none here): the expert answers "
-                       "from its knowledge alone.")
+            out.append(say("expert.said.plan_none"))
         out += list(self.estimate.lines) + list(self.notes) + [""]
         if self.balances:
             from orchestrator.Core.account_balance import lines as balance_lines
-            out += balance_lines(self.balances, self.rates)
+            out += balance_lines(self.balances, self.rates, lang)
         out.append(self.coverage_line)
         if self.needs_consent:
-            out.append("Asking the expert needs your yes to ask without a confirmed balance.")
-        return out
+            out.append(say("expert.said.consent"))
+        return [in_language(line, lang) for line in out]
 
 
 @dataclass
@@ -147,20 +148,25 @@ class ExpertResult:
     notes: List[str] = field(default_factory=list)
     dropped_sources: List[str] = field(default_factory=list)   # named by the verdict, returned by no search
 
-    def lines(self) -> List[str]:
+    def lines(self, lang: Optional[str] = "en") -> List[str]:
+        """The verdict and its cost as the person reads them, in `lang` (None: the UI language; the commands:
+        English); the expert's own words stay as it wrote them."""
+        return [in_language(line, lang) for line in self._said_lines()]
+
+    def _said_lines(self) -> List[str]:
         if self.verdict is None:
-            return ["The expert gave no verdict" + (f" ({self.stop})" if self.stop != "end" else "") + "."] + \
+            return [say("expert.said.no_verdict", stop=f" ({self.stop})" if self.stop != "end" else "")] + \
                 list(self.cost.lines) + list(self.notes)
         v = self.verdict
-        out = [f"Verdict: {v.verdict}" + (f" ({self.searches} searches)" if v.searched
-                                          else " (from its knowledge alone: it did not search)")]
-        for title, items in (("Reasons", v.reasons), ("Agrees", v.agrees), ("Differs", v.differs),
-                             ("New sources", v.new_sources),
-                             ("Dropped (no search of this call returned them)", self.dropped_sources)):
-            out += [f"{title}:"] + [f"  - {i}" for i in items] if items else []
+        verdict = say(f"expert.said.verdict.{v.verdict}")
+        out: List[str] = [say("expert.said.verdict_searched", verdict=verdict, count=self.searches) if v.searched
+                          else say("expert.said.verdict_knowledge", verdict=verdict)]
+        for title, items in (("reasons", v.reasons), ("agrees", v.agrees), ("differs", v.differs),
+                             ("new_sources", v.new_sources), ("dropped", self.dropped_sources)):
+            out += [say(f"expert.said.{title}")] + [f"  - {i}" for i in items] if items else []
         if v.corrected_value:
-            out.append(f"Corrected value: {v.corrected_value}" + (f" ({v.corrected_sentence})"
-                                                                   if v.corrected_sentence else ""))
+            out.append(say("expert.said.corrected", value=v.corrected_value,
+                           sentence=f" ({v.corrected_sentence})" if v.corrected_sentence else ""))
         return out + list(self.cost.lines) + list(self.notes)
 
 
@@ -180,15 +186,14 @@ def framework_search_refusal(framework: Any) -> str:
     from orchestrator.tools.policy import CALLER_EXPERT, Decision
     getter = getattr(getattr(framework, "config", None), "get", None)
     if not (getter("web_search_ways", []) if callable(getter) else []):
-        return "the framework's web search is off (no way is set)"
+        return say("expert.said.search_off")
     registry = getattr(framework, "tool_registry", None)
     try:
         allowed = registry is not None and registry.decide(registry.get("web_search"), None,
                                                            CALLER_EXPERT) != Decision.DENY
     except Exception:  # noqa: BLE001 - no web_search tool registered: no search
         allowed = False
-    return "" if allowed else ("the tool permissions of the archive's expert deny web_search (Tool Permissions, "
-                               "whose: the expert of Ditto's archive)")
+    return "" if allowed else say("expert.said.search_denied")
 
 
 def web_mode(framework: Any, check: Any) -> str:
@@ -228,7 +233,7 @@ def _expert_client(framework: Any, provider: str, model: str) -> Any:
     """The LLM client of the expert's own run (DittoManager.for_run: the settings overlay, the saved settings stay)."""
     ditto = framework.get_component("ditto_manager")
     if ditto is None:
-        raise ValueError("Ditto is not available, so the expert cannot be asked.")
+        raise ValueError(say("expert.said.no_ditto"))
     return ditto.for_run(provider, model)._client_for_call()
 
 
@@ -255,14 +260,14 @@ def plan(framework: Any, entry: Any, max_output: int, max_searches: int = 0, *,
     from orchestrator.utils.untrusted import wrap_untrusted
     max_output = int(max_output)
     if not MIN_OUTPUT_LIMIT <= max_output <= MAX_OUTPUT_LIMIT:
-        raise ValueError(f"The output limit is {MIN_OUTPUT_LIMIT} to {MAX_OUTPUT_LIMIT} tokens, not {max_output}.")
+        raise ValueError(say("expert.said.output_range", low=MIN_OUTPUT_LIMIT, high=MAX_OUTPUT_LIMIT, value=max_output))
     check = expert_check or archive_expert.check_for(framework)
     if not check.usable:
-        raise ValueError(" ".join(check.notes) or "No expert can be asked: set one first.")
+        raise ValueError(joined(check.notes) or say("expert.said.ask_nobody"))
     web, no_search = _web_mode_and_why(framework, check)
     max_searches = int(max_searches or 0) if web != WEB_NONE else 0
     if web != WEB_NONE and not 1 <= max_searches <= MAX_SEARCHES:
-        raise ValueError(f"The most searches for this call are 1 to {MAX_SEARCHES}, not {max_searches}.")
+        raise ValueError(say("expert.said.search_range", high=MAX_SEARCHES, value=max_searches))
     archive = getattr(framework, "ditto_archive", None)
     needed = archive.needed() if archive is not None and hasattr(archive, "needed") else 0
     prompt = "The claim:\n" + wrap_untrusted(claim_text(entry, needed), source="archive claim")
@@ -275,15 +280,13 @@ def plan(framework: Any, entry: Any, max_output: int, max_searches: int = 0, *,
     tokens = count(EXPERT_SYSTEM + "\n" + sent, family_of(model))
     cost = model_prices.estimate(price, tokens, max_output,
                                  searches_max=max_searches if web == WEB_PROVIDER else 0)
-    notes = []
+    notes: List[str] = []
     if web == WEB_PROVIDER:
-        notes.append("The pages the provider's search reads count as input tokens at the model's price; the estimate "
-                     "cannot know them before.")
+        notes.append(say("expert.said.pages_cost"))
     elif web == WEB_FRAMEWORK:
-        notes.append("The framework's web search runs under the tool permissions of the archive's expert; where they "
-                     "ask, each search is its own question to you before it runs.")
+        notes.append(say("expert.said.framework_asks"))
     else:
-        notes.append(f"No web search: {no_search}.")
+        notes.append(say("expert.said.no_search", reason=no_search))
     if check.state == "warn":
         notes += check.notes
     the_plan = ExpertPlan(entry, check, EXPERT_SYSTEM, prompt, sent, web, max_output, cost, max_searches, notes)
@@ -323,7 +326,7 @@ def ask(framework: Any, the_plan: ExpertPlan, actor: str, *,
     cover the call, or is not known, needs `without_balance`: the person's explicit yes (step 3d)."""
     require_person(actor, "Asking the expert")
     if the_plan.needs_consent and not without_balance:
-        raise ValueError(f"{the_plan.coverage_line} Asking needs your yes to ask without a confirmed balance.")
+        raise ValueError(say("expert.said.needs_yes", balance=the_plan.coverage_line))
     from orchestrator.llm import model_prices
     from orchestrator.llm.tool_loop import run_tool_loop, tool_specs_from_registry
     from orchestrator.llm.types import ChatRequest, Message, ServerSearch
@@ -372,12 +375,11 @@ def ask(framework: Any, the_plan: ExpertPlan, actor: str, *,
         dropped = [u for u in verdict.new_sources if u not in kept]
         # `searched` is what this call did, never only what the model wrote
         verdict = verdict.model_copy(update={"new_sources": kept, "searched": searches > 0})
-    notes = []
+    notes: List[str] = []
     if web == WEB_NONE:
-        notes.append("The expert had no web search: its verdict rests on its knowledge alone.")
+        notes.append(say("expert.said.knowledge_only"))
     if dropped:
-        notes.append(f"{len(dropped)} source(s) the verdict names came back from no search of this call and are "
-                     "not taken.")
+        notes.append(say("expert.said.not_taken", count=len(dropped)))
     return ExpertResult(verdict, model_prices.actual(price, usage, billed), searches, web, stop, notes, dropped)
 
 
@@ -386,10 +388,10 @@ def accept(framework: Any, entry_id: str, result: ExpertResult, actor: str, *, u
     evidence; with `use_corrected` the corrected value and sentence replace it (DittoArchive.accept_expert)."""
     require_person(actor, "Accepting the expert's verdict")
     if result.verdict is None:
-        raise ValueError("There is no verdict to accept.")
+        raise ValueError(say("expert.said.nothing_to_accept"))
     v = result.verdict
     if use_corrected and not v.corrected_value:
-        raise ValueError("The expert gave no corrected value.")
+        raise ValueError(say("expert.said.no_corrected"))
     from orchestrator.store_service.switch_over import person_archive
     archive = person_archive(framework, actor)   # the person's channel, which llmcf-store checks
     return archive.accept_expert(entry_id, v.new_sources, v.corrected_value if use_corrected else None,

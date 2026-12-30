@@ -322,6 +322,8 @@ def test_text_modules_are_merged_and_never_replace_a_key(monkeypatch):
                                              # the balance of a provider's account
                                              "orchestrator.utils.l10n_ai_settings",
                                              "orchestrator.utils.l10n_vault",
+                                             "orchestrator.utils.l10n_grants",
+                                             "orchestrator.utils.l10n_expert",
                                              "orchestrator.utils.l10n_balance",
                                              # the older dialogs, the Builder tab and the other windows
                                              "orchestrator.utils.l10n_dialogs",
