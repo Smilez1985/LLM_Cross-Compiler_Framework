@@ -512,7 +512,7 @@ class SettingsDialog(QDialog):
         folder = self._datasets_folder()
         path, _ = QFileDialog.getOpenFileName(self, self._t("bld.settings.defaults.dataset"),
                                               str(folder if folder.is_dir() else Path.home()),
-                                              "Text (*.txt *.json);;All Files (*)")
+                                              self._t("filter.text"))
         if not path:
             return
         chosen = Path(path)

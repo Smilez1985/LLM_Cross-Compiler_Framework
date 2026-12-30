@@ -34,9 +34,9 @@ from PySide6.QtWidgets import (
 )
 
 from orchestrator.gui.plain import button_text, one_line, plain_box, plain_label, plain_tooltip
-from orchestrator.utils.localization import current_language, tr, ui_text
+from orchestrator.utils.localization import current_language, ui_text
 
-PACK_FILTER = "Community packs (*.zip *.lcfpack);;All files (*)"
+PACK_FILTER = "filter.pack"   # the text's key
 
 TRUST_COLORS = {"verified": "#4CAF50", "community": "#2196F3", "local": "#FF9800", "revoked": "#F44336"}
 
@@ -81,7 +81,7 @@ class CommunityHubWindow(QMainWindow):
         self._details_for = ""
         self._install_note = ""   # what the last install did; kept in the status line after the list is read again
         self._tasks = set()
-        self.setWindowTitle(tr("menu.open_hub", "Community Hub"))
+        self.setWindowTitle(ui_text("menu.open_hub"))
         self.resize(1000, 600)
         self._init_ui()
         self.refresh_list()
@@ -94,36 +94,32 @@ class CommunityHubWindow(QMainWindow):
         central = QWidget()
         self.tabs.addTab(central, ui_text("zoo.maint.tab.packs", self.lang))
         layout = QVBoxLayout(central)
-        intro = QLabel("Community targets, recipes and knowledge. Packs from the signed community index are "
-                       "reviewed; a pack imported from a file is not (trust: local).")
+        intro = QLabel(ui_text("hub.intro"))
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
         hbox = QHBoxLayout()
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText(tr("hf.search_placeholder", "Search..."))
+        self.search_edit.setPlaceholderText(ui_text("hub.search"))
         self.search_edit.textChanged.connect(self.filter_list)
         hbox.addWidget(self.search_edit, 1)
         self.kind_filter = QComboBox()
-        self.kind_filter.setAccessibleName("Kind filter")
-        for label, value in (("All kinds", ""), ("Targets", "target"), ("Recipes", "recipe"),
-                             ("Knowledge", "knowledge")):
-            self.kind_filter.addItem(label, value)
+        self.kind_filter.setAccessibleName(ui_text("hub.filter.kind"))
+        for value in ("", "target", "recipe", "knowledge"):
+            self.kind_filter.addItem(ui_text(f"hub.kind.{value or 'all'}"), value)
         self.kind_filter.currentIndexChanged.connect(self.filter_list)
         hbox.addWidget(self.kind_filter)
         self.trust_filter = QComboBox()
-        self.trust_filter.setAccessibleName("Trust filter")
+        self.trust_filter.setAccessibleName(ui_text("hub.filter.trust"))
         for value in ("", "verified", "community", "local", "revoked"):
-            self.trust_filter.addItem(value or "Any trust", value)
+            self.trust_filter.addItem(ui_text(f"hub.trust.{value or 'any'}"), value)
         self.trust_filter.currentIndexChanged.connect(self.filter_list)
         hbox.addWidget(self.trust_filter)
         self.refresh_btn = QPushButton(ui_text("zoo.refresh"))   # the next step hub.refresh names this label
         self.refresh_btn.clicked.connect(lambda: self.refresh_list(refresh=True))
         hbox.addWidget(self.refresh_btn)
         self.import_btn = QPushButton(ui_text("main.hub.import"))
-        self.import_btn.setToolTip(plain_tooltip("Install a pack file someone gave you (trust: local unless the signed "
-                                                 "index lists it), or an encrypted pack sent to your key or protected "
-                                                 "with a passphrase."))
+        self.import_btn.setToolTip(plain_tooltip(ui_text("hub.import.tip")))
         self.import_btn.clicked.connect(self.import_file)
         hbox.addWidget(self.import_btn)
         layout.addLayout(hbox)
@@ -154,12 +150,13 @@ class CommunityHubWindow(QMainWindow):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.cellDoubleClicked.connect(lambda _row, _column: self.show_details())
-        self.table.setHorizontalHeaderLabels(["Name", "Kind", "Version", "Trust", "Author", "Status", "Action"])
+        self.table.setHorizontalHeaderLabels(
+            [ui_text(f"hub.col.{c}") for c in ("name", "kind", "version", "trust", "author", "status", "action")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.setStyleSheet("QTableWidget { background-color: #1e1e1e; color: #eee; gridline-color: #333; } "
                                  "QHeaderView::section { background-color: #333; color: white; }")
         layout.addWidget(self.table)
-        self.status_label = QLabel(tr("status.ready", "Ready."))
+        self.status_label = QLabel(ui_text("status.ready"))
         self.status_label.setTextFormat(Qt.TextFormat.PlainText)  # errors quote pack contents
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
@@ -192,9 +189,9 @@ class CommunityHubWindow(QMainWindow):
 
     def refresh_list(self, refresh: bool = False):
         if not self.comm_manager:
-            self.status_label.setText("Error: Community Manager missing.")
+            self.status_label.setText(ui_text("hub.no_manager"))
             return
-        self.status_label.setText("Loading the community index...")
+        self.status_label.setText(ui_text("hub.loading"))
         self._run(self._load, self.on_load_finished, refresh)
 
     def _load(self, refresh: bool):
@@ -207,7 +204,7 @@ class CommunityHubWindow(QMainWindow):
         self._install_note = ""
 
     def on_error(self, err):
-        self.status_label.setText(f"Error: {err}")
+        self.status_label.setText(ui_text("hub.error", reason=err))
         QMessageBox.warning(self, "Community Hub", QtText.convertFromPlainText(str(err)))  # quotes pack names
 
     def filter_list(self, *_):
@@ -227,32 +224,34 @@ class CommunityHubWindow(QMainWindow):
             # The description comes from the index or the pack: plain text, never rendered as HTML.
             name.setToolTip(QtText.convertFromPlainText(item.description or item.id,
                                                         Qt.WhiteSpaceMode.WhiteSpaceNormal))
-            trust = QTableWidgetItem(item.trust.value)
+            trust = QTableWidgetItem(ui_text(f"hub.trust.{item.trust.value}"))
             trust.setForeground(QColor(TRUST_COLORS.get(item.trust.value, "#eee")))
-            status = (f"revoked: {item.revoked}" if item.revoked else
-                      f"installed {item.installed_version}" if item.installed_version else "available")
-            for column, cell in enumerate((name, QTableWidgetItem(item.kind), QTableWidgetItem(item.version), trust,
+            status = (ui_text("hub.status.revoked", reason=item.revoked) if item.revoked else
+                      ui_text("hub.status.installed", version=item.installed_version) if item.installed_version
+                      else ui_text("hub.status.available"))
+            for column, cell in enumerate((name, QTableWidgetItem(ui_text(f"hub.one.{item.kind}")),
+                                           QTableWidgetItem(item.version), trust,
                                            QTableWidgetItem(item.author), QTableWidgetItem(status))):
                 self.table.setItem(row, column, cell)
             btn = QPushButton()
             if item.revoked:
-                btn.setText("Revoked")
+                btn.setText(ui_text("hub.revoked"))
                 btn.setEnabled(False)
             elif item.kind == "recipe" and item.path is not None:
-                btn.setText("Build")
-                btn.setToolTip("Fill the Builder with this recipe")
+                btn.setText(ui_text("hub.build"))
+                btn.setToolTip(ui_text("hub.build.tip"))
                 btn.clicked.connect(lambda checked=False, it=item: self.build_recipe(it))
             elif item.installed_version:
-                btn.setText("Installed")
+                btn.setText(ui_text("hub.installed"))
                 btn.setEnabled(False)
             else:
-                btn.setText("Install")
+                btn.setText(ui_text("hub.install"))
                 btn.clicked.connect(lambda checked=False, it=item: self.install_item(it))
-            btn.setAccessibleName(f"{btn.text()} {item.kind} {item.id}")
+            btn.setAccessibleName(f"{btn.text()} {ui_text(f'hub.one.{item.kind}')} {item.id}")
             self.table.setCellWidget(row, 6, btn)
 
     def install_item(self, item):
-        self.status_label.setText(f"Downloading and checking {item.kind} {item.id}...")
+        self.status_label.setText(ui_text("hub.downloading", kind=item.kind, id=item.id))
         self._run(_community(self).prepare_install, self.confirm_install, item.kind, item.id)
 
     def selected_item(self):
@@ -345,7 +344,7 @@ class CommunityHubWindow(QMainWindow):
             self.on_error(ui_text("deletion.failed", self.lang, reason=one_line(value)))
             return
         result = value
-        self.status_label.setText(tr("status.ready", "Ready."))
+        self.status_label.setText(ui_text("status.ready"))
         done = "deletion.done.trash" if accepted.mode == "trash" else "deletion.done.permanent"
         lines = [ui_text(done, self.lang, name=one_line(n)) for n in result.done]
         from orchestrator.Core.deletion import kept_lines
@@ -362,7 +361,7 @@ class CommunityHubWindow(QMainWindow):
             self.status_label.setText(ui_text("zoo.details.none", self.lang, id=self._details_for))
             return
         from orchestrator.gui.community_dialogs import PackDetailsDialog
-        self.status_label.setText(tr("status.ready", "Ready."))
+        self.status_label.setText(ui_text("status.ready"))
         PackDetailsDialog(found, self, self.lang).exec()
 
     def import_file(self):
@@ -419,7 +418,8 @@ class CommunityHubWindow(QMainWindow):
         if not self.comm_manager:
             self.on_error("Community Manager missing.")
             return
-        path, _ = QFileDialog.getOpenFileName(self, ui_text("zoo.verify_file.choose", self.lang), "", PACK_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, ui_text("zoo.verify_file.choose", self.lang), "",
+                                              ui_text(PACK_FILTER, self.lang))
         if not path:
             return
         self.status_label.setText(ui_text("zoo.verify_file.checking", self.lang, name=Path(path).name))
@@ -489,14 +489,14 @@ class CommunityHubWindow(QMainWindow):
 
     def _show_keys(self, text: str):
         from orchestrator.gui.community_dialogs import PublicKeysDialog
-        self.status_label.setText(tr("status.ready", "Ready."))
+        self.status_label.setText(ui_text("status.ready"))
         PublicKeysDialog(text, self, self.lang).exec()
 
     def confirm_install(self, prepared):
         from orchestrator.Core.community_manager import TrustLevel
         local = prepared.trust == TrustLevel.LOCAL
         title = (ui_text("zoo.sort.title", self.lang) if getattr(prepared, "loose_file", None) is not None
-                 else "Install community pack")
+                 else ui_text("hub.install.title"))
         box = QMessageBox(QMessageBox.Icon.Warning if local else QMessageBox.Icon.Question, title,
                           prepared.summary(), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
         # The summary quotes the pack (author, notes): as HTML it could hide the trust level and the warning.
@@ -504,7 +504,7 @@ class CommunityHubWindow(QMainWindow):
         box.setDefaultButton(QMessageBox.StandardButton.No)  # deny by default
         if box.exec() != QMessageBox.StandardButton.Yes:
             _community(self).discard(prepared)
-            self.status_label.setText("Not installed.")
+            self.status_label.setText(ui_text("hub.not_installed"))
             return
         # In the background like the download and the checks: a knowledge pack is imported into the knowledge base
         # here (a snapshot first, then every page), which takes minutes. A failure arrives in on_error.
@@ -562,10 +562,10 @@ class CommunityHubWindow(QMainWindow):
             self.on_error(str(e))
             return
         if self.on_build_recipe is None:
-            self.on_error("The Builder is not available.")
+            self.on_error(ui_text("hub.no_builder"))
             return
         self.on_build_recipe(recipe)
-        self.status_label.setText(f"Builder filled from recipe {recipe.id}; check the settings and start the build.")
+        self.status_label.setText(ui_text("hub.recipe_filled", id=recipe.id))
 
 
 
@@ -590,28 +590,27 @@ class CommunityExportDialog(QDialog):
         self.recipient_files: list = []
         self.out_dir: Optional[Path] = getattr(self.comm_manager, "contributions_dir", None)
         self.setObjectName("dlg_zoo_export")
-        self.setWindowTitle(f"Export {kind} for the community")
+        self.setWindowTitle(ui_text(f"hub.export.title.{kind}"))
         self.resize(780, 600)
         layout = QVBoxLayout(self)
-        note = QLabel("The pack is built on this computer: home folders, addresses, host and user names and keys "
-                      "are removed, and it is signed with your key. Nothing is sent until you open a pull request.")
+        note = QLabel(ui_text("hub.export.note"))
         note.setWordWrap(True)
         layout.addWidget(note)
         form = QFormLayout()
         self.author_edit = QLineEdit()
         self.author_edit.setObjectName("edt_zoo_export_author")
-        self.author_edit.setPlaceholderText("Name shown as the author (a pseudonym is fine)")
-        form.addRow("Author:", self.author_edit)
+        self.author_edit.setPlaceholderText(ui_text("hub.export.author.hint"))
+        form.addRow(ui_text("hub.export.author"), self.author_edit)
         self.license_combo = QComboBox()
         self.license_combo.setObjectName("cmb_zoo_export_license")
         self.license_combo.setEditable(True)
         # Knowledge holds other people's pages: NOASSERTION, as `llm-cli zoo export knowledge` defaults to.
         self.license_combo.addItems((["NOASSERTION"] if kind == "knowledge" else [])
                                     + ["MIT", "Apache-2.0", "CC-BY-4.0", "CC0-1.0"])
-        form.addRow("Licence:", self.license_combo)
+        form.addRow(ui_text("hub.export.licence"), self.license_combo)
         self.model_license_edit = QLineEdit("unknown")
         if kind == "recipe":
-            form.addRow("Model licence:", self.model_license_edit)
+            form.addRow(ui_text("hub.export.model_licence"), self.model_license_edit)
         self.id_edit = QLineEdit()
         self.id_edit.setObjectName("edt_zoo_export_id")
         self.id_edit.setPlaceholderText(self._t("zoo.export.id.hint"))
@@ -666,18 +665,18 @@ class CommunityExportDialog(QDialog):
         self.output.setStyleSheet("font-family: Consolas, Monospace;")
         layout.addWidget(self.output, 1)
         buttons = QHBoxLayout()
-        self.create_btn = QPushButton("Create pack")
+        self.create_btn = QPushButton(ui_text("hub.export.create"))
         self.create_btn.setObjectName("btn_zoo_export_create")
         self.create_btn.clicked.connect(self.create_pack)
-        self.pr_btn = QPushButton("Open pull request")
+        self.pr_btn = QPushButton(ui_text("hub.export.pr"))
         self.pr_btn.setObjectName("btn_zoo_export_pr")
         self.pr_btn.setEnabled(False)
         self.pr_btn.clicked.connect(self.submit)
-        self.folder_btn = QPushButton("Show folder")
+        self.folder_btn = QPushButton(ui_text("hub.export.folder"))
         self.folder_btn.setObjectName("btn_zoo_export_show_folder")
         self.folder_btn.setEnabled(False)
         self.folder_btn.clicked.connect(self.show_folder)
-        close_btn = QPushButton("Close")
+        close_btn = QPushButton(ui_text("hub.close"))
         close_btn.clicked.connect(self.reject)
         for b in (self.create_btn, self.pr_btn, self.folder_btn):
             buttons.addWidget(b)
@@ -699,7 +698,8 @@ class CommunityExportDialog(QDialog):
 
     def choose_recipients(self) -> None:
         from orchestrator.gui.community_dialogs import KEY_FILE_FILTER
-        files, _ = QFileDialog.getOpenFileNames(self, self._t("zoo.keyfile.choose"), "", KEY_FILE_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, self._t("zoo.keyfile.choose"), "",
+                                                self._t(KEY_FILE_FILTER))
         if files:
             self.recipient_files = list(files)
             self.recipients_label.setText("\n".join(self.recipient_files))
@@ -711,7 +711,7 @@ class CommunityExportDialog(QDialog):
             self.folder_label.setText(folder)
 
     def _warn(self, text: str) -> None:
-        plain_box(self, "warning", "Export", text)
+        plain_box(self, "warning", ui_text("hub.export"), text)
 
     def create_pack(self):
         """CommunityManager.export_pack with the same arguments as `llm-cli zoo export`, in a worker thread (a
@@ -719,10 +719,10 @@ class CommunityExportDialog(QDialog):
         after the call."""
         author = self.author_edit.text().strip()
         if not author:
-            self._warn("Enter an author name (a pseudonym is fine).")
+            self._warn(ui_text("hub.export.no_author"))
             return
         if self.comm_manager is None:
-            self.output.setPlainText("Error: Community Manager missing.")
+            self.output.setPlainText(ui_text("hub.no_manager"))
             return
         topic, target = self.scope.values() if self.scope is not None else (None, None)
         if self.scope is not None and not (topic or target):
@@ -777,11 +777,11 @@ class CommunityExportDialog(QDialog):
         try:
             return _community(self).export_pack(self.kind, self.source, passphrase=passphrase, **arguments)
         except PackReviewNeeded as e:   # the person reads this: the places with the originals and the proposals
-            raise ValueError(f"{e}\n\nWhere, with the original and the proposal:\n{e.details()}") from None
+            raise ValueError(ui_text("hub.export.where", reason=e, places=e.details())) from None
 
     def _created(self, result):
         self.export_result = result
-        text = result.summary() + "\n\nReview the changes above before you share the pack."
+        text = result.summary() + ui_text("hub.export.review")
         if result.encrypted:
             text += "\n" + self._t("zoo.export.encrypted_no_pr")
         self.output.setPlainText(text)
@@ -790,7 +790,7 @@ class CommunityExportDialog(QDialog):
         self.folder_btn.setEnabled(True)
 
     def _not_created(self, error: str):
-        self.output.setPlainText(f"The pack was not created:\n{error}")
+        self.output.setPlainText(ui_text("hub.export.failed", reason=error))
         self.create_btn.setEnabled(True)
 
     def submit(self):
@@ -807,7 +807,7 @@ class CommunityExportDialog(QDialog):
         config = getattr(self.framework_manager, "config", None)
         repo = config.get("community_repo", "") if config is not None else ""
         self.pr_btn.setEnabled(False)
-        self.output.appendPlainText("\nHanding the pack to a pull request...")
+        self.output.appendPlainText(ui_text("hub.export.submitting"))
         self._task = _Task(submit_contribution, self.export_result.path, repo, self.kind)
         self._task.done.connect(self._submitted)
         self._task.failed.connect(self._not_submitted)
@@ -818,7 +818,7 @@ class CommunityExportDialog(QDialog):
         self.pr_btn.setEnabled(True)
 
     def _not_submitted(self, error: str):
-        self.output.appendPlainText(f"Not submitted: {error}")
+        self.output.appendPlainText(ui_text("hub.export.not_submitted", reason=error))
         self.pr_btn.setEnabled(True)
 
     def done(self, result):

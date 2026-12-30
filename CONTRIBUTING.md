@@ -999,7 +999,9 @@ have cached. To revoke a pack, add an entry to `revoked`, raise `version` and si
   container's figures in `BuildProgress.resources`, read through `BuildService.live_resources`), never a Qt signal.
   The GUI starts in `orchestrator/gui/app.py`; `orchestrator/main.py` is the launchers' entry point.
 - **Words the person reads.** Every visible text is English and German through `ui_text` (a `TEXTS` table in an
-  `orchestrator/utils/l10n_*.py` module named in `TEXT_MODULES`). German says "du"; a module adds `FORMAL = {"de":
+  `orchestrator/utils/l10n_*.py` module named in `TEXT_MODULES`); a sentence written in a window's code is refused by
+  `tests/test_window_texts.py`. A value that is compared or stored is no text: show a translation of it. German says
+  "du"; a module adds `FORMAL = {"de":
   {key: text}}` with the "Sie" form of exactly the texts that address the person (same `{placeholders}`, checked when
   merged). Technical terms stay English; mark them with the glossary of `orchestrator/utils/l10n_glossary.py` (a new
   term: an entry in `TERMS` with an https link, and `term.<id>` in English and German): `explain(widget, "kv_cache")`,

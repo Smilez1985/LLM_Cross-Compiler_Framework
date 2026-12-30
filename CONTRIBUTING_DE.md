@@ -1067,7 +1067,9 @@ diese Paketdatei zurück, ohne `sha256` die angegebene `version` oder, ohne `ver
   `BuildService.live_resources`), nie ein Qt-Signal. Die GUI startet in `orchestrator/gui/app.py`;
   `orchestrator/main.py` ist der Einstieg der Starter.
 - **Texte, die die Person liest.** Jeder sichtbare Text ist Englisch und Deutsch über `ui_text` (eine Tabelle `TEXTS`
-  in einem Modul `orchestrator/utils/l10n_*.py`, das in `TEXT_MODULES` steht). Deutsch sagt „du“; ein Modul ergänzt
+  in einem Modul `orchestrator/utils/l10n_*.py`, das in `TEXT_MODULES` steht); einen Satz im Code eines Fensters lehnt
+  `tests/test_window_texts.py` ab. Ein Wert, der verglichen oder gespeichert wird, ist kein Text: Zeig eine Übersetzung
+  davon. Deutsch sagt „du“; ein Modul ergänzt
   `FORMAL = {"de": {key: text}}` mit der „Sie“-Form genau der Texte, die die Person ansprechen (gleiche
   `{Platzhalter}`, beim Zusammenführen geprüft). Fachbegriffe bleiben Englisch; markiere sie mit dem Glossar aus
   `orchestrator/utils/l10n_glossary.py` (ein neuer Begriff: ein Eintrag in `TERMS` mit einem https-Link und

@@ -25,6 +25,7 @@ from orchestrator.gui.chat_panel.panel import ChatPanel
 from orchestrator.gui.sign_in import catalog_text
 from orchestrator.llm.auth.signin import access_text
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
 
 logger = get_logger("ChatWindow")
@@ -49,7 +50,7 @@ class ChatWorker(QThread):
     def run(self):
         try:
             if not self.ditto:
-                raise DittoError("The AI assistant (Ditto) is not initialized.")
+                raise DittoError(ui_text("chat.no_ditto"))
             reply = self.ditto.chat(self.question, self.history, confirm=self.confirm, use_tools=self.use_tools,
                                     on_tool=self.tool_used.emit)
             self.answered.emit(reply)
@@ -57,7 +58,7 @@ class ChatWorker(QThread):
             self.failed.emit(str(e))
         except Exception as e:  # a bug, not a provider problem: keep the details in the log
             logger.error(f"Chat turn failed: {e}", exc_info=True)
-            self.failed.emit(f"Unexpected error: {redact_secrets(str(e))}")
+            self.failed.emit(ui_text("chat.unexpected", reason=redact_secrets(str(e))))
 
 
 def describe_access(ditto, translate=None) -> str:

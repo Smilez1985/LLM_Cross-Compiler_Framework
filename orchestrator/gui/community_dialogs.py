@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogBut
 from orchestrator.gui.plain import button_text, display_text, editable_field, one_line, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
-KEY_FILE_FILTER = "Key files (*.keys *.txt *.pub);;All files (*)"
+KEY_FILE_FILTER = "filter.keys"   # the text's key
 
 
 def _mono(widget: QPlainTextEdit) -> QPlainTextEdit:
@@ -165,12 +165,13 @@ class ImportPackDialog(_Dialog):
 
     def _browse(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, self._t("zoo.import.title"), "",
-                                              "Community packs (*.zip *.lcfpack);;All files (*)")
+                                              self._t("filter.pack"))
         if path:
             self.file_edit.setText(path)
 
     def _choose_senders(self) -> None:
-        files, _ = QFileDialog.getOpenFileNames(self, self._t("zoo.keyfile.choose"), "", KEY_FILE_FILTER)
+        files, _ = QFileDialog.getOpenFileNames(self, self._t("zoo.keyfile.choose"), "",
+                                                self._t(KEY_FILE_FILTER))
         if files:
             self.key_files = list(files)
             self.senders_label.setText("\n".join(self.key_files))
@@ -287,7 +288,8 @@ class PublicKeysDialog(_Dialog):
         self.status.setText(self._t("zoo.keys.copied"))
 
     def save(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, self._t(self.title_key), self.file_name, KEY_FILE_FILTER)
+        path, _ = QFileDialog.getSaveFileName(self, self._t(self.title_key), self.file_name,
+                                              self._t(KEY_FILE_FILTER))
         if not path:
             return
         try:
@@ -364,7 +366,7 @@ class ExportSourceDialog(_Dialog):
 
     def _choose_build(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, self._t("zoo.export.build.title"), self.build_start,
-                                              "Build manifest (build_info.json)")
+                                              self._t("builder.export.filter"))
         if path:
             self.build_info = path
             self.build_label.setText(path)

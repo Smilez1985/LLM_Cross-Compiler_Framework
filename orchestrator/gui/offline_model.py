@@ -75,8 +75,7 @@ class OfflineModelDialog(QDialog):
 
     def choose_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, ui_text("bld.offline.file"), "",
-                                              "Models (*.gguf *.safetensors *.bin *.onnx *.tflite *.pt *.pth);;"
-                                              "All Files (*)")
+                                              ui_text("filter.model"))
         if path:
             self.chosen = path
             self.accept()

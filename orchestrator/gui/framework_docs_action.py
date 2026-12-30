@@ -17,8 +17,12 @@ from PySide6.QtWidgets import QCheckBox, QMessageBox
 
 from orchestrator.gui.plain import plain_box
 from orchestrator.gui.worker_relay import worker_relay
+from orchestrator.utils.localization import ui_text
 
-TITLE = "Index the Framework's Documentation"
+
+
+def title() -> str:
+    return ui_text("fwdocs.title")
 
 
 def _size(paths: List[Any]) -> str:
@@ -32,13 +36,8 @@ def _size(paths: List[Any]) -> str:
 
 
 def question_text(docs: List[Any], code: List[Any], disk: str = "") -> str:
-    return (f"Add the framework's own documentation to the knowledge base, so Ditto can answer questions about the "
-            f"framework itself?\n\nDocumentation: {len(docs)} files (README, CONTRIBUTING, the docs folder), "
-            f"{_size(docs)}.\nCode and configuration the framework ships: {len(code)} files, {_size(code)}, only "
-            "with the box below (takes minutes; never your settings, your own targets or installed packs).\n\nA "
-            "snapshot of the knowledge base is taken first, so this can be undone with a restore. A file indexed "
-            "before is replaced. The embedding model is downloaded once (about a GB) if it is not on this computer "
-            "yet." + (f"\n\nDisk space for the snapshot: {disk}." if disk else ""))
+    text = ui_text("fwdocs.question", docs=len(docs), docs_size=_size(docs), code=len(code), code_size=_size(code))
+    return f"{text}\n\n{ui_text('fwdocs.disk', disk=disk)}" if disk else text
 
 
 class FrameworkDocsAction(QObject):
@@ -57,13 +56,12 @@ class FrameworkDocsAction(QObject):
     def run(self) -> bool:
         """Asks, then starts the index in a worker thread; False when nothing was started."""
         if self.running:
-            plain_box(self.window, "information", TITLE, "The framework's documentation is being indexed already.")
+            plain_box(self.window, "information", title(), ui_text("fwdocs.running"))
             return False
         ensure = getattr(self.framework, "ensure_rag_manager", None)
         rag = ensure() if callable(ensure) else None
         if rag is None:
-            plain_box(self.window, "warning", TITLE, "The knowledge base is off. Switch it on in Tools > Configure AI "
-                                                    "Agent (Ditto) first.")
+            plain_box(self.window, "warning", title(), ui_text("fwdocs.off"))
             return False
         from orchestrator.Core.rag_manager import framework_documents
         from orchestrator.Core.knowledge_snapshots import snapshot_space
@@ -72,15 +70,14 @@ class FrameworkDocsAction(QObject):
         checks = snapshot_space(rag, getattr(service, "disk_usage", None))
         short = [c for c in checks if not c.fits]
         if short:  # no snapshot, no index: never "continue anyway"
-            plain_box(self.window, "warning", TITLE, "Not enough disk space for the snapshot taken first, so nothing "
-                      "is indexed: " + "; ".join(c.sentence() for c in short) + ".\n\nFree space first; Tools > "
-                      "Knowledge Snapshots... lists the snapshots with their sizes.")
+            plain_box(self.window, "warning", title(),
+                      ui_text("fwdocs.no_space", why="; ".join(c.sentence() for c in short)))
             return False
-        box = QMessageBox(QMessageBox.Icon.Question, TITLE, "", QMessageBox.StandardButton.Yes
+        box = QMessageBox(QMessageBox.Icon.Question, title(), "", QMessageBox.StandardButton.Yes
                           | QMessageBox.StandardButton.No, self.window)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(question_text(docs, code, "; ".join(c.sentence() for c in checks)))
-        check = QCheckBox("Also index the code and configuration", box)
+        check = QCheckBox(ui_text("fwdocs.code"), box)
         box.setCheckBox(check)
         box.setDefaultButton(QMessageBox.StandardButton.No)
         box.setEscapeButton(QMessageBox.StandardButton.No)
@@ -97,23 +94,23 @@ class FrameworkDocsAction(QObject):
             try:
                 result: Dict[str, Any] = rag.ingest_codebase(include_code=include_code)
             except Exception as e:  # noqa: BLE001 - reported to the person, the window keeps running
-                result = {"success": False, "message": f"The index failed ({type(e).__name__})."}
+                result = {"success": False, "message": ui_text("fwdocs.failed", reason=type(e).__name__)}
             relay.done.emit(token, result)
 
         threading.Thread(target=work, name="framework-docs-index", daemon=True).start()
         status = getattr(self.window, "status", None)
         if status is not None:
-            status.showMessage("Indexing the framework's documentation...", 10000)
+            status.showMessage(ui_text("fwdocs.started"), 10000)
 
     def _finished(self, token: object, result: Any) -> None:
         if token is not self._token:
             return
         self._token = None
         result = result if isinstance(result, dict) else {}
-        text = str(result.get("message") or "The index ended without a result.")
+        text = str(result.get("message") or ui_text("fwdocs.no_result"))
         if result.get("snapshot"):
-            text += f"\n\nSnapshot taken first: {result['snapshot']} (Tools > Knowledge Snapshots)."
-        plain_box(self.window, "information" if result.get("success") else "warning", TITLE, text)
+            text += "\n\n" + ui_text("fwdocs.snapshot", name=result["snapshot"])
+        plain_box(self.window, "information" if result.get("success") else "warning", title(), text)
 
 
-__all__ = ["FrameworkDocsAction", "question_text", "TITLE"]
+__all__ = ["FrameworkDocsAction", "question_text", "title"]

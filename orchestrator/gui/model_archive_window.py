@@ -190,7 +190,7 @@ class ModelArchiveDialog(QDialog):
         if path is None:
             name = plan.repo.split("/", 1)[1] + "-" + plan.commit[:12] + ma.SUFFIX
             path, _ = QFileDialog.getSaveFileName(self, self._t("models.archive.save_title"), str(Path.home() / name),
-                                                  f"Model archive (*{ma.SUFFIX})")
+                                                  self._t("filter.model_archive", suffix=ma.SUFFIX))
         if not path:
             return
         framework, stop, lang = self.framework, self.stop, self.lang
@@ -208,7 +208,7 @@ class ModelArchiveDialog(QDialog):
         from orchestrator.Core import model_archive as ma
         if path is None:
             path, _ = QFileDialog.getOpenFileName(self, self._t("models.archive.open_title"), str(Path.home()),
-                                                  f"Model archive (*{ma.SUFFIX});;All files (*)")
+                                                  self._t("filter.model_archive.any", suffix=ma.SUFFIX))
         if not path:
             return
         self._pending_accept = accept

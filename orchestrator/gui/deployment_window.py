@@ -133,7 +133,7 @@ class DeploymentWorker(QThread):
         password, self.password = self.password, None   # the one-time password: used once, never kept
         dep_mgr = self.framework.get_component("deployment_manager")
         if not dep_mgr:
-            self.deployed.emit(False, "DeploymentManager not loaded.")
+            self.deployed.emit(False, ui_text("depwin.not_loaded"))
             return
 
         from orchestrator.remote.address import Endpoint
@@ -186,9 +186,9 @@ class DeploymentWorker(QThread):
     def _on_step(self, kind: str) -> None:
         """The deploy's step for the button text: packaging the build, then the deploy."""
         if kind == "package":
-            self.progress.emit("📦 Generating Deployment Package...")
+            self.progress.emit(ui_text("depwin.packaging"))
         elif kind == "deploy":
-            self.progress.emit(f"🚀 Deploying to {self.target_ip}...")
+            self.progress.emit(ui_text("depwin.deploying", address=self.target_ip))
 
     def _model_name(self):
         """The GGUF model deploy.sh copied to models/ in the home folder (for the benchmark on the board); with Docker
@@ -270,7 +270,7 @@ class PackageWorker(QThread):
         manager = self.framework.get_component("deployment_manager") if hasattr(self.framework,
                                                                                "get_component") else None
         if not manager:
-            self.packaged.emit(False, ui_text("deploy.package.failed", reason="DeploymentManager not loaded."))
+            self.packaged.emit(False, ui_text("deploy.package.failed", reason=ui_text("depwin.not_loaded")))
             return
         try:
             extra = {"containers": self.containers} if self.containers is not None else {}
@@ -389,7 +389,7 @@ class DeploymentWindow(QWidget):
         layout = QVBoxLayout(self)
         
         # --- 1. Artifact Selection ---
-        grp_artifact = QGroupBox("1. Select Golden Artifact")
+        grp_artifact = QGroupBox(ui_text("depwin.artifact"))
         layout_art = QVBoxLayout()
         self.list_artifacts = QListWidget()
         self.list_artifacts.setObjectName("list_deploy_artifacts")   # `llmcf deploy list-artifacts` (GUI parity)
@@ -407,13 +407,13 @@ class DeploymentWindow(QWidget):
         layout.addWidget(grp_artifact)
         
         # --- 2. Target Profile Selection ---
-        grp_target = QGroupBox("2. Select Target Hardware Profile")
+        grp_target = QGroupBox(ui_text("depwin.target"))
         layout_group = QVBoxLayout()
         layout_target = QHBoxLayout()
         self.cb_profiles = QComboBox()
         # the containers of a Docker package depend on the profile (its hardware access): the table follows it
         self.cb_profiles.currentTextChanged.connect(lambda *_: self._fill_containers())
-        layout_target.addWidget(QLabel("Profile:"))
+        layout_target.addWidget(QLabel(ui_text("depwin.profile")))
         layout_target.addWidget(self.cb_profiles, 1)
         
         # Target Connection Info (Quick Edit); devices deployed to before are offered first. The person enters what
@@ -431,12 +431,12 @@ class DeploymentWindow(QWidget):
         layout_target.addWidget(self.cb_device)
         
         self.txt_user = QLineEdit("root")
-        self.txt_user.setPlaceholderText("User")
+        self.txt_user.setPlaceholderText(ui_text("depwin.user.hint"))
         self.txt_user.setFixedWidth(80)
-        layout_target.addWidget(QLabel("User:"))
+        layout_target.addWidget(QLabel(ui_text("depwin.user")))
         layout_target.addWidget(self.txt_user)
         
-        btn_refresh = QPushButton("🔄 Refresh")
+        btn_refresh = QPushButton(ui_text("depwin.refresh"))
         btn_refresh.clicked.connect(self.refresh_data)
         layout_target.addWidget(btn_refresh)
         layout_group.addLayout(layout_target)
@@ -461,11 +461,10 @@ class DeploymentWindow(QWidget):
         layout.addWidget(grp_target)
         
         # --- 3. Docker Configuration ---
-        self.grp_docker = QGroupBox("3. Docker Configuration")
+        self.grp_docker = QGroupBox(ui_text("depwin.docker"))
         self.grp_docker.setObjectName("grp_deploy_docker")   # `llmcf deploy package --docker / --no-docker`
         self.grp_docker.setCheckable(True)
         self.grp_docker.setChecked(False)
-        self.grp_docker.setTitle("Use Docker Containerization?")
 
         layout_docker = QVBoxLayout()
         # The containers the package carries (deployment_manager.package_containers, the CLI's --docker): each row
@@ -658,7 +657,7 @@ class DeploymentWindow(QWidget):
                    "deploy.bad_user" if not valid_user(user, allow_root=True) else
                    "deploy.label.bad" if label_problem(label) else "")
         if problem:
-            plain_box(self, "warning", "Warning", ui_text(problem))
+            plain_box(self, "warning", ui_text("depwin.warning"), ui_text(problem))
             return None
         return SimpleNamespace(host=host, user=user, port=int(self.spin_port.value()), label=label,
                                wait=int(self.spin_wait.value()))
@@ -984,9 +983,9 @@ class DeploymentWindow(QWidget):
             if profiles:
                 self.cb_profiles.addItems(profiles)
             else:
-                self.cb_profiles.addItem("Generic Profile (Default)")
+                self.cb_profiles.addItem(ui_text("depwin.profile.generic"))
         else:
-            self.cb_profiles.addItem("Error: TargetManager not loaded")
+            self.cb_profiles.addItem(ui_text("depwin.profile.none"))
         select_recent(self.cb_profiles, ([previous] if previous else []) + self._recent("target"))
         self._fill_containers()
 
@@ -1023,12 +1022,12 @@ class DeploymentWindow(QWidget):
         # 1. Validation
         artifact_item = self.list_artifacts.currentItem()
         if not artifact_item:
-            QMessageBox.warning(self, "Warning", "Please select an artifact first.")
+            QMessageBox.warning(self, ui_text("depwin.warning"), ui_text("depwin.choose_artifact"))
             return
         
         profile_name = self.cb_profiles.currentText()
         if not profile_name:
-            QMessageBox.warning(self, "Warning", "Please select a Hardware Profile.")
+            QMessageBox.warning(self, ui_text("depwin.warning"), ui_text("depwin.choose_profile"))
             return
 
         artifact_path = Path(artifact_item.data(Qt.ItemDataRole.UserRole))
@@ -1094,9 +1093,9 @@ class DeploymentWindow(QWidget):
                 self._refresh_boards(select=worker.device_id)
                 self.txt_bench_model.setText(f"models/{worker.model_name}")
                 msg = f"{msg}\n\n{ui_text('device.bench.after_deploy')}"
-            plain_box(self, "information", "Success", msg)
+            plain_box(self, "information", ui_text("depwin.success"), msg)
         else:
-            plain_box(self, "critical", "Error", msg)
+            plain_box(self, "critical", ui_text("depwin.error"), msg)
 
     # --- the benchmark on a board (seventh round 2', N3) ---
 

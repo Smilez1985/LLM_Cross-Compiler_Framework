@@ -579,6 +579,9 @@ TEXT_MODULES += ("orchestrator.utils.l10n_archive",)   # Ditto's archive window 
 TEXT_MODULES += ("orchestrator.utils.l10n_websearch",)   # Ditto's web search window (llm-cli ditto web)
 TEXT_MODULES += ("orchestrator.utils.l10n_upstream",)   # the projects' issues on GitHub (llm-cli upstream)
 TEXT_MODULES += ("orchestrator.utils.l10n_tool_sets",)   # the tool sets of MCP clients (llm-cli tools sets)
+# The older windows' texts, which stood in English in the windows' code (DESIGN round 170)
+TEXT_MODULES += ("orchestrator.utils.l10n_dialogs", "orchestrator.utils.l10n_builder_tab",
+                 "orchestrator.utils.l10n_windows")
 
 
 def merge_text_modules(table: Optional[Dict[str, Dict[str, str]]] = None,

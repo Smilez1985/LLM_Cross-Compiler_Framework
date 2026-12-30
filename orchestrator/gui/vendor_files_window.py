@@ -181,7 +181,7 @@ class VendorFilesDialog(QDialog):
         if not name:
             return False
         if path is None:
-            path, _ = QFileDialog.getOpenFileName(self, self._t("bld.vendor.add"), "", "All Files (*)")
+            path, _ = QFileDialog.getOpenFileName(self, self._t("bld.vendor.add"), "", self._t("filter.any"))
             if not path:
                 return False
 

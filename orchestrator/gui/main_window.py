@@ -143,8 +143,8 @@ class MainOrchestrator(QMainWindow):
                     continue
             if before_choice is not None:
                 before_choice.restore()
-            plain_box(self, "critical", "Fatal Error", f"Framework initialization failed: {cause}" if cause
-                      else "Framework initialization failed. Check logs.")
+            plain_box(self, "critical", ui_text("win.fatal"), ui_text("win.fatal.why", reason=cause) if cause
+                      else ui_text("win.fatal.unknown"))
             sys.exit(1)
             
         self.setWindowTitle(f"LLM Cross-Compiler Framework v{self.framework.info.version} (Enterprise)")
@@ -303,7 +303,7 @@ class MainOrchestrator(QMainWindow):
         self._open_ai_config()
 
     def _setup_toolbar(self):
-        toolbar = QToolBar("Main Toolbar")
+        toolbar = QToolBar(ui_text("win.toolbar"))
         toolbar.setObjectName("mainToolbar")  # saveState() remembers the window layout by object names
         toolbar.setIconSize(QSize(32, 32))
         toolbar.setMovable(False)
@@ -337,7 +337,7 @@ class MainOrchestrator(QMainWindow):
         self.ditto_avatar = DittoAvatar(assets_path)
         toolbar.addWidget(self.ditto_avatar)
         
-        self.lbl_ditto_status = QLabel("Ready")
+        self.lbl_ditto_status = QLabel(ui_text("win.state.ready"))
         self.lbl_ditto_status.setStyleSheet("color: #aaa; margin-right: 15px; margin-left: 5px;")
         toolbar.addWidget(self.lbl_ditto_status)
 
@@ -525,17 +525,17 @@ class MainOrchestrator(QMainWindow):
         
         # Components Indicators
         if getattr(self.framework, 'secrets_manager', None):
-            self.lbl_sec = QLabel("🛡️ Secrets Secured")
+            self.lbl_sec = QLabel(ui_text("win.badge.secrets"))
             self.lbl_sec.setStyleSheet("color: #4CAF50; font-weight: bold; margin-right: 10px;")
             self.status.addPermanentWidget(self.lbl_sec)
         
         if getattr(self.framework, 'self_healing_manager', None):
-            self.lbl_heal = QLabel("🏥 Healing Active")
+            self.lbl_heal = QLabel(ui_text("win.badge.healing"))
             self.lbl_heal.setStyleSheet("color: #2196F3; font-weight: bold; margin-right: 10px;")
             self.status.addPermanentWidget(self.lbl_heal)
 
         self._setup_approval_notice()
-        self.status.showMessage("System Ready.")
+        self.status.showMessage(ui_text("win.status.ready"))
 
     def _setup_approval_notice(self):
         """A notice while calls of AI clients wait for your approval (design 6.9); a click opens the window."""
@@ -560,7 +560,7 @@ class MainOrchestrator(QMainWindow):
         from orchestrator.gui.approvals_window import GrantUseWatcher
         from orchestrator.tools.grants import hold_gui_lock
         self._gui_lock = hold_gui_lock(registry.policy_store.path.parent)
-        self.btn_revoke_grant = QPushButton("Revoke")
+        self.btn_revoke_grant = QPushButton(ui_text("win.grant.revoke"))
         self.btn_revoke_grant.hide()
         self.btn_revoke_grant.clicked.connect(self._revoke_used_grant)
         self.status.addPermanentWidget(self.btn_revoke_grant)
@@ -581,9 +581,8 @@ class MainOrchestrator(QMainWindow):
             summary = found[1].summary if found else ""
         except Exception:
             pass
-        covers = f" ({summary})" if summary else ""
-        self.status.showMessage(f"{actor_label(actor)} ran '{tool_title(registry, tool)}' under your standing "
-                                f"approval{covers}{detail}.", 30000)
+        self.status.showMessage(ui_text("win.grant.used", who=actor_label(actor), title=tool_title(registry, tool),
+                                        covers=f" ({summary})" if summary else "", detail=detail), 30000)
         self.btn_revoke_grant.show()
         QTimer.singleShot(30000, self.btn_revoke_grant.hide)
         chat = getattr(self, "chat_window", None)
@@ -608,10 +607,10 @@ class MainOrchestrator(QMainWindow):
         try:
             registry.revoke_grant(self._used_grant, "gui")
         except Exception as e:
-            plain_box(self, "critical", "Standing approval", f"Could not revoke it: {e}")
+            plain_box(self, "critical", ui_text("win.grant.title"), ui_text("win.grant.failed", reason=e))
             return
         self.btn_revoke_grant.hide()
-        self.status.showMessage(f"Standing approval {self._used_grant} revoked; those calls ask again.", 8000)
+        self.status.showMessage(ui_text("win.grant.revoked", id=self._used_grant), 8000)
 
     def _announce_cli_grants(self):
         """Standing approvals created from a command line are shown here once (and then marked as shown)."""
@@ -625,22 +624,21 @@ class MainOrchestrator(QMainWindow):
         if not rows:
             return
         from orchestrator.tools.approvals import caller_label, tool_title
-        listing = "\n".join(f"- {r['grant'].id}: {tool_title(registry, r['grant'].tool)} for "
-                             f"{caller_label(r['caller'])}: {r['grant'].summary} (created {r['grant'].created} via "
-                             f"{r['grant'].created_via})" for r in rows)
-        plain_box(self, "information", "Standing approvals created on the command line",
-                  "These standing approvals were created on a command line. Revoke any you do not want "
-                  f"in Tools > Tool Permissions.\n\n{listing}")
+        listing = "\n".join(ui_text("win.grants.cli.line", id=r["grant"].id, tool=tool_title(registry, r["grant"].tool),
+                                    who=caller_label(r["caller"]), covers=r["grant"].summary, when=r["grant"].created,
+                                    via=r["grant"].created_via) for r in rows)
+        plain_box(self, "information", ui_text("win.grants.cli.title"),
+                  ui_text("win.grants.cli", listing=listing))
         shown = {r["grant"].id for r in rows}
         try:
             registry.policy_store.update(lambda p: p.model_copy(update={"grants": {
                 c: [g.model_copy(update={"announced": True}) if g.id in shown else g for g in gs]
                 for c, gs in p.grants.items()}}), actor="gui")
         except Exception as e:
-            self.status.showMessage(f"Could not mark the standing approvals as shown: {e}", 8000)
+            self.status.showMessage(ui_text("win.grants.not_marked", reason=e), 8000)
 
     def _approvals_changed(self, count: int):
-        self.btn_approvals.setText(f"{count} call(s) wait for your approval" if count else "")
+        self.btn_approvals.setText(ui_text("win.approvals.waiting", n=count) if count else "")
         self.btn_approvals.setVisible(bool(count))
         if count and self.approval_notifier is not None and self.approval_notifier.new_ids:
             from PySide6.QtWidgets import QSystemTrayIcon
@@ -650,12 +648,12 @@ class MainOrchestrator(QMainWindow):
                     tray = self._approval_tray = QSystemTrayIcon(self.windowIcon(), self)
                     tray.show()
                 notify(tray, "LLM Cross-Compiler Framework",
-                       f"{count} call(s) of AI clients wait for your approval (Tools > Pending Approvals).")
+                       ui_text("win.approvals.tray", n=count))
 
     def _open_approvals(self):
         registry = getattr(self.framework, "tool_registry", None)
         if getattr(registry, "approvals", None) is None:
-            QMessageBox.critical(self, "Error", "Pending approvals are not available.")
+            QMessageBox.critical(self, ui_text("win.error"), ui_text("win.approvals.none"))
             return
         from orchestrator.gui.approvals_window import ApprovalsDialog
         ApprovalsDialog(registry, self).exec()
@@ -678,7 +676,7 @@ class MainOrchestrator(QMainWindow):
         
         if not active_flows:
             self.ditto_avatar.set_state("idle")
-            self.lbl_ditto_status.setText("Idle")
+            self.lbl_ditto_status.setText(ui_text("win.state.idle"))
             if found is not None:
                 self._show_other_builds(found.builds)
             return
@@ -690,7 +688,7 @@ class MainOrchestrator(QMainWindow):
                 if key not in self._healing_prompted:
                     self._healing_prompted.add(key)
                     self.ditto_avatar.set_state("think")
-                    self.lbl_ditto_status.setText("Waiting for your decision")
+                    self.lbl_ditto_status.setText(ui_text("win.state.waiting"))
                     self.trigger_healing_dialog(flow.request_id, flow.healing_proposal)
                 return
 
@@ -700,25 +698,25 @@ class MainOrchestrator(QMainWindow):
         # Map Status to Ditto Sprite
         if latest.status == OrchestrationStatus.BUILDING:
             self.ditto_avatar.set_state("think")
-            self.lbl_ditto_status.setText(f"Building... ({latest.progress_percent}%)")
-            self.status.showMessage(f"Working on {latest.request_id} - {latest.current_stage}")
+            self.lbl_ditto_status.setText(ui_text("win.state.building", percent=latest.progress_percent))
+            self.status.showMessage(ui_text("win.state.working", id=latest.request_id, stage=latest.current_stage))
             
         elif latest.status == OrchestrationStatus.PREPARING:
             self.ditto_avatar.set_state("read") # Reading config
-            self.lbl_ditto_status.setText("Preparing...")
+            self.lbl_ditto_status.setText(ui_text("win.state.preparing"))
             
         elif latest.status == OrchestrationStatus.HEALING:
             self.ditto_avatar.set_state("think") # Thinking hard
-            self.lbl_ditto_status.setText("Self-Healing Active!")
-            self.status.showMessage(f"🚑 Analyzing Error: {latest.current_stage}")
+            self.lbl_ditto_status.setText(ui_text("win.state.healing"))
+            self.status.showMessage(ui_text("win.state.analyzing", stage=latest.current_stage))
 
         elif latest.status == OrchestrationStatus.COMPLETED:
             self.ditto_avatar.set_state("success")
-            self.lbl_ditto_status.setText("Done!")
+            self.lbl_ditto_status.setText(ui_text("win.state.done"))
             
         elif latest.status == OrchestrationStatus.ERROR:
             self.ditto_avatar.set_state("fail")
-            self.lbl_ditto_status.setText("Error")
+            self.lbl_ditto_status.setText(ui_text("win.error"))
 
     def _announce_saved_builds(self, flows):
         """A build an AI started went to the output folder without a dialog (eighth round, answer 3): the person's
@@ -738,8 +736,8 @@ class MainOrchestrator(QMainWindow):
     def ai_settings_saved(self, cfg):
         """The AI settings page saved (File > Settings... > Ditto): the result on the status bar."""
         provider = f"{cfg.get('provider_label') or cfg.get('provider')} / {cfg.get('model')}"
-        mode = f"Offline, {provider}" if offline_mode(cfg) else provider   # the page's result
-        self.status.showMessage(f"AI Agent configured: {mode}", 5000)
+        mode = ui_text("win.agent.offline", provider=provider) if offline_mode(cfg) else provider   # the page's result
+        self.status.showMessage(ui_text("win.agent.configured", what=mode), 5000)
 
     def settings_closed(self):
         """File > Settings... closed: the chat reads Ditto's provider and sign-in again (also after a sign-in that
@@ -759,10 +757,10 @@ class MainOrchestrator(QMainWindow):
             return
         registry = getattr(self.framework, "tool_registry", None)
         if registry is None:
-            QMessageBox.critical(self, "Error", "Tool registry not available.")
+            QMessageBox.critical(self, ui_text("win.error"), ui_text("win.tools.none"))
             return
         if ToolPermissionsDialog(registry, self, first_run=first_run).exec():
-            self.status.showMessage("Tool permissions saved.", 5000)
+            self.status.showMessage(ui_text("win.tools.saved"), 5000)
 
     def _add_knowledge_snapshots_action(self, menu):
         """Tools > Knowledge Snapshots...: the snapshots with full path, name and size; it deletes nothing."""
@@ -786,7 +784,7 @@ class MainOrchestrator(QMainWindow):
         try:
             KnowledgeSnapshotsDialog(self.framework.config.user_state_dir, self, framework=self.framework).exec()
         except Exception as e:  # e.g. no per-user folder; the error's text is shown as plain text (SEC-M2)
-            plain_box(self, "critical", "Knowledge Snapshots", str(e))
+            plain_box(self, "critical", ui_text("win.snapshots.title"), str(e))
 
     def _add_trash_action(self, menu):
         """File > Trash...: what deletions moved to the trash; only the person restores or empties it."""
@@ -803,7 +801,7 @@ class MainOrchestrator(QMainWindow):
             # once the person's data moved into llmcf-store, its own trash of the person is offered too
             TrashDialog(Trash.for_framework(self.framework), self, service=service_trash(self.framework)).exec()
         except Exception as e:  # e.g. no per-user folder; plain text (SEC-M2)
-            plain_box(self, "critical", "Trash", str(e))
+            plain_box(self, "critical", ui_text("win.trash.title"), str(e))
 
     def _add_output_folder_action(self, menu):
         """File > Output Folder...: where finished models are saved (eighth round, answer 3); set once by the person,
@@ -823,10 +821,11 @@ class MainOrchestrator(QMainWindow):
         try:
             folder = set_output_folder(self.framework, chosen)
         except DestinationRefused as e:
-            plain_box(self, "warning", "Output Folder", ui_text("output.refused", reason=f"{e} {e.next}".strip()))
+            plain_box(self, "warning", ui_text("win.output.title"),
+                      ui_text("output.refused", reason=f"{e} {e.next}".strip()))
             return
         except OSError:
-            plain_box(self, "warning", "Output Folder", ui_text("output.not_saved"))
+            plain_box(self, "warning", ui_text("win.output.title"), ui_text("output.not_saved"))
             return
         self.status.showMessage(ui_text("output.set", path=str(folder)), 10000)
 
@@ -842,7 +841,7 @@ class MainOrchestrator(QMainWindow):
         try:
             free_framework_images(self, self.framework)
         except Exception as e:  # plain text (SEC-M2)
-            plain_box(self, "critical", "Framework Build Images", str(e))
+            plain_box(self, "critical", ui_text("win.images.title"), str(e))
 
     def _open_tool_sets(self):
         """Ditto > Tool Sets...: File > Settings... at Ditto > Tool sets (`llm-cli tools sets`)."""
@@ -947,9 +946,10 @@ class MainOrchestrator(QMainWindow):
             latest = running[0]
             summary = dict_field(latest, "summary")
             self.status.showMessage(
-                f"{len(running)} build(s) in other framework processes; newest: {summary.get('model') or '?'} for "
-                f"{summary.get('target') or '?'} ({latest.get('status')}, {latest.get('program')}). "
-                + ui_text("bld.history.status_hint"), int(EVERY * 1000) + 1000)
+                ui_text("win.other_builds", n=len(running), model=summary.get("model") or "?",
+                        target=summary.get("target") or "?", status=latest.get("status"),
+                        program=latest.get("program")) + " " + ui_text("bld.history.status_hint"),
+                int(EVERY * 1000) + 1000)
 
     def _notice_client_proposals(self, proposals: List[Any]):
         """A status bar notice when an AI client proposed a new fix (also from an MCP server in another process);
@@ -981,7 +981,7 @@ class MainOrchestrator(QMainWindow):
         from orchestrator.gui.proposals_window import ClientProposalsDialog
         store = self._proposal_store()
         if store is None:
-            QMessageBox.critical(self, "Error", "Fix proposals are not available.")
+            QMessageBox.critical(self, ui_text("win.error"), ui_text("win.proposals.none"))
             return
         ClientProposalsDialog(store, self).exec()
 
@@ -991,14 +991,14 @@ class MainOrchestrator(QMainWindow):
         approved = bool(dlg.exec()) and dlg.automatic
         orchestrator = getattr(self.framework, "orchestrator", None)   # the one that asked; None before boot
         if orchestrator is None or not orchestrator.resolve_healing(request_id, approved):
-            self.status.showMessage("The healing proposal is no longer pending.", 5000)
+            self.status.showMessage(ui_text("win.healing.gone"), 5000)
         elif approved:
-            self.status.showMessage("✅ Fix approved; applying it.", 5000)
+            self.status.showMessage(ui_text("win.healing.applied"), 5000)
 
     def _show_about(self):
-        ver = self.framework.info.version if hasattr(self.framework, 'info') else "Unknown"
-        plain_box(self, "information", "About",
-                  f"LLM Cross-Compiler Framework\nVersion: {ver}\n\n(c) 2025 Framework Team")
+        ver = self.framework.info.version if hasattr(self.framework, 'info') else ui_text("win.about.unknown")
+        plain_box(self, "information", ui_text("win.about"),
+                  ui_text("win.about.text", version=ver))
 
     def _apply_styles(self):
         self.setStyleSheet("""

@@ -118,7 +118,7 @@ class DownloadWorker(QThread):
             path = self.manager.download_file(self.repo_id, self.filename, self.token, progress=self._progress,
                                               stop=self.stop)
             if path: self.downloaded.emit(path)
-            else: self.error.emit("Download returned None (Check logs)")
+            else: self.error.emit(ui_text("hfwin.nothing"))
         except Exception as e:
             from orchestrator.Core.hf_hub import DownloadStopped
             if isinstance(e, DownloadStopped):
@@ -203,12 +203,12 @@ class AskTokenDialog(QDialog):
         super().__init__(parent)
         self.repo_id = repo_id
         self.token = None
-        self.setWindowTitle(tr("dlg.token.title", "Authentication Required"))
+        self.setWindowTitle(ui_text("dlg.token.title"))
         self.setMinimumWidth(400)
         
         layout = QVBoxLayout(self)
         
-        lbl = QLabel(tr("dlg.token.info", f"Model '{repo_id}' is gated.\nPlease enter your Hugging Face Access Token."))
+        lbl = QLabel(ui_text("hfwin.token.ask", id=repo_id))
         lbl.setWordWrap(True)
         layout.addWidget(lbl)
         
@@ -218,7 +218,7 @@ class AskTokenDialog(QDialog):
         layout.addWidget(self.token_input)
         
         # Checkbox to save token
-        self.chk_save = QCheckBox(tr("chk.save_token", "Save the token in the encrypted credential vault"))
+        self.chk_save = QCheckBox(ui_text("hfwin.token.save"))
         layout.addWidget(self.chk_save)
         
         # Try to pre-fill from secrets if available
@@ -239,7 +239,7 @@ class AskTokenDialog(QDialog):
     def validate(self):
         t = self.token_input.text().strip()
         if not t:
-            QMessageBox.warning(self, "Error", tr("dlg.token.err_empty", "Token cannot be empty!"))
+            QMessageBox.warning(self, ui_text("hfwin.error"), ui_text("dlg.token.err_empty"))
             return
         
         self.token = t
@@ -253,12 +253,12 @@ class AskTokenDialog(QDialog):
 class FileSelectionDialog(QDialog):
     def __init__(self, repo_id, files, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Browse: {repo_id}")
+        self.setWindowTitle(ui_text("hfwin.browse", id=repo_id))
         self.resize(600, 450)
         self.selected_file = None
         
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(tr("hf.files_available", "Available Files:")))
+        layout.addWidget(QLabel(ui_text("hfwin.files")))
         
         self.list_widget = QListWidget()
         # Prioritize GGUF/Bin files
@@ -270,7 +270,7 @@ class FileSelectionDialog(QDialog):
         
         layout.addWidget(self.list_widget)
         
-        btn = QPushButton(tr("hf.download_selected", "Download Selected"))
+        btn = QPushButton(ui_text("hfwin.download"))
         btn.clicked.connect(self.accept_selection)
         btn.setStyleSheet("background-color: #2196F3; color: white; font-weight: bold;")
         layout.addWidget(btn)
@@ -288,7 +288,7 @@ class HuggingFaceWindow(QMainWindow):
         super().__init__(parent)
         self.framework_manager = framework_manager
         self.model_manager = framework_manager.model_manager
-        self.setWindowTitle("Hugging Face Model Hub")
+        self.setWindowTitle(ui_text("hfwin.title"))
         self.resize(1000, 700)
         self.all_results = []
         self.worker = self.list_worker = self.dl_worker = None
@@ -303,20 +303,20 @@ class HuggingFaceWindow(QMainWindow):
         # Search Bar
         hbox = QHBoxLayout()
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search models (e.g. 'llama-3', 'mistral', 'gemma')...")
+        self.search_edit.setPlaceholderText(ui_text("hfwin.search.hint"))
         self.search_edit.returnPressed.connect(self.start_search)
         hbox.addWidget(self.search_edit)
         
-        self.search_btn = QPushButton(tr("btn.search", "Search"))
+        self.search_btn = QPushButton(ui_text("hfwin.search"))
         self.search_btn.clicked.connect(self.start_search)
         hbox.addWidget(self.search_btn)
         layout.addLayout(hbox)
         
         # Filter
         filter_box = QHBoxLayout()
-        filter_box.addWidget(QLabel("Filter:"))
+        filter_box.addWidget(QLabel(ui_text("hfwin.filter")))
         self.filter_combo = QComboBox()
-        self.filter_combo.addItems(["All Models", "Free Models Only", "Gated Models Only"])
+        self.filter_combo.addItems([ui_text(f"hfwin.filter.{f}") for f in ("all", "free", "gated")])
         self.filter_combo.currentIndexChanged.connect(self.apply_filter)
         filter_box.addWidget(self.filter_combo)
         filter_box.addStretch()
@@ -329,7 +329,8 @@ class HuggingFaceWindow(QMainWindow):
 
         # Table
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Model ID", "Downloads", "Likes", "Access"])
+        self.table.setHorizontalHeaderLabels(
+            [ui_text(f"hfwin.col.{c}") for c in ("id", "downloads", "likes", "access")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -337,7 +338,7 @@ class HuggingFaceWindow(QMainWindow):
         self.table.setStyleSheet("QTableWidget { background-color: #1e1e1e; color: #eee; gridline-color: #333; } QHeaderView::section { background-color: #333; color: white; }")
         layout.addWidget(self.table)
         
-        self.status_label = QLabel(tr("status.ready", "Ready."))
+        self.status_label = QLabel(ui_text("hfwin.ready"))
         status_row = QHBoxLayout()
         status_row.addWidget(self.status_label, 1)
         self.stop_btn = QPushButton(ui_text("hf.stop", self.lang))
@@ -374,7 +375,7 @@ class HuggingFaceWindow(QMainWindow):
         if self._refused_offline():
             return
 
-        self.status_label.setText("Searching Hugging Face...")
+        self.status_label.setText(ui_text("hfwin.searching"))
         self.search_btn.setEnabled(False)
         self.table.setRowCount(0)
 
@@ -386,11 +387,11 @@ class HuggingFaceWindow(QMainWindow):
     def on_search_finished(self, results):
         self.all_results = results
         self.apply_filter()
-        self.status_label.setText(f"Found {len(results)} models")
+        self.status_label.setText(ui_text("hfwin.found", n=len(results)))
         self.search_btn.setEnabled(True)
 
     def on_search_error(self, err):
-        self.status_label.setText(f"Error: {err}")
+        self.status_label.setText(ui_text("hfwin.error.why", reason=err))
         self.search_btn.setEnabled(True)
         
     def apply_filter(self):
@@ -414,11 +415,11 @@ class HuggingFaceWindow(QMainWindow):
             self.table.setItem(row, 2, QTableWidgetItem(str(m["likes"])))
             
             gated = m.get("gated", False)
-            status_text = "🔒 Gated" if gated else "✅ Free"
+            status_text = ui_text("hfwin.gated") if gated else ui_text("hfwin.free")
             item = QTableWidgetItem(status_text)
             if gated:
                 item.setForeground(QColor("#FFA500")) # Orange
-                item.setToolTip("Authentication required.")
+                item.setToolTip(ui_text("hfwin.gated.tip"))
             else:
                 item.setForeground(QColor("#4CAF50")) # Green
             
@@ -426,7 +427,7 @@ class HuggingFaceWindow(QMainWindow):
 
     def on_download_request(self, row, col):
         if _running(self.list_worker, self.dl_worker):
-            self.status_label.setText("Please wait: a file list or a download is still running.")
+            self.status_label.setText(ui_text("hfwin.wait"))
             return
         if self._busy():
             self.status_label.setText(self._t("hf.busy"))
@@ -449,31 +450,32 @@ class HuggingFaceWindow(QMainWindow):
                 return # Cancelled
         
         # Licence check (Ethics Gate) and file list in a worker thread; the warning follows in show_file_selection
-        self.status_label.setText(f"Checking the licence and listing files for {model_id}...")
+        self.status_label.setText(ui_text("hfwin.checking", id=model_id))
         self.list_worker = FileListWorker(self.model_manager, model_id, token, lang=self.lang)
         self.list_worker.listed.connect(
             lambda licence, files: self.show_file_selection(model_id, files, token, licence))
-        self.list_worker.error.connect(lambda e: QMessageBox.critical(self, "Error", str(e)))
+        self.list_worker.error.connect(lambda e: QMessageBox.critical(self, ui_text("hfwin.error"), str(e)))
         self.list_worker.start()
 
     def show_file_selection(self, model_id, files, token, licence=None):
         if licence and licence.get("is_restrictive"):
-            box = QMessageBox(QMessageBox.Icon.Warning, "License Warning",
-                              f"{licence.get('message', '')}\nContinue anyway?", QMessageBox.StandardButton.Yes
+            box = QMessageBox(QMessageBox.Icon.Warning, ui_text("hfwin.licence.title"),
+                              ui_text("hfwin.licence.ask",
+                                      text=licence.get('message', '')), QMessageBox.StandardButton.Yes
                               | QMessageBox.StandardButton.No, self)
             box.setTextFormat(Qt.TextFormat.PlainText)  # the licence name comes from the model card
             if box.exec() != QMessageBox.StandardButton.Yes:
-                self.status_label.setText("Ready.")
+                self.status_label.setText(ui_text("hfwin.ready"))
                 return
-        self.status_label.setText("Select file to download...")
+        self.status_label.setText(ui_text("hfwin.choose_file"))
         dlg = FileSelectionDialog(model_id, files, self)
         if dlg.exec() and dlg.selected_file:
             self.download_file(model_id, dlg.selected_file, token)
         else:
-            self.status_label.setText("Ready.")
+            self.status_label.setText(ui_text("hfwin.ready"))
 
     def download_file(self, model_id, filename, token):
-        self.status_label.setText(f"Downloading {filename}...")
+        self.status_label.setText(ui_text("hfwin.downloading", name=filename))
 
         self.dl_worker = DownloadWorker(self.model_manager, model_id, filename, token, lang=self.lang)
         self.dl_worker.downloaded.connect(lambda p: self._on_download_success(p))
@@ -491,8 +493,8 @@ class HuggingFaceWindow(QMainWindow):
 
     def _on_download_error(self, text):
         self.stop_btn.setVisible(False)
-        self.status_label.setText(tr("status.ready", "Ready."))
-        QMessageBox.critical(self, "Error", f"Download failed:\n{text}")
+        self.status_label.setText(ui_text("hfwin.ready"))
+        QMessageBox.critical(self, ui_text("hfwin.error"), ui_text("hfwin.failed", reason=text))
 
     def _on_download_stopped(self, text):
         self.stop_btn.setVisible(False)
@@ -500,8 +502,8 @@ class HuggingFaceWindow(QMainWindow):
 
     def _on_download_success(self, path):
         self.stop_btn.setVisible(False)
-        self.status_label.setText("Download complete.")
-        QMessageBox.information(self, "Success", f"Model saved to:\n{path}")
+        self.status_label.setText(ui_text("hfwin.done"))
+        QMessageBox.information(self, ui_text("hfwin.success"), ui_text("hfwin.saved", path=path))
 
     def stop_running(self):
         """The Stop button: ends the running download or take-over between two chunks."""
@@ -537,7 +539,7 @@ class HuggingFaceWindow(QMainWindow):
             if plan is not None:
                 self._offer_removal(plan)
                 return
-            self.status_label.setText(tr("status.ready", "Ready."))
+            self.status_label.setText(ui_text("hfwin.ready"))
             self._box("information", self._t("hf.takeover.none"))
             return
         shown = 15
@@ -550,7 +552,7 @@ class HuggingFaceWindow(QMainWindow):
                            buttons=QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                            default=QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
-            self.status_label.setText(tr("status.ready", "Ready."))
+            self.status_label.setText(ui_text("hfwin.ready"))
             return
         self._offered = len(new)
         self.takeover_worker = TakeOverWorker(self.model_manager, new, lang=self.lang)
@@ -566,7 +568,7 @@ class HuggingFaceWindow(QMainWindow):
     def _taken_over(self, result, plan):
         from orchestrator.utils.sizes import format_size
         self.stop_btn.setVisible(False)
-        self.status_label.setText(tr("status.ready", "Ready."))
+        self.status_label.setText(ui_text("hfwin.ready"))
         lines = [self._t("hf.takeover.result", copied=len(result.copied), total=self._offered,
                          size=format_size(result.bytes_copied, self.lang))]
         if result.stopped:
@@ -579,7 +581,7 @@ class HuggingFaceWindow(QMainWindow):
 
     def _take_over_failed(self, text):
         self.stop_btn.setVisible(False)
-        self.status_label.setText(tr("status.ready", "Ready."))
+        self.status_label.setText(ui_text("hfwin.ready"))
         self._box("warning", self._t("hf.takeover.failed", reason=text))
 
     def _offer_removal(self, plan):
@@ -587,7 +589,7 @@ class HuggingFaceWindow(QMainWindow):
         from orchestrator.gui.deletion_dialog import ask_deletion
         accepted = ask_deletion(self, plan, title=self._t("hf.takeover.remove_title"), lang=self.lang)
         if accepted is None:
-            self.status_label.setText(tr("status.ready", "Ready."))
+            self.status_label.setText(ui_text("hfwin.ready"))
             return
         trash = None
         if accepted.mode == "trash":
@@ -608,5 +610,5 @@ class HuggingFaceWindow(QMainWindow):
         lines = [self._t(key, name=one_line(n)) for n in result.done]
         from orchestrator.Core.deletion import kept_lines
         lines += [one_line(line) for line in kept_lines(result, self.lang)]   # with every path that stayed
-        self.status_label.setText(tr("status.ready", "Ready."))
+        self.status_label.setText(ui_text("hfwin.ready"))
         self._box("information", "\n".join(lines))

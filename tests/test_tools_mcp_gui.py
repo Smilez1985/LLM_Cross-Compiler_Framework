@@ -389,7 +389,7 @@ def test_adding_a_folder_asks_what_it_holds(qapp, tmp_path, monkeypatch):
     try:
         dialog.add_button.click()
         assert offered == [["Model or dataset files (any)", "Model files (model)", "Dataset files (dataset)"]]
-        assert "Kind: model" in asked[0]
+        assert "Kind: Model files (model)" in asked[0]   # in the words the person just chose
         assert [(e["label"], e["kind"]) for e in FolderStore(tmp_path / "state").load()] == [("mine", "model")]
         assert fw.tool_registry.audit.entries(1)[0]["actor"] == "gui"
     finally:

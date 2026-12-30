@@ -4898,6 +4898,12 @@ dem Exit-Status. Ein verdecktes Feld wird geleert, sobald du auf **Ja** klickst,
 kann sie sehen, ausfüllen oder drücken. Auf der Kommandozeile gibt es keine solche Frage: Derselbe Schritt wird als
 „Next: ...: llmcf ...“ gedruckt, und du tippst ihn.
 
+**Fenster in deiner Sprache:** Jedes Fenster, seine Meldungen, seine Dateidialoge und die Statusleiste sind in der
+Sprache, die du gewählt hast. Begriffe, die überall verstanden werden (Build, Target, Token, die Namen von Formaten und
+Lizenzen), bleiben, wie sie sind, ebenso die eigenen Worte eines Servers oder Werkzeugs. Einige Sätze, die aus dem Kern
+des Frameworks kommen, sind noch englisch: die Gründe einer abgelehnten Anmeldung, der Plan des Experten und was eine
+Dauerfreigabe umfasst.
+
 **Fehler in deiner Sprache:** Ein Fehler erscheint mit einer verständlichen Zusammenfassung in deiner Sprache, dem
 nächsten Schritt und dem englischen technischen Detail zum Aufklappen und Kopieren (Ditto liest das englische Detail
 und erklärt es dir auf Deutsch).

@@ -76,7 +76,7 @@ class SSHConnectDialog(QDialog):
     """Simple Dialog to get SSH Credentials. recent: devices used before (newest first)."""
     def __init__(self, parent=None, recent=()):
         super().__init__(parent)
-        self.setWindowTitle("Remote Hardware Probe (SSH)")
+        self.setWindowTitle(ui_text("builder.ssh.title"))
         self.setFixedWidth(300)
         
         layout = QFormLayout(self)
@@ -90,10 +90,10 @@ class SSHConnectDialog(QDialog):
         self.pass_input = QLineEdit()
         self.pass_input.setEchoMode(QLineEdit.EchoMode.Password)
         
-        layout.addRow("Target IP:", self.ip_input)
-        layout.addRow("Username:", self.user_input)
-        self.pass_input.setPlaceholderText("first connection only - never stored")
-        layout.addRow("Password:", self.pass_input)
+        layout.addRow(ui_text("builder.ssh.address"), self.ip_input)
+        layout.addRow(ui_text("builder.ssh.user"), self.user_input)
+        self.pass_input.setPlaceholderText(ui_text("builder.ssh.password.hint"))
+        layout.addRow(ui_text("builder.ssh.password"), self.pass_input)
         self._add_port_and_label(layout)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -226,15 +226,14 @@ class SSHProbeWorker(QThread):
     def run(self):
         password, self.password = self.password, None   # used once for this scan, never kept
         if not PARAMIKO_AVAILABLE:
-            self.scanned.emit(False, "Paramiko library missing. Cannot use SSH.", "")
+            self.scanned.emit(False, ui_text("builder.ssh.no_paramiko"), "")
             return
         from orchestrator.remote import reasons
         from orchestrator.remote.address import valid_host
         from orchestrator.remote.text import wait_lines
         from orchestrator.runtime.scan_steps import DeviceScanError, scan_device
         if not valid_host(self.ip):
-            self.scanned.emit(False, "Enter a host name or an IP address (an IPv6 address without brackets, e.g. "
-                                      "fe80::1).", "")
+            self.scanned.emit(False, ui_text("builder.ssh.bad_address"), "")
             return
         # valid_host() allows no path separators, so the name stays inside result_dir.
         local_output = self.result_dir / f"target_hardware_config_{self.ip.replace(':', '_')}.txt"
@@ -261,7 +260,7 @@ class SSHProbeWorker(QThread):
             self.scanned.emit(False, text, "")
             return
         except Exception as e:
-            self.scanned.emit(False, f"SSH Error: {e}", "")
+            self.scanned.emit(False, ui_text("builder.ssh.error", reason=e), "")
             return
         tool = ui_text(f"deploy.remote.tool.{'python' if scan.tool == 'python' else 'sh'}")
         lines = [ui_text("deploy.remote.done", address=self.ip, tool=tool, device_id=scan.device_id)]
@@ -353,7 +352,7 @@ class AIOptimizerWorker(QThread):
         
     def run(self):
         if not self.ditto:
-            self.recommended.emit(False, {}, "Ditto Manager not initialized.")
+            self.recommended.emit(False, {}, ui_text("builder.ai.not_ready"))
             return
         from orchestrator.Core.ditto_manager import DittoError
         try:
@@ -373,7 +372,7 @@ class AIOptimizerWorker(QThread):
         except DittoError as e:
             self.recommended.emit(False, {}, str(e))
         except Exception as e:
-            self.recommended.emit(False, {}, f"AI Error: {e}")
+            self.recommended.emit(False, {}, ui_text("builder.ai.error", reason=e))
 
 # --- WIDGETS ---
 
@@ -388,7 +387,7 @@ class SpriteAnimationWidget(QLabel):
         if image_path.exists():
             self.sprite_sheet = QPixmap(str(image_path))
         else:
-            self.setText("IMG MISSING")
+            self.setText(ui_text("builder.no_image"))
             self.sprite_sheet = QPixmap(1,1) 
         self.total_width = self.sprite_sheet.width()
         self.frame_width = self.total_width // frame_count if frame_count > 0 else 1
@@ -432,6 +431,9 @@ class BuilderTab(QWidget):
 
         self.assets_dir = self.app_root / "assets"
         self._recipe = None  # community recipe the settings were filled from (apply_recipe)
+        # `build start --no-dataset`: offered while the setting default_calibration_dataset names a file. The entry is
+        # recognised by its text, so the text stays the one the tab was built with, also when the language changes.
+        self.NO_OWN_DATASET = ui_text("builder.dataset.none")
         self._init_ui()
         
     def _init_ui(self):
@@ -441,15 +443,15 @@ class BuilderTab(QWidget):
         left_col = QVBoxLayout()
         
         # 1. SOURCE
-        src_group = QGroupBox("1. Source Model")
+        src_group = QGroupBox(ui_text("builder.source"))
         src_layout = QFormLayout()
         
         self.model_input = QComboBox()
         self.model_input.setObjectName("combo_builder_model")
         self.model_input.setEditable(True)
         self.model_input.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.model_input.setPlaceholderText("HuggingFace ID or Path")
-        editable_field(self.model_input).setPlaceholderText("HuggingFace ID or Path")
+        self.model_input.setPlaceholderText(ui_text("builder.model.hint"))
+        editable_field(self.model_input).setPlaceholderText(ui_text("builder.model.hint"))
         recent = self._recent("model")
         fill_recent(self.model_input, recent + MODEL_SUGGESTIONS, text=recent[0] if recent else "")
         
@@ -461,12 +463,12 @@ class BuilderTab(QWidget):
         row_model.addWidget(self.model_input)
         row_model.addWidget(browse_btn)
         
-        src_layout.addRow("Model:", row_model)
+        src_layout.addRow(ui_text("builder.model"), row_model)
         src_group.setLayout(src_layout)
         left_col.addWidget(src_group)
         
         # 2. TARGET
-        tgt_group = QGroupBox("2. Target Hardware")
+        tgt_group = QGroupBox(ui_text("builder.target"))
         tgt_layout = QVBoxLayout()
         
         self.target_combo = QComboBox()
@@ -474,7 +476,7 @@ class BuilderTab(QWidget):
         self._refresh_targets()
         
         h_layout = QHBoxLayout()
-        h_layout.addWidget(QLabel("Profile:"))
+        h_layout.addWidget(QLabel(ui_text("builder.profile")))
         h_layout.addWidget(self.target_combo, 1)
         # Every target with its ID, boards, formats and support level, and the check of the selected one (the CLI's
         # `targets list` and `targets validate`)
@@ -537,13 +539,13 @@ class BuilderTab(QWidget):
         left_col.addWidget(tgt_group)
         
         # 3. AI OPTIMIZER
-        ai_group = QGroupBox("3. AI Optimization (Ditto)")
+        ai_group = QGroupBox(ui_text("builder.ai"))
         ai_layout = QVBoxLayout()
         # Ditto's switch for the Builder (gui/ditto_switch.py): follows the main switch, can turn Ditto off here alone;
         # hidden while Ditto is not set up (then Ask Ditto for Config says how to set it up)
         self.chk_ai = SwitchBox(self.framework, "builder")
-        self.chk_rag = QCheckBox("Use RAG Knowledge Base")
-        self.btn_optimize = QPushButton("✨ Ask Ditto for Config")
+        self.chk_rag = QCheckBox(ui_text("builder.ai.knowledge"))
+        self.btn_optimize = QPushButton(ui_text("builder.ai.ask"))
         self.btn_optimize.clicked.connect(self._run_ai_optimizer)
         self.chk_ai.applied.connect(self._apply_ditto_switch)
         ai_layout.addWidget(self.chk_ai)
@@ -557,7 +559,7 @@ class BuilderTab(QWidget):
         self._apply_ditto_switch()
         
         # 4. BUILD CONFIG
-        build_group = QGroupBox("4. Build Configuration")
+        build_group = QGroupBox(ui_text("builder.config"))
         build_layout = QFormLayout()
         self.format_combo = QComboBox()
         self.format_combo.setObjectName("combo_builder_format")
@@ -571,7 +573,7 @@ class BuilderTab(QWidget):
         self.quant_combo.activated.connect(self._mark_quant_user_set)
         editable_field(self.quant_combo).textEdited.connect(self._mark_quant_user_set)
         # Empty: the board's default type, or for a target without capabilities its scripts' own default.
-        editable_field(self.quant_combo).setPlaceholderText("default")
+        editable_field(self.quant_combo).setPlaceholderText(ui_text("builder.word.default"))
         # Filled from the selected target's capabilities (_apply_target_capabilities).
         self.board_combo = QComboBox()
         self.board_combo.setObjectName("combo_builder_board")
@@ -619,18 +621,15 @@ class BuilderTab(QWidget):
         for name in PRIORITIES:
             self.priority_combo.addItem(ui_text(f"bld.builder.priority.{name.lower()}"), name)
         self.priority_combo.setToolTip(plain_tooltip(ui_text("bld.builder.priority.tip")))
-        self.chk_gpu = QCheckBox("Use Host GPU for Build Process")
+        self.chk_gpu = QCheckBox(ui_text("builder.gpu"))
         self.chk_gpu.setObjectName("chk_builder_gpu")
         if platform.system() == "Linux": self.chk_gpu.setChecked(True)
         
         # Calibration: the dataset is used by every format (GGUF imatrix, RKLLM calibration, RKNN INT8);
         # the importance matrix itself exists only for GGUF.
-        self.chk_imatrix = QCheckBox("Importance matrix (IMatrix, GGUF)")
+        self.chk_imatrix = QCheckBox(ui_text("builder.imatrix"))
         self.chk_imatrix.setObjectName("chk_builder_imatrix")
-        self.chk_imatrix.setToolTip("Computes an importance matrix from the calibration dataset to improve "
-                                    "low-bit GGUF quantization (required for IQ1/IQ2 types). Ticked by default "
-                                    "for GGUF types below 5 bits per weight (setting default_enable_imatrix); "
-                                    "once you change it, your choice stays.")
+        self.chk_imatrix.setToolTip(ui_text("builder.imatrix.tip"))
         # The default follows format and quantization until the person (or a form fill) changes the box.
         self._imatrix_user_set = False
         self._imatrix_by_default = False
@@ -642,11 +641,11 @@ class BuilderTab(QWidget):
         self.dataset_combo.setEditable(True)
         self.dataset_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         editable_field(self.dataset_combo).setPlaceholderText(self._dataset_placeholder())
-        self.dataset_combo.setAccessibleName("Calibration dataset")
+        self.dataset_combo.setAccessibleName(ui_text("builder.dataset"))
         fill_recent(self.dataset_combo, self._recent("dataset"), text="")
         self.btn_dataset = QPushButton("...")
         self.btn_dataset.setFixedWidth(40)
-        self.btn_dataset.setAccessibleName("Browse for a calibration dataset")
+        self.btn_dataset.setAccessibleName(ui_text("builder.dataset.browse"))
         self.btn_dataset.clicked.connect(self._browse_dataset)
         
         row_dataset = QHBoxLayout()
@@ -676,18 +675,18 @@ class BuilderTab(QWidget):
         self.txt_tensor_types.editingFinished.connect(self._schedule_memory_estimate)
 
         # Technical terms explained on mouse-over (F1 on the field), with a link to the page that explains them
-        self.lbl_format = term_label("Format:", "model_format", buddy=self.format_combo)
+        self.lbl_format = term_label(ui_text("builder.format"), "model_format", buddy=self.format_combo)
         self.lbl_format.setObjectName("lbl_builder_format")
-        self.lbl_quant = term_label("Quantization:", "quantization", buddy=self.quant_combo)
+        self.lbl_quant = term_label(ui_text("builder.quant"), "quantization", buddy=self.quant_combo)
         self.lbl_quant.setObjectName("lbl_builder_quantization")
         build_layout.addRow(self.lbl_format, self.format_combo)
-        build_layout.addRow("Board:", self.board_combo)
+        build_layout.addRow(ui_text("builder.board"), self.board_combo)
         build_layout.addRow("", self.lbl_board_profile)
         build_layout.addRow(self.lbl_quant, self.quant_combo)
         build_layout.addRow("", self.lbl_memory_estimate)
-        build_layout.addRow("Optimization:", self.opt_combo)
+        build_layout.addRow(ui_text("builder.optimization"), self.opt_combo)
         build_layout.addRow(ui_text("bld.builder.priority"), self.priority_combo)
-        build_layout.addRow("Calibration:", row_dataset)
+        build_layout.addRow(ui_text("builder.calibration"), row_dataset)
         build_layout.addRow(ui_text("bld.large.imatrix") + ":", row_imatrix)
         build_layout.addRow(ui_text("bld.large.tensor") + ":", self.txt_tensor_types)
         build_layout.addRow("", self.lbl_resources)
@@ -721,11 +720,10 @@ class BuilderTab(QWidget):
         self.btn_start.clicked.connect(self._submit_build)
         left_col.addWidget(self.btn_start)
         # Cancels the build this tab started (through the build service); enabled only while it runs.
-        self.btn_cancel = QPushButton("Cancel Build")
+        self.btn_cancel = QPushButton(ui_text("builder.cancel"))
         self.btn_cancel.setObjectName("btn_builder_cancel")
         self.btn_cancel.setEnabled(False)
-        self.btn_cancel.setToolTip("Stops the running build and its container; nothing is written to the output "
-                                   "folder.")
+        self.btn_cancel.setToolTip(ui_text("builder.cancel.tip"))
         self.btn_cancel.clicked.connect(self._cancel_build)
         left_col.addWidget(self.btn_cancel)
         self._active_request = None
@@ -749,7 +747,7 @@ class BuilderTab(QWidget):
         av_layout.addWidget(self.avatar_stack)
         av_layout.addStretch()
         right_col.addWidget(av_container)
-        right_col.addWidget(QLabel("Builder Log:"))
+        right_col.addWidget(QLabel(ui_text("builder.log")))
         # Plain text: build output, Ditto's answers and names from community packs never render as HTML.
         self.log_area = QPlainTextEdit()
         self.log_area.setReadOnly(True)
@@ -878,7 +876,8 @@ class BuilderTab(QWidget):
         from PySide6.QtWidgets import QInputDialog
         from orchestrator.gui.plain import plain_box
         from orchestrator.runtime.scan_steps import import_probe, label_problem
-        path, _ = QFileDialog.getOpenFileName(self, "Import Hardware Config", "", "Config Files (*.txt);;All Files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, ui_text("builder.import.title"), "",
+                                              ui_text("builder.import.filter"))
         if not path:
             return
         text, ok = QInputDialog.getText(self, ui_text("deploy.import.label_title"), ui_text("deploy.import.label_text"))
@@ -889,7 +888,7 @@ class BuilderTab(QWidget):
         if label_problem(label):
             plain_box(self, "warning", ui_text("deploy.import.label_title"), ui_text("deploy.label.bad"))
             return
-        self._log(f"Importing config from {path}...")
+        self._log(ui_text("builder.import.reading", path=path))
         # A copy in the probe store (validated, no host name): AI clients and Ditto name it by its id (design T5).
         try:
             from orchestrator.runtime.probe_service import HardwareProbes
@@ -1029,19 +1028,19 @@ class BuilderTab(QWidget):
         self.scan_btn.setEnabled(True)
         self.scan_cancel_btn.setVisible(False)
         if success:
-            self._log(f"Scan finished: {msg}")
+            self._log(ui_text("builder.scan.done", text=msg))
             self._probe_id = getattr(getattr(self, "probe_worker", None), "probe_id", None)
             if output_path:
                 self._load_probe_config(Path(output_path))
         else:
             self._set_state("fail")
-            self._log(f"Probe Error: {msg}")
+            self._log(ui_text("builder.scan.failed", reason=msg))
 
     def _load_probe_config(self, config_path: Path):
         """Loads and processes the hardware config file."""
         if not config_path.exists():
             self._set_state("fail")
-            self._log(f"Error: Config file not found at {config_path}")
+            self._log(ui_text("builder.scan.no_file", path=config_path))
             return
             
         tm = self.framework.get_component("target_manager")
@@ -1060,7 +1059,7 @@ class BuilderTab(QWidget):
                     match = None
             
             cpu_model = data.get('CPU_MODEL', 'Unknown')
-            self._log(f"Detected Hardware: {cpu_model}")
+            self._log(ui_text("builder.scan.found", name=cpu_model))
             from orchestrator.runtime.probe_service import access_line as probe_access_line
             access_line = probe_access_line(profile)   # SSH server, sudo, ssh-keygen, init, packages (probe 3.3.0)
             if access_line:
@@ -1073,13 +1072,13 @@ class BuilderTab(QWidget):
                 elif idx >= 0:
                     self.target_combo.setCurrentIndex(idx)
                     self._set_state("success")
-                    self._log(f"✅ Auto-Selected Profile: {match}")
+                    self._log(ui_text("builder.scan.selected", name=match))
                 else:
-                    self._log(f"⚠️ Matched ID {match} but not in list.")
+                    self._log(ui_text("builder.scan.not_listed", id=match))
                 after_probe(self, profile, match if idx >= 0 else None)
             else:
                 self._set_state("default")
-                self._log("No matching profile found in database.")
+                self._log(ui_text("builder.scan.no_match"))
                 after_probe(self, profile, None)
             # The probe drives the formats and the build of the target it fits only (a scan of this PC fits no
             # Rockchip board: the build service would refuse it for one, and its NPU is not the board's)
@@ -1287,11 +1286,7 @@ class BuilderTab(QWidget):
         self._show_board_profile(profile, data, board)
         self._update_calibration_options()
 
-    DATASET_HINTS = {
-        "gguf": "Plain text; used to compute the importance matrix.",
-        "rkllm": "Plain text (one sample per paragraph) or an RKLLM JSON dataset; improves NPU quantization.",
-        "rknn": "Text file listing sample inputs (paths relative to the list file); required for i8.",
-    }
+    DATASET_HINTS = {fmt: f"builder.dataset.{fmt}" for fmt in ("gguf", "rkllm", "rknn")}   # the texts' keys
 
     def _update_calibration_options(self):
         if not hasattr(self, "chk_imatrix"):
@@ -1306,15 +1301,13 @@ class BuilderTab(QWidget):
         elif not self._imatrix_user_set:
             self._set_imatrix_default(self._imatrix_default(fmt, cap))
         uses_dataset = cap is None or cap.dataset != "none" or cap.imatrix
-        hint = self.DATASET_HINTS.get(fmt, cap.notes if cap and cap.notes else "")
+        hint = (ui_text(self.DATASET_HINTS[fmt]) if fmt in self.DATASET_HINTS
+                else cap.notes if cap and cap.notes else "")
         for widget in (self.dataset_combo, self.btn_dataset):
             widget.setEnabled(uses_dataset)
             widget.setToolTip(hint)
         editable_field(self.dataset_combo).setPlaceholderText(self._dataset_placeholder())
         self._sync_no_dataset_item()
-
-    # `build start --no-dataset`: offered while the setting default_calibration_dataset names a file
-    NO_OWN_DATASET = "(no dataset of your own: the shipped text)"
 
     def _sync_no_dataset_item(self) -> None:
         from orchestrator.Core.build_defaults import dataset_setting
@@ -1366,8 +1359,8 @@ class BuilderTab(QWidget):
         name = dataset_setting(config)
         if name:
             from orchestrator.utils.any_path import last_part
-            return f"Calibration dataset (default: {last_part(name)})"
-        return "Calibration dataset (default: the shipped text)"
+            return ui_text("builder.dataset.default", name=last_part(name))
+        return ui_text("builder.dataset.default_shipped")
 
     @property
     def dataset_path(self):
@@ -1506,7 +1499,7 @@ class BuilderTab(QWidget):
     def _log_context_menu(self, pos):
         menu = self.log_area.createStandardContextMenu()
         menu.addSeparator()
-        menu.addAction("Export a finished build for the community...", self._export_build_for_community)
+        menu.addAction(ui_text("builder.export.title"), self._export_build_for_community)
         menu.exec(self.log_area.mapToGlobal(pos))
 
     def _export_build_for_community(self):
@@ -1516,8 +1509,8 @@ class BuilderTab(QWidget):
         start = get_cfg("output_dir", "output")
         if hasattr(self.framework, "resolve_path"):
             start = self.framework.resolve_path(start)
-        path, _ = QFileDialog.getOpenFileName(self, "Choose the build_info.json of a finished build", str(start),
-                                              "Build manifest (build_info.json)")
+        path, _ = QFileDialog.getOpenFileName(self, ui_text("builder.export.choose"), str(start),
+                                              ui_text("builder.export.filter"))
         if path:
             CommunityExportDialog(self.framework, "recipe", path, self).exec()
 
@@ -1529,8 +1522,8 @@ class BuilderTab(QWidget):
         idx = next((i for i in range(self.target_combo.count())
                     if str(self.target_combo.itemData(i)).casefold() == recipe.target.id.casefold()), -1)
         if idx < 0:
-            QMessageBox.warning(self, "Recipe", f"Target {recipe.target.id} is not installed; install it from the "
-                                                "Community Hub first.")
+            QMessageBox.warning(self, ui_text("builder.recipe.title"),
+                                ui_text("builder.recipe.no_target", id=recipe.target.id))
             return
         self._recipe = recipe
         self.model_input.setCurrentText(recipe.model.repo)
@@ -1557,40 +1550,38 @@ class BuilderTab(QWidget):
                 chosen.append("optimization")
         # The recipe the person chose to build: its values are the person's (an AI never overwrites them)
         self.gui_form.person_chose(chosen)
-        self._log(f"Recipe {recipe.id} by {recipe.author}: {recipe.model.repo} at commit "
-                  f"{recipe.model.revision[:12]}, context length "
-                  f"{recipe.options.max_context_length or 'the target default'}, model licence "
-                  f"{recipe.model.license}, optimization level "
-                  + (f"{level} (the recipe's)" if level else "not named (the board profile's)")
-                  + ". Model, format, board, quantization, importance matrix, calibration file and optimization level "
-                  "are yours to change; the target is the recipe's.")
+        self._log(ui_text("builder.recipe.filled", id=recipe.id, author=recipe.author, model=recipe.model.repo,
+                          commit=recipe.model.revision[:12], licence=recipe.model.license,
+                          context=recipe.options.max_context_length or ui_text("builder.recipe.context_default"),
+                          level=(ui_text("builder.recipe.level", level=level) if level
+                                 else ui_text("builder.recipe.level_none"))))
         if recipe.options.dataset:
-            self._log(f"The recipe was calibrated with {recipe.options.dataset.name} (sha256 "
-                      f"{recipe.options.dataset.sha256[:16]}...); choose that file to build with it, or a file of "
-                      "your own.")
+            self._log(ui_text("builder.recipe.calibrated", name=recipe.options.dataset.name,
+                              digest=recipe.options.dataset.sha256[:16]))
         from orchestrator.Core.build_service import BuildService
         service = self._build_service() or BuildService(self.framework)
         for line in BuildService.recipe_reference_lines(recipe):
-            self._log(f"Recipe reference: {line}")
+            self._log(ui_text("builder.recipe.reference", text=line))
         note_of = getattr(service, "recipe_target_note", None)
         note = note_of(recipe) if callable(note_of) else ""
         if note:
             self._log(note)
 
     def _browse_model(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Select Model", "", "Models (*.bin *.gguf *.safetensors);;All Files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, ui_text("builder.model.choose"), "",
+                                              ui_text("builder.model.filter"))
         if path:
             self.model_input.setEditText(path)
             self.gui_form.person_edited("model")  # the person's pick: never overwritten by an AI
 
     def _browse_dataset(self):
         """NEW: Browse for custom calibration dataset"""
-        path, _ = QFileDialog.getOpenFileName(self, "Select Calibration Dataset", "",
-                                              "Datasets (*.txt *.json);;All Files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, ui_text("builder.dataset.choose"), "",
+                                              ui_text("builder.dataset.filter"))
         if path:
             self.dataset_path = path
             self.gui_form.person_edited("dataset")
-            self._log(f"Selected Dataset: {Path(path).name}")
+            self._log(ui_text("builder.dataset.selected", name=Path(path).name))
 
     def _ditto_off(self) -> str:
         """Why Ditto does not act in the Builder now ("" when it may): its switch or the main switch is off."""
@@ -1623,11 +1614,11 @@ class BuilderTab(QWidget):
             return
         ditto = self.framework.get_component("ditto_manager")
         if not ditto:
-            QMessageBox.critical(self, "Error", "Ditto Manager not loaded.")
+            QMessageBox.critical(self, ui_text("builder.error"), ui_text("builder.ai.not_loaded"))
             return
             
         self._set_state("think")
-        self._log("Asking Ditto for optimal settings...")
+        self._log(ui_text("builder.ai.asking"))
         self.btn_optimize.setEnabled(False)
         self.pilot_alternatives.hide_alternatives()
         
@@ -1664,7 +1655,7 @@ class BuilderTab(QWidget):
             return
         if success:
             self._set_state("success")
-            self._log(f"Ditto Recommendation:\n{msg}")
+            self._log(ui_text("builder.ai.answer", text=msg))
             # the framework's own facts beside Ditto's words: the memory on the board and, when nothing fits, a warning
             for key in ("memory", "warning", "host", "host_warning"):
                 line = config.get(key)
@@ -1677,7 +1668,7 @@ class BuilderTab(QWidget):
                                                           self._selected_board() or "", config["alternatives"])
         else:
             self._set_state("fail")
-            self._log(f"AI Failed: {msg}")
+            self._log(ui_text("builder.ai.failed", reason=msg))
 
     # --- the memory estimate before the build (Core/memory_estimate.py) ---------------------------------------------
 
@@ -1723,7 +1714,7 @@ class BuilderTab(QWidget):
     def _browse_imatrix_file(self):
         from PySide6.QtWidgets import QFileDialog
         path, _ = QFileDialog.getOpenFileName(self, ui_text("bld.large.imatrix.browse"), "",
-                                              "Importance matrix (*.gguf *.dat *.imatrix);;All files (*)")
+                                              ui_text("builder.imatrix.filter"))
         if path:
             self.txt_imatrix_file.setText(path)
 
@@ -1820,7 +1811,7 @@ class BuilderTab(QWidget):
             problems = caps.check_request(self.format_combo.currentData(), board, quant,
                                           dataset=bool(self.dataset_path), imatrix=self.chk_imatrix.isChecked())
             if problems:
-                QMessageBox.warning(self, "Build settings", "\n".join(problems))
+                QMessageBox.warning(self, ui_text("builder.settings"), "\n".join(problems))
                 return
             chip = caps.variant(self._selected_chip())
             if chip is not None:   # a chip without a board of its own: built and recorded as the board it uses
@@ -1833,7 +1824,7 @@ class BuilderTab(QWidget):
              target_fmt = ModelFormat(self.format_combo.currentData())
              opt_lvl = OptimizationLevel[self.opt_combo.currentText()]
         except (KeyError, ValueError):
-             self._log("Error: Invalid enum selection.")
+             self._log(ui_text("builder.bad_choice"))
              return
 
         # Exactly the values checked above are compared with earlier builds and submitted, also when the person
@@ -1908,8 +1899,8 @@ class BuilderTab(QWidget):
                               values["use_gpu"]) if callable(check) else None
         except BuildServiceError as e:
             self._set_state("fail")
-            self._log(f"Submission Error: {e}")
-            QMessageBox.warning(self, "Build settings", "\n".join(getattr(e, "problems", None) or [str(e)]))
+            self._log(ui_text("builder.not_started", reason=e))
+            QMessageBox.warning(self, ui_text("builder.settings"), "\n".join(getattr(e, "problems", None) or [str(e)]))
             return
         for line in preflight.lines() if preflight is not None else []:
             self._log(line)
@@ -1953,17 +1944,17 @@ class BuilderTab(QWidget):
                     options.update(flag_decision=answer[0], remember_flags=answer[1], flag_channel="framework-gui")
                 rid = self._submit(service, values, recipe, options)
             self._set_state("success")
-            self._log(f"Job Submitted! ID: {rid}")
+            self._log(ui_text("builder.started", id=rid))
             self._track_build(rid)
             self._remember_build(values["model"], values["target"], values["board"], values["dataset"])
-            QMessageBox.information(self, "Success", f"Job {rid} started.")
+            QMessageBox.information(self, ui_text("builder.success"), ui_text("builder.started.box", id=rid))
         except BuildServiceError as e:  # refused by the service's checks: nothing was started
             self._set_state("fail")
-            self._log(f"Submission Error: {e}")
-            QMessageBox.warning(self, "Build settings", "\n".join(getattr(e, "problems", None) or [str(e)]))
+            self._log(ui_text("builder.not_started", reason=e))
+            QMessageBox.warning(self, ui_text("builder.settings"), "\n".join(getattr(e, "problems", None) or [str(e)]))
         except Exception as e:
             self._set_state("fail")
-            self._log(f"Submission Error: {e}")
+            self._log(ui_text("builder.not_started", reason=e))
 
     def _preload_ready(self, values) -> bool:
         """Offline mode: the dialog of the build's preload (gui/build_image_window.PreloadDialog). True: go on."""
@@ -2046,25 +2037,27 @@ class BuilderTab(QWidget):
         pins = getattr(service, "recipe_pins", None)
         fmt, board, quant = pins(recipe) if callable(pins) else (recipe.format, recipe.board, recipe.quantization)
         same = lambda a, b: str(a or "").casefold() == str(b or "").casefold()  # noqa: E731
-        changes = [f"{name} {now or 'default'} (recipe: {pin or 'default'})" for name, now, pin in (
+        word = lambda name: ui_text(f"builder.word.{name}")  # noqa: E731
+        changes = [ui_text("builder.recipe.change", name=ui_text(f"builder.recipe.change.{name}"),
+                           now=now or word("default"), pin=pin or word("default")) for name, now, pin in (
             ("model", values["model"], recipe.model.repo), ("format", values["target_fmt"].value, fmt),
             ("board", values["board"], board), ("quantization", values["quant"], quant),
-            ("importance matrix", "yes" if values["use_imatrix"] else "no",
-             "yes" if recipe.options.use_imatrix else "no")) if not same(now, pin)]
+            ("imatrix", word("yes" if values["use_imatrix"] else "no"),
+             word("yes" if recipe.options.use_imatrix else "no"))) if not same(now, pin)]
         if choices.own_dataset_path is not None and (choices.own_dataset_path or recipe.options.dataset is not None):
             own = choices.own_dataset_path
-            changes.append(f"calibration file {Path(own).name if own else 'none'}")
+            changes.append(ui_text("builder.recipe.change.dataset", name=Path(own).name if own else word("none")))
         level_of = getattr(service, "recipe_level", None)   # the level and whether it is the recipe's
         if callable(level_of):
             from orchestrator.Core import recipe_optimization
             level, source, board_level = level_of(recipe, self._service_request(values), choices)
             if recipe_optimization.changed(recipe, level, board_level):
-                changes.append("optimization level " + recipe_optimization.describe(recipe, level, source,
-                                                                                    board_level))
+                changes.append(ui_text("builder.recipe.change.level",
+                                       text=recipe_optimization.describe(recipe, level, source, board_level)))
         if changes:
-            self._log(f"Recipe {recipe.id} with your choices: " + ", ".join(changes) + ".")
+            self._log(ui_text("builder.recipe.changed", id=recipe.id, changes=", ".join(changes)))
         else:
-            self._log(f"Recipe {recipe.id} as it pins it: the result is compared with the recipe's reference.")
+            self._log(ui_text("builder.recipe.as_pinned", id=recipe.id))
 
     @staticmethod
     def _recipe_commit(values):
@@ -2093,8 +2086,7 @@ class BuilderTab(QWidget):
                 pinned = path
             else:
                 own = path
-                self._log(f"The calibration file is not the one the recipe {recipe.id} pins (its sha256 differs): it "
-                          "is your own choice, and the result is not compared with the recipe's.")
+                self._log(ui_text("builder.recipe.other_dataset", id=recipe.id))
         elif path:
             own = path
         elif named is not None:
@@ -2149,7 +2141,7 @@ class BuilderTab(QWidget):
                 return found, (service, request, level)
             return found, None
         except Exception as e:  # noqa: BLE001 - the look-up never stops a build; the person builds as asked
-            self._log(f"Earlier builds not checked: {e}")
+            self._log(ui_text("builder.earlier.unchecked", reason=e))
             return [], None
 
     def _look_up_commit(self, values, found, lookup):
@@ -2157,7 +2149,7 @@ class BuilderTab(QWidget):
         Start button waits meanwhile. The answer continues in _on_commit_found on the GUI thread."""
         service = lookup[0]
         self.btn_start.setEnabled(False)
-        self._log("Looking up the model's current commit on Hugging Face, to compare it with an earlier build ...")
+        self._log(ui_text("builder.earlier.looking"))
         self._pending_build = (values, found, lookup)
         self._commit_worker = CommitLookupWorker(service, values["model"])
         self._commit_worker.found.connect(self._on_commit_found)
@@ -2173,7 +2165,7 @@ class BuilderTab(QWidget):
             try:
                 found = service.earlier_builds(request, revision=commit, optimization=level, local_paths=True)
             except Exception as e:  # noqa: BLE001 - the look-up never stops a build
-                self._log(f"Earlier builds not checked: {e}")
+                self._log(ui_text("builder.earlier.unchecked", reason=e))
                 found = []
         self._start_or_reuse(values, found)
 
@@ -2279,7 +2271,7 @@ class BuilderTab(QWidget):
                     reason = service.get_status(rid).end_reason
                 except Exception:  # noqa: BLE001 - the status word then
                     reason = None
-                self._log(f"Build {rid} ended: {reason_text(reason) or status}")
+                self._log(ui_text("builder.ended", id=rid, reason=reason_text(reason) or status))
             if status in ("completed", "error"):
                 self._module_after_build(rid, status)
             if status == "completed":
@@ -2290,13 +2282,13 @@ class BuilderTab(QWidget):
         if rid is None or service is None:
             return
         answer = QMessageBox.question(
-            self, "Cancel build",
-            f"Cancel build {rid}? Its container is stopped and nothing is written to the output folder.",
+            self, ui_text("builder.cancel.title"),
+            ui_text("builder.cancel.ask", id=rid),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
         self.btn_cancel.setEnabled(False)
-        self._log(f"Cancelling build {rid} ...")
+        self._log(ui_text("builder.cancel.running", id=rid))
         self.cancel_worker = CancelBuildWorker(service, rid)
         self.cancel_worker.answered.connect(self._on_cancel_finished)
         self.cancel_worker.start()
@@ -2305,11 +2297,11 @@ class BuilderTab(QWidget):
         rid = self._active_request
         if outcome == "cancelled":
             self._set_state("default")
-            self._log(f"Build {rid} cancelled; its container was stopped.")
+            self._log(ui_text("builder.cancel.done", id=rid))
         elif outcome == "finished":
-            self._log(f"Build {rid} could no longer be cancelled and has ended on its own. {message}".strip())
+            self._log(ui_text("builder.cancel.too_late", id=rid, text=message).strip())
         elif outcome == "running":
-            self._log(f"Build {rid} is cancelled but has not stopped yet.")
+            self._log(ui_text("builder.cancel.waits", id=rid))
         else:
-            self._log(f"Cancel failed: {message}")
+            self._log(ui_text("builder.cancel.failed", reason=message))
         self._poll_build()

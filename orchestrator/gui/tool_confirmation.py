@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QMessageBox, Q
 from orchestrator.tools.confirmation import MAX_FRAMEWORK, CallTooLong, describe_call
 from orchestrator.tools.confirm_channel import asks_through
 from orchestrator.tools.registry import current_grant_offer, current_question
+from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
 
 logger = get_logger("ToolConfirmation")
@@ -38,23 +39,23 @@ def long_question_dialog(parent: Optional[QWidget], title: str, text: str, offer
     text), "Deny" the default and the Escape answer. With an offer the dialog also has "Allow and do not ask
     again..." (dialog.always_button), which ends it with the result code ALWAYS."""
     dialog = QuestionDialog(parent)
-    dialog.setWindowTitle(f"Confirm: {title}")
+    dialog.setWindowTitle(ui_text("ask_tool.title", title=title))
     layout = QVBoxLayout(dialog)
     view = QPlainTextEdit(dialog)
     view.setReadOnly(True)
     view.setPlainText(text)
     view.setMinimumSize(640, 420)
     layout.addWidget(view)
-    layout.addWidget(QLabel("Allow this?", dialog))
+    layout.addWidget(QLabel(ui_text("ask_tool.ask"), dialog))
     buttons = QDialogButtonBox(dialog)
-    allow = QPushButton("Allow", dialog)
-    deny = QPushButton("Deny", dialog)
+    allow = QPushButton(ui_text("ask_tool.allow"), dialog)
+    deny = QPushButton(ui_text("ask_tool.deny"), dialog)
     buttons.addButton(allow, QDialogButtonBox.ButtonRole.AcceptRole)
     buttons.addButton(deny, QDialogButtonBox.ButtonRole.RejectRole)
     allow.setAutoDefault(False)
     deny.setDefault(True)
     if offer is not None:
-        always = QPushButton("Allow and do not ask again...", dialog)
+        always = QPushButton(ui_text("ask_tool.always"), dialog)
         always.setAutoDefault(False)
         buttons.addButton(always, QDialogButtonBox.ButtonRole.ActionRole)
         always.clicked.connect(lambda: dialog.done(ALWAYS))
@@ -134,13 +135,13 @@ class ToolConfirmation(QObject):
             return result == QDialog.DialogCode.Accepted
         box = QMessageBox(parent)
         box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(f"Confirm: {title}")
+        box.setWindowTitle(ui_text("ask_tool.title", title=title))
         box.setTextFormat(Qt.TextFormat.PlainText)  # arguments come from the model: never rich text
-        box.setText(text + "\n\nAllow this?")
-        box.addButton("Allow", QMessageBox.ButtonRole.AcceptRole)
-        always = box.addButton("Allow and do not ask again...",
+        box.setText(f"{text}\n\n{ui_text('ask_tool.ask')}")
+        box.addButton(ui_text("ask_tool.allow"), QMessageBox.ButtonRole.AcceptRole)
+        always = box.addButton(ui_text("ask_tool.always"),
                                QMessageBox.ButtonRole.YesRole) if offer is not None else None
-        deny = box.addButton("Deny", QMessageBox.ButtonRole.RejectRole)
+        deny = box.addButton(ui_text("ask_tool.deny"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(deny)
         box.setEscapeButton(deny)
         box.exec()

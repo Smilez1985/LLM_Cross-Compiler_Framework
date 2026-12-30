@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout)
 
 from orchestrator.Core.confirmed_builds import unattended_parts
+from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
 
 logger = get_logger("ApprovalsWindow")
@@ -91,7 +92,7 @@ class GrantUseWatcher(QObject):
             kind, grant_id = unattended_parts(row.get("confirm_channel"))
             if kind == "grant" and row.get("outcome") in ("ok", "error"):
                 repairs = row.get("repairs") or []
-                detail = ("; values the framework repaired or filled in: "
+                detail = (ui_text("appr.repairs")
                           + ", ".join(str(r.get("field") or r.get("kind")) for r in repairs if isinstance(r, dict))
                           if repairs else "")
                 self.used.emit(str(row["tool"]), grant_id, str(row["actor"]), detail)
@@ -104,8 +105,7 @@ class GrantChoiceDialog(QDialog):
 
     def __init__(self, offer, parent=None):
         super().__init__(parent)
-        from orchestrator.tools.grants import DURATION_LABELS
-        self.setWindowTitle("Do not ask again?")
+        self.setWindowTitle(ui_text("appr.always.title"))
         self.resize(640, 360)
         layout = QVBoxLayout(self)
         warning = QLabel(offer.warning)
@@ -120,10 +120,10 @@ class GrantChoiceDialog(QDialog):
             layout.addWidget(button)
         self.duration = QComboBox()
         for key in offer.durations:
-            self.duration.addItem(DURATION_LABELS[key], key)
+            self.duration.addItem(ui_text(f"appr.duration.{key}"), key)
         layout.addWidget(self.duration)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Do not ask again")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(ui_text("appr.always.ok"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -150,12 +150,10 @@ class ApprovalsDialog(QDialog):
         self._shown = None    # (id, question hash) of the call whose question the window shows
         self._armed = True    # False for a moment after that question changed under your eyes
         self._vanished = ""   # the call you were reading is no longer waiting
-        self.setWindowTitle("Calls waiting for your approval")
+        self.setWindowTitle(ui_text("appr.title"))
         self.resize(860, 600)
         layout = QVBoxLayout(self)
-        intro = QLabel("These AI clients could not ask you themselves. Read each call; approve it once, or decline it. "
-                       "The framework then runs an approved call for the client. Values come from the AI and are shown "
-                       "exactly as they will run.")
+        intro = QLabel(ui_text("appr.intro"))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         row = QHBoxLayout()
@@ -167,13 +165,13 @@ class ApprovalsDialog(QDialog):
         row.addWidget(self.text, 3)
         layout.addLayout(row)
         buttons = QHBoxLayout()
-        self.approve_button = QPushButton("Approve once")
+        self.approve_button = QPushButton(ui_text("appr.once"))
         self.approve_button.setObjectName("btn_approvals_approve")   # named for the CLI parity map (tools approvals)
         self.approve_button.clicked.connect(lambda: self.decide(True))
-        self.always_button = QPushButton("Approve and do not ask again...")
+        self.always_button = QPushButton(ui_text("appr.always"))
         self.always_button.setObjectName("btn_approvals_always")
         self.always_button.clicked.connect(self.decide_always)
-        self.decline_button = QPushButton("Decline")
+        self.decline_button = QPushButton(ui_text("appr.decline"))
         self.decline_button.setObjectName("btn_approvals_decline")
         self.decline_button.clicked.connect(lambda: self.decide(False))
         buttons.addWidget(self.approve_button)
@@ -227,14 +225,14 @@ class ApprovalsDialog(QDialog):
             QTimer.singleShot(REREAD_MS, self._arm)
         self._buttons(record)
         if record is None:
-            self.text.setPlainText(f"The call you were reading ('{self._vanished}') is no longer waiting for you: the "
-                                   "client withdrew it, it expired or it was decided elsewhere. Choose another one "
-                                   "from the list." if self._vanished else "No call is waiting for your approval.")
+            self.text.setPlainText(ui_text("appr.gone",
+                                           title=self._vanished) if self._vanished else ui_text("appr.none"))
             return
         left = record.seconds_left()
-        note = ("The facts behind this call changed and it is asked again; read it before you decide.\n\n"
+        note = (ui_text("appr.changed")
                 if changed or not self._armed else "")
-        self.text.setPlainText(f"{note}{record.question}\n\nTime left: {left // 60} min {left % 60:02d} s")
+        self.text.setPlainText(ui_text("appr.question", note=note, question=record.question, minutes=left // 60,
+                                       seconds=f"{left % 60:02d}"))
 
     def _buttons(self, record) -> None:
         enabled = record is not None
@@ -269,12 +267,11 @@ class ApprovalsDialog(QDialog):
                               record_decision=lambda decided: apply_decision(self.registry, decided, "gui"),
                               choice=choice)
         except (ApprovalStoreError, ValueError) as e:  # ValueError: "do not ask again" cannot be saved for it
-            QMessageBox.warning(self, "Approvals", str(e))
+            QMessageBox.warning(self, ui_text("appr.box"), str(e))
             self.refresh()
             return False
         except Exception as e:  # the audit log cannot record it
-            QMessageBox.critical(self, "Approvals", f"The audit log could not record your decision ({e}); nothing "
-                                                    "was decided.")
+            QMessageBox.critical(self, ui_text("appr.box"), ui_text("appr.not_recorded", reason=e))
             return False
         self.refresh()
         return True

@@ -533,7 +533,7 @@ class ModuleEditPanel(QWidget):
 
     def apply_diff_file(self) -> List[str]:
         path, _ = QFileDialog.getOpenFileName(self, self._t("bld.edit.apply_title"), "",
-                                              "Diff (*.diff *.patch);;All files (*)")
+                                              self._t("upstream.pr.diff_filter"))
         if not path:
             return []
         try:

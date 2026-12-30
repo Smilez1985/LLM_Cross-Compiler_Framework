@@ -188,17 +188,19 @@ class CrawlWorker(QThread):
                                                          size=size_text(room.estimate, self.lang),
                                                          free=size_text(max(0, room.check.after), self.lang)))
                 for item in result.get("skipped", []):
-                    self.progress.emit(f"  -> Skipped {item['url']}: {item['reason']}")
+                    self.progress.emit("  -> " + ui_text("crawl.line.skipped", self.lang, url=item["url"],
+                                                         reason=item["reason"]))
                 if result.get("skipped"):
                     from orchestrator.Core.private_pages import refused_hint
                     self.progress.emit("  -> " + refused_hint(result["skipped"]))
                 for item in result.get("failed", []):
-                    self.progress.emit(f"  -> Failed {item['url']}: {item['reason']}")
+                    self.progress.emit("  -> " + ui_text("crawl.line.failed", self.lang, url=item["url"],
+                                                         reason=item["reason"]))
                 outcome = result.get("outcome") or ("success" if result.get("success") else "failure")
                 outcomes.append(outcome)
                 stopped = stopped or bool(result.get("stopped"))
                 if outcome == "failure":
-                    self.progress.emit(f"  -> Failed: {result.get('message')}")
+                    self.progress.emit("  -> " + ui_text("crawl.line.failure", self.lang, reason=result.get("message")))
                 else:
                     pages += result.get("documents", 0)
                     chunks += result.get("count", 0)
@@ -1032,7 +1034,8 @@ class ModuleCreationWizard(QWizard):
     # --- STANDARD IMPORT LOGIC (Rule Based) ---
 
     def run_standard_import(self):
-        path, _ = QFileDialog.getOpenFileName(self, ui_text("menu.import_profile"), "", "Config (*.txt);;All Files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, ui_text("menu.import_profile"), "",
+                                              ui_text("builder.import.filter"))
         if not path: return
         self.import_probe_file(path)
 
@@ -1230,7 +1233,8 @@ class ModuleCreationWizard(QWizard):
             if not ditto.is_configured("json"):
                 return
 
-        path, _ = QFileDialog.getOpenFileName(self, ui_text("menu.import_profile"), "", "Config (*.txt);;All Files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, ui_text("menu.import_profile"), "",
+                                              ui_text("builder.import.filter"))
         if not path: return
         self.probe_path = path
         self._store_probe(path)

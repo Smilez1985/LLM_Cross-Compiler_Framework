@@ -4423,6 +4423,11 @@ the exit status. A hidden field is emptied the moment you click **Yes**, and its
 wherever the command's output would repeat it. Only your click answers the question: no AI can see, fill or press it.
 On the command line there is no such question: the same step is printed as "Next: ...: llmcf ...", and you type it.
 
+**Windows in your language:** every window, its messages, its file dialogs and the status bar are in the language you
+chose. Terms understood everywhere (Build, Target, Token, the names of formats and licences) stay as they are, and so
+do a server's or a tool's own words. Some sentences that come from the framework's core are still English: the reasons
+of a refused sign-in, the expert's plan and what a standing approval covers.
+
 **Errors in your language:** an error is shown with a plain summary in your language, the next step, and the English
 technical detail to expand and copy (Ditto reads the English detail and explains it to you).
 

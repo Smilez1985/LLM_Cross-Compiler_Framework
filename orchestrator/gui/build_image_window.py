@@ -310,7 +310,7 @@ class BuildImageDialog(QDialog):
         """Takes in an archive the preload scripts wrote: checked first, then images loaded and sources kept."""
         if path is None:
             path, _ = QFileDialog.getOpenFileName(self, self._t("bimg.preload.take.title"), str(Path.home()),
-                                                  "Preload archive (*.tar.gz)")
+                                                  ui_text("filter.preload", self.lang))
         if not path:
             return
         framework, target = self.framework, self.target()
@@ -331,7 +331,7 @@ class BuildImageDialog(QDialog):
         the file's sha256 matched first, every layer checked, nothing loaded or run, the file not kept."""
         if path is None:
             path, _ = QFileDialog.getOpenFileName(self, self._t("bimg.source.take.title"), str(Path.home()),
-                                                  "Image archive (*.tar *.tar.gz *.tgz);;All files (*)")
+                                                  ui_text("filter.image", self.lang))
         if not path:
             return
         framework, target = self.framework, self.target()
@@ -471,7 +471,7 @@ class PreloadDialog(QDialog):
 
     def browse(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, ui_text("bimg.preload.take.title", self.lang), str(Path.home()),
-                                              "Preload archive (*.tar.gz)")
+                                              ui_text("filter.preload", self.lang))
         if path:
             self.txt_path.setText(path)
 

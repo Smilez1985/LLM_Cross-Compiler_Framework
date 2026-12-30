@@ -78,7 +78,7 @@ class HealingConfirmDialog(QDialog):
     def __init__(self, proposal, parent=None, free_docker_space=None):
         super().__init__(parent)
         self.proposal = proposal
-        self.setWindowTitle("Self-Healing Proposal")
+        self.setWindowTitle(ui_text("healing.title"))
         self.resize(520, 400)
         strategy = getattr(getattr(proposal, "strategy", None), "value", "")
         self.automatic = strategy in self.AUTOMATIC and not getattr(proposal, "is_ai_generated", False)
@@ -86,27 +86,26 @@ class HealingConfirmDialog(QDialog):
         layout = QVBoxLayout(self)
         
         # Plain text only: summaries and commands may come from an LLM or a build log.
-        lbl_sum = QLabel(f"Issue: {proposal.summary}")
+        lbl_sum = QLabel(ui_text("healing.issue", summary=proposal.summary))
         lbl_sum.setTextFormat(Qt.TextFormat.PlainText)
         lbl_sum.setWordWrap(True)
         layout.addWidget(lbl_sum)
         
-        lbl_root = QLabel(f"Root cause: {proposal.root_cause}")
+        lbl_root = QLabel(ui_text("healing.cause", cause=proposal.root_cause))
         lbl_root.setTextFormat(Qt.TextFormat.PlainText)
         lbl_root.setWordWrap(True)
         layout.addWidget(lbl_root)
 
         # where the step runs (this computer or the board): the analysis says it, the person sees it
         from orchestrator.Core.self_healing_manager import scope_text
-        from orchestrator.utils.localization import ui_text
         self.lbl_scope = QLabel(ui_text("healing.scope", where=scope_text(getattr(proposal, "target_scope", ""))))
         self.lbl_scope.setObjectName("lbl_healing_scope")
         self.lbl_scope.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.lbl_scope)
         
-        origin = "AI suggestion" if getattr(proposal, "is_ai_generated", False) else "Known issue"
-        heading = ("What the framework will do before retrying the build:" if self.automatic
-                   else "Suggested manual step (the framework does not run it):")
+        origin = ui_text("healing.origin.ai" if getattr(proposal, "is_ai_generated", False) else "healing.origin.known")
+        heading = (ui_text("healing.heading.automatic") if self.automatic
+                   else ui_text("healing.heading.manual"))
         layout.addWidget(QLabel(f"{origin}. {heading}"))
         self.txt_command = QTextEdit()
         self.txt_command.setPlainText(proposal.fix_command)
@@ -116,18 +115,18 @@ class HealingConfirmDialog(QDialog):
         
         confidence = float(getattr(proposal, "confidence", 0.0) or 0.0)
         conf_color = "green" if confidence > 0.8 else "orange"
-        layout.addWidget(QLabel(f"Confidence: <span style='color:{conf_color}'>{confidence * 100:.0f}%</span>"))
+        layout.addWidget(QLabel(f"{ui_text('healing.confidence')} "
+                                f"<span style='color:{conf_color}'>{confidence * 100:.0f}%</span>"))
         
         buttons = QDialogButtonBox()
         if self.automatic:
-            buttons.addButton("Apply and retry", QDialogButtonBox.ButtonRole.AcceptRole)
-            buttons.addButton("Dismiss", QDialogButtonBox.ButtonRole.RejectRole)
+            buttons.addButton(ui_text("healing.apply"), QDialogButtonBox.ButtonRole.AcceptRole)
+            buttons.addButton(ui_text("healing.dismiss"), QDialogButtonBox.ButtonRole.RejectRole)
         else:
-            buttons.addButton("Close", QDialogButtonBox.ButtonRole.RejectRole)
+            buttons.addButton(ui_text("healing.close"), QDialogButtonBox.ButtonRole.RejectRole)
         # A full Docker disk: the one deletion path for the framework's images (the person ticks what goes).
         self.btn_free_docker = None
         if strategy == "docker_prune" and callable(free_docker_space):
-            from orchestrator.utils.localization import ui_text
             self.btn_free_docker = buttons.addButton(ui_text("healing.free_docker").replace("&", "&&"),
                                                      QDialogButtonBox.ButtonRole.ActionRole)
             self.btn_free_docker.setAutoDefault(False)
@@ -163,13 +162,10 @@ def list_provider_models(config: Any, secrets: Any, provider: str) -> List[str]:
     return [m.id for m in LLMClient(config, secrets).list_models(provider)]
 
 
-EFFORT_CHOICES = [("Provider default", ""), ("Low", "low"), ("Medium", "medium"), ("High", "high"),
-                  ("Extra high", "xhigh"), ("Maximum", "max")]
-SECURITY_CHOICES = [
-    ("Strict: also hide host names, serial numbers, UUIDs and directories", "STRICT"),
-    ("Balanced: hide IP/MAC/e-mail addresses, logins and user names", "BALANCED"),
-    ("Off: only API keys and tokens are removed", "OFF"),
-]
+# (the text's key, the saved value): the dialog shows them in the person's language
+EFFORT_CHOICES = [("ais.effort.default", ""), ("ais.effort.low", "low"), ("ais.effort.medium", "medium"),
+                  ("ais.effort.high", "high"), ("ais.effort.xhigh", "xhigh"), ("ais.effort.max", "max")]
+SECURITY_CHOICES = [("ais.privacy.strict", "STRICT"), ("ais.privacy.balanced", "BALANCED"), ("ais.privacy.off", "OFF")]
 
 
 class AIConfigurationDialog(QDialog):
@@ -194,14 +190,11 @@ class AIConfigurationDialog(QDialog):
         worker_relay().done.connect(self._on_relay, Qt.ConnectionType.QueuedConnection)
         self.catalog = load_catalog(user_dir=getattr(self._config(), "config_dir", None))
 
-        self.setWindowTitle("Configure AI Agent (Ditto)")
+        self.setWindowTitle(ui_text("ais.title"))
         self.setMinimumWidth(560)
         layout = QVBoxLayout(self)
 
-        info_text = "Configure the AI Agent for chat, hardware analysis, module generation and build advice."
-        if self.i18n:
-            info_text = self.i18n.t("dlg.ai.info", info_text)
-        info_lbl = QLabel(info_text)
+        info_lbl = QLabel(ui_text("ais.intro"))
         info_lbl.setWordWrap(True)
         layout.addWidget(info_lbl)
         # Ditto is optional and experimental (eighth round, Q-2): shown in its setup every time.
@@ -217,18 +210,18 @@ class AIConfigurationDialog(QDialog):
         for preset in self.catalog.providers.values():
             self.cb_provider.addItem(catalog_text(preset.label), preset.id)
         self.cb_provider.currentIndexChanged.connect(self._on_provider_changed)
-        form.addRow("AI Provider:", self.cb_provider)
+        form.addRow(ui_text("ais.provider"), self.cb_provider)
 
         model_row = QHBoxLayout()
         self.cb_model = QComboBox()
         self.cb_model.setEditable(True)  # any model id works; the live list is only a suggestion
         self.cb_model.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         model_row.addWidget(self.cb_model)
-        self.btn_refresh_models = QPushButton("Refresh")
-        self.btn_refresh_models.setToolTip("Load the models this provider offers for your account")
+        self.btn_refresh_models = QPushButton(ui_text("ais.models.refresh"))
+        self.btn_refresh_models.setToolTip(ui_text("ais.models.refresh.tip"))
         self.btn_refresh_models.clicked.connect(self._refresh_models)
         model_row.addWidget(self.btn_refresh_models)
-        form.addRow("Model:", model_row)
+        form.addRow(ui_text("ais.model"), model_row)
         self.lbl_models = QLabel("")
         self.lbl_models.setWordWrap(True)
         self.lbl_models.setTextFormat(Qt.TextFormat.PlainText)  # may contain the provider's error text
@@ -240,49 +233,43 @@ class AIConfigurationDialog(QDialog):
         self.txt_api_key.setEchoMode(QLineEdit.EchoMode.Password)
         key_row.addWidget(self.txt_api_key)
         # The provider's sign-in methods as cards, with Check, Save and Sign out (orchestrator/gui/sign_in.py).
-        self.btn_sign_in = QPushButton(self.i18n.t("dlg.ai.sign_in", "Sign in...") if self.i18n else "Sign in...")
+        self.btn_sign_in = QPushButton(ui_text("dlg.ai.sign_in"))
         self.btn_sign_in.setEnabled(False)
-        self.btn_sign_in.setToolTip(self.i18n.t("dlg.ai.sign_in_tip", "Sign in, check or sign out for this provider")
-                                    if self.i18n else "Sign in, check or sign out for this provider")
+        self.btn_sign_in.setToolTip(ui_text("dlg.ai.sign_in_tip"))
         self.btn_sign_in.clicked.connect(self._sign_in)
         self._sign_in_dialog = None
         key_row.addWidget(self.btn_sign_in)
-        form.addRow("API Key:", key_row)
+        form.addRow(ui_text("ais.key"), key_row)
 
         self.txt_workspace = QLineEdit()
-        self.txt_workspace.setPlaceholderText("wrkspc_... (only for keys valid in every workspace)")
-        self.txt_workspace.setToolTip("Claude Console > Settings > Workspaces. Needed when the API key belongs to "
-                                      "the whole organization instead of one workspace.")
-        form.addRow("Workspace ID:", self.txt_workspace)
+        self.txt_workspace.setPlaceholderText(ui_text("ais.workspace.hint"))
+        self.txt_workspace.setToolTip(ui_text("ais.workspace.tip"))
+        form.addRow(ui_text("ais.workspace"), self.txt_workspace)
 
         self.txt_base_url = QLineEdit()
-        form.addRow("Base URL:", self.txt_base_url)
+        form.addRow(ui_text("ais.base_url"), self.txt_base_url)
 
         self.cb_effort = QComboBox()
-        for label, value in EFFORT_CHOICES:
-            self.cb_effort.addItem(label, value)
-        self.cb_effort.setToolTip("How much the model thinks before answering; providers without effort control "
-                                  "ignore it.")
-        form.addRow("Effort:", self.cb_effort)
+        for key, value in EFFORT_CHOICES:
+            self.cb_effort.addItem(ui_text(key), value)
+        self.cb_effort.setToolTip(ui_text("ais.effort.tip"))
+        form.addRow(ui_text("ais.effort"), self.cb_effort)
 
         self.cb_security = QComboBox()
-        for label, value in SECURITY_CHOICES:
-            self.cb_security.addItem(label, value)
-        self.cb_security.setToolTip("Personal data removed before text goes to a cloud provider (answers are "
-                                    "restored locally). Local providers are never filtered.")
-        form.addRow("Privacy (cloud):", self.cb_security)
+        for key, value in SECURITY_CHOICES:
+            self.cb_security.addItem(ui_text(key), value)
+        self.cb_security.setToolTip(ui_text("ais.privacy.tip"))
+        form.addRow(ui_text("ais.privacy"), self.cb_security)
 
         self.txt_fallback = QLineEdit()
-        self.txt_fallback.setPlaceholderText("e.g. local, ollama:qwen3.5:4b")
-        self.txt_fallback.setToolTip("Providers tried in order when the model declines or the provider is "
-                                     "unavailable: provider or provider:model, separated by commas.")
-        form.addRow("Fallback chain:", self.txt_fallback)
+        self.txt_fallback.setPlaceholderText(ui_text("ais.fallback.hint"))
+        self.txt_fallback.setToolTip(ui_text("ais.fallback.tip"))
+        form.addRow(ui_text("ais.fallback"), self.txt_fallback)
 
-        self.chk_enable_rag = QCheckBox("Enable Local Knowledge Base (RAG, local embeddings; downloads a ~0.5 GB model once)")
+        self.chk_enable_rag = QCheckBox(ui_text("ais.rag"))
         form.addRow("", self.chk_enable_rag)
 
-        self.chk_offline = QCheckBox("Offline Mode (only local providers: Ollama, the managed local model, "
-                                     "a custom server on your network)")
+        self.chk_offline = QCheckBox(ui_text("ais.offline"))
         self.chk_offline.toggled.connect(self._on_offline_toggled)
         form.addRow("", self.chk_offline)
 
@@ -375,13 +362,14 @@ class AIConfigurationDialog(QDialog):
         self.btn_refresh_models.setEnabled(preset.live_models)
         source = self._stored_key() if preset.secret else None
         if not preset.secret:
-            self.txt_api_key.setPlaceholderText("Not needed for this provider")
+            self.txt_api_key.setPlaceholderText(ui_text("ais.key.not_needed"))
         elif source and source.startswith("env:"):
-            self.txt_api_key.setPlaceholderText(f"Using the key from the variable {source[4:]}")
+            self.txt_api_key.setPlaceholderText(ui_text("ais.key.env", name=source[4:]))
         elif source:
-            self.txt_api_key.setPlaceholderText("******** (Stored in the vault)")
+            self.txt_api_key.setPlaceholderText(ui_text("ais.key.stored"))
         else:
-            self.txt_api_key.setPlaceholderText("Paste API key" if self._key_required(preset) else "Optional API key")
+            self.txt_api_key.setPlaceholderText(ui_text("ais.key.paste" if self._key_required(preset)
+                                                        else "ais.key.optional"))
 
     def _fill_models(self, models: List[str], keep: str = ""):
         current = keep or self.cb_model.currentText().strip()
@@ -450,7 +438,7 @@ class AIConfigurationDialog(QDialog):
         config = SettingsOverlay(self._config(), overrides)
         secrets = _SecretsOverlay(self._secrets(), preset.secret, self.txt_api_key.text().strip())
         lister, relay = self.model_lister, worker_relay()
-        self.lbl_models.setText("Loading the provider's models...")
+        self.lbl_models.setText(ui_text("ais.models.loading"))
 
         def work():  # touches no Qt object of the dialog; the relay lives as long as the application
             try:
@@ -500,13 +488,13 @@ class AIConfigurationDialog(QDialog):
         if request is not self._model_request:
             return  # another dialog's list, or the provider changed meanwhile
         if ids is None:
-            self.lbl_models.setText(f"Live model list unavailable ({message}). Type the model id.")
+            self.lbl_models.setText(ui_text("ais.models.unavailable", reason=message))
             return
         if not ids:
-            self.lbl_models.setText("The provider listed no models. Type the model id.")
+            self.lbl_models.setText(ui_text("ais.models.none"))
             return
         self._fill_models(ids)
-        self.lbl_models.setText(f"{len(ids)} models available.")
+        self.lbl_models.setText(ui_text("ais.models.count", n=len(ids)))
 
     # --- slots ---
     def _on_provider_changed(self):
@@ -545,7 +533,7 @@ class AIConfigurationDialog(QDialog):
         self._on_provider_changed()
         removed = self._removed_message([saved_provider, *self._parse_fallback(self.txt_fallback.text())])
         if removed:  # a saved provider no longer exists: say why and what to use instead, once per load
-            QMessageBox.information(self, "AI Provider Removed", removed)
+            QMessageBox.information(self, ui_text("ais.removed.title"), removed)
 
     def _removed_message(self, entries: List[str]) -> Optional[str]:
         """The migration text for the first removed provider among `entries` (provider or provider:model)."""
@@ -577,17 +565,16 @@ class AIConfigurationDialog(QDialog):
             QMessageBox.critical(self, e.title, str(e))
             return
         if applied.saved is False:
-            QMessageBox.warning(self, "Settings Not Saved", "The AI settings apply until the program ends, but "
-                                "they could not be saved to config.yml. See the log.")
+            QMessageBox.warning(self, ui_text("ais.not_saved.title"), ui_text("ais.not_saved"))
         self._result_config = applied.result
         self.accept()
 
     def _confirm_plain_http(self, url: str) -> bool:
         """A key for a server reached over plain http:// on another computer travels unencrypted: only on a Yes."""
         return QMessageBox.question(
-            self, "Unencrypted connection",
-            f"{display_origin(url)} uses plain http://, so the key travels unencrypted to another computer. Save "
-            "it for this address anyway?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            self, ui_text("ais.plain_http.title"),
+            ui_text("ais.plain_http",
+                    address=display_origin(url)), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
 
     def get_config(self) -> Dict[str, Any]:
@@ -689,19 +676,18 @@ class URLInputDialog(QDialog):
     def __init__(self, parent=None, recent: Sequence[str] = (), config: Any = None, suggested: Sequence[str] = ()):
         super().__init__(parent)
         setting = config.get if config is not None else (lambda key, default: default)
-        self.setWindowTitle("Deep Ingest: Add Documentation URLs")
+        self.setWindowTitle(ui_text("ingest.title"))
         self.resize(600, 400)
 
         layout = QVBoxLayout(self)
 
         # Info
-        info = QLabel("Enter documentation URLs to crawl into the Knowledge Base.\n"
-                     "One URL per line. Example: https://docs.radxa.com/")
+        info = QLabel(ui_text("ingest.intro"))
         info.setWordWrap(True)
         layout.addWidget(info)
 
         # URL Input (Multi-line)
-        layout.addWidget(QLabel("URLs:"))
+        layout.addWidget(QLabel(ui_text("ingest.urls")))
         self.txt_urls = QTextEdit()
         self.txt_urls.setPlaceholderText("https://example.com/docs/\nhttps://wiki.example.org/")
         self.txt_urls.setMinimumHeight(150)
@@ -715,15 +701,15 @@ class URLInputDialog(QDialog):
 
         # Recent URLs: pick (or edit) one and add it to the list
         row_recent = QHBoxLayout()
-        self.lbl_recent = QLabel("&Recent:")
+        self.lbl_recent = QLabel(ui_text("ingest.recent"))
         self.cb_recent = QComboBox()
         self.cb_recent.setEditable(True)
         self.cb_recent.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         self.cb_recent.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.cb_recent.setAccessibleName("Recent URLs")
+        self.cb_recent.setAccessibleName(ui_text("ingest.recent.name"))
         fill_recent(self.cb_recent, recent, text="")
         self.lbl_recent.setBuddy(self.cb_recent)
-        self.btn_add_recent = QPushButton("&Add")
+        self.btn_add_recent = QPushButton(ui_text("ingest.add"))
         self.btn_add_recent.setAutoDefault(False)
         self.btn_add_recent.clicked.connect(self.add_recent_url)
         row_recent.addWidget(self.lbl_recent)
@@ -735,7 +721,7 @@ class URLInputDialog(QDialog):
         layout.addWidget(self.recent_row)
 
         # Options Group
-        grp_options = QGroupBox("Crawl Options")
+        grp_options = QGroupBox(ui_text("ingest.options"))
         opt_layout = QFormLayout()
 
         # A larger configured value widens the range: the dialog never cuts a setting down (e.g. a longer delay).
@@ -745,10 +731,10 @@ class URLInputDialog(QDialog):
         self.spin_depth = QSpinBox()
         self.spin_depth.setRange(0, max(5, depth))
         self.spin_depth.setValue(depth)
-        self.spin_depth.setToolTip("How many levels deep to follow links (0: only the entered pages)")
-        opt_layout.addRow("Max Depth:", self.spin_depth)
+        self.spin_depth.setToolTip(ui_text("ingest.depth.tip"))
+        opt_layout.addRow(ui_text("ingest.depth"), self.spin_depth)
 
-        self.chk_pdfs = QCheckBox("Download and parse PDF files")
+        self.chk_pdfs = QCheckBox(ui_text("ingest.pdfs"))
         self.chk_pdfs.setChecked(bool(setting("crawler_download_pdfs", True)))
         opt_layout.addRow("", self.chk_pdfs)
 
@@ -758,17 +744,15 @@ class URLInputDialog(QDialog):
         self.spin_delay.setSingleStep(0.5)
         self.spin_delay.setValue(delay)
         self.spin_delay.setSuffix(" s")
-        self.spin_delay.setToolTip("Delay between requests (be polite!)")
-        opt_layout.addRow("Request Delay:", self.spin_delay)
+        self.spin_delay.setToolTip(ui_text("ingest.delay.tip"))
+        opt_layout.addRow(ui_text("ingest.delay"), self.spin_delay)
 
         # Knowledge always belongs to a topic: every page of this crawl carries it. Empty: the site's name
         # (docs.example.com), which a crawl an AI started takes too.
         self.txt_topic = QLineEdit()
-        self.txt_topic.setPlaceholderText("from the site's name")
-        self.txt_topic.setToolTip("The topic every page of this crawl belongs to (a name such as llama.cpp or "
-                                  "rk3588-npu); empty: the site's name. A crawl of the same site again replaces "
-                                  "its pages.")
-        opt_layout.addRow("Topic:", self.txt_topic)
+        self.txt_topic.setPlaceholderText(ui_text("ingest.topic.hint"))
+        self.txt_topic.setToolTip(ui_text("ingest.topic.tip"))
+        opt_layout.addRow(ui_text("ingest.topic"), self.txt_topic)
 
         grp_options.setLayout(opt_layout)
         layout.addWidget(grp_options)
@@ -783,7 +767,7 @@ class URLInputDialog(QDialog):
         """Validate URLs before accepting."""
         urls = self.get_urls()
         if not urls:
-            QMessageBox.warning(self, "No URLs", "Please enter at least one URL.")
+            QMessageBox.warning(self, ui_text("ingest.none.title"), ui_text("ingest.none"))
             return
 
         invalid_urls = []
@@ -793,15 +777,15 @@ class URLInputDialog(QDialog):
                 invalid_urls.append(url)
 
         if invalid_urls:
-            QMessageBox.warning(self, "Invalid URLs",
-                f"The following URLs are invalid:\n" + "\n".join(invalid_urls[:5]))
+            QMessageBox.warning(self, ui_text("ingest.invalid.title"),
+                ui_text("ingest.invalid", urls="\n".join(invalid_urls[:5])))
             return
         if self.get_topic():
             from orchestrator.Core.community_pack import check_topic
             try:
                 check_topic(self.get_topic())
             except ValueError as e:
-                QMessageBox.warning(self, "Topic", str(e))
+                QMessageBox.warning(self, ui_text("ingest.topic.title"), str(e))
                 return
 
         self.accept()
@@ -902,11 +886,9 @@ class TokenShownOnceDialog(QDialog):
 
     def __init__(self, name: str, token: str, parent=None):
         super().__init__(parent)
-        self.setWindowTitle(f"MCP token for '{name}'")
+        self.setWindowTitle(ui_text("token_once.title", name=name))
         layout = QVBoxLayout(self)
-        text = QLabel(f"The token for '{name}' is shown only now; the framework keeps only its hash.\n"
-                      "Over HTTP the client sends it as 'Authorization: Bearer <token>'. Over stdio, put it into the "
-                      "client's server entry as the environment variable LCF_MCP_TOKEN.")
+        text = QLabel(ui_text("token_once.text", name=name))
         text.setTextFormat(Qt.TextFormat.PlainText)
         text.setWordWrap(True)
         layout.addWidget(text)
@@ -915,7 +897,7 @@ class TokenShownOnceDialog(QDialog):
         self.field.selectAll()
         layout.addWidget(self.field)
         row = QHBoxLayout()
-        copy = QPushButton("Copy")
+        copy = QPushButton(ui_text("token_once.copy"))
         copy.clicked.connect(self.copy)
         row.addWidget(copy)
         row.addStretch()
@@ -939,10 +921,7 @@ class TokenListMixin:
     and is audited with actor gui. The window provides `registry` and may override `_tokens_changed()`. Every text is
     English or German (l10n_tools_mcp), as the window's own language.
     """
-    START_WITH = (("read", "Read only (recommended for a new client)"),
-                  ("mcp", "A copy of the local stdio clients' permissions"),
-                  ("ditto", "A copy of Ditto's permissions"),
-                  ("link", "Ditto's permissions by reference (a change to Ditto's applies at once)"))
+    START_WITH = ("read", "mcp", "ditto", "link")   # their texts: tmcp.tokens.start.<name>
     TOKEN_COLUMNS = ("name", "actor", "permissions", "tool_set", "created", "rotated")
     registry: Any   # the window's tool registry (see above)
 
@@ -1035,7 +1014,7 @@ class TokenListMixin:
 
     def start_choices(self) -> List[tuple]:
         """What a new token's permissions can start as: the fixed choices, then a copy of each token's own."""
-        choices = [(key, self._tt(f"tmcp.tokens.start.{key}")) for key, _english in self.START_WITH]
+        choices = [(key, self._tt(f"tmcp.tokens.start.{key}")) for key in self.START_WITH]
         try:
             names = [record.name for record in self._tokens().list()]
         except Exception:  # noqa: BLE001 - an unusable store offers the fixed choices only
@@ -1193,7 +1172,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
     def __init__(self, registry, parent=None, first_run: bool = False, token: Optional[str] = None,
                  caller: Optional[str] = None, lang: Optional[str] = None):
         super().__init__(parent)
-        from orchestrator.tools.policy import Decision, TIER_LABELS, ToolTier
+        from orchestrator.tools.policy import RECOMMENDED_TIERS, Decision, ToolTier
         self._Decision, self._ToolTier = Decision, ToolTier
         self.registry = registry
         self.token = token
@@ -1202,18 +1181,14 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         # What this window shows and changes: saving the shared permissions refuses when they changed meanwhile
         # (another window or process), so a change made elsewhere is never undone silently.
         self.loaded = registry.policy(f"mcp:{token}") if token else registry.policy()
-        self.setWindowTitle(f"Tool permissions - MCP token '{token}'" if token else
-                            "Ditto setup - tool permissions" if first_run else "Tool permissions")
+        self.setWindowTitle(self._t("tool_perms.title.token", name=token) if token else
+                            self._t("tool_perms.title.first") if first_run else self._t("tool_perms.title"))
         self.resize(760, 620 if token else 820)
         layout = QVBoxLayout(self)
 
-        intro = QLabel(
-            (f"What the client with the MCP token '{token}' (audit actor mcp:{token}) may do on its own. A new token "
-             "could only read; what you save here are its own permissions.\n" if token else
-             "Ditto and AI clients connected over MCP (e.g. Claude Desktop) use the framework through tools.\n")
-            + "Decide once what they may do on their own, what needs your confirmation and what is never allowed. "
-            "Tools that reach other devices or delete data always ask; you can deny them, never allow them unasked. "
-            "Tools marked new use their own default until you save here.")
+        whom = (self._t("tool_perms.intro.token", name=token, actor=f"mcp:{token}") if token
+                else self._t("tool_perms.intro.shared"))
+        intro = QLabel(f"{whom}\n{self._t('tool_perms.intro')}")
         intro.setWordWrap(True)
         layout.addWidget(intro)
         problem = getattr(registry.policy_store, "problem", None)
@@ -1242,24 +1217,24 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             self.caller_note = plain_label("")
             layout.addWidget(self.caller_note)
 
-        tier_box = QGroupBox("Per category")
+        tier_box = QGroupBox(self._t("tool_perms.tiers"))
         form = QFormLayout(tier_box)
         self.tier_combos = {}
-        for tier, label in TIER_LABELS.items():
+        for tier in RECOMMENDED_TIERS:   # every tier a person decides about (never the forbidden one)
             combo = QComboBox()
             choices = [Decision.ASK, Decision.DENY] if tier == ToolTier.EXTERNAL else [Decision.ALLOW, Decision.ASK, Decision.DENY]
             for choice in choices:
-                combo.addItem(choice.value.capitalize(), choice.value)
-            form.addRow(label + ":", combo)
+                combo.addItem(self._t(f"tmcp.decision.{choice.value}"), choice.value)
+            form.addRow(self._t(f"tool_perms.tier.{tier.value}") + ":", combo)
             self.tier_combos[tier] = combo
         layout.addWidget(tier_box)
 
-        layout.addWidget(QLabel("Per tool (optional, overrides the category):"))
+        layout.addWidget(QLabel(self._t("tool_perms.tools")))
         tools = registry.list()
         self.table = QTableWidget(len(tools), 7)
-        self.table.setHorizontalHeaderLabels(["Tool", "Category", "Default / max / standing approval", "New",
-                                              "Permission", "Ask in the framework",
-                                              self._t("tmcp.perm.col.effective")])
+        self.table.setHorizontalHeaderLabels(
+            [self._t(f"tool_perms.col.{c}") for c in ("tool", "category", "limits", "new", "permission", "framework")]
+            + [self._t("tmcp.perm.col.effective")])
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.override_combos = {}
         self.framework_checks = {}  # questions always shown here (approval window), never in the client's dialog
@@ -1267,16 +1242,15 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             name_item = QTableWidgetItem(spec.title)
             name_item.setToolTip(plain_tooltip(spec.description))
             self.table.setItem(row, 0, name_item)
-            self.table.setItem(row, 1, QTableWidgetItem(spec.tier.value))
+            self.table.setItem(row, 1, QTableWidgetItem(self._t(f"tool_perms.tier.short.{spec.tier.value}")))
             combo = QComboBox()
-            combo.addItem("Category default", "")
+            combo.addItem(self._t("tool_perms.category_default"), "")
             for choice in (Decision.ALLOW, Decision.ASK, Decision.DENY):
-                combo.addItem(choice.value.capitalize(), choice.value)
+                combo.addItem(self._t(f"tmcp.decision.{choice.value}"), choice.value)
             self.table.setCellWidget(row, 4, combo)
             self.override_combos[spec.name] = combo
             check = QCheckBox()
-            check.setToolTip(plain_tooltip("Always put this tool's questions to you in the framework's approval "
-                                           "window, never in the AI client's own dialog"))
+            check.setToolTip(plain_tooltip(self._t("tool_perms.framework.tip")))
             self.table.setCellWidget(row, 5, check)
             self.framework_checks[spec.name] = check
         layout.addWidget(self.table)
@@ -1290,14 +1264,15 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             layout.addWidget(self._token_section())
 
         # Standing approvals ("do not ask again"): only created in the framework's approval windows, revoked here.
-        layout.addWidget(QLabel("Standing approvals (\"do not ask again\"), with their uses from the audit log:"))
+        layout.addWidget(QLabel(self._t("tool_perms.grants")))
         self.grant_table = QTableWidget(0, 5)
-        self.grant_table.setHorizontalHeaderLabels(["Id", "Caller", "Covers", "State", "Uses / last use"])
+        self.grant_table.setHorizontalHeaderLabels(
+            [self._t(f"tool_perms.grants.col.{c}") for c in ("id", "caller", "covers", "state", "uses")])
         self.grant_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.grant_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.grant_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         layout.addWidget(self.grant_table)
-        revoke = QPushButton("Revoke selected standing approval")
+        revoke = QPushButton(self._t("tool_perms.grants.revoke"))
         revoke.clicked.connect(lambda: self.revoke_grant(self._selected_grant()))
         layout.addWidget(revoke)
         self.refresh_grants()
@@ -1315,6 +1290,11 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
 
     def _t(self, key: str, **values) -> str:
         return ui_text(key, self.lang, **values)
+
+    def _word(self, decision: Any) -> str:
+        """A default or a cap as registry.permissions() names it ("allow", "ask", "deny", "tier setting", "depends on
+        the call") in the window's language."""
+        return self._t(f"tool_perms.word.{str(decision).replace(' ', '_')}") if decision else ""
 
     def _who(self, caller: Optional[str]) -> str:
         return self._t(dict(CALLER_CHOICES)[caller])
@@ -1346,9 +1326,10 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         facts = {row["tool"]: row for row in self.registry.permissions(self._actor())}
         for row, spec in enumerate(self.registry.list()):
             fact = facts.get(spec.name, {})
-            grant = "standing approval possible" if fact.get("standing_approval") else "no standing approval"
-            self.table.setItem(row, 2, QTableWidgetItem(f"{fact.get('default', '')} / {fact.get('max', '')} / {grant}"))
-            self.table.setItem(row, 3, QTableWidgetItem("new" if fact.get("new") else ""))
+            grant = self._t("tool_perms.grant.possible" if fact.get("standing_approval") else "tool_perms.grant.none")
+            self.table.setItem(row, 2, QTableWidgetItem(
+                f"{self._word(fact.get('default'))} / {self._word(fact.get('max'))} / {grant}"))
+            self.table.setItem(row, 3, QTableWidgetItem(self._t("tool_perms.new") if fact.get("new") else ""))
             decision = fact.get("decision", "")
             effective = QTableWidgetItem(self._t(f"tmcp.decision.{decision}") if decision else "")
             effective.setData(Qt.ItemDataRole.UserRole, decision)
@@ -1445,7 +1426,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         try:
             revoked = self.registry.revoke_grant(grant_id, "gui")
         except Exception as e:
-            QMessageBox.critical(self, "Tool permissions", f"Could not revoke the standing approval:\n{e}")
+            QMessageBox.critical(self, self._t("tool_perms.title"), self._t("tool_perms.grants.failed", reason=e))
             return False
         self._carry_on_after_grants()
         self.refresh_grants()
@@ -1479,12 +1460,12 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
                 from orchestrator.tools.mcp_tokens import set_token_policy
                 problem = set_token_policy(self.registry, self.token, self.build_policy(), "gui", via="gui")
                 if problem:
-                    QMessageBox.warning(self, "Tool permissions", f"Saved, but the audit log could not record it: "
-                                                                  f"{problem}")
+                    QMessageBox.warning(self, self._t("tool_perms.title"),
+                                        self._t("tool_perms.not_recorded", reason=problem))
             else:
                 self.registry.policy_store.save(self.build_policy(), actor="gui")
         except Exception as e:
-            QMessageBox.critical(self, "Tool permissions", f"Could not save the permissions:\n{e}")
+            QMessageBox.critical(self, self._t("tool_perms.title"), self._t("tool_perms.not_saved", reason=e))
             return
         if embedded(self):   # a page of File > Settings... stays open: what it shows next is what was saved
             self._reload()
@@ -1555,16 +1536,15 @@ class AIFoldersDialog(QDialog):
         from orchestrator.tools.local_files import LocalFiles
         self.registry = registry
         self.files = LocalFiles.for_framework(framework)
-        self.setWindowTitle("Folders the AI may use")
+        self.setWindowTitle(ui_text("ai_folders.title"))
         self.resize(760, 420)
         layout = QVBoxLayout(self)
-        intro = QLabel("Ditto and AI clients connected over MCP never name a path: they use a model or dataset file "
-                       "as <label>:<relative path> inside one of these folders. Keys, credentials and the "
-                       "framework's own folder are refused even inside them.")
+        intro = QLabel(ui_text("ai_folders.intro"))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Label", "Kind", "Folder", "Status"])
+        self.table.setHorizontalHeaderLabels(
+            [ui_text(f"ai_folders.col.{c}") for c in ("label", "kind", "folder", "status")])
         self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -1573,7 +1553,7 @@ class AIFoldersDialog(QDialog):
         self.add_button = QPushButton(ui_text("main.folders.add"))
         self.add_button.setObjectName("btn_ai_folders_add")
         self.add_button.clicked.connect(self._choose_folder)
-        self.remove_button = QPushButton("Remove")
+        self.remove_button = QPushButton(ui_text("ai_folders.remove"))
         self.remove_button.setObjectName("btn_ai_folders_remove")
         self.remove_button.clicked.connect(self._remove_selected)
         row.addWidget(self.add_button)
@@ -1596,7 +1576,7 @@ class AIFoldersDialog(QDialog):
         folders = self.files.folders()
         self.table.setRowCount(len(folders))
         for i, folder in enumerate(folders):
-            status = folder.problem or ("built-in (setting)" if folder.builtin else "added")
+            status = folder.problem or ui_text("ai_folders.builtin" if folder.builtin else "ai_folders.added")
             for col, text in enumerate((folder.label, folder.kind, str(folder.path), status)):
                 self.table.setItem(i, col, QTableWidgetItem(text))
 
@@ -1604,10 +1584,10 @@ class AIFoldersDialog(QDialog):
 
     def _choose_folder(self) -> None:
         from PySide6.QtWidgets import QFileDialog, QInputDialog
-        path = QFileDialog.getExistingDirectory(self, "Folder the AI may use")
+        path = QFileDialog.getExistingDirectory(self, ui_text("ai_folders.choose"))
         if not path:
             return
-        label, ok = QInputDialog.getText(self, "Label", "Short name AI clients use for this folder (lowercase):")
+        label, ok = QInputDialog.getText(self, ui_text("ai_folders.col.label"), ui_text("ai_folders.label.ask"))
         if not ok or not label:
             return
         lang = current_language()
@@ -1620,31 +1600,32 @@ class AIFoldersDialog(QDialog):
     def add_folder(self, path: str, label: str, kind: str = "any") -> bool:
         """Checks the folder, shows what sharing it means, and adds it on "Yes" (audited)."""
         from pathlib import Path
-        from orchestrator.tools.local_files import FOLDER_WARNING, LocalFileError, record_folder_change
+        from orchestrator.tools.local_files import LocalFileError, record_folder_change
         try:
             store = self.files.folder_store()
             real = store.check_new(Path(path), self.files.data_folders())
         except LocalFileError as e:
-            QMessageBox.warning(self, "Folders the AI may use", str(e))
+            QMessageBox.warning(self, ui_text("ai_folders.title"), str(e))
             return False
         answer = QMessageBox.question(
-            self, "Folders the AI may use",
-            f"Folder: {real}\nLabel: {label}\nKind: {kind}\n\n{FOLDER_WARNING}\n\nLet AI clients and Ditto use the "
-            "files in this folder?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            self, ui_text("ai_folders.title"),
+            ui_text("ai_folders.ask", folder=real, label=label, kind=ui_text(f"tmcp.folders.kind.{kind}"),
+                    warning=ui_text("ai_folders.warning")),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return False
         try:
             entry = store.add(Path(path), label, kind, self.files.data_folders(), expected_real=real)
         except LocalFileError as e:
-            QMessageBox.warning(self, "Folders the AI may use", str(e))
+            QMessageBox.warning(self, ui_text("ai_folders.title"), str(e))
             return False
         try:
             record_folder_change(getattr(self.registry, "audit", None), "gui", "added", entry)
         except Exception as e:  # what widens an AI's reach is recorded, or it does not happen
             store.remove(label)
-            QMessageBox.critical(self, "Folders the AI may use",
-                                 f"The audit log could not record the change ({e}); the folder was not added.")
+            QMessageBox.critical(self, ui_text("ai_folders.title"),
+                                 ui_text("ai_folders.not_recorded", reason=e))
             return False
         self.refresh()
         return True
@@ -1660,12 +1641,11 @@ class AIFoldersDialog(QDialog):
         try:
             removed = self.files.folder_store().remove(label)
         except LocalFileError as e:
-            QMessageBox.warning(self, "Folders the AI may use", str(e))
+            QMessageBox.warning(self, ui_text("ai_folders.title"), str(e))
             return False
         if not removed:
-            QMessageBox.information(self, "Folders the AI may use",
-                                    f"'{label}' is a built-in folder; change it in the settings (models_dir, "
-                                    "datasets_dir).")
+            QMessageBox.information(self, ui_text("ai_folders.title"),
+                                    ui_text("ai_folders.is_builtin", label=label))
             return False
         try:
             record_folder_change(getattr(self.registry, "audit", None), "gui", "removed", {"label": label})

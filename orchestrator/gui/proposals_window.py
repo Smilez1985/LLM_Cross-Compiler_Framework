@@ -11,25 +11,25 @@ from typing import List
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout
 
+from orchestrator.utils.localization import ui_text
 from orchestrator.utils.untrusted import sanitize_untrusted
 
 
 def proposal_text(proposals: List) -> str:
     """The proposals as plain text for the person, newest first."""
     if not proposals:
-        return "No AI client has proposed a fix for a failed build."
+        return ui_text("props.none")
     blocks = []
     for p in reversed(proposals):
         def clean(value) -> str:
             return sanitize_untrusted(str(value), 2000)
-        lines = [f"Build request {p.request_id}" + (f": {clean(p.request)}" if p.request else ""),
-                 f"Proposed by {clean(p.who())}, AI-generated" + (f", {p.created}" if p.created else ""),
-                 f"Summary: {clean(p.summary)}"]
+        lines = [ui_text("props.build", id=p.request_id) + (f": {clean(p.request)}" if p.request else ""),
+                 ui_text("props.by", who=clean(p.who())) + (f", {p.created}" if p.created else ""),
+                 ui_text("props.summary", text=clean(p.summary))]
         if p.root_cause:
-            lines.append(f"Cause: {clean(p.root_cause)}")
-        lines += [f"Manual step on the {'device' if p.where == 'DEVICE' else 'build computer'} (not run by the "
-                  f"framework): {clean(p.manual_step)}",
-                  f"Confidence: {p.confidence:.0%}"]
+            lines.append(ui_text("props.cause", text=clean(p.root_cause)))
+        lines += [ui_text(f"props.manual.{'device' if p.where == 'DEVICE' else 'host'}", text=clean(p.manual_step)),
+                  ui_text("props.confidence", percent=f"{p.confidence:.0%}")]
         blocks.append("\n".join(lines))
     return "\n\n".join(blocks)
 
@@ -40,8 +40,7 @@ def proposal_notice(p) -> str:
     def line(value) -> str:
         return " ".join(sanitize_untrusted(str(value), 200).split())
     build = line(p.request) if getattr(p, "request", "") else p.request_id
-    return (f"An AI client proposed a fix for the build {build} (proposed by {line(p.who())}, AI-generated): "
-            "Tools > Fix Proposals from AI Clients.")
+    return ui_text("props.notice", build=build, who=line(p.who()))
 
 
 class ClientProposalsDialog(QDialog):
@@ -49,18 +48,17 @@ class ClientProposalsDialog(QDialog):
 
     def __init__(self, store, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Fix Proposals from AI Clients")
+        self.setWindowTitle(ui_text("props.title"))
         self.resize(760, 520)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Fixes AI clients proposed for failed builds. They are AI-generated manual steps: check "
-                                "them yourself; the framework never runs them."))
+        layout.addWidget(QLabel(ui_text("props.intro")))
         self.text = QPlainTextEdit(self)  # plain text: an AI's text can never become markup or a link
         self.text.setReadOnly(True)
         try:
             proposals = store.list()
         except Exception as e:  # noqa: BLE001 - a damaged file is reported, never a crash
             proposals = []
-            self.text.setPlainText(f"The proposals cannot be read: {e}")
+            self.text.setPlainText(ui_text("props.unreadable", reason=e))
         else:
             self.text.setPlainText(proposal_text(proposals))
         layout.addWidget(self.text)
