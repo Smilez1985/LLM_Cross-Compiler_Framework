@@ -58,6 +58,7 @@ from orchestrator.store_service.knowledge import OPS as KNOWLEDGE_OPS, Knowledge
 from orchestrator.store_service.move import OPS as MOVE_OPS
 from orchestrator.store_service.record_store import OPS as RECORD_OPS, RecordHost
 from orchestrator.store_service.secret_store import OPS as SECRET_OPS, SecretHost
+from orchestrator.utils.said import said_of
 
 logger = logging.getLogger("llmcf-store")
 
@@ -113,7 +114,7 @@ class StoreService:
                 state = ensure_person_folder(self.data_root, caller)
         except FolderRefused as e:
             logger.warning(f"A call of account {caller.id} was refused: {e}.")
-            return protocol.failure(protocol.E_REFUSED, str(e))
+            return protocol.failure(protocol.E_REFUSED, said_of(e))
         if state.created:
             logger.info(f"The folder of {caller.name} was created.")
         if state.problem:

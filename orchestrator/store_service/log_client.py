@@ -31,6 +31,7 @@ from orchestrator.store_service.log_store import cleaned
 from orchestrator.store_service.spool import MAX_LINE_BYTES, LineSpool, set_aside
 from orchestrator.utils import framework_log, process_identity
 from orchestrator.utils.atomic import read_text, remove_file, write_private
+from orchestrator.utils.said import said_of, say
 
 Call = Callable[..., Dict[str, Any]]
 FOLDER = "framework_log"              # beside the other waiting entries (waiting.FOLDER)
@@ -69,7 +70,7 @@ def _append(call: Call, source: str, offset: int, text: str, timeout: float, lat
         return None
     except client.StoreRefused as e:
         if e.code == protocol.E_REFUSED:
-            raise _Refused(str(e)) from None
+            raise _Refused(said_of(e)) from None
         return None
 
 
@@ -278,7 +279,7 @@ class ServiceLog:
             reply = self._call("records.log_entries", level=level.upper(), part=part, limit=limit or None,
                                since=since.isoformat() if since else None, until=until.isoformat() if until else None)
         except (StoreUnavailable, ChannelError, client.StoreRefused) as e:
-            raise LogNotReached(f"the framework's log in {protocol.SERVICE_NAME} could not be reached ({e})") from None
+            raise LogNotReached(say("storesvc.log_unreached", service=protocol.SERVICE_NAME, why=said_of(e))) from None
         return list(reply["entries"])
 
     def waiting(self, *, level: str = "TRACE", since: Optional[datetime] = None, until: Optional[datetime] = None,

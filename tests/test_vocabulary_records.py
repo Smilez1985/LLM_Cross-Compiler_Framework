@@ -327,6 +327,7 @@ def test_text_modules_are_merged_and_never_replace_a_key(monkeypatch):
                                              "orchestrator.utils.l10n_local_server",
                                              "orchestrator.utils.l10n_host_build",
                                              "orchestrator.utils.l10n_runtime_mode",
+                                             "orchestrator.utils.l10n_store",
                                              "orchestrator.utils.l10n_build_plan",
                                              "orchestrator.utils.l10n_balance",
                                              # the older dialogs, the Builder tab and the other windows

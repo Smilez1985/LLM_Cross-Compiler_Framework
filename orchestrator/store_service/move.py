@@ -72,6 +72,7 @@ from orchestrator.store_service.knowledge import (MAX_CONTENT, BadRequest, _flag
                                                   plain)
 from orchestrator.store_service.marker import MARKER
 from orchestrator.utils.atomic import remove_tree, write_file
+from orchestrator.utils.said import said_of, say
 
 READ_OPS = ("knowledge.move_state",)
 STAGE_OPS = ("knowledge.move_part", "knowledge.move_upload")
@@ -243,7 +244,7 @@ def _the_move(person: Any, request: Dict[str, Any]) -> Dict[str, Any]:
     begun = _begun(person)
     token = _text(request, "move", limit=64)
     if begun is None or begun.get("move") != token:
-        raise MoveFailed("No move with this token is under way; start it again.")
+        raise MoveFailed(say("storesvc.move.none"))
     return begun
 
 
@@ -276,8 +277,8 @@ def _check_room(folder: Path, need: int, what: str) -> None:
     except OSError:
         return
     if not check.fits:
-        raise MoveFailed(f"Not enough disk space for {what}: it needs about {gb(need)} and {gb(check.reserve)} left "
-                         f"free, {gb(check.free)} are free. Nothing was moved.")
+        raise MoveFailed(say("storesvc.move.space", what=what, need=gb(need), reserve=gb(check.reserve),
+                             free=gb(check.free)))
 
 
 def _point(raw: Any) -> Dict[str, Any]:
@@ -352,19 +353,19 @@ def _upload(person: Any, request: Dict[str, Any]) -> Dict[str, Any]:
         if offset == 0:
             size = _number(request, "size", 0, 0, 1 << 50)
             if kind == "file" and size > MAX_FILE:
-                raise MoveFailed(f"The record {name} is larger than a move takes.")
-            _check_room(person.folder, size * 2 + ROOM_MARGIN, f"the snapshot {name}" if kind == "snapshot"
-                        else f"the record {name}")
+                raise MoveFailed(say("storesvc.move.record_big", name=name))
+            what = "storesvc.move.the_snapshot" if kind == "snapshot" else "storesvc.move.the_record"
+            _check_room(person.folder, size * 2 + ROOM_MARGIN, say(what, name=name))
             path.parent.mkdir(parents=True, exist_ok=True)
             path.unlink(missing_ok=True)
             path.touch()
         if not path.is_file():
-            raise MoveFailed(f"The upload of {name} has not begun; start it from its beginning.")
+            raise MoveFailed(say("storesvc.move.upload_none", name=name))
         staged = path.stat().st_size
         if offset != staged:
-            raise MoveFailed(f"The upload of {name} holds {staged} bytes, not {offset}; go on from {staged}.")
+            raise MoveFailed(say("storesvc.move.upload_offset", name=name, there=staged, offset=offset))
         if kind == "file" and staged + len(chunk) > MAX_FILE:
-            raise MoveFailed(f"The record {name} is larger than a move takes.")
+            raise MoveFailed(say("storesvc.move.record_big", name=name))
         with open(path, "ab") as f:
             f.write(chunk)
         return {"staged": staged + len(chunk)}
@@ -405,7 +406,7 @@ def _prepare_begin(person: Any, request: Dict[str, Any]) -> Tuple[Dict[str, Any]
     def begin() -> Dict[str, Any]:
         with person.move_lock:
             if read_marker(person.folder) is not None:
-                raise MoveFailed("Your data moved into llmcf-store already.", E_MOVED)
+                raise MoveFailed(say("storesvc.move.done"), E_MOVED)
             manager = person.manager
             with manager._lock:
                 try:
@@ -413,16 +414,13 @@ def _prepare_begin(person: Any, request: Dict[str, Any]) -> Tuple[Dict[str, Any]
                 finally:
                     manager._close_client()
             if store != own_store:
-                raise MoveFailed(f"Your knowledge base is kept in {store}, the request names {own_store}; nothing "
-                                 "was moved.")
+                raise MoveFailed(say("storesvc.move.other_store", store=store, named=own_store))
             if dim and model and model != own_model:
-                raise MoveFailed(f"Your knowledge base was built with {model}, the service uses {own_model}; nothing "
-                                 "was moved.")
-            _check_room(person.folder, size * ROOM_FACTOR + ROOM_MARGIN, "the move of your knowledge base")
+                raise MoveFailed(say("storesvc.move.other_base_model", built=model, used=own_model))
+            _check_room(person.folder, size * ROOM_FACTOR + ROOM_MARGIN, say("storesvc.move.the_base"))
             staging = _staging(person)
             if remove_tree(staging, label="the staging of an earlier move"):   # a move never finished starts afresh
-                raise MoveFailed("What an earlier move staged could not be cleared away; nothing was moved. "
-                                 "The service's log names what stays.")
+                raise MoveFailed(say("storesvc.move.left_over"))
             staging.mkdir(parents=True)
             token = secrets.token_hex(16)
             _write_json(staging / BEGIN_FILE, {"move": token, "started": datetime.now().isoformat(timespec="seconds"),
@@ -468,13 +466,13 @@ def _checked_files(person: Any, wanted: Dict[str, str]) -> Dict[str, Dict[str, A
     for name, sha in wanted.items():
         path = _staging(person) / FILES_FOLDER / name
         if not path.is_file() or _sha256(path) != sha:
-            raise MoveFailed(f"The record {name} did not arrive as it was sent; nothing was moved.")
+            raise MoveFailed(say("storesvc.move.record_changed", name=name))
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            raise MoveFailed(f"The record {name} is no record of the framework; nothing was moved.") from None
+            raise MoveFailed(say("storesvc.move.record_foreign", name=name)) from None
         if not isinstance(data, dict) or (name == FILE_NAME and not isinstance(data.get("corrections"), list)):
-            raise MoveFailed(f"The record {name} is no record of the framework; nothing was moved.")
+            raise MoveFailed(say("storesvc.move.record_foreign", name=name))
         found[name] = data
     return found
 
@@ -497,7 +495,7 @@ def _sample(manager: Any, points: Dict[str, List[Dict[str, Any]]], dim: int,
         if dense_matches(dense_of(item, dim), own) and sparse_matches(sparse_item(item), own_sparse):
             matched += 1
         if not progress(phase="sample", done=n, total=len(chosen)):
-            raise MoveFailed("The move was stopped before anything was written; nothing was moved.")
+            raise MoveFailed(say("storesvc.move.stopped"))
     return {"points": len(chosen), "matched": matched}
 
 
@@ -524,7 +522,7 @@ def _compute_all(manager: Any, points: Dict[str, List[Dict[str, Any]]], progress
                 item["_dense"], item["_sparse"] = vector, words
             done += len(batch)
             if not progress(phase="compute", done=done, total=total):
-                raise MoveFailed("The move was stopped before anything was written; nothing was moved.")
+                raise MoveFailed(say("storesvc.move.stopped"))
 
 
 def _write_store(manager: Any, points: Dict[str, List[Dict[str, Any]]], dim: int,
@@ -579,12 +577,12 @@ def _prepare_finish(host: Any, person: Any, request: Dict[str, Any],
         with person.move_lock:
             begun = _the_move(person, request)
             if read_marker(person.folder) is not None:
-                raise MoveFailed("Your data moved into llmcf-store already.", E_MOVED)
+                raise MoveFailed(say("storesvc.move.done"), E_MOVED)
             staged = _staged_hashes(person)
             for alias, wanted in counts.items():
                 if staged[alias] != (int(wanted["points"]), str(wanted["sha256"])):
-                    raise MoveFailed(f"The points of {alias} did not arrive as they were sent ({staged[alias][0]} "
-                                     f"of {wanted['points']}); nothing was moved. Start the move again.")
+                    raise MoveFailed(say("storesvc.move.points_changed", alias=alias, there=staged[alias][0],
+                                         wanted=wanted['points']))
             records = _checked_files(person, files)
             manager = person.manager
             progress(phase="read", done=0, total=sum(int(c["points"]) for c in counts.values()))
@@ -593,8 +591,7 @@ def _prepare_finish(host: Any, person: Any, request: Dict[str, Any],
                 try:
                     store, model, dim, _ = _service_side(manager)
                     if store != begun.get("store") or model != begun.get("model"):
-                        raise MoveFailed("The store or the embedding model changed while the move was under way; "
-                                         "nothing was moved. Start the move again.")
+                        raise MoveFailed(say("storesvc.move.store_changed"))
                     sample = _sample(manager, points, dim, progress) if dim else {"points": 0, "matched": 0}
                     # A vector the sample did not draw is kept only when it is one at all (its dimension, finite).
                     computed = bool(dim) and (sample["matched"] < sample["points"] or not _well_formed(points, dim))
@@ -605,7 +602,7 @@ def _prepare_finish(host: Any, person: Any, request: Dict[str, Any],
                         checked = verify_points(manager, store, {alias: [(i["id"], i["payload"]) for i in items]
                                                                  for alias, items in points.items()})
                     except SwitchFailed as e:
-                        raise MoveFailed(f"{e} Nothing counts as moved; start the move again.") from None
+                        raise MoveFailed(say("storesvc.move.again", why=said_of(e))) from None
                 finally:
                     manager._close_client()
             if FILE_NAME in records:
@@ -625,11 +622,9 @@ def _prepare_finish(host: Any, person: Any, request: Dict[str, Any],
                 snapshot = manager.create_snapshot(f"moved_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
                                                    "the move into llmcf-store")
             except SnapshotNoRoom as e:
-                raise MoveFailed(f"{e} The data are written in the service, but nothing counts as moved until its "
-                                 "first snapshot is made.") from None
+                raise MoveFailed(say("storesvc.move.written_only", why=said_of(e))) from None
             if not snapshot and sum(len(v) for v in points.values()):
-                raise MoveFailed("The service's first snapshot could not be made "
-                                 f"({manager.last_error or 'see its log'}); nothing counts as moved.")
+                raise MoveFailed(say("storesvc.move.no_first_snapshot", why=manager.last_error or 'see its log'))
             marker = {"moved_at": datetime.now().isoformat(timespec="seconds"), "store": store, "model": model,
                       "points": {alias: len(items) for alias, items in points.items()}, "checked": checked,
                       "sample": sample, "vectors": "computed" if computed else ("kept" if dim else "none"),
@@ -657,7 +652,7 @@ def _read_header(path: Path) -> Dict[str, Any]:
         header = None
     if not isinstance(header, dict) or header.get("format") != SNAPSHOT_FORMAT or \
             header.get("version", 1) not in SNAPSHOT_VERSIONS:
-        raise MoveFailed(f"{path.name} is no knowledge snapshot this framework reads; it stays where it is.")
+        raise MoveFailed(say("storesvc.move.no_snapshot", name=path.name))
     return header
 
 
@@ -676,7 +671,7 @@ def _snapshot_points(path: Path) -> List[Dict[str, Any]]:
                 raise ValueError("a broken point")
             items.append(item)
     except (OSError, ValueError, EOFError):
-        raise MoveFailed(f"{path.name} holds a broken point; it stays where it is.") from None
+        raise MoveFailed(say("storesvc.move.broken_point", name=path.name)) from None
     return items
 
 
@@ -703,14 +698,14 @@ def _prepare_snapshot(person: Any, request: Dict[str, Any],
         from orchestrator.Core.knowledge_snapshots import SUFFIX
         from orchestrator.utils.actors import is_person
         if not is_person(actor):
-            raise PermissionError("Only the person chooses how an old snapshot moves, in the GUI or at a terminal.")
+            raise PermissionError(say("storesvc.move.person"))
         with person.move_lock:
             marker = read_marker(person.folder)
             if marker is None:
-                raise MoveFailed("Your knowledge base moves into llmcf-store first; then its old snapshots.")
+                raise MoveFailed(say("storesvc.move.first_base"))
             staged = _staged_file(person, "snapshot", name)
             if not staged.is_file() or _sha256(staged) != sha:
-                raise MoveFailed(f"The snapshot {name} did not arrive as it was sent; it stays where it is.")
+                raise MoveFailed(say("storesvc.move.snapshot_changed", name=name))
             header = _read_header(staged)
             items = _snapshot_points(staged)
             manager = person.manager
@@ -742,8 +737,8 @@ def _recompute_snapshot(manager: Any, header: Dict[str, Any], items: List[Dict[s
     from orchestrator.rag.store import SNAPSHOT_FORMAT, SNAPSHOT_VERSION
     embedder, sparse = manager.models()
     if header.get("embedding_model") != embedder.model_id:
-        raise MoveFailed(f"{target.name} was made with {header.get('embedding_model')}, the service uses "
-                         f"{embedder.model_id}: it can move as it is or stay where it is.")
+        raise MoveFailed(say("storesvc.move.other_model", name=target.name, made=header.get('embedding_model'),
+                             used=embedder.model_id))
     _, _, dim, store_format = _service_side(manager)
     tmp = target.with_name(target.name + ".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8") as f:

@@ -33,6 +33,7 @@ from typing import Any, Callable, Dict, Optional
 
 from orchestrator.store_service import protocol
 from orchestrator.utils.modes import GROUP_CONNECT
+from orchestrator.utils.said import say
 
 REQUEST_SECONDS = 10.0
 ANSWER_SECONDS = 30.0
@@ -69,7 +70,7 @@ def _served(handler: Handler, caller: Caller, request: Dict[str, Any], progress:
     try:
         return handler(caller, request, progress)
     except Exception as e:  # noqa: BLE001 - one broken call never takes the service down
-        return protocol.failure(protocol.E_FAILED, f"the service could not serve this call ({type(e).__name__})")
+        return protocol.failure(protocol.E_FAILED, say("storesvc.serve_failed", error=type(e).__name__))
 
 
 def _serve_call(handler: Handler, caller: Caller, request: Dict[str, Any], write: Callable[[bytes], None]) -> None:
@@ -268,19 +269,19 @@ def _unix_call(address: str, message: Dict[str, Any], timeout: float,
         try:
             conn.connect(address)
         except (FileNotFoundError, ConnectionRefusedError) as e:
-            raise StoreUnavailable(f"{protocol.SERVICE_NAME} does not answer ({type(e).__name__})") from None
+            raise StoreUnavailable(say("storesvc.no_answer", service=protocol.SERVICE_NAME,
+                                       error=type(e).__name__)) from None
         except PermissionError:
-            raise StoreUnavailable(f"this account may not reach {protocol.SERVICE_NAME} (it is not in the group "
-                                   f"{protocol.ACCOUNT}, or the membership is not active yet: sign out and in "
-                                   "again)") from None
+            raise StoreUnavailable(say("storesvc.not_in_group", service=protocol.SERVICE_NAME,
+                                       group=protocol.ACCOUNT)) from None
         for frame in protocol.encode_frames(message):
             conn.sendall(frame)
         conn.settimeout(timeout)   # for each read: progress frames keep a long call alive
         return protocol.read_long(_socket_reader(conn), on_progress or (lambda _progress: None))
     except (socket.timeout, TimeoutError):
-        raise ChannelError(f"{protocol.SERVICE_NAME} did not answer in time") from None
+        raise ChannelError(say("storesvc.slow", service=protocol.SERVICE_NAME)) from None
     except (OSError, EOFError, struct.error) as e:
-        raise ChannelError(f"the connection to {protocol.SERVICE_NAME} broke ({type(e).__name__})") from None
+        raise ChannelError(say("storesvc.broke", service=protocol.SERVICE_NAME, error=type(e).__name__)) from None
     finally:
         conn.close()
 
@@ -552,12 +553,12 @@ def _pipe_call(address: str, message: Dict[str, Any], timeout: float,
             break
         code = win.last_error()
         if code == _ERROR_FILE_NOT_FOUND:
-            raise StoreUnavailable(f"{protocol.SERVICE_NAME} does not answer (it does not run)")
+            raise StoreUnavailable(say("storesvc.not_running", service=protocol.SERVICE_NAME))
         if code != _ERROR_PIPE_BUSY:
-            raise StoreUnavailable(f"{protocol.SERVICE_NAME} cannot be reached (Windows error {code})")
+            raise StoreUnavailable(say("storesvc.windows", service=protocol.SERVICE_NAME, code=code))
         left = int((deadline - time.monotonic()) * 1000)
         if left <= 0:
-            raise ChannelError(f"{protocol.SERVICE_NAME} is busy")
+            raise ChannelError(say("storesvc.busy", service=protocol.SERVICE_NAME))
         win.k.WaitNamedPipeW(address, left)
     watchdog = _Watchdog(timeout, lambda: win.k.CancelIoEx(handle, None))
     read = win.read_exact(handle)
@@ -571,8 +572,8 @@ def _pipe_call(address: str, message: Dict[str, Any], timeout: float,
         return protocol.read_long(read_frame_part, on_progress or (lambda _progress: None))
     except (OSError, EOFError, struct.error) as e:
         if watchdog.expired:
-            raise ChannelError(f"{protocol.SERVICE_NAME} did not answer in time") from None
-        raise ChannelError(f"the connection to {protocol.SERVICE_NAME} broke ({type(e).__name__})") from None
+            raise ChannelError(say("storesvc.slow", service=protocol.SERVICE_NAME)) from None
+        raise ChannelError(say("storesvc.broke", service=protocol.SERVICE_NAME, error=type(e).__name__)) from None
     finally:
         watchdog.stop()
         win.k.CloseHandle(handle)

@@ -630,3 +630,58 @@ def test_a_hub_failure_is_german():
     assert str(error).startswith("The lookup of o/n failed: Hugging Face could not be reached")
     assert in_language(said_of(error), "de").startswith("Das Nachschlagen von o/n ist fehlgeschlagen: Hugging Face")
     assert "Offline-Modus" in in_language(said_of(offline_refusal()), "de")
+
+
+def test_a_refusal_of_the_store_service_reaches_the_window_with_its_key():
+    from orchestrator.store_service import protocol
+    why = say("storesvc.secret_host", name="qdrant", host="example.org", port=6333)
+    reply = json.loads(json.dumps(protocol.failure(protocol.E_REFUSED, why)))
+    assert reply["message"] == str(why) and "example.org" in reply["message"]
+    heard = protocol.told(reply["message"], reply["said"])
+    assert heard == why and "Geheimnis 'qdrant'" in in_language(heard, "de")
+    plain_text = protocol.failure(protocol.E_REFUSED, "a plain reason")
+    assert "said" not in plain_text and protocol.told("a plain reason", None) == "a plain reason"
+    # a key that does not say what the message says is not believed
+    assert protocol.told("another reason", reply["said"]) == "another reason"
+    assert not isinstance(protocol.told("another reason", reply["said"]), Said)
+
+
+def test_a_problem_beside_an_answer_of_the_store_service_keeps_its_key():
+    from orchestrator.store_service import protocol
+    answer = json.loads(json.dumps(protocol.answer(stored=False, **protocol.why(say("storesvc.base_unwritten")))))
+    assert answer["problem"] == "the knowledge base could not be written"
+    assert "Wissensbasis" in in_language(protocol.why_told(answer), "de")
+    assert protocol.why("") == {"problem": ""} and protocol.why(None) == {"problem": ""}
+    assert protocol.why_told({}) == ""
+
+
+def test_the_client_of_the_store_service_raises_the_refusal_as_a_sentence(monkeypatch):
+    from orchestrator.store_service import client, protocol
+    reply = protocol.failure(protocol.E_REFUSED, say("storesvc.secret_none", name="hf"), case="trash_unknown")
+    monkeypatch.setattr(client, "channel_call", lambda *_a: reply)
+    with pytest.raises(client.StoreRefused) as caught:
+        client.call("secrets.http")
+    assert "hf" in str(caught.value) and caught.value.case == "trash_unknown"
+    assert german(caught.value) != str(caught.value)
+
+
+@pytest.mark.parametrize("of", ["vault", "audit"])
+def test_every_reason_of_a_key_in_the_service_has_its_texts(of):
+    tables = text_tables()
+    for case in ("unread", "closed", "unprotected"):
+        assert all(f"storesvc.key.{case}_{of}" in tables[lang] for lang in ("en", "de"))
+
+
+def test_a_moves_progress_and_what_was_left_out_are_german():
+    from orchestrator.store_service import move_flow, records_move_flow, vault_move_flow
+    assert move_flow.phase_text("write", 3, 7) == "Writing your knowledge base in the service: 3 of 7"
+    assert in_language(move_flow.phase_text("write", 3, 7), "de") == \
+        "Deine Wissensbasis wird im Dienst geschrieben: 3 von 7"
+    assert in_language(vault_move_flow.phase_text("check", 0, 0), "de") == "Sie werden im Dienst zurückgelesen..."
+    assert in_language(records_move_flow.phase_text("build", 4, 0), "de") == \
+        "Übergeben werden: deine Builds mit ihren Logs: 4"
+    left = records_move_flow.not_taken_text({"refused": {"build": 2, "job": 1},
+                                             "not_taken": [{"id": "b1", "reason": "too large"}]})
+    assert left == "your builds with their logs: 2, your jobs: 1 [b1 (too large)]"
+    assert in_language(left, "de") == "deine Builds mit ihren Logs: 2, deine Jobs: 1 [b1 (too large)]"
+    assert records_move_flow.not_taken_text({"refused": {"job": 0}}) == ""

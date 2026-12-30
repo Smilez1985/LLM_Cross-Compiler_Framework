@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, Optional
 
 from orchestrator.Core.vault_key import StorageError, StorageUnavailable
 from orchestrator.utils.atomic import write_private
+from orchestrator.utils.said import say
 
 KEYS_FOLDER = ".secrets"
 KEY_SUFFIX = ".key"
@@ -92,9 +93,9 @@ class ServiceKeyHolder:
     file's content (DPAPI on Windows, nothing on Linux, where the file's rights protect it); tests give their own."""
 
     def __init__(self, path: Path, *, protect: Optional[Protect] = None, unprotect: Optional[Protect] = None,
-                 of: str = "this vault"):
+                 of: str = "vault"):
         self.path = Path(path)
-        self.of = of   # what the key belongs to, for the reasons a person reads
+        self.of = of   # what the key belongs to ("vault", "audit"), for the reasons a person reads
         windows = os.name == "nt"
         self._protect: Optional[Protect] = protect or (dpapi_protect if windows else None)
         self._unprotect: Optional[Protect] = unprotect or (dpapi_unprotect if windows else None)
@@ -107,7 +108,7 @@ class ServiceKeyHolder:
     def for_records(cls, data_root: Path, folder_name: str, **wrap: Any) -> "ServiceKeyHolder":
         """The key of the person's audit log in the service (record_store.py), in a file of its own beside the
         vault's: neither key says anything of the other."""
-        return cls(keys_folder(data_root) / f"{folder_name}{RECORDS_SUFFIX}", of="this audit log", **wrap)
+        return cls(keys_folder(data_root) / f"{folder_name}{RECORDS_SUFFIX}", of="audit", **wrap)
 
     def _read(self) -> Dict[str, Any]:
         try:
@@ -116,15 +117,14 @@ class ServiceKeyHolder:
             return {}
         except OSError as e:
             raise StorageError("storage.vault_unreadable",
-                               f"The service's key file of {self.of} cannot be read ({type(e).__name__}).") from None
+                               say(f"storesvc.key.unread_{self.of}", error=type(e).__name__)) from None
         try:
             if self._unprotect is not None:
                 raw = self._unprotect(base64.b64decode(raw, validate=True))
             data = json.loads(raw.decode("utf-8"))
         except (OSError, ValueError) as e:
             raise StorageError("storage.vault_unreadable",
-                               f"The service's key file of {self.of} cannot be opened ({type(e).__name__}); it was "
-                               "not changed.") from None
+                               say(f"storesvc.key.closed_{self.of}", error=type(e).__name__)) from None
         return data if isinstance(data, dict) else {}
 
     def _write(self, data: Dict[str, Any]) -> None:
@@ -141,8 +141,7 @@ class ServiceKeyHolder:
                 raw = base64.b64encode(self._protect(raw))
         except OSError as e:
             raise StorageUnavailable("storage.unavailable",
-                                     f"The service cannot protect the key of {self.of} ({type(e).__name__}); "
-                                     "nothing was stored.") from None
+                                     say(f"storesvc.key.unprotected_{self.of}", error=type(e).__name__)) from None
         write_private(self.path, raw.decode("ascii") if self._protect is not None else raw.decode("utf-8"))
 
     def get(self, previous: bool = False) -> Optional[str]:

@@ -95,7 +95,7 @@ def call_for(host, folder, caller=ALICE):
             return True
         reply = host.handle(caller, folder, protocol.request(op, **fields), progress)
         if not reply.get("ok"):
-            raise client.StoreRefused(str(reply.get("error")), str(reply.get("message")))
+            raise client.refused(reply)
         return reply
     return call
 

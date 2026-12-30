@@ -35,7 +35,7 @@ def call_for(host, folder, caller=ALICE, answers=None, tamper=None):
         if answers is not None:
             answers.append((op, fields))
         if not reply.get("ok"):
-            raise client.StoreRefused(str(reply.get("error")), str(reply.get("message")))
+            raise client.refused(reply)
         return reply
     return call
 

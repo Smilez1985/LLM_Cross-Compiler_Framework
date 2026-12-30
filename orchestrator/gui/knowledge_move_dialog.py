@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from orchestrator.Core.deletion import size_text
 from orchestrator.gui.plain import error_text
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import say
 
 KEEP = "keep"
 WAYS = (KEEP, "recompute", "as_is")
@@ -310,7 +311,7 @@ class KnowledgeMoveDialog(QDialog):
                     if model:
                         relay.done.emit(step, ui_text("move.model.preparing", lang))
                         if not move_flow.prepare_model(framework):
-                            raise KnowledgeBaseError("the service's embedding model is not ready")
+                            raise KnowledgeBaseError(say("storesvc.model_not_ready"))
                     marker = move_flow.run_move(framework, report)
                     points = sum(int(n) for n in dict(marker.get("points") or {}).values())
                     lines.append(ui_text("move.done", lang, points=points, snapshot=marker.get("snapshot") or "-"))

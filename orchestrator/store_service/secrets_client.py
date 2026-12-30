@@ -17,8 +17,9 @@ Once the person's vault moved into the service (part 3e-1), the framework's vaul
 
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
-from orchestrator.store_service import client
+from orchestrator.store_service import client, protocol
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
+from orchestrator.utils.said import said_of, say
 
 Call = Callable[..., Dict[str, Any]]
 
@@ -27,8 +28,7 @@ class SecretStaysInService(Exception):
     """A secret kept in llmcf-store is never read back into the person's process (module text)."""
 
     def __init__(self, name: str):
-        super().__init__(f"The secret '{name}' is kept in the store service llmcf-store and never leaves it; the "
-                         "service uses it itself.")
+        super().__init__(say("storesvc.secret_stays", name=name))
         self.name = name
 
 
@@ -62,7 +62,7 @@ class ServiceSecrets:
         try:
             reply = self._call(op, **fields)
         except (StoreUnavailable, ChannelError, client.StoreRefused) as e:
-            self.problem = str(e)
+            self.problem = said_of(e)
             return None
         self.problem = ""
         return reply
@@ -118,7 +118,8 @@ class ServiceSecrets:
         reply = self._try("secrets.status")
         if reply is None:
             return {"protection": "service", "count": 0, "problem": self.problem}
-        return {k: reply.get(k) for k in ("protection", "count", "problem")}
+        return {"protection": reply.get("protection"), "count": reply.get("count"),
+                "problem": protocol.why_told(reply)}
 
     def handout(self, name: str, use: str) -> Optional[str]:
         """The value of `name` for `use` (one of secret_entries.HANDOUTS), recorded by the service; None when it is

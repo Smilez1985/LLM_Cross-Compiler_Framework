@@ -564,6 +564,7 @@ TEXT_MODULES += ("orchestrator.utils.l10n_expert",)   # the expert of Ditto's ar
 TEXT_MODULES += ("orchestrator.utils.l10n_local_server",)   # Ditto's local server: budget, model choice, errors
 TEXT_MODULES += ("orchestrator.utils.l10n_host_build",)   # building llama.cpp on this computer: what goes wrong
 TEXT_MODULES += ("orchestrator.utils.l10n_runtime_mode",)   # how Ditto's server runs here: bare metal or Docker
+TEXT_MODULES += ("orchestrator.utils.l10n_store",)   # the store service llmcf-store
 TEXT_MODULES += ("orchestrator.utils.l10n_build_plan",)   # build plans, build dependencies, pinned downloads
 TEXT_MODULES += ("orchestrator.utils.l10n_balance",)   # what a provider's account holds, the euro's rate
 TEXT_MODULES += ("orchestrator.utils.l10n_deploy",)   # Deployment tab and hardware scan by mouse (GUI parity)

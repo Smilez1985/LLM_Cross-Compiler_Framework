@@ -41,7 +41,7 @@ class Service:
         if self.broken:
             raise ChannelError("the call broke off")
         if not reply.get("ok"):
-            raise client.StoreRefused(str(reply.get("error")), str(reply.get("message")))
+            raise client.refused(reply)
         return reply
 
     def audit(self):

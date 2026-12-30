@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from orchestrator.store_service.knowledge_client import WRITE_SECONDS, ServiceKnowledge
 from orchestrator.store_service.move import (MAX_POINTS_PART, UPLOAD_PART, WAYS, aliases, is_frameworks_own,
                                              lines_sha256, move_files, point_item, point_line)
+from orchestrator.utils.said import say
 
 KEEP = "keep"   # an old snapshot that stays in the person's own folder (the default)
 # The characters of points one `knowledge.move_part` carries at most (a long message of the protocol, in parts).
@@ -207,10 +208,10 @@ class ServiceMove:
         if way not in WAYS:
             raise ValueError(f"an old snapshot is kept or moved ({', '.join((KEEP,) + WAYS)})")
         if not is_person(actor):
-            raise PermissionError("Only the person chooses how an old snapshot moves, in the GUI or at a terminal.")
+            raise PermissionError(say("storesvc.move.person"))
         snap = next((s for s in self.old_snapshots(rag) if s.name == name), None)
         if snap is None:
-            raise ValueError(f"No such knowledge snapshot in your folder: {name}.")
+            raise ValueError(say("storesvc.move.snapshot_none", name=name))
         path = Path(snap.path)
         self._upload("snapshot", name, path.stat().st_size, _file_pieces(path))
         report = progress or (lambda _phase, _done, _total: None)

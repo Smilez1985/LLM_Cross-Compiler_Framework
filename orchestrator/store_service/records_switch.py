@@ -24,8 +24,9 @@ from pathlib import Path
 from typing import Any, Callable, Generator, Optional, Tuple
 
 from orchestrator.store_service.marker import OWN, SERVICE, Where, records_where
+from orchestrator.utils.said import say
 
-MOVED = "Your records moved into the store service llmcf-store; the old copy is not changed."
+MOVED = say("storesvc.records.old_copy")
 WRITERS = ".records_writers.lock"   # in the person's state folder: held by a change of an own store and the move's end
 WRITERS_WAIT = 660.0                # longer than the move's end may take (records_move_client.FINISH_SECONDS)
 Key = Callable[[], Optional[bytes]]
@@ -37,7 +38,7 @@ def closed(where: Callable[[], Where]) -> str:
     place = where()
     if place.place == SERVICE:
         return MOVED
-    return "" if place.place == OWN else f"It cannot be told whether your records moved ({place.reason})."
+    return "" if place.place == OWN else say("storesvc.move.untold_records", why=place.reason)
 
 
 class RecordsMoved(RuntimeError):

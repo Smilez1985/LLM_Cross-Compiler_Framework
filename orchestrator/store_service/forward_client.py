@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from orchestrator.store_service import client
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
+from orchestrator.utils.said import said_of
 
 OP = "secrets.http"
 QUEUE_FRAMES = 32       # the answer's frames waiting for the reader; the service waits while the reader is slower
@@ -115,9 +116,9 @@ def forward(secret: str, method: str, url: str, *, headers: Optional[Dict[str, s
         except _Stopped:
             return
         except client.StoreRefused as e:
-            failure: Exception = ForwardFailed(str(e), e.code)
+            failure: Exception = ForwardFailed(said_of(e), e.code)
         except (StoreUnavailable, ChannelError) as e:
-            failure = ForwardFailed(str(e))
+            failure = ForwardFailed(said_of(e))
         except Exception as e:  # noqa: BLE001 - the reader waits for this thread: it must hear of every end
             failure = ForwardFailed(f"the call through the service failed ({type(e).__name__})")
         else:

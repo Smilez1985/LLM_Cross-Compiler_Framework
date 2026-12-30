@@ -47,6 +47,7 @@ from orchestrator.store_service.channel import Caller
 from orchestrator.store_service.vault_move import E_MOVE, E_MOVED, MoveFailed
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.helpers import digest_matches, hash_stream, redact_secrets
+from orchestrator.utils.said import say
 
 OPS = ("records.move_state", "records.move_begin", "records.move_part", "records.move_finish")
 STAGED = "records_staged"
@@ -95,8 +96,7 @@ class _Staged:
         self.token = random.token_hex(16)
         self.folder = Path(folder) / STAGED
         if remove_tree(self.folder, label="the staging of an earlier move"):   # what it left would count twice
-            raise MoveFailed(E_MOVE, "what an earlier move staged could not be cleared away; nothing was moved. The "
-                                     "service's log names what stays")
+            raise MoveFailed(E_MOVE, say("storesvc.records.left_over"))
         (self.folder / _LOGS).mkdir(mode=0o700, parents=True)
         self.received = 0
         self.digest = ""
@@ -160,7 +160,7 @@ class _Staged:
         data = redact_secrets(text).encode("utf-8", "replace")
         with open(self.folder / _LOGS / f"{name}.log", "ab") as f:
             if f.tell() + len(data) > MAX_FILE:
-                raise BadRequest("the log is larger than a build log may be; the rest stays in the old copy")
+                raise BadRequest(say("storesvc.records.log_big"))
             f.write(data)
 
     def runs(self) -> Iterable[Dict[str, Any]]:
@@ -217,7 +217,7 @@ class RecordMoves:
                 earlier = self._staged.pop(person, None)
             with earlier.lock if earlier is not None else contextlib.nullcontext():
                 if read_marker(folder) is not None:
-                    raise MoveFailed(E_MOVED, "your records moved into the store service already")
+                    raise MoveFailed(E_MOVED, say("storesvc.records.done"))
                 staged = _Staged(folder)
             with self._lock:
                 self._staged[person] = staged
@@ -227,7 +227,7 @@ class RecordMoves:
         with self._lock:
             known = self._staged.get(person)
         if known is None or token != known.token:
-            raise MoveFailed(E_MOVE, "no such move is under way; begin it again")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.none"))
         return known
 
     def handle(self, caller: Caller, folder: Path, request: Dict[str, Any], host: Any) -> Dict[str, Any]:
@@ -268,9 +268,9 @@ class RecordMoves:
                 host: Any) -> Dict[str, Any]:
         from orchestrator.utils.atomic import write_file
         if request.get("count") != staged.received:
-            raise MoveFailed(E_MOVE, f"the service received {staged.received} entries, not {request.get('count')}")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.received", there=staged.received, sent=request.get('count')))
         if staged.digest and not digest_matches(staged.digest, request.get("sha256")):
-            raise MoveFailed(E_MOVE, "the entries the service received do not match their sha256")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.sha"))
         finding = _finding(request.get("audit"))
         chain = host.audit(caller, folder)   # before anything is taken over: the move is an entry of the chain
         host.runs(folder).take_moved(staged.runs(), staged.folder / _LOGS)

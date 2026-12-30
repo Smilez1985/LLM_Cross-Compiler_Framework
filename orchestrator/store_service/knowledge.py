@@ -130,6 +130,7 @@ from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller, Progress
+from orchestrator.utils.said import redacted, said_of, say
 
 logger = logging.getLogger("llmcf-store")
 
@@ -436,7 +437,6 @@ class KnowledgeHost:
         from orchestrator.Core.trash import TrashError
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         from orchestrator.store_service import archive, move
-        from orchestrator.utils.helpers import redact_secrets
         op = str(request.get("op"))
         person: Optional[_Person] = None
         try:
@@ -448,29 +448,29 @@ class KnowledgeHost:
         except BadRequest as e:
             return protocol.failure(protocol.E_PROTOCOL, str(e))
         except move.MoveFailed as e:
-            return protocol.failure(e.code, redact_secrets(str(e)))
+            return protocol.failure(e.code, redacted(said_of(e)))
         except EmbeddingModelNotCached as e:
-            return protocol.failure(E_MODEL_MISSING, redact_secrets(str(e)))
+            return protocol.failure(E_MODEL_MISSING, redacted(said_of(e)))
         except SnapshotNoRoom as e:
-            return protocol.failure(E_SNAPSHOT_NO_ROOM, redact_secrets(str(e)))
+            return protocol.failure(E_SNAPSHOT_NO_ROOM, redacted(said_of(e)))
         except CorrectionError as e:
-            return protocol.failure(E_CORRECTION, redact_secrets(str(e)))
+            return protocol.failure(E_CORRECTION, redacted(said_of(e)))
         except PermissionError as e:
-            return protocol.failure(E_NOT_PERSON, redact_secrets(str(e)))
+            return protocol.failure(E_NOT_PERSON, redacted(said_of(e)))
         except NoAudit as e:
-            return protocol.failure(E_NO_AUDIT, redact_secrets(str(e)))
+            return protocol.failure(E_NO_AUDIT, redacted(said_of(e)))
         except PlanChanged as e:
-            return protocol.failure(E_PLAN_CHANGED, redact_secrets(str(e)))
+            return protocol.failure(E_PLAN_CHANGED, redacted(said_of(e)))
         except NotFound as e:
-            return protocol.failure(E_NOT_FOUND, redact_secrets(str(e)))
+            return protocol.failure(E_NOT_FOUND, redacted(said_of(e)))
         except TrashError as e:
-            return protocol.failure(E_TRASH, redact_secrets(f"{e.code}: {e}"))
+            return protocol.failure(E_TRASH, redacted(said_of(e)), case=e.code)
         except SwitchFailed as e:
-            return protocol.failure(E_SWITCH, redact_secrets(str(e)))
+            return protocol.failure(E_SWITCH, redacted(said_of(e)))
         except ArchiveError as e:
-            return protocol.failure(E_ARCHIVE, redact_secrets(str(e)))
+            return protocol.failure(E_ARCHIVE, redacted(said_of(e)))
         except KnowledgeBaseError as e:
-            return protocol.failure(E_KNOWLEDGE, redact_secrets(str(e)))
+            return protocol.failure(E_KNOWLEDGE, redacted(said_of(e)))
 
     # --- reading ---
 
@@ -544,7 +544,7 @@ class KnowledgeHost:
             try:
                 plan = snapshot_plan(Path(manager.snapshot_dir), names)
             except ValueError as e:
-                raise NotFound(str(e)) from None
+                raise NotFound(said_of(e)) from None
             return {"plan": plan.model_dump(mode="json") if plan is not None else None}
         if op == "knowledge.snapshot_check":
             from orchestrator.Core.knowledge_snapshots import private_in_snapshot
@@ -554,7 +554,7 @@ class KnowledgeHost:
                 return {"sha256": sha256_file(snap.path, follow_links=False), "size_bytes": snap.path.stat().st_size,
                         "private": private_in_snapshot(snap.path)}
             except OSError as e:
-                raise NotFound(f"the snapshot {snap.name} cannot be read ({type(e).__name__})") from None
+                raise NotFound(say("storesvc.snapshot_unread", name=snap.name, error=type(e).__name__)) from None
         if op == "knowledge.snapshot_read":
             return _snapshot_part(_snapshot(manager, request), request)
         if op == "knowledge.clear_plan":
@@ -621,8 +621,7 @@ class KnowledgeHost:
                     person.audit().record(caller.name if caller else "?", op, "knowledge", "person", "started",
                                           arguments=arguments)
                 except Exception as e:  # noqa: BLE001 - whatever stops the record stops the action
-                    raise NoAudit(f"The record of changes cannot take this action ({type(e).__name__}); nothing "
-                                  "was changed.") from None
+                    raise NoAudit(say("storesvc.record_refused", error=type(e).__name__)) from None
             return archive.prepare(person.archive(), op, request, before,
                                    lambda offer: run_store.unproved(person.folder, offer))
         if op.startswith("knowledge.move_"):
@@ -640,7 +639,7 @@ class KnowledgeHost:
             def ingest_document() -> Dict[str, Any]:
                 # The person's text is outside text, always: cleaned and marked (rag_manager.clean_outside_text).
                 stored = manager.ingest_document(source, content, metadata, replace, outside=True, private=private)
-                return {"stored": bool(stored), "problem": "" if stored else str(manager.last_error or "")}
+                return {"stored": bool(stored), **protocol.why("" if stored else manager.last_error)}
             return arguments, ingest_document
         if op == "knowledge.ingest_page":
             page = _object(request, "page")
@@ -677,7 +676,7 @@ class KnowledgeHost:
                 with self._job(person, job, stop):
                     result = manager.ingest_codebase(None, include_code, stop=stop, progress=step)
                 return {"result": plain(result),
-                        "problem": "" if result.get("success") else str(result.get("message") or "")}
+                        **protocol.why("" if result.get("success") else result.get("message"))}
             return {"include_code": include_code}, index_docs
         if op in ("knowledge.release", "knowledge.pack_leftovers"):
             holder = _text(request, "holder", limit=MAX_SOURCE)
@@ -708,7 +707,7 @@ class KnowledgeHost:
                 # RAGManager says why a snapshot failed only through last_error: it starts empty for this call.
                 manager.last_error = ""
                 made = manager.create_snapshot(name, before)
-                return {"snapshot": made, "problem": "" if made else str(manager.last_error or "")}
+                return {"snapshot": made, **protocol.why("" if made else manager.last_error)}
             return {"name": name, "before": before}, snapshot_create
         if op == "knowledge.correct":
             from orchestrator.Core.rag_manager import source_id
@@ -725,7 +724,7 @@ class KnowledgeHost:
                 # Checked again here, and carried out only on the text the person was shown and accepted.
                 plan = corrections.plan_excerpt(source_id(source), chunk_index, wrong, corrected, ground)
                 if plan.content != shown:
-                    raise CorrectionError("The excerpt's text changed since it was shown; nothing was corrected.")
+                    raise CorrectionError(say("storesvc.excerpt_changed"))
                 return {"correction": plain(corrections.apply_excerpt(plan, proposed_by, entry))}
             return arguments, correct
         if op == "knowledge.correct_archive":
@@ -744,7 +743,7 @@ class KnowledgeHost:
                 # Checked again here, and carried out only on the entry the person was shown and accepted.
                 plan = corrections.plan_archive(*fields)
                 if plan.entry.model_dump(mode="json") != shown:
-                    raise CorrectionError("The archive entry changed since it was shown; nothing was changed.")
+                    raise CorrectionError(say("storesvc.entry_changed"))
                 return {"correction": plain(corrections.apply_archive(plan, proposed_by))}
             return arguments, correct_archive
         if op == "knowledge.correction_undo":
@@ -755,7 +754,7 @@ class KnowledgeHost:
                 try:   # the person's record of changes takes the undo before anything changes
                     record = person.corrections().undo(correction_id, actor, person.audit())
                 except RuntimeError as e:
-                    raise NoAudit(str(e)) from None
+                    raise NoAudit(said_of(e)) from None
                 return {"correction": plain(record)}
             return {"id": correction_id, "actor": actor}, undo
         if op == "knowledge.snapshot_restore":
@@ -768,9 +767,9 @@ class KnowledgeHost:
                 progress(phase="restore")
                 with self._job(person, job, stop):
                     restored = manager.restore_snapshot(name, backup=backup, proceed=lambda: not stop.is_set())
-                problem = "" if restored else str(getattr(manager, "last_restore_problem", "") or "")
+                problem = "" if restored else getattr(manager, "last_restore_problem", "")
                 return {"restored": bool(restored), "backup": getattr(manager, "last_backup", None),
-                        "chunks": int(getattr(manager, "last_restored_chunks", 0) or 0), "problem": problem,
+                        "chunks": int(getattr(manager, "last_restored_chunks", 0) or 0), **protocol.why(problem),
                         "blocker": str(getattr(manager, "last_restore_blocker", "") or "")}
             return {"name": name, "backup": backup or ""}, restore
         if op in ("knowledge.store_switch", "knowledge.store_switched"):
@@ -801,12 +800,12 @@ class KnowledgeHost:
 
         def change() -> Dict[str, Any]:
             if not is_person(actor):
-                raise PermissionError("Only the person changes the store, in the GUI or at a terminal.")
+                raise PermissionError(say("storesvc.switch_person"))
             folder = Path(person.config.user_state_dir)
             if op == "knowledge.store_switched":
                 record = store_switch.confirm_pending(folder, target)
                 if record is None:
-                    raise NotFound(f"No change to {store_switch.store_name(target)} is waiting for the setting.")
+                    raise NotFound(say("storesvc.no_change_waiting", store=store_switch.store_name(target)))
                 return {"record": plain(record)}
 
             def step(stage: str, done: int, total: int) -> None:
@@ -861,13 +860,13 @@ class KnowledgeHost:
                             "remaining": plain(done.remaining)}
                 if not trash:
                     cleared = person.manager.clear_knowledge_base(accepted, audit=person.audit())
-                    return {"done": bool(cleared.done), "snapshot": cleared.snapshot, "problem": cleared.problem,
+                    return {"done": bool(cleared.done), "snapshot": cleared.snapshot, **protocol.why(cleared.problem),
                             "emptied": list(cleared.emptied or [])}
                 emptied = person.trash().empty(accepted)
             except RuntimeError as e:
                 if isinstance(e, (PlanChanged, KnowledgeBaseError)):   # SnapshotNoRoom too: its own answer
                     raise
-                raise NoAudit(str(e)) from None
+                raise NoAudit(said_of(e)) from None
             return {"deleted": list(emptied.deleted), "freed_bytes": int(emptied.freed_bytes),
                     "failed": [list(f) for f in emptied.failed], "remaining": plain(emptied.remaining)}
         return arguments, delete
@@ -943,7 +942,7 @@ def _snapshot(manager: Any, request: Dict[str, Any]) -> Any:
     name = _text(request, "name", limit=300)
     found = next((s for s in list_snapshots(Path(manager.snapshot_dir)) if s.name == name), None)
     if found is None:
-        raise NotFound(f"No such knowledge snapshot: {name}.")
+        raise NotFound(say("storesvc.no_snapshot", name=name))
     return found
 
 
@@ -966,7 +965,7 @@ def _snapshot_part(snap: Any, request: Dict[str, Any]) -> Dict[str, Any]:
             f.seek(offset)
             data = f.read(length)
     except OSError as e:
-        raise NotFound(f"the snapshot {snap.name} cannot be read ({type(e).__name__})") from None
+        raise NotFound(say("storesvc.snapshot_unread", name=snap.name, error=type(e).__name__)) from None
     return {"data": base64.b64encode(data).decode("ascii"), "size_bytes": int(size)}
 
 
@@ -989,8 +988,7 @@ def _room(manager: Any, request: Dict[str, Any]) -> Dict[str, Any]:
 
 def _released(manager: Any, released: bool) -> Dict[str, Any]:
     return {"released": bool(released), "removed": [str(s) for s in getattr(manager, "last_released", []) or []],
-            "problem": "" if released else str(getattr(manager, "last_error", "") or "the knowledge base could not be "
-                                                                                     "written")}
+            **protocol.why("" if released else getattr(manager, "last_error", "") or say("storesvc.base_unwritten"))}
 
 
 def _object(request: Dict[str, Any], key: str) -> Dict[str, Any]:

@@ -6444,6 +6444,17 @@ Beim Bau der Sätze von Build-Plänen und Downloads unter demselben Mandat festg
 - **Was das Framework in Dateien schreibt, bleibt englisch:** die Gründe im Eintrag eines Plans, in den Dateien eines
   Targets und in einem Build-Log.
 
+Beim Bau der Sätze des Speicherdienstes unter demselben Mandat festgelegt:
+
+- **`llmcf-store` antwortet englisch und benennt den Satz:** Neben `message` (oder `problem`) trägt eine Antwort
+  `said`, den Schlüssel des Satzes und seine Werte. Der Dienst kennt keine Sprache einer Person; das Fenster liest den
+  Satz in seiner eigenen.
+- **Der Client glaubt einem Schlüssel nur, wenn sein englischer Text genau die Meldung ist.** Sonst zeigt er die
+  Meldung; so lässt ein Dienst einer anderen Version ein Fenster nie etwas anderes sagen.
+- **Der Code eines Papierkorb-Fehlers ist ein eigenes Feld** (`case`) und kein Wort vor der Meldung mehr.
+- **Eine Anfrage, die der Dienst nicht lesen kann, beantwortet er englisch:** Nur ein fehlerhaftes Programm schickt
+  so eine.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from orchestrator.store_service import client, protocol
+from orchestrator.utils.said import say
 
 MARKER = "knowledge_moved.json"   # in the person's folder at the service, written by move.py once the move is done
 VAULT_MARKER = "secrets_moved.json"   # the same for the person's vault, written by vault_move.py
@@ -43,9 +44,9 @@ AUDIT_FILE = "tool-audit.sqlite"   # the audit log there, readable for the perso
 OWN = "own"
 SERVICE = "service"
 UNKNOWN = "unknown"
-NOT_MOVED = "your data did not move into the store service"   # the reason of OWN where the move is offered
-VAULT_NOT_MOVED = "your vault did not move into the store service"
-RECORDS_NOT_MOVED = "your records did not move into the store service"
+NOT_MOVED = say("storesvc.where.not_moved")   # the reason of OWN where the move is offered
+VAULT_NOT_MOVED = say("storesvc.where.vault_not_moved")
+RECORDS_NOT_MOVED = say("storesvc.where.records_not_moved")
 
 
 @dataclass(frozen=True)
@@ -102,36 +103,36 @@ def where(config: Any = None, *, root: Optional[Path] = None,
     get = getattr(config, "get", None)
     if (client.supported_here() and (set_up or client.account_present)() and callable(get)
             and str(get("qdrant_url", "") or "").strip()):
-        return Where(OWN, "the knowledge base is kept on a Qdrant server, which stays in your own process")
-    return _decide(MARKER, NOT_MOVED, "your data moved into the store service", root=root, ask=ask or _asked,
+        return Where(OWN, say("storesvc.where.server"))
+    return _decide(MARKER, NOT_MOVED, say("storesvc.where.moved"), root=root, ask=ask or _asked,
                    set_up=set_up)
 
 
 def vault_where(*, root: Optional[Path] = None, ask: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
                 set_up: Optional[Callable[[], bool]] = None) -> Where:
     """Where this person's vault is used (module text); the arguments as for `where`."""
-    return _decide(VAULT_MARKER, VAULT_NOT_MOVED, "your vault moved into the store service", root=root,
+    return _decide(VAULT_MARKER, VAULT_NOT_MOVED, say("storesvc.where.vault_moved"), root=root,
                    ask=ask or _asked_vault, set_up=set_up)
 
 
 def records_where(*, root: Optional[Path] = None, ask: Optional[Callable[[], Optional[Dict[str, Any]]]] = None,
                   set_up: Optional[Callable[[], bool]] = None) -> Where:
     """Where this person's records are used (module text); the arguments as for `where`."""
-    return _decide(RECORDS_MARKER, RECORDS_NOT_MOVED, "your records moved into the store service", root=root,
+    return _decide(RECORDS_MARKER, RECORDS_NOT_MOVED, say("storesvc.where.records_moved"), root=root,
                    ask=ask or _asked_records, set_up=set_up)
 
 
 def _decide(name: str, not_moved: str, moved: str, *, root: Optional[Path],
             ask: Callable[[], Optional[Dict[str, Any]]], set_up: Optional[Callable[[], bool]]) -> Where:
     if not client.supported_here():
-        return Where(OWN, "the store service does not exist on this system")
+        return Where(OWN, say("storesvc.where.no_service"))
     if not (set_up or client.account_present)():
-        return Where(OWN, "the store service is not set up on this computer")
+        return Where(OWN, say("storesvc.where.not_set_up"))
     if _is_root():
-        return Where(OWN, "root is no person for the store service")
+        return Where(OWN, say("storesvc.where.root"))
     folder = own_folder(root)
     if folder is None:
-        return Where(OWN, "this account's name names no folder of the store service")
+        return Where(OWN, say("storesvc.where.no_folder"))
     try:
         marker = json.loads((folder / name).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -141,12 +142,12 @@ def _decide(name: str, not_moved: str, moved: str, *, root: Optional[Path],
     except PermissionError:
         marker = None
     except (OSError, ValueError):
-        return Where(UNKNOWN, "the marker of the move cannot be read")
+        return Where(UNKNOWN, say("storesvc.where.unread"))
     if isinstance(marker, dict):
         return Where(SERVICE, moved, marker)
     asked = ask()
     if asked is None:
-        return Where(UNKNOWN, "your folder at the store service cannot be read and the service does not answer")
+        return Where(UNKNOWN, say("storesvc.where.silent"))
     if asked.get("moved"):
         return Where(SERVICE, moved, dict(asked["moved"]))
     return Where(OWN, not_moved)

@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
+from orchestrator.utils.said import said_of, say
 
 Call = Callable[..., Dict[str, Any]]
 PAGE = 2000   # record_store.MAX_PAGE: the most entries one request answers
@@ -93,10 +94,11 @@ class ServiceAudit:
             if ends and self.waiting.keep({"entry": entry, "reported_at": datetime.now(timezone.utc).isoformat(
                     timespec="milliseconds")}):
                 return 0
-            raise AuditNotReached(f"the store service {protocol.SERVICE_NAME} did not take the audit entry ({e})") \
+            raise AuditNotReached(say("storesvc.audit_untaken", service=protocol.SERVICE_NAME, why=said_of(e))) \
                 from None
         except (client.StoreRefused, EntryRefused) as e:
-            raise AuditNotReached(f"the store service {protocol.SERVICE_NAME} refused the audit entry ({e})") from None
+            raise AuditNotReached(say("storesvc.audit_refused", service=protocol.SERVICE_NAME,
+                                      why=said_of(e))) from None
 
     def _sent(self, entry: Dict[str, Any], **late: Any) -> Dict[str, Any]:
         return self._call("records.audit_append", entry=entry, **late)
@@ -106,7 +108,7 @@ class ServiceAudit:
             return int(self._sent(entry, **late)["id"])
         except client.StoreRefused as e:
             if e.code == protocol.E_REFUSED:
-                raise EntryRefused(str(e)) from None
+                raise EntryRefused(said_of(e)) from None
             raise
 
     def hand_in(self) -> Any:
@@ -128,7 +130,8 @@ class ServiceAudit:
         try:
             return self._call(op, **fields)
         except (StoreUnavailable, ChannelError, client.StoreRefused) as e:
-            raise AuditNotReached(f"the audit log in {protocol.SERVICE_NAME} could not be reached ({e})") from None
+            raise AuditNotReached(say("storesvc.audit_unreached", service=protocol.SERVICE_NAME,
+                                      why=said_of(e))) from None
 
     def entries(self, limit: int = 100, offset: int = 0) -> List[Dict[str, Any]]:
         """As AuditLog.entries, in pages of PAGE; each page starts at the last entry of the one before, so entries

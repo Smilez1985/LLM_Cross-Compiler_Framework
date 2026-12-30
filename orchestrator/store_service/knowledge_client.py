@@ -61,10 +61,11 @@ from typing import Any, Callable, Dict, Generator, Iterator, List, Optional, Tup
 from orchestrator.Core.deletion import PlanChanged
 from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom
 from orchestrator.rag.errors import KnowledgeBaseError
-from orchestrator.store_service import client
+from orchestrator.store_service import client, protocol
 from orchestrator.store_service.knowledge import (E_ARCHIVE, E_CORRECTION, E_KNOWLEDGE, E_MODEL_MISSING, E_NO_AUDIT,
                                                   E_NOT_FOUND, E_NOT_PERSON, E_PLAN_CHANGED, E_SNAPSHOT_NO_ROOM,
                                                   E_SWITCH, E_TRASH, PLAN_FIELDS, SETTINGS, SNAPSHOT_PART)
+from orchestrator.utils.said import said_of, say
 
 # A download of the models can take minutes; the service's progress frames keep the call alive (protocol.py).
 MODELS_SECONDS = 60.0
@@ -182,9 +183,7 @@ class ServiceKnowledge:
                                   clock=self._clock, sleep=self._sleep)
         except client.StoreUnavailable as e:
             raise StoreNotAnswering(
-                f"The store service llmcf-store did not answer for {int(RESTART_WAIT_SECONDS)} seconds "
-                f"({e}); this did not run. The system starts the service again by itself; try once more "
-                "in a moment, and Mojo Oracle says what it finds.") from None
+                say("storesvc.not_answering", seconds=int(RESTART_WAIT_SECONDS), why=said_of(e))) from None
 
     def _request(self, op: str, *, timeout: Optional[float] = None,
                  on_progress: Optional[Callable[[Dict[str, Any]], None]] = None, **fields: Any) -> Dict[str, Any]:
@@ -199,33 +198,32 @@ class ServiceKnowledge:
             return self._sent(op, settings, extra, fields)
         except client.StoreRefused as e:
             if e.code == E_MODEL_MISSING:
-                raise EmbeddingModelNotCached(str(e)) from None
+                raise EmbeddingModelNotCached(said_of(e)) from None
             if e.code == E_SNAPSHOT_NO_ROOM:
-                raise ServiceSnapshotNoRoom(str(e)) from None
+                raise ServiceSnapshotNoRoom(said_of(e)) from None
             if e.code == E_KNOWLEDGE:
-                raise KnowledgeBaseError(str(e)) from None
+                raise KnowledgeBaseError(said_of(e)) from None
             if e.code == E_ARCHIVE:
                 from orchestrator.Core.ditto_archive import ArchiveError
-                raise ArchiveError(str(e)) from None
+                raise ArchiveError(said_of(e)) from None
             if e.code == E_CORRECTION:
-                raise CorrectionError(str(e)) from None
+                raise CorrectionError(said_of(e)) from None
             if e.code == E_NOT_PERSON:
-                raise PermissionError(str(e)) from None
+                raise PermissionError(said_of(e)) from None
             if e.code == E_NO_AUDIT:
-                raise RuntimeError(str(e)) from None
+                raise RuntimeError(said_of(e)) from None
             if e.code == E_PLAN_CHANGED:
-                raise ServicePlanChanged(str(e)) from None
+                raise ServicePlanChanged(said_of(e)) from None
             if e.code == E_NOT_FOUND:
-                raise ValueError(str(e)) from None
+                raise ValueError(said_of(e)) from None
             if e.code == E_SWITCH:
                 from orchestrator.Core.store_switch import SwitchFailed
-                raise SwitchFailed(str(e)) from None
+                raise SwitchFailed(said_of(e)) from None
             if e.code == E_TRASH:
-                code, _, text = str(e).partition(": ")
-                raise TrashError(text or str(e), code=code if text else "failed") from None
+                raise TrashError(said_of(e), code=e.case or "failed") from None
             from orchestrator.store_service.move import E_MOVE, E_MOVED, MoveFailed
             if e.code in (E_MOVE, E_MOVED):
-                raise MoveFailed(str(e), e.code) from None
+                raise MoveFailed(said_of(e), e.code) from None
             raise
 
     def get_status(self) -> Dict[str, Any]:
@@ -293,9 +291,9 @@ class ServiceKnowledge:
             reply = self._request("knowledge.ingest_document", timeout=WRITE_SECONDS, source=source_name,
                                   content=content, metadata=metadata or {}, replace=replace, private=private)
         except KnowledgeBaseError as e:
-            self.last_error = str(e)
+            self.last_error = said_of(e)
             return False
-        self.last_error = str(reply.get("problem") or "")
+        self.last_error = protocol.why_told(reply)
         return bool(reply.get("stored"))
 
     def ingest_page(self, doc: Any, root_url: str = "", topic: str = "") -> int:
@@ -368,10 +366,10 @@ class ServiceKnowledge:
         try:
             reply = self._request(op, timeout=WRITE_SECONDS, **fields)
         except KnowledgeBaseError as e:
-            self.last_error = str(e)
+            self.last_error = said_of(e)
             return False
         self.last_released = [str(s) for s in reply.get("removed") or []]
-        self.last_error = str(reply.get("problem") or "")
+        self.last_error = protocol.why_told(reply)
         return bool(reply.get("released"))
 
     def ready(self) -> bool:
@@ -381,7 +379,7 @@ class ServiceKnowledge:
             self._request("knowledge.count")
             return True
         except (KnowledgeBaseError, client.StoreRefused, client.StoreUnavailable, client.ChannelError) as e:
-            self.last_error = str(e)
+            self.last_error = said_of(e)
             return False
 
     def create_snapshot(self, name: Optional[str] = None, before: str = "the change") -> Optional[str]:
@@ -394,9 +392,9 @@ class ServiceKnowledge:
         except SnapshotNoRoom:
             raise
         except KnowledgeBaseError as e:
-            self.last_error = str(e)
+            self.last_error = said_of(e)
             return None
-        self.last_error = str(reply.get("problem") or "")
+        self.last_error = protocol.why_told(reply)
         made = reply.get("snapshot")
         return str(made) if made else None
 
@@ -468,11 +466,11 @@ class ServiceKnowledge:
                 reply = self._request("knowledge.snapshot_restore", timeout=WRITE_SECONDS, name=snapshot_name,
                                       backup=backup or "", job=job)
         except KnowledgeBaseError as e:
-            self.last_restore_problem = str(e)
+            self.last_restore_problem = said_of(e)
             return False
         self.last_backup = reply.get("backup") or None
         self.last_restored_chunks = int(reply.get("chunks") or 0)
-        self.last_restore_problem = str(reply.get("problem") or "")
+        self.last_restore_problem = protocol.why_told(reply)
         self.last_restore_blocker = str(reply.get("blocker") or "")
         return bool(reply.get("restored"))
 
@@ -497,9 +495,9 @@ class ServiceKnowledge:
         reply = self._request("knowledge.clear", timeout=WRITE_SECONDS,
                               names=[i.speaking_name for i in accepted.plan.items], mode=accepted.mode,
                               actor=accepted.actor, channel=accepted.channel, plan_sha256=accepted.sha256)
-        self.last_error = str(reply.get("problem") or "")
+        self.last_error = protocol.why_told(reply)
         return KnowledgeCleared(bool(reply.get("done")), reply.get("snapshot") or None,
-                                problem=str(reply.get("problem") or ""),
+                                problem=protocol.why_told(reply),
                                 emptied=[str(n) for n in reply.get("emptied") or []] if reply.get("done") else None)
 
     # --- the change of store (2b) ---
@@ -527,13 +525,13 @@ class ServiceKnowledge:
         from orchestrator.Core.store_switch import SETTING, STORE_EDGE, SwitchFailed, current_store, store_name
         from orchestrator.utils.actors import is_person
         if not is_person(actor):
-            raise PermissionError("Only the person changes the store, in the GUI or at a terminal.")
+            raise PermissionError(say("storesvc.store_person"))
         plan = self.store_plan(target)
         if plan.refusal:
             raise SwitchFailed(plan.refusal)
         if plan.target == STORE_EDGE and plan.model_download_gb and not self.prepare_models():
-            raise SwitchFailed(f"The embedding model for {store_name(STORE_EDGE)} could not be fetched; "
-                               f"{store_name(plan.source)} stays in use.")
+            raise SwitchFailed(say("storesvc.switch_model", target=store_name(STORE_EDGE),
+                                   source=store_name(plan.source)))
 
         def frame(fields: Dict[str, Any]) -> None:
             if progress is not None and isinstance(fields.get("done"), int) and isinstance(fields.get("total"), int):
@@ -545,16 +543,17 @@ class ServiceKnowledge:
         before = current_store(config)
         setter = getattr(config, "set", None)
         if not callable(setter) or not setter(SETTING, target):
-            raise SwitchFailed(f"The setting {SETTING} cannot be set to {target}; {store_name(before)} stays in use.")
+            raise SwitchFailed(say("storesvc.switch_setting", setting=SETTING, target=target,
+                                   before=store_name(before)))
         saver = save or getattr(config, "save_user_config", None)
         if callable(saver) and saver() is False:
             setter(SETTING, before)
-            raise SwitchFailed(f"The setting could not be saved to config.yml; {store_name(before)} stays in use.")
+            raise SwitchFailed(say("storesvc.switch_unsaved", before=store_name(before)))
         try:   # this request carries the new store: the service records the change
             record = dict(self._request("knowledge.store_switched", to=target, actor=actor).get("record") or record)
             record["recorded"] = True
         except (client.StoreRefused, client.StoreUnavailable, client.ChannelError, ValueError, RuntimeError) as e:
-            self.last_error = f"The change of store is made, but the service could not record it: {e}"
+            self.last_error = say("storesvc.switch_unrecorded", why=said_of(e))
             record["recorded"] = False
         return record
 
@@ -590,7 +589,8 @@ class ServiceKnowledge:
                                      stderr=subprocess.PIPE, cwd=str(Path(__file__).resolve().parents[2]),
                                      text=True, encoding="utf-8", errors="replace", creationflags=flags)
         except OSError as e:
-            return {"success": False, "outcome": "failure", "message": f"The crawler could not start: {e}"}
+            return {"success": False, "outcome": "failure",
+                    "message": say("storesvc.crawler_unstarted", why=said_of(e))}
         return _follow_child(child, job, stop, progress)
 
     def prepare_models(self, on_progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> bool:
@@ -613,8 +613,7 @@ class ServiceCorrections:
         switched the knowledge base off (CorrectionError)."""
         from orchestrator.Core.knowledge_corrections import CorrectionError
         if self.knowledge.switched_off():
-            raise CorrectionError("The knowledge base is switched off (setting enable_rag_knowledge); nothing can be "
-                                  "corrected in it.")
+            raise CorrectionError(say("storesvc.correction_off"))
         return self.knowledge._request(op, **fields)
 
     def plan_excerpt(self, source_id: str, chunk_index: int, wrong: Any, corrected: Any, ground: Any) -> Any:
@@ -624,7 +623,7 @@ class ServiceCorrections:
                                        wrong=str(wrong or ""), corrected=str(corrected or ""),
                                        ground=str(ground or "")).get("plan")
         if not isinstance(plan, dict) or any(field not in plan for field in PLAN_FIELDS):
-            raise CorrectionError("The store service answered without the checked proposal; nothing was changed.")
+            raise CorrectionError(say("storesvc.correction_unchecked"))
         return ExcerptPlan(**{field: plan[field] for field in PLAN_FIELDS})
 
     def apply_excerpt(self, plan: Any, proposed_by: str, entry_id: str = "") -> Dict[str, Any]:
@@ -656,8 +655,7 @@ class ServiceCorrections:
                                str(plan["value"]), str(plan["sentence"]), tuple(str(s) for s in plan["sources"]),
                                str(plan["ground"]))
         except (KeyError, TypeError, ValueError, ValidationError):
-            raise CorrectionError("The store service answered without the checked proposal; nothing was "
-                                  "changed.") from None
+            raise CorrectionError(say("storesvc.correction_unchecked")) from None
 
     def apply_archive(self, plan: Any, proposed_by: str) -> Dict[str, Any]:
         """Carries out the correction the person accepted, only on the entry as it was shown (plan.entry); the record
@@ -711,7 +709,7 @@ class ServiceSnapshotSource:
             return self.knowledge._request(op, **fields)
         except (client.StoreRefused, client.StoreUnavailable, client.ChannelError, KnowledgeBaseError,
                 ValueError) as e:
-            raise OSError(errno.EIO, f"the store service did not hand it over: {e}") from None
+            raise OSError(errno.EIO, say("storesvc.snapshot_kept", why=said_of(e))) from None
 
     def _check(self, snap: Any) -> Dict[str, Any]:
         if snap.name not in self._checks:
@@ -721,7 +719,7 @@ class ServiceSnapshotSource:
     def sha256(self, snap: Any) -> str:
         value = self._check(snap).get("sha256")
         if not isinstance(value, str) or len(value) != 64:
-            raise OSError(errno.EIO, "the store service did not hand over the snapshot's sha256")
+            raise OSError(errno.EIO, say("storesvc.snapshot_sha"))
         return value
 
     def private(self, snap: Any) -> int:
@@ -735,7 +733,7 @@ class ServiceSnapshotSource:
             try:
                 data = base64.b64decode(str(reply.get("data") or ""), validate=True)
             except (binascii.Error, ValueError):
-                raise OSError(errno.EIO, "the store service handed over a part that is no base64") from None
+                raise OSError(errno.EIO, say("storesvc.snapshot_part")) from None
             if not data:
                 return
             offset += len(data)
@@ -879,8 +877,8 @@ def _follow_child(child: Any, job: Dict[str, Any], stop: Optional[threading.Even
     tail = redact_secrets(" | ".join(list(errors)[-3:]))
     return {"success": False, "outcome": "failure", "count": 0, "documents": 0, "skipped": [], "failed": [],
             "stopped": False, "snapshot": None, "removed": [],
-            "message": f"The crawler ended unexpectedly (exit code {code}); the pages it stored stay"
-                       + (f": {tail}" if tail else "")}
+            "message": (say("storesvc.crawler_ended_with", code=code, tail=tail) if tail
+                        else say("storesvc.crawler_ended", code=code))}
 
 
 __all__ = ["MODELS_SECONDS", "STDERR_LINES", "ServiceCorrections", "ServiceKnowledge", "ServicePlanChanged",

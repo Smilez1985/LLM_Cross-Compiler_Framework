@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional
 from orchestrator.store_service import client
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
 from orchestrator.store_service.vault_move import entry_line, lines_sha256
+from orchestrator.utils.said import said_of, say
 
 PART_BYTES = 512 * 1024   # the entries of one part, well under the protocol's frame (protocol.MAX_MESSAGE)
 Call = Callable[..., Dict[str, Any]]
@@ -52,9 +53,9 @@ class ServiceVaultMove:
         try:
             return self._call(op, **fields)
         except client.StoreRefused as e:
-            raise VaultMoveFailed(str(e), e.code) from None
+            raise VaultMoveFailed(said_of(e), e.code) from None
         except (StoreUnavailable, ChannelError) as e:
-            raise VaultMoveFailed(str(e)) from None
+            raise VaultMoveFailed(said_of(e)) from None
 
     def state(self) -> Dict[str, Any]:
         """{moved, staged} as the service tells it."""
@@ -65,9 +66,9 @@ class ServiceVaultMove:
         """Every entry of the person's vault with its hosts; VaultMoveFailed for a vault that cannot be moved."""
         from orchestrator.Core.secret_hosts import hosts_for, origins_of
         if self.secrets is None:
-            raise VaultMoveFailed("There is no vault in this process to move.")
+            raise VaultMoveFailed(say("storesvc.vault.no_vault"))
         if getattr(self.secrets, "storage_mode", None) in ("ephemeral", "service"):
-            raise VaultMoveFailed("This vault is not kept on this computer's disk; there is nothing to move.")
+            raise VaultMoveFailed(say("storesvc.vault.elsewhere"))
         origins = origins_of(self.credentials)
         entries: List[Dict[str, Any]] = []
         for name in self.secrets.list_secrets():
@@ -75,12 +76,12 @@ class ServiceVaultMove:
             if name.startswith("cred/"):
                 record = self.secrets.get_record(name)
                 if not isinstance(record, dict):
-                    raise VaultMoveFailed(f"The sign-in {name!r} cannot be read from your vault; nothing was moved.")
+                    raise VaultMoveFailed(say("storesvc.vault.signin_unread", name=repr(name)))
                 entries.append({"name": name, "record": record, "hosts": hosts})
             else:
                 value = self.secrets.get_secret(name)
                 if not isinstance(value, str) or not value:
-                    raise VaultMoveFailed(f"The secret {name!r} cannot be read from your vault; nothing was moved.")
+                    raise VaultMoveFailed(say("storesvc.vault.secret_unread", name=repr(name)))
                 entries.append({"name": name, "value": value, "hosts": hosts})
         return entries
 

@@ -28,6 +28,7 @@ from orchestrator.store_service import client, protocol
 from orchestrator.store_service.marker import own_folder
 from orchestrator.store_service.run_limits import ALL, E_LIMIT, MAX_FIELDS, MAX_RUNS, RUNS_FILE, max_state
 from orchestrator.store_service.runs_client import RunsNotReached, ServiceRun, ServiceRuns, fitting
+from orchestrator.utils.said import said_of, say
 
 GONE = "The program that ran this job ended before the job did."
 _FIXED = ("kind", "owner", "created")   # a job's facts; the rest of its outcome is its state
@@ -140,8 +141,9 @@ class ServiceProposals:
             self.runs.add("proposal", proposal.proposal_id, asdict(proposal))
         except client.StoreRefused as e:
             if e.code == E_LIMIT:
-                raise ProposalLimit(str(e)) from None
-            raise RunsNotReached(f"{protocol.SERVICE_NAME} did not keep the fix proposal ({e})") from None
+                raise ProposalLimit(said_of(e)) from None
+            raise RunsNotReached(say("storesvc.proposal_unkept", service=protocol.SERVICE_NAME,
+                                     why=said_of(e))) from None
         return proposal
 
     def list(self, request_id: Optional[str] = None) -> List[Any]:
@@ -186,7 +188,7 @@ class ServiceBenchmarks:
         try:
             self.runs.add("benchmark", fields["id"], fields["facts"], reported_at=fields["reported_at"], wait=False)
         except client.StoreRefused as e:
-            raise _RefusedForGood(str(e)) from None
+            raise _RefusedForGood(said_of(e)) from None
 
     def latest(self, limit: int = 5, source: str = "computer") -> List[Dict[str, Any]]:
         """As BenchRunner.latest: the newest results of one source, newest first."""

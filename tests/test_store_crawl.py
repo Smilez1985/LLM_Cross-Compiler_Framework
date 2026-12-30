@@ -78,7 +78,7 @@ def service(tmp_path, monkeypatch):
         reply = host.handle(ALICE, folder, protocol.request(op, **fields),
                             lambda **f: (on_progress or (lambda _f: None))(f) or True)
         if not reply.get("ok"):
-            raise client.StoreRefused(str(reply.get("error")), str(reply.get("message")))
+            raise client.refused(reply)
         return reply
     yield SimpleNamespace(host=host, folder=folder, call=call,
                           kb=lambda config=None: ServiceKnowledge(SimpleNamespace(config=config or {}), call=call))

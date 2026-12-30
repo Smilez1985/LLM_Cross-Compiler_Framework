@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, Optional
 
 from orchestrator.store_service import client
 from orchestrator.store_service.channel import ChannelError, StoreUnavailable
+from orchestrator.utils.said import said_of, say
 
 INLINE = 16 * 1024 * 1024        # crypto.INLINE: given in the request itself
 UPLOAD_PART = 512 * 1024         # crypto.UPLOAD_PART
@@ -38,9 +39,9 @@ def _ask(call: Call, op: str, **fields: Any) -> Dict[str, Any]:
     try:
         return call(op, **fields)
     except client.StoreRefused as e:
-        raise KeysUnavailable(str(e), e.code) from None
+        raise KeysUnavailable(said_of(e), e.code) from None
     except (StoreUnavailable, ChannelError) as e:
-        raise KeysUnavailable(str(e)) from None
+        raise KeysUnavailable(said_of(e)) from None
 
 
 def _given(call: Call, data: bytes, **extra: Any) -> Dict[str, Any]:
@@ -74,7 +75,7 @@ class ServiceSigningKey:
         return signature
 
     def private_bytes_raw(self) -> bytes:
-        raise KeysUnavailable("The signing key is kept in the store service llmcf-store and never leaves it.")
+        raise KeysUnavailable(say("storesvc.key_stays"))
 
 
 class ServiceKeys:
@@ -97,10 +98,10 @@ class ServiceKeys:
         known = self.public()
         text = str(known.get("signing_public") or "")
         if not text.startswith("ed25519:"):
-            raise KeysUnavailable("The store service named no signing key.")
+            raise KeysUnavailable(say("storesvc.key_none"))
         public = Ed25519PublicKey.from_public_bytes(_b64d(text[len("ed25519:"):], 32))
         if key_id(public) != known.get("key_id"):
-            raise KeysUnavailable("The store service named a signing key that does not match its key id.")
+            raise KeysUnavailable(say("storesvc.key_id"))
         return ServiceSigningKey(self._call, public)
 
     def age_recipient(self) -> str:
@@ -120,10 +121,10 @@ class ServiceKeys:
             reply = _ask(self._call, "secrets.decrypt", on_progress=lambda frame: chunks.append(
                 base64.b64decode(frame["chunk"])) if "chunk" in frame else None, **_given(self._call, bytes(age)))
         except KeysUnavailable as e:
-            raise PackError(f"The pack cannot be opened: {e}") from None
+            raise PackError(say("storesvc.pack_closed", why=said_of(e))) from None
         plain = b"".join(chunks)
         if len(plain) != reply.get("bytes") or hashlib.sha256(plain).hexdigest() != reply.get("sha256"):
-            raise PackError("The pack's decrypted bytes did not arrive whole; try again.")
+            raise PackError(say("storesvc.pack_bytes"))
         return plain
 
 

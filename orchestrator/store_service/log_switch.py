@@ -24,6 +24,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional
 from orchestrator.store_service import protocol
 from orchestrator.store_service.marker import OWN, RECORDS_MARKER, Where, own_folder, records_where
 from orchestrator.utils import crash_report, framework_log
+from orchestrator.utils.said import said_of
 
 CHECK_SECONDS = 1.0
 RECENT = 5000   # entries kept between two looks for the marker; more than a program writes in that time
@@ -159,7 +160,7 @@ class PersonLog:
         try:
             return LogRead(log.entries(level=level, since=since, until=until, part=part, limit=limit))
         except LogNotReached as e:
-            return LogRead(log.waiting(level=level, since=since, until=until, part=part, limit=limit), str(e))
+            return LogRead(log.waiting(level=level, since=since, until=until, part=part, limit=limit), said_of(e))
 
 
 def person_log(config: Any = None) -> PersonLog:

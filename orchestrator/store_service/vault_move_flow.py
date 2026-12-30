@@ -29,6 +29,7 @@ from orchestrator.store_service import move_flow
 from orchestrator.store_service.marker import OWN, SERVICE, VAULT_NOT_MOVED, vault_where
 from orchestrator.store_service.move_flow import NoMove, OldCopyDeletion
 from orchestrator.store_service.vault_move_client import ServiceVaultMove, VaultMoveFailed
+from orchestrator.utils.said import said_of, say
 
 Progress = Optional[Callable[[str, int, int], None]]
 
@@ -36,8 +37,8 @@ OLD_COPY_NAME = "your old vault"
 KIND = "credential_vault"                  # the trash's kind of the old vault's files
 START_RECORD = "secrets_move_offer.json"   # the person's no to the move begun at start
 # The phases as the person reads them (vault_move_client.ServiceVaultMove and the service's vault_move.py report them).
-PHASES = {"send": "Handing your secrets over", "write": "Writing your secrets in the service",
-          "check": "Reading them back in the service"}
+PHASES = {"send": say("storesvc.phase.vault_send"), "write": say("storesvc.phase.vault_write"),
+          "check": say("storesvc.phase.vault_check")}
 
 
 @dataclass(frozen=True)
@@ -49,8 +50,10 @@ class VaultOffer:
 
 def phase_text(phase: str, done: int, total: int) -> str:
     """One line of the move's progress for the person: the phase and, when it counts, how far it is."""
-    words = PHASES.get(phase, phase or "Moving")
-    return f"{words}: {done} of {total}" if total else f"{words}..."
+    words = PHASES.get(phase, phase or say("storesvc.phase.moving"))
+    if total:
+        return say("storesvc.phase.counted", what=words, done=done, total=total)
+    return say("storesvc.phase.running", what=words)
 
 
 def moved(framework: Any = None) -> bool:
@@ -62,21 +65,19 @@ def why_not(framework: Any) -> str:
     """Why the move is not offered here ("" when it is)."""
     place = vault_where()
     if place.place == SERVICE:
-        return "Your vault moved into the store service llmcf-store already."
+        return say("storesvc.vault.done_yours")
     if place.place != OWN:
-        return f"It cannot be told whether your vault moved: {place.reason}."
+        return say("storesvc.move.untold_vault", why=place.reason)
     if place.reason != VAULT_NOT_MOVED:
-        return f"Your vault stays in your own account: {place.reason}."
+        return say("storesvc.move.stays_vault", why=place.reason)
     secrets = getattr(framework, "secrets_manager", None)
     if secrets is None or getattr(secrets, "storage_error", None) is not None \
             or getattr(secrets, "load_error", None):
-        return "Your vault cannot be opened now, so it cannot move; it stays in your own account."
+        return say("storesvc.vault.closed")
     if getattr(secrets, "storage_mode", None) == "ephemeral":
-        return ("Your secrets are kept in memory for this run only (secret_storage: ephemeral); there is nothing to "
-                "move.")
+        return say("storesvc.vault.ephemeral")
     if not move_flow.service_answers("secrets.move_state"):
-        return ("The store service llmcf-store does not answer now; your vault stays in your own account until it "
-                "does.")
+        return say("storesvc.move.silent_vault")
     return ""
 
 
@@ -105,7 +106,7 @@ def run_move(framework: Any, progress: Progress = None) -> Dict[str, Any]:
     try:
         catalog = load_catalog(user_dir=getattr(config, "config_dir", None))
     except Exception as e:  # noqa: BLE001 - without it a sign-in would move without the hosts it is sent to
-        raise VaultMoveFailed(f"The provider catalogue cannot be read ({type(e).__name__}); nothing was moved.") \
+        raise VaultMoveFailed(say("storesvc.vault.catalogue", error=type(e).__name__)) \
             from None
     secrets = framework.secrets_manager
     move = ServiceVaultMove(secrets, config=config, credentials=_credentials(framework), catalog=catalog)
@@ -117,7 +118,7 @@ def run_move(framework: Any, progress: Progress = None) -> Dict[str, Any]:
         with secrets.held():
             return dict(move.run(report)["marker"] or {})
     except LockTimeout as e:
-        raise VaultMoveFailed(str(e)) from None
+        raise VaultMoveFailed(said_of(e)) from None
 
 
 def declined_at_start() -> bool:
@@ -205,8 +206,7 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
             with file_lock(own.lock, timeout=lock_wait):
                 yield
         except LockTimeout:
-            raise RuntimeError("Your old vault is still in use by another framework program; nothing was deleted. "
-                               "Close it, or start it again, and try once more.") from None
+            raise RuntimeError(say("storesvc.vault.in_use")) from None
     result = move_flow.delete_accepted(
         accepted, lambda paths: old_copy_plan(framework, paths), hold, name=OLD_COPY_NAME, tool="secrets", kind=KIND,
         state_dir=own.state_dir, trash=trash, audit=audit)

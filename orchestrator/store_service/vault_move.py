@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional
 from orchestrator.store_service import protocol
 
 from orchestrator.store_service.marker import VAULT_MARKER as MARKER   # in the person's folder at the service
+from orchestrator.utils.said import said_of, say
 MAX_ENTRIES = 4096
 E_MOVE = "move_failed"          # the move did not happen (what did not match, or why it cannot be made now)
 E_MOVED = "already_moved"       # the person's vault moved already (the marker is there)
@@ -92,7 +93,7 @@ class VaultMoves:
 
     def begin(self, person: str, folder: Path, request: Dict[str, Any]) -> Dict[str, Any]:
         if read_marker(folder) is not None:
-            raise MoveFailed(E_MOVED, "your vault moved into the store service already")
+            raise MoveFailed(E_MOVED, say("storesvc.vault.done"))
         count = request.get("count")
         if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= MAX_ENTRIES:
             raise MoveFailed(E_MOVE, f"count must be a whole number from 0 to {MAX_ENTRIES}")
@@ -105,7 +106,7 @@ class VaultMoves:
         with self._lock:
             staged = self._staged.get(person)
         if staged is None or request.get("move") != staged.token:
-            raise MoveFailed(E_MOVE, "no such move is under way; begin it again")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.none"))
         return staged
 
     def part(self, person: str, request: Dict[str, Any]) -> Dict[str, Any]:
@@ -114,7 +115,7 @@ class VaultMoves:
         if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
             raise MoveFailed(E_MOVE, "entries must be a list of objects")
         if len(staged.entries) + len(entries) > staged.count:
-            raise MoveFailed(E_MOVE, f"more entries than the {staged.count} the move began with")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.more", count=staged.count))
         staged.entries.extend({k: e[k] for k in ("name", "value", "record", "hosts") if k in e} for e in entries)
         return protocol.answer(received=len(staged.entries))
 
@@ -126,19 +127,19 @@ class VaultMoves:
         staged = self._of(person, request)
         entries = staged.entries
         if request.get("count") != len(entries) or len(entries) != staged.count:
-            raise MoveFailed(E_MOVE, f"the service received {len(entries)} entries, not {request.get('count')}")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.received", there=len(entries), sent=request.get('count')))
         if request.get("sha256") != lines_sha256(entries):
-            raise MoveFailed(E_MOVE, "the entries the service received do not match their sha256")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.sha"))
         names = [str(e.get("name") or "") for e in entries]
         if len(set(names)) != len(names):
-            raise MoveFailed(E_MOVE, "a name is in the move twice")
+            raise MoveFailed(E_MOVE, say("storesvc.vault.twice"))
         checked = []
         for entry in entries:
             name = str(entry.get("name") or "")
             try:
                 hosts = check_hosts(entry.get("hosts"))
             except BadRequest as e:
-                raise MoveFailed(E_MOVE, f"the hosts of {name!r}: {e}") from None
+                raise MoveFailed(E_MOVE, say("storesvc.vault.hosts", name=repr(name), why=said_of(e))) from None
             if "record" in entry:
                 if not isinstance(entry["record"], dict):
                     raise MoveFailed(E_MOVE, f"the record of {name!r} is not an object")
@@ -154,7 +155,7 @@ class VaultMoves:
                           else manager.set_secret(name, entry["value"]))
                 if not stored:
                     record("secrets.move", {"name": name, "hosts": hosts}, "error", "not taken")
-                    raise MoveFailed(E_MOVE, f"the vault in the service did not take {name!r}")
+                    raise MoveFailed(E_MOVE, say("storesvc.vault.untaken", name=repr(name)))
                 if hosts:
                     bindings[name] = hosts
                 else:
@@ -170,8 +171,7 @@ class VaultMoves:
                 else:
                     back["value"] = vault.manager.get_secret(name)
                 if entry_line(back) != entry_line({**entry, "hosts": hosts}):
-                    raise MoveFailed(E_MOVE, f"{name!r} reads back differently in the service; nothing counts as "
-                                             "moved")
+                    raise MoveFailed(E_MOVE, say("storesvc.vault.differs", name=repr(name)))
                 if progress is not None:
                     progress(phase="check", done=done, total=len(checked))
             marker = {"moved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

@@ -41,6 +41,7 @@ from orchestrator.utils import process_identity
 from orchestrator.utils.atomic import read_text, remove_file, write_private
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import said_of, say
 
 Call = Callable[..., Dict[str, Any]]
 RUNS = "builds"                       # beside the other waiting entries (waiting.FOLDER)
@@ -230,8 +231,8 @@ class ServiceRuns:
             reply = client.retried(lambda: self._call("records.run_open", kind=kind, id=name, facts=facts, state=state),
                                    clock=self._clock, sleep=self._sleep)
         except (*_AWAY, client.StoreRefused) as e:
-            raise RunsNotReached(f"the store service {protocol.SERVICE_NAME} did not open the record of {kind} {name} "
-                                 f"({e})") from None
+            raise RunsNotReached(say("storesvc.run_unopened", service=protocol.SERVICE_NAME, kind=kind, name=name,
+                                     why=said_of(e))) from None
         pid, started = process_identity.this_process()
         self.folder.mkdir(mode=stat.S_IRWXU, parents=True, exist_ok=True)
         run = ServiceRun(self.folder, self._call, {
@@ -253,9 +254,11 @@ class ServiceRuns:
         except client.StoreRefused as e:
             if e.code in (protocol.E_REFUSED, E_LIMIT):
                 raise
-            raise RunsNotReached(f"{protocol.SERVICE_NAME} did not keep {kind} {name} ({e})") from None
+            raise RunsNotReached(say("storesvc.run_unkept", service=protocol.SERVICE_NAME, kind=kind, name=name,
+                                     why=said_of(e))) from None
         except _AWAY as e:
-            raise RunsNotReached(f"{protocol.SERVICE_NAME} did not keep {kind} {name} ({e})") from None
+            raise RunsNotReached(say("storesvc.run_unkept", service=protocol.SERVICE_NAME, kind=kind, name=name,
+                                     why=said_of(e))) from None
 
     def hand_in(self) -> int:
         """Sends what ended programs left behind (module text); how many runs the service took. Only one process at a
@@ -319,7 +322,8 @@ class ServiceRuns:
         try:
             return self._call(op, **fields)
         except (*_AWAY, client.StoreRefused) as e:
-            raise RunsNotReached(f"the records in {protocol.SERVICE_NAME} could not be reached ({e})") from None
+            raise RunsNotReached(say("storesvc.runs_unreached", service=protocol.SERVICE_NAME,
+                                     why=said_of(e))) from None
 
     def runs(self, kind: str, limit: int = MAX_RUNS, about: Optional[str] = None) -> List[Dict[str, Any]]:
         """The newest runs of a kind, as run_store answers them; `about`: the proposals of one build request or the

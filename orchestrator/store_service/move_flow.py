@@ -42,6 +42,7 @@ from typing import Any, Callable, ContextManager, Dict, Generator, List, Optiona
 
 from orchestrator.store_service import client
 from orchestrator.store_service.marker import NOT_MOVED, OWN, SERVICE, own_folder, where
+from orchestrator.utils.said import said_of, say
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +50,10 @@ Progress = Optional[Callable[[str, int, int], None]]
 
 OLD_COPY_NAME = "the old copy of your knowledge base"
 # The phases of a move as the person reads them (move_client.ServiceMove and the service's move.py report them).
-PHASES = {"send": "Handing your knowledge base over", "read": "The service reads what arrived",
-          "sample": "Checking the vectors by a sample", "compute": "Computing the vectors in the service",
-          "write": "Writing your knowledge base in the service", "index": "Indexing the framework's own documents",
-          "snapshot": "Taking the service's first snapshot"}
+PHASES = {"send": say("storesvc.phase.send"), "read": say("storesvc.phase.read"),
+          "sample": say("storesvc.phase.sample"), "compute": say("storesvc.phase.compute"),
+          "write": say("storesvc.phase.write"), "index": say("storesvc.phase.index"),
+          "snapshot": say("storesvc.phase.snapshot")}
 KIND = "knowledge_store"   # the trash's kind of the old copy's folders and records
 LOCK_WAIT = 5.0            # how long a deletion waits for a program that still holds the old copy
 START_RECORD = "knowledge_move_offer.json"   # the person's no to the move begun at start (part 2d-3c)
@@ -136,8 +137,10 @@ def service_answers(op: str = "knowledge.move_state") -> bool:
 
 def phase_text(phase: str, done: int, total: int) -> str:
     """One line of the move's progress for the person: the phase and, when it counts, how far it is."""
-    words = PHASES.get(phase, phase or "Moving")
-    return f"{words}: {done} of {total}" if total else f"{words}..."
+    words = PHASES.get(phase, phase or say("storesvc.phase.moving"))
+    if total:
+        return say("storesvc.phase.counted", what=words, done=done, total=total)
+    return say("storesvc.phase.running", what=words)
 
 
 def why_not(framework: Any) -> str:
@@ -145,14 +148,13 @@ def why_not(framework: Any) -> str:
     not answer, or the knowledge base stays in the person's own account."""
     place = where(getattr(framework, "config", None))
     if place.place == SERVICE:
-        return "Your knowledge base moved into the store service llmcf-store already."
+        return say("storesvc.move.base_done")
     if place.place != OWN:
-        return f"It cannot be told whether your knowledge base moved: {place.reason}."
+        return say("storesvc.move.untold_base", why=place.reason)
     if place.reason != NOT_MOVED:
-        return f"Your knowledge base stays in your own account: {place.reason}."
+        return say("storesvc.move.stays_base", why=place.reason)
     if not service_answers():
-        return ("The store service llmcf-store does not answer now; your knowledge base stays in your own account "
-                "until it does.")
+        return say("storesvc.move.silent_base")
     return ""
 
 
@@ -312,7 +314,7 @@ def move_old_snapshot(framework: Any, name: str, way: str, actor: str, progress:
     (actor gui or cli). The service's record of it {name, way, moved_as, points}. The snapshot stays in the person's
     folder until they delete it (it is listed there)."""
     if not moved(framework):
-        raise NoMove("Your knowledge base did not move into llmcf-store yet; an old snapshot moves after it.")
+        raise NoMove(say("storesvc.move.base_not_yet"))
     from orchestrator.store_service.move_client import ServiceMove
     from orchestrator.store_service.switch_over import knowledge_base
     return ServiceMove(knowledge_base(framework)).move_snapshot(OwnCopy.of(framework), name, way, actor, progress)
@@ -346,7 +348,7 @@ def plan_of_items(items: List[Any], paths: Optional[Sequence[str]], name: str):
         known = {i.full_path for i in items}
         unknown = [p for p in wanted if p not in known]
         if unknown:
-            raise ValueError(f"Not part of {name}: {len(unknown)} item(s).")
+            raise ValueError(say("storesvc.old.not_part", name=name, count=len(unknown)))
         items = [i for i in items if i.full_path in wanted]
     return plan_of(items, ("trash", "permanent"))
 
@@ -380,8 +382,7 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
                 try:
                     lock.acquire(timeout=lock_wait)
                 except Timeout:
-                    raise RuntimeError("Your old knowledge base is still open in another framework program; nothing "
-                                       "was deleted. Close it, or start it again, and try once more.") from None
+                    raise RuntimeError(say("storesvc.old.base_open")) from None
                 locks.append(lock)
             yield
         finally:
@@ -405,12 +406,12 @@ def delete_accepted(accepted: Any, plan_again: Callable[[List[str]], Any], hold:
     from orchestrator.utils.atomic import remove_file, remove_tree
     accepted = require_person(accepted)
     if not is_person(accepted.actor):
-        raise PermissionError(f"Only the person deletes {name}, in the GUI or at a terminal.")
+        raise PermissionError(say("storesvc.old.person", name=name))
     require_same(accepted, plan_again([i.full_path for i in accepted.plan.items]), name)
     if accepted.mode == "trash" and trash is None:
-        raise RuntimeError("The trash is not available; nothing was deleted.")
+        raise RuntimeError(say("storesvc.old.no_trash"))
     if audit is None or not callable(getattr(audit, "record", None)):
-        raise RuntimeError("The audit log is not available, so nothing was deleted.")
+        raise RuntimeError(say("storesvc.old.no_audit"))
     with hold():
         total = sum(i.size_bytes for i in accepted.plan.items)
         try:
@@ -419,7 +420,7 @@ def delete_accepted(accepted: Any, plan_again: Callable[[List[str]], Any], hold:
                          detail=f"{name} " + ("moved to the trash" if accepted.mode == "trash" else "deleted for good"),
                          extra=accepted.audit_extra())
         except Exception:  # noqa: BLE001 - the reason could name a host path
-            raise RuntimeError("The audit log cannot record the deletion; nothing was deleted.") from None
+            raise RuntimeError(say("storesvc.old.audit_failed")) from None
         result = OldCopyDeletion()
         for item in accepted.plan.items:
             path = Path(item.full_path)
@@ -441,7 +442,7 @@ def delete_accepted(accepted: Any, plan_again: Callable[[List[str]], Any], hold:
                 else:
                     raise OSError("not a plain folder or file")
             except Exception as e:  # noqa: BLE001 - a TrashError or an OSError: the item stays and is reported
-                result.problems[item.speaking_name] = type(e).__name__ if isinstance(e, OSError) else str(e)
+                result.problems[item.speaking_name] = type(e).__name__ if isinstance(e, OSError) else said_of(e)
                 continue
             result.deleted.append(item.speaking_name)
         result.done = not result.problems

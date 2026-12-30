@@ -50,6 +50,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.secret_store import HOST, BadRequest, VaultFailed
+from orchestrator.utils.said import said_of, say
 
 OP = "secrets.http"
 METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
@@ -86,7 +87,7 @@ def _local(address: Any) -> bool:
 def vet_addresses(addresses: Sequence[str], host: str, scheme: str) -> List[str]:
     """The addresses a secret may be sent to (module text); PermissionError names why not."""
     if not addresses:
-        raise PermissionError(f"{host} has no address")
+        raise PermissionError(say("storesvc.host_no_address", host=host))
     for text in addresses:
         address = ipaddress.ip_address(text)
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
@@ -94,9 +95,9 @@ def vet_addresses(addresses: Sequence[str], host: str, scheme: str) -> List[str]
         reserved = address.is_reserved and not address.is_loopback   # ::1 lies in IPv6's reserved ::/8
         if (address.is_link_local or address.is_multicast or address.is_unspecified or reserved
                 or address in METADATA_ADDRESSES):
-            raise PermissionError(f"{host} resolves to {text}, where no secret is sent")
+            raise PermissionError(say("storesvc.host_refused", host=host, address=text))
         if scheme == "http" and not _local(address):
-            raise PermissionError(f"{host} resolves to {text}, a public address: a secret goes there over https only")
+            raise PermissionError(say("storesvc.host_https", host=host, address=text))
     return list(addresses)
 
 
@@ -268,20 +269,19 @@ class Forwarder:
         if not name.startswith("cred/"):
             value = manager.get_secret(name)
             if not isinstance(value, str) or not value:
-                raise VaultFailed(f"no secret '{name}' is stored")
+                raise VaultFailed(say("storesvc.secret_none", name=name))
             return value
         record = manager.get_record(name)
         if not isinstance(record, dict):
-            raise VaultFailed(f"no sign-in '{name}' is stored")
+            raise VaultFailed(say("storesvc.signin_none", name=name))
         kind = record.get("kind")
         if kind == "api_key" and isinstance(record.get("secret"), str) and record["secret"]:
             return record["secret"].strip()
         if kind == "oauth":
             return self._token(vault, name, record, who)
         if kind in SIGNED_KINDS:
-            raise VaultFailed(f"a sign-in of the kind {kind} needs each request signed, which no provider of the "
-                              "framework does yet; its signing comes into the service with the provider that needs it")
-        raise VaultFailed(f"the sign-in '{name}' holds no key the service can send")
+            raise VaultFailed(say("storesvc.signin_signed", kind=kind))
+        raise VaultFailed(say("storesvc.signin_no_key", name=name))
 
     def _token(self, vault: Any, name: str, record: Dict[str, Any], who: str) -> str:
         """The access token of an OAuth sign-in, renewed first when it runs out (llm/auth/tokens.TokenProvider)."""
@@ -290,7 +290,7 @@ class Forwarder:
         from orchestrator.llm.auth.tokens import TokenProvider
         parts = name.split("/")
         if len(parts) != 3 or "@" in parts[2]:
-            raise VaultFailed("only a sign-in at the provider's own address is renewed in the service")
+            raise VaultFailed(say("storesvc.signin_address"))
         provider, method = parts[1], parts[2]
         refreshers = self._refreshers
         if refreshers is None:
@@ -298,13 +298,13 @@ class Forwarder:
             refreshers = REFRESHERS
         refresher = refreshers.get((provider, method))
         if refresher is None:
-            raise VaultFailed(f"the renewal of the sign-in {provider}/{method} is not built")
+            raise VaultFailed(say("storesvc.signin_renewal", provider=provider, method=method))
         before = record.get("access_token")
         try:
             token = TokenProvider(CredentialStore(vault.manager), provider, method, refresher).get()
         except AuthError as e:
             _write(vault.audit(), who, "secrets.renew", {"name": name}, "error", str(e.code))
-            raise VaultFailed(f"the sign-in {provider}/{method} cannot be used ({e.code})") from None
+            raise VaultFailed(say("storesvc.signin_unusable", provider=provider, method=method, code=e.code)) from None
         if token != before:
             _write(vault.audit(), who, "secrets.renew", {"name": name}, "ok", "renewed")
         return token
@@ -331,11 +331,10 @@ class Forwarder:
         arguments = {"name": name, "method": method, "host": f"{host}:{port}", "pid": pid}
         if name not in vault.manager.list_secrets():
             _write(vault.audit(), who, OP, arguments, "error", "no such secret")
-            raise VaultFailed(f"no secret '{name}' is stored")
+            raise VaultFailed(say("storesvc.secret_none", name=name))
         if not bound(vault.hosts().get(name, []), scheme, host, port):
             _write(vault.audit(), who, OP, arguments, "error", "host not bound")
-            raise VaultFailed(f"the secret '{name}' was not stored for {host}:{port}; store it again with this host "
-                              "to send it there")
+            raise VaultFailed(say("storesvc.secret_host", name=name, host=host, port=port))
         value = self._value(vault, name, who)
         url = str(request["url"])
         if where == "query":
@@ -373,12 +372,12 @@ class Forwarder:
                 response = session.request(method, url, headers=headers, data=body, timeout=timeout, stream=True,
                                            allow_redirects=False)
             except PermissionError as e:
-                return protocol.failure(protocol.E_REFUSED, _clean(str(e), value))
+                return protocol.failure(protocol.E_REFUSED, _told(e, value))
             except requests.RequestException as e:
                 cause = _refusal(e)
                 if cause is not None:
-                    return protocol.failure(protocol.E_REFUSED, _clean(str(cause), value))
-                return protocol.failure(E_FORWARD, f"the host could not be reached ({type(e).__name__})")
+                    return protocol.failure(protocol.E_REFUSED, _told(cause, value))
+                return protocol.failure(E_FORWARD, say("storesvc.forward_unreached", error=type(e).__name__))
             try:
                 head = {"status": response.status_code, "reason": _clean(str(response.reason or ""), value),
                         "headers": [[k, _clean(v, value)] for k, v in response.raw.headers.items()
@@ -399,7 +398,7 @@ class Forwarder:
                     if progress is not None and progress(chunk=base64.b64encode(rest).decode("ascii")) is False:
                         return protocol.failure(E_FORWARD, "the caller went away")
             except requests.RequestException as e:
-                return protocol.failure(E_FORWARD, f"the answer broke off ({type(e).__name__})")
+                return protocol.failure(E_FORWARD, say("storesvc.forward_broke", error=type(e).__name__))
             finally:
                 response.close()
             return protocol.answer(status=head["status"], bytes=sent)
@@ -427,6 +426,13 @@ def _refusal(error: BaseException) -> Optional[PermissionError]:
 
 def _clean(text: str, value: str) -> str:
     return text.replace(value, REDACTED.decode("ascii")) if value else text
+
+
+def _told(error: BaseException, value: str) -> str:
+    """Why a request was refused, never with the secret's value: a sentence that does not hold it keeps its key."""
+    text = said_of(error)
+    clean = _clean(str(text), value)
+    return text if clean == str(text) else clean
 
 
 __all__ = ["CHUNK", "DEFAULT_TIMEOUT", "E_FORWARD", "Forwarder", "MAX_BODY", "METHODS", "OP", "REDACTED", "Scrubber",

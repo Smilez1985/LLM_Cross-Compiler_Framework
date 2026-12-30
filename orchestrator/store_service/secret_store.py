@@ -54,6 +54,7 @@ from typing import Any, Callable, Dict, List, Optional
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import Caller
 from orchestrator.store_service.folders import folder_name
+from orchestrator.utils.said import said_of, say
 
 logger = logging.getLogger("llmcf-store")
 
@@ -128,7 +129,7 @@ class _Vault:
         except FileNotFoundError:
             return {}
         except (OSError, ValueError) as e:
-            raise VaultFailed(f"the record of the secrets' hosts cannot be read ({type(e).__name__})") from None
+            raise VaultFailed(say("storesvc.hosts_unread", error=type(e).__name__)) from None
         if not isinstance(data, dict):
             return {}
         return {str(k): [str(h) for h in v] for k, v in data.items() if isinstance(v, list)}
@@ -145,7 +146,7 @@ class _Vault:
         try:
             write_private(path, json.dumps(hosts, indent=2, sort_keys=True) + "\n")
         except OSError as e:
-            raise VaultFailed(f"the record of the secrets' hosts cannot be written ({type(e).__name__})") from None
+            raise VaultFailed(say("storesvc.hosts_unwritten", error=type(e).__name__)) from None
 
 
 class SecretHost:
@@ -174,7 +175,7 @@ class SecretHost:
                 manager = SecretsManager(Path(folder), key_holder=holder)
                 if not manager.initialize():
                     error = manager.storage_error
-                    raise VaultFailed(error.message if error is not None else "the vault cannot be opened")
+                    raise VaultFailed(said_of(error) if error is not None else say("storesvc.vault_closed"))
                 known = self._vaults[key] = _Vault(Path(folder), manager)
             return known
 
@@ -223,11 +224,11 @@ class SecretHost:
             if op in MOVE_OPS:
                 return self._move(caller, vault, op, request, progress)
         except BadRequest as e:
-            return protocol.failure(protocol.E_REFUSED, str(e))
+            return protocol.failure(protocol.E_REFUSED, said_of(e))
         except VaultFailed as e:
             if op == "secrets.status":
-                return protocol.answer(protection="service", count=0, problem=str(e))
-            return protocol.failure(E_SECRETS, str(e))
+                return protocol.answer(protection="service", count=0, **protocol.why(said_of(e)))
+            return protocol.failure(E_SECRETS, said_of(e))
         return protocol.failure(protocol.E_UNKNOWN_OP, f"{protocol.SERVICE_NAME} knows no request {op[:40]!r}")
 
     def _tag(self, vault: _Vault, name: str) -> str:
@@ -283,7 +284,7 @@ class SecretHost:
                                      lambda o, a, outcome, detail: self._record(caller, vault, o, a, outcome, detail),
                                      progress)
         except MoveFailed as e:
-            return protocol.failure(e.code, str(e))
+            return protocol.failure(e.code, said_of(e))
 
     def _handout(self, caller: Caller, vault: _Vault, request: Dict[str, Any]) -> Dict[str, Any]:
         """A secret handed out for one named use (module text), recorded however it ended."""
@@ -308,7 +309,7 @@ class SecretHost:
                 value = vault.manager.get_secret(name)
             except Exception as e:  # noqa: BLE001 - a vault that cannot be read: its reason, never a value
                 self._record(caller, vault, op, arguments, "error", type(e).__name__)
-                raise VaultFailed("the secret could not be read") from None
+                raise VaultFailed(say("storesvc.secret_unread")) from None
             found = isinstance(value, str) and bool(value)
             self._record(caller, vault, op, arguments, "ok", "" if found else "not stored")
         return protocol.answer(value=value if found else "", found=found)
@@ -319,7 +320,7 @@ class SecretHost:
         if op == "secrets.delete":
             known = name in vault.manager.list_secrets()
             if known and not vault.manager.delete_secret(name):
-                raise VaultFailed("the vault did not take the change")
+                raise VaultFailed(say("storesvc.vault_unchanged"))
             if bindings.pop(name, None) is not None:
                 vault.save_hosts(bindings)
             return protocol.answer(deleted=known)
@@ -334,7 +335,7 @@ class SecretHost:
                 raise BadRequest("record must be an object")
             stored = vault.manager.set_record(name, record)
         if not stored:
-            raise VaultFailed("the vault refused the name or the value, or could not be written")
+            raise VaultFailed(say("storesvc.vault_refused"))
         if hosts:
             bindings[name] = hosts
         else:

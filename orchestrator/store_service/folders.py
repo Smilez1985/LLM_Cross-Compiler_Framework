@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from orchestrator.store_service.channel import Caller
+from orchestrator.utils.said import say
 
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@-]{0,63}")
 OWNER_FILE = ".owner"
@@ -76,9 +77,9 @@ def folder_name(caller: Caller) -> str:
     """The folder's name for `caller` (FolderRefused when the name is not one the service takes)."""
     name = caller.name.rsplit("\\", 1)[-1] if caller.kind == "sid" else caller.name
     if not name or name in (".", "..") or not NAME.fullmatch(name):
-        raise FolderRefused("this account's name cannot name a folder of the store service")
+        raise FolderRefused(say("storesvc.folder_name"))
     if caller.kind == "uid" and caller.id == "0":
-        raise FolderRefused("root is no person here: use the framework from your own account")
+        raise FolderRefused(say("storesvc.root"))
     return name
 
 
@@ -224,11 +225,11 @@ def ensure_person_folder(root: Path, caller: Caller, *, service_sid: Optional[st
         created = True
     except FileExistsError:
         if path.is_symlink() or not path.is_dir():
-            raise FolderRefused("the place of this person's folder holds something else") from None
+            raise FolderRefused(say("storesvc.folder_place")) from None
     state = FolderState(path=path, created=created)
     if os.name == "nt":
         if not _windows_owner_ok(path, caller):
-            raise FolderRefused("another account with the same name owns this folder")
+            raise FolderRefused(say("storesvc.folder_owner"))
         argv = windows_grant_argv(path, service_sid or _own_sid(), caller.id)
         result = subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
         if result.returncode != 0:

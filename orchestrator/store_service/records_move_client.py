@@ -35,6 +35,7 @@ from orchestrator.store_service.records_move import entry_line, next_digest
 from orchestrator.store_service.records_switch import WRITERS
 from orchestrator.store_service.run_limits import MAX_FIELDS, MAX_LOG_PART, UNKNOWN, max_state
 from orchestrator.store_service.runs_client import fitting
+from orchestrator.utils.said import said_of, say
 
 PART_BYTES = 512 * 1024   # the entries of one part, well under the protocol's frame (protocol.MAX_MESSAGE)
 ROWS = 1000               # audit entries read at once
@@ -232,9 +233,9 @@ class ServiceRecordsMove:
         try:
             return self._call(op, **fields)
         except client.StoreRefused as e:
-            raise RecordsMoveFailed(str(e), e.code) from None
+            raise RecordsMoveFailed(said_of(e), e.code) from None
         except (StoreUnavailable, ChannelError) as e:
-            raise RecordsMoveFailed(str(e)) from None
+            raise RecordsMoveFailed(said_of(e)) from None
 
     def state(self) -> Dict[str, Any]:
         """{moved, staged} as the service tells it."""
@@ -252,18 +253,17 @@ class ServiceRecordsMove:
                     except _Changed:
                         continue
         except LockTimeout:
-            raise RecordsMoveFailed("Your records are being moved by another window or command already.") from None
+            raise RecordsMoveFailed(say("storesvc.records.other")) from None
         except (OSError, sqlite3.Error) as e:
-            raise RecordsMoveFailed(f"Your records cannot be read ({type(e).__name__}); nothing counts as moved.") \
+            raise RecordsMoveFailed(say("storesvc.records.unread", error=type(e).__name__)) \
                 from None
-        raise RecordsMoveFailed("Your records were written to again and again while they moved; nothing counts as "
-                                "moved. Try again when nothing works in the framework.")
+        raise RecordsMoveFailed(say("storesvc.records.busy"))
 
     def _once(self, on_progress: Optional[Progress]) -> Dict[str, Any]:
         from orchestrator.utils.file_lock import file_lock
         running = self.own.running()
         if running:
-            raise RecordsMoveFailed(f"A build still runs ({', '.join(running[:3])}); your records move after its end.")
+            raise RecordsMoveFailed(say("storesvc.records.build_runs", builds=', '.join(running[:3])))
         before, lines = self.own.written(), _Tail(self.own.log_folder)
         sending = _Sending(self, on_progress)
         for kind, entries in (("request", self.own.requests()), ("build", self.own.builds()), ("job", self.own.jobs()),
@@ -339,7 +339,7 @@ class _Sending:
         self.digest = next_digest(self.digest, part)
         reply = self._ask("records.move_part", move=self.move, entries=part)
         if (reply.get("received"), reply.get("sha256")) != (self.count, self.digest):
-            raise RecordsMoveFailed("The service received something else than was sent; nothing counts as moved.")
+            raise RecordsMoveFailed(say("storesvc.records.changed"))
         if self._report is not None:
             self._report({"phase": kind, "done": done + len(part), "total": 0})
         return done + len(part)

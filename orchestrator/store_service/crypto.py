@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, Optional
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.secret_store import BadRequest, VaultFailed
+from orchestrator.utils.said import said_of, say
 
 OPS = ("secrets.public_keys", "secrets.sign", "secrets.decrypt", "secrets.upload")
 SIGNING_SECRET = "community_signing_key"
@@ -111,7 +112,7 @@ class KeyRoom:
 
     @staticmethod
     def _pack_error(e: Exception) -> VaultFailed:
-        return VaultFailed(str(e))
+        return VaultFailed(said_of(e))
 
     def public_keys(self, caller: Any, vault: Any) -> Dict[str, Any]:
         from orchestrator.Core.community_pack import PackError, key_id, public_key_text
@@ -145,12 +146,12 @@ class KeyRoom:
                     f.write(chunk)
                 return protocol.answer(staged=len(chunk))
             if not path.is_file():
-                raise VaultFailed("no upload has begun; start it at offset 0")
+                raise VaultFailed(say("storesvc.upload_none"))
             staged = path.stat().st_size
             if offset != staged:
-                raise VaultFailed(f"the upload holds {staged} bytes, not {offset}; go on from {staged}")
+                raise VaultFailed(say("storesvc.upload_offset", there=staged, offset=offset))
             if staged + len(chunk) > MAX_STAGED:
-                raise VaultFailed(f"the upload is larger than {MAX_STAGED} bytes")
+                raise VaultFailed(say("storesvc.upload_big", max=MAX_STAGED))
             with open(path, "ab") as f:
                 f.write(chunk)
             return protocol.answer(staged=staged + len(chunk))
@@ -162,7 +163,7 @@ class KeyRoom:
         except OSError:
             return
         if free < size * 2 + 64 * 1024 * 1024:
-            raise VaultFailed("the service has not enough disk space for this upload")
+            raise VaultFailed(say("storesvc.upload_space"))
 
     def _take(self, person: str, request: Dict[str, Any]) -> Path:
         """The staged file when its size and sha256 are the ones named, else VaultFailed (it stays for a retry)."""
@@ -174,10 +175,10 @@ class KeyRoom:
             raise BadRequest("staged must be {size, sha256}")
         path = self._staged(person)
         if not path.is_file() or path.stat().st_size != size:
-            raise VaultFailed("the staged upload is not complete")
+            raise VaultFailed(say("storesvc.upload_incomplete"))
         from orchestrator.utils.helpers import sha256_file
         if sha256_file(path) != digest.lower():
-                raise VaultFailed("the staged upload does not match its sha256; upload it again")
+                raise VaultFailed(say("storesvc.upload_sha"))
         return path
 
     @staticmethod
@@ -239,7 +240,7 @@ class KeyRoom:
                 try:
                     pyrage.decrypt_file(str(source), str(plain), [identity])
                 except pyrage.DecryptError:
-                    raise VaultFailed("this pack is not encrypted to your key") from None
+                    raise VaultFailed(say("storesvc.pack_key")) from None
                 self._use(vault, caller.name, AGE_SECRET, int(getattr(caller, "pid", 0) or 0), "decrypt")
                 from orchestrator.utils.helpers import hash_stream
 

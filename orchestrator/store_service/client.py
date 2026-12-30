@@ -15,6 +15,7 @@ from typing import Any, Callable, Dict, Optional
 
 from orchestrator.store_service import protocol
 from orchestrator.store_service.channel import ANSWER_SECONDS, ChannelError, StoreUnavailable, call as channel_call
+from orchestrator.utils.said import said_of, say
 
 HELLO_SECONDS = 5.0
 RESTART_WAIT_SECONDS = 30.0          # how long a request waits while the system restarts the service
@@ -22,11 +23,20 @@ RETRY_STEPS = (0.5, 1.0, 2.0, 3.0)   # the pauses between the tries, the last on
 
 
 class StoreRefused(Exception):
-    """The service answered and did not serve the request (its `code` and its reason)."""
+    """The service answered and did not serve the request (its `code`, its reason and, where its answer names one, the
+    finer `case`: the code of the trash's error)."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, case: str = ""):
         super().__init__(message)
-        self.code = code
+        self.code, self.case = code, case
+
+
+def refused(reply: Dict[str, Any]) -> StoreRefused:
+    """The refusal an answer of the service holds, its reason as a sentence in either language (protocol.told)."""
+    message = protocol.told(reply.get("message"), reply.get("said"))
+    return StoreRefused(str(reply.get("error") or protocol.E_FAILED),
+                        message or say("storesvc.not_served", service=protocol.SERVICE_NAME),
+                        str(reply.get("case") or ""))
 
 
 def call(op: str, *, address: Optional[str] = None, timeout: float = ANSWER_SECONDS,
@@ -38,13 +48,12 @@ def call(op: str, *, address: Optional[str] = None, timeout: float = ANSWER_SECO
         reply = channel_call(address or protocol.default_address(), protocol.request(op, **fields), timeout,
                              on_progress)
     except protocol.ProtocolError as e:
-        raise ChannelError(f"{protocol.SERVICE_NAME} sent no answer of this protocol ({e})") from None
+        raise ChannelError(say("storesvc.no_protocol", service=protocol.SERVICE_NAME, error=said_of(e))) from None
     if reply.get("protocol") != protocol.PROTOCOL:
-        raise StoreRefused(protocol.E_PROTOCOL, f"{protocol.SERVICE_NAME} speaks another protocol "
-                                                f"({reply.get('protocol')!r}); update the framework or the service")
+        raise StoreRefused(protocol.E_PROTOCOL, say("storesvc.other_protocol", service=protocol.SERVICE_NAME,
+                                                    spoken=repr(reply.get('protocol'))))
     if not reply.get("ok"):
-        raise StoreRefused(str(reply.get("error") or protocol.E_FAILED),
-                           str(reply.get("message") or f"{protocol.SERVICE_NAME} did not serve the call"))
+        raise refused(reply)
     return reply
 
 
@@ -110,13 +119,13 @@ def state(*, address: Optional[str] = None) -> ServiceState:
         found.hello = hello(address=address)
         found.answering = True
     except StoreUnavailable as e:
-        found.problem = str(e)
+        found.problem = said_of(e)
     except (ChannelError, StoreRefused) as e:
         found.answering = isinstance(e, StoreRefused)
-        found.problem = str(e)
+        found.problem = said_of(e)
         found.refused = e.code if isinstance(e, StoreRefused) else ""
     return found
 
 
-__all__ = ["ChannelError", "HELLO_SECONDS", "RESTART_WAIT_SECONDS", "ServiceState", "StoreRefused", "StoreUnavailable", "account_present",
-           "call", "hello", "retried", "state", "supported_here"]
+__all__ = ["ChannelError", "HELLO_SECONDS", "RESTART_WAIT_SECONDS", "ServiceState", "StoreRefused", "StoreUnavailable",
+           "account_present", "call", "hello", "refused", "retried", "state", "supported_here"]

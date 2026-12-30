@@ -28,6 +28,7 @@ from orchestrator.store_service import move_flow
 from orchestrator.store_service.marker import OWN, RECORDS_NOT_MOVED, SERVICE, records_where
 from orchestrator.store_service.move_flow import NoMove, OldCopyDeletion
 from orchestrator.store_service.records_move_client import OwnRecords, RecordsMoveFailed, ServiceRecordsMove
+from orchestrator.utils.said import joined, say
 
 Progress = Optional[Callable[[str, int, int], None]]
 
@@ -35,9 +36,9 @@ OLD_COPY_NAME = "the old copy of your records"
 KIND = "framework_records"                 # the trash's kind of the old copy's folders and files
 START_RECORD = "records_move_offer.json"   # the person's no to the move begun at start
 # The kinds of records as the person reads them; the move's phases are named by them (records_move_client.py).
-KINDS = {"request": "your build requests", "build": "your builds with their logs", "job": "your jobs",
-         "proposal": "the fix proposals of AI apps", "benchmark": "your benchmark results",
-         "audit": "the audit log", "framework": "the framework's log"}
+KINDS = {"request": say("storesvc.kind.request"), "build": say("storesvc.kind.build"), "job": say("storesvc.kind.job"),
+         "proposal": say("storesvc.kind.proposal"), "benchmark": say("storesvc.kind.benchmark"),
+         "audit": say("storesvc.kind.audit"), "framework": say("storesvc.kind.framework")}
 
 
 @dataclass(frozen=True)
@@ -48,8 +49,10 @@ class RecordsOffer:
 
 def phase_text(phase: str, done: int, total: int) -> str:
     """One line of the move's progress for the person: what is handed over and how much of it went."""
-    words = f"Handing over {KINDS.get(phase, 'your records')}"
-    return f"{words}: {done}" if done else f"{words}..."
+    words = say("storesvc.phase.records", what=KINDS.get(phase, say("storesvc.kind.records")))
+    if done:
+        return say("storesvc.phase.done", what=words, done=done)
+    return say("storesvc.phase.running", what=words)
 
 
 def moved(framework: Any = None) -> bool:
@@ -77,16 +80,15 @@ def why_not(framework: Any) -> str:
     """Why the move is not offered here ("" when it is)."""
     place = records_where()
     if place.place == SERVICE:
-        return "Your records moved into the store service llmcf-store already."
+        return say("storesvc.records.done_yours")
     if place.place != OWN:
-        return f"It cannot be told whether your records moved: {place.reason}."
+        return say("storesvc.move.untold_records", why=place.reason)
     if place.reason != RECORDS_NOT_MOVED:
-        return f"Your records stay in your own account: {place.reason}."
+        return say("storesvc.move.stays_records", why=place.reason)
     if not move_flow.service_answers("records.move_state"):
-        return ("The store service llmcf-store does not answer now; your records stay in your own account until it "
-                "does.")
+        return say("storesvc.move.silent_records")
     if _own(framework).running():
-        return "A build still runs; your records can move after its end."
+        return say("storesvc.records.build_still")
     return ""
 
 
@@ -122,9 +124,13 @@ def not_taken_text(marker: Dict[str, Any]) -> str:
     """The records the service did not take, for the person; "" when it took all."""
     refused = marker.get("refused")
     refused = refused if isinstance(refused, dict) else {}
-    parts = [f"{KINDS.get(kind, kind)}: {count}" for kind, count in refused.items() if count]
-    named = [f"{entry.get('id')} ({entry.get('reason')})" for entry in (marker.get("not_taken") or [])[:5]]
-    return ", ".join(parts) + (f" [{'; '.join(named)}]" if named else "") if parts else ""
+    parts = [say("storesvc.phase.done", what=KINDS.get(kind, kind), done=count)
+             for kind, count in refused.items() if count]
+    if not parts:
+        return ""
+    named = "; ".join(f"{entry.get('id')} ({entry.get('reason')})" for entry in (marker.get("not_taken") or [])[:5])
+    counted = joined(parts, by="comma")
+    return say("storesvc.records.not_taken", counts=counted, named=named) if named else counted
 
 
 def declined_at_start() -> bool:
@@ -206,8 +212,7 @@ def delete_old_copy(framework: Any, accepted: Any, trash: Any = None, audit: Any
             with file_lock(state_dir / WRITERS, timeout=lock_wait):
                 yield
         except LockTimeout:
-            raise RuntimeError("Your old records are still in use by another framework program; nothing was deleted. "
-                               "Close it, or start it again, and try once more.") from None
+            raise RuntimeError(say("storesvc.records.in_use")) from None
 
     def root_of(path: Path) -> Tuple[Path, str]:
         for root, label in ((state_dir, "state"), (cache_dir, "cache")):

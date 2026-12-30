@@ -6019,6 +6019,16 @@ Settled while the sentences of build plans and downloads were built, under the s
 - **What the framework writes into files stays English:** the reasons in a plan's record, in a target's files and in a
   build log.
 
+Settled while the sentences of the store service were built, under the same mandate:
+
+- **`llmcf-store` answers in English and names the sentence:** beside `message` (or `problem`) an answer carries
+  `said`, the sentence's key and values. The service knows no language of a person; the window reads the sentence in
+  its own.
+- **The client believes a key only when its English text is exactly the message.** Otherwise it shows the message, so
+  a service of another version never makes a window say something else.
+- **The code of a trash error is a field of its own** (`case`), no longer a word before the message.
+- **A request the service cannot read is answered in English:** only a faulty program sends one.
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

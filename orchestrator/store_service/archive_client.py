@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional
 from orchestrator.store_service import client, protocol
 from orchestrator.store_service.archive import ENTRIES_PART, MAX_EVIDENCE, MAX_KEYS
 from orchestrator.store_service.knowledge_client import WRITE_SECONDS, ServiceKnowledge, StoreNotAnswering
+from orchestrator.utils.said import say
 
 
 def _entry(raw: Any) -> Any:
@@ -42,11 +43,11 @@ def _entry(raw: Any) -> Any:
     from orchestrator.rag.errors import KnowledgeBaseError
     from orchestrator.schemas.archive import ArchiveEntry
     if not isinstance(raw, dict):
-        raise KnowledgeBaseError("The store service answered an archive entry the framework cannot read.")
+        raise KnowledgeBaseError(say("storesvc.archive_entry"))
     try:
         return ArchiveEntry.model_validate(raw)
     except ValidationError:
-        raise KnowledgeBaseError("The store service answered an archive entry the framework cannot read.") from None
+        raise KnowledgeBaseError(say("storesvc.archive_entry")) from None
 
 
 def _entries(raw: Any) -> List[Any]:
@@ -81,8 +82,7 @@ class ServiceArchive:
         knowledge base off (KnowledgeBaseError, the outcome "unavailable" for an offer)."""
         if self.knowledge.switched_off():
             from orchestrator.rag.errors import KnowledgeBaseError
-            raise KnowledgeBaseError("The knowledge base is switched off (setting enable_rag_knowledge), so the "
-                                     "archive cannot be opened.")
+            raise KnowledgeBaseError(say("storesvc.archive_off"))
         return self.knowledge._request(op, **fields)
 
     # --- settings ----------------------------------------------------------------------------------------------

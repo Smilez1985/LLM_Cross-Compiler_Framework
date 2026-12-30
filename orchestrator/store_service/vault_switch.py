@@ -20,6 +20,7 @@ made in the service.
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from orchestrator.store_service.marker import OWN, SERVICE, Where, vault_where
+from orchestrator.utils.said import say
 
 
 class FollowingVault:
@@ -38,9 +39,8 @@ class FollowingVault:
         that is not known closes it too: what it took could be written into the old copy, where nobody looks again."""
         place = self._where()
         if place.place == SERVICE:
-            return "Your vault moved into the store service llmcf-store; the old copy is not changed."
-        return "" if place.place == OWN else f"It cannot be told whether your vault moved ({place.reason}); " \
-                                             "nothing was changed."
+            return say("storesvc.vault.old_copy")
+        return "" if place.place == OWN else say("storesvc.vault.untold_change", why=place.reason)
 
     def _vault(self) -> Any:
         if not in_service(self._now) and self._where().place == SERVICE:   # not known: the open vault is still read

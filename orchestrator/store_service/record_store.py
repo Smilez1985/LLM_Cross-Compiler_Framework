@@ -48,6 +48,7 @@ from orchestrator.store_service.folders import folder_name
 from orchestrator.store_service.vault_move import MoveFailed
 from orchestrator.utils.actors import is_person
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.said import said_of, say
 
 logger = logging.getLogger("llmcf-store")
 
@@ -183,14 +184,13 @@ class RecordHost:
                     key = holder.get()
                     if key is None:
                         if AuditLog(path).kept_with_key():
-                            raise RecordsFailed("the service's key of this audit log is gone, so the log cannot be "
-                                                "continued; it was not changed")
+                            raise RecordsFailed(say("storesvc.audit_key_gone"))
                         holder.set(secrets.token_hex(32))
                         key = holder.get()
                 except StorageError as e:
-                    raise RecordsFailed(e.message) from None
+                    raise RecordsFailed(said_of(e)) from None
                 if not key:
-                    raise RecordsFailed("the service cannot keep a key for this audit log")
+                    raise RecordsFailed(say("storesvc.audit_key"))
                 known = self._logs[str(path)] = AuditLog(path, key=key.encode("ascii"))
             return known
 
@@ -216,16 +216,16 @@ class RecordHost:
                 return run_store.answer(self.runs(folder), caller, op, request, log)
             return self._answer(caller, log, op, request, _earlier(folder))
         except BadRequest as e:
-            return protocol.failure(protocol.E_REFUSED, str(e))
+            return protocol.failure(protocol.E_REFUSED, said_of(e))
         except MoveFailed as e:
-            return protocol.failure(e.code, str(e))
+            return protocol.failure(e.code, said_of(e))
         except LimitReached as e:
-            return protocol.failure(run_store.E_LIMIT, str(e))
+            return protocol.failure(run_store.E_LIMIT, said_of(e))
         except RecordsFailed as e:
-            return protocol.failure(E_RECORDS, str(e))
+            return protocol.failure(E_RECORDS, said_of(e))
         except (sqlite3.Error, OSError, RuntimeError) as e:   # RuntimeError: AuditKeyMismatch
             logger.warning(f"{op} for {caller.name} failed ({type(e).__name__}).")
-            return protocol.failure(E_RECORDS, f"the records cannot be used ({type(e).__name__})")
+            return protocol.failure(E_RECORDS, say("storesvc.records_unusable", error=type(e).__name__))
 
     def _answer(self, caller: Caller, log: Any, op: str, request: Dict[str, Any], earlier: Any) -> Dict[str, Any]:
         if op == "records.audit_append":

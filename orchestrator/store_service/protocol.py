@@ -28,6 +28,8 @@ import struct
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from orchestrator.utils.said import Said, pack, unpack
+
 PROTOCOL = 2
 SERVICE_NAME = "llmcf-store"
 ACCOUNT = "llmcf"
@@ -161,12 +163,34 @@ def answer(**fields: Any) -> Dict[str, Any]:
     return {"protocol": PROTOCOL, "ok": True, **fields}
 
 
-def failure(error: str, message: str) -> Dict[str, Any]:
-    """An answer that says why the request was not served."""
-    return {"protocol": PROTOCOL, "ok": False, "error": error, "message": message}
+def failure(error: str, message: str, **fields: Any) -> Dict[str, Any]:
+    """An answer that says why the request was not served. A sentence of utils/said.py goes along with its key
+    ("said"), so the person's window shows it in its own language (told)."""
+    said = {"said": pack(message)} if isinstance(message, Said) else {}
+    return {"protocol": PROTOCOL, "ok": False, "error": error, "message": str(message), **said, **fields}
+
+
+def why(problem: Any) -> Dict[str, Any]:
+    """The field `problem` of an answer that is no failure, with the sentence's key ("said") when it has one."""
+    text = problem or ""
+    return {"problem": str(text), **({"said": pack(text)} if isinstance(text, Said) else {})}
+
+
+def why_told(reply: Dict[str, Any]) -> str:
+    """What why() put into an answer, as a sentence in either language ("" for no problem)."""
+    return told(reply.get("problem"), reply.get("said"))
+
+
+def told(message: Any, said: Any) -> str:
+    """A reason of the service as a sentence in either language: what `said` packs (utils/said.py), when it says in
+    English exactly what `message` says; else the message."""
+    text = str(message or "")
+    sentence = unpack(said) if said is not None else ""
+    return sentence if isinstance(sentence, Said) and str(sentence) == text else text
 
 
 __all__ = ["ACCOUNT", "E_FAILED", "E_PROTOCOL", "E_REFUSED", "E_UNKNOWN_OP", "HEARTBEAT_SECONDS", "LINUX_DATA",
            "LINUX_SOCKET", "MAX_LONG", "MAX_MESSAGE", "PART_CHARS", "PROTOCOL", "ProtocolError", "SERVICE_NAME",
            "WINDOWS_DATA_FOLDER", "WINDOWS_PIPE", "answer", "decode", "default_address", "default_data_root", "encode",
-           "encode_frames", "failure", "is_progress", "progress", "read_long", "read_message", "request"]
+           "encode_frames", "failure", "is_progress", "progress", "read_long", "read_message", "request", "told",
+           "why", "why_told"]
