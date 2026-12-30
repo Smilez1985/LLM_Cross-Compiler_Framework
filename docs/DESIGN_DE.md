@@ -6595,6 +6595,30 @@ festgelegt:
 - **Die Aufzeichnung eines Builds ist englisch:** Warum ein Skript oder ein CMake-Flag abgelehnt wird, steht wie bisher
   im Build-Log.
 
+Beim Bau der Websuche, der Türklingel, der Pakete, Jobs und Benchmarks und der eigenen Regeln der Einstellungen unter
+demselben Mandat festgelegt:
+
+- **Ein Modul für einzelne Sätze:** Was in vielen Bereichen nur ein oder zwei Zeilen sind, steht zusammen in
+  `orchestrator/utils/l10n_core.py`, nach Bereichen sortiert, statt in je einem Modul.
+- **Der Name einer Einstellung bleibt, wie er in `config.yml` steht,** auch mitten in einem deutschen Satz: Dort findet
+  ihn die Person.
+- **Was ein Build beim Scheitern sagt, bleibt englisch:** Der Grund steht im Log und im Eintrag des Builds, neben der
+  Ausgabe der Werkzeuge, von denen er kommt.
+
+Beim Bau der Frage vor dem Aufruf einer KI unter demselben Mandat festgelegt:
+
+- **Es zählt weiter die englische Frage.** Die Antwort, ihr Hash, das Audit-Protokoll und die Frage, die ein Client oder
+  die Kommandozeile zeigt, sind an den englischen Text gebunden. Der Prozess, der den Aufruf hält, schreibt dieselbe
+  Frage auch in den anderen Sprachen der Fenster und legt sie daneben (`shown` im Eintrag der Freigabe); verglichen wird
+  eine Antwort nur mit der englischen.
+- **Was von außen kommt, wird nie übersetzt:** Argumente, Namen, Lizenzen und zitierte Texte sind in beiden gleich,
+  maskiert und mit ihrer Herkunft beschriftet. Nur die eigenen Wörter des Frameworks ändern sich.
+- **Der Titel eines Werkzeugs und was es tut haben je Werkzeug einen eigenen Text** (`ask.tool.*`, `ask.does.*` in
+  `orchestrator/utils/l10n_tool_question.py`); ein Test lehnt ein Werkzeug, eine Beschriftung oder eine Herkunft ohne
+  deutschen Text ab. Ein eigenes Werkzeug einer Person behält seinen Titel.
+- **Eine Übersetzung, die zu lang ist, um ganz gezeigt zu werden, bleibt weg,** und das Fenster zeigt die englische
+  Frage: Eine Frage wird nie gekürzt.
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

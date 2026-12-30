@@ -1174,6 +1174,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
     def __init__(self, registry, parent=None, first_run: bool = False, token: Optional[str] = None,
                  caller: Optional[str] = None, lang: Optional[str] = None):
         super().__init__(parent)
+        from orchestrator.tools.confirmation import title_text
         from orchestrator.tools.policy import RECOMMENDED_TIERS, Decision, ToolTier
         self._Decision, self._ToolTier = Decision, ToolTier
         self.registry = registry
@@ -1241,7 +1242,7 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         self.override_combos = {}
         self.framework_checks = {}  # questions always shown here (approval window), never in the client's dialog
         for row, spec in enumerate(tools):
-            name_item = QTableWidgetItem(spec.title)
+            name_item = QTableWidgetItem(title_text(spec.name, spec.title, self.lang))
             name_item.setToolTip(plain_tooltip(spec.description))
             self.table.setItem(row, 0, name_item)
             self.table.setItem(row, 1, QTableWidgetItem(self._t(f"tool_perms.tier.short.{spec.tier.value}")))
@@ -1404,8 +1405,9 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             grant = row["grant"]
             uses = (self._t("grant.uses_last", uses=row["uses"], when=row["last_use"]) if row["last_use"]
                     else str(row["uses"]))
-            covers = f"{tool_title(self.registry, grant.tool)}: {grant_covers(self.registry, grant)}"
-            texts = (grant.id, caller_label(row["caller"]), covers, self._t(f"grant.state.{row['state']}"), uses)
+            covers = f"{tool_title(self.registry, grant.tool, self.lang)}: {grant_covers(self.registry, grant)}"
+            texts = (grant.id, in_language(caller_label(row["caller"]), self.lang), covers,
+                     self._t(f"grant.state.{row['state']}"), uses)
             for col, text in enumerate(texts):
                 self.grant_table.setItem(i, col, QTableWidgetItem(text))
 
@@ -1430,7 +1432,8 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
         try:
             revoked = self.registry.revoke_grant(grant_id, "gui")
         except Exception as e:
-            QMessageBox.critical(self, self._t("tool_perms.title"), self._t("tool_perms.grants.failed", reason=e))
+            QMessageBox.critical(self, self._t("tool_perms.title"),
+                                 self._t("tool_perms.grants.failed", reason=error_text(e)))
             return False
         self._carry_on_after_grants()
         self.refresh_grants()
@@ -1469,7 +1472,8 @@ class ToolPermissionsDialog(QDialog, TokenListMixin):
             else:
                 self.registry.policy_store.save(self.build_policy(), actor="gui")
         except Exception as e:
-            QMessageBox.critical(self, self._t("tool_perms.title"), self._t("tool_perms.not_saved", reason=e))
+            QMessageBox.critical(self, self._t("tool_perms.title"),
+                                 self._t("tool_perms.not_saved", reason=error_text(e)))
             return
         if embedded(self):   # a page of File > Settings... stays open: what it shows next is what was saved
             self._reload()
@@ -1630,7 +1634,7 @@ class AIFoldersDialog(QDialog):
         except Exception as e:  # what widens an AI's reach is recorded, or it does not happen
             store.remove(label)
             QMessageBox.critical(self, ui_text("ai_folders.title"),
-                                 ui_text("ai_folders.not_recorded", reason=e))
+                                 ui_text("ai_folders.not_recorded", reason=error_text(e)))
             return False
         self.refresh()
         return True

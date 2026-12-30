@@ -716,10 +716,10 @@ class LocalLLMRuntime:
         LocalRuntimeError with the advice)."""
         try:
             if tier and tier != "auto":
-                return self.catalog.model(tier), "chosen"
+                return self.catalog.model(tier), say("ask.rt.chosen")
             remembered = None if tier == "auto" else self.preferred_tier()
             if remembered:
-                return self.catalog.model(remembered), "chosen earlier ('--model auto' returns to the recommendation)"
+                return self.catalog.model(remembered), say("ask.rt.chosen_earlier", option="--model auto")
         except KeyError as e:
             raise LocalRuntimeError(e.args[0]) from None
         advice = self.tier_advice()

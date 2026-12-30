@@ -193,7 +193,7 @@ class CrawlWorker(QThread):
                                                          reason=item["reason"]))
                 if result.get("skipped"):
                     from orchestrator.Core.private_pages import refused_hint
-                    self.progress.emit("  -> " + refused_hint(result["skipped"]))
+                    self.progress.emit("  -> " + in_language(refused_hint(result["skipped"]), self.lang))
                 for item in result.get("failed", []):
                     self.progress.emit("  -> " + ui_text("crawl.line.failed", self.lang, url=item["url"],
                                                          reason=item["reason"]))
@@ -201,11 +201,12 @@ class CrawlWorker(QThread):
                 outcomes.append(outcome)
                 stopped = stopped or bool(result.get("stopped"))
                 if outcome == "failure":
-                    self.progress.emit("  -> " + ui_text("crawl.line.failure", self.lang, reason=result.get("message")))
+                    reason = in_language(result.get("message") or "", self.lang)
+                    self.progress.emit("  -> " + ui_text("crawl.line.failure", self.lang, reason=reason))
                 else:
                     pages += result.get("documents", 0)
                     chunks += result.get("count", 0)
-                    self.progress.emit(f"  -> {result.get('message')}")
+                    self.progress.emit(f"  -> {in_language(result.get('message') or '', self.lang)}")
         except Exception as e:
             # Pages of earlier sites are stored: say so instead of "nothing was stored".
             self._announce(self.summary(outcomes + ["failure"], pages, chunks, stopped)[1])
@@ -693,7 +694,7 @@ class ModuleCreationWizard(QWizard):
                     
                 self.status_lbl.setText(ui_text("bld.wizard.autofill_done"))
             except Exception as e:
-                self.status_lbl.setText(ui_text("bld.wizard.autofill_failed", reason=e))
+                self.status_lbl.setText(ui_text("bld.wizard.autofill_failed", reason=error_text(e)))
         else:
             self.status_lbl.setText(ui_text("bld.wizard.autofill_missing"))
 
@@ -1115,7 +1116,8 @@ class ModuleCreationWizard(QWizard):
         except Exception as e:
             self._set_avatar_state("fail")
             self.status_label.setText(ui_text("status.error"))
-            QMessageBox.critical(self, ui_text("status.error"), ui_text("bld.wizard.probe_failed", reason=e))
+            QMessageBox.critical(self, ui_text("status.error"),
+                                 ui_text("bld.wizard.probe_failed", reason=error_text(e)))
 
     # --- AI LOGIC (Ditto) ---
 
@@ -1277,7 +1279,7 @@ class ModuleCreationWizard(QWizard):
         except (DittoError, OSError) as e:
             result = ("error", in_language(said_of(e), None))
         except Exception as e:
-            result = ("error", ui_text("bld.wizard.ai_unexpected", reason=e))
+            result = ("error", ui_text("bld.wizard.ai_unexpected", reason=error_text(e)))
         relay.done.emit(token, result)
 
     @staticmethod
@@ -1500,7 +1502,8 @@ class ModuleCreationWizard(QWizard):
                 try:
                     proposal.decide(pending, decision, archive)
                 except Exception as e:  # noqa: BLE001 - the archive could not confirm it: shown, asked again
-                    plain_box(self, "warning", ui_text("pilot.claim.title"), ui_text("pilot.claim.failed", reason=e))
+                    plain_box(self, "warning", ui_text("pilot.claim.title"),
+                              ui_text("pilot.claim.failed", reason=error_text(e)))
                     continue
                 break
 

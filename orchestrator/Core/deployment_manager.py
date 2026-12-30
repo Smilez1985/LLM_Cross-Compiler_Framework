@@ -37,6 +37,7 @@ from orchestrator.utils.helpers import sha256_fileobj, write_sha256sums
 from orchestrator.utils.helpers import sha256_file  # deployment_manager.sha256_file, a public name
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.modes import SHARED_RUN
+from orchestrator.utils.said import said_of, say
 
 # A local image name: a package takes it only once it was built on this computer (image_problem); no framework image
 # is published or pulled.
@@ -212,8 +213,7 @@ def image_problem(image: str, client: Any) -> Optional[str]:
             digests = (getattr(local, "attrs", None) or {}).get("RepoDigests")
             if isinstance(digests, list) and not digests:
                 return None
-    return (f"the image {image} is neither pinned by its digest nor built on this computer; packages take only "
-            "image@sha256:<digest> references or images built here")
+    return say("core.deploy.image", image=image)
 
 
 def _primary_name(info: Dict[str, Any]) -> Optional[str]:
@@ -254,10 +254,10 @@ def resolve_model_artifact(artifact_path: Path) -> Path:
     path = Path(artifact_path)
     if path.is_file():
         if not path.name.lower().endswith(MODEL_SUFFIXES):
-            raise ValueError(f"'{path.name}' is not a model file ({', '.join(MODEL_SUFFIXES)}); select the build instead.")
+            raise ValueError(say("core.deploy.no_model_file", name=path.name, known=', '.join(MODEL_SUFFIXES)))
         return path
     if not path.is_dir():
-        raise FileNotFoundError(f"Artifact not found: {path}")
+        raise FileNotFoundError(say("core.deploy.missing", path=path))
     manifest = path / BUILD_MANIFEST
     if manifest.is_file():
         try:
@@ -266,8 +266,7 @@ def resolve_model_artifact(artifact_path: Path) -> Path:
             info = {}
         info = info if isinstance(info, dict) else {}
         if info.get("multi_file"):
-            raise ValueError("This build produced several weight files (or weights that need their config and "
-                             "tokenizer files); deploying multi-file models is not supported yet.")
+            raise ValueError(say("core.deploy.multi"))
         primary = _primary_name(info)
         if primary:
             candidate = (path / primary).resolve()
@@ -275,7 +274,7 @@ def resolve_model_artifact(artifact_path: Path) -> Path:
                 return candidate
     models = [f for f in path.iterdir() if f.is_file() and f.name.lower().endswith(MODEL_SUFFIXES)]
     if not models:
-        raise ValueError(f"No model file found in {path}.")
+        raise ValueError(say("core.deploy.no_model", path=path))
     return max(models, key=lambda f: f.stat().st_size)
 
 
@@ -423,7 +422,7 @@ class DeploymentManager:
         try:
             artifact_path = resolve_model_artifact(Path(artifact_path))
         except (OSError, ValueError) as e:
-            raise DeployError(str(e), code="invalid_value") from None
+            raise DeployError(said_of(e), code="invalid_value") from None
 
         # The containers of the profile (package_containers: the image from the central config, the hardware flags
         # of the target profile) and the ones chosen (docker_config["containers"]; none named: every one), checked
@@ -440,14 +439,12 @@ class DeploymentManager:
         for image in images:
             problem = image_problem(image, client)
             if problem:
-                raise DeployError(problem[0].upper() + problem[1:] + ".", code="not_supported",
-                                  next="Set image_inference_runtime to an image@sha256:<digest> "
-                                       "reference, build the image on this computer, or package without Docker "
-                                       "images.")
+                raise DeployError(problem, code="not_supported",
+                                  next=say("core.deploy.next_image"))
 
         def check_stop():
             if stop():
-                raise DeployError("Packaging was cancelled; no package was written.", code="failed")
+                raise DeployError(say("core.deploy.cancelled"), code="failed")
 
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)
@@ -553,8 +550,8 @@ class DeploymentManager:
         dest_dir.mkdir(parents=True, exist_ok=True)
         client = client or self._docker_client()
         if not client:
-            raise DeployError("Docker is not available on this computer, so the images cannot be packaged.",
-                              code="needs_person", next="Start Docker, or package without Docker images.")
+            raise DeployError(say("core.deploy.no_docker"),
+                              code="needs_person", next=say("core.deploy.next_docker"))
 
         names: Dict[str, str] = {}
         for img_name in images:
@@ -572,7 +569,7 @@ class DeploymentManager:
                     refused = offline_pull_refusal(img_name, getattr(self.framework, "config", None))
                     if refused:   # offline mode: no pull from outside the own network (DESIGN round 24 L-NET)
                         raise DeployError(refused, code="needs_person",
-                                          next="Package while offline mode is off, or without Docker images.")
+                                          next=say("core.deploy.next_offline"))
                     client.images.pull(img_name)
                     img = client.images.get(img_name)
                 name = self._load_name(img_name)
@@ -586,8 +583,8 @@ class DeploymentManager:
             except DeployError:
                 raise
             except Exception as e:
-                raise DeployError(f"The image {img_name} could not be packaged: {e}", code="failed",
-                                  next="Check Docker and the image reference, then package again.") from None
+                raise DeployError(say("core.deploy.image_failed", image=img_name, why=said_of(e)), code="failed",
+                                  next=say("core.deploy.next_check")) from None
         return names
 
     def _generate_checksums(self, directory: Path, output_file: Path):
@@ -692,7 +689,7 @@ class DeploymentManager:
                 script.append("echo 'Run it with the RKLLM runtime (librkllmrt, rkllm_server_demo or RKLLama) on the RK3588/RK3576.'")
         else:
             # Only model files are deployed without Docker; never make an arbitrary artifact executable.
-            raise ValueError(f"Refusing to deploy '{artifact}': not a model file ({', '.join(MODEL_SUFFIXES)}).")
+            raise ValueError(say("core.deploy.refused", name=artifact, known=', '.join(MODEL_SUFFIXES)))
 
         script.append("echo 'Deployment Complete. System is ready.'")
         return "\n".join(script)
@@ -731,7 +728,7 @@ class DeploymentManager:
             raise PermissionError("Only the person trusts a board's host key, in the GUI or the CLI: pass the "
                                   "channel's orchestrator.remote.pairing.PersonChannel; nothing was trusted.")
         if not valid_host(target_ip) or not valid_port(port):
-            raise ValueError("the board's address must be a host name or an IP address with a port from 1 to 65535")
+            raise ValueError(say("core.deploy.address"))
         trust(self.trust_store(), Endpoint(target_ip, port), key, pinned=pinned)
 
     def deploy_package(self, package: Path, host: str, user: str, *, port: int = 22, **options: Any) -> DeployResult:

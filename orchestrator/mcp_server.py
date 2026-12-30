@@ -88,6 +88,7 @@ from orchestrator.tools.spec import CallFacts
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.untrusted import wrap_untrusted
+from orchestrator.utils.said import say
 
 SERVER_NAME = "llm-cross-compiler"
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -611,7 +612,7 @@ class ClientLabel:
         serves one of the framework's ACP agents ("acp-client:Gemini CLI: ...")."""
         version = f" {self.version}" if self.version else ""
         front = f"{self.channel}: " if self.channel else ""
-        return f"{front}{self.name}{version} (self-reported) over {self.transport}"
+        return say("ask.by.reported_over", name=f"{front}{self.name}{version}", transport=self.transport)
 
 
 _CLIENT: "contextvars.ContextVar[Optional[ClientLabel]]" = contextvars.ContextVar("lcf_mcp_client", default=None)

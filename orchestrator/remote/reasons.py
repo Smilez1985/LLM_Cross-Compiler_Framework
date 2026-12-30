@@ -33,6 +33,8 @@ import errno
 import socket
 from typing import Optional, Union
 
+from orchestrator.utils.said import say
+
 HOST_DOWN = "device_host_down"
 PORT_CLOSED = "device_port_closed"
 AUTH_FAILED = "device_auth_failed"
@@ -171,16 +173,16 @@ def local_detail(error: BaseException) -> str:
     folder ("No space left on device: known_hosts"); the log has the whole path. A home folder itself, or a folder
     with this computer's account name, is named by its kind: its name is an account's name, and the reason reaches an
     AI (D0)."""
-    what = getattr(error, "strerror", None) or error.__class__.__name__
+    what: str = getattr(error, "strerror", None) or error.__class__.__name__
     name = getattr(error, "filename", None)
     if name is None:
-        return str(what)
+        return what
     parent, _, base = str(name).replace("\\", "/").rstrip("/").rpartition("/")
     if base and parent.rpartition("/")[2].lower() in ("home", "users"):   # /home/<account>, C:\Users\<account>
-        base = "a home folder"
+        base = say("core.local.home")
     elif base and base in _own_accounts():
-        base = "a folder named after the account"
-    return f"{what}: {base}" if base else str(what)
+        base = say("core.local.account")
+    return say("core.web.at", where=what, why=base) if base else what
 
 
 def reach_code(error: BaseException, *, while_waiting: bool = False) -> str:

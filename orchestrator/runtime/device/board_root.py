@@ -21,6 +21,7 @@ from typing import Any, Dict, Generator, Optional
 from orchestrator.Core.board_passwords import WINDOW_MINUTES, RootWindow, RootWindowClosed
 from orchestrator.remote.own_account import ACCOUNT
 from orchestrator.remote.trust import device_id_for
+from orchestrator.utils.said import said_of, say
 
 SHORT_MINUTES = 10      # one short step: the clock, the start of a harness run
 _VAULTS: Dict[str, Any] = {}   # state folder -> a weak reference to the framework that has its vault open
@@ -68,13 +69,11 @@ def root_on(target: Any, minutes: int = WINDOW_MINUTES) -> Generator[str, None, 
     try:
         window.__enter__()
     except RootWindowClosed as e:
-        raise RemoteError(f"the board did not open root for the framework's own account: {e}. Nothing was changed",
-                          "root_window", e.reason) from None
+        raise RemoteError(say("core.root.not_open", why=said_of(e)), "root_window", e.reason) from None
     except RemoteError:
         raise
     except (OSError, RuntimeError) as e:   # the vault, or a session without a RemoteShell around it
-        raise RemoteError(f"the root window could not be opened ({type(e).__name__}): the vault or the board did not "
-                          "answer. Nothing was changed", "root_window") from None
+        raise RemoteError(say("core.root.failed", error=type(e).__name__), "root_window") from None
     session.root_window = window
     try:
         yield window.password

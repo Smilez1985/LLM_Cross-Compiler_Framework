@@ -38,7 +38,7 @@ from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, To
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, Rate, ToolLimits
 from orchestrator.utils.helpers import HashCache
 from orchestrator.utils.logging import get_logger
-from orchestrator.utils.said import say
+from orchestrator.utils.said import Number, say
 
 logger = get_logger("DeployTools")
 
@@ -130,7 +130,7 @@ def unreachable_error(device: Any, error: BaseException) -> ToolError:
 
 
 def _size(n: Optional[int]) -> str:
-    return remote_text.ai_size(n)
+    return say("ask.size_unknown") if n is None else Number(remote_text.ai_size(n))
 
 
 # --- inputs and outputs ---------------------------------------------------------------------------------------------
@@ -405,7 +405,7 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
                           + (" or wait until the running build or download has finished" if disk["reserved"] else "")
                           + ".")
         facts = [Fact("Built model", label), Fact("Device profile", profile),
-                 Fact("Disk", f"{_size(disk['free'])} free on the output folder's disk, about {_size(needed)} needed",
+                 Fact("Disk", say("ask.package.disk", free=_size(disk['free']), needed=_size(needed)),
                       volatile=True)]
         if inp.include_docker_images:
             # the containers the package carries, as `deploy package --docker` packs them (package_containers)
@@ -418,10 +418,9 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
                     raise blocked("image_problem", problem[0].upper() + problem[1:] + ".",
                                   "Package without Docker images, or ask the person to set image_inference_runtime "
                                   "to an image@sha256:<digest> reference.", field="include_docker_images")
-            facts.append(Fact("Docker images", ", ".join(images) + " (pinned by digest or built on this computer)"))
-        consequence = (f"Packages the built model {label} ({_size(size)}) for the device profile {profile} into a "
-                       "deployment package in the output folder" + (", with its Docker images" if
-                                                                     inp.include_docker_images else "") + ".")
+            facts.append(Fact("Docker images", say("ask.package.images", images=", ".join(images))))
+        consequence = say("ask.package.does_docker" if inp.include_docker_images else "ask.package.does", model=label,
+                          size=_size(size), profile=profile)
         bound = {"artifact_id": inp.artifact_id, "profile": profile, "docker": bool(inp.include_docker_images),
                  "size": size}
         warnings = ((warn("disk_tight", free_after_gb=gb_number(disk.get("after")),
@@ -557,21 +556,19 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
         manifest = package_manifest(path)
         target = str(manifest.get("target") or "") or None
         built = ", ".join(str(manifest[k]) for k in ("model", "format", "quantization", "board")
-                          if manifest.get(k)) or "no build manifest in the package"
+                          if manifest.get(k)) or say("ask.deploy.no_manifest")
         src = "from the build manifest, not checked"
         # D0: the device by its label for everyone; its login (account and address) only in the person's window
         facts = (Fact("Device", device.label),
                  Fact("Login", f"{device.user}@{device.address}", person_only=True),
-                 Fact("Host key", f"{device.key_type} {fp}, the key you trusted ({device.trusted_via}, "
-                                  f"{device.trusted_at}); read from the device just now"),
-                 Fact("Package", f"{path.name}, {_size(path.stat().st_size)}, sha256 {digest}"),
+                 Fact("Host key", say("ask.deploy.key", type=device.key_type, fingerprint=fp, via=device.trusted_via,
+                                      when=device.trusted_at)),
+                 Fact("Package", say("ask.deploy.package", file=path.name, size=_size(path.stat().st_size),
+                                     sha256=digest)),
                  Fact("Built model", built, src),
-                 Fact("Target", f"{target or 'unknown'}: trust {trust_of(target)}"),
-                 Fact("On the device", "deploy.sh, written by the framework: checks the package's checksums, then "
-                                       "installs the model into the models folder of the device account (or loads the "
-                                       "packed Docker images and starts their containers); it runs as the device "
-                                       "account"))
-        consequence = f"Copies the package {path.name} to the device {device.label} and runs its deploy.sh there."
+                 Fact("Target", say("ask.deploy.target", target=target or say("ask.unknown"), trust=trust_of(target))),
+                 Fact("On the device", say("ask.deploy.on_device")))
+        consequence = say("ask.deploy.does", package=path.name, device=device.label)
         bound = {"package_id": inp.package_id, "package": path.name, "sha256": digest, "device_id": device.device_id,
                  "fingerprint": fp, "host": device.host, "port": device.port, "user": device.user}
         return CallFacts(consequence=consequence, facts=facts, bound=bound, cap=Decision.ASK.value,

@@ -14,7 +14,7 @@ from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
-from orchestrator.tools.confirmation import MAX_FRAMEWORK, CallTooLong, describe_call
+from orchestrator.tools.confirmation import MAX_FRAMEWORK, CallTooLong, describe_call, in_window, title_text
 from orchestrator.tools.confirm_channel import asks_through
 from orchestrator.tools.registry import current_grant_offer, current_question
 from orchestrator.utils.localization import ui_text
@@ -95,15 +95,16 @@ class ToolConfirmation(QObject):
             return False
         try:
             # The registry's question (with repaired values marked) when it asks; it is what the audit log hashes.
-            text = current_question() or describe_call(spec, inp.model_dump(mode="json"), actor=self.actor,
-                                                       limit=MAX_FRAMEWORK)
+            text = in_window(current_question()) or describe_call(spec, inp.model_dump(mode="json"), actor=self.actor,
+                                                                  limit=MAX_FRAMEWORK)
         except CallTooLong as e:
             logger.warning(str(e))
             return False
         offer = current_grant_offer()
+        title = title_text(spec.name, spec.title)
         if threading.get_ident() == self._gui_thread:
-            return self.ask_user(spec.title, text, offer) if offer is not None else self.ask_user(spec.title, text)
-        question = _Question(spec.title, text, offer)
+            return self.ask_user(title, text, offer) if offer is not None else self.ask_user(title, text)
+        question = _Question(title, text, offer)
         self._asked.emit(question)
         while not question.done.wait(0.1):
             if self._closed.is_set():

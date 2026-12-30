@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QDialog, QDialogBut
 from orchestrator.gui.plain import ask, button_text, display_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 ENTRY_KEYS = ("time", "who", "tool", "decision", "confirmed", "outcome", "reason", "asked")
 DETAIL_KEYS = ("repairs", "ms", "result", "links", "session")
@@ -207,7 +208,7 @@ class AuditLogWindow(QDialog):
         try:
             self.total = self.audit.count()
             self.offset = min(self.offset, max(0, self.total - 1))
-            rows = list(audit_rows(self.registry, self.audit.entries(limit, self.offset), details))
+            rows = list(audit_rows(self.registry, self.audit.entries(limit, self.offset), details, None))
         except (sqlite3.Error, OSError, RuntimeError) as e:   # RuntimeError: the store service is away
             self.total, rows = 0, []
             self.page.setText(self._t("tmcp.audit.unreadable", path=self._audit_path(), reason=one_line(e)))
@@ -300,8 +301,8 @@ class AuditLogWindow(QDialog):
         self.summary_table.setRowCount(len(result))
         for r, values in enumerate(result):
             for c, value in enumerate(values):
-                text = f"{caller_label(str(value))} ({value})" if c == 0 and caller_label(str(value)) != value \
-                    else str(value)
+                who = in_language(caller_label(str(value)), None) if c == 0 else str(value)
+                text = f"{who} ({value})" if who != str(value) else who
                 self.summary_table.setItem(r, c, QTableWidgetItem(one_line(text)))
 
 

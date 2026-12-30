@@ -26,6 +26,7 @@ from orchestrator.Core import web_search
 from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 HIT_COLUMNS = ("title", "origin", "address", "ways", "snippet")
 
@@ -375,7 +376,7 @@ class DittoWebWindow(QDialog):
                 return
             self.hits = list(value.hits)
             self._fill()
-            problems = [f"{w.way}: {w.reason}" for w in value.ways if w.status != "ok"]
+            problems = [f"{w.way}: {in_language(w.reason, None)}" for w in value.ways if w.status != "ok"]
             note = self._t("websearch.found", n=len(self.hits)) if self.hits else self._t("websearch.nohit")
             self.lbl_result.setText(note + ("\n" + "\n".join(one_line(p) for p in problems) if problems else ""))
         self._in_worker(lambda: self._factory().search(query, count), then)

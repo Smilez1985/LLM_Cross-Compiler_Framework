@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import unquote, unquote_plus, urlsplit
 
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.said import say
 
 # Settings that are not part of the schema but look like credentials are never printed.
 SECRET_NAME = re.compile(r"(?i)(^|[_.-])(token|password|passwd|secret|api_?key|access_key|private_key|credentials?)"
@@ -154,8 +155,7 @@ def repo_overrides(config: Any) -> Dict[str, str]:
 def _save(config: Any, repos: Dict[str, Any], before: Any) -> None:
     if not (config.set(REPOS_SETTING, repos) and config.save_user_config()):
         config.set(REPOS_SETTING, before)   # the setting stays as it was, also in this program
-        raise RepoOverrideError(f"Not saved: {Path(config.config_dir) / 'config.yml'} could not be updated (see the "
-                                "log); the repository overrides are unchanged.", "not_saved")
+        raise RepoOverrideError(say("core.repo.not_saved", path=Path(config.config_dir) / 'config.yml'), "not_saved")
 
 
 def add_repo_override(config: Any, name: str, url: str) -> str:
@@ -166,15 +166,13 @@ def add_repo_override(config: Any, name: str, url: str) -> str:
     from orchestrator.Core.builder import repo_override_names
     variables = repo_override_names(name)
     if not variables:  # the build engine could not pass it on under any name
-        raise RepoOverrideError(f"Invalid name {name!r}: it needs ASCII letters or digits (it becomes "
-                                "<NAME>_REPO_OVERRIDE, e.g. llama.cpp -> LLAMA_CPP_REPO_OVERRIDE).", "invalid_name")
+        raise RepoOverrideError(say("core.repo.name", name=repr(name)), "invalid_name")
     kind = url_credential(url)
     if kind is not None:
-        what = "a password" if kind == "password" else "a token"
+        what = say("core.repo.password" if kind == "password" else "core.repo.token")
         raise RepoOverrideError(
-            f"Not added: the URL contains {what} ({shown_repo_url(url)}). config.yml is plain text, so a repository "
-            "URL never takes a credential: keep passwords and tokens in the secrets store ('llm-cli secrets set "
-            "NAME') and enter the URL without them.", CREDENTIAL_IN_URL, kind)
+            say("core.repo.credential", what=what, url=shown_repo_url(url),
+                command="llm-cli secrets set NAME"), CREDENTIAL_IN_URL, kind)
     before = config.get(REPOS_SETTING, {}) or {}
     repos = dict(before) if isinstance(before, dict) else {}
     # The shape the build engine passes on as <NAME>_REPO_OVERRIDE (plain URLs of earlier versions still work).

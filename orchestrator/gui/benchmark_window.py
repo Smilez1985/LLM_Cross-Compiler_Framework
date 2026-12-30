@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QComboBox, QFormLayout, QHBoxLayout, QHeaderView,
 from orchestrator.Core.model_library import record_rows
 from orchestrator.gui.plain import ask, button_text, error_text, next_text, plain_box, plain_label
 from orchestrator.utils.localization import ui_text
+from orchestrator.utils.said import say
 
 MAX_EARLIER = 20
 
@@ -56,7 +57,7 @@ class LocalBenchWorker(QThread):
         state = getattr(getattr(self.framework, "config", None), "user_state_dir", None)
         try:
             if state is None:
-                raise RuntimeError("no settings are loaded, so there is no folder to keep benchmark results in")
+                raise RuntimeError(say("core.bench.no_settings"))
             runner = BenchRunner(Path(state), cache_dir=folder(self.framework, "cache_dir", "cache"),
                                  results=person_benchmarks(state))
             digest = sha256_file(self.model)

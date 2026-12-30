@@ -648,7 +648,7 @@ chmod +x llama-cli llama-server
 \`\`\`
 
 ## Deploy to the board
-- From your computer: \`./deploy.sh USER@HOST [DEST]\` copies this folder over scp (default DEST: llm/<this folder>
+- From your computer: \`./deploy.sh USER@HOST [DEST]\` copies this folder over ssh (default DEST: llm/<this folder>
   in the user's home on the board), checks the copy there against SHA256SUMS and makes the programs executable. The
   board's host key must already be in your known_hosts; deploy.sh refuses an unknown or changed key
   (StrictHostKeyChecking=yes). Compare \`ssh-keyscan -t ed25519 HOST | ssh-keygen -lf -\` with the fingerprint the
@@ -770,7 +770,7 @@ create_package_manifest() {
         --set "run.test=./test_model.sh [PROMPT] [TOKENS]" \
         --set "run.cli=./llama-cli -m ${model_file} -p \"Hello, AI!\" -n 128 -st" \
         --set "run.server=./llama-server -m ${model_file} --host 0.0.0.0 --port 8080" \
-        --set "deploy.by_hand=./deploy.sh USER@HOST [DEST]: scp to the board, the host key must be known (StrictHostKeyChecking=yes)" \
+        --set "deploy.by_hand=./deploy.sh USER@HOST [DEST]: over ssh to the board, the host key must be known (StrictHostKeyChecking=yes)" \
         --set "deploy.on_the_board=./deploy.sh [DEST]: copies the package to DEST (default /opt/llm)" \
         --set "deploy.framework=llm-cli deploy, or the Deployment window: the framework's own board session" \
         --model "$model_file" \

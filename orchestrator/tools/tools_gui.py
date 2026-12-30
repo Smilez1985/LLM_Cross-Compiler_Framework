@@ -47,6 +47,7 @@ from orchestrator.tools.policy import ToolTier
 from orchestrator.tools.registry import ANY_TOKEN, ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, Rate, ToolLimits
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import in_both, joined, pack, say, unpack
 
 GUI_TOOL = "gui"
 GUI_TOOLS = frozenset({GUI_TOOL})
@@ -260,20 +261,17 @@ def plain_facts(inp: GuiIn, by: Filler) -> Optional[CallFacts]:
     def done(text: str) -> CallFacts:
         return CallFacts(consequence=text, bound=bound_of(inp), consequence_template=text)
     if action == "read_form":
-        return done("Reads " + (f"the form '{inp.form}'" if inp.form else "which forms are open") +
-                    " in the framework's window (nothing changes).")
+        return done(say("ask.gui.read_form", form=inp.form) if inp.form else say("ask.gui.read_forms"))
     if action == "wizard_state":
-        return done("Reads the target module wizard's current page in the framework's window (nothing changes).")
+        return done(say("ask.gui.wizard_state"))
     if action == "show_window":
-        return done(f"Shows the window '{inp.window}' of the framework (nothing changes).")
+        return done(say("ask.gui.show", window=inp.window))
     if action == "wizard_open":
-        return done("Opens the target module wizard in the window (nothing is created: only your Finish does that).")
+        return done(say("ask.gui.wizard_open"))
     if action == "wizard_docs":
-        return done("Opens the Deep Ingest window with the framework's documentation links for this hardware; "
-                    "nothing is crawled until you start it.")
+        return done(say("ask.gui.wizard_docs"))
     if action in ("wizard_next", "wizard_back") and not inp.values:
-        word = "the next page" if action == "wizard_next" else "the previous page"
-        return done(f"Moves the target module wizard to {word} (nothing is created: only your Finish does that).")
+        return done(say(f"ask.gui.{action}"))
     return None
 
 
@@ -452,8 +450,9 @@ class GuiCore:
             return simple
         form_id = need_form(inp) if inp.action == "fill_form" else WIZARD_FORM
         facts = self._fill_facts(surface, form_id, inp.values, by)
-        move = {"wizard_next": " Then it moves to the next page.", "wizard_back": " Then it moves to the previous page."}
-        text = facts.consequence + move.get(inp.action, "")
+        text = facts.consequence
+        if inp.action in ("wizard_next", "wizard_back"):
+            text = joined([text, say(f"ask.gui.then_{inp.action}")])
         return CallFacts(consequence=text, facts=facts.facts, bound=bound_of(inp), consequence_template=text)
 
     def _fill_facts(self, surface, form_id: str, values: Dict[str, Any], by: Filler) -> CallFacts:
@@ -470,13 +469,13 @@ class GuiCore:
                             next="Call gui with action read_form (or wizard_state) for the field ids.")
         # What can never be filled now is refused before anyone is asked (it is checked again when filling)
         blocked = {}
-        other_page = "this field is not on the wizard's current page"
+        other_page = say("ask.gui.other_page")
         for key in values:
             row = rows[key]
             why = (row["why_read_only"] if row["read_only"] else
                    other_page if on_page is not None and key not in on_page
-                   else "the person chose this value" if row["chosen_by_person"]
-                   else "the person is editing this field now" if row["editing_now"] else "")
+                   else say("ask.gui.chosen") if row["chosen_by_person"]
+                   else say("ask.gui.editing") if row["editing_now"] else "")
             if why:
                 blocked[key] = why
         if len(blocked) == len(values):
@@ -490,25 +489,26 @@ class GuiCore:
                                   "change the field themselves."))
 
         def cut(text: str) -> str:
-            return text if len(text) <= SHOWN_CHARS else (f"{text[:SHOWN_CHARS]} ... ({len(text)} characters; the "
-                                                          "form shows all of it)")
+            return text if len(text) <= SHOWN_CHARS else say("ask.gui.cut", start=text[:SHOWN_CHARS], count=len(text))
+
+        def label(row: Dict[str, Any]) -> str:
+            return in_both(row["label_en"], row.get("label_de") or "")
         source = "Ditto's value" if by.is_ditto else "the AI app's value"
         facts = []
         for key, new in values.items():
             row = rows[key]
             if key in blocked:
-                facts.append(Fact(row["label_en"], f"not filled: {blocked[key]}"))
+                facts.append(Fact(label(row), say("ask.gui.not_filled", why=blocked[key])))
                 continue
             shown = ("true" if new else "false") if isinstance(new, bool) else cut(str(new))
-            facts.append(Fact(row["label_en"], shown, source=source))
+            facts.append(Fact(label(row), shown, source=source))
             now = row["value"]
-            facts.append(Fact(f"{row['label_en']} (now)", cut("" if now is None else str(now)), person_only=True))
-        title = form.title("en")
+            facts.append(Fact(say("ask.gui.now", label=label(row)),
+                              cut("" if now is None else str(now)), person_only=True))
+        title = in_both(form.title("en"), form.title("de"))
         count = len(values) - len(blocked)
-        marked = "Ditto" if by.is_ditto else "this AI app"
-        consequence = (f"Fills {count} field{'s' if count != 1 else ''} of the {title} in the window, "
-                       f"marked as filled by {marked}; you can change them or undo with one click. Nothing is "
-                       "started or saved.")
+        marked = "Ditto" if by.is_ditto else say("ask.gui.this_app")
+        consequence = say("ask.gui.fills" if count != 1 else "ask.gui.fills_one", count=count, form=title, who=marked)
         return CallFacts(consequence=consequence, facts=tuple(facts), bound={}, consequence_template=consequence)
 
     # --- the call ------------------------------------------------------------------------------------------------------
@@ -589,9 +589,10 @@ class GuiCore:
 # --- across processes: the bridge -----------------------------------------------------------------------------------
 
 def _facts_to_dict(facts: CallFacts) -> Dict[str, Any]:
-    return {"consequence": facts.consequence, "consequence_template": facts.consequence_template,
+    # packed (utils/said.py), so the question in the other process can still be shown in the window's language
+    return {"consequence": pack(facts.consequence), "consequence_template": facts.consequence_template,
             "bound": dict(facts.bound),
-            "facts": [{"label": f.label, "value": f.value, "source": f.source, "volatile": f.volatile,
+            "facts": [{"label": pack(f.label), "value": pack(f.value), "source": f.source, "volatile": f.volatile,
                        "person_only": f.person_only} for f in facts.facts]}
 
 
@@ -600,9 +601,9 @@ def _facts_from_dict(data: Any) -> CallFacts:
         raise ValueError("no facts")
     rows = []
     for row in data.get("facts") or []:
-        rows.append(Fact(str(row["label"]), str(row["value"]), source=str(row.get("source") or ""),
+        rows.append(Fact(unpack(row["label"]), unpack(row["value"]), source=str(row.get("source") or ""),
                          volatile=bool(row.get("volatile")), person_only=bool(row.get("person_only"))))
-    return CallFacts(consequence=str(data["consequence"]), facts=tuple(rows), bound=dict(data.get("bound") or {}),
+    return CallFacts(consequence=unpack(data["consequence"]), facts=tuple(rows), bound=dict(data.get("bound") or {}),
                      consequence_template=str(data.get("consequence_template") or ""))
 
 

@@ -792,7 +792,7 @@ class TestErrors:
 
 # --- confirmations in the GUI and the CLI -----------------------------------------------------------------------
 
-SPEC = SimpleNamespace(title="Start a build")
+SPEC = SimpleNamespace(name="start_build", title="Start a build")
 
 
 class TestConfirmations:

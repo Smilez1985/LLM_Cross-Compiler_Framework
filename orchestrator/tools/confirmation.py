@@ -17,7 +17,11 @@ decides.
 
 import json
 import unicodedata
-from typing import Any, Dict, List, Optional, TypeGuard
+from functools import lru_cache
+from typing import Any, Callable, Dict, List, Optional, TypeGuard
+
+from orchestrator.utils.localization import TRANSLATIONS, current_language, ui_text
+from orchestrator.utils.said import Said, in_language
 
 # Shown first in a confirmation, because they decide what a call touches.
 PRIORITY_FIELDS = ("model", "dataset_path", "use_gpu", "target", "format", "board", "quantization",
@@ -26,11 +30,10 @@ MAX_ELICITATION = 4000   # an MCP form elicitation (what clients show without cu
 MAX_FRAMEWORK = 16000    # the framework's own windows: Ditto's GUI dialog, the CLI prompt (with a pager)
 MAX_DESCRIPTION = MAX_ELICITATION
 # The first line for a tool that looks nothing up: what its class of tools does, in plain words.
-TIER_CONSEQUENCES = {
-    "read": "Reads information in the framework: {title}.",
-    "local_write": "Changes something on this computer: {title}.",
-    "external": "Reaches another device, installs third-party code or deletes data: {title}.",
-}
+TIER_CONSEQUENCES = {"read": "ask.tier.read", "local_write": "ask.tier.local_write", "external": "ask.tier.external"}
+# The framework's own words of a question that are plain English texts elsewhere (a fact's label, where an external
+# text is from): their keys start with these.
+KNOWN_WORDS = ("ask.label.", "ask.source.")
 MAX_MARKS = 4  # combining marks shown on one letter; a longer stack draws over the lines around it
 
 # Always escaped: control, format, private use, surrogate, unassigned, line and paragraph separators.
@@ -82,75 +85,140 @@ def visible(value: Any) -> str:
     return "".join(pieces)
 
 
-def _plain(text: str) -> str:
-    """Framework text with an already escaped client label in it (ASCII only) as it is; anything else escaped."""
-    return text if text.isascii() and text.isprintable() else visible(text)
+def _plain(text: str, lang: str = "en") -> str:
+    """Framework text with an already escaped client label in it (ASCII only) as it is; anything else escaped. In
+    another language each value is taken by itself: the framework's own words there are not ASCII only."""
+    if lang != "en" and isinstance(text, Said):
+        return ui_text(text.key, lang, **{name: _plain(str(value) if not isinstance(value, str) else value, lang)
+                                          for name, value in text.values.items()})
+    return str(text) if text.isascii() and text.isprintable() else visible(str(text))
 
 
-def consequence_line(spec: Any) -> str:
+class AskedText(str):
+    """A question in English, which the answer, its hash and the audit log are bound to, with the same question in the
+    other languages of the framework's windows (`shown`: language -> text)."""
+    shown: Dict[str, str]
+
+
+def asked_text(render: Callable[[str], str]) -> AskedText:
+    """The question `render(language)` writes, in English and in every other language of the windows. One that is too
+    long there is left out, and the window shows the English text."""
+    text = AskedText(render("en"))
+    text.shown = {}
+    for lang in TRANSLATIONS:
+        if lang != "en":
+            try:
+                text.shown[lang] = render(lang)
+            except CallTooLong:
+                continue
+    return text
+
+
+def shown_in(text: str) -> Dict[str, str]:
+    return dict(text.shown) if isinstance(text, AskedText) else {}
+
+
+def in_window(text: str, lang: Optional[str] = None) -> str:
+    """A question in `lang` (None: the windows' language)."""
+    return shown_in(text).get(lang or current_language()) or str(text)
+
+
+@lru_cache(maxsize=1)
+def _known_words() -> Dict[str, str]:
+    return {text: key for key, text in TRANSLATIONS["en"].items() if key.startswith(KNOWN_WORDS)}
+
+
+def _word(text: str, lang: str) -> str:
+    """A label or a source in `lang`: a sentence by its key, one of the framework's own words by its English text;
+    any other text (a setting's name) stays as it is."""
+    if isinstance(text, Said) or lang == "en" or text not in _known_words():
+        return in_language(text, lang)
+    return ui_text(_known_words()[text], lang)
+
+
+def title_text(name: str, title: str, lang: Optional[str] = None) -> str:
+    """The tool's title in `lang` (None: the windows' language); its own English title when there is no other."""
+    key = f"ask.tool.{name}"
+    return ui_text(key, lang) if TRANSLATIONS["en"].get(key) == title else title
+
+
+def consequence_line(spec: Any, lang: str = "en") -> str:
     """The question's first line for a tool without looked-up facts: the tool's own `consequence` text, else what
     its class of tools does."""
     own = getattr(spec, "consequence", "") or ""
+    name = getattr(spec, "name", "")
     if own:
-        return own
+        key = f"ask.does.{name}"
+        return ui_text(key, lang) if TRANSLATIONS["en"].get(key) == own else in_language(own, lang)
     tier = getattr(getattr(spec, "tier", None), "value", "local_write")
-    return TIER_CONSEQUENCES.get(tier, TIER_CONSEQUENCES["local_write"]).format(title=spec.title)
+    return ui_text(TIER_CONSEQUENCES.get(tier, TIER_CONSEQUENCES["local_write"]), lang,
+                   title=title_text(name, spec.title, lang))
 
 
 def describe_call(spec: Any, arguments: Dict[str, Any], actor: str = "The AI client",
                   marks: Optional[Dict[str, str]] = None, renamed: str = "", *, requester: str = "",
                   facts: Any = None, names: Optional[Dict[str, str]] = None, limit: int = MAX_ELICITATION,
-                  person_view: bool = False) -> str:
+                  person_view: bool = False, lang: str = "en") -> str:
     """The question for one call. For MCP the text is part of the elicitation's identity, so an answer can only
     ever confirm exactly these values. `marks`: values the framework repaired, with what the AI wrote; `renamed`:
     the tool name as the AI wrote it, when it was a spelling variant; `requester`: who asks, for people; `facts`:
     the tool's looked-up CallFacts (consequence and facts); `names`: speaking names of id values (field -> name);
     `limit`: what the channel shows (CallTooLong above it). `person_view`: the text is shown only in the framework's
     own window, so it holds the facts only the person may see and a deletion's full paths; without it (a client's
-    form, which an AI may read) those are left out and a deletion is listed by label and size only."""
+    form, which an AI may read) those are left out and a deletion is listed by label and size only. `lang`: the
+    language of the framework's own words; external text and every argument are the same in each."""
+    def t(key: str, **values: Any) -> str:
+        return ui_text(f"ask.frame.{key}", lang, **values)
+
+    def shown_text(text: Any) -> str:
+        return visible(in_language(text, lang) if isinstance(text, str) else text)
     marks, names = marks or {}, names or {}
     shown = {k: v for k, v in arguments.items() if v is not None}
     order = [k for k in PRIORITY_FIELDS if k in shown] + [k for k in shown if k not in PRIORITY_FIELDS]
-    lines = [visible(getattr(facts, "consequence", "") or consequence_line(spec))]
+    lines = [shown_text(getattr(facts, "consequence", "") or consequence_line(spec, lang))]
     classified = facts is not None and any(getattr(facts, k, None) for k in ("warnings", "numbers", "names"))
     if person_view and classified:
         # The person's short layer (design 4.5) right after the consequence: what happens, how much, and why it needs
         # them; built from the facts' numbers, warnings and speaking names only, never from external text. A tool
         # whose look-up carries none of them (not classified by the facts catalogue) keeps its question as it was.
-        summary = person_summary(facts, title=getattr(spec, "title", ""))
+        other = None if lang == "en" else lang   # the English text keeps its summary in the windows' language
+        summary = person_summary(facts, other, title=title_text(getattr(spec, "name", ""),
+                                                                getattr(spec, "title", ""), other))
         if summary:
-            lines.append(ui_text("summary.title"))
+            lines.append(ui_text("summary.title", other))
             lines += [f"  {line}" for line in summary]
     if requester:
-        lines.append(f"Requested by {_plain(requester)}.")
+        lines.append(t("by", who=_plain(requester, lang)))
     checked = [f for f in (getattr(facts, "facts", ()) or ()) if person_view or not getattr(f, "person_only", False)]
     if checked:
-        lines.append("Checked by the framework:")
+        lines.append(t("checked"))
         for fact in checked:
-            label = f"{fact.label} ({fact.source}, not checked)" if fact.source else fact.label
-            lines.append(f"  {visible(label)}: {visible(fact.value)}")
-    lines += warning_blocks(facts)
+            label = _word(fact.label, lang)
+            if fact.source:
+                label = t("source", label=label, source=_word(fact.source, lang))
+            lines.append(f"  {visible(label)}: {shown_text(fact.value)}")
+    lines += warning_blocks(facts, lang)
     plan = getattr(facts, "deletion", None)
     if plan is not None:
         # an AI's request only moves to the trash (WP7); deleting for good is the person's own step
-        lines.append("Would be moved to the trash (it can be restored there):" if tuple(plan.mode_offered) == ("trash",)
-                     else "Would be deleted:")
+        lines.append(t("trash" if tuple(plan.mode_offered) == ("trash",) else "deleted"))
         for item in plan.items:
-            lines.append(f"  {visible(item.speaking_name)}")
+            lines.append(f"  {shown_text(item.speaking_name)}")
             if person_view and item.full_path:
                 lines.append(f"    {visible(item.full_path)}")
             if person_view:
-                lines.append(f"    {visible(item.file_name)}, {item.size_bytes} bytes: {visible(item.what)}")
+                lines.append("    " + t("item", name=visible(item.file_name), size=item.size_bytes,
+                                      what=shown_text(item.what)))
             else:
-                lines.append(f"    {item.kind}, {item.size_bytes} bytes")
+                lines.append("    " + t("item_kind", kind=item.kind, size=item.size_bytes))
     arguments_lines = [f"  {visible(k)}: {visible(shown[k])}"
-                       + (f" (that is: {visible(names[k])})" if names.get(k) else "")
-                       + (f" (repaired; the AI wrote {visible(marks[k])})" if k in marks else "") for k in order]
+                       + (t("that_is", name=visible(names[k])) if names.get(k) else "")
+                       + (t("repaired", text=visible(marks[k])) if k in marks else "") for k in order]
     if renamed:
-        arguments_lines.append(f"  (tool name repaired; the AI wrote {visible(renamed)})")
-    lines.append(f"{actor} wants to run '{spec.title}' in the LLM Cross-Compiler Framework with:")
-    text = "\n".join(lines + (arguments_lines or ["  (no arguments)"]))
-    if len(text) > limit:
+        arguments_lines.append(t("renamed", text=visible(renamed)))
+    lines.append(t("wants", who=_word(actor, lang), title=title_text(getattr(spec, "name", ""), spec.title, lang)))
+    text = "\n".join(lines + (arguments_lines or [t("no_arguments")]))
+    if len(text) > (limit if lang == "en" else 2 * limit - 2000):   # a translation is longer; the English text decides
         raise CallTooLong(f"The question for '{spec.title}' is too long to show for a confirmation here "
                           f"({len(text)} characters, at most {limit}); the call was not run.")
     return text
@@ -158,12 +226,6 @@ def describe_call(spec: Any, arguments: Dict[str, Any], actor: str = "The AI cli
 
 SUMMARY_LINES = 6       # at most this many lines in the short summary
 SUMMARY_NAME_CHARS = 80  # a speaking name in the summary is cut here
-
-
-def ui_text(key: str, lang: Optional[str] = None, **values: Any) -> str:
-    """A localized framework text (orchestrator.utils.localization.ui_text)."""
-    from orchestrator.utils.localization import ui_text as text
-    return text(key, lang, **values)
 
 
 def _localized(key: str, lang: Optional[str], values: Dict[str, Any]) -> str:
@@ -175,19 +237,18 @@ def _localized(key: str, lang: Optional[str], values: Dict[str, Any]) -> str:
     return "" if text == key else text
 
 
-def warning_blocks(facts: Any) -> List[str]:
+def warning_blocks(facts: Any, lang: str = "en") -> List[str]:
     """The question's warning blocks (design 4.5), after "Checked by the framework:": the situation warnings an AI with
     a delegation may weigh, then the security and legal warnings only the person decides. English catalogue texts
-    filled with numbers, never external text."""
+    filled with numbers, never external text; in another language the person's texts of the same warnings."""
     from orchestrator.tools.facts_catalog import warnings_of
     situation, person = warnings_of(facts)
+    names = getattr(facts, "names", {}) or {}
     lines: List[str] = []
-    if situation:
-        lines.append("Situation:")
-        lines += [f"  {visible(w.ai_text())}" for w in situation]
-    if person:
-        lines.append("Needs you (security / legal):")
-        lines += [f"  {visible(w.ai_text())}" for w in person]
+    for title, found in (("situation", situation), ("needs_you", person)):
+        if found:
+            lines.append(ui_text(f"ask.frame.{title}", lang))
+            lines += [f"  {visible(w.ai_text() if lang == 'en' else w.person_text(lang, names))}" for w in found]
     return lines
 
 

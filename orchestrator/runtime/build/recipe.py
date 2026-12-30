@@ -1157,8 +1157,8 @@ def cpu_features_of(profile: HardwareProfile, arch: str, options: Mapping[str, s
 def cpu_feature_lines(cpu_features: Mapping[str, Any]) -> List[str]:
     """The plan's cpu_features as the plan views show them (CLI, GUI, MCP; labels and reasons only)."""
     used = list(cpu_features.get("used") or [])
-    lines = [f"CPU features used: {', '.join(used) if used else 'none beyond the base level'}"]
-    lines += [f"The machine has {u['feature']}, the build cannot use it: {u['reason']}"
+    lines: List[str] = [say("ask.cpu.used", names=", ".join(used)) if used else say("ask.cpu.base")]
+    lines += [say("ask.cpu.unusable", feature=u["feature"], why=u["reason"])
               for u in cpu_features.get("unusable") or []]
     return lines
 

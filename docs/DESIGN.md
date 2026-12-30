@@ -4045,7 +4045,8 @@ Now in: [Build pipeline and target modules](#build-pipeline-and-target-modules),
 - Q2 Building blocks made with the assistant and published as packages like target modules? Yes, as a package with a guide to exactly which models are needed (a speech recognition model with special requirements, a vision model, a speech model that needs a special format such as sherpa).
 - Q3 After the running chains, or in parallel at once? Answered with a, since SSH and SCP are needed to transfer the installer anyway: after them.
 - The problem raised: Dropbear cannot do SCP, so OpenSSH would be needed. Not objected: llmcf does not use scp, files go
-  through the gate's own file operations; Dropbear stays allowed in private mode with a warning, enterprise mode needs
+  through the gate's own file operations (a package's own `deploy.sh`, for a copy by hand, sends them through `ssh`
+  alone); Dropbear stays allowed in private mode with a warning, enterprise mode needs
   OpenSSH.
 - Not objected (2026-10-31 21:11 to 2026-11-01 07:17): no engine-wide `prune` and one own folder per chain; no
   release is published by the assistant; during the switch to OpenSSH the old board data goes only after the new is
@@ -6153,6 +6154,29 @@ Settled while the module wizard, its edit step and the checks of a target were b
 - **What the wizard fills in speaks to the person:** the comments beside proposed dependencies are in the window's
   language, because the person reads them in the form; the same entries at the command line and in a file are English.
 - **A build's record is English:** why a script or a CMake flag is refused reaches the build log as before.
+
+Settled while the web search, the doorbell, packages, jobs, benchmarks and the settings' own rules were built, under
+the same mandate:
+
+- **One module for single sentences:** what is a line or two in many areas stands together in
+  `orchestrator/utils/l10n_core.py`, sorted by area, instead of a module for each.
+- **A setting's name stays as it is written** in `config.yml`, also inside a German sentence: the person finds it there.
+- **What a build says while it fails stays English:** the reason stands in the build's log and record, beside the output
+  of the tools it came from.
+
+Settled while the question before an AI's call was built, under the same mandate:
+
+- **The English question stays the one that counts.** The answer, its hash, the audit log and the question a client or
+  the command line shows are bound to the English text. The process that holds the call writes the same question in the
+  other languages of the windows as well and keeps them beside it (`shown` in the approval's record); an answer is
+  compared with the English one only.
+- **What comes from outside is never translated:** arguments, names, licences and quoted texts are the same in both,
+  escaped and marked with where they come from. Only the framework's own words change.
+- **A tool's title and what it does have a text of their own per tool** (`ask.tool.*`, `ask.does.*` in
+  `orchestrator/utils/l10n_tool_question.py`); a test refuses a tool, a label or a source without its German text. A tool
+  of a person's own keeps its title.
+- **A translation too long to be shown whole is left out,** and the window shows the English question: a question is
+  never cut.
 
 ## Versioning and documentation policy
 

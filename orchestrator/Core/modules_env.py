@@ -22,6 +22,7 @@ from typing import Any, Dict, Mapping, Optional
 
 from orchestrator.utils import atomic
 from orchestrator.utils.modes import SHARED_READ, SHARED_RUN
+from orchestrator.utils.said import say
 
 FOLDER = "modules_env"
 FILE_SUFFIX = ".env"
@@ -47,20 +48,18 @@ def path_for(state_dir: Any, target: str) -> Path:
     segment) is refused, so the file is always directly in modules_env/."""
     name = str(target or "")
     if not TARGET_RE.fullmatch(name) or name in (".", "..") or ".." in name:
-        raise LocalValuesError(f"'{name}' is no target id: letters, digits, '.', '_' and '-' only.")
+        raise LocalValuesError(say("core.env.target", name=name))
     return folder(state_dir) / f"{name}{FILE_SUFFIX}"
 
 
 def check(name: str, value: str) -> None:
     if not NAME_RE.fullmatch(str(name)):
-        raise LocalValuesError(f"'{name}' is no name of a local value: LOCAL_ and capital letters, digits or '_' "
-                               "(for example LOCAL_SDK_DIR).")
+        raise LocalValuesError(say("core.env.name", name=name))
     text = str(value)
     if "\n" in text or "\r" in text or "\0" in text:
-        raise LocalValuesError(f"The value of {name} holds a line break or a NUL character; the file takes one line "
-                               "per value.")
+        raise LocalValuesError(say("core.env.line", name=name))
     if len(text) > MAX_VALUE:
-        raise LocalValuesError(f"The value of {name} is longer than {MAX_VALUE} characters.")
+        raise LocalValuesError(say("core.env.long", name=name, max=MAX_VALUE))
 
 
 def parse(text: str) -> Dict[str, str]:
@@ -85,7 +84,7 @@ def read(state_dir: Any, target: str) -> Dict[str, str]:
 def write(state_dir: Any, target: str, values: Mapping[str, str]) -> Path:
     """The whole file of a target (mode 0600, atomic); an empty mapping removes it."""
     if len(values) > MAX_VALUES:
-        raise LocalValuesError(f"A target holds at most {MAX_VALUES} local values.")
+        raise LocalValuesError(say("core.env.many", max=MAX_VALUES))
     for name, value in values.items():
         check(name, value)
     path = path_for(state_dir, target)

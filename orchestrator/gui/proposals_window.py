@@ -11,6 +11,7 @@ from typing import List
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout
 
+from orchestrator.gui.plain import error_text
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.said import in_language
 from orchestrator.utils.untrusted import sanitize_untrusted
@@ -59,7 +60,7 @@ class ClientProposalsDialog(QDialog):
             proposals = store.list()
         except Exception as e:  # noqa: BLE001 - a damaged file is reported, never a crash
             proposals = []
-            self.text.setPlainText(ui_text("props.unreadable", reason=e))
+            self.text.setPlainText(ui_text("props.unreadable", reason=error_text(e)))
         else:
             self.text.setPlainText(proposal_text(proposals))
         layout.addWidget(self.text)

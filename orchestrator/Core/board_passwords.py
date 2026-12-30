@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional, Tuple
 from orchestrator.Core.secret_entries import (BOARD_PREFIX, USE_BOARD_ROOT, USE_PERSON, handed_out, store_secret,
                                               stored_names)
 from orchestrator.remote import gate
+from orchestrator.utils.said import say
 
 logger = logging.getLogger(__name__)
 
@@ -29,12 +30,9 @@ GROUPS, GROUP = 4, 6        # 24 of 56 characters: about 139 bits
 MIN_LENGTH, MAX_LENGTH = 12, 128
 WINDOW_MINUTES = 60         # the root window's deadline; the end of the deploy closes it earlier
 _DEVICE = re.compile(r"[0-9a-f]{16}")
-REASONS = {
-    "no-password": "the vault holds no password of llmcf's own account on this board; pair the board again",
-    "password": "the board did not take the password of llmcf's own account; pair the board again",
-    "no-deadline": "this board's sudo knows no deadline and no systemd runs there, so root would stay open; the root "
-                   "window was not opened",
-    "write": "the board could not write the root window's rule",
+REASONS = {   # the board's word -> text key (utils/said.py)
+    "no-password": "core.root.no_password", "password": "core.root.password", "no-deadline": "core.root.no_deadline",
+    "write": "core.root.write",
 }
 
 
@@ -46,7 +44,7 @@ class RootWindowClosed(Exception):
     """The root window did not open; `reason` is a word of REASONS."""
 
     def __init__(self, reason: str):
-        super().__init__(REASONS.get(reason, "the board gave no answer the framework knows"))
+        super().__init__(say(REASONS.get(reason, "core.root.unknown")))
         self.reason = reason
 
 

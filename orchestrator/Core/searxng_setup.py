@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, List, Optional
 
+from orchestrator.utils.said import say
+
 IMAGE = "docker.io/searxng/searxng:latest"
 CONTAINER = "llmcf-searxng"
 VOLUME = "llmcf-searxng-cache"
@@ -36,8 +38,7 @@ CONTAINER_PORT = 8080
 TEMPLATE = Path(__file__).resolve().parents[2] / "configs" / "searxng" / "settings.yml"
 URL = f"http://{HOST_ADDRESS}:{HOST_PORT}"
 
-NO_ENGINE = ("No container engine is running on this computer, so the search engine could not be started. Install "
-             "Docker or Podman (the installer does it) and run this again; the settings file is ready.")
+NO_ENGINE = "core.engine.no_containers"   # text key (utils/said.py)
 
 
 class SetupError(RuntimeError):
@@ -70,14 +71,13 @@ def prepare(folder: Path, template: Path = TEMPLATE) -> "tuple[Path, bool]":
     try:
         data = Path(template).read_bytes()
     except OSError:
-        raise SetupError("The framework's settings file for the search engine is missing "
-                         "(configs/searxng/settings.yml); install the framework again.") from None
+        raise SetupError(say("core.engine.no_settings")) from None
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         target.chmod(0o644)       # the container's own user reads it
     except OSError as e:
-        raise SetupError(f"The settings file could not be written ({type(e).__name__}).") from None
+        raise SetupError(say("core.engine.settings_write", error=type(e).__name__)) from None
     return target, True
 
 
@@ -98,12 +98,13 @@ def ensure_secret(folder: Path) -> "tuple[str, bool]":
             f.write(secret + "\n")
         path.chmod(0o600)
     except OSError as e:
-        raise SetupError(f"The secret of the search engine could not be written ({type(e).__name__}).") from None
+        raise SetupError(say("core.engine.secret", error=type(e).__name__)) from None
     return secret, True
 
 
 def _engine_error(e: Exception) -> SetupError:
-    return SetupError(f"The container engine refused it: {str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__}")
+    why = str(e).strip().splitlines()[0][:200] if str(e).strip() else type(e).__name__
+    return SetupError(say("core.engine.refused", why=why))
 
 
 def _client(client_factory: Optional[Callable[[], Any]]) -> Any:
@@ -119,7 +120,7 @@ def _client(client_factory: Optional[Callable[[], Any]]) -> Any:
     except SetupError:
         raise
     except Exception:  # noqa: BLE001 - no engine, a stopped one or a missing docker package: one plain sentence
-        raise SetupError(NO_ENGINE) from None
+        raise SetupError(say(NO_ENGINE)) from None
 
 
 def container_state(client: Any) -> str:
@@ -159,14 +160,13 @@ def start(client: Any, settings: Path, secret: str) -> str:
         container.start()
         return "started"
     except NotFound:
-        raise SetupError("The search engine's image could not be found; check the network and try again.") from None
+        raise SetupError(say("core.engine.image")) from None
     except SetupError:
         raise
     except Exception as e:  # noqa: BLE001 - a port in use, no network for the pull, a refusal of the engine
         text = str(e)
         if "port is already allocated" in text or "address already in use" in text:
-            raise SetupError(f"Port {HOST_PORT} on this computer is used by another program, so the search engine "
-                             "could not start.") from None
+            raise SetupError(say("core.engine.port", port=HOST_PORT)) from None
         raise _engine_error(e) from None
 
 

@@ -1517,7 +1517,7 @@ Funktionen aus 1.x sind geblieben:
 - **Das Paket für das Board.** `output/packages/<Modell>_<Typ>_<Architektur>_<Zeit>/` enthält das GGUF, `llama-cli`
   und `llama-server`, die Toolchain-Datei (`cmake_toolchain.cmake`) und das Hardware-Profil, eine Model Card
   (`README.md`), `test_model.sh` (prüft die Dateien gegen `SHA256SUMS` und bittet das Modell dann mit `llama-cli` um
-  eine kurze Antwort), `deploy.sh` (`./deploy.sh USER@HOST [ZIEL]` kopiert das Paket über `ssh` und `scp` mit
+  eine kurze Antwort), `deploy.sh` (`./deploy.sh USER@HOST [ZIEL]` kopiert das Paket über `ssh`, auch auf ein Board mit Dropbear, mit
   `StrictHostKeyChecking=yes`, der Host-Key des Boards muss also schon bekannt sein, nach ZIEL, Vorgabe
   `llm/<Paket>` im Home-Ordner des Benutzers auf dem Board, und prüft die Kopie dort; `./deploy.sh [ZIEL]` auf dem
   Board selbst kopiert es nach ZIEL, Vorgabe `/opt/llm`), `MANIFEST.json` mit

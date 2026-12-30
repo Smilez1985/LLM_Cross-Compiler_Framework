@@ -375,7 +375,7 @@ class AIOptimizerWorker(QThread):
         except DittoError as e:
             self.recommended.emit(False, {}, in_language(said_of(e), None))
         except Exception as e:
-            self.recommended.emit(False, {}, ui_text("builder.ai.error", reason=e))
+            self.recommended.emit(False, {}, ui_text("builder.ai.error", reason=error_text(e)))
 
 # --- WIDGETS ---
 
@@ -2146,7 +2146,7 @@ class BuilderTab(QWidget):
                 return found, (service, request, level)
             return found, None
         except Exception as e:  # noqa: BLE001 - the look-up never stops a build; the person builds as asked
-            self._log(ui_text("builder.earlier.unchecked", reason=e))
+            self._log(ui_text("builder.earlier.unchecked", reason=error_text(e)))
             return [], None
 
     def _look_up_commit(self, values, found, lookup):
@@ -2170,7 +2170,7 @@ class BuilderTab(QWidget):
             try:
                 found = service.earlier_builds(request, revision=commit, optimization=level, local_paths=True)
             except Exception as e:  # noqa: BLE001 - the look-up never stops a build
-                self._log(ui_text("builder.earlier.unchecked", reason=e))
+                self._log(ui_text("builder.earlier.unchecked", reason=error_text(e)))
                 found = []
         self._start_or_reuse(values, found)
 

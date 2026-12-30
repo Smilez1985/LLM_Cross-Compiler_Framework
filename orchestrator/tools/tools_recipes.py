@@ -124,30 +124,31 @@ def recipe_tool_specs(registry, service, fields: Dict[str, Any], limits, handle_
             raise refusal(e) from None
         changed = service.recipe_changes(recipe, validated, inp.choices())
         base = plan.call_facts()
-        facts = [Fact("Recipe", f"{recipe.id} by {recipe.author}, made {recipe.created:%Y-%m-%d}, model licence "
-                      f"{recipe.model.license} (trust {prov.trust}"
-                      + (", installed under a standing approval" if record["installed_via"] else "") + ")",
+        facts = [Fact("Recipe", say("ask.recipe.what_standing" if record["installed_via"] else "ask.recipe.what",
+                                    id=recipe.id, author=recipe.author, day=f"{recipe.created:%Y-%m-%d}",
+                                    licence=recipe.model.license, trust=prov.trust),
                       RECIPE_TEXT),
-                 Fact("Recipe options", f"importance matrix {'yes' if recipe.options.use_imatrix else 'no'}, context "
-                      f"length {recipe.options.max_context_length or 'the target default'}"),
+                 Fact("Recipe options", say("ask.recipe.options",
+                                            imatrix=say("ask.yes" if recipe.options.use_imatrix else "ask.no"),
+                                            context=recipe.options.max_context_length or say("ask.recipe.default"))),
                  Fact("Optimization level", service.recipe_level_text(recipe, validated, inp.choices())),
                  Fact("Changed from the recipe", ", ".join(changed) if changed else
-                      "nothing: built as the recipe pins it, and the result is compared with its reference")]
+                      say("ask.recipe.unchanged"))]
         target_note = service.recipe_target_note(recipe)
         if target_note:
             facts.append(Fact("Target files", target_note))
         for line in service.recipe_reference_lines(recipe)[:3]:
             facts.append(Fact("Recipe reference", line, RECIPE_TEXT))
         if recipe.options.dataset is not None and inp.own_dataset_path is None:
-            facts.append(Fact("Calibration dataset", f"{recipe.options.dataset.name}, sha256 "
-                                                     f"{recipe.options.dataset.sha256} (checked)", RECIPE_TEXT))
+            facts.append(Fact("Calibration dataset", say("ask.recipe.dataset", name=recipe.options.dataset.name,
+                                                         sha256=recipe.options.dataset.sha256), RECIPE_TEXT))
         bound = dict(base.bound)
         bound["recipe_id"] = prov.id
         bound["recipe_sha256"] = service.recipe_digest(recipe)  # every field, checked again at commit
         # The build plan's warnings, numbers and digest keys stay (first_build_unconfirmed covers the recipe pack too);
         # the whole recipe is part of what a decision is bound to.
         return dataclasses.replace(
-            base, consequence=f"Builds the community recipe {recipe.id}: " + base.consequence,
+            base, consequence=say("ask.recipe.does", recipe=recipe.id, build=base.consequence),
             consequence_template=f"Builds the community recipe {recipe.id}: " + base.consequence_template,
             facts=tuple(facts) + tuple(base.facts), bound=bound,
             digest_keys=tuple(base.digest_keys) + ("recipe_id", "recipe_sha256"),

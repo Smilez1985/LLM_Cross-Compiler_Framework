@@ -26,6 +26,7 @@ from typing import Any, Callable, List, Optional
 
 from orchestrator.Core import searxng_native, searxng_setup, web_search
 from orchestrator.utils import install_manifest
+from orchestrator.utils.said import say
 
 WAYS = web_search.ENGINES
 DEFAULT_WAY = "own"
@@ -73,7 +74,7 @@ def explain(way: str, state_dir: Any) -> List[str]:
                 f"must be installed), and its settings and secret in {folder}.",
                 f"How it runs: started only while a search needs it and stopped right after, published on this computer "
                 f"only (127.0.0.1:{searxng_setup.HOST_PORT}); the engine does not restart it by itself."]
-    raise EngineError(f"The way is own or container, not '{way}'.")
+    raise EngineError(say("core.engine.way", way=way))
 
 
 def _ways_with_searxng(config: Any) -> List[str]:
@@ -102,9 +103,9 @@ def setup(way: str, state_dir: Any, config: Any, *, run: bool = True, progress: 
     searxng_setup.SetupError with the reason when it does not work; what was made before stays and a second try goes on from
     there."""
     if way not in WAYS:
-        raise EngineError(f"The way is own or container, not '{way}'.")
+        raise EngineError(say("core.engine.way", way=way))
     if state_dir is None:
-        raise EngineError("The state folder is not known; the search engine could not be set up.")
+        raise EngineError(say("core.engine.state_setup"))
     folder = searxng_setup.folder_of(state_dir)
     result = EngineResult(way, folder)
     if way == "own":
@@ -136,9 +137,9 @@ def update_plan(state_dir: Any, config: Any, *, info_fn: Callable = searxng_nati
     up, the state folder is not known, or the setting says own but nothing is installed there."""
     way = current(config)
     if not way:
-        raise EngineError("No search engine is set up, so there is nothing to update.")
+        raise EngineError(say("core.engine.none"))
     if state_dir is None:
-        raise EngineError("The state folder is not known; the search engine could not be updated.")
+        raise EngineError(say("core.engine.state_update"))
     folder = searxng_setup.folder_of(state_dir)
     if way == "container":
         return UpdatePlan(way, True, lines=[
@@ -147,8 +148,7 @@ def update_plan(state_dir: Any, config: Any, *, info_fn: Callable = searxng_nati
             f"Your settings file and secret in {folder} stay."])
     info = info_fn(folder / "native")
     if not info.present:
-        raise EngineError("The setting says the search engine is in your own folder, but it is not installed there; set it "
-                          "up again.")
+        raise EngineError(say("core.engine.setting"))
     short_current, short_pinned = info.current[:12], info.pinned[:12]
     if not info.needs_update:
         return UpdatePlan(way, False, short_current, short_pinned, info.link, [
@@ -173,8 +173,7 @@ def update(state_dir: Any, config: Any, *, progress: Callable[[str], None] = lam
     if offline is None:
         from orchestrator.utils.locality import offline_mode as offline
     if offline(config):
-        raise EngineError("Offline mode is on, and updating the search engine needs the network. Turn offline mode off "
-                          "first.")
+        raise EngineError(say("core.engine.offline"))
     folder = searxng_setup.folder_of(state_dir)
     result = EngineResult(plan.way, folder)
     if plan.way == "container":
@@ -199,7 +198,7 @@ def remove_files(state_dir: Any, *, client_factory: Optional[Callable[[], Any]] 
     are a few bytes and the next setup uses them). Takes the component out of the install manifest. The lines say what
     happened. The uninstaller calls this with only the state folder: it needs no settings."""
     if state_dir is None:
-        raise EngineError("The state folder is not known; nothing was removed.")
+        raise EngineError(say("core.engine.state_remove"))
     folder = searxng_setup.folder_of(state_dir)
     notes: List[str] = []
     if searxng_native.remove(folder / "native"):

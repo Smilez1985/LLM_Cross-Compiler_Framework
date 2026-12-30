@@ -25,6 +25,7 @@ from orchestrator.tools.output import ToolOutput, Untrusted, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
+from orchestrator.utils.said import joined, say
 
 AI_TEXT = "question given by the AI client"
 PER_DAY = 60
@@ -80,18 +81,17 @@ def register_web_tools(registry: ToolRegistry, framework: Any) -> ToolRegistry:
         except engine.SearchRefused as e:
             raise ToolError(str(e), code="invalid_input",
                             next="Ask the question again without the path or the secret.") from None
-        services = []
+        services: List[str] = []
         if "searxng" in ways:
-            services.append("the search engine on this computer" if search._is_local(search.address())
-                            else f"the search engine at {search.address()}")
+            services.append(say("ask.web.engine_here") if search._is_local(search.address())
+                            else say("ask.web.engine_at", address=search.address()))
         if "api" in ways:
-            services += [engine.PROVIDERS[name].label for name in search.providers()] or ["(no search API is listed)"]
+            services += [engine.PROVIDERS[name].label for name in search.providers()] or [say("ask.web.no_api")]
         if "html" in ways:
-            services.append("a search page (HTML)")
-        consequence = ("Searches the web for the question below. It leaves this computer (after the privacy filter) to "
-                       f"{', '.join(services)}; only addresses, titles and short texts of strangers come back, never a page.")
-        facts = (Fact("Question", sent, AI_TEXT), Fact("Asked", ", ".join(services)),
-                 Fact("What comes back", "addresses, titles and short texts; nothing is stored"))
+            services.append(say("ask.web.page"))
+        consequence = (say("ask.web.does", services=joined(services, by="comma")))
+        facts = (Fact("Question", sent, AI_TEXT), Fact("Asked", joined(services, by="comma")),
+                 Fact("What comes back", say("ask.web.back")))
         return CallFacts(consequence=consequence, facts=facts, bound={"query": sent, "count": inp.count},
                          consequence_template=consequence)
 

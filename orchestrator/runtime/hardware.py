@@ -590,11 +590,11 @@ def cache_number(key: str, value: Any) -> Optional[float]:
         return None
     if key == "local_kv_cache":
         if text not in KV_TYPE_FACTORS:
-            raise ValueError(f"{key} is auto, {', '.join(KV_TYPE_FACTORS)}, not '{value}'")
+            raise ValueError(say("core.set.kv", name=key, known=', '.join(KV_TYPE_FACTORS), value=value))
         return KV_TYPE_FACTORS[text]
     if not text.isdigit() or len(text) > 7:
-        unit = "MiB" if key.endswith("_mib") else "minutes"
-        raise ValueError(f"{key} is auto or a whole number of {unit} (0 or more), not '{value}'")
+        unit = "MiB" if key.endswith("_mib") else say("core.set.minutes")
+        raise ValueError(say("core.set.number", name=key, unit=unit, value=value))
     number = int(text)
     if key == "local_cache_keep_minutes" and number == 0:
         return NEVER

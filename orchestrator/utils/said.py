@@ -30,6 +30,17 @@ class Number(str):
     """A number written the English way ("1.5") that German shows with its comma: "1.875" would read as 1875 there."""
 
 
+class InBoth(str):
+    """A name a window gives as text in English and German (a form's field), without a key of its own."""
+    german: str
+
+
+def in_both(english: str, german: str) -> InBoth:
+    name = InBoth(english)
+    name.german = german or english
+    return name
+
+
 def joined(parts: Iterable[str], by: str = "") -> str:
     """Several sentences one after another as one, which keeps the keys of each ("" for none); `by`: "" (a space
     between them), "comma", "semicolon" or "line"."""
@@ -95,6 +106,8 @@ def in_language(text: Any, lang: Optional[str]) -> str:
     from orchestrator.utils.localization import current_language, ui_text
     if isinstance(text, Number):
         return text.replace(".", ",") if (lang or current_language()) == "de" else str(text)
+    if isinstance(text, InBoth):
+        return text.german if (lang or current_language()) == "de" else str(text)
     if not isinstance(text, Said):
         return str(text)
     return ui_text(text.key, lang, **{name: in_language(value, lang) for name, value in text.values.items()})
@@ -125,6 +138,8 @@ def redacted(text: Any) -> str:
 def pack(text: str) -> Any:
     if isinstance(text, Number):   # a window in German writes its comma again
         return {"number": str(text)}
+    if isinstance(text, InBoth):
+        return {"en": str(text), "de": text.german}
     if not isinstance(text, Said):
         return str(text)
     return {"say": text.key, "with": {name: pack(value) if isinstance(value, str) else str(value)
@@ -138,6 +153,8 @@ def unpack(value: Any) -> str:
         return value
     if isinstance(value, dict) and isinstance(value.get("number"), str):
         return Number(value["number"])
+    if isinstance(value, dict) and isinstance(value.get("en"), str) and isinstance(value.get("de"), str):
+        return in_both(value["en"], value["de"])
     if not isinstance(value, dict) or not isinstance(value.get("say"), str):
         return ""
     key, kept = value["say"], value.get("with")
@@ -150,5 +167,5 @@ def unpack(value: Any) -> str:
     return say(key, **values)
 
 
-__all__ = ["Number", "Said", "bullets", "catalog_said", "checked", "either", "in_language", "joined", "pack",
+__all__ = ["Number", "Said", "bullets", "catalog_said", "checked", "either", "in_both", "in_language", "joined", "pack",
            "parts_of", "redacted", "said_of", "say", "unpack"]

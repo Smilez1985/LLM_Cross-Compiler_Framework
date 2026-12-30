@@ -16,7 +16,7 @@ from orchestrator.utils.localization import current_language, ui_text
 
 
 class _Relay(QObject):
-    done = Signal(bool, str)
+    done = Signal(bool, object)   # a str signal would lose a sentence's key
 
 
 class DoorbellSettings(QWidget):

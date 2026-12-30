@@ -334,8 +334,7 @@ class LLMOrchestrator:
         async with self._lock:
             unfinished = sum(1 for s in self._workflows.values() if s.status.name not in FINISHED_STATES)
             if getattr(request, "owner", "") and unfinished >= MAX_UNFINISHED_REQUESTS:
-                raise BuildQueueFull(f"The build queue is full ({MAX_UNFINISHED_REQUESTS} unfinished build requests); "
-                                     "the request was not queued.")
+                raise BuildQueueFull(say("core.queue.full", max=MAX_UNFINISHED_REQUESTS))
             # Workflow State erstellen
             state = WorkflowState(
                 request_id=request.request_id,

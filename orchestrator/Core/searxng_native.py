@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any, Callable, List, Optional
 
 from orchestrator.utils import atomic
+from orchestrator.utils.said import said_of, say
 
 REPOSITORY = "https://github.com/searxng/searxng"
 COMMIT = "b99cf7496eeb837e4c60a17eacaa60fe946fc4e4"      # the pinned stand of SearXNG (2026-11-17)
@@ -148,12 +149,13 @@ def _step(run: Callable, command: List[str], what: str, cwd: Optional[Path] = No
     try:
         done = run(command, cwd=str(cwd) if cwd else None, env=env, capture_output=True, text=True, timeout=1800)
     except FileNotFoundError:
-        raise NativeError(f"{command[0]} is not installed, and {what} needs it.") from None
+        raise NativeError(say("core.engine.needs", program=command[0], what=what)) from None
     except subprocess.TimeoutExpired:
-        raise NativeError(f"{what} took too long and was stopped.") from None
+        raise NativeError(say("core.engine.too_long", what=what)) from None
     if done.returncode != 0:
         tail = [line for line in (done.stderr or done.stdout or "").strip().splitlines() if line.strip()][-1:]
-        raise NativeError(f"{what} did not work" + (f": {tail[0][:200]}" if tail else "."))
+        raise NativeError(say("core.engine.step_failed_with", what=what, why=tail[0][:200]) if tail
+                          else say("core.engine.step_failed", what=what))
 
 
 def fetch_source(src: Path, folder: Path, urlopen: Callable = urllib.request.urlopen) -> None:
@@ -169,16 +171,16 @@ def fetch_source(src: Path, folder: Path, urlopen: Callable = urllib.request.url
                     break
                 size += len(chunk)
                 if size > MAX_ARCHIVE:
-                    raise NativeError("The download of SearXNG is larger than expected and was stopped.")
+                    raise NativeError(say("core.engine.large"))
                 out.write(chunk)
     except urllib.error.HTTPError as e:
-        raise NativeError(f"Fetching SearXNG did not work (HTTP {e.code}).") from None
+        raise NativeError(say("core.engine.fetch_http", status=e.code)) from None
     except (urllib.error.URLError, OSError) as e:
-        raise NativeError(f"Fetching SearXNG did not work ({type(e).__name__}).") from None
+        raise NativeError(say("core.engine.fetch", error=type(e).__name__)) from None
     try:
         with zipfile.ZipFile(archive) as bundle:
             if bundle.comment.decode("ascii", "replace").strip() != COMMIT:
-                raise NativeError("The files fetched are not the pinned stand of SearXNG; nothing was installed.")
+                raise NativeError(say("core.engine.pinned"))
             members = bundle.infolist()
             root = members[0].filename.split("/")[0] + "/" if members else ""
             base = Path(src).resolve()
@@ -188,16 +190,16 @@ def fetch_source(src: Path, folder: Path, urlopen: Callable = urllib.request.url
                     continue
                 target = (base / name).resolve()
                 if base != target and base not in target.parents:
-                    raise NativeError("The archive holds a name outside its folder; nothing was installed.")
+                    raise NativeError(say("core.engine.outside"))
                 if info.is_dir():
                     target.mkdir(parents=True, exist_ok=True)
                 else:
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(bundle.read(info))
     except zipfile.BadZipFile:
-        raise NativeError("The download of SearXNG is damaged; nothing was installed.") from None
+        raise NativeError(say("core.engine.damaged")) from None
     except OSError as e:
-        raise NativeError(f"SearXNG could not be unpacked ({type(e).__name__}).") from None
+        raise NativeError(say("core.engine.unpack", error=type(e).__name__)) from None
     finally:
         try:
             archive.unlink()
@@ -207,7 +209,7 @@ def fetch_source(src: Path, folder: Path, urlopen: Callable = urllib.request.url
 
 def _check_python(python: Optional[str]) -> None:
     if sys.version_info < MIN_PYTHON and python is None:
-        raise NativeError(f"SearXNG needs Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]} or newer.")
+        raise NativeError(say("core.engine.python", major=MIN_PYTHON[0], minor=MIN_PYTHON[1]))
 
 
 def _new_stand(folder: Path) -> Path:
@@ -230,23 +232,23 @@ def _build(folder: Path, stand: Path, python: Optional[str], run: Callable, prog
             _discard(stand)          # what an earlier try left: made again, never mixed
         src.mkdir(parents=True)
     except OSError as e:
-        raise NativeError(f"The folder for the search engine could not be prepared ({type(e).__name__}).") from None
+        raise NativeError(say("core.engine.folder", error=type(e).__name__)) from None
     try:
         progress("Fetching SearXNG ...")
         fetch_source(src, folder, urlopen)
         progress("Making its Python environment ...")
-        _step(run, [python or sys.executable, "-m", "venv", str(Path(stand) / "venv")], "making the Python environment")
+        _step(run, [python or sys.executable, "-m", "venv", str(Path(stand) / "venv")], say("core.engine.step_venv"))
         py = str(_venv_python_of(stand))
         progress("Installing it (this takes a minute) ...")
-        _step(run, [py, "-m", "pip", "install", "-q", "--upgrade", *HELPERS], "installing SearXNG's helpers")
+        _step(run, [py, "-m", "pip", "install", "-q", "--upgrade", *HELPERS], say("core.engine.step_helpers"))
         _step(run, [py, "-m", "pip", "install", "-q", "--use-pep517", "--no-build-isolation", "-e", "."],
-              "installing SearXNG", cwd=src)
+              say("core.engine.step_install"), cwd=src)
         if os.name == "nt":
             try:
                 (Path(stand) / "shim").mkdir(exist_ok=True)
                 shutil.copyfile(SHIM, Path(stand) / "shim" / "pwd.py")
             except OSError as e:
-                raise NativeError(f"The Windows stand-in for pwd could not be written ({type(e).__name__}).") from None
+                raise NativeError(say("core.engine.pwd", error=type(e).__name__)) from None
     except BaseException:
         _discard(stand)
         raise
@@ -272,7 +274,7 @@ def _switch(folder: Path, stand: Path) -> None:
                                                         "stand": Path(stand).name}))
     except OSError as e:
         _discard(stand)
-        raise NativeError(f"The install could not be recorded ({type(e).__name__}).") from None
+        raise NativeError(say("core.engine.record", error=type(e).__name__)) from None
     _forget_others(folder, stand)
 
 
@@ -308,7 +310,7 @@ def update(folder: Path, settings: Path, secret: str, python: Optional[str] = No
     folder = Path(folder)
     info = update_info(folder)
     if not info.present:
-        raise NativeError("SearXNG is not installed in its own folder, so there is nothing to update.")
+        raise NativeError(say("core.engine.nothing"))
     if not info.needs_update:
         return "current"
     _check_python(python)
@@ -320,7 +322,7 @@ def update(folder: Path, settings: Path, secret: str, python: Optional[str] = No
                         stand=stand)
     except NativeError as e:
         _discard(stand)
-        raise NativeError(f"{e} The earlier stand is kept and still works.") from None
+        raise NativeError(say("core.engine.kept", why=said_of(e))) from None
     stop(process)
     _switch(folder, stand)
     return "updated"
@@ -381,32 +383,32 @@ def start(folder: Path, settings: Path, secret: str, port: int, popen: Callable 
     before the record switches to it)."""
     if stand is None:
         if not installed(folder):
-            raise NativeError("SearXNG is not installed in its folder yet.")
+            raise NativeError(say("core.engine.not_yet"))
         stand = stand_of(folder)
     elif not _venv_python_of(stand).is_file():
-        raise NativeError("The new stand of SearXNG has no Python environment.")
+        raise NativeError(say("core.engine.no_venv"))
     log = Path(folder) / "server.log"
     try:
         out = open(log, "wb")
     except OSError as e:
-        raise NativeError(f"The log of the search engine could not be opened ({type(e).__name__}).") from None
+        raise NativeError(say("core.engine.log", error=type(e).__name__)) from None
     try:
         process = popen([str(_venv_python_of(stand)), "-m", "searx.webapp"], cwd=str(Path(stand) / "src"),
                         env=environment(folder, settings, secret, port, stand=stand), stdout=out,
                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     except OSError as e:
         out.close()
-        raise NativeError(f"The search engine could not be started ({type(e).__name__}).") from None
+        raise NativeError(say("core.engine.start", error=type(e).__name__)) from None
     out.close()                      # the process has its own handle on the log
     end = clock() + timeout
     while clock() < end:
         if process.poll() is not None:
-            raise NativeError("The search engine stopped right after it started; see server.log in its folder.")
+            raise NativeError(say("core.engine.stopped"))
         if check(port):
             return process
         pause(0.25)
     stop(process)
-    raise NativeError(f"The search engine did not answer within {timeout:g} seconds; see server.log in its folder.")
+    raise NativeError(say("core.engine.no_answer", seconds=f"{timeout:g}"))
 
 
 def stop(process: Any, wait: float = 10.0) -> None:

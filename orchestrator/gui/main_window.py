@@ -583,13 +583,15 @@ class MainOrchestrator(QMainWindow):
             summary = grant_covers(registry, found[1]) if found else ""
         except Exception:
             pass
-        self.status.showMessage(ui_text("win.grant.used", who=actor_label(actor), title=tool_title(registry, tool),
+        self.status.showMessage(ui_text("win.grant.used", who=in_language(actor_label(actor), None),
+                                        title=tool_title(registry, tool, None),
                                         covers=f" ({summary})" if summary else "", detail=detail), 30000)
         self.btn_revoke_grant.show()
         QTimer.singleShot(30000, self.btn_revoke_grant.hide)
         chat = getattr(self, "chat_window", None)
         if chat is not None:  # the same notice in the chat (what it covers is quoted: it names packs and models)
-            sender, title = _app_sender(actor), tool_title(registry, tool)
+            sender, title = _app_sender(actor), tool_title(registry, tool, None)
+            who = in_language(actor_label(actor), None)
             if sender is not None:  # under the app's own bubble: its name in the person's language (R4)
                 if summary:
                     chat.post_notice("chat.notice.grant_used_by", {"title": title, "covers": summary},
@@ -597,10 +599,10 @@ class MainOrchestrator(QMainWindow):
                 else:
                     chat.post_notice("chat.notice.grant_used_by_plain", {"title": title}, sender=sender)
             elif summary:
-                chat.post_notice("chat.notice.grant_used", {"who": actor_label(actor), "title": title,
+                chat.post_notice("chat.notice.grant_used", {"who": who, "title": title,
                                                             "covers": summary}, external=("covers",))
             else:
-                chat.post_notice("chat.notice.grant_used_plain", {"who": actor_label(actor), "title": title})
+                chat.post_notice("chat.notice.grant_used_plain", {"who": who, "title": title})
 
     def _revoke_used_grant(self):
         registry = getattr(self.framework, "tool_registry", None)
@@ -609,7 +611,7 @@ class MainOrchestrator(QMainWindow):
         try:
             registry.revoke_grant(self._used_grant, "gui")
         except Exception as e:
-            plain_box(self, "critical", ui_text("win.grant.title"), ui_text("win.grant.failed", reason=e))
+            plain_box(self, "critical", ui_text("win.grant.title"), ui_text("win.grant.failed", reason=error_text(e)))
             return
         self.btn_revoke_grant.hide()
         self.status.showMessage(ui_text("win.grant.revoked", id=self._used_grant), 8000)
@@ -627,8 +629,10 @@ class MainOrchestrator(QMainWindow):
             return
         from orchestrator.tools.approvals import caller_label, tool_title
         from orchestrator.tools.grants import grant_covers
-        listing = "\n".join(ui_text("win.grants.cli.line", id=r["grant"].id, tool=tool_title(registry, r["grant"].tool),
-                                    who=caller_label(r["caller"]), covers=grant_covers(registry, r["grant"]),
+        listing = "\n".join(ui_text("win.grants.cli.line", id=r["grant"].id,
+                                    tool=tool_title(registry, r["grant"].tool, None),
+                                    who=in_language(caller_label(r["caller"]), None),
+                                    covers=grant_covers(registry, r["grant"]),
                                     when=r["grant"].created, via=r["grant"].created_via) for r in rows)
         plain_box(self, "information", ui_text("win.grants.cli.title"),
                   ui_text("win.grants.cli", listing=listing))
@@ -638,7 +642,7 @@ class MainOrchestrator(QMainWindow):
                 c: [g.model_copy(update={"announced": True}) if g.id in shown else g for g in gs]
                 for c, gs in p.grants.items()}}), actor="gui")
         except Exception as e:
-            self.status.showMessage(ui_text("win.grants.not_marked", reason=e), 8000)
+            self.status.showMessage(ui_text("win.grants.not_marked", reason=error_text(e)), 8000)
 
     def _approvals_changed(self, count: int):
         self.btn_approvals.setText(ui_text("win.approvals.waiting", n=count) if count else "")
@@ -977,7 +981,7 @@ class MainOrchestrator(QMainWindow):
                     chat.post_notice("chat.notice.proposal_by", {"build": p.request or p.request_id},
                                      external=("build",), sender=sender)
                 else:
-                    chat.post_notice("chat.notice.proposal", 
+                    chat.post_notice("chat.notice.proposal",
                                      {"who": in_language(p.who(), None), "build": p.request or p.request_id},
                                      external=("who", "build"))
 

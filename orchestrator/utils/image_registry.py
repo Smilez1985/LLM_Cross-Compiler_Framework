@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from orchestrator.utils.image_ref import split_image
 from orchestrator.utils.next_steps import WithSteps
+from orchestrator.utils.said import say
 
 MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 TIMEOUT = 15.0
@@ -35,7 +36,7 @@ INDEX_TYPES = ("application/vnd.oci.image.index.v1+json", "application/vnd.docke
 DIGEST_RE = re.compile(r"^sha256:[a-f0-9]{64}$")
 _ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64", "armv7l": "arm/v7",
          "riscv64": "riscv64", "ppc64le": "ppc64le", "s390x": "s390x"}
-PIN_NEXT = "Give the image with its digest (image@sha256:...), which needs no lookup."
+PIN_NEXT = say("core.image.next_pin")
 
 
 class ImageLookupError(WithSteps, ValueError):
@@ -87,8 +88,8 @@ def _check_public(url: str) -> None:
     from orchestrator.utils.validation import validate_public_url
     result = validate_public_url(url)
     if not result.valid:
-        raise ImageLookupError(f"The registry address {urllib.parse.urlsplit(url).netloc} is not a public address, "
-                               "so the framework does not look it up.", code="invalid_value")
+        raise ImageLookupError(say("core.image.not_public",
+                                   registry=urllib.parse.urlsplit(url).netloc), code="invalid_value")
 
 
 def _read(response) -> bytes:
@@ -96,7 +97,7 @@ def _read(response) -> bytes:
     for chunk in response.iter_content(65536):
         data += chunk
         if len(data) > MAX_MANIFEST_BYTES:
-            raise ImageLookupError("The registry's answer is too large to be a manifest.", code="failed")
+            raise ImageLookupError(say("core.image.too_large"), code="failed")
     return data
 
 
@@ -141,10 +142,10 @@ class RegistryClient:
             target = urllib.parse.urljoin(url, location)
             params = None  # the query belongs to the first address; a redirect names its own
             if not location or not target.startswith("https://"):
-                raise ImageLookupError("The registry redirected the lookup to an address that is not https.",
+                raise ImageLookupError(say("core.image.not_https"),
                                        code="failed", next=PIN_NEXT)
             url = target
-        raise ImageLookupError("The registry redirected the lookup too often.", code="failed", next=PIN_NEXT)
+        raise ImageLookupError(say("core.image.redirects"), code="failed", next=PIN_NEXT)
 
     def _get(self, url: str, headers: Dict[str, str], repo: str):
         auth = self._tokens.get(repo)
@@ -171,19 +172,18 @@ class RegistryClient:
         if response.status_code in (401, 403):
             raise self._login_needed()
         if response.status_code == 404:
-            raise ImageLookupError("The registry does not know this image or tag.", code="invalid_value",
-                                   next="Check the image name and tag on the registry's page.")
+            raise ImageLookupError(say("core.image.unknown"), code="invalid_value",
+                                   next=say("core.image.next_name"))
         if response.status_code != 200:
-            raise ImageLookupError(f"The registry answered with HTTP {response.status_code}.", code="failed",
-                                   next="Try again later, or " + PIN_NEXT[0].lower() + PIN_NEXT[1:])
+            raise ImageLookupError(say("core.image.http", status=response.status_code), code="failed",
+                                   next=say("core.image.next_later"))
         return response
 
     @staticmethod
     def _login_needed() -> ImageLookupError:
-        return ImageLookupError("The registry needs a login to read this image; the framework never uses your registry "
-                                "credentials.", code="needs_person",
-                                next="Log in with 'docker login' in a terminal on this computer and give the image as "
-                                     "image@sha256:... (for example from 'docker buildx imagetools inspect').")
+        return ImageLookupError(say("core.image.login"), code="needs_person",
+                                next=say("core.image.next_login", login="docker login",
+                                         inspect="docker buildx imagetools inspect"))
 
     def manifest(self, registry: str, repo: str, ref: str) -> Tuple[str, Dict[str, Any], str]:
         """(digest, manifest, media type) of a tag or digest."""
@@ -193,14 +193,14 @@ class RegistryClient:
         digest = "sha256:" + hashlib.sha256(data).hexdigest()
         header = response.headers.get("Docker-Content-Digest", "")
         if DIGEST_RE.fullmatch(ref) and digest != ref:
-            raise ImageLookupError("The registry sent a manifest that does not match the digest asked for.",
+            raise ImageLookupError(say("core.image.mismatch"),
                                    code="failed")
         if header and header != digest:
-            raise ImageLookupError("The registry's digest header does not match the manifest it sent.", code="failed")
+            raise ImageLookupError(say("core.image.header"), code="failed")
         try:
             manifest = json.loads(data)
         except ValueError:
-            raise ImageLookupError("The registry's answer is not a manifest.", code="failed") from None
+            raise ImageLookupError(say("core.image.no_manifest"), code="failed") from None
         media = str(manifest.get("mediaType") or response.headers.get("Content-Type", "")).split(";")[0].strip()
         return digest, manifest, media
 
@@ -239,16 +239,15 @@ def inspect_image(reference: str, *, offline: bool = False, client: Optional[Reg
     info = split_image(reference)
     registry, repository, tag, digest = info["registry"], info["repository"], info["tag"], info["digest"]
     if digest and not DIGEST_RE.fullmatch(digest):
-        raise ImageLookupError("The digest is not sha256:<64 hex characters>.", code="invalid_value")
+        raise ImageLookupError(say("core.image.digest"), code="invalid_value")
     repo = f"library/{repository}" if registry == "docker.io" and "/" not in repository else repository
     official = bool(info["official"])
     host = host_platform()
     if offline:
         if not digest:
-            raise ImageLookupError(f"The framework is in offline mode, so the tag '{tag or 'latest'}' of {repository} "
-                                   "cannot be resolved to the digest the module must be pinned to.")
+            raise ImageLookupError(say("core.image.offline", tag=tag or 'latest', repository=repository))
         return ImageFacts(reference, registry, repository, tag, digest, official, False, (), host,
-                          note="offline mode: the image's platforms were not looked up")
+                          note=say("core.image.note_offline"))
     client = client or RegistryClient()
     try:
         found, manifest, media = client.manifest(registry, repo, digest or tag or "latest")
@@ -256,13 +255,13 @@ def inspect_image(reference: str, *, offline: bool = False, client: Optional[Reg
         if not digest:
             raise
         return ImageFacts(reference, registry, repository, tag, digest, official, False, (), host,
-                          note="the registry could not be read: the image's platforms are unknown")
+                          note=say("core.image.note_unread"))
     except Exception as e:  # network errors: a tag cannot be pinned without the registry
         if not digest:
-            raise ImageLookupError(f"The registry {registry} could not be reached ({e.__class__.__name__}), so the "
-                                   "tag cannot be resolved to its digest.") from None
+            raise ImageLookupError(say("core.image.unreachable", registry=registry,
+                                       error=e.__class__.__name__)) from None
         return ImageFacts(reference, registry, repository, tag, digest, official, False, (), host,
-                          note="the registry could not be reached: the image's platforms are unknown")
+                          note=say("core.image.note_unreached"))
     try:
         platforms = _platforms(client, registry, repo, manifest, media)
         note = "" if platforms else "the manifest names no platform"

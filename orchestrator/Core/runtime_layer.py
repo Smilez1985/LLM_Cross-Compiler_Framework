@@ -61,7 +61,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from orchestrator.Core.build_end import end_folder_state, mounts_keep_owners
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.modes import READ_ONLY, READ_RUN_ONLY, SHARED_READ, SHARED_RUN
-from orchestrator.utils.said import joined, say
+from orchestrator.utils.said import joined, said_of, say
 
 SHIPPED_DIR = Path(__file__).resolve().parents[1] / "runtime_layer"
 SCRIPTS = ("tools.sh", "entrypoint.sh", "runner.sh", "stage_user.sh", "stage_env.sh", "cleanup.sh", "tune.sh")
@@ -193,25 +193,18 @@ def prebuilt_missing() -> str:
 # --- Fixed vocabulary of the layer check (what Mojo, the CLI, the GUI, the audit log and an AI read) -----------------
 VERDICTS = ("intact", "missing", "earlier", "changed", "shipped_changed", "no_toolbox", "toolbox_changed")
 # The text of each verdict is imgs.layer.<verdict> (LayerCheck.text)
-RESTORE_WAY = "Mojo Miracle restores it from the shipped copy."
+RESTORE_WAY = say("core.layer.restore")
 # The notice of a layer assembled again after an update (a notice, not a question: only the framework's own earlier
 # output is replaced by its current output)
 REASSEMBLED = ("The framework's runtime layer was the one version {version} of the framework assembled; it was "
                "assembled again from the shipped copy of this version ({names} changed with the update).")
 # The next step of a changed layer (orchestrator/utils/next_steps): Mojo Miracle, in the CLI, the GUI and for an AI
 RESTORE_STEP = "mojo.miracle"
-TOOLBOX_WAY_TEXT = ("Three ways: the framework builds them itself from pinned sources (setting runtime_layer_toolbox "
-                    "'build', the default, with util-linux setpriv; or 'build-rust', with the framework's own Rust "
-                    "llmcf-setpriv; both need the network once), or it fetches pinned prebuilt files (setting "
-                    "runtime_layer_toolbox 'fetch': busybox from snapshot.debian.org, llmcf-setpriv from a pinned "
-                    "release of this project once one is published). Then they are kept and used offline.")
+TOOLBOX_WAY_TEXT = say("core.layer.ways")
 # Offline, a computer that never had a network makes them from the sources the build's preload brought
 # (Core/toolbox_preload.py): the refusal names it
-PRELOAD_WAY_TEXT = ("Without any network, the build's preload brings their sources: it is offered when an offline "
-                    "build starts, made on a computer with a network and taken in here; the next offline build then "
-                    "makes the tools from it.")
-OFFLINE_REFUSAL = ("The build is refused: offline mode is on and the runtime layer's tools (a static busybox and a "
-                   "static setpriv) are not on this computer yet. " + TOOLBOX_WAY_TEXT + " " + PRELOAD_WAY_TEXT)
+PRELOAD_WAY_TEXT = say("core.layer.preload_way")
+OFFLINE_REFUSAL = say("core.layer.offline", ways=TOOLBOX_WAY_TEXT, preload=PRELOAD_WAY_TEXT)
 OWN_RUNNER_NOTE = "module.runner.own"   # the key of the note, with the runner's files as {names} (utils/said.py)
 
 # The stages and the fixed slots of target.yml (stages:)
@@ -414,7 +407,7 @@ def write_toolbox(folder: Path, way: str, files: Dict[str, Path], sources: Dict[
 def _ar_members(data: bytes):
     """The members of a Debian package (an ar archive): (name, bytes)."""
     if data[:8] != b"!<arch>\n":
-        raise ValueError("not a Debian package")
+        raise ValueError(say("core.layer.no_deb"))
     i = 8
     while i + 60 <= len(data):
         head = data[i:i + 60]
@@ -447,12 +440,12 @@ def extract_prebuilt(archive: bytes, pin: Dict[str, str]) -> bytes:
     plain reason otherwise. Nothing is executed."""
     if pin.get("kind", "deb") == "file":
         if _sha_bytes(archive) != pin["sha256"]:
-            raise ValueError(f"the downloaded {pin['name']} does not have its pinned sha256")
+            raise ValueError(say("core.layer.dl_sha", name=pin['name']))
         if not is_static_elf(archive):
-            raise ValueError(f"the downloaded {pin['name']} is not statically linked")
+            raise ValueError(say("core.layer.dl_static", name=pin['name']))
         return archive
     if _sha_bytes(archive) != pin["archive_sha256"]:
-        raise ValueError(f"the downloaded {pin['name']} does not have its pinned sha256")
+        raise ValueError(say("core.layer.dl_sha", name=pin['name']))
     for name, body in _ar_members(archive):
         if name.startswith("data.tar"):
             with tarfile.open(fileobj=io.BytesIO(body)) as tar:
@@ -462,11 +455,11 @@ def extract_prebuilt(archive: bytes, pin: Dict[str, str]) -> bytes:
                 handle = tar.extractfile(member)
                 data = handle.read() if handle else b""
             if _sha_bytes(data) != pin["sha256"]:
-                raise ValueError(f"the binary in {pin['name']} does not have its pinned sha256")
+                raise ValueError(say("core.layer.bin_sha", name=pin['name']))
             if not is_static_elf(data):
-                raise ValueError(f"the binary in {pin['name']} is not statically linked")
+                raise ValueError(say("core.layer.bin_static", name=pin['name']))
             return data
-    raise ValueError(f"{pin['name']} does not hold {pin['member']}")
+    raise ValueError(say("core.layer.member", name=pin['name'], member=pin['member']))
 
 
 def toolbox_way(config: Any) -> str:
@@ -605,13 +598,11 @@ def _make_toolbox(cache_dir: Path, way: str, fetch: Optional[Callable[[str], byt
                 # nothing is fetched while a tool has no pinned entry: the way "fetch" is all or nothing, and
                 # "build" is named (never a silent switch to the other way)
                 raise ToolboxMissing(prebuilt_missing() if "setpriv" in missing else
-                                     f"No prebuilt {', '.join(missing)} is pinned for this computer. " +
-                                     TOOLBOX_WAY_TEXT)
+                                     say("core.layer.no_pin", names=', '.join(missing), ways=TOOLBOX_WAY_TEXT))
             for tool in TOOLS:
                 pin = PREBUILT[tool][arch]
                 if fetch is None:
-                    raise ToolboxMissing("The framework's downloader is not available, so the runtime layer's tools "
-                                         "cannot be fetched. " + TOOLBOX_WAY_TEXT)
+                    raise ToolboxMissing(say("core.layer.no_downloader", ways=TOOLBOX_WAY_TEXT))
                 log(f"Runtime layer: fetching the pinned {pin['name']} ...")
                 data = extract_prebuilt(fetch(pin["url"]), pin)
                 path = work / tool
@@ -620,8 +611,7 @@ def _make_toolbox(cache_dir: Path, way: str, fetch: Optional[Callable[[str], byt
                 sources[tool] = {"way": "fetch", "url": pin["url"], "sha256": pin["sha256"]}
         else:
             if build is None:
-                raise ToolboxMissing("The container engine is not available, so the runtime layer's tools cannot be "
-                                     "built. " + TOOLBOX_WAY_TEXT)
+                raise ToolboxMissing(say("core.layer.no_engine", ways=TOOLBOX_WAY_TEXT))
             if preload is not None:
                 log("Runtime layer: offline, building a static busybox and a static setpriv from the pinned sources "
                     "the build's preload brought (once, without a network) ...")
@@ -643,10 +633,10 @@ def _make_toolbox(cache_dir: Path, way: str, fetch: Optional[Callable[[str], byt
         for tool in TOOLS:
             data = Path(files[tool]).read_bytes()
             if not is_static_elf(data):
-                raise ToolboxMissing(f"The made {tool} is not a static program, so it was not kept. " + TOOLBOX_WAY_TEXT)
+                raise ToolboxMissing(say("core.layer.not_static", tool=tool, ways=TOOLBOX_WAY_TEXT))
         return write_toolbox(folder, way, files, sources, setpriv=setpriv)
     except ValueError as e:
-        raise ToolboxMissing(f"The runtime layer's tools could not be made: {e}. " + TOOLBOX_WAY_TEXT) from e
+        raise ToolboxMissing(say("core.layer.not_made", why=said_of(e), ways=TOOLBOX_WAY_TEXT)) from e
     finally:
         _remove_work(work)
 
@@ -684,18 +674,17 @@ def fetch_source(pin: Dict[str, Any], fetch: Callable[[str], bytes]) -> bytes:
     """The pinned tarball from the first of its addresses (source_addresses) that answers with exactly the pinned
     bytes (DESIGN round 141): an address that fails or gives other bytes is noted and the next one is tried; when none
     gives the file, SourceUnavailable names every address and why."""
-    problems = []
+    problems: List[str] = []
     for url in source_addresses(pin):
         try:
             data = fetch(url)
         except OSError as e:   # no answer, refused, an HTTP error (urllib's errors are OSErrors)
-            problems.append(f"{url}: {getattr(e, 'reason', None) or e}")
+            problems.append(say("core.web.at", where=url, why=getattr(e, "reason", None) or said_of(e)))
             continue
         if _sha_bytes(data) == pin["sha256"]:
             return data
-        problems.append(f"{url}: not the pinned file (sha256 {_sha_bytes(data)[:16]}..., "
-                        f"pinned {pin['sha256'][:16]}...)")
-    raise SourceUnavailable(f"{pin['file']} could not be fetched: " + "; ".join(problems))
+        problems.append(say("core.layer.not_pinned", url=url, found=_sha_bytes(data)[:16], pinned=pin['sha256'][:16]))
+    raise SourceUnavailable(say("core.layer.source", file=pin["file"], why=joined(problems, by="semicolon")))
 
 
 def rust_context(work: Path) -> Path:
@@ -703,7 +692,7 @@ def rust_context(work: Path) -> Path:
     workspace rust/ (sources, Cargo.toml, Cargo.lock; never a build folder). The crates come in the image build by
     Cargo.lock's sha256 (cargo build --locked)."""
     if not (RUST_WORKSPACE / "Cargo.lock").is_file() or not (RUST_WORKSPACE / "llmcf-setpriv").is_dir():
-        raise ValueError("the framework's Rust workspace (rust/ with llmcf-setpriv) is not part of this installation")
+        raise ValueError(say("core.layer.rust"))
     context = Path(work) / "rust-context"
     context.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(RUST_BUILDER_DOCKERFILE, context / "Dockerfile")
@@ -724,7 +713,7 @@ def engine_builder(client: Any, fetch: Callable[[str], bytes],
     def build(work: Path, setpriv: str = "util-linux", preload: Optional[Path] = None) -> Dict[str, Path]:
         if preload is not None:
             if prepare is None:
-                raise ValueError("the build's preload cannot be used here")
+                raise ValueError(say("core.layer.no_preload"))
             context, base = prepare(work, preload, client, log)
             log("Runtime layer: building the builder image from the build's preload (no network) ...")
             image, _logs = client.images.build(path=str(context), tag=BUILDER_TAG, rm=True, pull=False,
@@ -1022,7 +1011,8 @@ def ready_layer(cache_dir: Path) -> LayerCheck:
             write_assembly_record(cache_dir, expected)
     if not check.ok:
         if check.verdict == "changed":
-            raise LayerRefused(check.verdict, check.text + " " + RESTORE_WAY).with_steps(RESTORE_STEP)
+            why = say("core.layer.changed", why=check.text, way=RESTORE_WAY)
+            raise LayerRefused(check.verdict, why).with_steps(RESTORE_STEP)
         raise LayerRefused(check.verdict, check.text)
     return check
 

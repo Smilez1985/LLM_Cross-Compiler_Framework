@@ -50,6 +50,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PureWindowsPath
 from typing import Dict, List, Optional, Sequence, Tuple
 
+from orchestrator.utils.said import say
+
 CONFIG_NAME = "ssh_config"
 MAX_BYTES = 64 * 1024
 HEADER = ("# llmcf's own OpenSSH settings: the framework passes this file to OpenSSH with -F, so OpenSSH reads\n"
@@ -401,8 +403,10 @@ def prepare(state_dir: Path) -> Path:
     text = read(state_dir)
     check = check_lines(text.splitlines(), jump_path=argument(path), whole_file=True)
     if not check.ok:
-        raise SshConfigRefused(f"the framework's own SSH settings file holds a line it never uses: "
-                               f"{check.refused[0].text()}", path, check.refused)
+        first = check.refused[0]
+        line = say("core.ssh.line", number=first.number, option=first.keyword or "?")
+        raise SshConfigRefused(say("core.ssh.never", why=say(f"boards.ssh.why.{first.kind}", line=line)), path,
+                               check.refused)
     pending = unaccepted(state_dir, text)
     if pending:
         problems = []
@@ -414,8 +418,10 @@ def prepare(state_dir: Path) -> Path:
                                         f"{line}{where} has no yes of yours yet (it was changed by hand, or written "
                                         f"before the framework kept your yes): it {KNOWINGLY[keyword.lower()]}; "
                                         f"{ACCEPT_WAY}"))
-        raise SshConfigRefused("the framework's own SSH settings file holds a ProxyJump or ProxyCommand you have not "
-                               f"said yes to: {problems[0].reason}", path, problems)
+        host, line = pending[0]
+        does = say(f"boards.ssh.what.{problems[0].keyword.lower()}", line=line)
+        raise SshConfigRefused(say("core.ssh.no_yes_for", host=host, does=does)
+                               if host else say("core.ssh.no_yes_first", does=does), path, problems)
     return path
 
 

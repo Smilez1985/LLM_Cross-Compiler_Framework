@@ -31,6 +31,7 @@ from orchestrator.tools.output import ToolOutput, Untrusted, UntrustedText, coun
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
+from orchestrator.utils.said import Number, say
 
 CLAIMS_PER_DAY = 200   # propose_archive_claim: claims per client in 24 hours
 CORRECTIONS_PER_DAY = 50   # propose_knowledge_correction: proposals per client in 24 hours (each asks the person)
@@ -68,10 +69,9 @@ def embedding_download(rag: Any) -> Tuple[Optional[Fact], tuple]:
     needed, size = check() if callable(check) else (False, 0.0)
     # what is in the cache moves while a question waits: shown, never part of the decision
     if needed is False:
-        return Fact("Embedding model", "on this computer already; nothing is downloaded", volatile=True), ()
+        return Fact("Embedding model", say("ask.know.model_here"), volatile=True), ()
     size_gb = max(round(float(size or 0), 1), 0.1)
-    text = (f"downloaded once first (about {size_gb} GB from huggingface.co)" if needed else
-            f"downloaded once (about {size_gb} GB) if it is not on this computer yet")
+    text = say("ask.know.model_first" if needed else "ask.know.model_maybe", size=Number(f"{size_gb} GB"))
     return Fact("Embedding model", text, volatile=True), (warn("embedding_model_download", size_gb=size_gb),)
 
 
@@ -522,13 +522,11 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
         """The person sees exactly what changes, in the framework's own window, and decides."""
         import hashlib
         plan = correction_plan(inp)
-        proposed = "Ditto" if ctx.actor == "ditto" else "an AI client"
+        proposed = "Ditto" if ctx.actor == "ditto" else say("ask.know.client")
         if inp.what == "excerpt":
             excerpt = getattr(plan, "content", "")
             return CallFacts(
-                consequence=f"Corrects one excerpt of the knowledge base in place, as {proposed} proposes: the wrong "
-                            "words are replaced, the source's own text is kept with the correction, and you can undo "
-                            "it.",
+                consequence=say("ask.know.corrects", who=proposed),
                 facts=(Fact("Source", plan.source, source="knowledge base"),
                        Fact("Excerpt", f"#{plan.chunk_index} {plan.section}".strip(), source="knowledge base"),
                        Fact("The source says", plan.wrong, source=proposed),
@@ -547,10 +545,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
             facts += [Fact("Corrected value", plan.value, source=proposed),
                       Fact("Corrected sentence", plan.sentence, source=proposed),
                       Fact("Sources", ", ".join(plan.sources), source=proposed)]
-        consequence = (f"Deletes one entry of Ditto's archive, as {proposed} proposes; you can undo it."
-                       if plan.action == "delete" else
-                       f"Replaces one entry of Ditto's archive by the corrected value as your confirmation, as "
-                       f"{proposed} proposes; you can undo it.")
+        consequence = say("ask.know.deletes" if plan.action == "delete" else "ask.know.replaces", who=proposed)
         return CallFacts(consequence=consequence, facts=tuple(facts),
                          bound={"what": "archive", "entry_id": entry.id, "action": plan.action, "value": plan.value,
                                 "sentence": plan.sentence, "sources": list(plan.sources), "ground": plan.ground,

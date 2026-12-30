@@ -18,9 +18,11 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout
 
 from orchestrator.Core.confirmed_builds import unattended_parts
 from orchestrator.gui.plain import error_text
+from orchestrator.tools.confirmation import title_text
 from orchestrator.tools.grants import offer_summary, offer_warning
 from orchestrator.utils.localization import ui_text
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import in_language
 
 logger = get_logger("ApprovalsWindow")
 POLL_MS = 2000
@@ -195,7 +197,7 @@ class ApprovalsDialog(QDialog):
         self.list.blockSignals(True)
         self.list.clear()
         for record in self.records:
-            item = QListWidgetItem(f"{record.title}\n{record.caller_class}")
+            item = QListWidgetItem(f"{title_text(record.tool, record.title)}\n{in_language(record.caller_class, None)}")
             item.setData(Qt.ItemDataRole.UserRole, record.id)
             self.list.addItem(item)
         ids = [r.id for r in self.records]
@@ -203,7 +205,7 @@ class ApprovalsDialog(QDialog):
             # Never another call in place of the one you were reading: a click meant for it must not approve a call
             # you never read. When it is gone, nothing is selected until you choose one.
             row = ids.index(current.id) if current.id in ids else -1
-            self._vanished = "" if row >= 0 else current.title
+            self._vanished = "" if row >= 0 else title_text(current.tool, current.title)
         else:
             row = 0 if ids and not self._vanished else -1
         self.list.setCurrentRow(row)
@@ -233,7 +235,7 @@ class ApprovalsDialog(QDialog):
         left = record.seconds_left()
         note = (ui_text("appr.changed")
                 if changed or not self._armed else "")
-        self.text.setPlainText(ui_text("appr.question", note=note, question=record.question, minutes=left // 60,
+        self.text.setPlainText(ui_text("appr.question", note=note, question=record.text(), minutes=left // 60,
                                        seconds=f"{left % 60:02d}"))
 
     def _buttons(self, record) -> None:
@@ -273,7 +275,7 @@ class ApprovalsDialog(QDialog):
             self.refresh()
             return False
         except Exception as e:  # the audit log cannot record it
-            QMessageBox.critical(self, ui_text("appr.box"), ui_text("appr.not_recorded", reason=e))
+            QMessageBox.critical(self, ui_text("appr.box"), ui_text("appr.not_recorded", reason=error_text(e)))
             return False
         self.refresh()
         return True

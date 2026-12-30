@@ -43,6 +43,7 @@ from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, Rate, ToolLimits
+from orchestrator.utils.said import Number, joined, say
 
 BLOCK_ID = r"^[a-z0-9][a-z0-9._-]{0,47}$"
 COMPONENT_ID = r"^[a-z][a-z0-9-]{0,40}$"
@@ -235,16 +236,14 @@ def bundle_tool_specs(registry: Any, framework: Any, jobs: Any, h: Any) -> List[
         size = sum(entry.size for _n, _p, entry in built.payload())
         comps = ", ".join(f"{c.id} ({c.block})" for c in m.components)
         facts = h.device_lines(device, fp) + [
-            Fact("Bundle", f"{m.bundle_id}: {comps}; mode {m.mode}; sends up to {_mb(size)}"),
-            Fact("Deploy as", f"{user}@{device.address}, with the framework's key only", person_only=True),
-            Fact("On the board", "the bundle's signed installer checks every file and installs the unprivileged "
-                                 "steps, each only once; root actions stop it: they run only through llmcf-install "
-                                 "after the person's own yes in the CLI or the Board bundle window, never from here"
-                 + ("" if m.root_actions else "; this bundle has none")),
-            Fact("Undo", "the installer the board keeps can roll back or uninstall the bundle's own steps "
-                         "(the framework's Board bundle window)")]
-        consequence = (f"Sends bundle {m.bundle_id} to the board {device.label} and installs its unprivileged "
-                       "steps there.")
+            Fact("Bundle", say("ask.bundle.what", id=m.bundle_id, components=comps, mode=m.mode,
+                               size=Number(_mb(size)))),
+            Fact("Deploy as", say("ask.bundle.login", user=user, address=device.address), person_only=True),
+            Fact("On the board", joined([say("ask.bundle.board"),
+                                         "" if m.root_actions else say("ask.bundle.no_root")], by="semicolon")
+                 ),
+            Fact("Undo", say("ask.bundle.undo"))]
+        consequence = (say("ask.bundle.does", id=m.bundle_id, device=device.label))
         return CallFacts(consequence=consequence, facts=tuple(facts), cap=Decision.ASK.value,
                          bound={"bundle_id": m.bundle_id, "device_id": device.device_id, "fingerprint": fp,
                                 "manifest_sha256": built.manifest_sha256, "user": user},

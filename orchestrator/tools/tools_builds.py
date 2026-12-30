@@ -376,8 +376,8 @@ def build_tool_specs(registry, service, fields: Dict[str, Any], request_id: Dict
             from orchestrator.tools.spec import Fact
             first = identical[0]
             facts = dataclasses.replace(facts, facts=facts.facts + (Fact(
-                "Identical build", f"{first.label} (built {first.created or 'earlier'}) has every chosen option of "
-                                   "this build; this builds it again (nothing is skipped by itself)", volatile=True),))
+                "Identical build", say("ask.build.identical", label=first.label,
+                                       when=first.created or say("ask.build.earlier")), volatile=True),))
         return facts
 
     def start_build(inp, ctx):

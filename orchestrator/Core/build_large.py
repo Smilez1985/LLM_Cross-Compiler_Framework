@@ -25,6 +25,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from orchestrator.Core import f16_cache, imatrix_source, tensor_types
 from orchestrator.utils.modes import SHARED_READ
+from orchestrator.utils.said import say
 
 HF_REPO = re.compile(r"^[A-Za-z0-9][\w.-]*/[A-Za-z0-9][\w.-]*$")
 # The GGUF types the converter writes itself: no F16 intermediate (the convert stage's GGUF_CONVERT_TYPES)
@@ -124,7 +125,7 @@ def stage_imatrix(config: Any, progress: Any, build_temp: Path, *, download: Opt
     if imatrix_source.is_hub_reference(value):
         source = imatrix_source.parse_hub(value)
         if download is None:
-            raise RuntimeError("A Hugging Face importance matrix needs the framework's downloader; nothing was built.")
+            raise RuntimeError(say("core.large.no_downloader"))
         progress.add_log(f"Downloading the importance matrix {source.label()}...")
         path = Path(download(source.repo, source.filename))
         commit = next((p.name for p in path.parents if re.fullmatch(r"[0-9a-f]{12,40}", p.name)), "")

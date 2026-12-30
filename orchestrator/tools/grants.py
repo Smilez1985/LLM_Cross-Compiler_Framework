@@ -52,7 +52,7 @@ def grant_width(value: str) -> GrantWidth:
     for width in GRANT_WIDTHS:
         if value == width:
             return width
-    raise ValueError("That choice is not offered for this call.")
+    raise ValueError(say("core.grant.choice"))
 
 
 def created_via(value: str) -> CreatedVia:
@@ -60,7 +60,7 @@ def created_via(value: str) -> CreatedVia:
     for place in CREATED_VIA:
         if value == place:
             return place
-    raise ValueError("That choice is not offered for this call.")
+    raise ValueError(say("core.grant.choice"))
 
 # The tools that never get a standing approval (design 6.10): they run code or commands on another device, change the
 # framework for every AI, read third-party sites, add AI-written code, sign under the person's identity, act on

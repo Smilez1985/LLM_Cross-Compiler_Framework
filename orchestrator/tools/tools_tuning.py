@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.registry import ToolError
+from orchestrator.utils.said import say
 
 
 class TuningIn(BaseModel):
@@ -86,14 +87,14 @@ def tuning_tool_specs(registry, service, fields: Dict[str, Any], limits, handle_
         if build_plan.problems:
             raise problem_error(build_plan.problems)
         base = build_plan.call_facts()
-        facts = tuple(Fact(f"Tuning {i + 1}", line) for i, line in enumerate(plan.lines()))
+        facts = tuple(Fact(say("ask.numbered.tuning", number=i + 1), line) for i, line in enumerate(plan.lines()))
         bound = dict(base.bound)
         bound["tuning"] = plan.as_dict()
-        consequence = (f"Measures {len(plan.candidates)} quantization types of the model for "
-                       f"{plan.board or plan.target} in a Docker build on this computer (no model is kept, a report "
-                       "is): ")
-        return dataclasses.replace(base, consequence=consequence + base.consequence,
-                                   consequence_template=consequence + base.consequence_template,
+
+        def measures(build: str) -> str:
+            return say("ask.tune.does", count=len(plan.candidates), where=plan.board or plan.target, build=build)
+        return dataclasses.replace(base, consequence=measures(base.consequence),
+                                   consequence_template=measures(base.consequence_template),
                                    facts=facts + tuple(base.facts), bound=bound,
                                    digest_keys=tuple(base.digest_keys) + ("tuning",), tool="")
 

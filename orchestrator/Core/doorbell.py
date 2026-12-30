@@ -52,6 +52,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Tuple
 from orchestrator.Core.build_end import END_REASONS, EVENT_OF, NAME_OF_EVENT
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import said_of, say
 
 logger = get_logger("Doorbell")
 
@@ -123,20 +124,19 @@ def broker_of(config: Any) -> Optional[Broker]:
         parts = urlsplit(url)
         port = parts.port
     except ValueError:
-        raise DoorbellRefused("The MQTT broker address is not a valid URL (mqtt://host:port or mqtts://host:port).",
+        raise DoorbellRefused(say("core.bell.url"),
                               "bad_url") from None
     scheme = (parts.scheme or "").lower()
     if scheme not in PORTS or not parts.hostname:
-        raise DoorbellRefused("The MQTT broker address must be mqtt://host:port or mqtts://host:port.", "bad_url")
+        raise DoorbellRefused(say("core.bell.address"), "bad_url")
     if parts.username or parts.password or parts.query or parts.fragment or parts.path not in ("", "/"):
-        raise DoorbellRefused("The MQTT broker address holds only the scheme, host and port: the user name goes into "
-                              "its own setting and the password into the credential vault.", "bad_url")
+        raise DoorbellRefused(say("core.bell.address_only"), "bad_url")
     prefix = str(_get(config, "mqtt_topic_prefix", DEFAULT_PREFIX) or DEFAULT_PREFIX).strip()
     if not PREFIX_RE.fullmatch(prefix):
-        raise DoorbellRefused("The MQTT topic prefix is 1 to 32 characters: a-z, 0-9, _ and -.", "bad_prefix")
+        raise DoorbellRefused(say("core.bell.prefix"), "bad_prefix")
     username = str(_get(config, "mqtt_username", "") or "").strip()
     if len(username) > 128 or any(ch in username for ch in "\r\n\x00"):
-        raise DoorbellRefused("The MQTT user name is one line of at most 128 characters.", "bad_username")
+        raise DoorbellRefused(say("core.bell.username"), "bad_username")
     ca_file = str(_get(config, "mqtt_ca_file", "") or "").strip()
     return Broker(scheme, parts.hostname.lower(), int(port or PORTS[scheme]), username, prefix, ca_file)
 
@@ -159,14 +159,13 @@ def check_broker(broker: Broker, config: Any, *, password: bool = False,
     from orchestrator.utils.locality import check_url, offline_mode
     loopback = _is_loopback(broker, config, resolver)
     if not broker.tls and not loopback:
-        raise DoorbellRefused(f"The MQTT broker {broker.label()} is not on this computer, so the doorbell needs TLS: "
-                              "use mqtts:// (the certificate is checked).", "no_tls")
+        raise DoorbellRefused(say("core.bell.tls", broker=broker.label()), "no_tls")
     if broker.ca_file and not Path(broker.ca_file).is_file():
-        raise DoorbellRefused("The CA file of the MQTT broker (setting mqtt_ca_file) does not exist.", "no_ca_file")
+        raise DoorbellRefused(say("core.bell.ca"), "no_ca_file")
     if offline_mode(config) and not loopback:
         verdict = check_url(f"{broker.scheme}://{broker.host}:{broker.port}", config, resolver=resolver)
         if not verdict.local:
-            raise DoorbellRefused(verdict.refusal("the MQTT doorbell"), "offline")
+            raise DoorbellRefused(verdict.said_refusal(say("core.bell.name")), "offline")
     del password   # with TLS beyond loopback, a password is sent only over TLS (or never leaves this computer)
 
 
@@ -185,7 +184,7 @@ def pinned_addresses(broker: Broker, config: Any) -> Tuple[str, ...]:
     try:
         return connect_addresses(broker.host, config, "the MQTT doorbell")
     except LocalityRefused as e:
-        raise DoorbellRefused(str(e), "offline") from None
+        raise DoorbellRefused(said_of(e), "offline") from None
 
 
 def _pin(paho_client: Any, broker: Broker) -> None:
@@ -385,12 +384,12 @@ class Doorbell:
             broker = replace(broker, addresses=pinned_addresses(broker, self.config))
             send_now(broker, password, body, self._factory)
         except DoorbellRefused as e:
-            self._record(False, str(e), e.code)
+            self._record(False, said_of(e), e.code)
             logger.warning(f"The MQTT doorbell was not sent: {e}")
             return False
         except Exception as e:  # noqa: BLE001 - a broker that is down never fails anything
             text = _error_text(e, password, username)
-            self._record(False, f"The MQTT broker could not be reached or refused the doorbell ({text}).",
+            self._record(False, say("core.bell.unreachable", why=text),
                          "unreachable")
             logger.warning(f"The MQTT doorbell was not sent: {text}")
             return False
@@ -458,18 +457,17 @@ def send_test_doorbell(framework: Any, client_factory: Optional[ClientFactory] =
     try:
         broker = broker_of(config)
     except DoorbellRefused as e:
-        return False, str(e)
+        return False, said_of(e)
     if broker is None:
-        return False, "No MQTT broker is set (setting mqtt_broker_url), so there is no doorbell."
+        return False, say("core.bell.none")
     bell = Doorbell(config, lambda: password_of(framework), client_factory=client_factory,
                     state_dir=getattr(config, "user_state_dir", None))
     body = payload({"request_id": TEST_REQUEST_ID, "end_reason": "done"})
     if body is None:   # the test's request id and reason are valid, so payload always makes one
-        return False, "The test doorbell's payload could not be made."
+        return False, say("core.bell.payload")
     if bell.ring(body):
-        return True, f"A test doorbell was sent to {broker.label()} (topics {broker.prefix}/v1/events and " \
-                     f"{broker.prefix}/v1/build/{TEST_REQUEST_ID}/end)."
-    return False, bell.last_problem or "The test doorbell was not sent."
+        return True, say("core.bell.sent", broker=broker.label(), prefix=broker.prefix, request=TEST_REQUEST_ID)
+    return False, bell.last_problem or say("core.bell.not_sent")
 
 
 def apply_settings(config: Any, changes: Mapping[str, str]) -> Optional[Broker]:
@@ -478,7 +476,7 @@ def apply_settings(config: Any, changes: Mapping[str, str]) -> Optional[Broker]:
     stays as it was. Returns the broker (None: no doorbell). DoorbellRefused / OSError."""
     unknown = set(changes) - set(SETTINGS)
     if unknown:
-        raise DoorbellRefused(f"Not a doorbell setting: {sorted(unknown)}", "unknown_setting")
+        raise DoorbellRefused(say("core.bell.unknown", names=sorted(unknown)), "unknown_setting")
     before = {key: _get(config, key, "") for key in changes}
 
     def restore() -> None:
@@ -489,9 +487,9 @@ def apply_settings(config: Any, changes: Mapping[str, str]) -> Optional[Broker]:
         for key, value in changes.items():
             if config.set(key, str(value or "").strip()) is False:   # the settings schema refused it
                 if key == "mqtt_topic_prefix":
-                    raise DoorbellRefused("The MQTT topic prefix is 1 to 32 characters: a-z, 0-9, _ and -.",
+                    raise DoorbellRefused(say("core.bell.prefix"),
                                           "bad_prefix")
-                raise DoorbellRefused(f"The setting {key} does not fit its rule.", "bad_setting")
+                raise DoorbellRefused(say("core.bell.rule", name=key), "bad_setting")
         broker = broker_of(config)
         if broker is not None:
             check_broker(broker, config)
@@ -501,7 +499,7 @@ def apply_settings(config: Any, changes: Mapping[str, str]) -> Optional[Broker]:
     save = getattr(config, "save_user_config", None)
     if callable(save) and not save():
         restore()
-        raise OSError("The settings could not be saved.")
+        raise OSError(say("core.bell.not_saved"))
     return broker
 
 

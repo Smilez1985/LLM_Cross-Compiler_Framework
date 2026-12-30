@@ -42,7 +42,7 @@ from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, To
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, Rate, ToolLimits
 from orchestrator.utils.lazy_imports import lazy_attributes
 from orchestrator.utils.atomic import remove_tree
-from orchestrator.utils.said import say
+from orchestrator.utils.said import joined, say
 
 PACK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
 # = Core/community_pack.TOPIC_PATTERN (the pack code loads on first use; tests/test_knowledge_order.py keeps them equal)
@@ -559,29 +559,24 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
             quarantine.put(key, prepared)
         m = prepared.manifest
         dest = label(cm, prepared.destination)
-        consequence = (f"Installs the {m.kind} pack {m.id} {m.version} from the signed community index (trust "
-                       f"{prepared.trust.value}) into {dest}.")
-        if m.kind == "target":
-            consequence += (" It adds build scripts and a Dockerfile to this computer; the image build runs with network "
-                            "access the first time the target is built.")
-        elif m.kind == "knowledge":
-            consequence += (" The knowledge base is saved as a snapshot first, so the import can be undone; its pages "
-                            "are added to the knowledge base and later reach AI models as reference data.")
-        facts = [Fact("Pack", f"{m.kind} {m.id} {m.version} by {m.author} (licence {m.license})", INDEX_TEXT),
-                 Fact("Trust", f"{prepared.trust.value} (signed index: "
-                               + ("reviewed and reproduced independently)" if prepared.trust.value == "verified"
-                                  else "reviewed)")),
-                 Fact("Download", f"{entry.size} bytes, sha256 {entry.sha256} (checked)"),
+        consequence = (say("ask.pack.installs", kind=m.kind, id=m.id, version=m.version, trust=prepared.trust.value,
+                           folder=dest))
+        if m.kind in ("target", "knowledge"):
+            consequence = joined([consequence, say(f"ask.pack.adds_{m.kind}")])
+        facts = [Fact("Pack", say("ask.pack.what", kind=m.kind, id=m.id, version=m.version, author=m.author,
+                                  licence=m.license), INDEX_TEXT),
+                 Fact("Trust", say("ask.pack.verified" if prepared.trust.value == "verified" else "ask.pack.reviewed",
+                                   trust=prepared.trust.value)),
+                 Fact("Download", say("ask.pack.download", size=entry.size, sha256=entry.sha256)),
                  Fact("Files", f"{len(m.files)} ({sum(f.size for f in m.files)} bytes)"),
                  Fact("Installs to", dest)]
         if prepared.target:
-            facts.append(Fact("Target", f"{prepared.target} (its pages are found under this target)"))
+            facts.append(Fact("Target", say("ask.pack.target", target=prepared.target)))
         elif prepared.topic:
-            facts.append(Fact("Topic", prepared.topic + (" (taken from the pack id: the pack was made before packs "
-                                                         "named their topic; installing confirms it)"
-                                                         if prepared.topic_from_id else "")))
+            facts.append(Fact("Topic", say("ask.pack.topic_from_id", topic=prepared.topic)
+                              if prepared.topic_from_id else prepared.topic))
         if room is not None:  # free space moves while a question waits: shown, never part of the decision
-            facts.append(Fact("Disk", f"knowledge snapshot taken first: {room.sentence()}", volatile=True))
+            facts.append(Fact("Disk", say("ask.disk_snapshot", disk=room.sentence()), volatile=True))
         model_warnings: tuple = ()
         if m.kind == "knowledge":   # its pages are embedded: the first import can download the models (next-fixes 119)
             from orchestrator.tools.tools_knowledge import embedding_download
@@ -599,9 +594,9 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
             from orchestrator.Core.community_pack import base_image_line, pack_base_images
             images = pack_base_images(Path(prepared.quarantine) / "pack")
             if not images:
-                facts.append(Fact("Base image", "no Dockerfile with a base image found in the pack"))
+                facts.append(Fact("Base image", say("ask.pack.no_base")))
             for file, image in images:
-                facts.append(Fact(f"Base image ({file})", base_image_line(image), PACK_TEXT))
+                facts.append(Fact(say("ask.numbered.base", file=file), base_image_line(image), PACK_TEXT))
         bound = {"kind": m.kind, "pack_id": m.id, "version": m.version, "sha256": prepared.provenance.pack_sha256,
                  "trust": prepared.trust.value, "base_images": [i for _, i in images], "size": int(entry.size),
                  "signing_key": getattr(state, "signer", "") or "",
@@ -761,7 +756,7 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
             if inp.target and cm._target_folder(inp.target) is None:
                 raise ToolError(f"Unknown target '{inp.target}'.", code="unknown_id",
                                 next="Call list_targets for the target ids, or give a topic instead.")
-            return None, "your own pages of the knowledge base"
+            return None, say("ask.export.own_pages")
         if not inp.source:
             raise ToolError(f"export_pack needs 'source' for kind {inp.kind}: "
                             + ("the target id (list_targets)." if inp.kind == "target" else
@@ -775,7 +770,7 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
             if read_provenance(folder) is not None:
                 raise ToolError(f"Target {folder.name} is a community pack of another author; it is shared already.",
                                 code="not_supported", next="Export a target of your own.")
-            return folder.name, f"target {folder.name}"
+            return folder.name, say("ask.export.target", name=folder.name)
         if not re.fullmatch(ARTIFACT_PATTERN, inp.source):
             raise ToolError(f"'{inp.source}' is not an artifact id (a_ and 16 hex characters).", code="invalid_value",
                             next="Call list_artifacts for the artifact ids.")
@@ -805,22 +800,16 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
                             code="missing_argument", next="Ask the person which author name the pack should carry.")
         source, named = export_source(cm, inp)
         licence = inp.license or ("NOASSERTION" if inp.kind == "knowledge" else "MIT")
-        consequence = (f"Creates a pack signed with your key {key} as author {author}: a {inp.kind} pack of {named}, "
-                       "written to the contributions folder (community/contributions) on this computer. Nothing is "
-                       "uploaded.")
-        facts = [Fact("Signed with", f"your community key {key}"), Fact("Author", author),
+        consequence = (say("ask.export.does", signer=key, author=author, kind=inp.kind, name=named))
+        facts = [Fact("Signed with", say("ask.export.key", signer=key)), Fact("Author", author),
                  Fact("Licence", licence),
-                 Fact("Privacy scrub", "home folders, network addresses, host and user names and secrets are removed "
-                                       "from every file; the result lists only how many lines changed per file")]
+                 Fact("Privacy scrub", say("ask.export.scrub"))]
         if inp.kind == "recipe":
             facts.append(Fact("Model licence", inp.model_license))
         if inp.kind == "knowledge":
             facts.append(Fact("Target" if inp.target else "Topic", inp.target or inp.topic or ""))
-            facts.append(Fact("Pages", "your own crawled pages; pages from installed knowledge packs are left out, and "
-                                       "every page keeps its source address"))
-            facts.append(Fact("Licences", "a page goes in with its full text only where its licence allows passing "
-                                          "it on (with the attribution it requires); every other page only as its "
-                                          "address and short facts; the result counts both"))
+            facts.append(Fact("Pages", say("ask.export.pages")))
+            facts.append(Fact("Licences", say("ask.export.licences")))
         if inp.kind in ("knowledge", "target"):
             facts.append(Fact("Licence texts", "pages carried in full under a licence that asks for its text or "
                                                "permission notice (MIT, BSD, ISC, Apache-2.0, MPL-2.0, CC BY, CC BY-SA) "
@@ -897,8 +886,7 @@ def register_community_tools(registry: ToolRegistry, framework, jobs) -> ToolReg
         import notes, the excerpts only this pack holds) and decides; an AI's request only moves to the trash."""
         plan = uninstall_plan(inp)
         what = plan.items[0].what
-        return CallFacts(consequence=f"Uninstalls the {inp.kind} pack {inp.pack_id}: its folder and import notes go to "
-                                     "the trash (the person can restore them there).",
+        return CallFacts(consequence=say("ask.pack.uninstalls", kind=inp.kind, id=inp.pack_id),
                          facts=(Fact("Pack", f"{inp.kind} {inp.pack_id}"), Fact("What goes", _no_paths(what)),
                                 Fact("Items", str(len(plan.items)))),
                          bound={"kind": inp.kind, "pack_id": inp.pack_id, "plan_sha256": plan.sha256()},

@@ -32,18 +32,20 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from orchestrator.tools.confirmation import MAX_FRAMEWORK, visible
-from orchestrator.tools.grants import DECLINED_COOLDOWN, DURATION_LABELS, GrantOffer
+from orchestrator.tools.confirmation import MAX_FRAMEWORK, asked_text, in_window, shown_in, title_text, visible
+from orchestrator.tools.grants import DECLINED_COOLDOWN, GrantOffer, offer_summary, offer_warning
 from orchestrator.tools.registry import caller_label
 from orchestrator.tools.signing import SIGNATURE_FIELD, SignatureError, sign, verify
 from orchestrator.utils.helpers import redact_secrets
+from orchestrator.utils.localization import current_language
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import in_language, joined, say
 
 APPROVAL_TTL = 15 * 60          # seconds a pending approval waits for the person
 MAX_PENDING_PER_CALLER = 5      # open approvals one client may have at a time (design 6.5)
@@ -87,18 +89,28 @@ def actor_label(actor: str) -> str:
     """Who acted, as the start of a sentence a person reads ("The client with the MCP token 'laptop'"), never the raw
     caller id."""
     if actor == "mcp":
-        return "A local stdio client"
+        return say("ask.actor.stdio")
     if actor.startswith("mcp:"):
-        return f"The client with the MCP token '{actor[4:]}'"
+        return say("ask.actor.token", name=actor[4:])
     return caller_label(actor)
 
 
-def tool_title(registry: Any, name: str) -> str:
-    """A tool's title as the person knows it from the windows (its name when the tool is not registered)."""
+def tool_title(registry: Any, name: str, lang: Optional[str] = "en") -> str:
+    """A tool's title as the person knows it from the windows (its name when the tool is not registered); `lang`:
+    English for the command line, None for a window's language."""
     try:
-        return registry.get(name).title
+        return title_text(name, registry.get(name).title, lang)
     except Exception:
         return name
+
+
+def question_head(ctx: Any, lang: str = "en") -> str:
+    """The first lines of a question in the approvals window: the caller class and the client's own name."""
+    from orchestrator.tools.registry import caller_label
+    client = visible(ctx.client) if getattr(ctx, "client", "") else say("ask.frame.unnamed")
+    head = joined([say("ask.frame.shared" if ctx.actor == "mcp" else "ask.frame.caller", who=caller_label(ctx.actor)),
+                   say("ask.frame.client", name=client)], by="line")
+    return in_language(head, lang) + "\n"
 
 
 class ApprovalRecord(BaseModel):
@@ -113,6 +125,9 @@ class ApprovalRecord(BaseModel):
     args_sha256: str = Field(pattern=_SHA256)
     question: str = Field(max_length=MAX_FRAMEWORK + 2000)
     question_sha256: str = Field(pattern=_SHA256)
+    # The same question in the other languages of the windows (language -> text), made with it by the process that
+    # holds the call; the hash, the audit log and the person's answer stay bound to `question`.
+    shown: Dict[str, Annotated[str, Field(max_length=2 * MAX_FRAMEWORK)]] = Field(default_factory=dict)
     # A new random value each time the holding process puts the question to the person (also when it asks the same
     # text again): a yes counts only for the asking the holder knows now, never for an earlier one brought back by an
     # older copy of the file. "" for a request to stop asking and for records of earlier versions (never run).
@@ -131,6 +146,10 @@ class ApprovalRecord(BaseModel):
     note: str = Field(default="", max_length=500)
     grant: Optional[GrantOffer] = None              # "do not ask again" the window may offer, from framework facts
     choice: Optional[Dict[str, str]] = None         # the width and duration the person chose for it
+
+    def text(self, lang: Optional[str] = None) -> str:
+        """The question in `lang` (None: the windows' language), in English when there is no such text."""
+        return self.shown.get(lang or current_language()) or self.question
 
     @property
     def caller_class(self) -> str:
@@ -396,11 +415,13 @@ def apply_decision(registry: Any, record: ApprovalRecord, actor: str) -> None:
         registry.create_grant(record.grant, record.choice["width"], record.choice["duration"], actor, actor)
 
 
-def offer_text(offer: GrantOffer) -> str:
+def offer_text(offer: GrantOffer, lang: str = "en") -> str:
     """The scopes and durations an offer allows, and its warning, as the window shows them."""
-    lines = ["Do not ask again for:"] + [f"  - {summary}" for summary in offer.summaries.values()]
-    lines.append("For how long: " + "; ".join(DURATION_LABELS[d] for d in offer.durations))
-    return "\n".join(lines) + "\n\n" + offer.warning
+    lines = [in_language(say("ask.frame.not_again"), lang)] + [f"  - {offer_summary(offer, w, lang)}"
+                                                               for w in offer.summaries]
+    durations = joined([say(f"appr.duration.{d}") for d in offer.durations], by="semicolon")
+    lines.append(in_language(say("ask.frame.how_long", durations=durations), lang))
+    return "\n".join(lines) + "\n\n" + offer_warning(offer, lang)
 
 
 def audit_decision(registry: Any, record: ApprovalRecord, actor: str) -> None:
@@ -461,10 +482,8 @@ class ApprovalService:
         self-reported, then the registry's question (confirmation text v2: the consequence and the facts the tool
         looked up, who asks, every argument with its speaking name and the repaired values marked), up to 16,000
         characters (CallTooLong otherwise)."""
-        client = visible(ctx.client) if getattr(ctx, "client", "") else "unnamed client"
-        shared = " (they share one set of permissions)" if ctx.actor == "mcp" else ""
-        header = f"Caller: {caller_label(ctx.actor)}{shared}\nClient: {client} (self-reported)\n"
-        return header + self.registry.question_text(spec, inp.model_dump(mode="json"), ctx, facts, MAX_FRAMEWORK)
+        text = self.registry.question_text(spec, inp.model_dump(mode="json"), ctx, facts, MAX_FRAMEWORK)
+        return asked_text(lambda lang: question_head(ctx, lang) + in_window(text, lang))
 
     # --- requests ------------------------------------------------------------------------------------------------
 
@@ -514,8 +533,9 @@ class ApprovalService:
             asking = secrets.token_hex(8)
             self.store.add(ApprovalRecord(id=approval_id, caller=ctx.actor, client=str(ctx.client or "")[:400],
                                           tool=spec.name, title=spec.title[:200], args_sha256=key[2],
-                                          question=question, question_sha256=digest, asking=asking, created=_iso(now),
-                                          expires=_iso(expires), state="pending", job_id=job.job_id,
+                                          question=question, question_sha256=digest, shown=shown_in(question),
+                                          asking=asking, created=_iso(now), expires=_iso(expires),
+                                          state="pending", job_id=job.job_id,
                                           pid=os.getpid(), owner=str(ctx.owner)[:120], grant=offer))
             self.registry.asked(ctx)  # a pending approval counts toward the questions per hour
         except BaseException:
@@ -580,11 +600,9 @@ class ApprovalService:
                 return None  # the person said no to this scope less than 24 hours ago
         if self.registry.questions_full(ctx) is not None:
             return None  # this client asked the person enough this hour
-        client = visible(ctx.client) if getattr(ctx, "client", "") else "unnamed client"
-        shared = " (they share one set of permissions)" if ctx.actor == "mcp" else ""
-        question = (f"Caller: {caller_label(ctx.actor)}{shared}\nClient: {client} (self-reported)\n"
-                    f"This AI client asks the framework to stop asking you before '{spec.title}' calls like the one "
-                    "you just confirmed in it.\n\n" + offer_text(offer))
+        question = asked_text(lambda lang: question_head(ctx, lang) + in_language(
+            say("ask.frame.stop_asking", title=title_text(spec.name, spec.title, lang)), lang)
+            + "\n\n" + offer_text(offer, lang))
         approval_id = f"ap_{secrets.token_hex(8)}"
         digest = question_sha256(question)
         self.registry._audit(ctx, spec, self.registry.decide(spec, inp, ctx), "confirmation_requested", {},
@@ -593,7 +611,7 @@ class ApprovalService:
         self.registry.asked(ctx)
         record = ApprovalRecord(id=approval_id, caller=ctx.actor, client=str(ctx.client or "")[:400], tool=spec.name,
                                 title=spec.title[:200], args_sha256=arguments_sha256({}), question=question,
-                                question_sha256=digest, created=_iso(now),
+                                question_sha256=digest, shown=shown_in(question), created=_iso(now),
                                 expires=_iso(now + timedelta(seconds=self.ttl)), state="pending",
                                 kind="grant_request", pid=os.getpid(), owner=str(ctx.owner)[:120], grant=offer)
         self.store.add(record)

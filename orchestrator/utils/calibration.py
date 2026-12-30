@@ -11,6 +11,8 @@ import hashlib
 from pathlib import Path
 from typing import Dict, List
 
+from orchestrator.utils.said import said_of, say
+
 DATA_DIR = Path(__file__).resolve().parents[2] / "data" / "calibration"
 
 # Text sha256 of each decompressed set (see data/calibration/README.md for the provenance).
@@ -34,14 +36,14 @@ class CalibrationDataError(RuntimeError):
 def load_set(name: str) -> str:
     expected = CALIBRATION_SETS.get(name)
     if expected is None:
-        raise CalibrationDataError(f"Unknown calibration set '{name}' (known: {', '.join(CALIBRATION_SETS)}).")
+        raise CalibrationDataError(say("core.calib.unknown", name=name, known=', '.join(CALIBRATION_SETS)))
     path = DATA_DIR / f"calibration_{name}.txt.gz"
     try:
         data = gzip.decompress(path.read_bytes())
     except (OSError, EOFError) as e:
-        raise CalibrationDataError(f"Calibration set '{name}' cannot be read ({path}): {e}") from e
+        raise CalibrationDataError(say("core.calib.unreadable", name=name, path=path, why=said_of(e))) from e
     if hashlib.sha256(data).hexdigest() != expected:
-        raise CalibrationDataError(f"Calibration set '{name}' does not match its checksum; refusing to use it.")
+        raise CalibrationDataError(say("core.calib.checksum", name=name))
     return data.decode("utf-8")
 
 
@@ -64,7 +66,7 @@ def build_calibration_text(language: str = "mixed") -> str:
     first chunks (--chunks), so every set must appear from the start."""
     names = LANGUAGE_MIXES.get(language)
     if names is None:
-        raise CalibrationDataError(f"Unknown calibration language '{language}' (choose {', '.join(LANGUAGE_MIXES)}).")
+        raise CalibrationDataError(say("core.calib.language", language=language, known=', '.join(LANGUAGE_MIXES)))
     sources = [_blocks(load_set(name)) for name in names]
     out = []
     for i in range(max(len(s) for s in sources)):

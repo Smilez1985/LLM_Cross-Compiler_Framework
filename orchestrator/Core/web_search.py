@@ -30,6 +30,8 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Tuple, get_args
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
+from orchestrator.utils.said import said_of, say
+
 WAYS = ("searxng", "api", "html")
 DEFAULT_URL = "http://127.0.0.1:8888"
 DEFAULT_COUNT = 10
@@ -55,10 +57,9 @@ SECRET_IN_QUERY = re.compile(r"(?:\bsk-[A-Za-z0-9_-]{16,}|\bgh[pousr]_[A-Za-z0-9
                              r"\bxox[abpr]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY|\beyJ[A-Za-z0-9_-]{15,}\.)")
 
 # Messages, in plain words (the tool, the CLI and the window show them as they are).
-OFF = "The web search is off: no way is turned on (setting web_search_ways)."
-NO_KEY = "no key is saved for it (Secrets window: {name})"
-JSON_OFF = ("this SearXNG instance does not allow the format json: its settings.yml needs "
-            "'search: formats' with html and json (most public instances do not allow it)")
+OFF = say("core.web.off")
+NO_KEY = "core.web.no_key"        # text keys (utils/said.py)
+JSON_OFF = "core.web.json_off"
 
 
 class SearchRefused(ValueError):
@@ -309,18 +310,16 @@ def prepare_query(query: str, level: str = "STRICT") -> str:
     from orchestrator.llm.privacy import sanitize_for_cloud
     text = re.sub(r"\s+", " ", str(query or "")).strip()
     if not text:
-        raise SearchRefused("There is nothing to search for: the query is empty.")
+        raise SearchRefused(say("core.web.empty"))
     if len(text) > QUERY_MAX:
-        raise SearchRefused(f"The query is longer than {QUERY_MAX} characters; shorten it to the question itself.")
+        raise SearchRefused(say("core.web.long", max=QUERY_MAX))
     clean, _ = sanitize_for_cloud(text, level)
     # the original too: the filter swaps a path for a placeholder, and a search for a placeholder finds nothing
     if any(p.search(t) for p in (PATH_IN_QUERY, SECRET_IN_QUERY) for t in (text, clean)):
-        raise SearchRefused("The query holds a path of this computer or a secret and is not sent anywhere; ask the "
-                            "question without it.")
+        raise SearchRefused(say("core.web.private"))
     clean = re.sub(r"\s+", " ", PLACEHOLDER.sub("", clean)).strip()   # a search for a placeholder finds nothing
     if not clean:
-        raise SearchRefused("Nothing is left of the query once what must not leave this computer is taken out; ask the "
-                            "question in other words.")
+        raise SearchRefused(say("core.web.nothing_left"))
     return clean
 
 
@@ -346,7 +345,7 @@ def default_fetch(request: Request, config: Any = None, timeout: float = TIME_LI
         raw = answer.raw.read(MAX_BODY + 1, decode_content=True)
         answer.close()
     except requests.RequestException as e:
-        raise WayError(f"the request failed ({type(e).__name__})") from None
+        raise WayError(say("core.web.request_failed", error=type(e).__name__)) from None
     finally:
         session.close()
     return Response(answer.status_code, raw[:MAX_BODY].decode(answer.encoding or "utf-8", errors="replace"))
@@ -354,14 +353,14 @@ def default_fetch(request: Request, config: Any = None, timeout: float = TIME_LI
 
 def _http_problem(status: int, searxng: bool = False) -> str:
     if searxng and status in (403, 400):
-        return JSON_OFF
+        return say(JSON_OFF)
     if status in (401, 403):
-        return "the provider refused the key (check it in the Secrets window)"
+        return say("core.web.key_refused")
     if status == 402:
-        return "the provider's allowance is used up or the account needs payment"
+        return say("core.web.allowance")
     if status == 429:
-        return "the provider's rate limit is reached; try again later"
-    return f"the service answered with HTTP {status}"
+        return say("core.web.rate")
+    return say("core.web.http", status=status)
 
 
 # --- the search -------------------------------------------------------------------------------------------------
@@ -432,8 +431,7 @@ class WebSearch:
             elif way == "api":
                 names = self.providers()
                 if not names:
-                    reports.append(WayReport("api", "skipped", reason="no provider is listed (setting "
-                                                                      "web_search_apis)"))
+                    reports.append(WayReport("api", "skipped", reason=say("core.web.no_provider")))
                 for name in names:
                     problem = self._provider_problem(PROVIDERS[name])
                     if problem:
@@ -470,23 +468,24 @@ class WebSearch:
                     rows = future.result()
                 except (WayError, SearchRefused) as e:
                     reports.append(WayReport(way, "refused" if isinstance(e, SearchRefused) else "failed",
-                                             reason=str(e)))
+                                             reason=said_of(e)))
                 except Exception as e:  # noqa: BLE001 - one way breaking never stops the others
-                    reports.append(WayReport(way, "failed", reason=f"unexpected error ({type(e).__name__})"))
+                    reports.append(WayReport(way, "failed", reason=say("core.web.unexpected", error=type(e).__name__)))
                 else:
                     found.append((way, rows))
                     reports.append(WayReport(way, "ok"))
             for future in pending:
-                reports.append(WayReport(futures[future][0], "failed", reason=f"no answer within {limit:g} seconds"))
+                reports.append(WayReport(futures[future][0], "failed", reason=say("core.web.no_answer",
+                                                                                  seconds=f"{limit:g}")))
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         return found, reports
 
     def _provider_problem(self, provider: Provider) -> str:
         if self.offline():
-            return "offline mode reaches no search API"
+            return say("core.web.offline_api")
         if not self.has_secret(provider.secret):
-            return NO_KEY.format(name=provider.secret)
+            return say(NO_KEY, name=provider.secret)
         for key in provider.needs:
             if not str(self._setting(key, "") or "").strip():
                 return f"the setting {key} is missing"
@@ -495,7 +494,7 @@ class WebSearch:
     def _searxng(self, query: str, count: int) -> List[Tuple[str, str, str]]:
         base = self.address()
         if not re.match(r"^https?://[^\s/]+", base, re.I):
-            raise WayError("the SearXNG address must start with http:// or https:// (setting web_search_url)")
+            raise WayError(say("core.web.searxng_scheme"))
         if self.offline():
             reach = self._reach
             if reach is None:
@@ -517,7 +516,7 @@ class WebSearch:
             raise WayError(_http_problem(response.status, searxng=True))
         data = response.json()
         if data is None:
-            raise WayError("the instance did not answer with json (its settings.yml needs 'search: formats' with json)")
+            raise WayError(say("core.web.searxng_json"))
         return parse_searxng(data)[:count]
 
     def _is_local(self, base: str) -> bool:
@@ -543,20 +542,20 @@ class WebSearch:
             key = (self.secret_of(provider.secret) or "").strip()
             response = self.fetch(provider.build(query, count, key, extra))
         if response.status != 200:
-            raise WayError(f"{provider.label}: {_http_problem(response.status)}")
+            raise WayError(say("core.web.at", where=provider.label, why=_http_problem(response.status)))
         data = response.json()
         if data is None:
-            raise WayError(f"{provider.label}: the answer was not json")
+            raise WayError(say("core.web.not_json", name=provider.label))
         return provider.parse(data)[:count]
 
     def _html(self, query: str) -> List[Tuple[str, str, str]]:
         if self.offline():
-            raise SearchRefused("offline mode reaches no search page")
+            raise SearchRefused(say("core.web.offline"))
         if not self._robots_allow("https://html.duckduckgo.com/html/"):
-            raise SearchRefused("the search page's robots.txt does not allow it; nothing was asked")
+            raise SearchRefused(say("core.web.robots"))
         response = self.fetch(Request("GET", "https://html.duckduckgo.com/html/", params={"q": query}))
         if response.status != 200:
-            raise WayError(f"the search page: {_http_problem(response.status)}")
+            raise WayError(say("core.web.page", why=_http_problem(response.status)))
         return parse_duckduckgo(response.text)
 
     def _robots_allow(self, url: str) -> bool:
@@ -638,15 +637,15 @@ def send_through_service(manager: Any, provider: Provider, request: Request) -> 
         headers["Content-Type"] = "application/json"
 
     def never(*_args: Any) -> Any:   # the own vault's path is not this one
-        raise WayError("the key is kept in the store service")
+        raise WayError(say("core.web.key_in_service"))
     try:
         sent = send(manager, provider.secret, request.method, url, request=never, headers=headers, body=body,
                     put={"header": provider.put[0], "prefix": provider.put[1]}, seconds=TIME_LIMIT,
                     limit=MAX_BODY + 1)
     except SendFailed as e:
-        raise WayError(f"the request through the store service failed ({e})") from None
+        raise WayError(say("core.web.service_failed", why=said_of(e))) from None
     if sent is None:
-        raise WayError(NO_KEY.format(name=provider.secret))
+        raise WayError(say(NO_KEY, name=provider.secret))
     return Response(sent.status, sent.body[:MAX_BODY].decode("utf-8", errors="replace"))
 
 
@@ -657,7 +656,7 @@ def _names(value: Any, allowed: Sequence[str], what: str) -> List[str]:
         return []
     unknown = [w for w in words if w not in allowed]
     if unknown:
-        raise ValueError(f"{what} {', '.join(unknown)} is not known; one of {', '.join(allowed)}, or off.")
+        raise ValueError(say("core.web.unknown", what=what, names=', '.join(unknown), known=', '.join(allowed)))
     return [a for a in allowed if a in words]
 
 
@@ -669,27 +668,27 @@ def configure(config: Any, *, ways: Any = None, apis: Any = None, address: Optio
     for this run). The person's alone: no tool of an AI calls it."""
     changes: Dict[str, Any] = {}
     if ways is not None:
-        changes["web_search_ways"] = _names(ways, WAYS, "The way")
+        changes["web_search_ways"] = _names(ways, WAYS, say("core.web.the_way"))
     if apis is not None:
-        changes["web_search_apis"] = _names(apis, tuple(PROVIDERS), "The provider")
+        changes["web_search_apis"] = _names(apis, tuple(PROVIDERS), say("core.web.the_provider"))
     if address is not None:
         text = str(address).strip().rstrip("/")
         if not re.match(r"^https?://[^\s/]+\S*$", text):
-            raise ValueError("The SearXNG address starts with http:// or https://, e.g. http://127.0.0.1:8888.")
+            raise ValueError(say("core.web.address"))
         changes["web_search_url"] = text
     if zone is not None:
         text = str(zone).strip()
         if len(text) > 100 or re.search(r"\s", text):
-            raise ValueError("The Bright Data zone is one word (the name of the zone in your account).")
+            raise ValueError(say("core.web.zone"))
         changes["web_search_brightdata_zone"] = text
     if engine is not None:
         word = str(engine).strip().lower()
         if word not in ENGINES + ("", "none"):
-            raise ValueError(f"The search engine way is own or container, not '{engine}'.")
+            raise ValueError(say("core.web.engine_way", way=engine))
         changes["web_search_engine"] = "" if word == "none" else word
     for key, value in changes.items():
         if config.set(key, value) is False:
-            raise ValueError(f"{key} cannot be '{value}'.")
+            raise ValueError(say("core.set.cannot", name=key, value=value))
     saver = getattr(config, "save_user_config", None)
     return bool(saver()) if save and changes and callable(saver) else True
 

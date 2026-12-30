@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from orchestrator.rag.private import private_label
+from orchestrator.utils.said import say
 
 MIB = 1024 * 1024
 MAX_BYTES = {"html": 8 * MIB, "pdf": 64 * MIB}    # the crawler's limits for a page and a PDF
@@ -58,16 +59,15 @@ def pdf_text(data: bytes) -> "tuple[str, str]":
     try:
         from pypdf import PdfReader
     except ImportError:
-        raise PrivatePageError("PDF support (the package pypdf) is not installed.") from None
+        raise PrivatePageError(say("core.page.no_pypdf")) from None
     try:
         reader = PdfReader(BytesIO(data))
         text = "".join(extracted + "\n" for page in reader.pages if (extracted := page.extract_text()))
         info = getattr(reader.metadata, "title", None) if reader.metadata else None
     except Exception as e:  # noqa: BLE001 - pypdf raises many kinds; the person gets one plain sentence
-        raise PrivatePageError(f"The PDF cannot be read ({type(e).__name__}).") from None
+        raise PrivatePageError(say("core.page.pdf", error=type(e).__name__)) from None
     if not text.strip():
-        raise PrivatePageError("The PDF holds no text (a scanned page has none); save the page as HTML, or as a PDF "
-                               "that keeps its text, instead.")
+        raise PrivatePageError(say("core.page.pdf_empty"))
     return text, info.strip() if isinstance(info, str) else ""
 
 
@@ -77,26 +77,26 @@ def read_saved_page(path: Any) -> SavedPage:
     file = Path(str(path)).expanduser()
     try:
         if file.is_symlink():
-            raise PrivatePageError("A link is not read; give the file itself.")
+            raise PrivatePageError(say("core.page.link"))
         if not file.is_file():
-            raise PrivatePageError("There is no such file." if not file.exists() else "That is a folder, not a file.")
+            raise PrivatePageError(say("core.page.missing" if not file.exists() else "core.page.folder"))
         suffix = file.suffix.lower()
         if suffix not in SUFFIXES:
-            raise PrivatePageError("Only a PDF or an HTML page can be added (.pdf, .html, .htm).")
+            raise PrivatePageError(say("core.page.kind"))
         kind = "pdf" if suffix == ".pdf" else "html"
         size = file.stat().st_size
         if size > MAX_BYTES[kind]:
-            raise PrivatePageError(f"The file is larger than the {MAX_BYTES[kind] // MIB} MiB a saved "
-                                   f"{'PDF' if kind == 'pdf' else 'page'} may have.")
+            raise PrivatePageError(say("core.page.large_pdf" if kind == "pdf" else "core.page.large",
+                                       mib=MAX_BYTES[kind] // MIB))
         data = file.read_bytes()
     except OSError as e:
-        raise PrivatePageError(f"The file cannot be read ({type(e).__name__}).") from None
+        raise PrivatePageError(say("core.page.unreadable", error=type(e).__name__)) from None
     if kind == "pdf":
         text, title = pdf_text(data)
         return SavedPage("pdf", text, title, file.name)
     text = data.decode("utf-8", errors="replace")
     if not text.strip():
-        raise PrivatePageError("The file holds no text.")
+        raise PrivatePageError(say("core.page.empty"))
     title = ""
     from orchestrator.rag.html_text import is_html_document, page_markdown
     if is_html_document(text):
@@ -110,7 +110,7 @@ def label_for(address: str, name: str) -> str:
     address = str(address or "").strip()
     if address:
         if not host_of(address):
-            raise PrivatePageError("The address must be a public https address (https://...).")
+            raise PrivatePageError(say("core.page.address"))
         return private_label(address)
     return private_label(name)
 
@@ -126,7 +126,7 @@ def add_private_page(rag: Any, path: Any, address: str = "", title: str = "") ->
         metadata["title"] = shown
     stored = rag.ingest_document(label, page.text, metadata, replace=True, outside=True, private=True)
     if not stored:
-        raise PrivatePageError(str(getattr(rag, "last_error", "") or "The page holds no text to store."))
+        raise PrivatePageError(getattr(rag, "last_error", "") or say("core.page.nothing"))
     return PrivateResult(source=label, kind=page.kind, title=shown)
 
 
@@ -137,16 +137,14 @@ def cannot_crawl_note(address: str, reason: str) -> str:
             "a PDF or as HTML and add the file: it stays private on this computer and is never shared.")
 
 
-REFUSED_HOW = ("Pages that were left out are never fetched or worked around: open their addresses yourself. To keep one "
-               "in the knowledge base, save it as a PDF or as HTML and add the file with knowledge add-private or in the "
-               "Knowledge Sources window: it stays private on this computer and is never shared.")
+REFUSED_HOW = "core.page.left_out"   # text key (utils/said.py)
 
 
 def refused_hint(skipped: Any) -> str:
     """The sentence a crawl's result adds when pages were left out (skipped for a reason such as robots.txt, an
     opt-out, a login or an error): the addresses are in the list next to it, this says what the person can do. Empty
     when nothing was left out."""
-    return REFUSED_HOW if skipped else ""
+    return say(REFUSED_HOW) if skipped else ""
 
 
 __all__ = ["PrivatePageError", "PrivateResult", "REFUSED_HOW", "SavedPage", "add_private_page", "cannot_crawl_note",

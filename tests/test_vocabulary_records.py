@@ -336,6 +336,8 @@ def test_text_modules_are_merged_and_never_replace_a_key(monkeypatch):
                                              "orchestrator.utils.l10n_profile", "orchestrator.utils.l10n_save",
                                              "orchestrator.utils.l10n_build_checks",
                                              "orchestrator.utils.l10n_build_service",
+                                             "orchestrator.utils.l10n_tool_question",
+                                             "orchestrator.utils.l10n_core",
                                              "orchestrator.utils.l10n_module_fields",
                                              "orchestrator.utils.l10n_module",
                                              "orchestrator.utils.l10n_outside",

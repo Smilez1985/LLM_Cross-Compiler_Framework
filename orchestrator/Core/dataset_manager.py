@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import say
 
 PERPLEXITY = "llama-perplexity"
 PPL_TIMEOUT = 3600
@@ -46,6 +47,8 @@ _RE_BUILDER_IMAGE = re.compile(r"^llm-framework/llama-builder:[a-z0-9][a-z0-9._-
 
 # (argv, timeout, cwd, env) -> (returncode, stdout, stderr); -1 when it could not start or ran out of time.
 Runner = Callable[[Sequence[str], float, str, Mapping[str, str]], Tuple[int, str, str]]
+
+CONTAINER_BUILD = "llm-cli ditto runtime install --placement container"   # builds what the sandbox runs
 
 
 class PerplexityError(RuntimeError):
@@ -69,14 +72,13 @@ def parse_perplexity(output: str) -> float:
         return float(match.group(1))
     short = _RE_TOO_SHORT.search(output or "")
     if short:
-        raise PerplexityError(f"the text is too short for this context: llama-perplexity needs at least "
-                              f"{short.group(1)} tokens; use a longer text or a smaller context")
-    raise PerplexityError("llama-perplexity printed no final estimate")
+        raise PerplexityError(say("core.ppl.short", tokens=short.group(1)))
+    raise PerplexityError(say("core.ppl.no_estimate"))
 
 
 def _tail(text: str, limit: int = 400) -> str:
     clean = " ".join("".join(ch if ch.isprintable() else " " for ch in (text or "")).split())
-    return clean[-limit:] if clean else "no output"
+    return clean[-limit:] if clean else say("core.ppl.no_output")
 
 
 def default_runner(argv: Sequence[str], timeout: float, cwd: str, env: Mapping[str, str]) -> Tuple[int, str, str]:
@@ -163,10 +165,9 @@ class DatasetManager:
         if found is not None:
             return found
         if sandbox:
-            raise PerplexityError("The Docker sandbox runs a llama.cpp build made in the framework's builder container, "
-                                  "and there is none: llm-cli ditto runtime install --placement container")
-        raise PerplexityError("There is no self-built llama-perplexity on this machine: llm-cli ditto runtime install "
-                              "builds it together with the server (or import a build: llm-cli ditto runtime import)")
+            raise PerplexityError(say("core.ppl.no_container_build", command=CONTAINER_BUILD))
+        raise PerplexityError(say("core.ppl.no_build", command="llm-cli ditto runtime install",
+                                  importing="llm-cli ditto runtime import"))
 
     # --- the perplexity check ---
     def measure_perplexity(self, model_path: Path, dataset_path: Path, context_length: int = 512, *,
@@ -182,15 +183,15 @@ class DatasetManager:
         model = Path(model_path)
         text = Path(dataset_path)
         if not model.is_file() or model.is_symlink() or model.suffix.lower() != ".gguf":
-            raise PerplexityError(f"{model.name} is not a GGUF model file")
+            raise PerplexityError(say("core.ppl.no_gguf", name=model.name))
         if not text.is_file():
-            raise PerplexityError(f"the text file {text.name} does not exist")
+            raise PerplexityError(say("core.ppl.no_text", name=text.name))
         ctx = int(context_length)
         if not 64 <= ctx <= 32768:
-            raise PerplexityError("the context length must be between 64 and 32768 tokens")
+            raise PerplexityError(say("core.ppl.context"))
         chunks = int(chunks)
         if not 1 <= chunks <= 256:
-            raise PerplexityError("the number of chunks must be between 1 and 256")
+            raise PerplexityError(say("core.ppl.chunks"))
         digest = _sha256(model)
         trusted = digest in self.trusted_sha256()
         sandbox = sandbox or not trusted  # a model built for a board is never measured natively here
@@ -216,7 +217,7 @@ class DatasetManager:
             home.mkdir()
             rc, out, err = self._runner(argv, PPL_TIMEOUT, tmp, cleared_env(home))
         if rc != 0:
-            raise PerplexityError(f"llama-perplexity failed (exit {rc}): {_tail(err or out)}")
+            raise PerplexityError(say("core.ppl.failed", code=rc, output=_tail(err or out)))
         return err + "\n" + out
 
     def _run_sandbox(self, build: Any, model: Path, text: Path, ctx: int, chunks: int = CHUNKS) -> str:
@@ -226,14 +227,13 @@ class DatasetManager:
         engine = self._engine or DockerEngine()
         reason = engine.unavailable()
         if reason:
-            raise PerplexityError(f"the Docker sandbox is not available: {reason}")
+            raise PerplexityError(say("core.ppl.no_sandbox", why=reason))
         image = str(build.manifest.get("builder_image") or "")
         # The manifest of an imported build comes from another machine: only the tag form the executor gives its own
         # builder images (executor.builder_image_tag) is accepted, and only when that image exists here.
         if not _RE_BUILDER_IMAGE.fullmatch(image) or not engine.image_exists(image):
-            raise PerplexityError(f"the builder image of build {build.build_id[:16]} is not on this machine (images "
-                                  "are built locally, never pulled): build the runtime in the container again, "
-                                  "llm-cli ditto runtime install --placement container")
+            raise PerplexityError(say("core.ppl.no_image", build=build.build_id[:16],
+                                      command=CONTAINER_BUILD))
         command = ["/opt/llama/bin/llama-perplexity", "-m", "/models/model.gguf", "-f", "/data/text.txt",
                    "-c", str(ctx), "--chunks", str(chunks)]
         check_command(command)
@@ -251,7 +251,7 @@ class DatasetManager:
             except OSError:
                 output = ""
         if rc != 0:
-            raise PerplexityError(f"llama-perplexity failed in the sandbox (exit {rc}): {_tail(output)}")
+            raise PerplexityError(say("core.ppl.sandbox_failed", code=rc, output=_tail(output)))
         return output
 
     def compare_quantizations(self, base_model: Optional[Path], quant_models: List[Path], dataset: Path, *,

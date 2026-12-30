@@ -242,10 +242,8 @@ def build_fields(service) -> dict:
 JOB_EXAMPLE = {"job_id": "job_0123456789abcdef"}
 
 # What approving a healing strategy does, in plain words (the question's first line).
-HEALING_CONSEQUENCES = {
-    "config_adjustment": "Sets the framework setting build_jobs to 1 (fewer parallel compile jobs for image builds), "
-                         "then retries build request {rid} once.",
-    "retry_build": "Retries build request {rid} once, without changes.",
+HEALING_CONSEQUENCES = {   # strategy -> text key (utils/said.py)
+    "config_adjustment": "ask.heal.config", "retry_build": "ask.heal.retry",
 }
 # Strategies asked even when the tool is allowed. None is left: no automatic strategy deletes anything (round 5 f); a
 # full Docker disk (docker_prune) is a manual step that points to the person's one deletion path for Docker images
@@ -263,18 +261,18 @@ def healing_facts(service, request_id: str, approve: bool) -> CallFacts:
     # The build by its speaking name too: the first line is what the person reads first (DESIGN round 4 item 1).
     named = f"{request_id} ({proposal['request']})" if proposal.get("request") else request_id
     if approve:
-        consequence = HEALING_CONSEQUENCES.get(strategy, "Applies the proposed fix and retries build request {rid} "
-                                                         "once.").format(rid=named)
+        consequence = say(HEALING_CONSEQUENCES.get(strategy, "ask.heal.other"), rid=named)
     else:
-        consequence = f"Dismisses the self-healing proposal of build request {named}; the failed build is not retried."
-    source = "written by an AI" if proposal["ai_generated"] else "from the build log analysis"
+        consequence = say("ask.heal.dismiss", rid=named)
+    source = say("ask.from.ai" if proposal["ai_generated"] else "ask.from.log_analysis")
     facts = []
     if proposal.get("request"):
         facts.append(Fact("Build request", f"{request_id}: {proposal['request']}"))
     facts += [Fact("Proposal", proposal["summary"], source), Fact("Cause", proposal["root_cause"], source),
               Fact("Fix or manual step", proposal["fix"], source),
-              Fact("Strategy", strategy + (" (destructive: deletes data)" if strategy in DESTRUCTIVE_STRATEGIES else "")
-                   + ("" if proposal["automatic"] else " (a manual step: the framework cannot apply it)"))]
+              Fact("Strategy", say("ask.heal.destructive" if strategy in DESTRUCTIVE_STRATEGIES else
+                                   "ask.heal.automatic" if proposal["automatic"] else "ask.heal.manual",
+                                   strategy=strategy))]
     destructive = approve and strategy in DESTRUCTIVE_STRATEGIES
     return CallFacts(consequence=consequence, facts=tuple(facts),
                      bound={"request_id": request_id, "approve": approve, "proposal": proposal["fingerprint"]},
@@ -559,6 +557,7 @@ def register_framework_tools(registry: ToolRegistry, framework) -> ToolRegistry:
 # the old names stay here (build_tool_registry reads the key through _audit_key).
 from orchestrator.Core.vault_key import (AUDIT_KEY_ID, _KEY_THREAD_LOCK, _key_lock,  # noqa: E402,F401
                                          audit_key as _audit_key)
+from orchestrator.utils.said import say
 
 
 def _revision_anchor(kind: str, state_dir: Optional[Path] = None) -> RevisionAnchor:

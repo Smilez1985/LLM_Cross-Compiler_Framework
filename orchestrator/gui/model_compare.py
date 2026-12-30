@@ -17,7 +17,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QListWidget, QListWidgetItem,
                                QPlainTextEdit, QPushButton, QVBoxLayout)
 
-from orchestrator.gui.plain import button_text, plain_label
+from orchestrator.gui.plain import button_text, error_text, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 
@@ -143,7 +143,7 @@ class ModelCompareDialog(QDialog):
             self.lbl_compare_status.setText(self._t("compare.done"))
             self.txt_compare_result.setPlainText("\n".join(result_lines(value, self.lang)))
         else:
-            self.lbl_compare_status.setText(self._t("compare.error", reason=str(value)))
+            self.lbl_compare_status.setText(self._t("compare.error", reason=error_text(value, self.lang)))
 
     @property
     def running(self) -> bool:

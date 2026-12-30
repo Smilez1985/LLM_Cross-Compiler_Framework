@@ -24,6 +24,8 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import yaml
 from pydantic import BaseModel, Field
 
+from orchestrator.utils.said import say
+
 logger = logging.getLogger(__name__)
 
 TABLE_FILE = Path(__file__).resolve().parents[2] / "configs" / "cloud_cache.yml"
@@ -140,19 +142,19 @@ def set_cache_settings(config: Any, ttl: Optional[str] = None, limit: Union[floa
     if ttl is not None:
         word = str(ttl).strip().lower()
         if word not in TTLS:
-            raise ValueError(f"{TTL_SETTING} is 5m or 1h, not '{ttl}'.")
+            raise ValueError(say("core.set.ttl", name=TTL_SETTING, value=ttl))
         changes[TTL_SETTING] = word
     if limit is not None:
         try:
             value = float(limit)
         except (TypeError, ValueError):
-            raise ValueError(f"{LIMIT_SETTING} is a number of US dollars (0: no notice), not '{limit}'.") from None
+            raise ValueError(say("core.set.dollars", name=LIMIT_SETTING, value=limit)) from None
         if not (0 <= value <= 100000) or value != value:
-            raise ValueError(f"{LIMIT_SETTING} is between 0 and 100000 US dollars, not '{limit}'.")
+            raise ValueError(say("core.set.dollars_range", name=LIMIT_SETTING, value=limit))
         changes[LIMIT_SETTING] = round(value, 4)
     for key, value in changes.items():
         if config.set(key, value) is False:
-            raise ValueError(f"{key} cannot be '{value}'.")
+            raise ValueError(say("core.set.cannot", name=key, value=value))
     saver = getattr(config, "save_user_config", None)
     return bool(saver()) if changes and save and callable(saver) else True
 

@@ -20,6 +20,7 @@ from conftest import missing_rust_toolchain
 from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.manifest import (RE_ARG, RE_FILE, RE_ID, RE_LICENCE, RE_SHA, RE_URL, RE_VERSION,
                                                   RE_WORD, ManifestError, check_value, load_manifest)
+from orchestrator.utils.said import in_language, say
 
 VECTORS = json.loads((Path(__file__).parent / "data" / "bundle_manifest_vectors.json").read_text(encoding="utf-8"))
 
@@ -427,7 +428,9 @@ def test_an_ai_never_reaches_a_root_action():
         # the root readiness: an AI may read it, never set it up or remove it
         assert "ready_setup" not in text and "ready_remove" not in text and "bundle-ready-" not in text, path.name
     text = (root / "tools_bundle.py").read_text(encoding="utf-8")
-    assert "never from here" in text and "never through this tool" in text
+    assert 'Fact("On the board", joined([say("ask.bundle.board")' in text and "never through this tool" in text
+    shown = say("ask.bundle.board")   # what the caller and the person read, in the window's language
+    assert "never from here" in shown and "nie von hier" in in_language(shown, "de")
 
 
 # --- the person's channels: `llmcf bundle ...` with the real helper on a fake board --------------------------------

@@ -28,7 +28,7 @@ from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, DeletionPlan, Fact, FieldMeta
-from orchestrator.utils.said import say
+from orchestrator.utils.said import Number, say
 
 SNAPSHOT_PATTERN = r"^[\w.-]{1,120}$"
 
@@ -104,7 +104,7 @@ class RestoredOut(ToolOutput):
 
 
 def _gb(n: int) -> str:
-    return f"{n / 1000 ** 3:.2f} GB" if n >= 10 ** 8 else f"{n / 1000 ** 2:.1f} MB"
+    return Number(f"{n / 1000 ** 3:.2f} GB" if n >= 10 ** 8 else f"{n / 1000 ** 2:.1f} MB")
 
 
 def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
@@ -129,12 +129,10 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
         except ArtifactRefused as e:
             raise refused(e) from None
         facts = (Fact("Built model", target.label),
-                 Fact("Size", _gb(target.size) + " (moved to the trash: the space stays used until the person "
-                                                 "empties the trash)"),
-                 Fact("Model file sha256", target.sha256 or "not listed"),
-                 Fact("Also moved", "its golden ZIP next to it" if target.zips else "nothing else"))
-        return CallFacts(consequence=f"Moves the built model {target.label} ({_gb(target.size)}) from the output "
-                                     "folder to the trash; the person can restore it there.",
+                 Fact("Size", say("ask.opt.size", size=_gb(target.size))),
+                 Fact("Model file sha256", target.sha256 or say("ask.opt.not_listed")),
+                 Fact("Also moved", say("ask.opt.zip" if target.zips else "ask.opt.nothing_else")))
+        return CallFacts(consequence=say("ask.opt.deletes", model=target.label, size=_gb(target.size)),
                          facts=facts, bound=target.describe(), deletion=deletion_plan(target))
 
     def deletion_plan(target) -> DeletionPlan:
@@ -224,12 +222,10 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
         backup = f"pre_restore_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
         # The backup's name (the time of the look-up) and the free space move while a question waits: shown, never
         # part of the decision, which is the snapshot (delegation design 4.4, F3)
-        facts = (Fact("Snapshot", f"{inp.snapshot} ({_gb(size)})"),
-                 Fact("Backup", f"the current knowledge base is saved first as the snapshot {backup}; the restore "
-                                "does not start without it (an empty knowledge base needs none)", volatile=True),
-                 Fact("Disk", f"backup snapshot: {room.sentence()}", volatile=True))
-        consequence = (f"Replaces the whole knowledge base with the snapshot {inp.snapshot}; what was added since is "
-                       "removed (kept in the backup snapshot).")
+        facts = (Fact("Snapshot", say("ask.hf.licence", licence=inp.snapshot, kind=_gb(size))),
+                 Fact("Backup", say("ask.opt.backup", snapshot=backup), volatile=True),
+                 Fact("Disk", say("ask.opt.room", disk=room.sentence()), volatile=True))
+        consequence = (say("ask.opt.restores", snapshot=inp.snapshot))
         warnings = ()
         if room.verdict == "tight":  # fits, but leaves little free space: a situation warning
             warnings = (warn("disk_tight", free_after_gb=gb_number(free_after), reserve_gb=gb_number(reserve)),)
@@ -301,10 +297,10 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
         if entry.deleted_by != ctx.actor:
             raise blocked("trash_not_yours", "The person deleted this, so only the person restores it.",
                           "Tell the person they can restore it in File > Trash... of the framework.")
-        facts = (Fact("Item", f"{entry.label} ({entry.what()})"), Fact("Size", _gb(entry.size)),
+        facts = (Fact("Item", say("ask.hf.licence", licence=entry.label, kind=entry.what())),
+                 Fact("Size", _gb(entry.size)),
                  Fact("Back to", entry.origin), Fact("Moved to the trash", entry.deleted_at.replace("T", " ")[:16]))
-        consequence = (f"Moves {entry.label} from the trash back to {entry.origin} (next to it with a new name when "
-                       "that place is taken).")
+        consequence = (say("ask.opt.from_trash", item=entry.label, place=entry.origin))
         return CallFacts(consequence=consequence, facts=facts,
                          bound={"trash_id": entry.id, "plan_sha256": entry.plan_sha256},
                          consequence_template=consequence)

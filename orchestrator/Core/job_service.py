@@ -28,6 +28,7 @@ from orchestrator.Core.job_model import (BUILD_JOB_KINDS, JOB_ID_RE, JOB_KINDS, 
 from orchestrator.Core.job_store import KEEP_SUMMARIES, OUTCOMES, TMP_STALE_SECONDS, OwnJobs
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger
+from orchestrator.utils.said import said_of, say
 
 MAX_WAIT_SECONDS = 50       # below Codex's 60 s default per tool call
 PROGRESS_EVERY = 5.0        # seconds between progress notifications while a client waits
@@ -159,7 +160,7 @@ class JobService:
             try:
                 self.store.opened(job)
             except RuntimeError as e:   # only the store service raises: every job that runs there has its record
-                raise JobError(f"The {kind} job was not started: {e}.", code="failed") from None
+                raise JobError(say("core.job.not_started", kind=kind, why=said_of(e)), code="failed") from None
         with self._lock:
             self._let_go_finished()
             self._jobs[job.job_id] = job
@@ -316,8 +317,7 @@ class JobService:
             job = self._jobs.get(job_id)
         job = job or self._read(job_id)
         if job is None:
-            raise JobError(f"Unknown job '{job_id}'. Job ids come from the tool that started the job; do not guess "
-                           "them.")
+            raise JobError(say("core.job.unknown", id=job_id))
         return job
 
     def get(self, job_id: str) -> Job:
@@ -413,7 +413,7 @@ class JobService:
         try:
             return self.store.read(job_id)
         except RuntimeError as e:
-            raise JobError(f"The record of job '{job_id}' cannot be read now: {e}.", code="failed") from None
+            raise JobError(say("core.job.unreadable", id=job_id, why=said_of(e)), code="failed") from None
 
     def summaries(self) -> List[Dict[str, Any]]:
         """Kept summaries of every process's jobs, newest first (for the GUI and the CLI)."""
@@ -438,12 +438,11 @@ class JobService:
             known = {r.job_id: r for r in records}
             missing = [i for i in ids if i not in known]
             if missing:
-                raise JobError(f"No record of an ended job with the id {missing[0]} (a running job's record is never "
-                               "deleted).")
+                raise JobError(say("core.job.no_record", id=missing[0]))
             records = [known[i] for i in dict.fromkeys(ids)]
         if older_than_days is not None:
             if older_than_days < 0:
-                raise JobError("The age in days is 0 or more.", code="invalid_value")
+                raise JobError(say("core.job.age"), code="invalid_value")
             records = [r for r in records if r.age_days(now) > older_than_days]
         return records
 

@@ -44,6 +44,7 @@ from orchestrator.runtime.bench_records import OwnBenchmarks
 from orchestrator.utils.helpers import copy_hashed, digest_matches, sha256_fd, sha256_file
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.modes import SHARED_READ
+from orchestrator.utils.said import Number, said_of, say
 
 BENCH = "llama-bench"
 SCHEMA = "llm-framework.bench/1"
@@ -70,7 +71,7 @@ class BenchError(RuntimeError):
 
 class BenchStopped(BenchError):
     def __init__(self):
-        super().__init__("The benchmark was stopped.", code="failed")
+        super().__init__(say("core.bench.stopped"), code="failed")
 
 
 @dataclass
@@ -101,13 +102,13 @@ def open_pinned(model: Path, sha256: str, label: str) -> int:
     try:
         fd = os.open(str(model), flags)
     except OSError:
-        raise BenchError(f"{label} cannot be opened.", code="failed") from None
+        raise BenchError(say("core.bench.open", label=label), code="failed") from None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise BenchError(f"{label} is not a regular file.", code="not_supported")
+            raise BenchError(say("core.bench.regular", label=label), code="not_supported")
         if not digest_matches(sha256_fd(fd), sha256):
-            raise BenchError(f"{label} changed after it was checked (its sha256 differs); nothing ran.",
-                             code="failed", next="Call run_benchmark again; the person is asked again.")
+            raise BenchError(say("core.bench.changed", label=label),
+                             code="failed", next=say("core.bench.next_again"))
     except BaseException:
         os.close(fd)
         raise
@@ -224,13 +225,11 @@ class BenchRunner:
                                    cpu_problem=self._cpu_problem)
         if found is None:
             if sandbox:
-                raise BenchError("The Docker sandbox runs a llama.cpp build made in the framework's builder "
-                                 "container, and there is none.", code="needs_person",
-                                 next="Ask the person to run 'llm-cli ditto runtime install --placement container', "
-                                      "or benchmark natively.")
-            raise BenchError("There is no self-built llama-bench on this computer.", code="needs_person",
-                             next="Build the local runtime first (build_local_runtime, or 'llm-cli ditto runtime "
-                                  "install').")
+                raise BenchError(say("core.bench.no_container_build"), code="needs_person",
+                                 next=say("core.bench.next_container_or",
+                                          command="llm-cli ditto runtime install --placement container"))
+            raise BenchError(say("core.bench.no_build"), code="needs_person",
+                             next=say("core.bench.next_build", command="llm-cli ditto runtime install"))
         return found
 
     # --- the run ---
@@ -245,19 +244,17 @@ class BenchRunner:
         Benchmark window and `llm-cli models bench --threads`). Raises BenchError."""
         if threads is not None and (isinstance(threads, bool) or not isinstance(threads, int)
                                     or not 0 <= threads <= 512):
-            raise BenchError("threads must be a whole number from 0 to 512.", code="invalid_value")
+            raise BenchError(say("core.bench.threads"), code="invalid_value")
         self._threads = threads or None
         import os
         model = Path(model)
         if not model.is_file() or model.is_symlink() or model.suffix.lower() != ".gguf":
-            raise BenchError(f"{label} is not a GGUF model file.", code="not_supported")
+            raise BenchError(say("core.bench.no_gguf", label=label), code="not_supported")
         if not sandbox and sha256 not in self.trusted_sha256():
-            raise BenchError(f"{label} is not one of Ditto's catalog models, so it is never benchmarked natively on "
-                             "this computer (that would measure this computer, not the board it was built for).",
+            raise BenchError(say("core.bench.not_catalog", label=label),
                              code="not_supported",
-                             next="Benchmark it on the board after deploying it (run_device_benchmark, 'llm-cli device "
-                                  "runtime verify --bench-model', or \"Benchmark on a board\" in the Deployment "
-                                  "window), or here in the Docker sandbox.")
+                             next=say("core.bench.next_board",
+                                      command="llm-cli device runtime verify --bench-model"))
         build, binary = self.bench_build(sandbox=sandbox)
         fd = open_pinned(model, sha256, label)
         try:
@@ -272,7 +269,7 @@ class BenchRunner:
         try:
             records = parse_bench_json(output)
         except ValueError as e:
-            raise BenchError(f"llama-bench wrote no usable result: {e}") from None
+            raise BenchError(say("core.bench.unusable", why=said_of(e))) from None
         prompt = [r.get("avg_ts") for r in records if r.get("n_prompt") and not r.get("n_gen")]
         gen = [r.get("avg_ts") for r in records if r.get("n_gen") and not r.get("n_prompt")]
         result = BenchRun(run_id=f"bench_{secrets.token_hex(6)}", kind=kind, model=label, sha256=sha256,
@@ -311,7 +308,7 @@ class BenchRunner:
                     proc = self._popen(argv, cwd=tmp, env=cleared_env(home), stdin=subprocess.DEVNULL, stdout=out,
                                        stderr=err, **extra)
                 except OSError as e:
-                    raise BenchError(f"llama-bench could not start: {e}") from None
+                    raise BenchError(say("core.bench.start", why=said_of(e))) from None
                 peak = self._watch(proc, stop)
             rc = proc.returncode
             output = out_path.read_bytes()[-MAX_OUTPUT:].decode("utf-8", "replace")
@@ -319,7 +316,7 @@ class BenchRunner:
         if stop is not None and stop.is_set():
             raise BenchStopped()
         if rc != 0:
-            raise BenchError(f"llama-bench failed (exit {rc}); its last output is kept apart as external text.",
+            raise BenchError(say("core.bench.failed", code=rc),
                              external_text=[_tail(errors or output)])
         return output, peak
 
@@ -400,8 +397,7 @@ class BenchRunner:
         if sha256 is not None and not digest_matches(digest, sha256):
             with contextlib.suppress(OSError):
                 target.unlink()
-            raise BenchError("The model changed after it was checked (the copy for the sandbox has another sha256); "
-                             "nothing ran.", code="failed", next="Call run_benchmark again; the person is asked again.")
+            raise BenchError(say("core.bench.copy_changed"), code="failed", next=say("core.bench.next_again"))
         return target
 
     def _scratch_folders(self) -> List[Path]:
@@ -499,22 +495,19 @@ class BenchRunner:
             if source is None:
                 if no_room:
                     from orchestrator.Core.disk_plan import gb
-                    numbers = f"about {open_st.st_size / 1000 ** 3:.1f} GB needed for the copy"
+                    numbers: str = say("core.bench.room", size=Number(f"{open_st.st_size / 1000 ** 3:.1f}"))
                     if short is not None:
                         held = short.reserve + short.reserved_by_others
-                        numbers = (f"about {(open_st.st_size + held) / 1000 ** 3:.1f} GB needed: the copy and the "
-                                   f"{gb(short.reserve)} that must stay free"
-                                   + (f", and {gb(short.reserved_by_others)} are reserved by running builds or "
-                                      "downloads" if short.reserved_by_others else "") + f"; {gb(short.free)} free")
-                    raise BenchError(f"The Docker sandbox needs a private copy of {label} (its folder cannot hold a "
-                                     f"link of it), and the framework's folders lack the room for one ({numbers}).",
+                        need = Number(f"{(open_st.st_size + held) / 1000 ** 3:.1f}")
+                        numbers = say("core.bench.room_reserved", size=need, reserve=gb(short.reserve),
+                                      others=gb(short.reserved_by_others), free=gb(short.free)) \
+                            if short.reserved_by_others else \
+                            say("core.bench.room_reserve", size=need, reserve=gb(short.reserve), free=gb(short.free))
+                    raise BenchError(say("core.bench.no_room", label=label, numbers=numbers),
                                      code="insufficient_resources",
-                                     next="Tell the person how much space the copy needs, or benchmark natively.")
-                raise BenchError(f"The Docker sandbox needs a private link or copy of {label}, and neither its own "
-                                 "folder nor the framework's cache or state folder can hold one (read-only or not "
-                                 "writable).", code="needs_person",
-                                 next="Ask the person to make the model's folder or the framework's cache folder "
-                                      "writable, or benchmark natively.")
+                                     next=say("core.bench.next_room"))
+                raise BenchError(say("core.bench.no_place", label=label), code="needs_person",
+                                 next=say("core.bench.next_writable"))
             yield source
         finally:
             if made is not None:
@@ -529,14 +522,14 @@ class BenchRunner:
         engine = self._engine or DockerEngine()
         reason = engine.unavailable()
         if reason:
-            raise BenchError(f"The Docker sandbox is not available: {reason}", code="needs_person",
-                             next="Start Docker, or benchmark natively.")
+            raise BenchError(say("core.bench.no_sandbox", why=reason), code="needs_person",
+                             next=say("core.bench.next_docker"))
         image = str(build.manifest.get("builder_image") or "")
         if not re.fullmatch(r"llm-framework/llama-builder:[a-z0-9][a-z0-9._-]{0,63}-[0-9a-f]{12}", image) or \
                 not engine.image_exists(image):
-            raise BenchError(f"The builder image of build {build.build_id[:16]} is not on this computer (images are "
-                             "built locally, never pulled).", code="needs_person",
-                             next="Ask the person to run 'llm-cli ditto runtime install --placement container'.")
+            raise BenchError(say("core.bench.no_image", build=build.build_id[:16]), code="needs_person",
+                             next=say("core.bench.next_container",
+                                      command="llm-cli ditto runtime install --placement container"))
         command = self._argv("/opt/llama/bin/llama-bench", "/models/model.gguf", build)
         check_command(command)
         options = container_sandbox(sandbox_user(), working_dir=CONTAINER_TMP)
@@ -561,8 +554,7 @@ class BenchRunner:
         if stop is not None and stop.is_set():
             raise BenchStopped()
         if rc != 0:
-            raise BenchError(f"llama-bench failed in the sandbox (exit {rc}); its last output is kept apart as "
-                             "external text.", external_text=[_tail(output)])
+            raise BenchError(say("core.bench.sandbox_failed", code=rc), external_text=[_tail(output)])
         return output
 
     # --- results ---

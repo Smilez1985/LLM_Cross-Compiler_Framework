@@ -31,10 +31,11 @@ from orchestrator.Core.disk_plan import state_dir  # noqa: F401
 from orchestrator.Core.hf_lookup import HubLookupError, ModelFacts
 from orchestrator.tools import facts_catalog as catalog
 from orchestrator.tools.spec import CallFacts, CallWarning, Fact
-from orchestrator.utils.said import said_of
+from orchestrator.utils.said import Number, joined, said_of, say
 
 REPO_TEXT = "repository text from huggingface.co"
 TARGET_TEXT = "from the target's files"
+LICENCE_CLASSES = ("permissive", "restrictive", "unknown")
 _HARDWARE: Dict[str, Any] = {}  # this computer's probe, kept for a minute (the probe runs nvidia-smi and friends)
 HARDWARE_TTL = 60.0
 
@@ -61,8 +62,8 @@ class BuildPlan:
     local_bytes: int = 0
     needs: List[DiskNeed] = field(default_factory=list)
     disk: List[DiskCheck] = field(default_factory=list)
-    host: Fit = field(default_factory=lambda: Fit("unknown", source="not estimated"))
-    target: Fit = field(default_factory=lambda: Fit("unknown", source="not estimated"))
+    host: Fit = field(default_factory=lambda: Fit("unknown", source=say("ask.plan.not_estimated")))
+    target: Fit = field(default_factory=lambda: Fit("unknown", source=say("ask.plan.not_estimated")))
     mounts: List[str] = field(default_factory=list)
     target_name: str = ""
     target_trust: str = "shipped"
@@ -118,70 +119,75 @@ class BuildPlan:
         if self.source != "hf":
             return ""
         if self.commit and self.request.revision:
-            return f"commit {self.commit[:12]}, as requested"
-        return f"commit {self.commit[:12]}, the default branch now" if self.commit else "default branch, commit unknown"
+            return say("ask.plan.commit_asked", commit=self.commit[:12])
+        return say("ask.plan.commit_now", commit=self.commit[:12]) if self.commit else say("ask.plan.commit_unknown")
 
     def consequence(self) -> str:
         r = self.request
-        what = f"{self.target_name or r.target}" + (f" {r.board}" if r.board else "")
-        build = (f"runs a Docker build for {what} ({r.format}" + (f" {r.quantization}" if r.quantization else "")
-                 + f", optimization {self.optimization}) that may take a long time")
+        parts = [self._first(say("ask.plan.about", size=Number(gb(self.download))) if self.download_known else
+                             say("ask.plan.amount_unknown"))]
+        if self.disk:
+            parts.append(say("ask.plan.disk", disk=joined([c.sentence() for c in self.disk], by="semicolon")))
+        parts.append(say("ask.plan.stop", text=self.host.sentence(say("ask.plan.conversion"))))
+        board = r.board or say("ask.plan.the_board")
+        parts.append(say("ask.plan.memory", board=board, memory=self.memory.short()) if self.memory is not None else
+                     say("ask.plan.stop", text=self.target.sentence(say("ask.plan.on", board=board))))
+        return joined(parts)
+
+    def _first(self, size: str) -> str:
+        """What is downloaded or used, and the build: the first sentence of the consequence."""
+        r = self.request
+        build = say("ask.plan.build", what=f"{self.target_name or r.target}" + (f" {r.board}" if r.board else ""),
+                    format=r.format + (f" {r.quantization}" if r.quantization else ""), level=self.optimization)
         if self.source == "hf":
-            size = f"about {gb(self.download)}" if self.download_known else "an unknown amount"
-            first = f"Downloads {size} from huggingface.co ({self.commit_text()}) and {build}."
-        else:
-            first = f"Uses the local model {self.model} and {build}."
-        disk = "; ".join(c.sentence() for c in self.disk)
-        parts = [first]
-        if disk:
-            parts.append(f"Disk: {disk}.")
-        parts.append(self.host.sentence("Conversion on this computer") + ".")
-        parts.append(f"On {r.board or 'the board'}: {self.memory.short()}." if self.memory is not None else
-                     self.target.sentence(f"On {r.board or 'the board'}") + ".")
-        return " ".join(parts)
+            return say("ask.plan.downloads", size=size, commit=self.commit_text(), build=build)
+        return say("ask.plan.uses", model=self.model, build=build)
 
     def question_facts(self) -> Tuple[Fact, ...]:
         r = self.request
-        facts = [Fact("Build", f"{self.model} for {self.target_name or r.target}"
-                      + (f" ({r.board})" if r.board else "") + f", {r.format}"
-                      + (f" {r.quantization}" if r.quantization else "") + f", optimization {self.optimization}")]
+        facts = [Fact("Build", say("ask.plan.what", model=self.model,
+                                   target=f"{self.target_name or r.target}" + (f" ({r.board})" if r.board else ""),
+                                   format=r.format + (f" {r.quantization}" if r.quantization else ""),
+                                   level=self.optimization))]
         if self.source == "hf" and self.facts is not None:
             f = self.facts
             facts.append(Fact("Commit", self.commit_text()))
-            facts.append(Fact("Download", f"{len(f.staged)} files, about {gb(self.download)}"
-                              + (f" ({gb(self.cached)} already staged for this commit)" if self.cached else "")
-                              + ("" if self.download_known else "; some sizes unknown"), volatile=True))
+            files = say("ask.plan.files_staged", count=len(f.staged), size=Number(gb(self.download)),
+                        staged=Number(gb(self.cached))) if self.cached else \
+                say("ask.plan.files", count=len(f.staged), size=Number(gb(self.download)))
+            facts.append(Fact("Download", files if self.download_known else
+                              joined([files, say("ask.plan.sizes_unknown")], by="semicolon"), volatile=True))
             weights = {"safetensors": "safetensors", "gguf": "GGUF",
-                       "pickle": "pickle files only (.bin/.pt): loading them can run code inside the build "
-                                 "container; the build sandbox contains it", "none": "no weight files found"}
+                       "pickle": say("ask.plan.pickle"), "none": say("ask.plan.no_weights")}
             facts.append(Fact("Weights", weights.get(f.weights, f.weights)))
-            facts.append(Fact("Licence", f"{f.license} ({f.license_class})", REPO_TEXT))
+            kind = say(f"ask.plan.licence_{f.license_class}") if f.license_class in LICENCE_CLASSES else f.license_class
+            facts.append(Fact("Licence", say("ask.hf.licence", licence=f.license, kind=kind), REPO_TEXT))
             if f.base_model:
                 facts.append(Fact("Base model", f.base_model, REPO_TEXT))
-            gating = "not gated" if f.gated == "false" else f"gated ({f.gated} approval on huggingface.co)"
+            gating = say("ask.plan.not_gated") if f.gated == "false" else say("ask.plan.gated", kind=f.gated)
             if f.token_access == "yes":
-                gating += "; your Hugging Face token stored in the framework has access"
+                gating = joined([gating, say("ask.plan.token")], by="semicolon")
             facts.append(Fact("Gating", gating))
             if f.parameters:
-                facts.append(Fact("Parameters", f"about {f.parameters / 1e9:.2f} billion (from the Hub)"))
+                facts.append(Fact("Parameters", say("ask.plan.parameters", count=Number(f"{f.parameters / 1e9:.2f}"))))
         elif self.source == "hf":
             facts.append(Fact("Commit", self.commit_text()))
-            facts.append(Fact("Download", "size unknown: Hugging Face could not be asked; the disk is not checked "
-                              "for the download"))
+            facts.append(Fact("Download", say("ask.plan.hub_silent")))
             if self.hub_problem:
                 facts.append(Fact("Hugging Face", self.hub_problem, "a reply from huggingface.co or the network"))
         elif self.source == "local":
-            facts.append(Fact("Local model", f"{self.model}, {gb(self.local_bytes)}"))
+            facts.append(Fact("Local model", say("ask.plan.local", model=self.model,
+                                                   size=Number(gb(self.local_bytes)))))
         # Free space and the estimates' numbers change while a question waits: shown, never part of the digest (their
         # verdicts are, as warnings and as the fit numbers).
         for check in self.disk:
             facts.append(Fact("Disk", check.sentence(), volatile=True))
-        facts.append(Fact("Hardware", self.host.sentence("conversion on this computer"), volatile=True))
+        facts.append(Fact("Hardware", self.host.sentence(say("ask.plan.conversion_fact")), volatile=True))
         if self.memory is not None:   # numbers of an estimate; their verdict is a warning (target_fit_*)
-            facts.append(Fact("Memory estimate", self.memory.text(), volatile=True))
+            facts.append(Fact("Memory estimate", self.memory.said(), volatile=True))
         else:
-            facts.append(Fact("Hardware", self.target.sentence(f"running on {r.board or 'the board'}"),
-                              volatile=True))
+            running = say("ask.plan.running", board=r.board or say("ask.plan.the_board"))
+            facts.append(Fact("Hardware", self.target.sentence(running), volatile=True))
         for line in self.large:
             facts.append(Fact("Large model", line))
         if self.board_note:
@@ -191,17 +197,18 @@ class BuildPlan:
         if self.calibration:
             facts.append(Fact("Calibration", self.calibration))
         if self.mounts:
-            facts.append(Fact("Mounted into the build", ", ".join(self.mounts) + " (read-only)"))
-        facts.append(Fact("Target", f"{self.target_trust}" + (f", support level {self.support_level}"
-                                                              if self.support_level else "")
-                          + (f"; {self.trust_note}" if self.trust_note else "")))
+            facts.append(Fact("Mounted into the build", say("ask.plan.mounts", names=", ".join(self.mounts))))
+        target = say("ask.plan.support", trust=self.target_trust, level=self.support_level) if self.support_level \
+            else self.target_trust
+        facts.append(Fact("Target", joined([target, self.trust_note], by="semicolon")))
         facts.append(Fact("Image build", self.image_build))
         if self.base_images:
             from orchestrator.Core.community_pack import base_image_line
             for file, image in self.base_images:
-                facts.append(Fact(f"Base image ({file})", base_image_line(image), TARGET_TEXT))
+                facts.append(Fact(say("ask.numbered.base", file=file), base_image_line(image), TARGET_TEXT))
         elif self.base_image:
-            facts.append(Fact("Base image", f"{self.base_image} ({self.base_image_class})", TARGET_TEXT))
+            facts.append(Fact("Base image", say("ask.hf.licence", licence=self.base_image, kind=self.base_image_class),
+                              TARGET_TEXT))
         for line in self.dependencies:
             facts.append(Fact("Build dependency", line, TARGET_TEXT))
         if self.preflight is not None:
@@ -210,11 +217,8 @@ class BuildPlan:
             if not self.preflight.findings:
                 facts.append(Fact("Pre-flight check", self.preflight.summary()))
             for line in self.preflight.unchecked:
-                facts.append(Fact("Pre-flight check", f"not checked: {line}"))
-        facts.append(Fact("Sandbox", "the conversion runs without network, capabilities or root, its stage modules "
-                                     "under their own user (build_sandbox)"
-                          if self.sandbox else "build_sandbox is off: the stage modules run as the stage runner's "
-                                               "own user (legacy mode)"))
+                facts.append(Fact("Pre-flight check", say("ask.plan.unchecked", what=line)))
+        facts.append(Fact("Sandbox", say("ask.plan.sandbox" if self.sandbox else "ask.plan.no_sandbox")))
         return tuple(facts)
 
     def bound(self) -> Dict[str, Any]:
@@ -250,14 +254,7 @@ class BuildPlan:
     def consequence_template(self) -> str:
         """The consequence with placeholders where volatile values stand (free space, sizes, the estimates)."""
         r = self.request
-        what = f"{self.target_name or r.target}" + (f" {r.board}" if r.board else "")
-        build = (f"runs a Docker build for {what} ({r.format}" + (f" {r.quantization}" if r.quantization else "")
-                 + f", optimization {self.optimization}) that may take a long time")
-        if self.source == "hf":
-            first = f"Downloads {{download}} from huggingface.co ({self.commit_text()}) and {build}."
-        else:
-            first = f"Uses the local model {self.model} and {build}."
-        parts = [first] + (["Disk: {disk}."] if self.disk else [])
+        parts: List[str] = [self._first("{download}")] + (["Disk: {disk}."] if self.disk else [])
         parts += ["Conversion on this computer: {host_fit}.", f"On {r.board or 'the board'}: {{target_fit}}."]
         return " ".join(parts)
 
@@ -454,10 +451,10 @@ def registry_class(image: str) -> str:
     ref = image.split("@", 1)[0]
     first = ref.split("/", 1)[0]
     if "/" not in ref or ref.startswith(("library/", "docker.io/library/")):
-        return "Docker Official Image"
+        return say("ask.image.official")
     if "." in first or ":" in first or first == "localhost":
-        return f"other registry: {first}; prebuilt image made by its publisher, not checked by the framework"
-    return "other registry: docker.io (not an official image); prebuilt image made by its publisher, not checked"
+        return say("ask.image.other", registry=first)
+    return say("ask.image.hub")
 
 
 def _base_image(target_folder: Optional[Path]) -> str:
@@ -763,15 +760,13 @@ def plan_build(service, request, *, look_up_hub: bool = True, ledger=None, stand
                                                  "Tell the person; they remove the target in the Community Hub.",
                                                  "target_revoked"))
                 elif trust.value == "local":
-                    plan.trust_note = "imported from a file that is not in the signed community index; nobody reviewed its scripts"
+                    plan.trust_note = say("ask.plan.imported")
         except Exception:  # noqa: BLE001 - trust is shown when it can be read
             pass
-    plan.image_build = ("a Docker image for the target is built first if none exists yet; the image build runs with "
-                        "network access on this computer, outside the build sandbox (size unknown, first build only)")
+    plan.image_build = say("ask.plan.image_build")
     from orchestrator.utils.locality import offline_mode as _offline
     if _offline(getattr(framework, "config", None)):
-        plan.image_build = ("offline mode: no image is pulled or built; only an image of this target built earlier on "
-                            "this computer with the same settings is used, and without one the build stops")
+        plan.image_build = say("ask.plan.image_offline")
     pairs = _target_image_pairs(target_folder)
     if plan.support_level != "official" or plan.target_trust != "shipped" or not all(_official(i) for _, i in pairs):
         plan.base_image = _base_image(target_folder)

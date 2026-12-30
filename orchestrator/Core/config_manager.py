@@ -36,6 +36,7 @@ import yaml
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.helpers import ensure_directory
 from orchestrator.utils.llama_pin import pinned_tag
+from orchestrator.utils.said import either, say
 
 # Settings per provider that the sign-in (llm-cli ditto login, the GUI's sign-in panel) writes to the user config.
 SIGN_IN_SETTING = re.compile(r"^(ai_auth_[a-z0-9][a-z0-9_.-]{0,63}|ai_base_url_[a-z0-9][a-z0-9_.-]{0,63}|"
@@ -1101,14 +1102,14 @@ def set_framework_mode(config: Any, mode: Any) -> str:
     llm/settings_change.py PERSON_DECIDES refuses it for every change of an AI, and no tool calls this."""
     word = str(mode if mode is not None else "").strip().lower()
     if word not in FRAMEWORK_MODES:
-        raise ValueError(f"framework_mode is private or enterprise, not '{mode}'.")
+        raise ValueError(say("core.set.mode", value=mode))
     before = config.get("framework_mode", "private")
     if config.set("framework_mode", word) is False:
-        raise ValueError(f"framework_mode is private or enterprise, not '{mode}'.")
+        raise ValueError(say("core.set.mode", value=mode))
     save = getattr(config, "save_user_config", None)
     if callable(save) and not save():
         config.set("framework_mode", before)
-        raise OSError("The framework mode could not be saved to config.yml; it stays as it was.")
+        raise OSError(say("core.set.mode_not_saved"))
     return framework_mode(config)
 
 
@@ -1124,7 +1125,7 @@ def set_build_default(config: Any, key: str, value: Any) -> Any:
     datasets_dir or an absolute path, empty for the shipped calibration text; calibration_language: mixed, de or en.
     Returns the value now."""
     if key not in BUILD_DEFAULT_SETTINGS:
-        raise ValueError(f"{key} is not a build default ({', '.join(BUILD_DEFAULT_SETTINGS)}).")
+        raise ValueError(say("core.set.no_default", name=key, known=', '.join(BUILD_DEFAULT_SETTINGS)))
     if key == "default_enable_imatrix":
         word = value if isinstance(value, bool) else str(value if value is not None else "").strip().lower()
         if word in (True, "true", "yes", "on", "1"):
@@ -1132,23 +1133,22 @@ def set_build_default(config: Any, key: str, value: Any) -> Any:
         elif word in (False, "false", "no", "off", "0"):
             new = False
         else:
-            raise ValueError(f"default_enable_imatrix is true or false, not '{value}'.")
+            raise ValueError(say("core.set.imatrix", value=value))
     elif key == "calibration_language":
         new = str(value if value is not None else "").strip().lower()
         if new not in CALIBRATION_LANGUAGES:
-            raise ValueError(f"calibration_language is mixed, de or en, not '{value}'.")
+            raise ValueError(say("core.set.language", value=value))
     else:
         new = str(value if value is not None else "").strip()
         if len(new) > 1024 or any(ord(c) < 32 for c in new):
-            raise ValueError("default_calibration_dataset is a file name or path on one line (at most 1024 "
-                             "characters), or empty for the shipped calibration text.")
+            raise ValueError(say("core.set.dataset"))
     before = config.get(key)
     if config.set(key, new) is False:
-        raise ValueError(f"{key} cannot be '{value}'.")
+        raise ValueError(say("core.set.cannot", name=key, value=value))
     save = getattr(config, "save_user_config", None)
     if callable(save) and not save():
         config.set(key, before)
-        raise OSError(f"{key} could not be saved to config.yml; it stays as it was.")
+        raise OSError(say("core.set.not_saved", name=key))
     return config.get(key)
 
 
@@ -1164,12 +1164,12 @@ def set_person_setting(config: Any, key: str, value: Any, *, save: bool = True) 
     reports the failure)."""
     choices = PERSON_LANGUAGE_SETTINGS.get(key)
     if choices is None:
-        raise ValueError(f"{key} is not one of {', '.join(PERSON_LANGUAGE_SETTINGS)}.")
+        raise ValueError(say("core.set.unknown", name=key, known=', '.join(PERSON_LANGUAGE_SETTINGS)))
     word = str(value if value is not None else "").strip().lower()
     if word not in choices:
-        raise ValueError(f"{key} is {' or '.join(choices)}, not '{value}'.")
+        raise ValueError(say("core.set.choice", name=key, known=either(choices), value=value))
     if config.set(key, word) is False:
-        raise ValueError(f"{key} cannot be '{value}'.")
+        raise ValueError(say("core.set.cannot", name=key, value=value))
     saver = getattr(config, "save_user_config", None)
     return bool(saver()) if save and callable(saver) else True
 

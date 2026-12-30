@@ -329,7 +329,7 @@ class ModuleEditPanel(QWidget):
         try:
             modules_env.set_value(self._local_state(), target, name, value)
         except (modules_env.LocalValuesError, OSError) as e:
-            plain_box(self, "warning", self._t("bld.local.title"), self._t("bld.local.refused", reason=e))
+            plain_box(self, "warning", self._t("bld.local.title"), self._t("bld.local.refused", reason=error_text(e)))
             return False
         self.refresh_local_values(keep=name)
         return True
@@ -499,7 +499,8 @@ class ModuleEditPanel(QWidget):
         try:
             changed = self.edit.apply_diff(text)
         except ValueError as e:
-            plain_box(self, "critical", self._t("bld.edit.apply_title"), self._t("bld.edit.apply_failed", reason=e))
+            plain_box(self, "critical", self._t("bld.edit.apply_title"),
+                      self._t("bld.edit.apply_failed", reason=error_text(e)))
             return []
         texts = dict(self.edit.texts)
         self.edit.texts = before
@@ -540,7 +541,8 @@ class ModuleEditPanel(QWidget):
         try:
             text = Path(path).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as e:
-            plain_box(self, "critical", self._t("bld.edit.apply_title"), self._t("bld.edit.apply_failed", reason=e))
+            plain_box(self, "critical", self._t("bld.edit.apply_title"),
+                      self._t("bld.edit.apply_failed", reason=error_text(e)))
             return []
         return self.apply_diff_text(text)
 

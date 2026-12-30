@@ -351,7 +351,7 @@ class GitHubReader:
         qualifiers += [f"repo:{r}" for r in repositories]
         query = " ".join([question.strip(), *qualifiers])
         if len(query) > QUERY_LIMIT:
-            raise UpstreamError(f"The search is longer than GitHub takes ({QUERY_LIMIT} characters); use fewer words.",
+            raise UpstreamError(say("core.github.long", max=QUERY_LIMIT),
                                 code="invalid_input")
         per_page = max(1, min(MAX_RESULTS, limit))
         data = self._json("search", f"/search/issues?q={quote(query)}&per_page={per_page}&sort=updated&order=desc")
@@ -371,7 +371,7 @@ class GitHubReader:
     def issue(self, repository: str, number: int) -> Issue:
         data = self._json("core", f"/repos/{repository}/issues/{int(number)}")
         if not isinstance(data, dict):
-            raise UpstreamError("GitHub's answer is no issue.")
+            raise UpstreamError(say("core.github.no_issue"))
         comments: List[Comment] = []
         total = int(data.get("comments") or 0)
         if total:
@@ -392,7 +392,7 @@ class GitHubReader:
     def pull(self, repository: str, number: int) -> Pull:
         head = self._json("core", f"/repos/{repository}/pulls/{int(number)}")
         if not isinstance(head, dict):
-            raise UpstreamError("GitHub's answer is no pull request.")
+            raise UpstreamError(say("core.github.no_pull"))
         raw = self._json("core", f"/repos/{repository}/pulls/{int(number)}/files?per_page={MAX_FILES}")
         files = tuple(ChangedFile(_cap(f.get("filename"), 300), _text(f.get("status")), int(f.get("additions") or 0),
                                   int(f.get("deletions") or 0)) for f in (raw if isinstance(raw, list) else [])
@@ -433,7 +433,7 @@ def reader_for(framework: Any) -> GitHubReader:
     """The reader with the person's token, refused in offline mode."""
     from orchestrator.utils.locality import offline_mode
     if offline_mode(getattr(framework, "config", None)):
-        raise UpstreamError("Offline mode: GitHub is not asked.", code="offline")
+        raise UpstreamError(say("core.github.offline"), code="offline")
     factory = getattr(framework, "github_reader_factory", None)      # tests give a stand-in with a fake network
     if callable(factory):
         return factory()

@@ -34,6 +34,7 @@ from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta
 from orchestrator.utils.fields import dict_field
+from orchestrator.utils.said import say
 
 CODE_PATTERN = r"^[A-Za-z0-9_.+-]{1,120}$"
 HOW = Literal["miracle", "deletion_list", "person", "admin", "not_automatic"]
@@ -199,9 +200,9 @@ def mojo_tool_specs(framework) -> List[ToolSpec]:
             facts.append(Fact("Change", f"{step.target_label}: {step.before} -> {step.after}"))
             if step.full_path:
                 facts.append(Fact("Where", step.full_path, person_only=True))
-        facts += [Fact("Can be undone", "yes" if all(s.undoable for s in plan.steps) else "no"),
-                  Fact("Deletes", "nothing")]
-        consequence = f"Mojo Miracle repairs {problem.code}: {plan.summary}."
+        facts += [Fact("Can be undone", say("ask.yes" if all(s.undoable for s in plan.steps) else "ask.no")),
+                  Fact("Deletes", say("ask.nothing"))]
+        consequence = say("ask.mojo.does", code=problem.code, plan=plan.summary)
         return CallFacts(consequence=consequence, facts=tuple(facts),
                          bound={"code": inp.code, "plan_sha256": plan.sha256()},
                          scope={"repair_class": plan.repair_class()}, consequence_template=consequence)

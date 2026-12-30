@@ -31,6 +31,7 @@ from orchestrator.utils.locality import offline_mode
 from orchestrator.utils.any_path import last_part
 from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.untrusted import sanitize_untrusted
+from orchestrator.utils.said import say
 
 # The sections of get_status (design 2.9): the one source of its input's choices.
 StatusSection = Literal["framework", "host", "local_runtime", "knowledge", "ai_access", "permissions", "audit"]
@@ -939,8 +940,8 @@ def settings_facts(framework, inp: UpdateSettingsIn):
                           "Tell the person; only they can change it in that direction, in the GUI or CLI.",
                           field="changes")
         changes.append({"key": key, "old": shown(old), "new": new})
-        facts.append(Fact(key, f"{shown(old)} -> {shown(new)}"
-                          + (" (tightens what an AI may do)" if key in TIGHTEN_ONLY else "")))
+        facts.append(Fact(key, say("ask.set.tightens" if key in TIGHTEN_ONLY else "ask.set.change", old=shown(old),
+                                   new=shown(new))))
     if problems:
         raise blocked("setting_invalid", "Invalid settings: " + "; ".join(problems) + ".",
                       "Call get_settings for the current values and what each setting takes, then call "
@@ -956,8 +957,7 @@ def settings_facts(framework, inp: UpdateSettingsIn):
         raise blocked("setting_invalid", f"Refused by the AI settings: {ai_problem}",
                       CACHE_SETTINGS_NEXT if cache else AI_SETTINGS_NEXT, field="changes")
     keys = ", ".join(c["key"] for c in changes)
-    consequence = (f"Changes {len(changes)} framework setting{'s' if len(changes) != 1 else ''} ({keys}) for every "
-                   "AI and for your own builds, and saves them in your config.yml.")
+    consequence = say("ask.set.does" if len(changes) != 1 else "ask.set.does_one", count=len(changes), names=keys)
     return CallFacts(consequence=consequence, facts=tuple(facts), bound={"changes": changes},
                      numbers={"changes": len(changes)}, consequence_template=consequence)
 

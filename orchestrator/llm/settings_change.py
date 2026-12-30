@@ -218,13 +218,13 @@ def memory_bytes(value: Any) -> Optional[int]:
         return None
     match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([bkmg]?)b?", text)
     if not match:
-        raise ValueError(f"'{value}' is not a memory size (e.g. 16g or 512m)")
+        raise ValueError(say("core.set.memory", value=value))
     factor = {"": 1, "b": 1, "k": 1024, "m": 1024 ** 2, "g": 1024 ** 3}[match.group(2)]
     value = int(float(match.group(1)) * factor)
     if value == 0:
         return None  # Docker reads a memory limit of 0 as no limit at all
     if value < MIN_MEMORY_LIMIT:
-        raise ValueError(f"'{value}' bytes is below the smallest memory limit Docker accepts (6m)")
+        raise ValueError(say("core.set.memory_min", value=value))
     return value
 
 
@@ -738,7 +738,7 @@ class AISettingsChange:
             pid = self.catalog.resolve_id(str(value or "")) if self.catalog is not None else None
             if pid is None:
                 removed = self.removed_message([str(value or "")])
-                raise ValueError(removed or f"Unknown AI provider '{value}' (known: {', '.join(self.catalog.ids())}).")
+                raise ValueError(removed or say("core.set.provider", name=value, known=", ".join(self.catalog.ids())))
             fresh = AISettingsChange.current(config, self.catalog, provider=pid)
             return replace(fresh, effort=self.effort, security_level=self.security_level,
                            fallback_chain=list(self.fallback_chain or []), offline_mode=self.offline_mode,
@@ -747,17 +747,17 @@ class AISettingsChange:
             value = list(value) if isinstance(value, (list, tuple)) else parse_fallback(value)
         elif name in ("offline_mode", "enable_rag"):
             if not isinstance(value, bool):
-                raise ValueError(f"{key} is true or false, not '{value}'.")
+                raise ValueError(say("core.set.bool", name=key, value=value))
         elif name == "security_level":
             from orchestrator.llm.privacy import LEVELS
             value = str(value or "").strip().upper()
             if value not in LEVELS:
-                raise ValueError(f"{key} is one of {', '.join(LEVELS)}, not '{value}'.")
+                raise ValueError(say("core.set.one_of", name=key, known=', '.join(LEVELS), value=value))
         elif name == "effort":
             from orchestrator.llm.types import EFFORTS
             value = str(value or "").strip().lower()
             if value and value not in EFFORTS:
-                raise ValueError(f"{key} is one of {', '.join(EFFORTS)} (or empty), not '{value}'.")
+                raise ValueError(say("core.set.one_of_or_empty", name=key, known=', '.join(EFFORTS), value=value))
         else:
             value = str(value or "").strip()
         return replace(self, **{name: value})

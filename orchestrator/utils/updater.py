@@ -18,6 +18,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from orchestrator.utils.said import say
+
 try:
     from orchestrator.utils.logging import get_logger
 except ImportError:
@@ -60,9 +62,7 @@ class UpdateManager:
     def _source(self) -> Path:
         source = self.source_root()
         if source is None:
-            raise UpdateError(f"No git checkout to update from: {self.app_root} is none and names none in "
-                              f"{SOURCE_FILE}. Update from the folder you installed from: git pull, then run its "
-                              "installer again.")
+            raise UpdateError(say("core.update.no_checkout", folder=self.app_root, file=SOURCE_FILE))
         return source
 
     def installer_command(self, *flags: str) -> list[str]:
@@ -92,7 +92,7 @@ class UpdateManager:
         res = subprocess.run(["git", "pull", "--ff-only", "--quiet"], cwd=source, capture_output=True, text=True,
                              check=False)
         if res.returncode != 0:
-            raise UpdateError(f"git pull --ff-only in {source} failed: {(res.stderr or res.stdout).strip()[:300]}")
+            raise UpdateError(say("core.update.pull", folder=source, why=(res.stderr or res.stdout).strip()[:300]))
 
     def run(self, *flags: str) -> int:
         """Fast-forwards the checkout, then runs the installer. On Linux it runs here and its exit code is returned.

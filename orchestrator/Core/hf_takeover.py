@@ -262,7 +262,7 @@ def take_over(models_dir: Path, files: List[OldFile], *, ledger: Any = None, sto
     if problem is not None:
         raise problem
     reservation = reserve_space(ledger, models_dir, need, owner, "Hugging Face take-over", need_label="models",
-                                what=WHAT, key=f"take-over/{models_dir}", disk_usage=disk_usage, 
+                                what=WHAT, key=f"take-over/{models_dir}", disk_usage=disk_usage,
                                 call=say("disk.for.take_over"))
     listed: Dict[Tuple[str, str], Any] = {}
     try:

@@ -29,6 +29,7 @@ from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
+from orchestrator.utils.said import say
 
 TOOL = "upstream_pull_request"
 AI_TEXT = "written by the AI client"
@@ -159,9 +160,10 @@ def register_upstream_pr_tools(registry: ToolRegistry, framework: Any) -> ToolRe
         """The rules files of a repository whose stance the manifest does not state, read from GitHub."""
         rules = gh.reader_for(framework).rules(repository)
         if not rules.files:
-            return [Fact("Project rules", f"{repository} has none of the usual rules files "
-                                          f"({', '.join(gh.RULE_FILES)}); its README may say more.")]
-        return [Fact(f"Rules: {f.path}", f.text[:RULES_SHOWN] + (" ..." if len(f.text) > RULES_SHOWN else ""),
+            return [Fact("Project rules", say("ask.pr.no_rules", repository=repository,
+                                              files=', '.join(gh.RULE_FILES)))]
+        return [Fact(say("ask.numbered.rules", file=f.path),
+                     f.text[:RULES_SHOWN] + (" ..." if len(f.text) > RULES_SHOWN else ""),
                      f"{repository}, {f.path}") for f in rules.files]
 
     def prepare(inp: UpstreamPullRequestIn, ctx: ToolContext) -> CallFacts:
@@ -173,11 +175,10 @@ def register_upstream_pr_tools(registry: ToolRegistry, framework: Any) -> ToolRe
                      Fact("Assistant named", assistant, AI_TEXT)]
             if said.value == pr.NOT_STATED:
                 facts += rules_facts(repo)
-            token = "the person's GitHub token for pull requests"
+            token = say("ask.pr.token")
             bound = {"action": inp.action, "repository": repo, "assistant": assistant}
             if inp.action == "fork":
-                consequence = (f"Asks GitHub, with {token}, to make the person's fork of {repo} (only its default "
-                               "branch), or names the fork that exists. Nothing is proposed yet.")
+                consequence = (say("ask.pr.fork", token=token, repository=repo))
             elif inp.action == "push":
                 base, branch = pr.check_sha(inp.base or ""), pr.check_branch(inp.branch or "")
                 planned, _ = pr.plan_diff(inp.diff or "")
@@ -187,20 +188,17 @@ def register_upstream_pr_tools(registry: ToolRegistry, framework: Any) -> ToolRe
                           Fact("Files", files), Fact("Diff", inp.diff or "", AI_TEXT),
                           Fact("Commit message", message, AI_TEXT)]
                 bound.update(base=base, branch=branch, diff=inp.diff or "", message=inp.message or "")
-                consequence = (f"Writes {len(planned)} changed files as one commit on the new branch {branch} of the "
-                               f"person's fork of {repo}, on upstream commit {base[:12]}, with {token}. The branch is "
-                               "public; nothing is proposed to the project yet.")
+                consequence = (say("ask.pr.push", count=len(planned), branch=branch, repository=repo, commit=base[:12],
+                                   token=token))
             else:
                 branch = pr.check_branch(inp.branch or "")
                 base_branch = pr.check_branch(inp.base_branch) if inp.base_branch else ""
                 title = pr.check_text(inp.title or "", "title", pr.TITLE_CAP)
                 body = pr.pull_body(inp.body or "", assistant)
-                facts += [Fact("From branch", branch), Fact("Into", base_branch or "the repository's default branch"),
+                facts += [Fact("From branch", branch), Fact("Into", base_branch or say("ask.pr.default_branch")),
                           Fact("Title", title, AI_TEXT), Fact("Text", body, AI_TEXT)]
                 bound.update(branch=branch, base_branch=base_branch, title=title, body=inp.body or "")
-                consequence = (f"Opens a public pull request in {repo} from the person's branch {branch}, in the "
-                               f"person's name, with {token}; the project's maintainers see it at once. At most one "
-                               "open pull request of the person per repository.")
+                consequence = (say("ask.pr.open", repository=repo, branch=branch, token=token))
         except gh.UpstreamError as e:
             raise refusal(e) from None
         return CallFacts(consequence=consequence, facts=tuple(facts), bound=bound, consequence_template=consequence)

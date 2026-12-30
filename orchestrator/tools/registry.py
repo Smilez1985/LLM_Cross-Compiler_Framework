@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from orchestrator.tools.audit import AuditLog
 from orchestrator.tools.confirm_channel import channel_of
-from orchestrator.tools.confirmation import MAX_FRAMEWORK, CallTooLong, describe_call
+from orchestrator.tools.confirmation import MAX_FRAMEWORK, CallTooLong, asked_text, describe_call
 from orchestrator.tools.grants import NEVER_GRANT
 from orchestrator.tools.limits import Limiter, wait_text
 from orchestrator.tools.normalize import (PENDING_CODES, NormalizeError, Repair, check_names_distinct,
@@ -42,6 +42,7 @@ from orchestrator.utils.helpers import redact_secrets
 from orchestrator.utils.logging import get_logger, log_step
 from orchestrator.utils.untrusted import sanitize_untrusted, wrap_untrusted
 from orchestrator.utils.actors import is_person
+from orchestrator.utils.said import say
 
 
 def datetime_now_iso() -> str:
@@ -558,7 +559,7 @@ class ToolContext:
 CallContext = ToolContext
 
 # Who a caller is, in words a person reads (questions, the audit view).
-CALLER_WORDS = {"ditto": "Ditto", "mcp": "all local stdio clients", "cli": "you, in the CLI", "gui": "you, in the GUI"}
+CALLER_WORDS = {"mcp": "ask.caller.all_stdio", "cli": "ask.caller.cli", "gui": "ask.caller.gui"}   # text keys
 GRANT_REQUEST_NOTE = ("The answer asked the framework to stop asking for this. Only the person can give a standing "
                       "approval, in the framework's own approval window; this answer approved this one call.")
 
@@ -566,8 +567,10 @@ GRANT_REQUEST_NOTE = ("The answer asked the framework to stop asking for this. O
 def caller_label(actor: str) -> str:
     """A caller as a person reads it: Ditto, all local stdio clients, the MCP token 'laptop', you in the CLI."""
     if actor.startswith(ACTOR_PREFIX):
-        return f"the MCP token '{actor[len(ACTOR_PREFIX):]}'"
-    return CALLER_WORDS.get(actor, actor or "an unnamed caller")
+        return say("ask.caller.token", name=actor[len(ACTOR_PREFIX):])
+    if actor in CALLER_WORDS:
+        return say(CALLER_WORDS[actor])
+    return "Ditto" if actor == "ditto" else actor or say("ask.caller.unnamed")
 
 
 def requester_of(ctx: "ToolContext") -> str:
@@ -575,12 +578,12 @@ def requester_of(ctx: "ToolContext") -> str:
     permissions apply ("Claude Code 2.1.295 (self-reported) over stdio, with the permissions of all local stdio
     clients"). The client's own words were escaped and shortened when they arrived (mcp_server._client_text)."""
     if ctx.actor == "ditto":
-        return "Ditto, the framework's assistant in this program"
+        return say("ask.by.ditto")
     label = ctx.metadata.get("client") if isinstance(ctx.metadata, dict) else None
     describe = getattr(label, "describe", None)
-    who = describe() if callable(describe) else (f"{ctx.client} (self-reported)" if ctx.client else
-                                                 "an AI client that did not name itself")
-    return f"{who}, with the permissions of {caller_label(ctx.actor)}"
+    who = describe() if callable(describe) else (say("ask.by.reported", name=ctx.client) if ctx.client else
+                                                 say("ask.by.nameless"))
+    return say("ask.by.client", who=who, caller=caller_label(ctx.actor))
 
 
 ANY_TOKEN = ACTOR_PREFIX + "*"  # in ToolSpec.callers: every named MCP token
@@ -1568,12 +1571,17 @@ class ToolRegistry:
         asks, every argument with its speaking name and the repaired values marked. CallTooLong above `limit`
         (4,000 characters for an MCP elicitation, 16,000 for the framework's own windows). `person_view`: the question
         is shown only in the framework's own window (default: when `limit` is the framework's), so it may hold the
-        facts only the person sees; a question for a client's form never does."""
+        facts only the person sees, and it carries the same question in the window's other languages
+        (confirmation.AskedText); a question for a client's form never does."""
         marks, renamed = repair_marks(ctx.repairs)
-        return describe_call(spec, arguments, actor="Ditto" if ctx.actor == "ditto" else "The AI client",
-                             marks=marks, renamed=renamed, requester=requester_of(ctx), facts=facts,
-                             names=self.speaking_names(spec, arguments), limit=limit,
-                             person_view=limit >= MAX_FRAMEWORK if person_view is None else person_view)
+        names = self.speaking_names(spec, arguments)
+        own_window = limit >= MAX_FRAMEWORK if person_view is None else person_view
+
+        def text(lang: str = "en") -> str:
+            return describe_call(spec, arguments, actor="Ditto" if ctx.actor == "ditto" else "The AI client",
+                                 marks=marks, renamed=renamed, requester=requester_of(ctx), facts=facts, names=names,
+                                 limit=limit, person_view=own_window, lang=lang)
+        return asked_text(text) if own_window else text()
 
     def question_for(self, spec: ToolSpec, inp: BaseModel, ctx: ToolContext,
                      facts: Optional[CallFacts] = None) -> str:

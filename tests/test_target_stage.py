@@ -1201,15 +1201,19 @@ SSH_STUB = """\
 import os, sys
 with open(os.environ["SSH_LOG"], 'a') as f:
     f.write(os.path.basename(sys.argv[0]) + ' ' + ' '.join(sys.argv[1:]) + '\\n')
+if os.environ.get("BOARD"):   # a board without scp and SFTP: it runs the command in its shell, as Dropbear does
+    os.chdir(os.environ["BOARD"])
+    os.execvp("sh", ["sh", "-c", sys.argv[-1]])
+sys.stdin.buffer.read()
 """
 
 
-def deploy(tmp_path, package, *args):
+def deploy(tmp_path, package, *args, board=""):
     bin_dir = tmp_path / "ssh-bin"
-    for name in ("ssh", "scp"):
-        _script(bin_dir / name, SSH_STUB)
+    _script(bin_dir / "ssh", SSH_STUB)
+    _script(bin_dir / "scp", "raise SystemExit('a board with Dropbear has no scp')\n")
     env = {"PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin", "HOME": str(tmp_path),
-           "SSH_LOG": str(tmp_path / "ssh.log")}
+           "SSH_LOG": str(tmp_path / "ssh.log"), "BOARD": str(board)}
     result = bash_run(package / "deploy.sh", *args, env=env)
     log = tmp_path / "ssh.log"
     calls = [c.replace(str(package), "<pkg>") for c in log.read_text().splitlines()] if log.exists() else []
@@ -1217,7 +1221,7 @@ def deploy(tmp_path, package, *args):
 
 
 @needs_bash
-def test_deploy_sh_copies_over_ssh_and_scp_with_strict_host_key_checking(tmp_path):
+def test_deploy_sh_copies_over_ssh_alone_with_strict_host_key_checking(tmp_path):
     package = fake_package(tmp_path, "aarch64")
     dest = f"llm/{package.name}"
     options = "-o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4"
@@ -1225,12 +1229,34 @@ def test_deploy_sh_copies_over_ssh_and_scp_with_strict_host_key_checking(tmp_pat
     result, calls = deploy(tmp_path, package, "radxa@zero3w.local")
 
     assert result.returncode == 0, result.stdout + result.stderr
-    files = " ".join(f"<pkg>/{p.name}" for p in sorted(package.iterdir()))
-    assert calls[0] == f"ssh {options} -p 22 -- radxa@zero3w.local mkdir -p -- '{dest}'"
-    assert calls[1] == f"scp {options} -P 22 -p -- {files} radxa@zero3w.local:{dest}/"
-    assert calls[2].startswith(f"ssh {options} -p 22 -- radxa@zero3w.local cd -- '{dest}' && ")
-    assert "sha256sum -c --quiet SHA256SUMS" in calls[2]
-    assert all("StrictHostKeyChecking=yes" in c for c in calls) and len(calls) == 3
+    assert calls[0] == f"ssh {options} -p 22 -- radxa@zero3w.local mkdir -p -- '{dest}' && tar -C '{dest}' -o -xf -"
+    assert calls[1].startswith(f"ssh {options} -p 22 -- radxa@zero3w.local cd -- '{dest}' && ")
+    assert "sha256sum -c --quiet SHA256SUMS" in calls[1]
+    assert all("StrictHostKeyChecking=yes" in c for c in calls) and len(calls) == 2
+
+
+@needs_bash
+def test_deploy_sh_puts_the_whole_package_on_a_board_without_scp(tmp_path):
+    package, board = fake_package(tmp_path, "aarch64"), tmp_path / "board"
+    board.mkdir()
+
+    result, _calls = deploy(tmp_path, package, "root@board.local", board=board)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    there = board / "llm" / package.name
+    assert {p.name: p.read_bytes() for p in there.iterdir()} == {p.name: p.read_bytes() for p in package.iterdir()}
+    assert os.access(there / "deploy.sh", os.X_OK) and "Test it on the board" in result.stdout
+
+
+@needs_bash
+def test_deploy_sh_stops_when_the_board_does_not_take_the_copy(tmp_path):
+    package, board = fake_package(tmp_path, "aarch64"), tmp_path / "board"
+    board.mkdir()
+    (board / "llm").write_text("a file where the folder belongs")
+
+    result, calls = deploy(tmp_path, package, "root@board.local", board=board)
+
+    assert result.returncode == 1 and "The copy failed" in result.stderr and len(calls) == 1
 
 
 @needs_bash
@@ -1244,7 +1270,7 @@ def test_deploy_sh_takes_a_port_a_key_an_ipv6_address_and_a_destination(tmp_path
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"-i {key} -o IdentitiesOnly=yes -p 2222 -- pi@fd00::5 mkdir -p -- '/opt/models/granite'" in calls[0]
-    assert calls[1].endswith(" pi@[fd00::5]:/opt/models/granite/") and " -P 2222 " in calls[1]
+    assert " -p 2222 -- pi@fd00::5 cd -- '/opt/models/granite' && " in calls[1] and len(calls) == 2
 
 
 @needs_bash

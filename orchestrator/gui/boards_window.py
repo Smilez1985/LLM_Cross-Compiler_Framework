@@ -1116,7 +1116,7 @@ class BoardsWindow(BoardSteps, QDialog):
         try:
             found = person_steps.import_ssh_block(host)
         except person_steps.BoardStepError as e:
-            reason = str(getattr(e.error, "strerror", "") or e.error or e)
+            reason = one_line(getattr(e.error, "strerror", "") or e.error or e)
             self._info(self._t(f"boards.ssh.err.{e.kind}", host=host, reason=reason), "warning")
             return
         lines.setPlainText("\n".join(found))

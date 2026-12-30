@@ -25,6 +25,7 @@ from orchestrator.tools.output import ToolOutput, Untrusted, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
+from orchestrator.utils.said import say
 
 AI_TEXT = "question given by the AI client"
 PER_DAY = 200
@@ -144,15 +145,10 @@ def register_upstream_tools(registry: ToolRegistry, framework: Any) -> ToolRegis
             raise ToolError(str(e), code="invalid_value",
                             next="Name a GitHub repository of the manifest (search_knowledge with scope projects "
                                  "lists them); a question holds no path or secret.") from None
-        token = ("with the person's GitHub token" if gh.read_secret(framework)
-                 else "without a token (GitHub's lower limits)")
-        what = {"search": "searches the issues and pull requests",
-                "issue": f"reads issue or pull request #{inp.number}",
-                "pull": f"reads the changed files and diff of pull request #{inp.number}",
-                "rules": "reads the contribution rules"}[inp.action]
-        consequence = (f"Asks GitHub ({gh.API}), {token}: {what} of {', '.join(repos)}. Only texts of strangers come "
-                       "back; nothing is stored and nothing is written.")
-        facts = [Fact("Repositories", ", ".join(repos)), Fact("Asked", f"GitHub, {token}")]
+        token = say("ask.up.token" if gh.read_secret(framework) else "ask.up.no_token")
+        what = say(f"ask.up.{inp.action}", **({"number": inp.number} if inp.action in ("issue", "pull") else {}))
+        consequence = (say("ask.up.does", address=gh.API, token=token, what=what, repositories=', '.join(repos)))
+        facts = [Fact("Repositories", ", ".join(repos)), Fact("Asked", say("ask.up.asked", token=token))]
         if sent:
             facts.insert(0, Fact("Question", sent, AI_TEXT))
         bound = {"action": inp.action, "repositories": repos, "query": sent, "number": inp.number or 0,

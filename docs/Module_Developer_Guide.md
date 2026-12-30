@@ -1450,7 +1450,7 @@ are the build again, with the dispatcher's work moved into the stage it belongs 
 - **The package for the board.** `output/packages/<model>_<type>_<arch>_<time>/` holds the GGUF, `llama-cli` and
   `llama-server`, the toolchain file (`cmake_toolchain.cmake`) and the hardware profile, a model card (`README.md`),
   `test_model.sh` (checks the files against `SHA256SUMS`, then asks the model for a short answer with `llama-cli`),
-  `deploy.sh` (`./deploy.sh USER@HOST [DEST]` copies the package over `ssh` and `scp` with
+  `deploy.sh` (`./deploy.sh USER@HOST [DEST]` copies the package over `ssh`, also to a board with Dropbear, with
   `StrictHostKeyChecking=yes`, so the board's host key must already be known, to DEST, default `llm/<package>` in the
   user's home on the board, and checks the copy there; `./deploy.sh [DEST]` on the board itself copies it to DEST, default `/opt/llm`), `MANIFEST.json` with every build
   detail (model, quantization, llama.cpp, board, profile, flags, tests, each file with its size and SHA-256; the

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
                                QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from orchestrator.gui.plain import ask, button_text, error_text, one_line, plain_box, plain_label
+from orchestrator.tools.confirmation import title_text
 from orchestrator.utils.localization import current_language, ui_text
 
 COLUMNS = ("name", "kind", "title", "tools", "windows", "tokens")
@@ -51,7 +52,7 @@ class ToolSetEditDialog(QDialog):
         self.lst_tools.setObjectName("lst_tool_set_tools")
         held = None if current is None else current.tools
         for spec in tools:
-            item = QListWidgetItem(f"{spec.name} - {spec.title}")
+            item = QListWidgetItem(f"{spec.name} - {title_text(spec.name, spec.title, self.lang)}")
             item.setData(Qt.ItemDataRole.UserRole, spec.name)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if held is None and current is not None or held

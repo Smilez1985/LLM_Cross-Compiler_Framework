@@ -42,6 +42,7 @@ from orchestrator.utils.atomic import remove_tree
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable, List, Optional, Sequence
+from orchestrator.utils.said import say
 
 # The kinds of a board's data, in the order they are moved and named.
 KINDS = ("probe", "deploy_settings", "limits", "runtime", "deploy_record", "password", "tested_on")
@@ -332,9 +333,8 @@ class BoardDataMove:
                 self._undo(done)
                 if not isinstance(e, Exception):
                     raise
-                raise BoardMoveError(f"The board's {_WORDS[item.kind]} could not be copied to its new device ID "
-                                     f"{self.new_id} ({e.__class__.__name__}); nothing was changed.",
-                                     item.kind) from None
+                raise BoardMoveError(say("core.move.failed", what=say(f"boards.edit.data.{item.kind}"), id=self.new_id,
+                                         error=e.__class__.__name__), item.kind) from None
             done.append(item)
         self.staged = True
 

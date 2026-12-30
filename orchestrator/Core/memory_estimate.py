@@ -38,6 +38,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, Mapping, NamedTuple, Optional, Sequence, Tuple
 
+from orchestrator.utils.said import in_language, joined, say
+
 MIB = 1024 * 1024
 PROBE_SOURCE = "the board's probe"   # board_profiles.board_memory's source when the probe gave the memory
 
@@ -524,30 +526,31 @@ class MemoryEstimate:
         """The person's line: the estimated need against the board's memory, what it is made of, the verdict, and
         that it is an estimate (the measurement on the board says what really fits). English by default (the CLI and
         the AI's facts); the Builder passes None, the UI language (orchestrator/utils/l10n_build.py "mem.*")."""
-        from orchestrator.utils.localization import ui_text
+        return in_language(self.said(), lang)
+
+    def said(self) -> str:
+        """That line as a sentence for either language (the question before a build)."""
         if self.state == "unknown":
-            return ui_text("mem.unknown", lang, board=self.board,
-                           reason=ui_text(f"mem.reason.{self.reason_code}", lang, board=self.board)
-                           if self.reason_code else self.reason)
-        parts = [ui_text("mem.part.weights", lang, mb=_mb(self.weights_bytes), quant=self.quantization),
-                 ui_text("mem.part.server", lang, mb=_mb(self.server_bytes))]
+            return say("mem.unknown", board=self.board,
+                       reason=say(f"mem.reason.{self.reason_code}", board=self.board) if self.reason_code
+                       else self.reason)
+        parts = [say("mem.part.weights", mb=_mb(self.weights_bytes), quant=self.quantization),
+                 say("mem.part.server", mb=_mb(self.server_bytes))]
         if self.kv_bytes:
-            parts.append(ui_text("mem.part.kv", lang, mb=_mb(self.kv_bytes), ctx=self.ctx, kv=self.kv_type))
-        if self.ram_source == PROBE_SOURCE:
-            source = ui_text("mem.source.probe", lang)
-        else:
-            source = ui_text("mem.source.max", lang, board=self.board) + ui_text("mem.probe_hint", lang)
-        return ui_text("mem.line", lang, board=self.board, need=self.need_mib, parts="; ".join(parts),
-                       ram=self.ram_mib, source=source, verdict=ui_text(f"mem.verdict.{self.state}", lang),
-                       uncertainty=ui_text(f"mem.uncertainty.{self.basis}", lang))
+            parts.append(say("mem.part.kv", mb=_mb(self.kv_bytes), ctx=self.ctx, kv=self.kv_type))
+        source = say("mem.source.probe") if self.ram_source == PROBE_SOURCE else \
+            say("ask.and_more", first=say("mem.source.max", board=self.board), more=say("mem.probe_hint"))
+        return say("mem.line", board=self.board, need=self.need_mib, parts=joined(parts, by="semicolon"),
+                   ram=self.ram_mib, source=source, verdict=say(f"mem.verdict.{self.state}"),
+                   uncertainty=say(f"mem.uncertainty.{self.basis}"))
 
     def short(self) -> str:
         """The verdict with its two numbers, for the start question's consequence."""
         if self.state == "unknown":
-            return f"memory estimate unknown ({self.reason})"
-        words = {"fits": "fits", "tight": "tight", "does_not_fit": "does not fit (only with swap, if at all)"}
-        return (f"{words[self.state]}: about {self.need_mib} MB needed of {self.ram_mib} MB ({self.ram_source}; "
-                "estimate)")
+            return say("ask.mem.unknown", why=say(f"mem.reason.{self.reason_code}", board=self.board)
+                       if self.reason_code else self.reason)
+        return say(f"ask.mem.{self.state}", need=self.need_mib, ram=self.ram_mib,
+                   source=say("ask.mem.probe") if self.ram_source == PROBE_SOURCE else self.ram_source)
 
     def fit(self):
         """The estimate as the build plan's board Fit (disk_plan.Fit: bytes needed and usable)."""

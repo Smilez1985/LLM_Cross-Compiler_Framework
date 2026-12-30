@@ -36,7 +36,7 @@ from orchestrator.remote.address import valid_user
 from orchestrator.remote.own_account import ACCOUNT, MODELS
 from orchestrator.runtime.device.launcher import ENGINE_HOME, KEY_REL
 from orchestrator.runtime.server_policy import DEVICE_DEFAULT_PORT, KV_CACHE_TYPES
-from orchestrator.utils.said import say
+from orchestrator.utils.said import Number, say
 
 INSTALL_MODES = ("user", "systemd")
 PORT_RANGE = (1024, 65535)
@@ -89,13 +89,8 @@ class KvChoice:
 
     def describe(self) -> str:
         """The choice in plain English (facts of a question; the person's windows use the localized texts)."""
-        why = {"chosen": "the person's choice in the deploy settings",
-               "little": f"automatic: little memory is left next to the model on this board ({self.free_gib} GiB)",
-               "enough": "automatic: enough memory on this board",
-               "unknown": "automatic: the board's memory is not known yet",
-               "measured": f"automatic from the board's measurement ({self.free_gib} GiB left next to the model)"
-               }[self.why]
-        return f"{self.kind} ({why})"
+        named = {"free": Number(self.free_gib)} if self.why in ("little", "measured") else {}
+        return say(f"ask.kv.{self.why}", kind=self.kind, **named)
 
 
 @dataclass(frozen=True)

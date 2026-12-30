@@ -30,7 +30,7 @@ from orchestrator.tools.output import ToolOutput, Untrusted, count, fact
 from orchestrator.tools.policy import ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, CallWarning, Fact, FieldMeta, GrantRule, Rate, ToolLimits
-from orchestrator.utils.said import say
+from orchestrator.utils.said import Number, say
 
 REPO_PATTERN = r"^[A-Za-z0-9][\w.-]*/[\w.-]+$"
 COMMIT_PATTERN = r"^[0-9a-f]{40}$"
@@ -39,13 +39,13 @@ PICKLE_SUFFIXES = (".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle")
 SEARCH_RATE = Rate(30, 3600.0)   # Hugging Face searches per client and hour (the limits table)
 INFO_RATE = Rate(60, 3600.0)
 GB = 1000 ** 3
-LICENCE_WORDS = {"false": "permissive", "true": "restrictive"}
+LICENCE_WORDS = {"false": "ask.hf.permissive", "true": "ask.hf.restrictive"}   # text keys (utils/said.py)
 
 
 def _size(n: Optional[int]) -> str:
     if n is None:
-        return "size unknown"
-    return f"{n / GB:.2f} GB" if n >= 10 ** 8 else f"{n / 1000 ** 2:.1f} MB"
+        return say("ask.size_unknown")
+    return Number(f"{n / GB:.2f} GB" if n >= 10 ** 8 else f"{n / 1000 ** 2:.1f} MB")
 
 
 def download_warnings(facts: Any, name: str, size: int, disk: Dict[str, Any]) -> tuple:
@@ -170,7 +170,7 @@ class LocalFileOut(BaseModel):
     ref: Annotated[str, Untrusted(400)] = Field(description="<label>:<relative path>, usable instead of the id")
     kind: Literal["model", "dataset"]
     format: str
-    pickle: bool = Field(description="PyTorch pickle weights: they can run code when loaded")
+    pickle: bool = Field(description=say("ask.hf.pickle"))
     size_bytes: int
     modified: str
 
@@ -314,25 +314,26 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
                                                   if disk["reserved"] else "") + ".", blocker="disk_full")
         pickle = name.lower().endswith(PICKLE_SUFFIXES)
         source = "repository text, not checked"
-        lines = [Fact("File", f"{name} ({_size(file.size)}" + (", sha256 listed by the Hub)" if file.sha256 else
-                                                               ", a small file without LFS: pinned by size)"),
+        lines = [Fact("File", say("ask.hf.file_hashed" if file.sha256 else "ask.hf.file_small", file=name,
+                                  size=_size(file.size)),
                       source),
                  Fact("Commit", facts.commit),
                  # free space changes while a question waits: shown, never part of the decision digest
-                 Fact("Disk", f"{_size(disk['free'])} free on the models folder's disk, "
-                              f"{_size(disk['free'] - disk['needed'])} after the download"
-                              + (" (a part downloaded earlier is resumed)" if have else ""), volatile=True),
-                 Fact("Licence", f"{facts.license} ({LICENCE_WORDS.get(facts.license_restrictive, 'unknown: read it')})",
+                 Fact("Disk", say("ask.hf.disk_resumed" if have else "ask.hf.disk", free=_size(disk["free"]),
+                                  after=_size(disk["free"] - disk["needed"])), volatile=True),
+                 Fact("Licence", say("ask.hf.licence", licence=facts.license,
+                                     kind=say(LICENCE_WORDS.get(facts.license_restrictive, "ask.hf.licence_unknown"))),
                       source)]
         if facts.license_name or facts.license_link:
             lines.append(Fact("Licence name and link", f"{facts.license_name} {facts.license_link}".strip(), source))
-        lines.append(Fact("Gating", "none" if facts.gated == "false" else
-                          f"{facts.gated}; your Hugging Face token stored in the framework has access"))
+        lines.append(Fact("Gating", say("ask.none") if facts.gated == "false" else
+                          say("ask.hf.gated", kind=facts.gated)))
         if facts.base_model:
-            lines.append(Fact("Base model", f"{facts.base_model}: licence {facts.base_license or 'unknown'}, gating "
-                                            f"{facts.base_gated or 'unknown'}", source))
+            lines.append(Fact("Base model", say("ask.hf.base", model=facts.base_model,
+                                                licence=facts.base_license or say("ask.unknown"),
+                                                gating=facts.base_gated or say("ask.unknown")), source))
         if pickle:
-            lines.append(Fact("Warning", "PyTorch pickle weights: they can run code when loaded"))
+            lines.append(Fact("Warning", say("ask.hf.pickle")))
         bound = {"model": inp.model, "filename": name, "commit": facts.commit, "size": file.size,
                  "sha256": file.sha256 or "",
                  # the token goes only to a gated or private repository (DESIGN round 25 Q2)
@@ -346,8 +347,7 @@ def register_hf_tools(registry: ToolRegistry, framework, jobs) -> ToolRegistry:
         if not disk.get("fits_standing"):
             # design 6.5: under a standing approval the larger reserve (20 GiB or 10 %) must stay free, else it asks
             bound["grant"] = None
-        consequence = (f"Downloads {name} ({_size(file.size)}) of {inp.model} from huggingface.co (commit "
-                       f"{facts.commit[:12]}) into the models folder.")
+        consequence = (say("ask.hf.does", file=name, size=_size(file.size), model=inp.model, commit=facts.commit[:12]))
         bound["size_class"] = size_class(int(file.size))
         bound["commit_resolved"] = bool(facts.commit)
         return CallFacts(consequence=consequence, facts=tuple(lines), bound=bound, repairs=repairs,

@@ -13,8 +13,9 @@ Security > Audit Log... window.
 The column names are the CLI's; the GUI shows its own translated headers over the same rows.
 """
 
-from typing import Any, Dict, Iterable, Iterator, List
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 from orchestrator.utils.fields import dict_field, list_field
+from orchestrator.utils.said import in_language, say
 
 ENTRY_COLUMNS = ("Time", "Who", "Tool", "Decision", "Confirmed", "Outcome", "Reason", "Asked / answer")
 DETAIL_COLUMNS = ("Repairs", "ms", "Result", "Links", "Session")
@@ -24,25 +25,27 @@ SUMMARY_COLUMNS = ("Who", "Calls", "Refused", "Cannot reported", *CANNOT_CHECKS)
 SUMMARY_ENTRIES = 100000   # how many of the newest entries the summary counts (the CLI's --summary)
 
 
-def audit_rows(registry, entries: Iterable[Dict[str, Any]], details: bool = False) -> Iterator[List[str]]:
+def audit_rows(registry, entries: Iterable[Dict[str, Any]], details: bool = False,
+               lang: Optional[str] = "en") -> Iterator[List[str]]:
     """The rows of `entries` (newest first, as AuditLog.entries gives them), each a list of texts in the order of
-    ENTRY_COLUMNS (+ DETAIL_COLUMNS with `details`)."""
+    ENTRY_COLUMNS (+ DETAIL_COLUMNS with `details`); who and which tool in `lang` (None: the windows' language)."""
+    from orchestrator.tools.confirmation import title_text
     from orchestrator.tools.registry import ToolError, caller_label
 
     def title(name: str) -> str:
         try:
-            return registry.get(name).title
+            return title_text(name, registry.get(name).title, lang)
         except ToolError:
             return name
 
     for entry in entries:
-        who = caller_label(str(entry.get("actor") or ""))
+        who = in_language(caller_label(str(entry.get("actor") or "")), lang)
         if entry.get("client"):
-            who += f"\n{entry['client']} (self-reported)"
+            who += "\n" + in_language(say("ask.by.reported", name=entry["client"]), lang)
         tool = str(entry.get("tool") or "")
         shown = title(tool) + (f" ({tool})" if title(tool) != tool else "")
         if entry.get("name_requested") and entry["name_requested"] != tool:
-            shown += f"\nthe AI wrote {entry['name_requested']}"
+            shown += "\n" + in_language(say("ask.wrote", name=entry["name_requested"]), lang)
         asked = entry.get("confirm_channel") or ""
         if entry.get("answer"):
             asked = f"{asked}: {entry['answer']}" if asked else str(entry["answer"])

@@ -29,6 +29,7 @@ from orchestrator.tools.spec import CallFacts, Fact, FieldMeta
 # The snapshot check before an index (and the size helpers it uses) lives in Core/knowledge_snapshots.py
 # (consolidation chain c1-imports: the GUI, the CLI and this tool share it); the names stay importable here.
 from orchestrator.Core.knowledge_snapshots import files_size, folder_size, snapshot_space  # noqa: F401
+from orchestrator.utils.said import Number, joined, say
 
 JOB_KIND = "docs_index"
 
@@ -49,7 +50,7 @@ class IndexDocsStartedOut(ToolOutput):
 
 
 def _size(n: int) -> str:
-    return f"{n / 1000 ** 2:.1f} MB" if n >= 10 ** 5 else f"{max(1, n // 1000)} kB"
+    return Number(f"{n / 1000 ** 2:.1f} MB" if n >= 10 ** 5 else f"{max(1, n // 1000)} kB")
 
 
 def job_failure(message: str, code: str = "failed") -> ValueError:
@@ -89,20 +90,19 @@ def register_framework_docs_tools(registry: ToolRegistry, framework, jobs) -> To
             raise blocked("snapshot_no_room", "Not enough disk space for the knowledge snapshot taken before the "
                           "index: " + "; ".join(c.sentence() for c in short) + ". No snapshot was made and nothing "
                           "was indexed.", "Tell the person how much space is missing. " + FREE_SPACE_STEP)
-        what = (f"{len(docs)} documentation files ({_size(files_size(docs))}) and {len(code)} code and configuration "
-                f"files ({_size(files_size(code))})" if inp.include_code else
-                f"{len(docs)} documentation files ({_size(files_size(docs))})")
+        what = say("ask.docs.what", count=len(docs), size=_size(files_size(docs)))
+        if inp.include_code:
+            what = say("ask.docs.what_code", docs=what, count=len(code), size=_size(files_size(code)))
         from orchestrator.tools.tools_knowledge import embedding_download
-        consequence = (f"Indexes the framework's own {what} into the local knowledge base, so Ditto and AI clients can "
-                       "search them (search_knowledge, kind docs). A file indexed before is replaced.")
+        consequence = (say("ask.docs.does", what=what))
         model_fact, model_warnings = embedding_download(rag)
-        facts = (Fact("Documentation", f"{len(docs)} files: README, CONTRIBUTING and the docs folder"),
+        facts = (Fact("Documentation", say("ask.docs.files", count=len(docs))),
                  Fact("Code and configuration",
-                      f"{len(code)} files the framework ships (never the person's settings, own targets or installed "
-                      "packs)" if inp.include_code else "not included"),
-                 Fact("Knowledge base", "a snapshot is taken first, so the index can be undone with a restore"),
+                      say("ask.docs.code", count=len(code)) if inp.include_code else say("ask.docs.no_code")),
+                 Fact("Knowledge base", say("ask.docs.snapshot")),
                  *([model_fact] if model_fact is not None else []),
-                 Fact("Disk", "; ".join(c.sentence() for c in checks) or "nothing to write", volatile=True))
+                 Fact("Disk", joined([c.sentence() for c in checks], by="semicolon")
+                      or say("ask.docs.nothing"), volatile=True))
         bound = {"include_code": inp.include_code, "documentation_files": len(docs), "code_files": len(code)}
         # little room left after the snapshot: a situation warning (it fits, so nothing is refused); the one-time
         # download of the knowledge base's models when the index would start it (next-fixes 119)

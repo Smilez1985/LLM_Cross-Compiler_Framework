@@ -222,7 +222,7 @@ def context(work: Path, folder: Path) -> Path:
     for pin in sources():
         path = Path(folder) / SOURCES / pin["file"]
         if not path.is_file() or _sha256(path) != pin["sha256"]:
-            raise ValueError(f"the kept {pin['file']} is not the pinned file; take the build's preload in again")
+            raise ValueError(say("core.layer.kept_file", file=pin['file']))
         shutil.copyfile(path, out / pin["file"])
     apt = out / "sources" / "apt"
     if (Path(folder) / PACKAGES).is_dir():
@@ -248,14 +248,13 @@ def ready_base(client: Any, folder: Path, log: Callable[[str], None] = lambda _t
     try:
         facts = images.check_pinned(Path(folder) / BASE, runtime_layer.BUILDER_BASE, BASE_NAME, images.host_platform())
     except images.ImageFilesError as e:
-        raise ValueError(f"the kept base image of the builder was refused ({e}); take the build's preload in "
-                         "again") from None
+        raise ValueError(say("core.layer.kept_base", why=said_of(e))) from None
     if _layers(client) != facts["diff_ids"]:
         log("Runtime layer: loading the builder's base image from the build's preload (checked against its pin) ...")
         with open(Path(folder) / BASE / images.SAVED_IMAGE, "rb") as handle:
             client.images.load(handle)
         if _layers(client) != facts["diff_ids"]:
-            raise ValueError("the loaded base image of the builder does not have the layers its pinned config names")
+            raise ValueError(say("core.layer.kept_layers"))
     return BASE_NAME
 
 

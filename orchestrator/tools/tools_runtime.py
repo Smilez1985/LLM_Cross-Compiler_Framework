@@ -48,7 +48,7 @@ from orchestrator.tools.output import ToolOutput, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Choices, Fact, FieldMeta, GrantRule, ToolLimits
-from orchestrator.utils.said import say
+from orchestrator.utils.said import Number, joined, say
 
 GpuBackend = Literal["auto", "cpu", "cuda", "vulkan", "rocm", "metal"]
 BACKENDS: Tuple[str, ...] = get_args(GpuBackend)
@@ -76,8 +76,8 @@ class _BoardToolOptions(TypedDict):
 
 def _size(n: Optional[int]) -> str:
     if not n:
-        return "size unknown"
-    return f"{n / GB:.2f} GB" if n >= 10 ** 8 else f"{n / 1000 ** 2:.1f} MB"
+        return say("ask.size_unknown")
+    return Number(f"{n / GB:.2f} GB" if n >= 10 ** 8 else f"{n / 1000 ** 2:.1f} MB")
 
 
 # Which runtime packages exist in this installation (design T14: a tool is registered only with its package).
@@ -385,22 +385,19 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                                   if disk["reserved"] else "") + ".")
             facts = [Fact("Plan", line) for line in plan.describe()]
             facts += [Fact("Note", scrub(n)) for n in plan.notes[:5]]
-            facts.append(Fact("Source", "the pinned source is cached" if cached or not plan.needs_source else
-                              f"fetches the pinned llama.cpp source {pin.tag if pin else ''} (about 215 MB) from "
-                              "GitHub, checked against the pinned commit"))
+            facts.append(Fact("Source", say("ask.rt.source_here") if cached or not plan.needs_source else
+                              say("ask.rt.source_fetched", tag=pin.tag if pin else "")))
             if model is not None:
-                facts.append(Fact("Model", f"catalog tier {model.tier}: {model.file}, {_size(model.size)}, pinned by "
-                                           "sha256" + ("; already downloaded" if not fetch_model else
-                                                       "; downloaded from huggingface.co")))
-            facts.append(Fact("Disk", f"about {_size(needed)} needed (estimate), {_size(disk['free'])} free",
+                facts.append(Fact("Model", say("ask.rt.model_fetched" if fetch_model else "ask.rt.model_here",
+                                               tier=model.tier, file=model.file, size=_size(model.size))))
+            facts.append(Fact("Disk", say("ask.rt.disk", needed=_size(needed), free=_size(disk['free'])),
                               volatile=True))
-            facts.append(Fact("Origin", "self-built from the pinned commit; never a prebuilt archive"))
-            what = (f"Builds llama.cpp's server for this computer from the pinned commit "
-                    f"{pin.tag + ' (' + pin.commit[:12] + ')' if pin else ''}: "
-                    + ", ".join(f"{b.backend} build" for b in to_build) if to_build else
-                    "Reuses the builds already made for this computer from the pinned commit")
-            consequence = what + (" (a CPU build takes a few minutes, a GPU build longer)" if to_build else "") + \
-                (f", and downloads the catalog model {model.tier} ({_size(model.size)})" if fetch_model else "") + "."
+            facts.append(Fact("Origin", say("ask.rt.origin")))
+            what = say("ask.rt.builds", source=f"{pin.tag} ({pin.commit[:12]})" if pin else "",
+                       builds=joined([say("ask.rt.one_build", backend=b.backend) for b in to_build], by="comma")) \
+                if to_build else say("ask.rt.reuses")
+            consequence = say("ask.rt.and_model", what=what, tier=model.tier, size=_size(model.size)) \
+                if fetch_model else say("ask.rt.only", what=what)
             bound = {"backend": inp.backend, "placement": plan.placement,
                      "builds": [b.plan.build_id for b in to_build], "model_tier": inp.model_tier or "",
                      "model_sha256": (model.sha256 or "") if model is not None else ""}
@@ -499,13 +496,13 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                     image = rt.docker_image()
                 except LocalRuntimeError as e:
                     return None, "", [str(e)]
-                return (image.image_id, f"Ditto's image {image.name} "
-                        f"({image.labels.get('org.llm-framework.ditto-backend', '?')}), Docker mode", [])
+                return (image.image_id, say("ask.rt.image", image=image.name,
+                                            backend=image.labels.get("org.llm-framework.ditto-backend", "?")), [])
             installed, problems = rt.resolve_installed()
             if installed is None:
                 return None, "", problems
             return (installed.build_id or installed.asset_id or "",
-                    f"{installed.name} ({installed.backend}), {installed.label}, bare metal", [])
+                    say("ask.rt.installed", name=installed.name, backend=installed.backend, label=installed.label), [])
 
         def start_facts(inp: StartRuntimeIn, ctx: ToolContext) -> CallFacts:
             rt = runtime()
@@ -533,9 +530,9 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                 raise blocked("model_not_downloaded", f"The model of tier {model.tier} is not downloaded.",
                               f"Fetch it with build_local_runtime(model_tier='{model.tier}').", field="tier")
             facts = (Fact("Build", described),
-                     Fact("Model", f"tier {model.tier}: {model.file} ({why})"),
-                     Fact("Server", "on 127.0.0.1 only, with a new key for every start (never shown to an AI)"))
-            consequence = f"Starts Ditto's local model server on this computer with the model {model.tier}."
+                     Fact("Model", say("ask.rt.start_model", tier=model.tier, file=model.file, why=why)),
+                     Fact("Server", say("ask.rt.server")))
+            consequence = say("ask.rt.starts", tier=model.tier)
             return CallFacts(consequence=consequence, facts=facts, bound={"tier": model.tier, "build": key})
 
         def start_local_runtime(inp: StartRuntimeIn, ctx: ToolContext) -> JobStartedOut:
@@ -683,18 +680,13 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                 build, _binary = BenchRunner(state_dir()).bench_build(sandbox=sandbox)
             except BenchError as e:
                 raise ToolError(str(e), code=e.code, next=e.next) from None
-            facts = [Fact("Model", f"{label}, sha256 {digest}"),
-                     Fact("Trust", "a catalog model pinned by sha256: trusted" if trusted else
-                          "not a catalog model: UNTRUSTED (a user conversion or a download)"),
-                     Fact("Program", f"llama-bench of the self-built build {build.build_id[:16]} ({build.backend})"),
-                     Fact("Where", "in the Docker sandbox (no network, no capabilities, read-only)" if sandbox else
-                          "natively on this computer (Ditto's own model)")]
+            facts = [Fact("Model", say("ask.rt.model_hash", model=label, sha256=digest)),
+                     Fact("Trust", say("ask.rt.trusted" if trusted else "ask.rt.untrusted")),
+                     Fact("Program", say("ask.rt.program", build=build.build_id[:16], backend=build.backend)),
+                     Fact("Where", say("ask.rt.in_sandbox" if sandbox else "ask.rt.native"))]
             if inp.kind == "artifact_speed":
-                facts.append(Fact("On the board", "this measures this computer in the sandbox, not the board: the "
-                                                  "real values of a model built for a board come from the board "
-                                                  "(deploy it, then run_device_benchmark)"))
-            consequence = (f"Measures the speed of {label} with llama-bench on this computer "
-                           + ("in the Docker sandbox" if sandbox else "natively") + ".")
+                facts.append(Fact("On the board", say("ask.rt.not_the_board")))
+            consequence = say("ask.rt.measures_sandbox" if sandbox else "ask.rt.measures_native", model=label)
             # a standing approval covers catalog models natively and every other model only in the sandbox
             bound = {"sha256": digest, "trusted": trusted, "sandbox": sandbox, "label": label,
                      "build_id": build.build_id, "grant": {}}
@@ -814,7 +806,7 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
             # D0: the login (account and address) is the person's to see, never an AI's
             return [Fact("Device", device.label),
                     Fact("Login", f"{device.user}@{device.address}", person_only=True),
-                    Fact("Host key", f"{device.key_type} {fp}, the key you trusted; read from the device just now")]
+                    Fact("Host key", say("ask.rt.key", type=device.key_type, fingerprint=fp))]
 
         def session_hooks():
             """(on_client, cancel, stop): the one cancel of a board job (remote/session.py CancelToken). on_client
@@ -836,10 +828,8 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                 fp = dev.read_key(device, state_dir(), step="probe")
             except dev.DeviceRuntimeError as e:
                 raise svc_error(e, device_users(device)) from None
-            facts = device_lines(device, fp) + [Fact("On the device", "the framework's read-only hardware probe runs "
-                                                                      f"as the {DEVICE_ACCOUNT}; nothing is installed")]
-            return CallFacts(consequence=f"Runs the hardware probe on the device {device.label} over SSH and stores "
-                                         "the result under its device id.", facts=tuple(facts),
+            facts = device_lines(device, fp) + [Fact("On the device", say("ask.rt.probe_as"))]
+            return CallFacts(consequence=say("ask.rt.probes", device=device.label), facts=tuple(facts),
                              bound={"device_id": device.device_id, "fingerprint": fp}, cap=Decision.ASK.value)
 
         def probe_remote_device(inp: DeviceIn, ctx: ToolContext) -> JobStartedOut:
@@ -893,37 +883,30 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                 raise svc_error(e, users) from None
             target = plan.target
             facts = device_lines(device, fp) + [
-                Fact("Runtime", f"llama.cpp for {target.get('os')}/{target.get('arch')} ({target.get('libc')} "
-                                f"{target.get('libc_version')}), build {plan.build_id[:16]}: "
-                                + ("already built" if plan.built else
-                                   "built first in the builder container "
-                                   f"{plan.builder.get('base')} (Docker, no network during the build)"
-                                   + ("" if plan.source_cached else "; fetches the pinned source (about 215 MB)"))),
+                Fact("Runtime", say("ask.rt.board_runtime", system=f"{target.get('os')}/{target.get('arch')}",
+                                    libc=f"{target.get('libc')} {target.get('libc_version')}",
+                                    build=plan.build_id[:16],
+                                    state=say("ask.rt.built") if plan.built else
+                                    say("ask.rt.built_first" if plan.source_cached else "ask.rt.built_fetched",
+                                        image=plan.builder.get("base")))),
                 # the board's CPU features: what the build uses and what it cannot use, with the reason
                 *(Fact("CPU features", line)
                   for line in cpu_feature_lines(getattr(plan, "cpu_features", None) or {})),
-                Fact("Install", f"root-owned into {BOARD_ROOT} and the systemd unit, with sudo -n (you confirmed it "
-                                f"on {settings.sudo_confirmed_at})" if settings.install == "systemd" else
-                                f"as the {DEVICE_ACCOUNT} into its llm-framework data folder with the start script "
-                                "(127.0.0.1 only)"),
+                Fact("Install", say("ask.rt.install_systemd", folder=BOARD_ROOT, when=settings.sudo_confirmed_at)
+                     if settings.install == "systemd" else say("ask.rt.install_user")),
                 # the person's stored choice (round 164): an AI's deploy takes it and cannot change it
-                Fact("Server runs as", "llmcf-engine, the engines' own account (your choice in the deploy settings)"
-                     if settings.engine_runs else f"the {DEVICE_ACCOUNT}"),
-                *((Fact("Groups", f"the {DEVICE_ACCOUNT} joins the board's groups for the GPU and the NPU (your "
-                                  "answer in the deploy settings)"),)
+                Fact("Server runs as", say("ask.rt.as_engine" if settings.engine_runs else "ask.rt.as_account")),
+                *((Fact("Groups", say("ask.rt.groups")),)
                   if settings.install == "systemd" and settings.device_groups == "yes" else ()),
                 # D0: the account name and the device path are the person's to see, never an AI's
                 Fact("Install as", f"{settings.ssh_user}@{device.address}" + (
                     "" if settings.install == "systemd" else " into ~/.local/share/llm-framework/llama.cpp"),
                      person_only=True),
-                Fact("Checks", "the new build's programs are checked on the device before it becomes active; a "
-                               "build that fails is removed and the previous one stays active"),
+                Fact("Checks", say("ask.rt.checks")),
                 # the KV-cache type the server gets (eighth round N7): q8_0 and q4_0 need less memory
-                Fact("KV cache", kv.describe() + (" (the systemd unit starts the server with it)"
-                                                  if settings.install == "systemd" else
-                                                  " (named in the start command)"))]
-            consequence = (f"Installs the self-built llama.cpp runtime on the device {device.label}"
-                           + ("" if plan.built else ", building it first on this computer") + ".")
+                Fact("KV cache", say("ask.rt.kv_systemd" if settings.install == "systemd" else "ask.rt.kv_command",
+                                     choice=kv.describe()))]
+            consequence = say("ask.rt.deploys" if plan.built else "ask.rt.deploys_build", device=device.label)
             replaced = DeviceRuntimeStore(state_dir(), device.device_id).record()
             warnings = (warn("device_runtime_replaced"),) if replaced else ()
             return CallFacts(consequence=consequence, facts=tuple(facts), cap=Decision.ASK.value,
@@ -1018,19 +1001,14 @@ def register_runtime_tools(registry: ToolRegistry, framework: Any, *, service: A
                 raise svc_error(e, users) from None
             from orchestrator.runtime.device.engine_place import RuntimePlace
             record = DeviceRuntimeStore(state_dir(), device.device_id).record() or {}
-            runner = ("engines' own account llmcf-engine" if RuntimePlace.of_record("", record).engine
-                      else DEVICE_ACCOUNT)
+            engine = RuntimePlace.of_record("", record).engine
             facts = device_lines(device, fp) + [
                 # D0: the model by its file name; its path on the device is the person's to see
-                Fact("Model", f"{_file_name(settings.model)} on the device (from its deploy settings)"),
-                Fact("Model path", f"{settings.model} on the device", person_only=True),
-                Fact("On the device", f"the checks of the deployed runtime and a short llama-bench run, as the "
-                                      f"{runner}, never as root"),
-                Fact("Your consent", "if that file is not a catalog model (checked by its sha256 on the device), it is "
-                                     "untrusted: approving this lets llama-bench load it natively on the device, not "
-                                     "in a sandbox, and your consent is written to the audit log first")]
-            consequence = (f"Runs the runtime checks and a short benchmark on the device {device.label} with the "
-                           f"model {_file_name(settings.model)}.")
+                Fact("Model", say("ask.rt.board_model", file=_file_name(settings.model))),
+                Fact("Model path", say("ask.rt.board_path", path=settings.model), person_only=True),
+                Fact("On the device", say("ask.rt.bench_as_engine" if engine else "ask.rt.bench_as_account")),
+                Fact("Your consent", say("ask.rt.consent"))]
+            consequence = (say("ask.rt.benches", device=device.label, file=_file_name(settings.model)))
             # whether the model on the device is a catalog model is known only there: the person's consent is asked
             # for every run (an untrusted model runs natively), so the run is always the person's to decide
             return CallFacts(consequence=consequence, facts=tuple(facts), cap=Decision.ASK.value,

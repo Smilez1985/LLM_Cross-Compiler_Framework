@@ -29,6 +29,7 @@ from orchestrator.tools.output import ToolOutput, Untrusted, fact
 from orchestrator.tools.policy import Decision, ToolTier
 from orchestrator.tools.registry import ToolContext, ToolError, ToolRegistry, ToolSpec
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
+from orchestrator.utils.said import Number, say
 
 AI_TEXT = "address given by the AI client"
 
@@ -85,19 +86,16 @@ def _plan_facts(plan: CrawlPlan, rag: Any = None) -> CallFacts:
     from orchestrator.tools.tools_knowledge import embedding_download
     sites = len(plan.start_urls)
     model_fact, model_warnings = embedding_download(rag)
-    consequence = (f"Crawls {sites} documentation site{'s' if sites != 1 else ''} from this computer into the local "
-                   f"knowledge base: up to {plan.max_pages} pages per start address, {plan.max_depth} links deep, at "
-                   f"least {plan.delay:g} s between requests. The sites' robots.txt, robots directives and TDMRep "
-                   "reservations are honoured and cannot be switched off.")
-    facts = [Fact(f"Start address {n}", url, AI_TEXT) for n, url in enumerate(plan.start_urls, 1)]
-    facts += [Fact("Languages kept", ", ".join(plan.languages) or "every language"),
-              Fact("PDF files", "read" if plan.include_pdfs else "left out"),
-              Fact("Knowledge base", "a snapshot is taken before each start address, so the crawl can be undone; "
-                                     "the pages later reach AI models as reference data")]
+    consequence = (say("ask.crawl.does" if sites != 1 else "ask.crawl.does_one", sites=sites, pages=plan.max_pages,
+                       depth=plan.max_depth, delay=Number(f"{plan.delay:g}")))
+    facts = [Fact(say("ask.numbered.address", number=n), url, AI_TEXT) for n, url in enumerate(plan.start_urls, 1)]
+    facts += [Fact("Languages kept", ", ".join(plan.languages) or say("ask.crawl.every_language")),
+              Fact("PDF files", say("ask.crawl.pdfs_read" if plan.include_pdfs else "ask.crawl.pdfs_out")),
+              Fact("Knowledge base", say("ask.crawl.snapshot"))]
     facts += [model_fact] if model_fact is not None else []
     room = plan.disk
     if room is not None:  # free space moves while a question waits: shown, never part of the decision
-        facts.append(Fact("Disk", f"knowledge snapshot taken first: {room.sentence()}", volatile=True))
+        facts.append(Fact("Disk", say("ask.disk_snapshot", disk=room.sentence()), volatile=True))
     bound = {"start_urls": list(plan.start_urls), "max_pages": plan.max_pages, "max_depth": plan.max_depth,
              "delay": plan.delay, "languages": list(plan.languages), "include_pdfs": plan.include_pdfs}
     # Situation warnings when the crawl may store many pages, when the snapshot taken first fits but leaves little

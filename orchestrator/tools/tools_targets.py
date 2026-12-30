@@ -51,7 +51,7 @@ from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, GrantRule, ToolL
 
 # Target folders the framework ships (in its own targets folder): trust "shipped" (Core/community_manager.py).
 from orchestrator.Core.community_manager import SHIPPED_TARGET_FOLDERS, own_target_trust  # noqa: E402,F401
-from orchestrator.utils.said import say
+from orchestrator.utils.said import Said, joined, say
 
 TrustValue = Literal["shipped", "verified", "community", "local", "revoked", "ai-generated", "own", "unknown"]
 TRUST_VALUES: Tuple[str, ...] = get_args(TrustValue)
@@ -660,39 +660,34 @@ def register_target_tools(registry: ToolRegistry, framework: Any, *, service: An
                 raise ToolError(str(e), code=e.code, next=e.next, field="probe_id") from None
         warnings = soft_cap_warnings(data)
         slug = module_slug(inp.module_name)
-        consequence = (f"Creates the target module '{inp.module_name}' (folder targets/{slug}) from an AI's definition: "
-                       "untested on real hardware, support level community, marked ai-generated. Its build image "
-                       f"starts from {pinned} and is built with network access on this computer the first time the "
-                       "target is built.")
+        consequence = (say("ask.mod.does", name=inp.module_name, folder=slug, image=pinned))
         if warnings:
-            consequence += " WARNING: the module goes above a soft limit (below); approving overrides it."
-        registry_line = ("Docker Official Image" if image.official else
-                         f"other registry: {image.registry}; prebuilt image made by its publisher, not checked by the "
-                         "framework")
-        platforms = ", ".join(image.platforms) if image.platforms else f"unknown ({image.note or 'not looked up'})"
-        match = {True: "one matches this computer", False: "no matching platform for this computer (the build would "
-                 "need emulation, if it works at all)", None: "a match with this computer is unknown"}
+            consequence = joined([consequence, say("ask.mod.soft")])
+        registry_line = say("ask.image.official") if image.official else say("ask.image.other", registry=image.registry)
+        platforms = ", ".join(image.platforms) if image.platforms else \
+            say("ask.mod.platforms_unknown", why=image.note or say("ask.mod.not_looked_up"))
+        match = {True: "ask.mod.match", False: "ask.mod.no_match", None: "ask.mod.match_unknown"}
         facts = [Fact("Base image", pinned),
                  Fact("Registry", registry_line),
-                 Fact("Digest", image.digest + (f" (resolved now from the tag {image.tag or 'latest'})"
-                                                if image.resolved_now else "")),
-                 Fact("Image build", "runs with network access on this computer, outside the build sandbox"),
-                 Fact("Platforms", f"{platforms}; this computer: {image.host}; {match[image.platform_match]}")]
+                 Fact("Digest", say("ask.mod.resolved", digest=image.digest, tag=image.tag or "latest")
+                      if image.resolved_now else image.digest),
+                 Fact("Image build", say("ask.mod.image_build")),
+                 Fact("Platforms", say("ask.mod.platforms", names=platforms, host=image.host,
+                                       match=say(match[image.platform_match])))]
         if inp.base_image_reason.strip():
             facts.append(Fact("Why this image", inp.base_image_reason.strip(), AI_TEXT))
         for line in vendor_fact_lines(data):
-            if line.startswith("WARNING: "):
-                facts.append(Fact("Soft limit", line[len("WARNING: "):]))
+            if isinstance(line, Said) and line.key == "module.fact.warning":
+                facts.append(Fact("Soft limit", line.values["text"]))
             else:
                 facts.append(Fact("Vendor software", line, AI_TEXT))
         for line in format_fact_lines(data):
             facts.append(Fact("Output format", line, AI_TEXT))
         for a in data.get("assumptions") or []:
             facts.append(Fact("Guessed by the AI", a, AI_TEXT))
-        facts.append(Fact("Runtime block", f"planned from probe {inp.probe_id} ({label})" if inp.probe_id else
-                          "no probe given: the device runtime is planned when the board is probed"))
-        facts.append(Fact("Untested", "Nobody here may have run this module on the board; builds of it warn that it "
-                                      "is untested and AI-generated."))
+        facts.append(Fact("Runtime block", say("ask.mod.probe", id=inp.probe_id, label=label) if inp.probe_id else
+                          say("ask.mod.no_probe")))
+        facts.append(Fact("Untested", say("ask.mod.untested")))
         bound = {"base_os": pinned_base, "image": pinned, "definition": definition_sha256(inp),
                  "probe_id": inp.probe_id or "", "probe_sha256": probe_sha}
         return CallFacts(consequence=consequence, facts=tuple(facts), bound=bound, cap=Decision.ASK.value,
@@ -806,9 +801,7 @@ def register_target_tools(registry: ToolRegistry, framework: Any, *, service: An
                  limits=ToolLimits(concurrent=1, running=running_probes, per_day=30, what="probes"),
                  grant=GrantRule(rule=tool_rule("probe_local_hardware"), facts=lambda i, c: {},
                                  warning=say("grant.may.probe")),
-                 consequence=f"Runs the hardware probe on this computer for at most {int(PROBE_TIMEOUT)} seconds: it "
-                             "reads system information, starts tools such as nvidia-smi or vulkaninfo, and stores "
-                             "the result as probe 'local' (no host name).",
+                 consequence=say("ask.probe_here", seconds=int(PROBE_TIMEOUT)),
                  summary=lambda o: f"Probe job {fact(o.job_id)} is {fact(o.state)}."),
         ToolSpec("create_target_module", "Create a target module",
                  "Adds a board, also one nobody here can test: creates a target module from your definition through "
