@@ -245,6 +245,9 @@ TEXTS = {
         "module.propose.pending": (
             "{format}.{path} = {value}  [archive {entry}, unconfirmed: {sources} of {needed} independent domains]: "
             "waits for your decision"),
+        "module.propose.pending_foreign": (
+            "{format}.{path} = {value}  [archive {entry}, unconfirmed and unchecked, from another computer's file "
+            "{file}]: waits for your decision"),
         "module.propose.pending_confirmed": (
             "{format}.{path} = {value}  [archive {entry}, confirmed, with a variant for this hardware]: waits for your "
             "decision"),
@@ -761,6 +764,9 @@ TEXTS = {
         "module.propose.pending": (
             "{format}.{path} = {value}  [Archiv {entry}, unbestätigt: {sources} von {needed} unabhängigen Domains]: "
             "wartet auf deine Entscheidung"),
+        "module.propose.pending_foreign": (
+            "{format}.{path} = {value}  [Archiv {entry}, unbestätigt und ungeprüft, aus der Datei {file} eines anderen "
+            "Rechners]: wartet auf deine Entscheidung"),
         "module.propose.pending_confirmed": (
             "{format}.{path} = {value}  [Archiv {entry}, bestätigt, mit einer Variante für diese Hardware]: wartet auf "
             "deine Entscheidung"),

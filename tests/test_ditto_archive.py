@@ -364,7 +364,8 @@ class TestComparableClaims:
 
     @pytest.mark.parametrize("kind, value, reason", [
         ("number", "six", "the value is not a number"), ("colour", "red", "the value's type is not"),
-        ("", "6", "the value's type is not"), ("text", "see /home/someone/sdk", "the value holds"), ("text", "under /opt/vendor/sdk/bin", "the value holds a path"),
+        ("", "6", "the value's type is not"), ("text", "see /home/someone/sdk", "the value cannot be kept: it holds"),
+        ("text", "under /opt/vendor/sdk/bin", "the value cannot be kept: it holds a path"),
     ])
     def test_a_bad_value_is_dropped_never_stored(self, archive, kind, value, reason):
         result = archive.record(Candidate(KEY, "The NPU of the RK3588 has 6 TOPS.", "sources", PAGES[:2], kind, value))

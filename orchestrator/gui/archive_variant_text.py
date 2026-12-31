@@ -10,23 +10,39 @@ texts are a stranger's: one line each, for a plain-text label.
 from typing import Any, List
 
 from orchestrator.gui.plain import one_line
+from orchestrator.schemas.archive import foreign_file
 from orchestrator.utils.localization import ui_text
 
 
-def origin_text(origin: str, taken: str, lang: str) -> str:
-    """An origin in the window's language; an issue or a pull request with the state it had when it was read."""
+def origin_text(origin: str, taken: str, lang: str, unchecked: str = "") -> str:
+    """An origin in the window's language; an issue or a pull request with the state it had when it was read, and
+    evidence another computer's file brought as unchecked, with that file (`unchecked`)."""
     name = ui_text(f"archive.origin.{origin or 'other'}", lang)
     state, _, day = taken.partition(" ")
-    if not (state and day):
-        return name
-    return ui_text("archive.origin.taken", lang, origin=name, state=ui_text(f"archive.origin.state.{state}", lang),
-                   day=day)
+    if state and day:
+        name = ui_text("archive.origin.taken", lang, origin=name, day=day,
+                       state=ui_text(f"archive.origin.state.{state}", lang))
+    return ui_text("archive.origin.unchecked", lang, origin=name, file=unchecked) if unchecked else name
+
+
+def evidence_line(holder: Any, item: str, lang: str) -> str:
+    """One evidence item of an entry or a variant with its origin: "manufacturer: https://..."."""
+    origin, unchecked = holder.origins.get(item), holder.unchecked.get(item, "")
+    if not origin and not unchecked:
+        return one_line(item)
+    return f"{origin_text(origin or '', holder.states.get(item, ''), lang, unchecked)}: {one_line(item)}"
+
+
+def foreign_lines(holder: Any, lang: str) -> List[str]:
+    """The line that says that an entry or a variant rests on another computer's file alone, none when it does not."""
+    file = foreign_file(holder)
+    return [ui_text("archive.foreign", lang, file=file)] if file else []
 
 
 def fact_text(fact: Any, lang: str) -> str:
     """What a page says about a variant: its sentence, the page's origin and address."""
     return ui_text("archive.variant.fact", lang, text=one_line(fact.text), address=one_line(fact.address),
-                   origin=origin_text(fact.origin, fact.taken, lang))
+                   origin=origin_text(fact.origin, fact.taken, lang, fact.unchecked))
 
 
 def difference_lines(d: Any, lang: str) -> List[str]:
@@ -75,4 +91,4 @@ def head_line(claim: Any, lang: str) -> str:
                    status=status)
 
 
-__all__ = ["about_lines", "difference_lines", "fact_text", "head_line", "origin_text"]
+__all__ = ["about_lines", "difference_lines", "evidence_line", "fact_text", "foreign_lines", "head_line", "origin_text"]

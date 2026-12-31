@@ -191,6 +191,9 @@ TEXTS = {
         "chk.lesson": (
             "An earlier build with the same target, format, quantization and target pins failed with the known cause "
             "\"{cause}\". The pattern library's step: {step}"),
+        "chk.lesson_foreign": (
+            "On another computer a build with the same target, format, quantization and target pins failed with the "
+            "known cause \"{cause}\" (unchecked, from {file}). The pattern library's step: {step}"),
         "chk.lesson_healed": "That step healed such a build of this target before.",
         "chk.next.stopped": "Fix what is named, or build anyway: only you decide that, for this one build.",
         "chk.lessons.no_pins":
@@ -412,6 +415,10 @@ TEXTS = {
         "chk.lesson": (
             "Ein früherer Build mit demselben Target, Format, derselben Quantisierung und denselben Target-Pins "
             "scheiterte an der bekannten Ursache „{cause}“. Der Schritt aus der Musterbibliothek: {step}"),
+        "chk.lesson_foreign": (
+            "Auf einem anderen Rechner scheiterte ein Build mit demselben Target, Format, derselben Quantisierung und "
+            "denselben Target-Pins an der bekannten Ursache „{cause}“ (ungeprüft, aus {file}). Der Schritt aus der "
+            "Musterbibliothek: {step}"),
         "chk.lesson_healed": "Dieser Schritt hat einen solchen Build dieses Targets schon einmal geheilt.",
         "chk.next.stopped":
             "Behebe, was genannt ist, oder baue trotzdem: Das entscheidest nur du, für diesen einen Build.",

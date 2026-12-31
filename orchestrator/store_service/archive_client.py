@@ -27,6 +27,7 @@ while the knowledge base is on, and handed in only then; `record`, which an AI's
 keeps one.
 """
 
+import base64
 import dataclasses
 from typing import Any, Dict, List, Optional
 
@@ -208,6 +209,50 @@ class ServiceArchive:
         """The person restores the archive from its snapshot `name` (archive_snapshots.ArchiveRestored)."""
         from orchestrator.Core.archive_snapshots import ArchiveRestored
         return self._record(ArchiveRestored, self._act("archive.snapshot_restore", name=str(name)).get("restored"))
+
+    # --- a file of an archive (Core/archive_file.py), checked and taken in by the service ---------------------------
+
+    @staticmethod
+    def _look(raw: Any) -> Any:
+        """A FileLook the service answered; KnowledgeBaseError when it is none."""
+        from orchestrator.Core.archive_import import ACTIONS, FileLook, FileStep
+        from orchestrator.rag.errors import KnowledgeBaseError
+        try:
+            steps = tuple(FileStep(str(s["key"]), str(s["text"]), str(s["action"]), protocol.why_told(s, "why"),
+                                   s["confirmed"] is True) for s in raw["steps"])
+            if any(s.action not in ACTIONS for s in steps) or raw["signature"] not in ("own", "foreign", "unsigned"):
+                raise ValueError("an answer the framework does not know")
+            return FileLook(str(raw["name"]), str(raw["created"]), str(raw["llmcf"]), raw["signature"],
+                            str(raw["signer"]), steps, int(raw["copies_left_out"]))
+        except (KeyError, TypeError, ValueError):
+            raise KnowledgeBaseError(say("storesvc.archive_answer")) from None
+
+    def _own_key(self) -> str:
+        """The public half of the person's signing key while their vault has not moved into the service ("" once it
+        did, or without a key): the service cannot know that key itself."""
+        from orchestrator.Core.person_keys import own_public_key
+        from orchestrator.Core.secret_send import in_service
+        secrets = getattr(self.knowledge.framework, "secrets_manager", None)
+        key = None if secrets is None or in_service(secrets) else own_public_key(secrets)
+        return key.public_bytes_raw().hex() if key is not None else ""
+
+    def look_at_file(self, data: bytes) -> Any:
+        """Who signed the file and what each of its entries would do (archive_import.FileLook); nothing is changed."""
+        raw = base64.b64encode(data).decode("ascii")
+        return self._look(self._request("archive.file_look", timeout=WRITE_SECONDS, data=raw,
+                                        own_key=self._own_key()).get("look"))
+
+    def take_file(self, data: bytes) -> Any:
+        """The person takes in the entries of a file (archive_import.FileTaken)."""
+        from orchestrator.Core.archive_import import FileTaken
+        reply = self._act("archive.file_take", data=base64.b64encode(data).decode("ascii"),
+                          own_key=self._own_key())
+        return FileTaken(self._look(reply.get("look")), str(reply.get("backup") or ""))
+
+    def forget_file(self, name: str) -> Any:
+        """The person takes out what the file `name` of another computer brought (archive_import.FileRemoved)."""
+        from orchestrator.Core.archive_import import FileRemoved
+        return self._record(FileRemoved, self._act("archive.file_remove", name=str(name)).get("removed"))
 
     # --- Ditto's offers ----------------------------------------------------------------------------------------
 

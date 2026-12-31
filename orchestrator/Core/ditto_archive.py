@@ -38,6 +38,10 @@ knowledge base has. Everyone who uses the harness may read it; only the person c
   (`differences`, Core/upstream_forks.py), looked up the same way.
 - Phase 2, part 5: a snapshot holds the whole archive with its copies (Core/archive_snapshots.py); the person makes one
   and restores one (`create_snapshot`, `restore_snapshot`), and what a restore replaces is saved as one first.
+- Phase 2, part 5: the person takes in a file of an archive (`look_at_file`, `take_file`; Core/archive_file.py is the
+  file, Core/archive_import.py what each of its entries does here). What a file not signed with the person's own key
+  brings is unchecked (Core/archive_foreign.py): shown with the file it came from and never counted, until this
+  computer finds the same source itself. `remove_file` takes everything out again that one such file brought.
 - Ditto confirms an entry only when enough independent sources (different registrable domains) say the same: 3, 5 or 7
   by the person's level `ditto_archive_security`. A manufacturer's page or a passed test lets an entry in and never
   confirms it alone.
@@ -45,86 +49,34 @@ knowledge base has. Everyone who uses the harness may read it; only the person c
   again from the texts the old one stores.
 """
 
-import re
 import threading
-import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
-from orchestrator.Core import archive_snapshots, archive_variants, upstream_forks
+from orchestrator.Core import (archive_file, archive_foreign, archive_import, archive_snapshots, archive_variants,
+                               upstream_forks)
 from orchestrator.Core.archive_markdown import MarkdownExport, write_markdown
 from orchestrator.Core.archive_origins import Origins, github_repository, taken_states
+from orchestrator.Core.archive_rules import (FINGERPRINT, GROUND_RANK, ArchiveError, Candidate, Checked, entry_id,
+                                             is_id, merge_passages, normalized, private_reason, same_claim)
 from orchestrator.Core.knowledge_snapshots import list_snapshots
 from orchestrator.rag.embeddings import check_vectors
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.archive import (
     ARCHIVE_ALIAS, COMPETING_MAX, DEFAULT_LEVEL, EVIDENCE_MAX, LEVELS, SETTING, TEXT_MAX, VALUE_TYPES, ArchiveEntry,
-    CompetingClaim, Ground, ValueType, as_ground, as_value_type, comparable_text, confirm_needed, normalize_level,
-    normalize_value, valid_evidence, valid_key, valid_states)
-from orchestrator.security import personal_data, secret_patterns
+    CompetingClaim, as_ground, as_value_type, checked_evidence, confirm_needed,
+    foreign_file, normalize_level, normalize_value, valid_evidence, valid_key, valid_states, valid_unchecked)
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils import archive_sources
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.said import redacted, said_of, say
 
-ENTRY_NAMESPACE = uuid.UUID("5d6c3c43-9a0e-4a52-9a43-5f0f5c6f1d77")
-# Which ground wins when the same sentence arrives with another one (the strongest stays the entry's ground).
-GROUND_RANK: Dict[Ground, int] = {"sources": 0, "vendor": 1, "tested": 2}
-_URL = re.compile(r"https?://\S+")
-_PATH = re.compile(r"(?:(?<![\w/:.-])|^)(?:~/|/[A-Za-z0-9_.-]+/|[A-Za-z]:\\|\\\\)")
-_SPACE = re.compile(r"\s+")
-_FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
 ORIGINS = ("tool", "web")
-
-
-class ArchiveError(KnowledgeBaseError):
-    """The archive cannot do what was asked (an unknown id, a copy where an entry is needed, ...). A kind of
-    KnowledgeBaseError, so the storage's wrapper passes it on as it is."""
-
-
-@dataclass
-class Candidate:
-    """What an extractor or a caller offers the archive."""
-    key: str
-    text: str
-    ground: str
-    evidence: List[str] = field(default_factory=list)
-    value_type: str = ""    # a typed claim (phase 2): text, number, version or flag, with its value; "" for none
-    value: str = ""
-    origin: str = "tool"    # "tool": a tool's result (may replace); "web": a page's claim (never replaces)
-    passages: Dict[str, str] = field(default_factory=dict)   # evidence address -> fingerprint of its passage
 
 
 RecordOutcome = Literal["created", "merged", "replaced", "contested", "described", "unchanged", "dropped",
                         "unavailable"]
-
-
-@dataclass(frozen=True)
-class Checked:
-    """A candidate DittoArchive.check let through: its ground and its value's type are named ones, the sentence and
-    the evidence cleaned, and a web page's claim carries a typed value."""
-    key: str
-    text: str
-    ground: Ground
-    evidence: List[str]
-    value_type: Optional[ValueType]
-    value: str
-    origin: str
-    passages: Dict[str, str]
-
-
-def same_claim(old: ArchiveEntry, candidate: Checked) -> bool:
-    """Whether `candidate` says what the stored entry `old` of its key says: equal normalized values of the same type
-    when both carry one, else equal sentences (case ignored except inside code)."""
-    if old.value is not None and candidate.value_type:
-        return old.value_type == candidate.value_type and old.value == candidate.value
-    return comparable_text(old.text) == comparable_text(candidate.text)
-
-
-def _merge_passages(old: Dict[str, str], new: Dict[str, str], evidence: List[str]) -> Dict[str, str]:
-    merged = {**old, **new}
-    return {a: merged[a] for a in evidence if a in merged}
 
 
 @dataclass
@@ -143,20 +95,6 @@ class SearchHit:
     score: float
 
 
-def entry_id(key: str, stamp: str = "") -> str:
-    """The id of the entry of `key` (a hash of the key, so the same key overwrites in place); with `stamp` the id of
-    a copy of it."""
-    return str(uuid.uuid5(ENTRY_NAMESPACE, key if not stamp else f"{key}\x1fcopy\x1f{stamp}"))
-
-
-def is_id(value: object) -> bool:
-    """Whether `value` can be the id of a stored entry (a UUID); anything else is no entry, whatever is stored."""
-    try:
-        return str(uuid.UUID(str(value))) == str(value).lower()
-    except ValueError:
-        return False
-
-
 def set_level(config: Any, level: Any, *, save: bool = True) -> bool:
     """The one writer of the setting ditto_archive_security (`llm-cli ditto archive level`, the archive window): checked
     first (ValueError, nothing changes), then set and config.yml saved with `save`. Returns False when it could not be
@@ -170,31 +108,16 @@ def set_level(config: Any, level: Any, *, save: bool = True) -> bool:
     return bool(saver()) if save and callable(saver) else True
 
 
-def normalized(text: str) -> str:
-    return _SPACE.sub(" ", str(text or "")).strip()
-
-
-def private_reason(text: str) -> str:
-    """Why `text` cannot be stored ("" when it can): it holds a host or e-mail address, a home folder, a path or a
-    secret (a web address is part of an entry and is not looked at as a path)."""
-    for line in text.splitlines() or [text]:
-        if personal_data.find_personal_data(line, personal_data.BLUEPRINT):
-            return say("kb.private.address")
-        if secret_patterns.find_secrets(line) or secret_patterns.find_exact_formats(line):
-            return say("kb.private.secret")
-        if _PATH.search(_URL.sub(" ", line)):
-            return say("kb.private.path")
-    return ""
-
-
 class DittoArchive:
     """The archive. `rag_source` gives the knowledge base's RAGManager (None while the knowledge base is switched off:
     the archive is then unavailable), `config` the person's settings."""
 
     def __init__(self, rag_source: Callable[[], Optional[Any]], config: Any = None,
                  table: Optional[Dict[str, Any]] = None, clock: Optional[Callable[[], str]] = None,
-                 projects: Optional[Callable[[], List[Any]]] = None):
+                 projects: Optional[Callable[[], List[Any]]] = None,
+                 own_key: Optional[Callable[[], Optional[Any]]] = None):
         self._rag_source = rag_source
+        self._own_key = own_key or (lambda: None)   # the public half of the person's signing key, None without one
         self.config = config
         self.table = table if table is not None else archive_sources.load_table()
         self.origins = Origins(self.table, projects)   # the origin of each source and the manufacturer of a key
@@ -222,6 +145,11 @@ class DittoArchive:
 
     def independent(self, evidence: List[str], passages: Optional[Dict[str, str]] = None) -> int:
         return archive_sources.independent_sources(evidence, self.suffixes, passages)
+
+    def sources_of(self, holder: Any) -> int:
+        """How many independent sources an entry or a variant has, of the evidence this computer found itself."""
+        checked = checked_evidence(holder)
+        return self.independent(checked, {a: p for a, p in holder.passages.items() if a in checked})
 
     def _rag(self) -> Any:
         rag = self._rag_source()
@@ -255,17 +183,17 @@ class DittoArchive:
             kind="copy" if payload.get("kind") == "copy" else "entry", created=str(payload.get("created") or ""),
             updated=str(payload.get("updated") or ""), copied_from=payload.get("copied_from") or None,
             copied_at=payload.get("copied_at") or None,
-            independent_sources=self.independent(evidence, self._stored_passages(payload.get("passages"), evidence)),
+            unchecked=valid_unchecked(payload.get("unchecked"), evidence),
             passages=self._stored_passages(payload.get("passages"), evidence),
             states={a: s for a, s in valid_states(payload.get("states")).items() if a in evidence},
             competing=self._stored_competing(payload.get("competing")), **self._stored_value(payload))
-        return self._with_origins(entry)
+        return self._with_origins(entry.model_copy(update={"independent_sources": self.sources_of(entry)}))
 
     def _with_origins(self, entry: ArchiveEntry) -> ArchiveEntry:
         """`entry` with the origins of its evidence and of its competing claims' evidence and the manufacturer whose
         own source states its value, worked out with the current table and manifest (step 3a)."""
         key = entry.key
-        makers = [m for m in (self.origins.manufacturer(e, key) for e in entry.evidence) if m]
+        makers = [m for m in (self.origins.manufacturer(e, key) for e in checked_evidence(entry)) if m]
         claims = [self._claim_with_origins(c, key) for c in entry.competing]
         return entry.model_copy(update={"origins": self.origins.of(entry.evidence, key),
                                         "manufacturer": makers[0] if makers else "", "competing": claims})
@@ -309,7 +237,7 @@ class DittoArchive:
         """The passages' fingerprints of a stored point, for its evidence addresses only."""
         if not isinstance(raw, dict):
             return {}
-        return {a: f for a, f in raw.items() if a in evidence and isinstance(f, str) and _FINGERPRINT.match(f)}
+        return {a: f for a, f in raw.items() if a in evidence and isinstance(f, str) and FINGERPRINT.match(f)}
 
     def _stored_competing(self, raw: Any) -> List[CompetingClaim]:
         """The competing claims of a stored point; one that is not valid any more is left out."""
@@ -320,8 +248,7 @@ class DittoArchive:
             except (TypeError, ValueError):
                 continue
             if normalize_value(claim.value_type, claim.value) == claim.value:
-                found.append(claim.model_copy(update={"independent_sources": self.independent(
-                    claim.evidence, claim.passages)}))
+                found.append(claim.model_copy(update={"independent_sources": self.sources_of(claim)}))
         return found[:COMPETING_MAX]
 
     @staticmethod
@@ -340,7 +267,7 @@ class DittoArchive:
                 "copied_at": entry.copied_at, "value_type": entry.value_type, "value": entry.value,
                 "passages": dict(entry.passages), "competing": [c.model_dump() for c in entry.competing],
                 "origins": dict(entry.origins), "states": dict(entry.states), "manufacturer": entry.manufacturer,
-                "embedding_model": model_id}
+                "unchecked": dict(entry.unchecked), "embedding_model": model_id}
 
     @staticmethod
     def _passage(key: str, text: str) -> str:
@@ -391,45 +318,45 @@ class DittoArchive:
         """(the candidate to store, "") or (None, why it cannot be): the key, the ground and its proof, the evidence, and
         the sentence, which must come through the cleaners unchanged and without private data."""
         if not valid_key(candidate.key):
-            return None, "the key is not kind:subject/property"
+            return None, say("kb.offer.key")
         ground = as_ground(candidate.ground)
         if ground is None:
-            return None, "an entry needs one of the three grounds"
+            return None, say("kb.offer.ground")
         text = normalized(candidate.text)
         if not text or len(text) > TEXT_MAX:
-            return None, "the sentence is empty or too long"
+            return None, say("kb.offer.sentence")
         if scrub_for_ai(text, limit=TEXT_MAX * 4).strip() != text:
-            return None, "the sentence needed cleaning"
+            return None, say("kb.offer.cleaning")
         reason = private_reason(text)
         if reason:
             return None, reason
         evidence = list(dict.fromkeys(str(e) for e in candidate.evidence))[:EVIDENCE_MAX]
         if not evidence or not all(valid_evidence(e) for e in evidence):
-            return None, "the evidence is not a public https address or a build or test label"
+            return None, say("kb.offer.evidence")
         if any(private_reason(e) for e in evidence if not e.startswith("https://")):
-            return None, "the evidence holds private data"
+            return None, say("kb.offer.evidence_private")
         if ground == "vendor" and not any(archive_sources.vendor_of(e, self.table) for e in evidence):
-            return None, "no evidence is a listed manufacturer's website"
+            return None, say("kb.offer.vendor")
         if ground == "tested" and not any(e.startswith(("build:", "test:")) for e in evidence):
-            return None, "the ground 'tested' needs the label of the build or test"
+            return None, say("kb.offer.tested")
         named, value = str(candidate.value_type or ""), str(candidate.value or "")
         value_type = as_value_type(named)
         if named or value:
             if value_type is None:
-                return None, "the value's type is not text, number, version or flag"
+                return None, say("kb.offer.type")
             if value_type == "text" and private_reason(value):
-                return None, "the value " + private_reason(value)[3:]
+                return None, say("kb.offer.value_private", why=private_reason(value))
             value = normalize_value(value_type, value) or ""
             if not value:
-                return None, f"the value is not a {value_type}"
+                return None, say("kb.offer.value", type=value_type)
         origin = candidate.origin or "tool"
         if origin not in ORIGINS:
-            return None, "an offer comes from a tool or a web page"
+            return None, say("kb.offer.origin")
         if origin == "web" and not value_type:
-            return None, "a claim of a web page needs a typed value"
+            return None, say("kb.offer.typed")
         passages = dict(candidate.passages or {})
-        if any(a not in evidence or not isinstance(f, str) or not _FINGERPRINT.match(f) for a, f in passages.items()):
-            return None, "a passage's fingerprint belongs to no evidence address"
+        if any(a not in evidence or not isinstance(f, str) or not FINGERPRINT.match(f) for a, f in passages.items()):
+            return None, say("kb.offer.passage")
         return Checked(candidate.key, text, ground, evidence, value_type, value, origin, passages), ""
 
     def record(self, candidate: Candidate) -> RecordResult:
@@ -488,17 +415,21 @@ class DittoArchive:
             old = self._entry(found[0]) if found and (found[0].payload or {}).get("kind") != "copy" else None
             if old is not None and same_claim(old, candidate):
                 # the same claim: its evidence joins the entry, whose sentence stays the first one's wording
-                evidence = list(dict.fromkeys(old.evidence + candidate.evidence))[:EVIDENCE_MAX]
-                ground = max(old.ground, candidate.ground, key=GROUND_RANK.__getitem__)
-                update = {"evidence": evidence, "ground": ground,
-                          "passages": _merge_passages(old.passages, candidate.passages, evidence)}
+                evidence, unchecked = archive_foreign.joined(old.evidence, old.unchecked, candidate.evidence, {})
+                ground = candidate.ground if foreign_file(old) else max(old.ground, candidate.ground,
+                                                                        key=GROUND_RANK.__getitem__)
+                update = {"evidence": evidence, "ground": ground, "unchecked": unchecked,
+                          "passages": merge_passages(old.passages, candidate.passages, evidence)}
+                if foreign_file(old) and old.confirmed_by != "person":
+                    update["text"] = candidate.text   # another computer's wording, which nobody here has read
                 if old.value is None and candidate.value_type:
                     update.update(value_type=candidate.value_type, value=candidate.value)
                 entry = self._with_states(rag, old.model_copy(update=update))
                 outcome = "merged" if entry != old else "unchanged"
             elif old is not None and candidate.origin == "web" and self._takes_over(old, candidate):
                 # the key's manufacturer says another value than an entry no source of the manufacturer backs: its value
-                # becomes the entry's, the old one a competing claim (a variant), nothing dropped (step 3a)
+                # becomes the entry's, the old one a competing claim (a variant), nothing dropped (step 3a); any value
+                # found here does so when the entry rests on another computer's file alone (part 5)
                 entry, outcome = self._promote(rag, store, old, candidate, pid, now), "replaced"
             elif old is not None and candidate.origin == "web":
                 # another value from a web page never replaces: it is a competing claim of the key
@@ -513,22 +444,17 @@ class DittoArchive:
                 entry = ArchiveEntry(id=pid, key=candidate.key, text=candidate.text, ground=candidate.ground,
                                      evidence=candidate.evidence, created=now,
                                      value_type=candidate.value_type, value=candidate.value or None,
-                                     passages=_merge_passages({}, candidate.passages, candidate.evidence),
+                                     passages=merge_passages({}, candidate.passages, candidate.evidence),
                                      competing=archive_variants.kept_beside(
                                          old.competing if old is not None else [], candidate.value_type,
                                          candidate.value))
                 outcome = "replaced" if old is not None else "created"
-            sources = self.independent(entry.evidence, entry.passages)
+            sources = self.sources_of(entry)
             # a tool's result needs two domains for the ground "sources"; a web page's claim enters with one and waits,
             # unconfirmed, for more (the person is asked before it is used: maintainer, 2026-11-23)
             if entry.ground == "sources" and sources < (1 if candidate.origin == "web" else 2):
                 return self._drop("the ground 'sources' needs at least two independent sources")
-            by_person = entry.status == "confirmed" and entry.confirmed_by == "person"
-            if self._contested(entry) and not by_person:
-                entry = entry.model_copy(update={"status": "unconfirmed", "confirmed_by": None})
-            elif sources >= self.needed() and not by_person:
-                entry = entry.model_copy(update={"status": "confirmed", "confirmed_by": "ditto"})
-            entry = archive_variants.settle(entry, self.needed(), self.origins.from_manufacturer)
+            entry = self.settled(entry)
             if (outcome == "unchanged" and old is not None and entry.status == old.status
                     and entry.confirmed_by == old.confirmed_by and entry.competing == old.competing):
                 return RecordResult("unchanged", entry=old)
@@ -537,19 +463,34 @@ class DittoArchive:
             self._put(rag, store, entry)
             return RecordResult(outcome if outcome != "unchanged" else "merged", entry=entry)
 
+    def settled(self, entry: ArchiveEntry) -> ArchiveEntry:
+        """`entry` with its independent sources and Ditto's own confirmations of it and its variants worked out again;
+        the person's stay."""
+        entry = entry.model_copy(update={"independent_sources": self.sources_of(entry)})
+        if not (entry.status == "confirmed" and entry.confirmed_by == "person"):
+            if self._contested(entry):
+                entry = entry.model_copy(update={"status": "unconfirmed", "confirmed_by": None})
+            elif entry.independent_sources >= self.needed():
+                entry = entry.model_copy(update={"status": "confirmed", "confirmed_by": "ditto"})
+        return archive_variants.settle(entry, self.needed(), self.origins.from_manufacturer)
+
     def _takes_over(self, old: ArchiveEntry, candidate: Checked) -> bool:
-        """Whether `candidate` is the manufacturer's own claim of its key and `old` rests on no source of the manufacturer."""
+        """Whether `candidate` is the manufacturer's own claim of its key and `old` rests on no source of the
+        manufacturer, or `old` rests on another computer's file alone and the person has not confirmed it."""
+        if foreign_file(old) and old.confirmed_by != "person":
+            return True
         return (self.origins.from_manufacturer(candidate.evidence, candidate.key)
-                and not self.origins.from_manufacturer(old.evidence, old.key))
+                and not self.origins.from_manufacturer(checked_evidence(old), old.key))
 
     def _contested(self, entry: ArchiveEntry) -> bool:
         """Whether another value stops Ditto from confirming `entry`: any competing claim, unless the entry's value is
-        the manufacturer's and no competing value is (the manufacturer is the standard, step 3a)."""
-        if not entry.competing:
+        the manufacturer's and no competing value is (the manufacturer is the standard, step 3a). A value that rests on
+        another computer's file alone is no rival, unless the person confirmed it (part 5)."""
+        rivals = [c for c in entry.competing if checked_evidence(c) or not c.evidence or c.confirmed_by == "person"]
+        if not rivals:
             return False
-        ours = self.origins.from_manufacturer(entry.evidence, entry.key)
-        rival = any(self.origins.from_manufacturer(c.evidence, entry.key) for c in entry.competing)
-        return not ours or rival
+        ours = self.origins.from_manufacturer(checked_evidence(entry), entry.key)
+        return not ours or any(self.origins.from_manufacturer(checked_evidence(c), entry.key) for c in rivals)
 
     def _promote(self, rag: Any, store: Any, old: ArchiveEntry, candidate: Checked, pid: str,
                  now: str) -> ArchiveEntry:
@@ -559,14 +500,17 @@ class DittoArchive:
         person had confirmed it, so nothing is dropped."""
         evidence, passages = list(candidate.evidence), dict(candidate.passages)
         states: Dict[str, str] = {}
+        unchecked: Dict[str, str] = {}
         claims: List[CompetingClaim] = []
         for claim in old.competing:
             if claim.value_type == candidate.value_type and claim.value == candidate.value:
-                evidence = list(dict.fromkeys(evidence + claim.evidence))[:EVIDENCE_MAX]
+                evidence, unchecked = archive_foreign.joined(evidence, unchecked, claim.evidence, claim.unchecked)
                 passages = {**claim.passages, **passages}
                 states.update(claim.states)
             else:
                 claims.append(claim)
+        if len(claims) >= COMPETING_MAX and not foreign_file(old) and (place := archive_foreign.spare(claims)) >= 0:
+            del claims[place]
         kept = old.value_type is not None and old.value is not None and len(claims) < COMPETING_MAX
         if kept:
             by_person = old.status == "confirmed" and old.confirmed_by == "person"
@@ -574,34 +518,40 @@ class DittoArchive:
                                          status="confirmed" if by_person else "unconfirmed",
                                          confirmed_by="person" if by_person else None,
                                          evidence=list(old.evidence), passages=dict(old.passages),
-                                         states=dict(old.states),
-                                         independent_sources=self.independent(old.evidence, old.passages)))
+                                         states=dict(old.states), unchecked=dict(old.unchecked),
+                                         independent_sources=old.independent_sources))
         if not kept or (old.status == "confirmed" and old.confirmed_by == "person"):
             copy = old.model_copy(update={"id": entry_id(old.key, now), "kind": "copy", "copied_from": old.id,
                                           "copied_at": now, "competing": []})
             self._put(rag, store, copy)
         return ArchiveEntry(id=pid, key=candidate.key, text=candidate.text, ground=candidate.ground,
                             evidence=evidence, created=now, value_type=candidate.value_type,
-                            value=candidate.value or None, passages=_merge_passages({}, passages, evidence),
-                            states=states, competing=claims)
+                            value=candidate.value or None, passages=merge_passages({}, passages, evidence),
+                            states={a: s for a, s in states.items() if a in evidence}, unchecked=unchecked,
+                            competing=claims)
 
     def _compete(self, old: ArchiveEntry, candidate: Checked) -> ArchiveEntry:
         """`old` with `candidate` among its competing claims: the same value as one of them adds its evidence there, a
-        new one joins while there is room (COMPETING_MAX; one more is not kept, and the entry stays contested)."""
+        new one joins while there is room (COMPETING_MAX; one more is not kept, and the entry stays contested). A
+        variant that rests on another computer's file alone makes way for it."""
         value_type = candidate.value_type
         if value_type is None:   # check() lets a web page's claim through only with a typed value
             raise ValueError("a competing claim needs a typed value")
         claims = list(old.competing)
         for i, claim in enumerate(claims):
             if claim.value_type == candidate.value_type and claim.value == candidate.value:
-                evidence = list(dict.fromkeys(claim.evidence + candidate.evidence))[:EVIDENCE_MAX]
-                passages = _merge_passages(claim.passages, candidate.passages, evidence)
-                claims[i] = claim.model_copy(update={"evidence": evidence, "passages": passages,
-                                                     "independent_sources": self.independent(evidence, passages)})
+                evidence, unchecked = archive_foreign.joined(claim.evidence, claim.unchecked, candidate.evidence, {})
+                passages = merge_passages(claim.passages, candidate.passages, evidence)
+                unread = foreign_file(claim) and claim.confirmed_by != "person"
+                same = claim.model_copy(update={"evidence": evidence, "passages": passages, "unchecked": unchecked,
+                                                "text": candidate.text if unread else claim.text})
+                claims[i] = same.model_copy(update={"independent_sources": self.sources_of(same)})
                 break
         else:
+            if len(claims) >= COMPETING_MAX and (place := archive_foreign.spare(claims)) >= 0:
+                del claims[place]
             if len(claims) < COMPETING_MAX:
-                passages = _merge_passages({}, candidate.passages, candidate.evidence)
+                passages = merge_passages({}, candidate.passages, candidate.evidence)
                 claims.append(CompetingClaim(value_type=value_type, value=candidate.value,
                                              text=candidate.text, evidence=candidate.evidence, passages=passages,
                                              independent_sources=self.independent(candidate.evidence, passages)))
@@ -780,6 +730,68 @@ class DittoArchive:
                             f"backup {backup or 'not needed'}).")
         return archive_snapshots.ArchiveRestored(found.name, backup, entries, len(everything) - entries, again)
 
+    # --- a file of an archive (Core/archive_file.py, Core/archive_import.py): only the person takes one in -----------
+
+    def _stored(self, store: Any) -> List[ArchiveEntry]:
+        return [self._entry(r) for r in store.records(False) if (r.payload or {}).get("key")]
+
+    def look_at_file(self, data: bytes, own: Optional[Any] = None) -> archive_import.FileLook:
+        """Who signed the file and what each of its entries would do here; nothing is changed. `own`: the public half of
+        the person's key, used only while the vault this archive asks holds none (it did not move into llmcf-store)."""
+        found = archive_file.read(data, self._own_key() or own)
+        return archive_import.plan(self, found, self._run(self._stored)).look
+
+    def take_file(self, data: bytes, own: Optional[Any] = None) -> archive_import.FileTaken:
+        """The person takes in the entries of a file: what the archive holds is saved first
+        (`archive_pre_import_<time>`) and no entry is replaced; SnapshotNoRoom when that does not fit, and nothing
+        changes. `own` as in look_at_file."""
+        found = archive_file.read(data, self._own_key() or own)
+
+        def take(store: Any) -> archive_import.FileTaken:
+            with self._lock:
+                ready = archive_import.plan(self, found, self._stored(store))
+                backup = self._change_many(store, ready.changed, [], archive_snapshots.BEFORE_IMPORT,
+                                           say("kb.room.import"))
+                return archive_import.FileTaken(ready.look, backup)
+        taken = self._run(take)
+        self.logger.info(f"The file {found.name} was taken into Ditto's archive ({len(taken.look.steps)} entries; "
+                         f"backup {taken.backup or 'not needed'}).")
+        return taken
+
+    def forget_file(self, name: str) -> archive_import.FileRemoved:
+        """The person takes out what the file `name` of another computer brought (archive_foreign.files lists them),
+        after a snapshot (`archive_pre_remove_<time>`): the entries that rest on it alone and its evidence, variants
+        and facts in the others. ArchiveError when the archive holds nothing of it."""
+        def remove(store: Any) -> archive_import.FileRemoved:
+            with self._lock:
+                gone, changed = archive_import.without(self, self._stored(store), str(name))
+                if not gone and not changed:
+                    raise ArchiveError(say("kb.file.not_here", name=name))
+                backup = self._change_many(store, changed, gone, archive_snapshots.BEFORE_REMOVAL,
+                                           say("kb.room.removal"))
+                return archive_import.FileRemoved(str(name), backup, len(gone), len(changed))
+        return self._run(remove)
+
+    def _change_many(self, store: Any, changed: List[ArchiveEntry], gone: List[str], prefix: str, before: str) -> str:
+        """Writes `changed` and deletes the ids `gone` in one step, after the snapshot whose name it returns ("" while
+        the archive was empty or nothing changes). Every text is embedded before anything is written."""
+        if not changed and not gone:
+            return ""
+        rag, now = self._rag(), self._clock()
+        points = [(e.id, self._payload(self._with_origins(e.model_copy(update={"updated": now})), "")) for e in changed]
+        ready = archive_snapshots.embedded(rag, store, points, self._passage)
+        backup = self._save(rag, archive_snapshots.new_name(prefix), before) if store.count() else ""
+        try:
+            if ready:
+                store.upsert(ready)
+            if gone:
+                store.delete_ids(gone)
+        except Exception as e:
+            why = redacted(said_of(e))
+            raise ArchiveError(say("kb.file.broke", why=why, backup=backup) if backup else
+                               say("kb.file.broke_empty", why=why)) from e
+        return backup
+
     # --- the person's own actions (no tool of an AI calls these) --------------------------------------------------------
 
     def _change(self, entry_id_: str, change: Callable[[ArchiveEntry], ArchiveEntry]) -> ArchiveEntry:
@@ -790,9 +802,7 @@ class DittoArchive:
             if not found or not (found[0].payload or {}).get("key"):
                 raise ArchiveError(say("kb.arch.none", id=entry_id_))
             entry = change(self._entry(found[0]))
-            entry = entry.model_copy(update={"updated": self._clock(),
-                                             "independent_sources": self.independent(entry.evidence,
-                                                                                     entry.passages)})
+            entry = entry.model_copy(update={"updated": self._clock(), "independent_sources": self.sources_of(entry)})
             self._put(rag, store, entry)
             return entry
         return self._run(write)
@@ -866,8 +876,9 @@ class DittoArchive:
             if value not in (None, "") and normal is None:
                 raise ArchiveError(say("kb.arch.type", type=old.value_type or 'text'))
             if normal is None or normal == old.value:
-                evidence = list(dict.fromkeys(old.evidence + public))[:EVIDENCE_MAX]
-                entry = old.model_copy(update={"evidence": evidence, "status": "confirmed", "confirmed_by": "person"})
+                evidence, unchecked = archive_foreign.joined(old.evidence, old.unchecked, public, {})
+                entry = old.model_copy(update={"evidence": evidence, "unchecked": unchecked, "status": "confirmed",
+                                               "confirmed_by": "person"})
             else:
                 sentence = " ".join(str(text or "").split())
                 if not sentence or private_reason(sentence):
@@ -880,11 +891,12 @@ class DittoArchive:
                                                   "copied_at": now})
                     self._put(rag, store, copy)
                 entry = old.model_copy(update={"text": sentence[:TEXT_MAX], "value": normal, "evidence": public,
-                                               "passages": {}, "status": "confirmed", "confirmed_by": "person",
+                                               "passages": {}, "unchecked": {}, "status": "confirmed",
+                                               "confirmed_by": "person",
                                                "competing": archive_variants.kept_beside(
                                                    old.competing, old.value_type, normal)})
-            entry = self._with_origins(entry.model_copy(update={"updated": now, "independent_sources": self.independent(
-                entry.evidence, entry.passages)}))
+            entry = self._with_origins(entry.model_copy(update={"updated": now,
+                                                                "independent_sources": self.sources_of(entry)}))
             self._put(rag, store, entry)
             return entry
         return self._run(write)
@@ -944,4 +956,5 @@ class DittoArchive:
 
 
 __all__ = ["ArchiveError", "Candidate", "Checked", "DittoArchive", "RecordOutcome", "RecordResult", "SearchHit",
-           "entry_id", "is_id", "normalized", "private_reason", "set_level"]
+           "entry_id", "is_id", "normalized",
+           "private_reason", "same_claim", "set_level"]

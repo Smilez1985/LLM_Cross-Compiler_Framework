@@ -133,6 +133,7 @@ DELETION_SITES = {
     # Models tab's Delete..., `models archive delete`); its quarantine of one take-in, its own .part file of one write
     ("orchestrator/Core/model_archive.py", "delete"): PERSON,
     ("orchestrator/Core/model_archive.py", "discard"): STAGING,
+    ("orchestrator/Core/archive_file.py", "write"): STAGING,   # the .part file of an export that failed
     ("orchestrator/Core/model_archive.py", "prepare_take"): STAGING,
     ("orchestrator/Core/model_archive.py", "write_archive"): TEMP,
     ("orchestrator/Core/model_archive.py", "_write_zip"): TEMP,

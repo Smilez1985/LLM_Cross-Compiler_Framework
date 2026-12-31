@@ -24,6 +24,7 @@ TEXTS = {
         "packs.signed.pack": "pack",
         "packs.signed.index": "community index",
         "packs.signed.archive": "model archive",
+        "packs.signed.ditto": "file of Ditto's archive",
         "packs.signed.encrypted": "encrypted pack",
         "packs.path.length": "path must be 1-1024 characters",
         "packs.path.plain": "not a plain relative path: {path}",
@@ -202,6 +203,8 @@ TEXTS = {
         "packs.sync.older": (
             "{pack}: the excerpts of its older version could not be removed yet; tried again when the knowledge base "
             "starts next time"),
+        "packs.pr.ditto":
+            "{name} is a file of Ditto's archive, your own and no pack: it is never handed to the community.",
         "packs.pr.login": "The GitHub CLI is not logged in ('{command}').",
         "packs.pr.failed": "The GitHub CLI could not open the pull request ({why}).",
         "packs.pr.browser": (
@@ -403,6 +406,7 @@ TEXTS = {
         "packs.signed.pack": "Pack",
         "packs.signed.index": "Community-Index",
         "packs.signed.archive": "Modell-Archiv",
+        "packs.signed.ditto": "Datei von Dittos Archiv",
         "packs.signed.encrypted": "verschlüsseltes Pack",
         "packs.path.length": "Der Pfad muss 1 bis 1024 Zeichen haben",
         "packs.path.plain": "kein einfacher relativer Pfad: {path}",
@@ -600,6 +604,8 @@ TEXTS = {
         "packs.sync.older": (
             "{pack}: Die Auszüge seiner älteren Version ließen sich noch nicht entfernen; beim nächsten Start der "
             "Wissensbasis wird es wieder versucht"),
+        "packs.pr.ditto":
+            "{name} ist eine Datei von Dittos Archiv, deine eigene und kein Paket: Sie geht nie an die Community.",
         "packs.pr.login": "Die GitHub CLI ist nicht angemeldet („{command}“).",
         "packs.pr.failed": "Die GitHub CLI konnte den Pull Request nicht öffnen ({why}).",
         "packs.pr.browser": (

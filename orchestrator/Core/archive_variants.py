@@ -41,7 +41,7 @@ from orchestrator.Core import upstream_forks
 from orchestrator.Core.archive_origins import origin_words
 from orchestrator.schemas.archive import (APPLIES_MAX, FACT_TEXT_MAX, FACT_WORDS_MAX, KEY_PATTERN, QUOTE_MAX,
                                           QUOTE_MIN, ArchiveEntry, CompetingClaim, VariantFact, VariantScope,
-                                          comparable_text, is_build, normalize_value, valid_evidence)
+                                          checked_evidence, comparable_text, is_build, normalize_value, valid_evidence)
 
 ABOUT = ("reason", "applies_to", "state")      # what a fact says about a variant
 STATES = ("works", "broken")                   # what a source can say; "unknown" is the absence of a source
@@ -162,21 +162,26 @@ def described(claim: CompetingClaim, offer: FactOffer) -> Tuple[CompetingClaim, 
     fact = VariantScope.model_validate({**parts, "scope": offer.scope})
     same = [f for f in claim.applies_to
             if f.scope == fact.scope and comparable_text(f.words) == comparable_text(fact.words)]
-    if same:
+    if same and not same[0].unchecked:
         return claim, ""
-    if len(claim.applies_to) >= APPLIES_MAX:
-        return claim, f"a variant keeps at most {APPLIES_MAX} facts about what it applies to"
-    return claim.model_copy(update={"applies_to": [*claim.applies_to, fact]}), ""
+    kept = [f for f in claim.applies_to if f not in same]
+    if len(kept) >= APPLIES_MAX:   # a fact another computer's file brought makes room for one found here
+        spare = next((f for f in reversed(kept) if f.unchecked), None)
+        if spare is None:
+            return claim, f"a variant keeps at most {APPLIES_MAX} facts about what it applies to"
+        kept.remove(spare)
+    return claim.model_copy(update={"applies_to": [*kept, fact]}), ""
 
 
 def settle(entry: ArchiveEntry, needed: int, from_manufacturer: Callable[[List[str], str], bool]) -> ArchiveEntry:
-    """`entry` with Ditto's own confirmation of its variants worked out again (module text); the person's stays."""
-    standard = from_manufacturer(entry.evidence, entry.key)
+    """`entry` with Ditto's own confirmation of its variants worked out again (module text); the person's stays.
+    Only evidence this computer found itself counts (schemas/archive.checked_evidence)."""
+    standard = from_manufacturer(checked_evidence(entry), entry.key)
     claims = []
     for claim in entry.competing:
         if claim.confirmed_by != "person":
             enough = (standard and claim.independent_sources >= needed
-                      and not from_manufacturer(claim.evidence, entry.key))
+                      and not from_manufacturer(checked_evidence(claim), entry.key))
             claim = claim.model_copy(update={"status": "confirmed" if enough else "unconfirmed",
                                              "confirmed_by": "ditto" if enough else None})
         claims.append(claim)
@@ -241,7 +246,7 @@ def as_written(claim: CompetingClaim) -> str:
 
 def fact_line(fact: VariantFact) -> str:
     """A fact as a line: its sentence, its origin and its page."""
-    return f"{fact.text} ({origin_words(fact.origin, fact.taken)}: {fact.address})"
+    return f"{fact.text} ({origin_words(fact.origin, fact.taken, fact.unchecked)}: {fact.address})"
 
 
 def state_word(claim: CompetingClaim) -> str:

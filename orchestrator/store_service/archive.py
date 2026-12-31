@@ -30,6 +30,8 @@ Requests (each answers for the caller only; KnowledgeHost routes them, with the 
   entries it reads in parts (`archive.entries`), with the framework's one Markdown writer (Core/archive_markdown), so
   the service never writes into a folder of the person's, and the person's folder in the service is never read
   directly.
+- `archive.file_look` {data, own_key}: a file of an archive (its bytes, base64), checked in the service, which knows
+  the person's own key itself, and what each of its entries would do, {look}: archive_import.FileLook.
 
 Changes (each recorded in the person's record of changes, knowledge.AUDIT_FILE, with the caller and the outcome; the
 sentence only by its length and sha256):
@@ -57,6 +59,9 @@ error `no_audit` when it cannot be, and nothing changes), and its outcome after:
 - `archive.snapshot` {actor}: a snapshot of the whole archive in the person's snapshot folder in the service, {name}.
 - `archive.snapshot_restore` {name, actor}: the archive as its snapshot `name` holds it, after a snapshot of what it
   holds now, {restored}: archive_snapshots.ArchiveRestored. Both answer `snapshot_no_room` when a snapshot does not fit.
+- `archive.file_take` {data, own_key, actor}: the entries of a file taken in, after a snapshot, {look, backup}.
+- `archive.file_remove` {name, actor}: what the file `name` of another computer brought, removed after a snapshot,
+  {removed}: archive_import.FileRemoved.
 - `archive.undo` {key, actor}: the newest replacement of the key is undone (the person's confirmed text comes back,
   the newer one becomes the copy), {entry}.
 - `archive.accept_expert` {id, sources, value, text, actor}: the person accepts the expert's verdict on an entry
@@ -70,8 +75,12 @@ An entry travels as ArchiveEntry.model_dump(mode="json"); the person's process r
 checks (archive_client.py). The failure `archive` is DittoArchive's ArchiveError with its own text.
 """
 
+import base64
+import binascii
 import dataclasses
+import hashlib
 import math
+import re
 from typing import Any, Callable, Dict, List, Tuple
 
 from orchestrator.store_service import protocol
@@ -79,9 +88,10 @@ from orchestrator.store_service.knowledge import (MAX_LIMIT, MAX_SOURCE, BadRequ
                                                   _number, _text)
 
 READ_OPS = ("archive.overview", "archive.entries", "archive.get", "archive.read_keys", "archive.resolve_id",
-            "archive.copies", "archive.search", "archive.export_check", "archive.snapshot_look")
+            "archive.copies", "archive.search", "archive.export_check", "archive.snapshot_look", "archive.file_look")
 PERSON_OPS = ("archive.confirm", "archive.unconfirm", "archive.delete", "archive.undo", "archive.accept_expert",
-              "archive.variant", "archive.snapshot", "archive.snapshot_restore")
+              "archive.variant", "archive.snapshot", "archive.snapshot_restore", "archive.file_take",
+              "archive.file_remove")
 OFFER_OPS = ("archive.record", "archive.describe")
 WRITE_OPS = OFFER_OPS + PERSON_OPS
 OPS = READ_OPS + WRITE_OPS
@@ -125,6 +135,37 @@ def _texts(request: Dict[str, Any], key: str, most: int, limit: int) -> List[str
     return list(value)
 
 
+def _file(request: Dict[str, Any]) -> bytes:
+    """The bytes of a file of an archive (archive_file.MAX_FILE at most)."""
+    from orchestrator.Core.archive_file import MAX_FILE
+    raw = request.get("data")
+    if not isinstance(raw, str) or len(raw) > MAX_FILE // 3 * 4 + 8:
+        raise BadRequest(f"data must be a file of at most {MAX_FILE} bytes, base64")
+    try:
+        return base64.b64decode(raw, validate=True)
+    except (ValueError, binascii.Error):
+        raise BadRequest("data must be base64") from None
+
+
+def _own_key(request: Dict[str, Any]) -> Any:
+    """The public half of the person's signing key as their process names it (hex, "" for none): it counts only while
+    the service's vault holds no key, because the person's vault has not moved here (DittoArchive.look_at_file)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    raw = request.get("own_key") or ""
+    if not raw:
+        return None
+    if not isinstance(raw, str) or not re.fullmatch(r"[0-9a-f]{64}", raw):
+        raise BadRequest("own_key must be a public key, 64 hex digits")
+    return Ed25519PublicKey.from_public_bytes(bytes.fromhex(raw))
+
+
+def look_fields(look: Any) -> Dict[str, Any]:
+    """A FileLook as JSON carries it; each reason with its sentence's key, so a window words it in its own language."""
+    return {**{f.name: getattr(look, f.name) for f in dataclasses.fields(look)},
+            "steps": [{"key": s.key, "text": s.text, "action": s.action, "confirmed": s.confirmed,
+                       **protocol.why(s.why, "why")} for s in look.steps]}
+
+
 def serve(op: str, archive: Any, request: Dict[str, Any]) -> Dict[str, Any]:
     """The archive's reading requests (module text)."""
     if op == "archive.overview":
@@ -156,6 +197,8 @@ def serve(op: str, archive: Any, request: Dict[str, Any]) -> Dict[str, Any]:
         return protocol.why(archive.export_refusal(), "refusal")
     if op == "archive.snapshot_look":
         return {"look": dataclasses.asdict(archive.look_at_snapshot(_text(request, "name", limit=200)))}
+    if op == "archive.file_look":
+        return {"look": look_fields(archive.look_at_file(_file(request), _own_key(request)))}
     raise BadRequest(f"the archive knows no request {op[:40]!r}")
 
 
@@ -245,7 +288,8 @@ def _person_action(archive: Any, op: str, request: Dict[str, Any],
                    before: Callable[[Dict[str, Any]], None]) -> Tuple[Dict[str, Any], Callable[[], Dict[str, Any]]]:
     """One of the person's own actions (module text): its fields checked first, then, when it runs, the actor (a
     refusal is recorded too), the record written before anything changes, and the action."""
-    from orchestrator.schemas.archive import valid_key
+    from orchestrator.Core.archive_import import ACTIONS
+    from orchestrator.schemas.archive import FILE_PATTERN, valid_key
     from orchestrator.utils.actors import require_person
     actor = _text(request, "actor", limit=MAX_WORD, empty=True)
     arguments: Dict[str, Any] = {"actor": actor}
@@ -266,6 +310,23 @@ def _person_action(archive: Any, op: str, request: Dict[str, Any],
         def act() -> Dict[str, Any]:
             done = archive.restore_snapshot(name)
             return {"restored": dataclasses.asdict(done), "note": f"backup {done.backup or 'not needed'}"}
+    elif op == "archive.file_take":
+        data, own = _file(request), _own_key(request)
+        arguments.update({"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+
+        def act() -> Dict[str, Any]:
+            done = archive.take_file(data, own)
+            counts = ", ".join(f"{done.look.count(a)} {a}" for a in ACTIONS if done.look.count(a))
+            return {"look": look_fields(done.look), "backup": done.backup,
+                    "note": f"{done.look.name} ({done.look.signature}): {counts}; backup {done.backup or 'not needed'}"}
+    elif op == "archive.file_remove":
+        name = _text(request, "name", limit=100)
+        arguments["name"] = name if re.match(FILE_PATTERN, name) else "(not a file's name)"
+
+        def act() -> Dict[str, Any]:
+            done = archive.forget_file(name)
+            return {"removed": dataclasses.asdict(done), "note": f"{done.removed} removed, {done.changed} changed; "
+                                                                 f"backup {done.backup}"}
     else:
         entry = _id(request)
         arguments["id"] = entry
@@ -304,6 +365,8 @@ def _person_action(archive: Any, op: str, request: Dict[str, Any],
             "archive.accept_expert": "Accepting the expert's verdict",
             "archive.snapshot": "Making a snapshot of the archive",
             "archive.snapshot_restore": "Restoring a snapshot of the archive",
+            "archive.file_take": "Taking a file into the archive",
+            "archive.file_remove": "Removing what a file brought into the archive",
             "archive.variant": "Changing a variant in the archive"}[op]
 
     def run() -> Dict[str, Any]:
@@ -314,4 +377,4 @@ def _person_action(archive: Any, op: str, request: Dict[str, Any],
 
 
 __all__ = ["ENTRIES_PART", "KINDS", "MAX_KEYS", "OFFER_OPS", "OPS", "PERSON_OPS", "READ_OPS", "STATUSES",
-           "VARIANT_ACTIONS", "WRITE_OPS", "candidate", "entry_fields", "fact", "prepare", "serve"]
+           "VARIANT_ACTIONS", "WRITE_OPS", "candidate", "entry_fields", "fact", "look_fields", "prepare", "serve"]

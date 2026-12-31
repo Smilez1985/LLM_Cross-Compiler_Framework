@@ -143,6 +143,37 @@ def valid_states(value: Any) -> Dict[str, str]:
     return {a: s for a, s in value.items() if isinstance(a, str) and isinstance(s, str) and _TAKEN.match(s)}
 
 
+# The file of another computer an entry or a piece of evidence came in with (phase 2, part 5; Core/archive_file.py): its
+# time and the beginning of its entries' sha256, worked out by the framework, never a name the file gives itself.
+FILE_PATTERN = r"^ditto-archive-\d{8}T\d{6}Z-[0-9a-f]{8}$"
+_FILE = re.compile(FILE_PATTERN)
+
+
+def valid_unchecked(value: Any, evidence: List[str]) -> Dict[str, str]:
+    """The well-formed ones of the unchecked evidence kept per item ({item: file}), for items of `evidence` only."""
+    if not isinstance(value, dict):
+        return {}
+    return {a: f for a, f in value.items() if a in evidence and isinstance(f, str) and _FILE.match(f)}
+
+
+def checked_evidence(holder: Any) -> List[str]:
+    """The evidence of an entry or a variant this computer found itself, the only one that counts: a source toward a
+    confirmation, the manufacturer's word, a rival of another value."""
+    return [e for e in holder.evidence if e not in holder.unchecked]
+
+
+def foreign_file(holder: Any) -> str:
+    """The file of another computer an entry or a variant rests on alone, "" when this computer found a source
+    itself."""
+    return "" if checked_evidence(holder) else next(iter(holder.unchecked.values()), "")
+
+
+def _known_files(value: Dict[str, str]) -> Dict[str, str]:
+    if any(not _FILE.match(f) for f in value.values()):
+        raise ValueError("unchecked evidence names the file it came from")
+    return value
+
+
 def _known_origins(value: Dict[str, str]) -> Dict[str, str]:
     if any(v not in SOURCE_ORIGINS for v in value.values()):
         raise ValueError(f"an origin is one of {', '.join(SOURCE_ORIGINS)}")
@@ -185,6 +216,7 @@ class VariantFact(BaseModel):
     address: str = Field(max_length=EVIDENCE_LENGTH)
     origin: str = ""
     taken: str = Field(default="", pattern=r"^(?:(?:open|closed|merged) \d{4}-\d{2}-\d{2})?$")   # as `states` below
+    unchecked: str = Field(default="", pattern=rf"^(?:{FILE_PATTERN[1:-1]})?$")   # the file it came in with, if any
 
     @field_validator("address")
     @classmethod
@@ -254,6 +286,7 @@ class CompetingClaim(BaseModel):
     independent_sources: int = 0
     origins: Dict[str, str] = Field(default_factory=dict)   # evidence address -> origin (phase 2, part 3)
     states: Dict[str, str] = Field(default_factory=dict)    # an issue's or pull request's address -> "open 2026-12-31"
+    unchecked: Dict[str, str] = Field(default_factory=dict)   # as the entry's (phase 2, part 5)
     reason: Optional[VariantFact] = None                    # why it differs; None: unknown (step 3b)
     applies_to: List[VariantScope] = Field(default_factory=list, max_length=APPLIES_MAX)
     state: Literal["unknown", "works", "broken"] = "unknown"
@@ -266,6 +299,11 @@ class CompetingClaim(BaseModel):
     @classmethod
     def _origins_are_known(cls, value: Dict[str, str]) -> Dict[str, str]:
         return _known_origins(value)
+
+    @field_validator("unchecked")
+    @classmethod
+    def _files_are_known(cls, value: Dict[str, str]) -> Dict[str, str]:
+        return _known_files(value)
 
     @field_validator("evidence")
     @classmethod
@@ -303,6 +341,14 @@ class ArchiveEntry(BaseModel):
     origins: Dict[str, str] = Field(default_factory=dict)
     states: Dict[str, str] = Field(default_factory=dict)   # an issue or pull request: its state on the day it was read
     manufacturer: str = ""   # the manufacturer whose own source states the entry's value ("" when none does)
+    # phase 2, part 5: the evidence another computer's file brought (item -> that file) and this computer has not found
+    # itself: shown, never counted
+    unchecked: Dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("unchecked")
+    @classmethod
+    def _files_are_known(cls, value: Dict[str, str]) -> Dict[str, str]:
+        return _known_files(value)
 
     @field_validator("origins")
     @classmethod
@@ -319,8 +365,8 @@ class ArchiveEntry(BaseModel):
 
 
 __all__ = ["APPLIES_MAX", "ARCHIVE_ALIAS", "ArchiveEntry", "COMPETING_MAX", "CONFIRMERS", "CompetingClaim",
-           "DEFAULT_LEVEL", "EVIDENCE_MAX", "FACT_TEXT_MAX", "FACT_WORDS_MAX", "GROUNDS", "Ground", "KEY_PATTERN",
-           "KINDS", "LEVELS", "LEVEL_SOURCES", "QUOTE_MAX", "QUOTE_MIN", "SETTING", "SOURCE_ORIGINS", "STATUSES",
-           "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES", "ValueType", "VariantFact", "VariantScope", "as_ground",
-           "as_value_type", "comparable_text", "confirm_needed", "normalize_level", "normalize_value",
-           "valid_evidence", "valid_key"]
+           "DEFAULT_LEVEL", "EVIDENCE_MAX", "FACT_TEXT_MAX", "FACT_WORDS_MAX", "FILE_PATTERN", "GROUNDS", "Ground",
+           "KEY_PATTERN", "KINDS", "LEVELS", "LEVEL_SOURCES", "QUOTE_MAX", "QUOTE_MIN", "SETTING", "SOURCE_ORIGINS",
+           "STATUSES", "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES", "ValueType", "VariantFact", "VariantScope",
+           "as_ground", "as_value_type", "checked_evidence", "comparable_text", "confirm_needed", "foreign_file",
+           "normalize_level", "normalize_value", "valid_evidence", "valid_key", "valid_unchecked"]

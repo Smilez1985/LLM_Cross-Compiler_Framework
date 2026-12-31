@@ -69,7 +69,7 @@ def plain(text: object) -> str:
 
 
 def _evidence(item: str, holder: Union[ArchiveEntry, CompetingClaim]) -> str:
-    origin = origin_words(holder.origins.get(item, ""), holder.states.get(item, ""))
+    origin = origin_words(holder.origins.get(item, ""), holder.states.get(item, ""), holder.unchecked.get(item, ""))
     # an address is a public https address without <, >, quotes or spaces (schemas/archive.valid_evidence)
     shown = f"<{item}>" if item.startswith("https://") else f"`{item}`"
     return f"- {origin}: {shown}"

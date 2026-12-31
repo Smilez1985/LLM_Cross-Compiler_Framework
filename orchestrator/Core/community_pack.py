@@ -87,6 +87,8 @@ _ENCRYPTED_CONTEXT = b"lcf-encrypted-pack/v2 signature\n"
 _INDEX_CONTEXT = b"lcf-community-index/v1\n"
 # The manifest of a portable model archive (Core/model_archive.py): never a pack, so never a pack's prefix.
 _MODEL_ARCHIVE_CONTEXT = b"llmcf-model/1 manifest\n"
+# The manifest of a file of Ditto's archive (Core/archive_file.py): the person's own, no pack either.
+_DITTO_ARCHIVE_CONTEXT = b"llmcf-ditto/1 manifest\n"
 
 
 class PackError(WithSteps, Exception):
@@ -519,6 +521,18 @@ def verify_model_archive(manifest_bytes: bytes, signature: PackSignature,
                          keys: Iterable[Union[TrustedKey, Ed25519PublicKey]], *, now: Optional[datetime] = None) -> str:
     """The key id of the valid signature of a model archive's manifest; PackError otherwise."""
     return _verify(_MODEL_ARCHIVE_CONTEXT + manifest_bytes, signature, keys, now, say("packs.signed.archive"))
+
+
+def sign_ditto_archive(manifest_bytes: bytes, private_key: Ed25519PrivateKey) -> PackSignature:
+    """Signature of the manifest of a file of Ditto's archive (its exact bytes, Core/archive_file.py), with its own
+    purpose prefix."""
+    return _sign(_DITTO_ARCHIVE_CONTEXT + manifest_bytes, private_key)
+
+
+def verify_ditto_archive(manifest_bytes: bytes, signature: PackSignature,
+                         keys: Iterable[Union[TrustedKey, Ed25519PublicKey]], *, now: Optional[datetime] = None) -> str:
+    """The key id of the valid signature of a file of Ditto's archive; PackError otherwise."""
+    return _verify(_DITTO_ARCHIVE_CONTEXT + manifest_bytes, signature, keys, now, say("packs.signed.ditto"))
 
 
 # --- Board signatures (DESIGN, decision of 2026-10-31: a board runs only what the framework's key signed) --------------------

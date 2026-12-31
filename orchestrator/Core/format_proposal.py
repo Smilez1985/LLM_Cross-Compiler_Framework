@@ -43,6 +43,7 @@ from orchestrator.Core import archive_variants
 from orchestrator.Core.ditto_manager import CannotAnswer
 from orchestrator.Core.template_values import (field_by_path, field_problems, format_fields, get_value,
                                                missing_required, parse_text, set_value)
+from orchestrator.schemas.archive import foreign_file
 from orchestrator.utils.said import Number, joined, say
 
 PROBE_KEY_RE = re.compile(r"^\s*([A-Z][A-Z0-9_]{1,47})\s*[=:]\s*(\S.*)?$", re.M)
@@ -162,6 +163,9 @@ class PendingValue:
         if entry.status == "confirmed":
             return say("module.propose.pending_confirmed", format=self.format_id, path=self.path,
                        value=self.shown_value, entry=entry.key)
+        if foreign_file(entry):
+            return say("module.propose.pending_foreign", format=self.format_id, path=self.path, value=self.shown_value,
+                       entry=entry.key, file=foreign_file(entry))
         return say("module.propose.pending", format=self.format_id, path=self.path, value=self.shown_value,
                    entry=entry.key, sources=entry.independent_sources, needed=self.needed)
 
@@ -172,9 +176,11 @@ class PendingValue:
                                                          "evidence": list(entry.evidence),
                                                          "independent_sources": entry.independent_sources,
                                                          "needed": self.needed, "status": entry.status,
+                                                         "unchecked": dict(entry.unchecked),
                                                          "competing": len(entry.competing)},
                 "variants": [{"value": archive_variants.as_written(c), "text": c.text, "status": c.status,
-                              "evidence": list(c.evidence), "about": archive_variants.lines(c)}
+                              "evidence": list(c.evidence), "unchecked": dict(c.unchecked),
+                              "about": archive_variants.lines(c)}
                              for c in self.variants]}
 
 

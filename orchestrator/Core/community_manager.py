@@ -2295,12 +2295,16 @@ def submit_contribution(path: Path, repo: str, kind: str, *, runner: Callable = 
     """Hands an exported pack to a pull request on the community repository (owner/name). With an installed and
     logged-in GitHub CLI: fork, commit on a new branch and `gh pr create` (gh and git use their own stored
     credentials). Otherwise, or if that fails, the repository's upload page opens in the browser, where GitHub
-    forks for you. The framework never sees a token. Returns what happened."""
+    forks for you. The framework never sees a token. Returns what happened. A file of Ditto's archive is the person's
+    own and no pack: it is refused, whatever its name."""
+    from orchestrator.Core.archive_file import is_archive_file
     path = Path(path)
     if not REPO_RE.fullmatch(str(repo or "")):
         raise PackError(say("packs.pr.unset", path=path))
     if kind not in KINDS:
         raise PackError(say("packs.kind.unknown", kind=repr(kind)))
+    if is_archive_file(path):
+        raise PackError(say("packs.pr.ditto", name=path.name))
     upload = f"https://github.com/{repo}/upload/main/contributions/{kind}"
     gh, git = which("gh"), which("git")
     note: str = ""

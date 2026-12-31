@@ -179,6 +179,15 @@ class SecretHost:
                 known = self._vaults[key] = _Vault(Path(folder), manager)
             return known
 
+    def own_key(self, caller: Caller, folder: Path) -> Any:
+        """The public half of the person's signing key in this vault, None without one (none is made): whether a file of
+        Ditto's archive is the person's own."""
+        from orchestrator.Core.person_keys import own_public_key
+        try:
+            return own_public_key(self._vault(caller, folder).manager)
+        except VaultFailed:
+            return None
+
     def key_room(self) -> Any:
         with self._lock:
             if self._key_room is None:

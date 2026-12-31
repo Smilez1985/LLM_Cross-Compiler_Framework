@@ -157,6 +157,67 @@ TEXTS = {
         "archive.ranking.source.artificial_analysis": "Artificial Analysis (your own key)",
         "archive.ranking.fetch": "Fetch",
         "archive.ranking.fetching": "Fetching the model ranking...",
+        # the archive as a file (Core/archive_file.py, gui/archive_import_dialog.py)
+        "archive.origin.unchecked": "{origin}, unchecked, from {file}",
+        "archive.foreign": "It rests on another computer's file alone, unchecked here: {file}",
+        "pilot.claim.foreign": (
+            "The entry comes from another computer's file ({file}). Its sources are unchecked here and count "
+            "as none."),
+        "archive.file.export": "Export as File...",
+        "archive.file.import": "Import File...",
+        "archive.file.remove": "Remove a File's Entries...",
+        "archive.file.export.to": "Choose the folder for the file",
+        "archive.file.exporting": "Writing the archive's file...",
+        "archive.file.exported": (
+            "Exported to {path}: entries {entries}, copies {copies}, signed with your own key. The file is for "
+            "another computer of yours or a backup; it can name your own modules."),
+        "archive.file.choose": "Choose the file of the archive",
+        "archive.file.kind": "File of Ditto's archive",
+        "archive.file.reading": "Checking the file...",
+        "archive.file.title": "Import a file into Ditto's archive",
+        "archive.file.head": "{name}, written {created} by version {version}",
+        "archive.file.own": (
+            "Signed with your own key ({signer}): your confirmations, the builds and tests, and the copies "
+            "come with it."),
+        "archive.file.foreign": (
+            "Signed with another key ({signer}): every entry comes in unconfirmed, and its sources count for "
+            "nothing until this computer finds them itself. If it is your own file from another computer, this "
+            "computer's vault needs the same signing key."),
+        "archive.file.unsigned": (
+            "Not signed: every entry comes in unconfirmed, and its sources count for nothing until this "
+            "computer finds them itself."),
+        "archive.file.count": "{action}: {count}",
+        "archive.file.confirmed": "Your confirmations that hold here: {count}",
+        "archive.file.copies": "Copies for undoing left out: {count}",
+        "archive.file.col.action": "What it does",
+        "archive.file.col.key": "Key",
+        "archive.file.col.text": "Sentence",
+        "archive.file.col.why": "Why",
+        "archive.file.action.new": "New entry",
+        "archive.file.action.joins": "Joins an entry",
+        "archive.file.action.variant": "New variant",
+        "archive.file.action.known": "Known already",
+        "archive.file.action.copy": "Copy for undoing",
+        "archive.file.action.no_place": "No place here",
+        "archive.file.action.refused": "Refused by the checks",
+        "archive.file.ask": (
+            "Take these entries into the archive? What it holds now is saved as a snapshot first, and no entry "
+            "is replaced."),
+        "archive.file.nothing": "The file brings nothing new.",
+        "archive.file.take": "Import",
+        "archive.file.cancel": "Cancel",
+        "archive.file.taking": "Taking the entries in...",
+        "archive.file.taken": "Taken in: {name}",
+        "archive.file.none": "The archive holds nothing unchecked from a file.",
+        "archive.file.which": "File whose entries are removed:",
+        "archive.file.item": "{name} (entries that rest on it alone: {alone}, others it adds to: {beside})",
+        "archive.file.remove.ask": (
+            "Remove what {name} brought?\n\nEntries that rest on it alone and are removed: {alone}, confirmed "
+            "by you: {confirmed}\nOther entries that lose what it added: {beside}\n\nWhat the archive holds "
+            "now is saved as a snapshot first."),
+        "archive.file.removing": "Removing what the file brought...",
+        "archive.file.removed": "Removed {name}: entries and copies removed {removed}, changed {changed}.",
+        "archive.file.failed": "The step with the file did not work: {reason}",
         "archive.ranking.failed": "The model ranking could not be fetched: {reason}",
         "archive.expert.label": "Expert (provider:model):",
         "archive.expert.effort": "The expert's effort",
@@ -358,6 +419,68 @@ TEXTS = {
         "archive.ranking.source.artificial_analysis": "Artificial Analysis (dein eigener Key)",
         "archive.ranking.fetch": "Holen",
         "archive.ranking.fetching": "Die Rangliste der Modelle wird geholt ...",
+        "archive.origin.unchecked": "{origin}, ungeprüft, aus {file}",
+        "archive.foreign": "Beruht allein auf der Datei eines anderen Rechners, hier ungeprüft: {file}",
+        "pilot.claim.foreign": (
+            "Der Eintrag stammt aus der Datei eines anderen Rechners ({file}). Seine Quellen sind hier "
+            "ungeprüft und zählen nicht."),
+        "archive.file.export": "Als Datei exportieren ...",
+        "archive.file.import": "Datei importieren ...",
+        "archive.file.remove": "Einträge einer Datei entfernen ...",
+        "archive.file.export.to": "Ordner für die Datei",
+        "archive.file.exporting": "Die Datei des Archivs wird geschrieben ...",
+        "archive.file.exported": (
+            "Exportiert nach {path}: Einträge {entries}, Kopien {copies}, signiert mit deinem eigenen "
+            "Schlüssel. Die Datei ist für einen anderen Rechner von dir oder als Sicherung; sie kann deine "
+            "eigenen Module nennen."),
+        "archive.file.choose": "Datei des Archivs auswählen",
+        "archive.file.kind": "Datei von Dittos Archiv",
+        "archive.file.reading": "Die Datei wird geprüft ...",
+        "archive.file.title": "Eine Datei in Dittos Archiv importieren",
+        "archive.file.head": "{name}, geschrieben {created} von Version {version}",
+        "archive.file.own": (
+            "Signiert mit deinem eigenen Schlüssel ({signer}): Deine Bestätigungen, die Builds und Tests und "
+            "die Kopien kommen mit."),
+        "archive.file.foreign": (
+            "Signiert mit einem anderen Schlüssel ({signer}): Jeder Eintrag kommt unbestätigt, und seine "
+            "Quellen zählen nicht, bis dieser Rechner sie selbst findet. Ist es deine eigene Datei von einem "
+            "anderen Rechner, braucht der Tresor hier denselben Signaturschlüssel."),
+        "archive.file.unsigned": (
+            "Nicht signiert: Jeder Eintrag kommt unbestätigt, und seine Quellen zählen nicht, bis dieser "
+            "Rechner sie selbst findet."),
+        "archive.file.count": "{action}: {count}",
+        "archive.file.confirmed": "Deine Bestätigungen, die hier gelten: {count}",
+        "archive.file.copies": "Kopien zum Rückgängigmachen, die wegbleiben: {count}",
+        "archive.file.col.action": "Was er tut",
+        "archive.file.col.key": "Schlüssel",
+        "archive.file.col.text": "Satz",
+        "archive.file.col.why": "Warum",
+        "archive.file.action.new": "Neuer Eintrag",
+        "archive.file.action.joins": "Ergänzt einen Eintrag",
+        "archive.file.action.variant": "Neue Variante",
+        "archive.file.action.known": "Schon bekannt",
+        "archive.file.action.copy": "Kopie zum Rückgängigmachen",
+        "archive.file.action.no_place": "Kein Platz hier",
+        "archive.file.action.refused": "Von den Prüfungen abgelehnt",
+        "archive.file.ask": (
+            "Diese Einträge ins Archiv aufnehmen? Der jetzige Inhalt wird vorher als Schnappschuss gesichert, "
+            "und kein Eintrag wird ersetzt."),
+        "archive.file.nothing": "Die Datei bringt nichts Neues.",
+        "archive.file.take": "Importieren",
+        "archive.file.cancel": "Abbrechen",
+        "archive.file.taking": "Die Einträge werden aufgenommen ...",
+        "archive.file.taken": "Aufgenommen: {name}",
+        "archive.file.none": "Das Archiv enthält nichts Ungeprüftes aus einer Datei.",
+        "archive.file.which": "Datei, deren Einträge entfernt werden:",
+        "archive.file.item": (
+            "{name} (Einträge, die allein darauf beruhen: {alone}, andere, die sie ergänzt: {beside})"),
+        "archive.file.remove.ask": (
+            "Entfernen, was {name} gebracht hat?\n\nEinträge, die allein darauf beruhen und entfernt werden: "
+            "{alone}, von dir bestätigt: {confirmed}\nAndere Einträge, die das Ergänzte verlieren: "
+            "{beside}\n\nDer jetzige Inhalt des Archivs wird vorher als Schnappschuss gesichert."),
+        "archive.file.removing": "Was die Datei gebracht hat, wird entfernt ...",
+        "archive.file.removed": "{name} entfernt: Einträge und Kopien entfernt {removed}, geändert {changed}.",
+        "archive.file.failed": "Das hat mit der Datei nicht geklappt: {reason}",
         "archive.ranking.failed": "Die Rangliste der Modelle konnte nicht geholt werden: {reason}",
         "archive.expert.label": "Experte (provider:model):",
         "archive.expert.effort": "Aufwand des Experten",
@@ -417,5 +540,21 @@ FORMAL = {
         "expert.accepted": "Angenommen: {entry}, von Ihnen bestätigt.",
         "archive.detail.empty": "Wählen Sie einen Eintrag, um ihn ganz zu sehen.",
         "archive.select_first": "Wählen Sie zuerst einen Eintrag.",
+        "archive.file.exported": (
+            "Exportiert nach {path}: Einträge {entries}, Kopien {copies}, signiert mit Ihrem eigenen "
+            "Schlüssel. Die Datei ist für einen anderen Rechner von Ihnen oder als Sicherung; sie kann Ihre "
+            "eigenen Module nennen."),
+        "archive.file.own": (
+            "Signiert mit Ihrem eigenen Schlüssel ({signer}): Ihre Bestätigungen, die Builds und Tests und die "
+            "Kopien kommen mit."),
+        "archive.file.foreign": (
+            "Signiert mit einem anderen Schlüssel ({signer}): Jeder Eintrag kommt unbestätigt, und seine "
+            "Quellen zählen nicht, bis dieser Rechner sie selbst findet. Ist es Ihre eigene Datei von einem "
+            "anderen Rechner, braucht der Tresor hier denselben Signaturschlüssel."),
+        "archive.file.confirmed": "Ihre Bestätigungen, die hier gelten: {count}",
+        "archive.file.remove.ask": (
+            "Entfernen, was {name} gebracht hat?\n\nEinträge, die allein darauf beruhen und entfernt werden: "
+            "{alone}, von Ihnen bestätigt: {confirmed}\nAndere Einträge, die das Ergänzte verlieren: "
+            "{beside}\n\nDer jetzige Inhalt des Archivs wird vorher als Schnappschuss gesichert."),
     },
 }

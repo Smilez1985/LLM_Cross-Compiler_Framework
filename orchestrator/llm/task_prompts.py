@@ -16,6 +16,7 @@ to state, not a reason to refuse.
 import sys
 from typing import Any, Dict, List, Literal, Mapping, Optional, Sequence, Tuple, get_args
 
+from orchestrator.schemas.archive import foreign_file
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils.image_ref import is_official_image, split_image  # noqa: F401 (moved there, re-exported)
 from orchestrator.utils.logtext import clean_log
@@ -358,7 +359,8 @@ def format_value_parts(fields: str, probe: str = "", board: str = "", excerpts: 
     for number, entry in enumerate(claims, 1):
         value = f", value: {entry.value}" if getattr(entry, "value", None) else ""
         key = sanitize_untrusted(str(entry.key), 140)
-        parts.append(f"Archive entry A{number} (key: {key}, {entry.status}{value}):\n"
+        source = ", unchecked, from another computer's file" if foreign_file(entry) else ""
+        parts.append(f"Archive entry A{number} (key: {key}, {entry.status}{source}{value}):\n"
                      + wrap_untrusted(str(entry.text), f"archive entry A{number}", max_len=800))
     if current:
         parts.append("The module's current values (YAML; change only what the log shows is wrong):\n"

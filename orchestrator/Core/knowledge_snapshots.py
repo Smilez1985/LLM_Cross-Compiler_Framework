@@ -71,7 +71,9 @@ _WHAT = (("pre_ingest_", say("kb.snap.what_ingest")),
          ("pre_restore_", say("kb.snap.what_restore")),
          ("pre_pack_", say("kb.snap.what_pack")))
 # The same for a snapshot of Ditto's archive.
-_WHAT_ARCHIVE = (("archive_pre_restore_", say("kb.snap.what_archive_restore")),)
+_WHAT_ARCHIVE = (("archive_pre_restore_", say("kb.snap.what_archive_restore")),
+                 ("archive_pre_import_", say("kb.snap.what_archive_import")),
+                 ("archive_pre_remove_", say("kb.snap.what_archive_remove")))
 HOLDS_KNOWLEDGE, HOLDS_ARCHIVE = "knowledge", "archive"
 # What the person can do when a snapshot does not fit (the CLI, the GUI and the AI's refusal say the same).
 FREE_SPACE_STEP = say("kb.room.step", place=say("kb.room.place"), command="llm-cli knowledge snapshots")

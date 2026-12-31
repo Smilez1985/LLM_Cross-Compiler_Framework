@@ -175,7 +175,9 @@ def claim_text(entry: Any, needed: int) -> str:
     """The claim as the expert reads it (untrusted data in the prompt)."""
     lines = [f"Key: {entry.key}", f"Value: {entry.value or '(none)'}", f"Sentence: {entry.text}",
              f"Independent domains that say it: {entry.independent_sources} of the {needed} the archive needs",
-             "Sources:"] + [f"- {e}" for e in entry.evidence if str(e).startswith("https://")]
+             "Sources:"] + [f"- {e}" + (" (unchecked: from another computer)" if e in entry.unchecked else "")
+                            for e in entry.evidence
+                            if str(e).startswith("https://")]
     for claim in getattr(entry, "competing", []) or []:
         lines.append(f"Variant, another value found elsewhere: {claim.value} ({claim.text})")
         lines += [f"  {line}" for line in variant_lines(claim)]

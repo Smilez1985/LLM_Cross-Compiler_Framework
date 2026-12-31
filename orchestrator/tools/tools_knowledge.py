@@ -166,6 +166,7 @@ class VariantFactOut(BaseModel):
     address: Annotated[str, Untrusted(500)]
     origin: str = ""
     taken: str = Field("", description="An issue or pull request: its state and the day it was read")
+    unchecked: str = Field("", description="The file of another computer it came in with: not checked here")
     scope: str = Field("", description="applies_to only: board, chip, kernel, distribution, version or other")
 
 
@@ -201,6 +202,7 @@ class VariantOut(BaseModel):
     independent_sources: int = 0
     evidence: List[Annotated[str, Untrusted(500)]] = Field(default_factory=list)
     states: Dict[str, str] = Field(default_factory=dict, description="As the entry's")
+    unchecked: Dict[str, str] = Field(default_factory=dict, description="As the entry's")
     reason: Optional[VariantFactOut] = Field(None, description="Why it differs; none: nobody found the reason yet")
     applies_to: List[VariantFactOut] = Field(default_factory=list)
     state: Literal["unknown", "works", "broken"] = "unknown"
@@ -213,11 +215,13 @@ def variant_out(claim: Any) -> VariantOut:
     def shown(fact: Any) -> Optional[VariantFactOut]:
         return None if fact is None else VariantFactOut(sentence=fact.text, words=fact.words, address=fact.address,
                                                         origin=fact.origin, taken=fact.taken,
+                                                        unchecked=fact.unchecked,
                                                         scope=getattr(fact, "scope", ""))
     applies = [out for out in (shown(f) for f in claim.applies_to) if out is not None]
     return VariantOut(value_type=claim.value_type, value=claim.value, text=claim.text, status=claim.status,
                       confirmed_by=claim.confirmed_by, independent_sources=claim.independent_sources,
-                      evidence=list(claim.evidence), states=dict(claim.states), reason=shown(claim.reason),
+                      evidence=list(claim.evidence), states=dict(claim.states),
+                      unchecked=dict(claim.unchecked), reason=shown(claim.reason),
                       applies_to=applies, state=claim.state, state_fact=shown(claim.state_fact),
                       differences=None if claim.differences is None else
                       ForkDifferencesOut(**claim.differences.model_dump()))
@@ -252,6 +256,9 @@ class ArchiveHit(BaseModel):
     states: Dict[str, str] = Field(
         default_factory=dict, description="Evidence that is an issue or a pull request: its state (open, closed or "
                                           "merged) and the day it was read, e.g. 'merged 2026-12-31'")
+    unchecked: Dict[str, str] = Field(
+        default_factory=dict, description="Evidence another computer's file brought and this computer has not found "
+                                          "itself, with that file: it counts for nothing; say so when you use it")
     manufacturer: str = Field("", description="The manufacturer whose own source states the value; the manufacturer "
                                               "is the one source of truth, other values are deviations")
 
@@ -552,7 +559,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                            evidence=list(h.entry.evidence), score=h.score, value=h.entry.value,
                            competing_values=[c.value for c in h.entry.competing],
                            variants=[variant_out(c) for c in h.entry.competing], origins=dict(h.entry.origins),
-                           states=dict(h.entry.states),
+                           states=dict(h.entry.states), unchecked=dict(h.entry.unchecked),
                            manufacturer=h.entry.manufacturer) for h in hits[:inp.limit]]
 
     def github_decision(ctx: ToolContext) -> Decision:

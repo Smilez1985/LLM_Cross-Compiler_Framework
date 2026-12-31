@@ -7,7 +7,8 @@ it fills the form, so no value of an unconfirmed claim reaches the form without 
 
 A value whose entry has a variant for this hardware is asked too, also when the entry is confirmed (step 3b of the
 archive's phase 2): each such variant is named with its reason, what it applies to and its state, and has a button of
-its own that takes it instead ("variant", the chosen one in `variant`).
+its own that takes it instead ("variant", the chosen one in `variant`). An entry or a variant that another computer's
+file brought names that file and its sources as unchecked (phase 2, part 5).
 
 The dialog shows the field, the value, the entry's sentence, its sources and how many independent domains say it of
 how many the archive's security level needs; the answers are FormatProposal.decide's: "use" (the entry stays
@@ -23,15 +24,17 @@ from typing import Any, List, Optional, Tuple
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPushButton, QVBoxLayout
 
 from orchestrator.Core.archive_variants import as_written
-from orchestrator.gui.archive_variant_text import about_lines
+from orchestrator.gui.archive_variant_text import about_lines, evidence_line, foreign_lines
 from orchestrator.gui.plain import button_text, one_line, plain_label
+from orchestrator.schemas.archive import foreign_file
 from orchestrator.utils.localization import current_language, ui_text
 
 
 def question_text(pending: Any, lang: str, verdict: Optional[List[str]] = None) -> str:
     """The question's text for a PendingValue; `verdict`: the lines of the expert's verdict the person accepted."""
     entry = pending.entry
-    evidence = "\n".join(f"- {address}" for address in entry.evidence) or ui_text("pilot.claim.no_evidence", lang)
+    evidence = "\n".join(f"- {evidence_line(entry, address, lang)}" for address in entry.evidence)
+    evidence = evidence or ui_text("pilot.claim.no_evidence", lang)
     competing = ui_text("pilot.claim.competing", lang, count=len(entry.competing)) if entry.competing else ""
     if entry.status == "confirmed":
         text = ui_text("pilot.claim.text_confirmed", lang, field=pending.path, format=pending.format_id,
@@ -40,9 +43,12 @@ def question_text(pending: Any, lang: str, verdict: Optional[List[str]] = None) 
         text = ui_text("pilot.claim.text", lang, field=pending.path, format=pending.format_id,
                        value=pending.shown_value, have=entry.independent_sources, needed=pending.needed,
                        competing=competing, entry=entry.key, text=entry.text, evidence=evidence)
+    if foreign_file(entry):
+        text += "\n\n" + ui_text("pilot.claim.foreign", lang, file=foreign_file(entry))
     for claim in pending.variants:
         text += "\n\n" + "\n".join([ui_text("pilot.claim.variant", lang, value=one_line(as_written(claim)),
-                                             text=one_line(claim.text)), *about_lines(claim, lang)])
+                                             text=one_line(claim.text)), *foreign_lines(claim, lang),
+                                     *about_lines(claim, lang)])
     if verdict:
         text = ui_text("pilot.claim.after_expert", lang, verdict="\n".join(verdict)) + text
     return text

@@ -21,9 +21,9 @@ from test_rag import make_rag  # noqa: F401 - the test knowledge base
 from orchestrator.Core import build_lessons as bl
 from orchestrator.Core.archive_extractors import ExtractContext, extract
 from orchestrator.Core.archive_recorder import ArchiveRecorder
-from orchestrator.Core.ditto_archive import DittoArchive
+from orchestrator.Core.ditto_archive import DittoArchive, entry_id
 from orchestrator.Core.self_healing_manager import KNOWN_ISSUES, library_step
-from orchestrator.schemas.archive import valid_key
+from orchestrator.schemas.archive import ArchiveEntry, valid_key
 from orchestrator.schemas.build import BuildStatusOut, FailedWith
 
 OOM = "Out of memory while compiling the build image."
@@ -195,7 +195,8 @@ def test_the_build_service_reads_the_lessons_of_the_build_it_checks(tmp_path):
         def read_keys(self, keys):
             asked.extend(keys)
             key = keys[0]   # the lesson of the library's first cause
-            return [SimpleNamespace(key=key)]
+            return [ArchiveEntry(id=entry_id(key), key=key, text="A build taught this.", ground="tested",
+                                 evidence=["build:req_0123abcd"], created="2026-12-01T10:00:00Z")]
 
     service = BuildService.__new__(BuildService)
     service.framework = SimpleNamespace(ditto_archive=Archive())

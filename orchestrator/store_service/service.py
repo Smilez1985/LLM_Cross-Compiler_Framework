@@ -78,6 +78,7 @@ class StoreService:
         self.knowledge = knowledge if knowledge is not None else KnowledgeHost(self.data_root)
         self.secrets = secrets if secrets is not None else SecretHost(self.data_root)
         self.records = records if records is not None else RecordHost(self.data_root)
+        self.knowledge.own_key = self.secrets.own_key
 
     def handle(self, caller: Caller, request: Dict[str, Any], progress: Optional[Progress] = None) -> Dict[str, Any]:
         if request.get("protocol") != protocol.PROTOCOL:

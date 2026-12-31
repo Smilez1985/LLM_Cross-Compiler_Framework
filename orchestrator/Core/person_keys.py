@@ -9,7 +9,8 @@ A module of its own above both, so neither community_pack nor keys_client import
 (packs signed and opened, the board signer, the archive's key, `llm-cli zoo keys`) ask here.
 """
 
-from typing import Any
+import base64
+from typing import Any, Optional
 
 
 def user_keys(secrets: Any) -> Any:
@@ -28,4 +29,25 @@ def board_signer(secrets: Any) -> Any:
     return BoardSigner(user_keys(secrets).signing_key())
 
 
-__all__ = ["board_signer", "user_keys"]
+def own_public_key(secrets: Any) -> Optional[Any]:
+    """The public half of the person's signing key in the vault `secrets` when one exists, never making one; None
+    otherwise."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from orchestrator.Core.community_pack import UserKeys
+    from orchestrator.Core.secret_send import in_service, stored as is_stored
+    if secrets is None:
+        return None
+    try:
+        if in_service(secrets):   # the key in the store service: its public half, never one made here
+            there = is_stored(secrets, UserKeys.SIGNING_SECRET)
+            return user_keys(secrets).signing_key().public_key() if there else None
+        stored = secrets.get_secret(UserKeys.SIGNING_SECRET)
+        if not stored:
+            return None
+        return Ed25519PrivateKey.from_private_bytes(base64.b64decode(str(stored).strip(), validate=True)).public_key()
+    except Exception:  # noqa: BLE001 - unreadable, or the service cannot be asked: not known as this computer's
+        return None
+
+
+__all__ = ["board_signer", "own_public_key", "user_keys"]

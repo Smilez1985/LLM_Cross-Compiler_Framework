@@ -100,12 +100,14 @@ def taken_states(sources: Iterable[Dict[str, Any]]) -> Dict[str, str]:
             for s in sources if s.get("upstream_state")}
 
 
-def origin_words(origin: str, taken: str = "") -> str:
+def origin_words(origin: str, taken: str = "", unchecked: str = "") -> str:
     """An origin as an English line begins: its name, for an issue or a pull request that was read with
-    its state: "pull request, merged when read on 2026-12-31"."""
+    its state: "pull request, merged when read on 2026-12-31"; for evidence another computer's file brought
+    (`unchecked`) that it is unchecked, with the file."""
     words = (origin or "other").replace("_", " ")
     state, _, day = taken.partition(" ")
-    return f"{words}, {state} when read on {day}" if state and day else words
+    words = f"{words}, {state} when read on {day}" if state and day else words
+    return f"{words}, unchecked, from {unchecked}" if unchecked else words
 
 
 def _project_repository(name: str, projects: Callable[[], List[Any]]) -> str:

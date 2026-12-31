@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Ditto > Ditto's Archive...: `llm-cli ditto archive list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`,
-`ask-expert`, `export`, `snapshot`, `restore` and `level` by mouse (GUI parity; DESIGN, Ditto, the archive's rows).
+`ask-expert`, `export`, `import`, `files`, `remove-file`, `snapshot`, `restore` and `level` by mouse (GUI parity;
+DESIGN, Ditto, the archive's rows).
 
 The table lists Ditto's archive entries (or, with "Show the copies of replaced entries", the copies kept of replaced,
 person-confirmed entries) with their status, ground, independent sources, key and sentence; the search box and "Confirmed
@@ -10,8 +11,11 @@ selected entry in full with its evidence. Confirm, Take Confirmation Back, Delet
 person's alone (the tools of an AI have no such action): Delete and Undo ask first ("No" is the default). The level
 decides how many independent sources Ditto needs to confirm an entry by itself (low 3, mid 5, high 7); it is the
 person's setting `ditto_archive_security`, written by the same function as the CLI's `ditto archive level`. The second
-row of buttons concerns the whole archive: the export, a snapshot of it and the restore of one, which shows what the
-snapshot holds beside what the archive holds now and asks first.
+row of buttons concerns the whole archive: the export as Markdown, a snapshot of it and the restore of one, which shows
+what the snapshot holds beside what the archive holds now and asks first. The third row is the archive as a file: Export
+as File... writes it signed with the person's own key, Import File... shows who signed a file and what each of its
+entries would do before it asks (gui/archive_import_dialog.py), Remove a File's Entries... takes out what a file of
+another computer brought.
 
 Reading the archive can load the embedding model, so every action runs in a plain worker thread whose result comes back
 on the application's worker relay; the window stays usable. Every text is plain text; an entry's sentence and evidence
@@ -19,6 +23,7 @@ are shown as they are stored, on one line in the table, and nothing here goes to
 """
 
 import threading
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import Qt
@@ -28,7 +33,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 
 from orchestrator.Core import answer_facts
 from orchestrator.Core.deletion import size_text
-from orchestrator.gui.archive_variant_text import about_lines, head_line, origin_text
+from orchestrator.gui.archive_variant_text import about_lines, evidence_line, foreign_lines, head_line
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.schemas.archive import LEVELS, SETTING, normalize_level
@@ -228,6 +233,14 @@ class DittoArchiveWindow(QDialog):
         for button in (self.btn_export, self.btn_snapshot, self.btn_restore, self.btn_refresh):
             row.addWidget(button)
         row.addStretch(1)
+        layout.addLayout(row)
+        row = QHBoxLayout()   # the archive as a file, for another computer or as a backup
+        self.btn_export_file = self._button("archive.file.export", "btn_archive_export_file", self.export_file)
+        self.btn_import_file = self._button("archive.file.import", "btn_archive_import_file", self.import_file)
+        self.btn_remove_file = self._button("archive.file.remove", "btn_archive_remove_file", self.remove_file)
+        for button in (self.btn_export_file, self.btn_import_file, self.btn_remove_file):
+            row.addWidget(button)
+        row.addStretch(1)
         row.addWidget(self.btn_close)
         layout.addLayout(row)
         self._enable()
@@ -345,11 +358,12 @@ class DittoArchiveWindow(QDialog):
         else:
             who = (self._t(f"archive.who.{entry.confirmed_by}") if entry.confirmed_by
                    else self._t("archive.detail.nothing"))
-            evidence = "\n".join(self._evidence_line(entry, item) for item in entry.evidence) \
+            evidence = "\n".join(evidence_line(entry, item, self.lang) for item in entry.evidence) \
                 or self._t("archive.detail.nothing")
             text = self._t("archive.detail", entry=one_line(entry.key), text=one_line(entry.text),
                            ground=self._t(f"archive.ground.{entry.ground}"), sources=entry.independent_sources,
                            who=who, evidence=evidence)
+            text = "\n".join([text, *foreign_lines(entry, self.lang)])
             if entry.manufacturer:
                 text += "\n" + self._t("archive.detail.maker", maker=one_line(entry.manufacturer))
             for claim in entry.competing:
@@ -359,17 +373,11 @@ class DittoArchiveWindow(QDialog):
             self.lbl_detail.setText(text)
         self._enable()
 
-    def _evidence_line(self, entry: Any, item: str) -> str:
-        """One evidence item with its origin (step 3a of the archive's part 3): "manufacturer: https://..."."""
-        origin = entry.origins.get(item)
-        if not origin:
-            return one_line(item)
-        return f"{origin_text(origin, entry.states.get(item, ''), self.lang)}: {one_line(item)}"
-
     def _variant_lines(self, claim: Any) -> List[str]:
         """A variant in full: its value and sources, why it differs, what it applies to and whether it works."""
-        return [head_line(claim, self.lang), *(f"  {line}" for line in about_lines(claim, self.lang)),
-                *(f"  {self._evidence_line(claim, item)}" for item in claim.evidence)]
+        return [head_line(claim, self.lang),
+                *(f"  {line}" for line in (*foreign_lines(claim, self.lang), *about_lines(claim, self.lang))),
+                *(f"  {evidence_line(claim, item, self.lang)}" for item in claim.evidence)]
 
     def _fill_variants(self, entry: Optional[Any]) -> None:
         """The box of the selected entry's variants (none for a copy); the one chosen before stays chosen."""
@@ -501,8 +509,10 @@ class DittoArchiveWindow(QDialog):
 
     # --- snapshots of the whole archive (`ditto archive snapshot`, `ditto archive restore`) -------------------------
 
-    def _snapshot_step(self, text: str, work: Callable[[Any], Any], then: Callable[[Any], None]) -> None:
-        """One step with a snapshot off the GUI thread, both buttons off meanwhile; a failure is told and ends it."""
+    def _snapshot_step(self, text: str, work: Callable[[Any], Any], then: Callable[[Any], None],
+                       failed: str = "archive.snap.failed") -> None:
+        """One step with a snapshot or a file off the GUI thread, their buttons off meanwhile; a failure is told and
+        ends it."""
         factory = self._factory
         self.lbl_state.setText(self._t(text))
         self._snapshot_buttons(False)
@@ -519,11 +529,12 @@ class DittoArchiveWindow(QDialog):
             if ok:
                 then(value)
             else:
-                self._tell("warning", self._t("archive.snap.failed", reason=one_line(value, self.lang)))
+                self._tell("warning", self._t(failed, reason=one_line(value, self.lang)))
         self._start(run, finished)
 
     def _snapshot_buttons(self, on: bool) -> None:
-        for button in (self.btn_snapshot, self.btn_restore):
+        for button in (self.btn_snapshot, self.btn_restore, self.btn_export_file, self.btn_import_file,
+                       self.btn_remove_file):
             button.setEnabled(on)
 
     def make_snapshot(self) -> None:
@@ -566,6 +577,87 @@ class DittoArchiveWindow(QDialog):
         if done.backup:
             text += " " + self._t("archive.snap.backup", backup=done.backup)
         self._tell("information", text)
+        self.refresh()
+
+    # --- the archive as a file (`ditto archive export --format file`, `import`, `files`, `remove-file`) -------------
+
+    def _file_step(self, text: str, work: Callable[[Any], Any], then: Callable[[Any], None]) -> None:
+        self._snapshot_step(text, work, then, "archive.file.failed")
+
+    def export_file(self) -> None:
+        """Writes the whole archive as one signed file into the folder the person chooses."""
+        target = QFileDialog.getExistingDirectory(self, self._t("archive.file.export.to"))
+        if not target:
+            return
+        framework = self.framework
+
+        def work(archive: Any) -> Any:
+            from orchestrator.Core import archive_file
+            from orchestrator.Core.person_keys import user_keys
+            key = user_keys(framework.secrets_manager).signing_key()
+            return archive_file.write(archive.entries(kind=""), Path(target), key)
+
+        def written(done: Any) -> None:
+            self._tell("information", self._t("archive.file.exported", path=str(done.path), entries=done.entries,
+                                              copies=done.copies))
+        self._file_step("archive.file.exporting", work, written)
+
+    def import_file(self) -> None:
+        """The person chooses a file, sees who signed it and what each entry would do, and decides."""
+        from orchestrator.Core import archive_file
+        chosen, _kind = QFileDialog.getOpenFileName(self, self._t("archive.file.choose"), "",
+                                                    f"{self._t('archive.file.kind')} (*{archive_file.SUFFIX})")
+        if not chosen:
+            return
+
+        def look(archive: Any) -> Any:
+            data = archive_file.load(Path(chosen))
+            return data, archive.look_at_file(data)
+        self._file_step("archive.file.reading", look, self._ask_import)
+
+    def _ask_import(self, found: Any) -> None:
+        from orchestrator.gui.archive_import_dialog import ArchiveImportDialog
+        data, look = found
+        dialog = ArchiveImportDialog(look, self, self.lang)
+        try:
+            yes = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            dialog.deleteLater()
+        if yes:
+            self._file_step("archive.file.taking", lambda archive: archive.take_file(data), self._taken)
+
+    def _taken(self, done: Any) -> None:
+        from orchestrator.gui.archive_import_dialog import count_lines
+        lines = [self._t("archive.file.taken", name=done.look.name), *count_lines(done.look, self.lang)]
+        if done.backup:
+            lines.append(self._t("archive.snap.backup", backup=done.backup))
+        self._tell("information", "\n".join(lines))
+        self.refresh()
+
+    def remove_file(self) -> None:
+        """The person chooses a file of another computer whose statements the archive still holds unchecked, and after a
+        yes (No by default) everything it brought goes."""
+        from orchestrator.Core.archive_foreign import files
+        self._file_step("archive.loading", lambda archive: files(archive.entries()), self._choose_file)
+
+    def _choose_file(self, found: List[Any]) -> None:
+        if not found:
+            self._tell("information", self._t("archive.file.none"))
+            return
+        labels = [self._t("archive.file.item", name=f.name, alone=f.alone, beside=f.beside) for f in found]
+        label, chosen = QInputDialog.getItem(self, self._t("archive.title"), self._t("archive.file.which"), labels, 0,
+                                             False)
+        if not chosen or label not in labels:
+            return
+        file = found[labels.index(label)]
+        if ask(self, self._t("archive.title"), self._t("archive.file.remove.ask", name=file.name, alone=file.alone,
+                                                       confirmed=file.confirmed, beside=file.beside)):
+            self._file_step("archive.file.removing", lambda archive: archive.forget_file(file.name), self._removed)
+
+    def _removed(self, done: Any) -> None:
+        self._tell("information", self._t("archive.file.removed", name=done.name, removed=done.removed,
+                                          changed=done.changed)
+                   + " " + self._t("archive.snap.backup", backup=done.backup))
         self.refresh()
 
     def ask_expert(self) -> None:

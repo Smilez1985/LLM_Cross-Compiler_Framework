@@ -256,6 +256,7 @@ def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
     registry = getattr(framework, "tool_registry", None)
     if registry is None:
         return None
+    from orchestrator.Core.person_keys import own_public_key
     from orchestrator.store_service import switch_over
     knowledge = getattr(framework, "rag_manager", None)
     if switch_over.in_service(knowledge):
@@ -263,7 +264,8 @@ def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
     elif knowledge is None and switch_over.where(framework.config).service:   # the knowledge base is switched off
         archive = switch_over.service_archive(switch_over.knowledge_base(framework))
     else:
-        archive = DittoArchive(lambda: framework.ensure_rag_manager(), framework.config)
+        archive = DittoArchive(lambda: framework.ensure_rag_manager(), framework.config,
+                               own_key=lambda: own_public_key(getattr(framework, "secrets_manager", None)))
     framework.ditto_archive = archive
     service = getattr(framework, "build_service", None)
 

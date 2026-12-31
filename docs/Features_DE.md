@@ -1694,8 +1694,24 @@ Bestätigungen und Kopien in einer Datei neben den Schnappschüssen der Wissensb
 seine Zahlen neben dem, was das Archiv jetzt enthält, und wirst gefragt (Vorgabe Nein). Zuerst wird die Datei geprüft,
 und der Inhalt des Archivs wird als Schnappschuss gesichert, bevor er ersetzt wird. Auch ein Schnappschuss mit einem
 anderen Embedding-Modell oder aus dem Markdown-Vault geht: Seine Texte werden neu eingebettet. Nur du machst einen und
-stellst einen wieder her, nie eine KI ([Entscheidung](DESIGN_DE.md#decision-round-173)). Ein Export als signierte Datei
-für deinen anderen Rechner und sein Import folgen (siehe Roadmap).
+stellst einen wieder her, nie eine KI ([Entscheidung](DESIGN_DE.md#decision-round-173)).
+
+**Als Datei exportieren ...** (oder `llm-cli ditto archive export --to ORDNER --format file`) schreibt das ganze Archiv in
+eine Datei, signiert mit deinem eigenen Schlüssel, für einen anderen Rechner von dir oder als Sicherung. Sie gehört dir
+und ist kein Paket: Sie kann deine eigenen Module nennen und geht nie an die Community. **Datei importieren ...** (oder
+`llm-cli ditto archive import DATEI`) zeigt zuerst, wer die Datei signiert hat und was jeder ihrer Einträge bewirken
+würde; Abbrechen ist die Vorgabe. Kein Eintrag wird je ersetzt: Dieselbe Aussage ergänzt den passenden Eintrag, ein
+anderer Wert wird eine Variante davon, und was keinen Platz findet, wird genannt. Der bisherige Inhalt des Archivs wird
+vorher als Schnappschuss gesichert.
+
+- **Mit deinem eigenen Schlüssel signiert**: Deine Bestätigungen, die Builds und Tests und die Kopien zum
+  Rückgängigmachen kommen mit. Der andere Rechner braucht denselben Signaturschlüssel in seinem Tresor; ohne ihn gilt
+  deine Datei als die einer anderen Person.
+- **Jede andere Datei**, signiert oder nicht: Jeder Eintrag kommt unbestätigt und nennt die Datei, aus der er stammt.
+  Seine Quellen werden als ungeprüft gezeigt und zählen nicht, bis dieser Rechner sie selbst findet. Der Modul-Assistent
+  fragt, bevor er einen solchen Wert verwendet, und die Prüfung vor einem Build nennt eine solche Lehre als die eines
+  anderen Rechners. **Einträge einer Datei entfernen ...** (oder `llm-cli ditto archive remove-file NAME`) nimmt alles
+  wieder heraus, was eine solche Datei gebracht hat.
 
 ### Der Chat-Bereich
 

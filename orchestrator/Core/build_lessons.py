@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from orchestrator.schemas.archive import foreign_file
 from orchestrator.utils.said import joined, say
 
 _WORD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,40}$")
@@ -49,14 +50,18 @@ class Fingerprint:
 
 @dataclass(frozen=True)
 class Lesson:
-    """A lesson of an earlier failed build with the same fingerprint: the library's cause and step, and whether the
-    archive holds that the step healed such a build of the target (`healed`)."""
+    """A lesson of an earlier failed build with the same fingerprint: the library's cause and step, whether the
+    archive holds that the step healed such a build of the target here (`healed`), and the file of another computer the
+    lesson came in with when no build here taught it (`file`)."""
     cause: str
     step: str
     healed: bool
+    file: str = ""
 
     def text(self) -> str:
-        text = say("chk.lesson", cause=self.cause.rstrip("."), step=self.step)
+        cause = self.cause.rstrip(".")
+        text = say("chk.lesson_foreign", cause=cause, step=self.step, file=self.file) if self.file \
+            else say("chk.lesson", cause=cause, step=self.step)
         return joined([text, say("chk.lesson_healed")]) if self.healed else text
 
 
@@ -120,12 +125,13 @@ def healing_key(target: str, cause: str) -> str:
 
 def lessons_for(archive: Any, found: Fingerprint) -> List[Lesson]:
     """The lessons the archive holds for this fingerprint, in the pattern library's order: one read by the entries'
-    ids (DittoArchive.read_keys). Raises what the archive raises when it cannot be opened."""
+    ids (DittoArchive.read_keys). A lesson another computer's file brought is named as that computer's, and a healing it
+    brought does not say that the step healed a build here. Raises what the archive raises when it cannot be opened."""
     from orchestrator.Core.self_healing_manager import KNOWN_ISSUES
     causes = [issue[1] for issue in KNOWN_ISSUES]
     keys = [lesson_key(found, c) for c in causes] + [healing_key(found.target, c) for c in causes]
-    held = {entry.key for entry in archive.read_keys(keys)}
-    return [Lesson(cause, step, healing_key(found.target, cause) in held)
+    held = {entry.key: foreign_file(entry) for entry in archive.read_keys(keys)}
+    return [Lesson(cause, step, held.get(healing_key(found.target, cause)) == "", held[lesson_key(found, cause)])
             for _pattern, cause, step, _strategy, _scope in KNOWN_ISSUES if lesson_key(found, cause) in held]
 
 

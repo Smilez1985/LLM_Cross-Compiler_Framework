@@ -1543,8 +1543,21 @@ exports and deletes it like them. **Restore Snapshot...** (or `llm-cli ditto arc
 archive back as it was: you choose the snapshot, see its numbers beside what the archive holds now, and are asked (No by
 default). The file is checked first, and what the archive holds is saved as a snapshot before it is replaced. A
 snapshot made with another embedding model, or in the Markdown vault, works too: its texts are embedded again. Only you
-make and restore one, never an AI ([decision](DESIGN.md#decision-round-173)). An export as a signed file for your other
-computer, and its import, follow (see the roadmap).
+make and restore one, never an AI ([decision](DESIGN.md#decision-round-173)).
+
+**Export as File...** (or `llm-cli ditto archive export --to FOLDER --format file`) writes the whole archive into one file
+signed with your own key, for another computer of yours or as a backup. It is yours and no pack: it can name your own
+modules, and it is never handed to the community. **Import File...** (or `llm-cli ditto archive import FILE`) first shows
+who signed the file and what each of its entries would do; Cancel is the default. No entry is ever replaced: the same
+statement joins the entry it matches, another value becomes a variant of it, and what finds no place is named. What the
+archive held is saved as a snapshot first.
+
+- **Signed with your own key**: your confirmations, the builds and tests, and the copies for undoing come with it. The
+  other computer needs the same signing key in its vault; without it your file counts as another person's.
+- **Any other file**, signed or not: every entry comes in unconfirmed and names the file it came from. Its sources are
+  shown as unchecked and count for nothing until this computer finds them itself. The module assistant asks before it uses
+  such a value, and the check before a build names such a lesson as another computer's. **Remove a File's Entries...** (or
+  `llm-cli ditto archive remove-file NAME`) takes out everything such a file brought.
 
 ### The chat panel
 

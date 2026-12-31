@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
+from orchestrator.gui.archive_variant_text import evidence_line
 from orchestrator.gui.plain import button_text, one_line, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
@@ -30,7 +31,8 @@ PLAN_DELAY_MS = 400   # the plan is built this long after the last change of a n
 
 def entry_text(entry: Any, lang: str) -> str:
     """The entry as the dialog shows it."""
-    evidence = "\n".join(f"- {one_line(e)}" for e in entry.evidence) or ui_text("pilot.claim.no_evidence", lang)
+    evidence = "\n".join(f"- {evidence_line(entry, e, lang)}" for e in entry.evidence)
+    evidence = evidence or ui_text("pilot.claim.no_evidence", lang)
     return ui_text("expert.entry", lang, entry=one_line(entry.key), text=one_line(entry.text),
                    value=one_line(entry.value or "-"), evidence=evidence)
 

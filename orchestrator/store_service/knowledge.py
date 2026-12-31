@@ -341,8 +341,10 @@ class _Person:
     changes (AUDIT_FILE in the person's folder), the record of corrections (knowledge_corrections.json there) and the
     stop signals of the long calls running for that person."""
 
-    def __init__(self, folder: Path, config: PersonConfig, manager: Any):
+    def __init__(self, folder: Path, config: PersonConfig, manager: Any,
+                 own_key: Callable[[], Optional[Any]] = lambda: None):
         self.folder, self.config, self.manager = Path(folder), config, manager
+        self.own_key = own_key   # the public half of the person's signing key in the service's vault
         self.jobs: Dict[str, threading.Event] = {}
         self._audit: Any = None
         self._corrections: Any = None
@@ -357,7 +359,7 @@ class _Person:
         the person, so its count of dropped offers runs on (archive.py)."""
         if self._archive is None:
             from orchestrator.Core.ditto_archive import DittoArchive
-            self._archive = DittoArchive(lambda: self.manager, self.config)
+            self._archive = DittoArchive(lambda: self.manager, self.config, own_key=self.own_key)
         return self._archive
 
     def trash(self) -> Any:
@@ -394,13 +396,16 @@ class KnowledgeHost:
         self._factory = factory or _default_factory
         self._people: Dict[str, _Person] = {}
         self._lock = threading.Lock()
+        # which key is the person's own, for a file of Ditto's archive: StoreService asks its vault; None without one
+        self.own_key: Callable[[Caller, Path], Optional[Any]] = lambda caller, folder: None
 
     def _person(self, caller: Caller, folder: Path, settings: Dict[str, Any]) -> _Person:
         with self._lock:
             known = self._people.get(caller.id)
             if known is None or known.folder != Path(folder):
                 config = PersonConfig(folder, self.models_dir)
-                known = _Person(folder, config, self._factory(_ServiceFramework(config, self.installation)))
+                known = _Person(folder, config, self._factory(_ServiceFramework(config, self.installation)),
+                                lambda: self.own_key(caller, Path(folder)))
                 self._people[caller.id] = known
             changed = known.config.take(settings)
         if "knowledge_store" in changed:

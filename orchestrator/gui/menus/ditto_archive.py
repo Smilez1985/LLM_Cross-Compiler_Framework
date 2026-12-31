@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Ditto > Ditto's Archive...: Ditto's archive by mouse (GUI parity): the list, the search, the person's confirm, take-back,
-delete and undo, the export, the snapshots and the level (gui/ditto_archive_window.py).
+delete and undo, the export, the file of the archive, the snapshots and the level (gui/ditto_archive_window.py).
 
 install() puts the entry into the menu bar's Ditto menu (shared with the other Ditto windows: found by its object name
 "menu_ditto") and keeps the action and the window on the main window (act_ditto_archive, ditto_archive_window). The
@@ -38,6 +38,10 @@ CLI_PATHS: Dict[str, str] = {
     "ditto archive undo": "btn_archive_undo",
     "ditto archive export": "btn_archive_export",            # Export as Markdown...
     "ditto archive export --to": "btn_archive_export",       # the folder dialog it opens
+    "ditto archive export --format": "btn_archive_export_file",   # Export as File...; Markdown has the button above
+    "ditto archive import": "btn_archive_import_file",       # Import File...: the preview with its question
+    "ditto archive files": "btn_archive_remove_file",        # the list the button opens
+    "ditto archive remove-file": "btn_archive_remove_file",  # Remove a File's Entries...: the choice, then the question
     "ditto archive snapshot": "btn_archive_snapshot",        # Make Snapshot; the Knowledge Snapshots window lists it
     "ditto archive restore": "btn_archive_restore",          # Restore Snapshot...: the choice, then the question
     "ditto archive level": "cb_archive_level",               # with its Set Level button
@@ -68,6 +72,11 @@ MACHINE_ONLY: Dict[str, str] = {
     "ditto archive search --json": "machine output for scripts; the table shows the same hits",
     "ditto archive show --json": "machine output for scripts; the detail shows the same entry",
     "ditto archive export --json": "machine output for scripts; the window says the same folder and numbers",
+    "ditto archive import --json": "machine output for scripts; the window says the same numbers and the backup",
+    "ditto archive import --yes": "skips the question; the GUI always shows the preview (Cancel by default)",
+    "ditto archive files --json": "machine output for scripts; the choice shows the same files",
+    "ditto archive remove-file --json": "machine output for scripts; the window says the same numbers and the backup",
+    "ditto archive remove-file --yes": "skips the question; the GUI always asks (No by default)",
     "ditto archive snapshot --json": "machine output for scripts; the window says the same name",
     "ditto archive restore --json": "machine output for scripts; the window says the same numbers and the backup",
     "ditto archive restore --yes": "skips the question; the GUI always asks (No by default)",

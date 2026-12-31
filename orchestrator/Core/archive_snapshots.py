@@ -7,7 +7,8 @@ lies in the same folder, so the one list, the export, the deletion, the trash an
 (Core/knowledge_snapshots.py) serve both. Its name begins with `archive_`; what it holds is told by its header.
 
 - The person makes one at will (`archive_<time>`); the framework makes one before a restore
-  (`archive_pre_restore_<time>`) and deletes none.
+  (`archive_pre_restore_<time>`), before a file is taken in (`archive_pre_import_<time>`) and before what a file brought
+  is removed (`archive_pre_remove_<time>`), and deletes none.
 - A restore puts back the whole archive with its copies. The file is read and checked completely before anything
   changes, and what the archive holds is saved first. A snapshot with the vectors of the embedding model in use goes
   back as it is; any other (another model's, or the Markdown vault's, which holds none) is embedded again from its
@@ -30,6 +31,8 @@ from orchestrator.utils.said import say
 
 MADE = "archive_"
 BEFORE_RESTORE = "archive_pre_restore_"
+BEFORE_IMPORT = "archive_pre_import_"
+BEFORE_REMOVAL = "archive_pre_remove_"
 EMBED_BATCH = 64
 Points = List[Tuple[str, Dict[str, Any]]]
 
@@ -110,9 +113,8 @@ def embeds_again(header: Dict[str, Any], store: Any) -> bool:
                                                                                                   store.dim)
 
 
-def refill(rag: Any, store: Any, points: Points, passage: Callable[[str, str], str]) -> None:
-    """Replaces what `store` holds with `points`, each embedded with the model in use as `passage` (key, sentence) words
-    it; every one is embedded before anything is removed."""
+def embedded(rag: Any, store: Any, points: Points, passage: Callable[[str, str], str]) -> List[Any]:
+    """`points` ready to be stored, each embedded with the model in use as `passage` (key, sentence) words it."""
     from orchestrator.rag.embeddings import check_vectors
     embedder, sparse = rag.models()
     ready: List[Any] = []
@@ -123,10 +125,16 @@ def refill(rag: Any, store: Any, points: Points, passage: Callable[[str, str], s
         keyword = list(sparse.embed_passages(texts))
         ready += [store.point(point_id, dense[i], keyword[i], {**payload, "embedding_model": embedder.model_id})
                   for i, (point_id, payload) in enumerate(batch)]
+    return ready
+
+
+def refill(rag: Any, store: Any, points: Points, passage: Callable[[str, str], str]) -> None:
+    """Replaces what `store` holds with `points`; every one is embedded before anything is removed."""
+    ready = embedded(rag, store, points, passage)
     store.recreate()
     store.upsert(ready)
     store.optimize()
 
 
-__all__ = ["ArchiveRestored", "BEFORE_RESTORE", "MADE", "Points", "SnapshotLook", "embeds_again", "find", "new_name",
-           "of_archive", "read", "refill"]
+__all__ = ["ArchiveRestored", "BEFORE_IMPORT", "BEFORE_REMOVAL", "BEFORE_RESTORE", "MADE", "Points", "SnapshotLook",
+           "embedded", "embeds_again", "find", "new_name", "of_archive", "read", "refill"]

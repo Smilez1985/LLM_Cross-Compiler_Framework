@@ -167,7 +167,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `ditto ask` | Ask Ditto one question |
 | `ditto console` | What Ditto and AI apps type and do, as the Ditto console beside the chat shows it; `--follow` keeps printing |
 | `ditto context` | The context window of Ditto's chat model with its source, the token counting, the compactions (`original`, `undo`) and the cloud cache (`cache`) |
-| `ditto archive` | Ditto's archive of what it learned from tool results: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`, `export` as Markdown, `snapshot` and `restore` of the whole archive, and the `level` that decides when Ditto confirms by itself |
+| `ditto archive` | Ditto's archive of what it learned from tool results: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`, `export` as Markdown or as a signed file, `import` of such a file, `files` and `remove-file` for what other computers' files brought, `snapshot` and `restore` of the whole archive, and the `level` that decides when Ditto confirms by itself |
 | `ditto eval` | Grade Ditto on fixed test cases, or the knowledge-base search |
 | `ditto runtime install/start/status/stop/import/export/prune` | The managed local model server (llama.cpp, built on this machine) for offline mode |
 | `ditto runtime ensure` | Install Ditto's local model server when it is not there, bare metal or in Docker; `--force` switches the mode |
@@ -2009,7 +2009,10 @@ llm-cli ditto archive confirm ID [--variant VALUE]
 llm-cli ditto archive unconfirm ID [--variant VALUE]
 llm-cli ditto archive delete ID [--variant VALUE] [--yes]
 llm-cli ditto archive undo KEY_OR_ID [--yes]
-llm-cli ditto archive export --to FOLDER [--json]
+llm-cli ditto archive export --to FOLDER [--format markdown|file] [--json]
+llm-cli ditto archive import FILE [--yes] [--json]
+llm-cli ditto archive files [--json]
+llm-cli ditto archive remove-file NAME [--yes] [--json]
 llm-cli ditto archive snapshot [--json]
 llm-cli ditto archive restore NAME [--yes] [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
@@ -2052,6 +2055,10 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 | `delete ID` | Deletes an entry or a copy after a question (No by default; `--yes` skips it). Nothing else deletes an entry but a newer one replacing it. `--variant VALUE` removes only that variant; the entry stays. |
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
 | `export --to FOLDER` | Writes the archive as Markdown, one file per topic, readable in any editor or in Obsidian (open the folder as a vault): a new folder `ditto-archive-<UTC time>` inside `FOLDER`, an existing folder on this computer, a USB stick or a network share. A topic is the key before its last part (`target:rk3588`), its file `target/rk3588.md` holds each entry with its sentence, status, ground, value, evidence with origins and variants; `index.md` links every topic. The archive itself is only read, an earlier export is never written over, and the copies kept for `undo` are not exported. `--json` prints the folder and the numbers. Exit code 2 when `FOLDER` is not a folder. |
+| `export --to FOLDER --format file` | Writes the whole archive, with its confirmations and the copies kept for `undo`, into one file `ditto-archive-<UTC time>.llmcfditto` in `FOLDER`, signed with your own key (the one packs are signed with, made on first use). It is for another computer of yours or a backup, works with both stores, and can name your own modules, so it is never handed to the community. `--json` prints the file, the numbers and the key's id. |
+| `import FILE` | Takes in the entries of such a file. It shows who signed it and what each entry does (new entry, joins an entry, new variant, known already, copy, no place here, refused by the checks) and asks (No by default; `--yes` skips the question). No entry is replaced, and what the archive holds is saved as `archive_pre_import_<time>` first. A file signed with your own key keeps your confirmations, the labels of builds and tests, and the copies; from any other file every entry comes in unconfirmed, and its evidence counts for nothing until this computer finds it itself. A damaged file, or one whose signature does not fit, is refused. `--json` prints the numbers and the backup and needs `--yes`. |
+| `files` | The files of other computers whose statements the archive still holds unchecked: how many entries rest on each alone, how many of those you confirmed, and how many others it adds to. |
+| `remove-file NAME` | Removes everything the file `NAME` from `files` brought and this computer has not found itself, after a question (No by default; `--yes` skips it) and a snapshot `archive_pre_remove_<time>`. That includes the entries resting on it alone that you confirmed. `--json` prints the numbers and the backup and needs `--yes`. |
 | `snapshot` | Saves the whole archive, with its confirmations and the copies kept for `undo`, as a snapshot `archive_<time>` beside those of the knowledge base; [`knowledge snapshots`](#knowledge-snapshots) lists, exports and deletes it. Without room on the disk none is made. `--json` prints its name. |
 | `restore NAME` | Puts the whole archive back as the snapshot holds it. It shows what the snapshot holds beside what the archive holds now and asks (No by default; `--yes` skips the question). A damaged snapshot is refused; what the archive holds now is saved as `archive_pre_restore_<time>` first, and without room for it nothing changes. A snapshot made with another embedding model, or in the Markdown vault, is embedded again from its texts. `--json` prints the numbers and the backup and needs `--yes`. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |

@@ -241,26 +241,8 @@ def signing_key(framework: Any):
 
 def own_public_key(framework: Any):
     """This computer's own signing key's public half when one exists, never making one; None otherwise."""
-    from orchestrator.Core.community_pack import UserKeys
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    import base64
-    sm = _secrets(framework)
-    if sm is None:
-        return None
-    from orchestrator.Core.person_keys import user_keys
-    from orchestrator.Core.secret_send import in_service, stored as is_stored
-    if in_service(sm):   # the key in the store service: its public half, never one made here
-        try:
-            return user_keys(sm).signing_key().public_key() if is_stored(sm, UserKeys.SIGNING_SECRET) else None
-        except Exception:  # noqa: BLE001 - the service cannot be asked: not known as this computer's
-            return None
-    try:
-        stored = sm.get_secret(UserKeys.SIGNING_SECRET)
-        if not stored:
-            return None
-        return Ed25519PrivateKey.from_private_bytes(base64.b64decode(str(stored).strip(), validate=True)).public_key()
-    except Exception:  # noqa: BLE001 - unreadable: not known as this computer's
-        return None
+    from orchestrator.Core import person_keys
+    return person_keys.own_public_key(_secrets(framework))
 
 
 # --- writing on a computer with a network ------------------------------------------------------------------------

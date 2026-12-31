@@ -1558,6 +1558,7 @@ def _decide_pending_values(ctx: FrameworkContext, proposal) -> None:
     from orchestrator.Core import archive_expert
     from orchestrator.Core.archive_variants import as_written, lines as variant_lines
     from orchestrator.tools.confirmation import visible
+    from orchestrator.schemas.archive import foreign_file
     from orchestrator.store_service.switch_over import person_archive
     archive = person_archive(ctx.framework_manager, "cli")   # the person confirms here: their channel
     expert = archive is not None and archive_expert.check_for(ctx.framework_manager).usable
@@ -1574,11 +1575,15 @@ def _decide_pending_values(ctx: FrameworkContext, proposal) -> None:
             click.echo(f"  {entry.independent_sources} of {pending.needed} independent domains say it"
                        + (f"; other values were found as well ({len(entry.competing)})" if entry.competing else ""))
             click.echo(visible(f"  entry {entry.key}: {entry.text}"))
+            if foreign_file(entry):
+                click.echo(f"  It rests on another computer's file alone, unchecked here: {foreign_file(entry)}")
             for address in entry.evidence or ["(no source)"]:
-                click.echo(visible(f"  - {address}"))
+                click.echo(visible(f"  - {address}" + (" (unchecked)" if address in entry.unchecked else "")))
             variants = {f"variant{number}": claim for number, claim in enumerate(pending.variants, 1)}
             for name, claim in variants.items():
                 click.echo(visible(f"  {name} applies to this hardware: {as_written(claim)}: {claim.text}"))
+                if foreign_file(claim):
+                    click.echo(f"    It rests on another computer's file alone, unchecked here: {foreign_file(claim)}")
                 for line in variant_lines(claim):
                     click.echo(visible(f"    {line}"))
             offered = [c for c in choices if entry.status != "confirmed" or c not in ("confirm", "expert")]
@@ -6285,8 +6290,8 @@ def _archive_show_line(archive: Any) -> str:
 @click.pass_context
 def ditto_archive(click_ctx):
     """What Ditto learned from tool results (a build that passed its functional test, a manufacturer's own page): list,
-    search, confirm, withdraw, delete, undo, export as Markdown, save and restore as a snapshot, and the level that
-    decides when Ditto confirms by itself"""
+    search, confirm, withdraw, delete, undo, export as Markdown or as a file, import such a file, save and restore as a
+    snapshot, and the level that decides when Ditto confirms by itself"""
     if click_ctx.invoked_subcommand is None:
         click_ctx.invoke(ditto_archive_list, status=None, copies=False, as_json=False)
 
@@ -6352,8 +6357,14 @@ def ditto_archive_show(ctx: FrameworkContext, entry_id: str, as_json: bool):
     if entry.kind == "copy":
         lines.append(f"Kept when a newer entry replaced it ({entry.copied_at}); undoing the replacement brings it back.")
     from orchestrator.Core.archive_origins import origin_words
-    lines += [f"Evidence: {origin_words(entry.origins.get(item, ''), entry.states.get(item, ''))}: {item}"
-              for item in entry.evidence]
+    from orchestrator.schemas.archive import foreign_file
+
+    def evidence(holder: Any, item: str) -> str:
+        origin = origin_words(holder.origins.get(item, ""), holder.states.get(item, ""), holder.unchecked.get(item, ""))
+        return f"{origin}: {item}"
+    if foreign_file(entry):
+        lines.append(f"It rests on another computer's file alone, unchecked here: {foreign_file(entry)}")
+    lines += [f"Evidence: {evidence(entry, item)}" for item in entry.evidence]
     if entry.manufacturer:
         lines.append(f"The value is the manufacturer's own: {entry.manufacturer}")
     from orchestrator.Core.archive_variants import lines as variant_lines
@@ -6362,8 +6373,7 @@ def ditto_archive_show(ctx: FrameworkContext, entry_id: str, as_json: bool):
         lines.append(f"Variant, kept apart: {claim.value} ({claim.independent_sources} independent source(s), "
                      f"{status})")
         lines += [f"  {line}" for line in variant_lines(claim)]
-        lines += [f"  {origin_words(claim.origins.get(item, ''), claim.states.get(item, ''))}: {item}"
-                  for item in claim.evidence]
+        lines += [f"  {evidence(claim, item)}" for item in claim.evidence]
     for line in lines:
         console.print(escape(_printable(line)))
 
@@ -6573,12 +6583,18 @@ def ditto_archive_undo(ctx: FrameworkContext, key_or_id: str, yes: bool):
 @ditto_archive.command('export')
 @click.option('--to', 'destination', required=True, type=click.Path(path_type=Path),
               help='An existing folder: on this computer, a USB stick or a network share')
+@click.option('--format', 'form', type=click.Choice(['markdown', 'file']), default='markdown', show_default=True,
+              help='markdown to read it; file: one signed file for another computer of yours or as a backup')
 @click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
 @pass_context
-def ditto_archive_export(ctx: FrameworkContext, destination: Path, as_json: bool):
-    """Export the archive as Markdown, one file per topic (readable in any editor or Obsidian), into a new folder inside
-    the folder you choose; the archive itself is not changed"""
+def ditto_archive_export(ctx: FrameworkContext, destination: Path, form: str, as_json: bool):
+    """Export the archive into the folder you choose: as Markdown, one file per topic in a new folder (readable in any
+    editor or Obsidian), or as one file signed with your own key ('ditto archive import' takes it in); the archive
+    itself is not changed"""
     archive = _archive(ctx)
+    if form == 'file':
+        _archive_export_file(ctx, archive, destination, as_json)
+        return
     try:
         done = _archive_run(lambda: archive.export_markdown(destination))
     except ValueError as e:
@@ -6597,6 +6613,143 @@ def ditto_archive_export(ctx: FrameworkContext, destination: Path, as_json: bool
     if done.copies_left_out:
         console.print(f"{done.copies_left_out} cop{'y' if done.copies_left_out == 1 else 'ies'} kept for undoing a "
                       "replacement {} not exported.".format('is' if done.copies_left_out == 1 else 'are'))
+
+
+def _archive_export_file(ctx: FrameworkContext, archive: Any, destination: Path, as_json: bool) -> None:
+    from orchestrator.Core import archive_file
+    from orchestrator.Core.person_keys import user_keys
+    try:
+        key = user_keys(ctx.manager.secrets_manager).signing_key()
+        done = _archive_run(lambda: archive_file.write(archive.entries(kind=""), destination, key))
+    except Exception as e:  # noqa: BLE001 - no key in the vault, a full disk: said, nothing is left behind
+        console.print(f"[red]The export could not be written: {escape(_printable(e))}[/red]")
+        sys.exit(1)
+    if as_json:
+        click.echo(json.dumps({"file": str(done.path), "entries": done.entries, "copies": done.copies,
+                               "signer": done.signer}, indent=2, sort_keys=True))
+        return
+    console.print(f"[green]Exported to {escape(_printable(str(done.path)))}: entries {done.entries}, copies "
+                  f"{done.copies}, signed with your key {done.signer}[/green]")
+    console.print("It is your own file, for another computer of yours or as a backup: it can name your own modules.")
+
+
+ARCHIVE_SIGNED = {
+    "own": "Signed with your own key ({signer}): your confirmations, builds and tests, and the copies come with it.",
+    "foreign": "Signed with another key ({signer}): every entry comes in unconfirmed and its sources count for nothing "
+               "until this computer finds them itself. If it is your own file from another computer, this computer's "
+               "vault needs the same signing key.",
+    "unsigned": "Not signed: every entry comes in unconfirmed and its sources count for nothing until this computer "
+                "finds them itself.",
+}
+ARCHIVE_ACTIONS = {"new": "New entries", "joins": "Sources that join an entry", "variant": "New variants",
+                   "known": "Known already", "copy": "Copies kept for undoing", "no_place": "Without a place here",
+                   "refused": "Refused by the archive's checks"}
+
+
+def _archive_file_lines(look: Any) -> List[str]:
+    """Who signed a file and how many of its entries do what, a line each."""
+    lines = [f"{look.name}: written {look.created} with llmcf {look.llmcf}",
+             ARCHIVE_SIGNED[look.signature].format(signer=look.signer)]
+    lines += [f"{words}: {look.count(action)}" for action, words in ARCHIVE_ACTIONS.items() if look.count(action)]
+    if look.confirmed:
+        lines.append(f"Your confirmations that hold here: {look.confirmed}")
+    if look.copies_left_out:
+        lines.append(f"Copies for undoing left out: {look.copies_left_out}")
+    return lines
+
+
+@ditto_archive.command('import')
+@click.argument('file', type=click.Path(path_type=Path))
+@click.option('--yes', is_flag=True, help='Do not ask')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output (needs --yes)')
+@pass_context
+def ditto_archive_import(ctx: FrameworkContext, file: Path, yes: bool, as_json: bool):
+    """Take in the entries of FILE (from 'ditto archive export --format file'), after you saw who signed it and what
+    each entry does; what the archive holds is saved as a snapshot first, and no entry is replaced"""
+    from rich.text import Text
+    if as_json and not yes:
+        raise click.UsageError("--json needs --yes: a question would stand in the machine output.")
+    from orchestrator.Core import archive_file
+    archive = _archive(ctx)
+    data = _archive_run(lambda: archive_file.load(file))
+    if not yes:
+        look = _archive_run(lambda: archive.look_at_file(data))
+        table = Table(title="What each entry does")
+        for column in ("Does", "Key", "Sentence", "Why"):
+            table.add_column(column, overflow="fold")
+        for step in look.steps:
+            cells = (step.action.replace("_", " "), step.key, step.text, step.why)
+            table.add_row(*(Text(_printable(cell)) for cell in cells))
+        console.print(table)
+        for line in _archive_file_lines(look):
+            console.print(escape(_printable(line)))
+        if not look.changes:
+            console.print("The file brings nothing new; nothing was changed.")
+            return
+        if not click.confirm("Take these entries into the archive?", default=False):
+            console.print("Nothing was changed.")
+            return
+    done = _archive_run(lambda: archive.take_file(data))
+    if as_json:
+        click.echo(json.dumps({"file": done.look.name, "signature": done.look.signature, "backup": done.backup or None,
+                               "confirmed": done.look.confirmed, "copies_left_out": done.look.copies_left_out,
+                               **{action: done.look.count(action) for action in ARCHIVE_ACTIONS}},
+                              indent=2, sort_keys=True))
+        return
+    console.print(f"[green]Taken in: {escape(done.look.name)}[/green]")
+    for line in _archive_file_lines(done.look)[2:]:
+        console.print(escape(line))
+    if done.backup:
+        console.print(f"What the archive held before is in the snapshot {escape(done.backup)}.")
+
+
+@ditto_archive.command('files')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def ditto_archive_files(ctx: FrameworkContext, as_json: bool):
+    """The files of other computers whose statements the archive still holds unchecked"""
+    from orchestrator.Core.archive_foreign import files
+    archive = _archive(ctx)
+    found = _archive_run(lambda: files(archive.entries()))
+    if as_json:
+        click.echo(json.dumps([{"file": f.name, "alone": f.alone, "confirmed": f.confirmed, "beside": f.beside}
+                               for f in found], indent=2, sort_keys=True))
+        return
+    if not found:
+        console.print("The archive holds nothing unchecked from a file.")
+    for f in found:
+        console.print(f"{escape(f.name)}: entries that rest on it alone {f.alone} (confirmed by you {f.confirmed}), "
+                      f"others it adds to {f.beside}")
+
+
+@ditto_archive.command('remove-file')
+@click.argument('name')
+@click.option('--yes', is_flag=True, help='Do not ask')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output (needs --yes)')
+@pass_context
+def ditto_archive_remove_file(ctx: FrameworkContext, name: str, yes: bool, as_json: bool):
+    """Remove everything the file NAME of another computer brought ('ditto archive files' lists them) and this
+    computer has not found itself; what the archive holds is saved as a snapshot first"""
+    from orchestrator.Core.archive_foreign import files
+    if as_json and not yes:
+        raise click.UsageError("--json needs --yes: a question would stand in the machine output.")
+    archive = _archive(ctx)
+    if not yes:
+        found = next((f for f in _archive_run(lambda: files(archive.entries())) if f.name == name), None)
+        if found is not None:
+            console.print(f"Entries that rest on {escape(name)} alone: {found.alone} (confirmed by you "
+                          f"{found.confirmed}); they are removed. Others lose what it added: {found.beside}")
+            if not click.confirm("Remove what this file brought?", default=False):
+                console.print("Nothing was changed.")
+                return
+    done = _archive_run(lambda: archive.forget_file(name))
+    if as_json:
+        click.echo(json.dumps({"file": done.name, "removed": done.removed, "changed": done.changed,
+                               "backup": done.backup}, indent=2, sort_keys=True))
+        return
+    console.print(f"[green]Removed {escape(done.name)}: entries and copies removed {done.removed}, changed "
+                  f"{done.changed}[/green]")
+    console.print(f"What the archive held before is in the snapshot {escape(done.backup)}.")
 
 
 @ditto_archive.command('snapshot')
