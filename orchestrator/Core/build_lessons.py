@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-What a failed build teaches, and the next build hears it before it starts (DESIGN round 145, item 4: "ein
-gescheitertes build lehrt mehr als ein erfolgreiches"; a failure must not happen a second time).
+What a failed build teaches, and the next build hears it before it starts (DESIGN round 145, item 4: a
+failed build teaches more than a successful one, and a failure must not happen a second time).
 
 A build that fails with a cause of the self-healing pattern library (self_healing_manager.KNOWN_ISSUES) keeps its
 fingerprint with the request (`failed_with`, the orchestrator's _note_cause): the target, the model format, the
