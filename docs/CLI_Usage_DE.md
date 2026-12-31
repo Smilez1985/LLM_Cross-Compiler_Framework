@@ -2771,13 +2771,13 @@ In der GUI: die Gruppe **Prompt-Cache** in **Ditto > Erweitert > Lokale Modelle.
 ## upstream
 
 ```
-llm-cli upstream search|issue|pull|rules
+llm-cli upstream search|issue|pull|rules|fork
 llm-cli upstream pr fork|push|open
 ```
 
 Liest die Issues und Pull Requests der Projekte, die llmcf nutzt, auf GitHub, um zu sehen, ob ein Problem upstream
 bekannt oder schon behoben ist, bevor es noch einmal gelöst wird. Gelesen werden nur die GitHub-Repositories des
-Manifests (`search_knowledge` mit `scope` `projects`, oder
+Manifests und Forks davon (`search_knowledge` mit `scope` `projects`, oder
 [Die Projekte, die Ditto nachschlagen kann](Features_DE.md#die-projekte-die-ditto-nachschlagen-kann)); ein Repository
 wird als `owner/name`, mit seiner Adresse oder dem Namen des Manifest-Eintrags (`llama_cpp`) genannt. Das Lesen schreibt
 nichts nach GitHub und speichert nichts. Jeder Text, der zurückkommt, stammt von Fremden und wird als reiner Text
@@ -2789,6 +2789,7 @@ ausgegeben. `upstream pr` schlägt einen Fix upstream vor ([unten](#upstream-pr)
 | `issue REPOSITORY NUMBER` | Der Text eines Issues oder Pull Requests und seine ersten 30 Kommentare. `--json`. |
 | `pull REPOSITORY NUMBER` | Die geänderten Dateien eines Pull Requests, seine Commits und sein Diff (nach 100.000 Bytes gekürzt, und es sagt das). `--json`. |
 | `rules REPOSITORY` | Die Beitragsregeln des Repositories: `CONTRIBUTING.md` (im Wurzelverzeichnis oder in `.github/`), `AGENTS.md` und die Pull-Request-Vorlage unter ihren üblichen Namen; die fehlenden werden genannt. `--json`. |
+| `fork REPOSITORY` | Wie sich ein Fork eines dieser Projekte von ihm unterscheidet: der Upstream-Commit, auf dem er gebaut ist, mit Tag und Datum, seine eigenen Commits und die, die ihm fehlen, wie er zu der Version liegt, die llmcf nutzt, und seine Änderungen (nach 80.000 Zeichen gekürzt, und es sagt das). Der Fork wird als `owner/name` oder mit seiner Adresse genannt, `--branch` vergleicht einen anderen Branch als seinen Standard-Branch. Ein Repository, das kein Fork eines Projekts des Manifests ist, wird abgelehnt. `--json`. |
 
 Ohne Token gelten GitHubs Grenzen für anonymes Lesen (10 Suchen pro Minute, 60 andere Lesezugriffe pro Stunde); ein
 Token hebt sie an: `llm-cli secrets set github_token` (ein fein abgestuftes Token mit reinem Lesezugriff auf öffentliche
@@ -2796,7 +2797,8 @@ Repositories genügt). Bittet GitHub zu warten, sagt der Befehl, wie lange, und 
 Offline-Modus lehnt ihn ab.
 
 KI-Apps und Ditto erreichen dasselbe Lesen über das optionale Werkzeug `search_upstream` (aktiviere es in
-[`tools permissions`](#tools-permissions); es fragt dich vor jedem Aufruf, oder du erlaubst es dort dauerhaft).
+[`tools permissions`](#tools-permissions); es fragt dich vor jedem Aufruf, oder du erlaubst es dort
+dauerhaft; bei einem Fork fragt es immer).
 
 In der GUI: **Ditto > Upstream-Issues...** (das Repository, die Frage, Zustand, Art und höchstens Treffer; **Suchen**;
 ein in der Tabelle gewählter Treffer setzt die Nummer für **Issue lesen** und **Diff des Pull Requests lesen**;

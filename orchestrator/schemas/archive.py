@@ -200,6 +200,32 @@ class VariantScope(VariantFact):
     scope: Literal["board", "chip", "kernel", "distribution", "version", "other"]
 
 
+DIFFERENCES_MAX = 20                # files and commits of a fork a variant names; its page names more
+
+
+class ForkDifferences(BaseModel):
+    """How the fork a variant comes from differed from its upstream on the day it was read (phase 2, part 3, step 3d;
+    Core/upstream_forks.py): what it takes to build it again. Set by the framework only."""
+    model_config = ConfigDict(extra="forbid")
+
+    repository: str = Field(max_length=201)
+    branch: str = Field(max_length=200)
+    upstream: str = Field(max_length=201)
+    base: str = Field(pattern=r"^[0-9a-f]{40}$")            # the upstream commit it was made on, and its day
+    base_day: str = Field(default="", pattern=r"^(?:\d{4}-\d{2}-\d{2})?$")
+    tag: str = Field(default="", max_length=300)            # the nearest upstream tag at or before that commit
+    ahead: int = Field(default=0, ge=0)                     # commits of its own
+    behind: int = Field(default=0, ge=0)                    # commits of the upstream it lacks
+    pin: str = Field(default="", max_length=200)            # llmcf's version of the upstream
+    pin_distance: Optional[int] = None                      # its commits the fork was made without; < 0: made on newer
+    files: List[str] = Field(default_factory=list, max_length=DIFFERENCES_MAX)      # "ggml/npu.c (modified, +3 -1)"
+    files_total: int = Field(default=0, ge=0)
+    files_cut: bool = False                                 # GitHub named no more than files_total
+    commits: List[str] = Field(default_factory=list, max_length=DIFFERENCES_MAX)    # the newest ones' first lines
+    address: str = Field(default="", max_length=EVIDENCE_LENGTH)                    # its page in the knowledge base
+    read: str = Field(default="", pattern=r"^(?:\d{4}-\d{2}-\d{2})?$")
+
+
 class CompetingClaim(BaseModel):
     """Another value for the key of an entry (phase 2, part 2): kept beside the entry with its own evidence, never
     merged into it. It is a variant (part 3): a deviation with its reason, what it applies to and whether it still
@@ -218,6 +244,7 @@ class CompetingClaim(BaseModel):
     applies_to: List[VariantScope] = Field(default_factory=list, max_length=APPLIES_MAX)
     state: Literal["unknown", "works", "broken"] = "unknown"
     state_fact: Optional[VariantFact] = None                # what says so, with the version in its words
+    differences: Optional[ForkDifferences] = None           # a fork's, against its upstream (step 3d)
     status: Literal["unconfirmed", "confirmed"] = "unconfirmed"
     confirmed_by: Optional[Literal["person", "ditto"]] = None
 

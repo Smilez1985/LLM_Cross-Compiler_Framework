@@ -9,7 +9,9 @@ deviation has a reason. Beside its value, sentence, evidence and sources a varia
 - `reason`: why it differs, None until Ditto found it ("reason unknown"),
 - `applies_to`: what it holds for (a board, a chip, a kernel, a distribution, a version, something else), at most
   APPLIES_MAX,
-- `state`: `works`, `broken` or `unknown`, never guessed from age, with the version the source names.
+- `state`: `works`, `broken` or `unknown`, never guessed from age, with the version the source names,
+- `differences`: for a variant that comes from a fork, how the fork differs from its upstream (Core/upstream_forks.py),
+  set by the framework and offered by nobody.
 
 Each of them is a fact of a page (`VariantFact`): a sentence, the words it rests on, the quote that holds these words
 and the page's address. `Core/archive_claims.check_fact` checks an offered fact against the stored page, `check_offer`
@@ -31,6 +33,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, List, Mapping, Optional, Set, Tuple
 
+from orchestrator.Core import upstream_forks
 from orchestrator.Core.archive_origins import origin_words
 from orchestrator.schemas.archive import (APPLIES_MAX, FACT_TEXT_MAX, FACT_WORDS_MAX, KEY_PATTERN, QUOTE_MAX,
                                           QUOTE_MIN, ArchiveEntry, CompetingClaim, VariantFact, VariantScope,
@@ -234,11 +237,11 @@ def state_word(claim: CompetingClaim) -> str:
 
 def lines(claim: CompetingClaim) -> List[str]:
     """What is known about a variant beside its value and sources, in English (the CLI, the Markdown export, the
-    expert's prompt): why it differs, what it applies to, its state."""
+    expert's prompt): why it differs, what it applies to, its state and, for a fork, its differences."""
     out = [f"Why it differs: {fact_line(claim.reason) if claim.reason is not None else 'reason unknown'}"]
     out += [f"Applies to {f.scope}: {f.words}: {fact_line(f)}" for f in claim.applies_to]
     out.append(f"State: {state_word(claim)}" + (f": {fact_line(claim.state_fact)}" if claim.state_fact else ""))
-    return out
+    return out + (upstream_forks.lines(claim.differences) if claim.differences is not None else [])
 
 
 __all__ = ["ABOUT", "FactOffer", "SCOPES", "SCOPE_KEYS", "STATES", "as_written", "check_offer", "described",

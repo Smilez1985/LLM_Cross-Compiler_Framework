@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 A variant of an entry of Ditto's archive (Core/archive_variants.py) as the windows show it: its value, why it differs,
-what it applies to and whether it still works, each with the page that says so. Shown by Ditto > Ditto's Archive...
+what it applies to and whether it still works, each with the page that says so, and for a variant that comes from a fork
+how the fork differs from its upstream (also in Ditto > Upstream Issues...). Shown by Ditto > Ditto's Archive...
 (gui/ditto_archive_window.py) and in the module wizard's question before a value is used (gui/claim_question.py). The
 texts are a stranger's: one line each, for a plain-text label.
 """
@@ -28,8 +29,29 @@ def fact_text(fact: Any, lang: str) -> str:
                    origin=origin_text(fact.origin, fact.taken, lang))
 
 
+def difference_lines(d: Any, lang: str) -> List[str]:
+    """How a fork differs from its upstream (schemas/archive.ForkDifferences), a line each."""
+    def named(key: str, items: List[str], total: int) -> str:
+        shown = "; ".join(one_line(i) for i in items)
+        more = ui_text("archive.fork.more", lang, count=total - len(items)) if total > len(items) else ""
+        return ui_text(key, lang, count=total, items=shown) + more
+    made = one_line(d.base)[:12] + (f", {one_line(d.tag)}" if d.tag else "")
+    lines = [ui_text("archive.fork.head", lang, fork=one_line(d.repository), branch=one_line(d.branch),
+                     upstream=one_line(d.upstream), day=d.read, address=one_line(d.address)),
+             ui_text("archive.fork.base", lang, commit=made, day=d.base_day or "?", ahead=d.ahead, behind=d.behind)]
+    if d.pin and d.pin_distance is not None:
+        key = "older" if d.pin_distance > 0 else "newer" if d.pin_distance < 0 else "same"
+        lines.append(ui_text(f"archive.fork.{key}", lang, version=one_line(d.pin), count=abs(d.pin_distance)))
+    if d.files:
+        lines.append(named("archive.fork.files.least" if d.files_cut else "archive.fork.files", d.files,
+                           d.files_total))
+    if d.commits:
+        lines.append(named("archive.fork.commits", d.commits, d.ahead))
+    return lines
+
+
 def about_lines(claim: Any, lang: str) -> List[str]:
-    """Why the variant differs, what it applies to and its state, a line each."""
+    """Why the variant differs, what it applies to, its state and, for a fork, its differences, a line each."""
     why = fact_text(claim.reason, lang) if claim.reason is not None else ui_text("archive.variant.no_reason", lang)
     lines = [ui_text("archive.variant.reason", lang, why=why)]
     lines += [ui_text("archive.variant.applies", lang, scope=ui_text(f"archive.variant.scope.{f.scope}", lang),
@@ -41,7 +63,7 @@ def about_lines(claim: Any, lang: str) -> List[str]:
         state = ui_text(f"archive.variant.state.{claim.state}", lang)
     lines.append(ui_text("archive.variant.state", lang, state=state) if fact is None else
                  ui_text("archive.variant.state_fact", lang, state=state, fact=fact_text(fact, lang)))
-    return lines
+    return lines + (difference_lines(claim.differences, lang) if claim.differences is not None else [])
 
 
 def head_line(claim: Any, lang: str) -> str:
@@ -53,4 +75,4 @@ def head_line(claim: Any, lang: str) -> str:
                    status=status)
 
 
-__all__ = ["about_lines", "fact_text", "head_line", "origin_text"]
+__all__ = ["about_lines", "difference_lines", "fact_text", "head_line", "origin_text"]

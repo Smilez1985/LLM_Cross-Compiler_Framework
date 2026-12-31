@@ -71,6 +71,7 @@ class SourceManifest(TypedDict):
 
 _SHA1 = re.compile(r"^[0-9a-f]{40}$", re.ASCII)
 _TAG = re.compile(r"^b\d{1,7}$", re.ASCII)
+_ANY_TAG = re.compile(r"[A-Za-z0-9._/+-]{1,200}")      # a tag of any project, for showing it
 _REF = re.compile(r"^(HEAD|refs/[A-Za-z0-9._/-]{1,200})$", re.ASCII)
 # Variables a git subprocess may inherit: the executable search path, proxies and CA bundles for https, and what
 # Windows needs to start a process. Nothing else (no GIT_*, no credentials, no user configuration).
@@ -566,6 +567,27 @@ def upstream_tag_commit(tag: str, *, repo: str, git: Optional[Git] = None, cwd: 
     if commit is None:
         raise SourceError(say("hostbuild.src.no_tag", repo=repo, tag=tag))
     return commit
+
+
+def repository_tags(repo: str, *, git: Optional[Git] = None, timeout: int = 60) -> Dict[str, List[str]]:
+    """commit -> the names of the tags that point at it (peeled for annotated tags), from `git ls-remote --tags`; for a
+    repository on the internet, so never called in offline mode. SourceError when git cannot tell."""
+    if repo.startswith("-"):
+        raise SourceError(say("hostbuild.src.url"))
+    git = git or Git()
+    with tempfile.TemporaryDirectory(prefix="repository-tags-") as empty:     # never inside a checkout, as above
+        out = git(["ls-remote", "--tags", repo], cwd=Path(empty), allow_file=_is_local(repo), timeout=timeout).stdout
+    commits: Dict[str, str] = {}
+    for line in out.splitlines():
+        sha, _, ref = line.partition("\t")
+        name = ref.removeprefix("refs/tags/").removesuffix("^{}")
+        if _SHA1.fullmatch(sha) and ref.startswith("refs/tags/") and _ANY_TAG.fullmatch(name):
+            if ref.endswith("^{}") or name not in commits:     # the peeled line names an annotated tag's commit
+                commits[name] = sha
+    found: Dict[str, List[str]] = {}
+    for name, sha in commits.items():
+        found.setdefault(sha, []).append(name)
+    return found
 
 
 def check_pin_upstream(source: LlamaCppSource, *, repo: Optional[str] = None, git: Optional[Git] = None,

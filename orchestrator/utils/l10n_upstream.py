@@ -10,9 +10,10 @@ TEXTS = {
         "upstream.menu": "Upstream Issues...",
         "upstream.title": "Issues and pull requests of the projects the framework uses",
         "upstream.intro": "Before a problem is solved again, look whether it is known or already fixed upstream. Only "
-                          "the GitHub repositories of the manifest are read. A search question goes through the "
-                          "privacy filter first; every text that comes back is a stranger's and is shown as plain "
-                          "text. Nothing is written to GitHub and nothing is stored.",
+                          "the GitHub repositories of the manifest are read, and a fork of one when you name "
+                          "it. A search question goes through the privacy filter first; every text that comes back is "
+                          "a stranger's and is shown as plain text. Nothing is written to GitHub and nothing is "
+                          "stored.",
         "upstream.token.saved": "A GitHub token is saved: GitHub's higher limits apply.",
         "upstream.token.none": "No GitHub token is saved: GitHub's limits for anonymous reads apply (10 searches a "
                                "minute). A token goes into {path:act_signin_secrets} (name: github_token).",
@@ -34,6 +35,11 @@ TEXTS = {
         "upstream.issue": "Read Issue",
         "upstream.pull": "Read Pull Request Diff",
         "upstream.rules": "Read Contribution Rules",
+        "upstream.fork": "Fork:",
+        "upstream.fork.placeholder": "A fork of one of these projects: owner/name or its address on github.com",
+        "upstream.fork.branch.placeholder": "Branch (empty: the default branch)",
+        "upstream.fork.read": "Show Differences",
+        "upstream.needs.fork": "Enter the fork's name or address first.",
         "upstream.col.repository": "Repository",
         "upstream.col.number": "#",
         "upstream.col.kind": "Kind",
@@ -104,7 +110,8 @@ TEXTS = {
         "upstream.menu": "Upstream-Issues...",
         "upstream.title": "Issues und Pull Requests der Projekte, die das Framework nutzt",
         "upstream.intro": "Bevor ein Problem noch einmal gelöst wird: nachsehen, ob es upstream bekannt oder schon "
-                          "behoben ist. Gelesen werden nur die GitHub-Repositories des Manifests. Eine Suchfrage geht "
+                          "behoben ist. Gelesen werden nur die GitHub-Repositories des Manifests und ein Fork davon, "
+                          "wenn er genannt wird. Eine Suchfrage geht "
                           "zuerst durch den Datenschutzfilter; jeder Text, der zurückkommt, stammt von Fremden und "
                           "wird als reiner Text gezeigt. Nichts wird nach GitHub geschrieben und nichts gespeichert.",
         "upstream.token.saved": "Ein GitHub-Token ist gespeichert: Es gelten GitHubs höhere Grenzen.",
@@ -129,6 +136,11 @@ TEXTS = {
         "upstream.issue": "Issue lesen",
         "upstream.pull": "Diff des Pull Requests lesen",
         "upstream.rules": "Beitragsregeln lesen",
+        "upstream.fork": "Fork:",
+        "upstream.fork.placeholder": "Ein Fork eines dieser Projekte: Besitzer/Name oder seine Adresse auf github.com",
+        "upstream.fork.branch.placeholder": "Branch (leer: der Standard-Branch)",
+        "upstream.fork.read": "Unterschiede zeigen",
+        "upstream.needs.fork": "Zuerst den Namen oder die Adresse des Forks eingeben.",
         "upstream.col.repository": "Repository",
         "upstream.col.number": "#",
         "upstream.col.kind": "Art",

@@ -124,6 +124,10 @@ TEXTS = {
         "github.private": "'{name}' is a private repository on GitHub; only public pages become a source.",
         "github.not_a_fork": "'{name}' is no GitHub repository of the manifest and no fork of one; it is not read.",
         "github.item_moved": "GitHub leads {name}#{number} to another repository; name the issue by its new address.",
+        "github.fork.none": "'{name}' is no fork: GitHub names no repository it comes from.",
+        "github.fork.stranger": "'{name}' is a fork of {source}, which is no project of the manifest; it is not read.",
+        "github.fork.form": "'{name}' names no fork: give owner/name, or its address on github.com.",
+        "github.fork.branch": "GitHub names no branch of '{name}' that can be compared with its upstream.",
         "github.service": "The call through the store service failed: {why}",
         "github.wait": "GitHub asked to wait; the next call is possible in {seconds} seconds.",
         "github.unreachable": "GitHub could not be reached: {error}.",
@@ -385,6 +389,11 @@ TEXTS = {
             "„{name}“ ist kein GitHub-Repository des Manifests und kein Fork davon; es wird nicht gelesen.",
         "github.item_moved":
             "GitHub leitet {name}#{number} zu einem anderen Repository; nenne das Issue mit seiner neuen Adresse.",
+        "github.fork.none": "„{name}“ ist kein Fork: GitHub nennt kein Repository, von dem es stammt.",
+        "github.fork.stranger":
+            "„{name}“ ist ein Fork von {source}; das ist kein Projekt des Manifests, deshalb wird er nicht gelesen.",
+        "github.fork.form": "„{name}“ nennt keinen Fork: Gib Besitzer/Name an oder seine Adresse auf github.com.",
+        "github.fork.branch": "GitHub nennt keinen Branch von „{name}“, der sich mit dem Original vergleichen lässt.",
         "github.service": "Der Aufruf über den Speicherdienst schlug fehl: {why}",
         "github.wait": "GitHub bat um Geduld; der nächste Aufruf ist in {seconds} Sekunden möglich.",
         "github.unreachable": "GitHub war nicht erreichbar: {error}.",

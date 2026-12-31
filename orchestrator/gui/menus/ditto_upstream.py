@@ -30,6 +30,8 @@ CLI_PATHS: Dict[str, str] = {
     "upstream issue": "btn_upstream_issue",                    # the repository box and the number
     "upstream pull": "btn_upstream_pull",
     "upstream rules": "btn_upstream_rules",
+    "upstream fork": "btn_upstream_fork",                      # the fork's name or address in its own field
+    "upstream fork --branch": "edt_upstream_fork_branch",
     # a pull request upstream (DESIGN round 135): the tab Propose a pull request of the same window
     "upstream pr": "page_upstream_pr",
     "upstream pr fork": "btn_upstream_pr_fork",               # with the repository box of the tab
@@ -50,6 +52,7 @@ CLI_PATHS: Dict[str, str] = {
 WINDOW_OBJECTS: Dict[str, str] = {
     **{name: UPSTREAM_ACTION for name in CLI_PATHS.values()},
     "edt_upstream_query": UPSTREAM_ACTION,
+    "edt_upstream_fork": UPSTREAM_ACTION,
     "spn_upstream_number": UPSTREAM_ACTION,
     "tbl_upstream_hits": UPSTREAM_ACTION,
     "txt_upstream_text": UPSTREAM_ACTION,
@@ -65,6 +68,7 @@ MACHINE_ONLY: Dict[str, str] = {
     "upstream search --json": "machine output for scripts; the table shows the same hits",
     "upstream issue --json": "machine output for scripts; the text box shows the same issue",
     "upstream pull --json": "machine output for scripts; the text box shows the same files and diff",
+    "upstream fork --json": "machine output for scripts; the text box shows the same differences",
     "upstream rules --json": "machine output for scripts; the text box shows the same rules",
 }
 

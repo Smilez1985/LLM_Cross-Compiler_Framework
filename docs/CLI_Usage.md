@@ -2656,12 +2656,12 @@ KV-cache choice and **Apply**; above the soft cap the same question).
 ## upstream
 
 ```
-llm-cli upstream search|issue|pull|rules
+llm-cli upstream search|issue|pull|rules|fork
 llm-cli upstream pr fork|push|open
 ```
 
 Reads the issues and pull requests of the projects llmcf uses on GitHub, to see whether a problem is known or already
-fixed upstream before it is solved again. Only the GitHub repositories of the manifest are read (`search_knowledge` with
+fixed upstream before it is solved again. Only the GitHub repositories of the manifest, and forks of them, are read (`search_knowledge` with
 `scope` `projects`, or [The projects Ditto can look up](Features.md#the-projects-ditto-can-look-up)); a repository is
 named as `owner/name`, its address or the manifest entry's name (`llama_cpp`). Reading writes nothing to GitHub and
 stores nothing. Every text that comes back is a stranger's and is printed as plain text. `upstream pr` proposes a fix
@@ -2673,13 +2673,14 @@ upstream ([below](#upstream-pr)).
 | `issue REPOSITORY NUMBER` | An issue's or a pull request's text and its first 30 comments. `--json`. |
 | `pull REPOSITORY NUMBER` | A pull request's changed files, its commits and its diff (cut after 100,000 bytes, and it says so). `--json`. |
 | `rules REPOSITORY` | The repository's contribution rules: `CONTRIBUTING.md` (in the root or in `.github/`), `AGENTS.md` and the pull-request template under its usual names; the ones missing are named. `--json`. |
+| `fork REPOSITORY` | How a fork of one of these projects differs from it: the upstream commit it was made on with its tag and day, its own commits and the ones it is behind, how it lies to the version llmcf uses, and its changes (cut after 80,000 characters, and it says so). The fork is named as `owner/name` or by its address, `--branch` compares another branch than its default one. A repository that is no fork of a project of the manifest is refused. `--json`. |
 
 Without a token GitHub's limits for anonymous reads apply (10 searches a minute, 60 other reads an hour); a token raises
 them: `llm-cli secrets set github_token` (a fine-grained token with read-only access to public repositories is enough).
 When GitHub asks to wait, the command says for how long, and no call is made before then. Offline mode refuses it.
 
 AI apps and Ditto reach the same reading through the optional tool `search_upstream` (enable it in
-[`tools permissions`](#tools-permissions); it asks you before each call, or you allow it for good there).
+[`tools permissions`](#tools-permissions); it asks you before each call, or you allow it for good there; for a fork it always asks).
 
 In the GUI: **Ditto > Upstream Issues...** (the repository, the question, state, kind and the most hits; **Search**; a
 hit chosen in the table sets the number for **Read Issue** and **Read Pull Request Diff**; **Read Contribution Rules**).

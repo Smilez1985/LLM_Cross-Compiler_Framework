@@ -169,6 +169,28 @@ class VariantFactOut(BaseModel):
     scope: str = Field("", description="applies_to only: board, chip, kernel, distribution, version or other")
 
 
+class ForkDifferencesOut(BaseModel):
+    """How a fork differs from its upstream, on the day it was read."""
+    repository: Annotated[str, Untrusted(201)]
+    branch: Annotated[str, Untrusted(200)]
+    upstream: str
+    base: str = Field(description="The upstream commit it was made on")
+    base_day: str = ""
+    tag: Annotated[str, Untrusted(300)] = Field("", description="The nearest upstream tag at or before that commit")
+    ahead: int = Field(0, description="Commits of its own")
+    behind: int = Field(0, description="Upstream commits it lacks")
+    pin: str = Field("", description="The framework's version of the upstream")
+    pin_distance: Optional[int] = Field(None, description="Commits of that version the fork was made without (above 0: "
+                                                          "made for an older version; below 0: for a newer one). It "
+                                                          "never says whether the fork still works")
+    files: List[Annotated[str, Untrusted(200)]] = Field(default_factory=list)
+    files_total: int = 0
+    files_cut: bool = Field(False, description="GitHub names no more files than files_total")
+    commits: List[Annotated[str, Untrusted(200)]] = Field(default_factory=list, description="Its newest commits")
+    address: Annotated[str, Untrusted(500)] = Field("", description="Its page in the knowledge base, with the changes")
+    read: str = ""
+
+
 class VariantOut(BaseModel):
     """Another value of the key, kept apart: a deviation with its reason, not a mistake by default."""
     value_type: str
@@ -183,6 +205,7 @@ class VariantOut(BaseModel):
     applies_to: List[VariantFactOut] = Field(default_factory=list)
     state: Literal["unknown", "works", "broken"] = "unknown"
     state_fact: Optional[VariantFactOut] = None
+    differences: Optional[ForkDifferencesOut] = Field(None, description="For a variant that comes from a fork")
 
 
 def variant_out(claim: Any) -> VariantOut:
@@ -195,7 +218,9 @@ def variant_out(claim: Any) -> VariantOut:
     return VariantOut(value_type=claim.value_type, value=claim.value, text=claim.text, status=claim.status,
                       confirmed_by=claim.confirmed_by, independent_sources=claim.independent_sources,
                       evidence=list(claim.evidence), states=dict(claim.states), reason=shown(claim.reason),
-                      applies_to=applies, state=claim.state, state_fact=shown(claim.state_fact))
+                      applies_to=applies, state=claim.state, state_fact=shown(claim.state_fact),
+                      differences=None if claim.differences is None else
+                      ForkDifferencesOut(**claim.differences.model_dump()))
 
 
 class ArchiveHit(BaseModel):
@@ -242,7 +267,8 @@ class ProposeClaimIn(BaseModel):
     address: str = Field(min_length=9, max_length=500,
                          description="The https address of a page already in the knowledge base, or of an issue or "
                                      "pull request on github.com of a project the framework uses (or of a fork of "
-                                     "one): the framework reads that one in by itself")
+                                     "one), or of such a fork itself (or its /tree/<branch>): the framework reads "
+                                     "that one in by itself")
     quote: str = Field(min_length=20, max_length=400,
                        description="Words copied exactly from that page that contain the value (or the words)")
     about: Literal["value", "reason", "applies_to", "state"] = Field(
@@ -537,11 +563,11 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
             return Decision.DENY
 
     def prepare_claim(inp: ProposeClaimIn, ctx: ToolContext) -> CallFacts:
-        """What the claim needs: for an issue or a pull request on github.com whether it is read from GitHub first
-        (Core/upstream_pages.need), which the person's setting for reading GitHub decides. A fork is no repository of
-        the manifest, so its name is shown to the person before it is sent."""
+        """What the claim needs: for an issue, a pull request or a fork on github.com whether it is read from there
+        first (Core/upstream_pages.need), which the person's setting for reading GitHub decides. A fork is no
+        repository of the manifest, so its name is shown to the person before it is sent."""
         from orchestrator.Core import upstream_pages
-        from orchestrator.Core.archive_origins import github_item
+        from orchestrator.Core.archive_origins import GitHubItem
         from orchestrator.Core.github_upstream import API, manifest_repositories, read_secret
         from orchestrator.tools.facts_catalog import with_blocker
         from orchestrator.utils.locality import offline_mode
@@ -550,7 +576,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
         facts = (Fact("Archive entry", inp.key, source=proposed), Fact("Value", inp.value, source=proposed),
                  Fact("Sentence", inp.sentence, source=proposed), Fact("Source", inp.address, source=proposed),
                  Fact("Quote", inp.quote, source=proposed))
-        item = github_item(inp.address) if inp.address.lower().startswith("https://") else None
+        item = upstream_pages.named(inp.address)
         reading: str = ""
         if item is not None:
             rag = knowledge_base()
@@ -561,14 +587,15 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
             decision = github_decision(ctx)
             asked = decision != Decision.ALLOW or item.repository not in manifest_repositories()
             offline, unread = offline_mode(config), upstream_pages.notice_unread(config)
-            if reading == "newer" and (asked or offline or unread):
+            if reading == "newer" and (asked or offline or unread) or reading == "quote" and (
+                    offline or unread or decision == Decision.DENY):
                 reading = ""     # the stored page, with its state and its day, will do
             if reading and decision == Decision.DENY:
-                raise ToolError("The issue or pull request is not in the knowledge base, and reading GitHub is "
+                raise ToolError("The page is not in the knowledge base, and reading GitHub is "
                                 "switched off (the tool search_upstream).", code="needs_person",
                                 next="Only the person can enable search_upstream, in the tool permissions.")
             if reading and offline:
-                raise with_blocker(ToolError("The issue or pull request is not in the knowledge base, and offline mode "
+                raise with_blocker(ToolError("The page is not in the knowledge base, and offline mode "
                                              "is on.", code="not_supported",
                                              next="Only the person can switch offline mode off."), "offline_mode")
             if reading and unread:
@@ -580,18 +607,19 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
             return CallFacts(consequence=say("ask.know.claims", who=proposed), facts=facts,
                              bound={"address": inp.address, "read": ""})
         token = say("ask.up.token" if read_secret(framework) else "ask.up.no_token")
-        return CallFacts(consequence=say("ask.know.takes_in", who=proposed, address=API, token=token,
-                                         repository=item.repository, number=item.number),
+        takes = say("ask.know.takes_in", who=proposed, address=API, token=token, repository=item.repository,
+                    number=item.number) if isinstance(item, GitHubItem) else \
+            say("ask.know.takes_fork", who=proposed, address=API, token=token, repository=item.repository)
+        return CallFacts(consequence=takes,
                          facts=(Fact("Repository", item.repository), *facts),
                          bound={"address": inp.address, "read": reading}, cap="ask" if asked else None)
 
     def claim_page(inp: ProposeClaimIn, ctx: ToolContext, check: Any) -> str:
-        """The address the claim is checked at: the page itself, or, for an issue or a pull request, the page of the
-        knowledge base, read from GitHub first where the call was prepared so. A page the knowledge base does not hold
-        yet is stored only when the claim passes `check(pages, address)` on the text that was read ("" when it does,
-        else why not)."""
+        """The address the claim is checked at: the page itself, or, for an issue, a pull request or a fork, the page of
+        the knowledge base, read from GitHub first where the call was prepared so. A page the knowledge base does not
+        hold yet is stored only when the claim passes `check(pages, address)` on the text that was read ("" when it
+        does, else why not)."""
         from orchestrator.Core import upstream_pages
-        from orchestrator.Core.archive_origins import github_item
         from orchestrator.Core.github_upstream import UpstreamError, reader_for
         from orchestrator.Core.rag_manager import local_models_only
         from orchestrator.tools.tools_upstream import refused
@@ -599,7 +627,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
         if bound.get("address") != inp.address:
             raise ToolError("The call is not bound to what the person was shown; nothing was stored.", code="failed",
                             next="Call propose_archive_claim again through the framework's tool registry.")
-        item = github_item(inp.address) if inp.address.lower().startswith("https://") else None
+        item = upstream_pages.named(inp.address)
         if item is None:
             return inp.address
         rag = knowledge_base()
@@ -627,8 +655,8 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
     def propose_archive_claim(inp: ProposeClaimIn, ctx: ToolContext) -> ProposeClaimOut:
         """A claim about a page of the knowledge base, checked by the fixed rules of Core/archive_claims.py and, when
         they pass, offered to the archive as a web page's claim (never replacing an entry), or, with another `about`,
-        as a fact about a variant the archive keeps for the key (Core/archive_variants.py). An issue or a pull request
-        on github.com is read into the knowledge base first (Core/upstream_pages.py)."""
+        as a fact about a variant the archive keeps for the key (Core/archive_variants.py). An issue, a pull request or
+        a fork on github.com is read into the knowledge base first (Core/upstream_pages.py)."""
         from orchestrator.Core.archive_claims import ClaimOffer, check_claim, check_fact
         from orchestrator.Core.archive_variants import FactOffer
         from orchestrator.Core.ditto_archive import DittoArchive

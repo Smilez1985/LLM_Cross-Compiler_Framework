@@ -1475,11 +1475,13 @@ die Issues und Pull Requests der GitHub-Repositories des Manifests, gelesen übe
 [Recherche](recherche/GitHub_Access_DE.md)). **Ditto > Upstream-Issues...** und
 [`llm-cli upstream`](CLI_Usage_DE.md#upstream) durchsuchen sie (ein Repository oder die drei, die das Manifest für die
 Frage zuerst nennt), zeigen ein Issue mit seinen Kommentaren, die geänderten Dateien, Commits und den Diff eines Pull
-Requests und die Beitragsregeln eines Repositories (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage).
+Requests und die Beitragsregeln eines Repositories (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage). Sie zeigen auch,
+wie sich ein Fork eines dieser Projekte von ihm unterscheidet ([Entscheidung](DESIGN_DE.md#decision-round-138)): den
+Upstream-Commit, auf dem er gebaut ist, seine eigenen Commits und seine Änderungen.
 
-- **Nur die Repositories des Manifests** werden gelesen; das Lesen schreibt nichts nach GitHub und speichert nichts.
-  Nur ein Issue oder Pull Request, das Ditto als Quelle einer Aussage in seinem Archiv nutzt, wird in der Wissensbasis
-  gespeichert (unten).
+- **Nur die Repositories des Manifests** werden gelesen, und ein Fork davon, wenn er genannt wird; das Lesen schreibt
+  nichts nach GitHub und speichert nichts. Nur ein Issue, ein Pull Request oder ein Fork, den Ditto als Quelle einer
+  Aussage in seinem Archiv nutzt, wird in der Wissensbasis gespeichert (unten).
 - **Die Frage bleibt privat:** Sie geht durch den Datenschutzfilter; eine Frage mit einem Pfad dieses Rechners oder einem
   Geheimnis wird abgelehnt, bevor sie hinausgeht. Der Offline-Modus fragt niemanden.
 - **Der Text von Fremden bleibt Daten:** Jeder Titel, Text, Kommentar, Diff und jede Regel wird als reiner Text gezeigt
@@ -1489,7 +1491,7 @@ Requests und die Beitragsregeln eines Repositories (CONTRIBUTING, AGENTS, die Pu
   (ein fein abgestuftes Token mit reinem Lesezugriff auf öffentliche Repositories genügt).
 - **Eine KI kann fragen, du entscheidest:** Das optionale Werkzeug `search_upstream` ist verborgen, bis du es aktivierst;
   dann fragt es vor jedem Aufruf und zeigt die Frage, die Repositories und dass sie an GitHub geht, oder du erlaubst es in
-  den Werkzeugrechten dauerhaft.
+  den Werkzeugrechten dauerhaft. Bei einem Fork fragt es immer.
 
 Wo Ditto oder du hier ein Problem behoben habt, kann der Fix als Pull Request upstream zurückgehen, Schritt für Schritt:
 **Fork** (dein Fork), **Push** (der Diff als ein Commit auf einem neuen Branch deines Forks, über GitHubs Git-Data-API
@@ -1629,6 +1631,14 @@ nach einer Frage gelesen wird; bei einem Fork wirst du jedes Mal gefragt. Einmal
 gelesen haben, und im Offline-Modus wird nichts gelesen. Eine gespeicherte Seite wird nach einem Tag neu gelesen, wenn
 eine neue Aussage sie nennt.
 
+Auch ein Fork selbst kann eine Quelle sein: Das Framework speichert, wie er sich von seinem Upstream unterscheidet, mit
+seinen Änderungen, damit Ditto die Änderung zitieren kann, die einen Wert erklärt. Eine Variante, die aus einem Fork
+stammt, zeigt dann die Unterschiede: den Upstream-Commit, auf dem der Fork gebaut ist, mit Tag und Datum, wie viele
+Commits er voraus und zurück ist, ob er für eine ältere Version gebaut wurde als die, die llmcf nutzt, die geänderten
+Dateien und seine neuesten Commits. Für eine ältere Version gebaut heißt nicht, dass er nicht mehr funktioniert; das
+braucht ein eigenes Zitat. Du kannst dir einen Fork selbst ansehen, in **Ditto > Upstream-Issues...** oder mit
+[`llm-cli upstream fork`](CLI_Usage_DE.md#upstream).
+
 Was gespeichert ist, änderst du nur im Gespräch mit Ditto ([Entscheidung](DESIGN_DE.md#decision-round-147)): Du liest
 es (das Vault, oder bei Qdrant Edge den Markdown-Export des Archivs), und wenn eine Aussage falsch ist, etwa dass der
 RK3566 RKLLM könne, sagst du es Ditto. Es findet die Aussage in der Wissensbasis und im Archiv und schlägt die Korrektur
@@ -1659,8 +1669,8 @@ anderer Wert getrennt aufbewahrt, nie verloren (ein Wert, den du bestätigt hatt
 zwei Werte, die beide vom Hersteller kommen, tun es weiter, und du entscheidest. Das Archiv-Fenster,
 `llm-cli ditto archive show` und `search_knowledge` zeigen jede Quelle mit ihrer Herkunft, ob der Wert der eigene des
 Herstellers ist, und die getrennt aufbewahrten anderen Werte. Die Herkünfte werden bei jedem Lesen eines Eintrags neu
-bestimmt, so gilt eine neue Zeile der Tabelle für jeden gespeicherten Eintrag. Forks mit ihren Unterschieden und einem
-Weg, sie nachzubauen, folgen (siehe Roadmap).
+bestimmt, so gilt eine neue Zeile der Tabelle für jeden gespeicherten Eintrag. Ein Weg, einen
+Fork auf der aktuellen Version nachzubauen, folgt (siehe Roadmap).
 
 **Als Markdown exportieren ...** im Archiv-Fenster (oder `llm-cli ditto archive export --to ORDNER`) schreibt das Archiv
 als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian
@@ -1914,9 +1924,9 @@ Im Chat (GUI) und mit `llm-cli ditto ask` kann Ditto dieselben Tools wie MCP-Cli
 | `start_tuning` | lokal schreiben, optional | Auto-Tuning eines Modells für ein Board (ein Build, der seine Quantisierungstypen misst; kein Modell bleibt); verborgen, bis du es freigibst, und jeden Lauf beantwortest du: keine stehende Freigabe deckt ihn |
 | `get_tuning_report` | lesen, optional | Die fertigen Tuning-Läufe und der Bericht eines Laufs: je Typ die Größe, das Urteil der Speicherschätzung, die KL-Divergenz, die Top-1-Übereinstimmung und die auf dem Board gemessene Geschwindigkeit, und die Empfehlung; verborgen, bis du es freigibst |
 | `web_search` | extern, optional | Dittos Websuche für eine KI: Adressen, Titel und kurze Texte von Fremden mit ihrer Herkunft (Hersteller, Repository, Forum, sonstige), nie eine Seite; verborgen, bis du es aktivierst, und du beantwortest jede Suche mit den genauen Wörtern, die diesen Rechner verlassen (nach dem Datenschutzfilter), und wohin sie gehen; eine Frage mit einem Pfad dieses Rechners oder einem Geheimnis wird abgelehnt, bevor sie gezeigt wird; keine Dauerfreigabe deckt sie ab; höchstens 60 am Tag |
-| `search_upstream` | extern, optional | Die Issues und Pull Requests der GitHub-Repositories des Manifests: `search` (offen, geschlossen oder beides; ein Repository oder die drei, die das Manifest zuerst nennt), `issue` (sein Text und die ersten Kommentare), `pull` (geänderte Dateien, Commits und Diff, begrenzt) und `rules` (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage); jeder Text von Fremden; die Frage durch den Datenschutzfilter; verborgen, bis du es aktivierst, dann vor jedem Aufruf gefragt oder von dir dauerhaft erlaubt; höchstens 200 am Tag |
+| `search_upstream` | extern, optional | Die Issues und Pull Requests der GitHub-Repositories des Manifests: `search` (offen, geschlossen oder beides; ein Repository oder die drei, die das Manifest zuerst nennt), `issue` (sein Text und die ersten Kommentare), `pull` (geänderte Dateien, Commits und Diff, begrenzt), `rules` (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage) und `fork` (wie sich ein Fork davon unterscheidet, jedes Mal gefragt); jeder Text von Fremden; die Frage durch den Datenschutzfilter; verborgen, bis du es aktivierst, dann vor jedem Aufruf gefragt oder von dir dauerhaft erlaubt; höchstens 200 am Tag |
 | `upstream_pull_request` | extern, optional | Ein Fix, den Ditto hier gemacht hat, upstream vorgeschlagen, ein Schritt pro Aufruf: `fork` (der Fork der Person), `push` (ein Unified Diff gegen einen genannten Upstream-Commit, als ein Commit auf einem neuen Branch des Forks) und `open` (der Pull Request); ein Projekt, das KI-Pull-Requests ablehnt, wird abgelehnt, bevor etwas hinausgeht; `Assisted-by:` und die KI-Offenlegung werden ergänzt; ein offener Pull Request pro Repository; verborgen, bis du es aktivierst, dann bei jedem Aufruf im eigenen Fenster des Frameworks gefragt, nie dauerhaft erlaubt, nie delegiert; höchstens 10 Schritte am Tag |
-| `propose_archive_claim` | lokal schreibend, optional | Schlägt eine Aussage für Dittos Archiv über eine Webseite vor, die schon in der Wissensbasis liegt: Schlüssel, typisierter Wert, Satz, die Adresse der Seite und ein Zitat; mit `about` `reason`, `applies_to` oder `state` hält es fest, warum eine Variante abweicht, wofür sie gilt und ob sie noch funktioniert; feste Regeln prüfen sie gegen die gespeicherte Seite, das Framework setzt die Grundlage, eine Aussage, die eine Regel nicht besteht, wird nicht gespeichert und sagt warum; ein Issue oder Pull Request eines Projekts, das llmcf nutzt, wird zuerst bei GitHub gelesen, wie es deine Einstellung für `search_upstream` erlaubt, das eines Forks nur nach einer Frage; verborgen, bis du es freischaltest, dann sonst keine Frage je Aussage |
+| `propose_archive_claim` | lokal schreibend, optional | Schlägt eine Aussage für Dittos Archiv über eine Webseite vor, die schon in der Wissensbasis liegt: Schlüssel, typisierter Wert, Satz, die Adresse der Seite und ein Zitat; mit `about` `reason`, `applies_to` oder `state` hält es fest, warum eine Variante abweicht, wofür sie gilt und ob sie noch funktioniert; feste Regeln prüfen sie gegen die gespeicherte Seite, das Framework setzt die Grundlage, eine Aussage, die eine Regel nicht besteht, wird nicht gespeichert und sagt warum; ein Issue oder Pull Request eines Projekts, das llmcf nutzt, wird zuerst bei GitHub gelesen, wie es deine Einstellung für `search_upstream` erlaubt, ein Fork oder dessen Issue nur nach einer Frage; verborgen, bis du es freischaltest, dann sonst keine Frage je Aussage |
 | `propose_knowledge_correction` | lokal schreibend, optional | Schlägt vor, eine falsche Aussage zu korrigieren, die du genannt hast: einen Auszug einer Wissensquelle (die falschen Worte genau kopiert, die korrigierten Worte, die Begründung) oder einen Eintrag in Dittos Archiv (gelöscht, oder korrigiert mit seinem Wert, einem Satz und öffentlichen https-Quellen); du siehst im eigenen Fenster des Frameworks genau, was sich ändert, und entscheidest jeden Aufruf (nie eine Dauerfreigabe, eine Delegation oder das eigene Formular einer App); der Auszug behält die eigenen Worte seiner Quelle und wird als deine Korrektur gezeigt, und du kannst sie rückgängig machen; verborgen, bis du es freischaltest |
 | `read_framework_log` | lesen, optional | Die neuesten Einträge des Logs des Frameworks (`llmcf logs show`): Stufe, die letzten Minuten, der Teil des Frameworks und wie viele; jeder mit Zeit, Stufe, Teil, Programm, Meldung und Typ und letzten Verlaufszeilen eines Fehlers; Pfade nur als Ordner-Bezeichnungen oder Dateinamen, Geheimnisse geschwärzt; verborgen, bis du es freischaltest (die bekannten Fehler darin erreichen `run_mojo_oracle` auch ohne es) |
 | `remove_pack` | extern, optional | Bitten, ein installiertes Community-Paket zu deinstallieren: Du siehst seinen Ordner, seine Import-Notizen und die Auszüge, die nur es hält, im eigenen Fenster des Frameworks und entscheidest; es geht in den Papierkorb; verborgen, bis du es freigibst, immer mit Frage |

@@ -126,10 +126,13 @@ REMOVED_FIELD = "hidden_removed"
 # An issue or a pull request that was read from GitHub (Core/upstream_pages.py): its state on that day.
 UPSTREAM_STATE_FIELD = "upstream_state"
 UPSTREAM_STATES = ("open", "closed", "merged")
+# A fork that was read from GitHub (Core/upstream_forks.py): how it differed from its upstream on that day, as one JSON
+# text, and the names of its changed files and commits.
+UPSTREAM_FORK_FIELDS = ("upstream_fork", "upstream_fork_files", "upstream_fork_commits")
 # Payload fields a source listing reads (never the chunk text): provenance, and what the page says about its licence.
 _SOURCE_FIELDS = ["source", "title", "content_type", "type", "origin_pack", "root_url", "ingested_at",
                   *licences.META_KEYS, REMOVED_FIELD, "chunk_index", "topic", "target", PRIVATE_FIELD,
-                  UPSTREAM_STATE_FIELD]
+                  UPSTREAM_STATE_FIELD, *UPSTREAM_FORK_FIELDS]
 NOT_EXPORTED = "not_exported"   # a source no knowledge pack carries (an installed pack's page, the framework's docs)
 # Who holds an excerpt (one stored point): two installed packs, or a pack and your own crawl, that carry the same page
 # share its points (a point's id is its source and chunk hash, never the pack). HOLDERS lists every holder (a pack's
@@ -1815,7 +1818,8 @@ class RAGManager:
         pack_share, share_reason); and hidden_removed: how much hidden text was left out before it was stored, by kind
         (the counts of every stored piece added up: a crawled page is one piece, a pack page may be several), None
         for a source stored without that check (the framework's documents, pages stored before it existed); and
-        upstream_state: open, closed or merged for an issue or a pull request read from GitHub, "" otherwise. Reads
+        upstream_state: open, closed or merged for an issue or a pull request read from GitHub, "" otherwise; and
+        upstream_fork, upstream_fork_files and upstream_fork_commits for a fork read from there. Reads
         payload fields only, never the chunk text; the list is reused for SOURCES_TTL seconds and dropped by every
         write. Raises KnowledgeBaseError."""
         with self._lock:
@@ -1858,6 +1862,8 @@ class RAGManager:
                     entry["ingested_at"] = stamp
                     state = payload.get(UPSTREAM_STATE_FIELD)
                     entry[UPSTREAM_STATE_FIELD] = state if entry["kind"] == "web" and state in UPSTREAM_STATES else ""
+                    if entry["kind"] == "web":
+                        entry.update({k: payload[k] for k in UPSTREAM_FORK_FIELDS if payload.get(k)})
             # Only your own crawls name a repository's licence file: a pack's page could claim one for your code.
             repos = licences.repo_licences(m for s, m in metas.items() if sources[s]["kind"] != "pack")
             for source, entry in sources.items():

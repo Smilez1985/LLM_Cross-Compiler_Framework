@@ -84,6 +84,18 @@ TEXTS = {
         "archive.variant.state.broken": "broken",
         "archive.variant.state.broken.since": "broken since {version}",
         "archive.variant.fact": "{text} ({origin}: {address})",
+        # how a fork a variant comes from differs from its upstream (Core/upstream_forks.py)
+        "archive.fork.head": "Fork {fork} (branch {branch}) of {upstream}, read on {day}: {address}",
+        "archive.fork.base": "Made on the upstream commit {commit}, of {day}; {ahead} commits of its own, {behind} "
+                             "upstream commits behind",
+        "archive.fork.older": "Made for an older version: the framework's version {version} has {count} commits it was "
+                              "made without",
+        "archive.fork.newer": "Made on a version newer than the framework's {version}, by {count} commits",
+        "archive.fork.same": "Made on the framework's version {version}",
+        "archive.fork.files": "Changed files ({count}): {items}",
+        "archive.fork.files.least": "Changed files (at least {count}): {items}",
+        "archive.fork.commits": "Its newest commits (of {count}): {items}",
+        "archive.fork.more": "; and {count} more",
         "archive.origin.vendor": "manufacturer",
         "archive.origin.repository": "repository",
         "archive.origin.issue": "issue",
@@ -249,6 +261,18 @@ TEXTS = {
         "archive.variant.state.broken": "funktioniert nicht mehr",
         "archive.variant.state.broken.since": "funktioniert nicht mehr seit {version}",
         "archive.variant.fact": "{text} ({origin}: {address})",
+        "archive.fork.head": "Fork {fork} (Branch {branch}) von {upstream}, gelesen am {day}: {address}",
+        "archive.fork.base": "Gebaut auf dem Upstream-Commit {commit}, vom {day}; {ahead} eigene Commits, {behind} "
+                             "Upstream-Commits zurück",
+        "archive.fork.older": "Für eine ältere Version gebaut: Der Version {version} des Frameworks gehören {count} "
+                              "Commits an, die dem Fork fehlen",
+        "archive.fork.newer": "Auf einer neueren Version gebaut als der des Frameworks ({version}), {count} Commits "
+                              "weiter",
+        "archive.fork.same": "Auf der Version {version} des Frameworks gebaut",
+        "archive.fork.files": "Geänderte Dateien ({count}): {items}",
+        "archive.fork.files.least": "Geänderte Dateien (mindestens {count}): {items}",
+        "archive.fork.commits": "Seine neuesten Commits (von {count}): {items}",
+        "archive.fork.more": "; und {count} weitere",
         "archive.origin.vendor": "Hersteller",
         "archive.origin.repository": "Repository",
         "archive.origin.issue": "Issue",

@@ -5902,6 +5902,33 @@ def upstream_rules(ctx: FrameworkContext, repository: str, as_json: bool):
         console.print(f"Not in the repository: {escape(', '.join(rules.missing))}")
 
 
+@upstream.command('fork')
+@click.argument('repository')
+@click.option('--branch', default='', help="The branch to compare; without it the fork's default branch")
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def upstream_fork(ctx: FrameworkContext, repository: str, branch: str, as_json: bool):
+    """How a fork of a project of the manifest differs from it: the commit it was made on, its own commits and its
+    changes. REPOSITORY is the fork, owner/name or its address on github.com"""
+    from orchestrator.Core import github_upstream as gh
+    from orchestrator.Core import upstream_forks, upstream_pages
+    from orchestrator.Core.archive_origins import GitHubFork
+    ctx.require_framework()
+    try:
+        name = GitHubFork(*gh.fork_name(repository, branch))
+        page, found = upstream_pages.read_differences(gh.reader_for(ctx.framework_manager), name)
+    except gh.UpstreamError as e:
+        console.print(f"[red]{escape(_printable(str(e)))}[/red]")
+        sys.exit(1)
+    if as_json:
+        click.echo(json.dumps({**found.model_dump(), "text": page.text}, indent=2, sort_keys=True))
+        return
+    for line in upstream_forks.lines(found):
+        console.print(escape(_printable(line)))
+    console.print()
+    click.echo(_printable(page.text))
+
+
 @upstream.group('pr')
 def upstream_pr():
     """Propose a fix to a project of the manifest yourself, one step at a time: fork, push (a unified diff as one

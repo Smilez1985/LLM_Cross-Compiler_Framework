@@ -12,6 +12,10 @@ LLM layer; DESIGN round 135 and 136; research docs/recherche/GitHub_Access.md).
   commits and its diff, capped; `rules`: the repository's CONTRIBUTING, AGENTS and pull-request template files.
 - `repository`: what GitHub says a repository is (its name now, private or not, the source of a fork's network). With it
   Core/upstream_pages.py also reads one issue or pull request of a fork of such a repository, as a source of a claim.
+- `differences`: how a fork of a manifest project differs from it (GitHub's compare: the commit it was made on, the
+  commits of its own and the ones it is behind, the changed files with their changes), the nearest tag before that
+  commit (`git ls-remote`, since GitHub's API names no nearest tag), how many commits the version the manifest names has
+  that the fork was made without, its description, and its README when the fork changed it.
 - The question goes through the privacy filter first (`web_search.prepare_query`: a path of this computer or a secret is
   refused). Every text that comes back is a stranger's and is returned as such, capped.
 - GitHub's limits are kept: a refusal at a limit (403 or 429 with `x-ratelimit-remaining: 0` or `retry-after`) stops
@@ -46,6 +50,10 @@ MAX_FILES = 100
 MAX_COMMITS = 100
 COMMIT_CAP = 2000            # characters of a commit's message
 DIFF_CAP = 100_000           # bytes of a pull request's diff
+FORK_DIFF_CAP = 80_000       # characters of a fork's changes against its upstream
+FORK_COMMIT_CAP = 600        # characters of the message of one of its commits
+COMPARE_FILES = 300          # GitHub's compare names no more files
+TAG_LOOKBACK = 100           # commits before the fork's base that are searched for a tag
 RULE_CAP = 20_000            # characters of one rules file
 READ_CAP = 4 * 1024 * 1024   # bytes read of one answer
 TIMEOUT = 30
@@ -56,6 +64,8 @@ KINDS = ("issue", "pr", "both")
 ItemKind = Literal["issue", "pr"]   # what one found item is
 READ_SECRET, PR_SECRET = "github_token", "github_pr_token"
 _REPO = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
+_REF = re.compile(r"^(?![-/.])(?!.*\.\.)[A-Za-z0-9._/+-]{1,200}$")     # a branch or a tag
+_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 class UpstreamError(Exception):
@@ -218,6 +228,34 @@ class Repository:
     name: str
     private: bool
     source: str
+    description: str = ""
+    branch: str = ""            # the default branch
+    source_branch: str = ""     # the default branch of `source`
+
+
+@dataclass(frozen=True)
+class Fork:
+    """How a branch of a fork differs from the default branch of its upstream, on the day it was read."""
+    repository: str
+    branch: str
+    default_branch: bool
+    upstream: str
+    upstream_branch: str
+    description: str
+    base: str                               # the upstream commit it was made on
+    base_day: str
+    tag: str                                # the nearest upstream tag at or before it ("" when none was found)
+    ahead: int
+    behind: int
+    pin: str                                # the version the manifest names for the upstream ("" without one)
+    pin_distance: Optional[int]             # its commits the fork was made without; negative: the base is newer
+    files: Tuple[ChangedFile, ...]
+    files_cut: bool
+    changes: str                            # the changes as a unified diff
+    changes_cut: bool
+    commits: Tuple[Commit, ...]             # its newest MAX_COMMITS, oldest first
+    readme: str = ""
+    readme_cut: bool = False
 
 
 @dataclass(frozen=True)
@@ -243,6 +281,33 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
+def git_tags(repository: str) -> Dict[str, List[str]]:
+    """commit -> its tags of a repository on github.com, {} when git cannot tell (a fork's nearest tag is then
+    unknown)."""
+    from orchestrator.runtime.build.source import SourceError, repository_tags
+    try:
+        return repository_tags(f"https://github.com/{repository}.git")
+    except SourceError:
+        return {}
+
+
+def _changes(files: List[Dict[str, Any]]) -> str:
+    """The files of a compare as one unified diff; a file without a text diff is named with GitHub's word for it."""
+    parts = []
+    for f in files:
+        name, status = _cap(f.get("filename"), 300), _text(f.get("status"))
+        old = _cap(f.get("previous_filename"), 300) or name
+        head = f"diff --git a/{old} b/{name}"
+        patch = _text(f.get("patch"))
+        if patch:
+            before = "/dev/null" if status == "added" else f"a/{old}"
+            after = "/dev/null" if status == "removed" else f"b/{name}"
+            parts.append(f"{head}\n--- {before}\n+++ {after}\n{patch}")
+        else:
+            parts.append(f"{head}\n({status}; GitHub shows no text diff)")
+    return "\n".join(parts)
+
+
 # --- the client -------------------------------------------------------------------------------------------------------
 
 _LIMITS: Dict[str, float] = {}       # kind (search | core) -> the moment GitHub allows the next call
@@ -259,6 +324,7 @@ class GitHubReader:
     clock: Callable[[], float] = field(default=time.time)
     secrets: Any = None
     secret: str = ""
+    tags: Callable[[str], Dict[str, List[str]]] = field(default=git_tags)     # commit -> tags of a repository
 
     def has_token(self) -> bool:
         return bool(self.token or self.secret)
@@ -416,8 +482,81 @@ class GitHubReader:
         if not _REPO.match(name):
             raise UpstreamError(say("github.no_json"))
         source = data.get("source") if data.get("fork") else None
-        return Repository(name, data.get("private") is not False,
-                          _text(source.get("full_name")) if isinstance(source, dict) else "")
+        if not isinstance(source, dict):
+            source = {}
+        return Repository(name, data.get("private") is not False, _text(source.get("full_name")),
+                          _cap(data.get("description"), 500), _text(data.get("default_branch")),
+                          _text(source.get("default_branch")))
+
+    def differences(self, repository: Repository, branch: str = "", pin: str = "") -> Fork:
+        """How a fork (as `repository` gave it) differs from its upstream: its branch, or its default one, against the
+        upstream's default branch. `pin`: the version of the upstream the manifest names."""
+        from urllib.parse import quote
+        branch = branch or repository.branch
+        upstream, into = repository.source, repository.source_branch
+        if not (_REPO.match(upstream) and _REF.match(branch) and _REF.match(into)):
+            raise UpstreamError(say("github.fork.branch", name=repository.name), code="invalid_input")
+        there, here = (quote(f"{name.split('/')[0]}:{ref}", safe=":")
+                       for name, ref in ((upstream, into), (repository.name, branch)))
+        data = self._json("core", f"/repos/{repository.name}/compare/{there}...{here}")
+        merge = data.get("merge_base_commit") if isinstance(data, dict) else None
+        if not isinstance(merge, dict):
+            raise UpstreamError(say("github.no_json"))
+        base = _text(merge.get("sha"))
+        if not _SHA.match(base):
+            raise UpstreamError(say("github.no_json"))
+        raw = [f for f in data.get("files") or [] if isinstance(f, dict)]
+        files = tuple(ChangedFile(_cap(f.get("filename"), 300), _text(f.get("status")), int(f.get("additions") or 0),
+                                  int(f.get("deletions") or 0)) for f in raw)
+        commits = tuple(Commit(_text(c.get("sha"))[:40], _cap((c.get("commit") or {}).get("message"), FORK_COMMIT_CAP))
+                        for c in data.get("commits") or [] if isinstance(c, dict))[-MAX_COMMITS:]
+        changes, cut = _changes(raw), len(files) >= COMPARE_FILES
+        readme = ""
+        if cut or any(f.name.lower().startswith("readme") for f in files):     # else it is the upstream's README
+            readme = self._readme(repository.name, branch)
+        committer = (merge.get("commit") or {}).get("committer") or {}
+        return Fork(repository.name, branch, branch == repository.branch, upstream, into, repository.description, base,
+                    _text(committer.get("date"))[:10], self._tag_before(upstream, base),
+                    int(data.get("ahead_by") or 0), int(data.get("behind_by") or 0),
+                    *self._pin_distance(upstream, base, pin), files, cut, changes[:FORK_DIFF_CAP],
+                    len(changes) > FORK_DIFF_CAP, commits, readme[:RULE_CAP], len(readme) > RULE_CAP)
+
+    def _readme(self, repository: str, branch: str) -> str:
+        from urllib.parse import quote
+        try:
+            return self._call("core", "GET", f"/repos/{repository}/readme?ref={quote(branch, safe='')}",
+                              accept="application/vnd.github.raw+json").body.decode("utf-8", "replace")
+        except UpstreamError as e:
+            if e.status == 404:
+                return ""
+            raise
+
+    def _tag_before(self, repository: str, commit: str) -> str:
+        """The tags of the newest of the TAG_LOOKBACK commits up to `commit` that has one, "" without one."""
+        tags = self.tags(repository)
+        if not tags:
+            return ""
+        line = [commit]
+        if commit not in tags:
+            raw = self._json("core", f"/repos/{repository}/commits?sha={commit}&per_page={TAG_LOOKBACK}")
+            line = [_text(c.get("sha")) for c in raw if isinstance(c, dict)] if isinstance(raw, list) else []
+        return next((", ".join(sorted(tags[sha])[:3]) for sha in line if sha in tags), "")
+
+    def _pin_distance(self, repository: str, base: str, pin: str) -> Tuple[str, Optional[int]]:
+        """(the version, how many of its commits come after `base`, negative when `base` is that much newer); an
+        entry that names a branch or no version gives ("", None), a version GitHub does not know (its name, None)."""
+        if not (_REF.match(pin) and any(c.isdigit() for c in pin)):
+            return "", None
+        from urllib.parse import quote
+        try:     # the second page names no files, which are not needed here
+            data = self._json("core", f"/repos/{repository}/compare/{base}...{quote(pin, safe='')}?per_page=1&page=2")
+        except UpstreamError as e:
+            if e.status == 404:
+                return pin, None
+            raise
+        if not isinstance(data, dict):
+            return pin, None
+        return pin, int(data.get("ahead_by") or 0) or -int(data.get("behind_by") or 0)
 
     def pull(self, repository: str, number: int, diff: bool = True) -> Pull:
         """A pull request's changed files, its commits and, with `diff`, its diff."""
@@ -474,6 +613,18 @@ def reader_for(framework: Any) -> GitHubReader:
     return GitHubReader(secrets=getattr(framework, "secrets_manager", None), secret=read_secret(framework))
 
 
+def fork_name(repository: str, branch: str = "") -> Tuple[str, str]:
+    """(owner/name, branch) of a fork named as owner/name or by its address on github.com, which may name the branch
+    (/tree/<branch>); "" is its default branch."""
+    from orchestrator.Core.archive_origins import github_fork
+    wanted = (repository or "").strip()
+    named = github_fork(wanted if "://" in wanted else f"https://github.com/{wanted}")
+    branch = (branch or "").strip() or (named.branch if named else "")
+    if named is None or (branch and not _REF.match(branch)):
+        raise UpstreamError(say("github.fork.form", name=wanted[:100]), code="invalid_input")
+    return named.repository, branch
+
+
 def prepare_question(question: str, framework: Any) -> str:
     """The question as it leaves this computer: through the privacy filter, a path or a secret refused."""
     from orchestrator.Core import web_search
@@ -498,7 +649,7 @@ def target(framework: Any, repository: str = "", question: str = "") -> Tuple[st
 
 
 __all__ = ["API", "Answer", "ChangedFile", "Comment", "Commit", "GitHubReader", "Hit", "Issue", "ItemKind", "KINDS",
-           "PR_SECRET",
+           "PR_SECRET", "Fork", "fork_name", "git_tags",
            "Pull", "READ_SECRET", "RULE_FILES", "Repository", "Rules", "RuleFile", "STATES", "SearchResult",
            "UpstreamError",
            "manifest_repositories", "prepare_question", "read_secret", "reader_for", "repositories_for", "resolve",

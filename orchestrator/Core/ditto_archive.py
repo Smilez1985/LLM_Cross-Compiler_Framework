@@ -34,6 +34,8 @@ knowledge base has. Everyone who uses the harness may read it; only the person c
   value that takes an entry's place leaves its variants beside it.
 - Phase 2, part 3, step 3c: an issue or a pull request the evidence names carries the state it had on the day it was
   read into the knowledge base (`states`, Core/upstream_pages.py), looked up again with every write.
+- Phase 2, part 3, step 3d: a variant that comes from a fork carries how the fork differs from its upstream
+  (`differences`, Core/upstream_forks.py), looked up the same way.
 - Ditto confirms an entry only when enough independent sources (different registrable domains) say the same: 3, 5 or 7
   by the person's level `ditto_archive_security`. A manufacturer's page or a passed test lets an entry in and never
   confirms it alone.
@@ -48,9 +50,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
-from orchestrator.Core import archive_variants
+from orchestrator.Core import archive_variants, upstream_forks
 from orchestrator.Core.archive_markdown import MarkdownExport, write_markdown
-from orchestrator.Core.archive_origins import Origins, github_item, taken_states
+from orchestrator.Core.archive_origins import Origins, github_repository, taken_states
 from orchestrator.rag.embeddings import check_vectors
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.archive import (
@@ -274,13 +276,18 @@ class DittoArchive:
                                         "state_fact": fact(claim.state_fact)})
 
     def _with_states(self, rag: Any, entry: ArchiveEntry) -> ArchiveEntry:
-        """`entry` with the state of each issue and pull request it, its variants or their facts rest on, as the
-        knowledge base has it now ("merged 2026-12-31"); one the knowledge base holds no more keeps the state it had."""
-        items = [a for c in entry.competing for a in
-                 (*c.evidence, *(f.address for f in (c.reason, *c.applies_to, c.state_fact) if f is not None))]
-        if not any(github_item(a) for a in (*entry.evidence, *items)):
+        """`entry` with the state of each issue and pull request it, its variants or their facts rest on ("merged
+        2026-12-31"), and with the differences of the fork a variant comes from, both as the knowledge base has them
+        now; what the knowledge base holds no more stays as it was."""
+        def pages(claim: CompetingClaim) -> List[str]:
+            facts = (claim.reason, *claim.applies_to, claim.state_fact)
+            return [*claim.evidence, *(f.address for f in facts if f is not None)]
+        if not any(github_repository(a) for a in (*entry.evidence, *(a for c in entry.competing for a in pages(c)))):
             return entry
-        now = taken_states(rag.list_sources())
+        sources = rag.list_sources()
+        now = taken_states(sources)
+        forks = upstream_forks.differences(sources, lambda line: not private_reason(line)
+                                           and scrub_for_ai(line, limit=TEXT_MAX * 4).strip() == line)
 
         def of(evidence: List[str], old: Dict[str, str]) -> Dict[str, str]:
             return {a: s for a in evidence if (s := now.get(a) or old.get(a, ""))}
@@ -289,7 +296,9 @@ class DittoArchive:
             return None if item is None else item.model_copy(update={"taken": now.get(item.address) or item.taken})
         claims = [c.model_copy(update={"states": of(c.evidence, c.states), "reason": fact(c.reason),
                                        "applies_to": [fact(f) for f in c.applies_to],
-                                       "state_fact": fact(c.state_fact)}) for c in entry.competing]
+                                       "state_fact": fact(c.state_fact),
+                                       "differences": upstream_forks.of_pages(pages(c), forks) or c.differences})
+                  for c in entry.competing]
         return entry.model_copy(update={"states": of(entry.evidence, entry.states), "competing": claims})
 
     @staticmethod

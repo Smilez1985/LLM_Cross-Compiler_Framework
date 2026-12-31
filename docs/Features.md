@@ -1344,10 +1344,12 @@ pull requests of the manifest's GitHub repositories, read over GitHub's REST API
 [decision](DESIGN.md#decision-round-136), [research](recherche/GitHub_Access.md)). **Ditto > Upstream Issues...** and
 [`llm-cli upstream`](CLI_Usage.md#upstream) search them (one repository, or the three the manifest ranks first for the
 question), show an issue with its comments, a pull request's changed files, commits and diff, and a repository's contribution
-rules (CONTRIBUTING, AGENTS, the pull-request template).
+rules (CONTRIBUTING, AGENTS, the pull-request template). They also show how a fork of one of these projects differs from
+it ([decision](DESIGN.md#decision-round-138)): the upstream commit it was made on, its own commits and its changes.
 
-- **Only the manifest's repositories** are read; reading writes nothing to GitHub and stores nothing. Only an issue or a
-  pull request Ditto uses as a source of a claim in its archive is stored in the knowledge base (below).
+- **Only the manifest's repositories** are read, and a fork of one when it is named; reading writes nothing to GitHub and
+  stores nothing. Only an issue, a pull request or a fork Ditto uses as a source of a claim in its archive is stored in
+  the knowledge base (below).
 - **The question stays private:** it goes through the privacy filter; a question with a path of this computer or a
   secret is refused before it is sent. Offline mode asks no one.
 - **A stranger's text stays data:** every title, text, comment, diff and rule is shown as plain text and reaches an AI
@@ -1357,7 +1359,7 @@ rules (CONTRIBUTING, AGENTS, the pull-request template).
   token with read-only access to public repositories is enough).
 - **An AI can ask, you decide:** the optional tool `search_upstream` is hidden until you enable it; then it asks before
   each call, showing the question, the repositories and that it goes to GitHub, or you allow it for good in the tool
-  permissions.
+  permissions. For a fork it always asks.
 
 Where Ditto or you fixed a problem here, the fix can go back upstream as a pull request, one step at a time: **Fork**
 (your fork), **Push** (the diff as one commit on a new branch of your fork, written through GitHub's Git data API
@@ -1485,6 +1487,13 @@ with the day it was read: "pull request, merged when read on 2026-12-31". Your s
 whether GitHub is read at all or only after a question; a fork is asked each time. It needs the notice of Deep Ingest
 once, and in offline mode nothing is read. A stored page is read again after a day when a new claim names it.
 
+A fork itself can be a source as well: the framework stores how it differs from its upstream, with its changes, so that
+Ditto can quote the change that explains a value. A variant that comes from a fork then shows the differences: the
+upstream commit the fork was made on with its tag and day, how many commits it is ahead and behind, whether it was made
+for an older version than the one llmcf uses, the changed files and its newest commits. Being made for an older version
+does not mean that it stopped working; that needs a quote of its own. You can look at a fork yourself in **Ditto >
+Upstream Issues...** or with [`llm-cli upstream fork`](CLI_Usage.md#upstream).
+
 You change what is stored only by talking with Ditto ([decision](DESIGN.md#decision-round-147)): you read it (the
 vault, or the archive's Markdown export with Qdrant Edge), and when a statement is wrong, for example that the RK3566
 runs RKLLM, you tell Ditto. It finds the statement in the knowledge base and the archive and proposes the correction
@@ -1512,7 +1521,7 @@ with **Undo Replacement...**). Another value beside the manufacturer's no longer
 values that both come from the manufacturer still do, and you decide. The archive window, `llm-cli ditto archive show`
 and `search_knowledge` show each source with its origin, whether the value is the manufacturer's own, and the other
 values kept apart. The origins are worked out again whenever an entry is read, so a new row of the table applies to
-every stored entry. Forks with their differences and a way to rebuild them follow (see the roadmap).
+every stored entry. A way to rebuild a fork on the current version follows (see the roadmap).
 
 **Export as Markdown...** in the archive window (or `llm-cli ditto archive export --to FOLDER`) writes the archive as
 Markdown, one file per topic, readable in any editor or in Obsidian ([decision](DESIGN.md#decision-round-145)): choose a
@@ -1743,9 +1752,9 @@ In the chat (GUI) and with `llm-cli ditto ask`, Ditto can use the same tools as 
 | `start_tuning` | local write, optional | Auto-Tuning of a model for a board (a build that measures its quantization types; no model is kept); hidden until you enable it, and you answer every run: no standing approval covers it |
 | `get_tuning_report` | read, optional | The finished tuning runs and one run's report: per type the size, the memory verdict, the KL divergence, the top-1 agreement and the speed measured on the board, and the recommendation; hidden until you enable it |
 | `web_search` | external, optional | Ditto's web search for an AI: addresses, titles and short texts of strangers with their origin (manufacturer, repository, forum, other), never a page; hidden until you enable it, and you answer every search with the exact words that leave this computer (after the privacy filter) and where they go; a question with a path of this computer or a secret is refused before it is shown; no standing approval covers it; at most 60 a day |
-| `search_upstream` | external, optional | The issues and pull requests of the manifest's GitHub repositories: `search` (open, closed or both; one repository or the three the manifest ranks first), `issue` (its text and first comments), `pull` (changed files, commits and diff, capped) and `rules` (CONTRIBUTING, AGENTS, the pull-request template); every text a stranger's; the question through the privacy filter; hidden until you enable it, then asked before each call or allowed for good by you; at most 200 a day |
+| `search_upstream` | external, optional | The issues and pull requests of the manifest's GitHub repositories: `search` (open, closed or both; one repository or the three the manifest ranks first), `issue` (its text and first comments), `pull` (changed files, commits and diff, capped), `rules` (CONTRIBUTING, AGENTS, the pull-request template) and `fork` (how a fork of one of them differs from it, asked each time); every text a stranger's; the question through the privacy filter; hidden until you enable it, then asked before each call or allowed for good by you; at most 200 a day |
 | `upstream_pull_request` | external, optional | A fix Ditto made here, proposed upstream one step per call: `fork` (the person's fork), `push` (a unified diff against a stated upstream commit, as one commit on a new branch of the fork) and `open` (the pull request); a project that refuses AI pull requests is refused before anything is sent; `Assisted-by:` and the AI disclosure added; one open pull request per repository; hidden until you enable it, then asked on every call in the framework's own window, never allowed for good, never delegated; at most 10 steps a day |
-| `propose_archive_claim` | local write, optional | Proposes one claim for Ditto's archive about a web page already in the knowledge base: key, typed value, sentence, the page's address and a quote; with `about` `reason`, `applies_to` or `state` it records why a variant differs, what it holds for and whether it still works; fixed rules check it against the stored page, the framework sets the ground, a claim that fails a rule is not stored and says why; an issue or pull request of a project llmcf uses is read from GitHub first, as your setting for `search_upstream` allows, a fork's only after a question; hidden until you enable it, then no other question per claim |
+| `propose_archive_claim` | local write, optional | Proposes one claim for Ditto's archive about a web page already in the knowledge base: key, typed value, sentence, the page's address and a quote; with `about` `reason`, `applies_to` or `state` it records why a variant differs, what it holds for and whether it still works; fixed rules check it against the stored page, the framework sets the ground, a claim that fails a rule is not stored and says why; an issue or pull request of a project llmcf uses is read from GitHub first, as your setting for `search_upstream` allows, a fork or a fork's issue only after a question; hidden until you enable it, then no other question per claim |
 | `propose_knowledge_correction` | local write, optional | Proposes to correct one wrong statement you named: one excerpt of a knowledge source (the wrong words copied exactly, the corrected words, the ground) or one entry of Ditto's archive (deleted, or corrected with its value, a sentence and public https sources); you see exactly what changes in the framework's own window and decide every call (never a standing approval, a delegation or an app's own form); the excerpt keeps its source's own words and is shown as your correction, and you can undo it; hidden until you enable it |
 | `read_framework_log` | read, optional | The newest entries of the framework's log (`llmcf logs show`): level, the last minutes, the part of the framework and how many; each with its time, level, part, program, message and an error's type and last trace lines; paths only as folder labels or file names, secrets redacted; hidden until you enable it (the known errors in it reach `run_mojo_oracle` without it) |
 | `remove_pack` | external, optional | Ask to uninstall one installed community pack: you see its folder, its import notes and the excerpts only it holds in the framework's own window and decide; it goes to the trash; hidden until you enable it, always asked |

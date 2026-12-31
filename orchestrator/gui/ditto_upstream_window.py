@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QHBoxLayou
                                QVBoxLayout, QWidget)
 
 from orchestrator.Core import github_upstream as gh
+from orchestrator.gui.archive_variant_text import difference_lines
 from orchestrator.gui.plain import button_text, one_line, plain_box, plain_label
 from orchestrator.gui.upstream_pr_page import UpstreamPullRequestPage
 from orchestrator.gui.worker_relay import worker_relay
@@ -108,6 +109,16 @@ class DittoUpstreamWindow(QDialog):
         one.addStretch(1)
         layout.addLayout(one)
 
+        fork = QHBoxLayout()
+        fork.addWidget(plain_label(self._t("upstream.fork"), self, wrap=False))
+        self.edt_fork = self._line("edt_upstream_fork", "upstream.fork.placeholder")
+        fork.addWidget(self.edt_fork, stretch=2)
+        self.edt_fork_branch = self._line("edt_upstream_fork_branch", "upstream.fork.branch.placeholder")
+        fork.addWidget(self.edt_fork_branch, stretch=1)
+        self.btn_fork = self._button("upstream.fork.read", "btn_upstream_fork", self.read_fork)
+        fork.addWidget(self.btn_fork)
+        layout.addLayout(fork)
+
         self.table = QTableWidget(0, len(HIT_COLUMNS), self)
         self.table.setObjectName("tbl_upstream_hits")
         self.table.setHorizontalHeaderLabels([self._t(f"upstream.col.{c}") for c in HIT_COLUMNS])
@@ -147,6 +158,15 @@ class DittoUpstreamWindow(QDialog):
         button.setAutoDefault(False)
         button.clicked.connect(lambda _=False: slot())
         return button
+
+    def _line(self, name: str, placeholder: str) -> QLineEdit:
+        edit = QLineEdit(self)
+        edit.setObjectName(name)
+        edit.setMaxLength(200)
+        edit.setPlaceholderText(self._t(placeholder))
+        edit.setAccessibleName(self._t(placeholder))
+        edit.returnPressed.connect(self.read_fork)
+        return edit
 
     def _choices(self, name: str, prefix: str, values) -> QComboBox:
         box = QComboBox(self)
@@ -291,6 +311,28 @@ class DittoUpstreamWindow(QDialog):
     def read_rules(self) -> None:
         """The repository's contribution rules (`llm-cli upstream rules`)."""
         self._read(lambda reader, repo: reader.rules(repo), self.rules_text)
+
+    def read_fork(self) -> None:
+        """How a fork of a manifest project differs from it (`llm-cli upstream fork`)."""
+        wanted, branch = self.edt_fork.text().strip(), self.edt_fork_branch.text().strip()
+        if not wanted:
+            self._tell(self._t("upstream.needs.fork"))
+            return
+        self.lbl_result.setText(self._t("upstream.searching"))
+
+        def work() -> Any:
+            from orchestrator.Core.archive_origins import GitHubFork
+            from orchestrator.Core.upstream_pages import read_differences
+            return read_differences(self._factory(), GitHubFork(*gh.fork_name(wanted, branch)))
+
+        def then(ok: bool, value: Any) -> None:
+            if not ok:
+                self._fail(value)
+                return
+            page, found = value
+            self.txt_text.setPlainText("\n".join(difference_lines(found, self.lang)) + "\n\n" + page.text)
+            self.lbl_result.setText(self._t("upstream.read", repository=found.repository))
+        self._in_worker(work, then)
 
     # --- the texts ------------------------------------------------------------------------------------------------
 

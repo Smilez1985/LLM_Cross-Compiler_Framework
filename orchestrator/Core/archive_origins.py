@@ -34,6 +34,7 @@ from orchestrator.utils import archive_sources
 
 PROJECT_KIND = "project"
 _ITEM = re.compile(r"^/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(issues|pulls?)/(\d{1,10})(?:/|$)")
+_FORK = re.compile(r"^/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}(?:/tree/([A-Za-z0-9._/+-]{1,200}?))?/?$")
 _NOT_WORD = re.compile(r"[^a-z0-9]+")
 
 
@@ -77,6 +78,19 @@ def github_item(address: object) -> Optional[GitHubItem]:
     if found is None:
         return None
     return GitHubItem(repository, int(found.group(2)), "issue" if found.group(1) == "issues" else "pr")
+
+
+class GitHubFork(NamedTuple):
+    """A repository on github.com with one of its branches, as an address names it; GitHub says whether it is a fork."""
+    repository: str                 # owner/name in lower case
+    branch: str                     # "" for the default branch
+
+
+def github_fork(address: object) -> Optional[GitHubFork]:
+    """The repository an address on github.com names as a whole: its front page, or a branch of it (/tree/<branch>)."""
+    repository = github_repository(str(address or ""))
+    found = _FORK.match(urlsplit(str(address)).path) if repository else None
+    return GitHubFork(repository, found.group(1) or "") if found is not None else None
 
 
 def taken_states(sources: Iterable[Dict[str, Any]]) -> Dict[str, str]:
@@ -167,5 +181,5 @@ class Origins:
         return any(self.manufacturer(item, key) for item in evidence)
 
 
-__all__ = ["GitHubItem", "ORIGINS", "Origins", "PROJECT_KIND", "github_item", "github_repository", "key_parts",
-           "origin_words", "taken_states"]
+__all__ = ["GitHubFork", "GitHubItem", "ORIGINS", "Origins", "PROJECT_KIND", "github_fork", "github_item",
+           "github_repository", "key_parts", "origin_words", "taken_states"]

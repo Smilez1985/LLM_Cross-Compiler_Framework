@@ -179,6 +179,10 @@ TEXTS = {
             "Reads #{number} of {repository} from GitHub ({address}), {token}, stores it in the knowledge base as a "
             "public page and puts one claim from it into Ditto's archive, as {who} proposes. Its text is a "
             "stranger's; nothing is written on GitHub."),
+        "ask.know.takes_fork": (
+            "Reads from GitHub ({address}), {token}, how the fork {repository} differs from its upstream, stores it in "
+            "the knowledge base as a public page and puts one claim from it into Ditto's archive, as {who} proposes. "
+            "Its text is a stranger's; nothing is written on GitHub."),
         "ask.know.model_first": "downloaded once first (about {size} from huggingface.co)",
         "ask.know.model_maybe": "downloaded once (about {size}) if it is not on this computer yet",
         "ask.know.model_here": "on this computer already; nothing is downloaded",
@@ -341,6 +345,7 @@ TEXTS = {
         "ask.up.issue": "reads issue or pull request #{number}",
         "ask.up.pull": "reads the changed files and diff of pull request #{number}",
         "ask.up.rules": "reads the contribution rules",
+        "ask.up.fork": "reads the differences from its upstream, with the changes,",
         "ask.up.does": (
             "Asks GitHub ({address}), {token}: {what} of {repositories}. Only texts of strangers come back; nothing "
             "is stored and nothing is written."),
@@ -461,6 +466,7 @@ TEXTS = {
         "ask.label.file": "File",
         "ask.label.files": "Files",
         "ask.label.fix_or_manual_step": "Fix or manual step",
+        "ask.label.branch": "Branch",
         "ask.label.from_branch": "From branch",
         "ask.label.gating": "Gating",
         "ask.label.ground": "Ground",
@@ -893,6 +899,10 @@ TEXTS = {
             "Liest #{number} von {repository} bei GitHub ({address}), {token}, speichert es als öffentliche Seite in "
             "der Wissensbasis und nimmt eine Aussage daraus in Dittos Archiv auf, vorgeschlagen von: {who}. Der Text "
             "stammt von Fremden; auf GitHub wird nichts geschrieben."),
+        "ask.know.takes_fork": (
+            "Liest bei GitHub ({address}), {token}, wie sich der Fork {repository} von seinem Original unterscheidet, "
+            "speichert es als öffentliche Seite in der Wissensbasis und nimmt eine Aussage daraus in Dittos Archiv "
+            "auf, vorgeschlagen von: {who}. Der Text stammt von Fremden; auf GitHub wird nichts geschrieben."),
         "ask.know.model_first": "wird zuerst einmalig geladen (etwa {size} von huggingface.co)",
         "ask.know.model_maybe": "wird einmalig geladen (etwa {size}), falls es noch nicht auf diesem Computer ist",
         "ask.know.model_here": "schon auf diesem Computer; es wird nichts geladen",
@@ -1066,6 +1076,7 @@ TEXTS = {
         "ask.up.issue": "liest Issue oder Pull Request #{number}",
         "ask.up.pull": "liest die geänderten Dateien und den Diff von Pull Request #{number}",
         "ask.up.rules": "liest die Regeln für Beiträge",
+        "ask.up.fork": "liest die Unterschiede zum Original mit den Änderungen",
         "ask.up.does": (
             "Fragt GitHub ({address}), {token}: {what} von {repositories}. Zurück kommen nur Texte von Fremden; "
             "nichts wird gespeichert und nichts geschrieben."),
@@ -1191,6 +1202,7 @@ TEXTS = {
         "ask.label.file": "Datei",
         "ask.label.files": "Dateien",
         "ask.label.fix_or_manual_step": "Lösung oder Schritt von Hand",
+        "ask.label.branch": "Branch",
         "ask.label.from_branch": "Vom Branch",
         "ask.label.gating": "Zugangsbedingungen",
         "ask.label.ground": "Begründung",
