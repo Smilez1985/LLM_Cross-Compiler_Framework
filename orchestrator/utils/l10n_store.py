@@ -57,6 +57,7 @@ TEXTS = {
         "storesvc.key_id": "The store service named a signing key that does not match its key id.",
         "storesvc.pack_bytes": "The pack's decrypted bytes did not arrive whole; try again.",
         "storesvc.pack_closed": "The pack cannot be opened: {why}",
+        "storesvc.archive_answer": "The store service answered something about a snapshot the framework cannot read.",
         "storesvc.archive_entry": "The store service answered an archive entry the framework cannot read.",
         "storesvc.archive_off":
             "The knowledge base is switched off (setting enable_rag_knowledge), so the archive cannot be opened.",
@@ -318,6 +319,8 @@ TEXTS = {
         "storesvc.pack_bytes":
             "Die entschlüsselten Bytes des Pakets kamen nicht vollständig an; noch einmal versuchen.",
         "storesvc.pack_closed": "Das Paket lässt sich nicht öffnen: {why}",
+        "storesvc.archive_answer":
+            "Der Speicherdienst hat zu einem Schnappschuss etwas geantwortet, das das Framework nicht lesen kann.",
         "storesvc.archive_entry":
             "Der Speicherdienst hat mit einem Archiveintrag geantwortet, den das Framework nicht lesen kann.",
         "storesvc.archive_off": (

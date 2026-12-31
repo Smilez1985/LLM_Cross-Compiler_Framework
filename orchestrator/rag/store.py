@@ -252,6 +252,9 @@ class KnowledgeStore:
             version = header.get("version", 1)
             if version not in SNAPSHOT_VERSIONS:
                 raise KnowledgeBaseError(say("kb.snap.newer", name=path.name, format=version))
+            made_from = str(header.get("collection") or self.alias).split("__", 1)[0]
+            if made_from != self.alias:   # the archive's snapshot never fills the knowledge base, nor the other way
+                raise KnowledgeBaseError(say("kb.snap.collection", name=path.name, there=made_from, here=self.alias))
             words_only = not self.dim   # the Markdown vault (rag/vault_store.py): it keeps no vectors
             if words_only:
                 pass   # any snapshot restores into the vault: the fields and texts are taken, the vectors left out

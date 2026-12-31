@@ -64,6 +64,7 @@ from orchestrator.Core.knowledge_snapshots import (delete_snapshots, export_snap
                                                    snapshot_plan)
 from orchestrator.gui.plain import error_text
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 COLUMNS = ("snapshots.col.name", "snapshots.col.taken", "snapshots.col.size", "snapshots.col.what",
            "snapshots.col.path")
@@ -198,7 +199,8 @@ class KnowledgeSnapshotsDialog(QDialog):
         self.disk.setText("" if problem else self._disk_line(total, service))
         self.table.setRowCount(len(self.snapshots))
         for row, snap in enumerate(self.snapshots):
-            for column, value in enumerate((snap.name, snap.taken, self._size(snap.size_bytes), snap.what,
+            for column, value in enumerate((snap.name, snap.taken, self._size(snap.size_bytes),
+                                            in_language(snap.what, self.lang),
                                             str(snap.path))):
                 cell = QTableWidgetItem(value)   # plain text, never rich text
                 if column == 0:
@@ -222,7 +224,8 @@ class KnowledgeSnapshotsDialog(QDialog):
                                if shown else "")
         self.old_table.setRowCount(len(self.old_snapshots))
         for row, snap in enumerate(self.old_snapshots):
-            for column, value in enumerate((snap.name, snap.taken, self._size(snap.size_bytes), snap.what,
+            for column, value in enumerate((snap.name, snap.taken, self._size(snap.size_bytes),
+                                            in_language(snap.what, self.lang),
                                             str(snap.path))):
                 cell = QTableWidgetItem(value)
                 if column == 0:
@@ -554,10 +557,10 @@ class KnowledgeSnapshotsDialog(QDialog):
         estimate; in llmcf-store the service's own disk, as it measures it). "" when the disk cannot be read. Said
         beforehand, so the person sees that a Deep Ingest, a restore or a pack import would be refused; nothing is
         deleted by itself."""
-        from orchestrator.Core.knowledge_snapshots import SnapshotDisk, snapshot_disk
+        from orchestrator.Core.knowledge_snapshots import SnapshotDisk, newest_knowledge_size, snapshot_disk
         if service is not None:
             from orchestrator.rag.errors import KnowledgeBaseError
-            newest = self.snapshots[-1].size_bytes if self.snapshots else None
+            newest = newest_knowledge_size(self.snapshots) or None
             try:
                 room: Any = service.snapshot_room(newest)
             except KnowledgeBaseError:

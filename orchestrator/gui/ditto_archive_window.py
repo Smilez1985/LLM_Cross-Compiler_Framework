@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Ditto > Ditto's Archive...: `llm-cli ditto archive list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`,
-`ask-expert`, `export` and `level` by mouse (GUI parity; DESIGN, Ditto, the archive's rows).
+`ask-expert`, `export`, `snapshot`, `restore` and `level` by mouse (GUI parity; DESIGN, Ditto, the archive's rows).
 
 The table lists Ditto's archive entries (or, with "Show the copies of replaced entries", the copies kept of replaced,
 person-confirmed entries) with their status, ground, independent sources, key and sentence; the search box and "Confirmed
@@ -9,7 +9,9 @@ only" search them like the CLI's search; the status filter narrows the list. The
 selected entry in full with its evidence. Confirm, Take Confirmation Back, Delete... and Undo Replacement... are the
 person's alone (the tools of an AI have no such action): Delete and Undo ask first ("No" is the default). The level
 decides how many independent sources Ditto needs to confirm an entry by itself (low 3, mid 5, high 7); it is the
-person's setting `ditto_archive_security`, written by the same function as the CLI's `ditto archive level`.
+person's setting `ditto_archive_security`, written by the same function as the CLI's `ditto archive level`. The second
+row of buttons concerns the whole archive: the export, a snapshot of it and the restore of one, which shows what the
+snapshot holds beside what the archive holds now and asks first.
 
 Reading the archive can load the embedding model, so every action runs in a plain worker thread whose result comes back
 on the application's worker relay; the window stays usable. Every text is plain text; an entry's sentence and evidence
@@ -21,14 +23,17 @@ from typing import Any, Callable, Dict, List, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
-                               QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QInputDialog, QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from orchestrator.Core import answer_facts
+from orchestrator.Core.deletion import size_text
 from orchestrator.gui.archive_variant_text import about_lines, head_line, origin_text
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.schemas.archive import LEVELS, SETTING, normalize_level
 from orchestrator.utils.localization import current_language, ui_text
+from orchestrator.utils.said import in_language
 
 COLUMNS = ("status", "ground", "sources", "key", "text", "updated")
 FOUND_LIMIT = 50   # the most entries a search shows
@@ -211,10 +216,16 @@ class DittoArchiveWindow(QDialog):
         self.btn_undo = self._button("archive.undo", "btn_archive_undo", self.undo)
         self.btn_ask_expert = self._button("archive.ask_expert", "btn_archive_ask_expert", self.ask_expert)
         self.btn_export = self._button("archive.export", "btn_archive_export", self.export_markdown)
+        self.btn_snapshot = self._button("archive.snap.make", "btn_archive_snapshot", self.make_snapshot)
+        self.btn_restore = self._button("archive.snap.restore", "btn_archive_restore", self.restore_snapshot)
         self.btn_refresh = self._button("archive.refresh", "btn_archive_refresh", self.refresh)
         self.btn_close = self._button("archive.close", "btn_archive_close", self.close)
-        for button in (self.btn_confirm, self.btn_unconfirm, self.btn_delete, self.btn_undo, self.btn_ask_expert,
-                       self.btn_export, self.btn_refresh):
+        for button in (self.btn_confirm, self.btn_unconfirm, self.btn_delete, self.btn_undo, self.btn_ask_expert):
+            row.addWidget(button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        row = QHBoxLayout()   # what concerns the whole archive, not the selected entry
+        for button in (self.btn_export, self.btn_snapshot, self.btn_restore, self.btn_refresh):
             row.addWidget(button)
         row.addStretch(1)
         row.addWidget(self.btn_close)
@@ -487,6 +498,75 @@ class DittoArchiveWindow(QDialog):
             self.lbl_state.setText(text)
             self._tell("information", text)
         self._start(run, finished)
+
+    # --- snapshots of the whole archive (`ditto archive snapshot`, `ditto archive restore`) -------------------------
+
+    def _snapshot_step(self, text: str, work: Callable[[Any], Any], then: Callable[[Any], None]) -> None:
+        """One step with a snapshot off the GUI thread, both buttons off meanwhile; a failure is told and ends it."""
+        factory = self._factory
+        self.lbl_state.setText(self._t(text))
+        self._snapshot_buttons(False)
+
+        def run():
+            archive = factory()
+            if archive is None:
+                raise RuntimeError("-")
+            return work(archive)
+
+        def finished(ok: bool, value: Any) -> None:
+            self._snapshot_buttons(True)
+            self.lbl_state.setText("")
+            if ok:
+                then(value)
+            else:
+                self._tell("warning", self._t("archive.snap.failed", reason=one_line(value, self.lang)))
+        self._start(run, finished)
+
+    def _snapshot_buttons(self, on: bool) -> None:
+        for button in (self.btn_snapshot, self.btn_restore):
+            button.setEnabled(on)
+
+    def make_snapshot(self) -> None:
+        """Saves the whole archive as a snapshot; the window of the snapshots lists, exports and deletes it."""
+        self._snapshot_step("archive.snap.making", lambda archive: archive.create_snapshot(),
+                            lambda name: self.lbl_state.setText(self._t("archive.snap.made", name=name)))
+
+    def restore_snapshot(self) -> None:
+        """The person chooses a snapshot of the archive, sees what it holds beside what the archive holds now, and after
+        a yes (No by default) the snapshot replaces the archive."""
+        self._snapshot_step("archive.snap.reading", lambda archive: archive.snapshots(), self._choose_snapshot)
+
+    def _choose_snapshot(self, files: List[Any]) -> None:
+        if not files:
+            self._tell("information", self._t("archive.snap.none"))
+            return
+        labels = [self._t("archive.snap.item", taken=f.taken, size=size_text(f.size_bytes, self.lang), name=f.name,
+                          what=in_language(f.what, self.lang)) for f in files]
+        label, chosen = QInputDialog.getItem(self, self._t("archive.title"), self._t("archive.snap.choose"), labels, 0,
+                                             False)
+        if not chosen or label not in labels:
+            return
+        name = files[labels.index(label)].name
+        self._snapshot_step("archive.snap.reading",
+                            lambda archive: (archive.look_at_snapshot(name), archive.overview()), self._ask_restore)
+
+    def _ask_restore(self, found: Any) -> None:
+        look, now = found
+        question = self._t("archive.snap.ask", name=look.name, entries=look.entries, confirmed=look.confirmed,
+                           copies=look.copies, now=now["entries"], now_confirmed=now["confirmed"],
+                           now_copies=now["copies"])
+        if look.embeds_again:
+            question += " " + self._t("archive.snap.again")
+        if ask(self, self._t("archive.title"), question):
+            self._snapshot_step("archive.snap.restoring", lambda archive: archive.restore_snapshot(look.name),
+                                self._restored)
+
+    def _restored(self, done: Any) -> None:
+        text = self._t("archive.snap.restored", name=done.name, entries=done.entries, copies=done.copies)
+        if done.backup:
+            text += " " + self._t("archive.snap.backup", backup=done.backup)
+        self._tell("information", text)
+        self.refresh()
 
     def ask_expert(self) -> None:
         """Ask the Expert... for the selected unconfirmed entry (`ditto archive ask-expert`; gui/expert_dialog.py);

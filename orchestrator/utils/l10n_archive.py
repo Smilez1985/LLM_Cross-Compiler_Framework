@@ -131,6 +131,25 @@ TEXTS = {
                                "unchanged.",
         "archive.export.copies": "Copies kept for undoing a replacement are not in the export: {copies}.",
         "archive.export.failed": "The export could not be written: {reason}",
+        # snapshots of the whole archive (Core/archive_snapshots.py)
+        "archive.snap.make": "Make Snapshot",
+        "archive.snap.making": "Making a snapshot of the archive...",
+        "archive.snap.made": "Snapshot made: {name}",
+        "archive.snap.restore": "Restore Snapshot...",
+        "archive.snap.none": "There is no snapshot of the archive yet.",
+        "archive.snap.choose": "Snapshot to restore:",
+        "archive.snap.item": "{taken}, {size}: {name} ({what})",
+        "archive.snap.reading": "Reading the snapshot...",
+        "archive.snap.ask": "Restore the archive from {name}?\n\nIn the snapshot: entries {entries}, confirmed "
+                            "{confirmed}, copies {copies}\nIn the archive now: entries {now}, confirmed "
+                            "{now_confirmed}, copies {now_copies}\n\nThe snapshot replaces the whole archive. What "
+                            "it holds now is saved as a snapshot first.",
+        "archive.snap.again": "It was made with other search data, so every text is embedded again; this can take "
+                              "a while.",
+        "archive.snap.restoring": "Restoring the archive...",
+        "archive.snap.restored": "Restored from {name}: entries {entries}, copies {copies}.",
+        "archive.snap.backup": "What it held before is in the snapshot {backup}.",
+        "archive.snap.failed": "The snapshot step did not work: {reason}",
         # the model ranking of the expert (Core/model_ranking.py)
         "archive.ranking.label": "Model ranking:",
         "archive.ranking.source.lmarena": "LMArena (CC BY 4.0)",
@@ -315,6 +334,24 @@ TEXTS = {
         "archive.export.copies": "Kopien, die zum Rückgängigmachen einer Ersetzung aufbewahrt sind, "
                                  "sind nicht im Export: {copies}.",
         "archive.export.failed": "Der Export konnte nicht geschrieben werden: {reason}",
+        "archive.snap.make": "Schnappschuss machen",
+        "archive.snap.making": "Das Archiv wird als Schnappschuss gesichert ...",
+        "archive.snap.made": "Schnappschuss gemacht: {name}",
+        "archive.snap.restore": "Schnappschuss wiederherstellen ...",
+        "archive.snap.none": "Es gibt noch keinen Schnappschuss des Archivs.",
+        "archive.snap.choose": "Schnappschuss, der wiederhergestellt wird:",
+        "archive.snap.item": "{taken}, {size}: {name} ({what})",
+        "archive.snap.reading": "Der Schnappschuss wird gelesen ...",
+        "archive.snap.ask": "Das Archiv aus {name} wiederherstellen?\n\nIm Schnappschuss: Einträge {entries}, "
+                            "bestätigt {confirmed}, Kopien {copies}\nJetzt im Archiv: Einträge {now}, bestätigt "
+                            "{now_confirmed}, Kopien {now_copies}\n\nDer Schnappschuss ersetzt das ganze Archiv. "
+                            "Sein jetziger Inhalt wird vorher als Schnappschuss gesichert.",
+        "archive.snap.again": "Er entstand mit anderen Suchdaten, deshalb wird jeder Text neu eingebettet; das kann "
+                              "eine Weile dauern.",
+        "archive.snap.restoring": "Das Archiv wird wiederhergestellt ...",
+        "archive.snap.restored": "Wiederhergestellt aus {name}: Einträge {entries}, Kopien {copies}.",
+        "archive.snap.backup": "Der vorherige Inhalt liegt im Schnappschuss {backup}.",
+        "archive.snap.failed": "Das hat mit dem Schnappschuss nicht geklappt: {reason}",
         "archive.ranking.label": "Rangliste der Modelle:",
         "archive.ranking.source.lmarena": "LMArena (CC BY 4.0)",
         "archive.ranking.source.epoch": "Epoch AI (CC BY 4.0)",

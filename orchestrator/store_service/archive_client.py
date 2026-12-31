@@ -9,10 +9,10 @@ settings, the level `ditto_archive_security` among them, and its failures are th
 ArchiveError, "knowledge" KnowledgeBaseError, "model_missing" EmbeddingModelNotCached. As DittoArchive.record does,
 record never raises for an archive that cannot be reached or opened: its outcome is "unavailable".
 
-The person's own actions (confirm, unconfirm, delete, undo, accept_expert and those on a variant) carry the channel
-this process is for the person (`actor`: "gui" or "cli", given when the client is made); the service carries them out
-only for the person (else PermissionError, as the answer "not_person") and writes each to the person's record of
-changes first (else RuntimeError, as the answer "no_audit"; nothing changed). DittoArchive.restore has no counterpart
+The person's own actions (confirm, unconfirm, delete, undo, accept_expert, the snapshots and those on a variant) carry
+the channel this process is for the person (`actor`: "gui" or "cli", given when the client is made); the service carries
+them out only for the person (else PermissionError, as the answer "not_person") and writes each to the person's record
+of changes first (else RuntimeError, as the answer "no_audit"; nothing changed). DittoArchive.restore has no counterpart
 here: only the undo of an archive correction uses it, which the service does itself.
 
 Each entry the service answers is read back with ArchiveEntry's own checks; an answer the framework cannot read is a
@@ -175,6 +175,39 @@ class ServiceArchive:
         if refusal:
             raise ArchiveError(refusal)
         return write_markdown(self.entries(kind=""), destination, overview=self.overview())
+
+    # --- snapshots (Core/archive_snapshots.py), in the person's snapshot folder in the service ----------------------
+
+    def snapshots(self) -> List[Any]:
+        """The archive's snapshots, newest first (as DittoArchive.snapshots; the paths are the service's)."""
+        from orchestrator.Core.archive_snapshots import of_archive
+        if self.knowledge.switched_off():
+            from orchestrator.rag.errors import KnowledgeBaseError
+            raise KnowledgeBaseError(say("storesvc.archive_off"))
+        return of_archive(self.knowledge.snapshot_files())
+
+    @staticmethod
+    def _record(kind: Any, raw: Any) -> Any:
+        """A dataclass the service answered as its fields; KnowledgeBaseError when they are not its own."""
+        from orchestrator.rag.errors import KnowledgeBaseError
+        types = {f.name: f.type for f in dataclasses.fields(kind)}
+        if not isinstance(raw, dict) or set(raw) != set(types) or any(type(raw[n]) is not t for n, t in types.items()):
+            raise KnowledgeBaseError(say("storesvc.archive_answer"))
+        return kind(**raw)
+
+    def look_at_snapshot(self, name: str) -> Any:
+        """What the archive's snapshot `name` holds (archive_snapshots.SnapshotLook); nothing is changed."""
+        from orchestrator.Core.archive_snapshots import SnapshotLook
+        return self._record(SnapshotLook, self._request("archive.snapshot_look", name=str(name)).get("look"))
+
+    def create_snapshot(self) -> str:
+        """The person's snapshot of the whole archive; its name."""
+        return str(self._act("archive.snapshot").get("name") or "")
+
+    def restore_snapshot(self, name: str) -> Any:
+        """The person restores the archive from its snapshot `name` (archive_snapshots.ArchiveRestored)."""
+        from orchestrator.Core.archive_snapshots import ArchiveRestored
+        return self._record(ArchiveRestored, self._act("archive.snapshot_restore", name=str(name)).get("restored"))
 
     # --- Ditto's offers ----------------------------------------------------------------------------------------
 

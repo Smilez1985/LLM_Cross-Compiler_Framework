@@ -412,9 +412,10 @@ class ServiceKnowledge:
     def snapshot_files(self) -> List[Any]:
         """Every snapshot, oldest first, as knowledge_snapshots.SnapshotFile (its path is the service's, in the
         person's folder, which the person reads)."""
-        from orchestrator.Core.knowledge_snapshots import SnapshotFile
+        from orchestrator.Core.knowledge_snapshots import HOLDS_KNOWLEDGE, SnapshotFile
         return [SnapshotFile(name=str(f.get("name") or ""), path=Path(str(f.get("path") or "")),
-                             size_bytes=int(f.get("size_bytes") or 0), modified=float(f.get("modified") or 0.0))
+                             size_bytes=int(f.get("size_bytes") or 0), modified=float(f.get("modified") or 0.0),
+                             holds=str(f.get("holds") or HOLDS_KNOWLEDGE))
                 for f in self._request("knowledge.snapshot_files").get("snapshots") or [] if isinstance(f, dict)]
 
     def snapshot_room(self, estimate: Optional[int] = None) -> ServiceSnapshotRoom:
@@ -431,7 +432,8 @@ class ServiceKnowledge:
     def snapshot_space(self) -> List[ServiceSnapshotRoom]:
         """The check knowledge_snapshots.snapshot_space makes before indexing, here as the service makes it: the room
         for a snapshot the size of the largest one (or as the knowledge base estimates it) on the service's own disk."""
-        largest = max((f.size_bytes for f in self.snapshot_files()), default=0)
+        from orchestrator.Core.knowledge_snapshots import HOLDS_KNOWLEDGE
+        largest = max((f.size_bytes for f in self.snapshot_files() if f.holds == HOLDS_KNOWLEDGE), default=0)
         return [self.snapshot_room(largest or None)]
 
     def answering(self) -> bool:

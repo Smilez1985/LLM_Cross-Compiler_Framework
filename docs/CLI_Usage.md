@@ -167,7 +167,7 @@ sign-in commands (`ditto login`, `logout`, `auth`) print errors, warnings and qu
 | `ditto ask` | Ask Ditto one question |
 | `ditto console` | What Ditto and AI apps type and do, as the Ditto console beside the chat shows it; `--follow` keeps printing |
 | `ditto context` | The context window of Ditto's chat model with its source, the token counting, the compactions (`original`, `undo`) and the cloud cache (`cache`) |
-| `ditto archive` | Ditto's archive of what it learned from tool results: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`, `export` as Markdown and the `level` that decides when Ditto confirms by itself |
+| `ditto archive` | Ditto's archive of what it learned from tool results: `list`, `search`, `show`, `confirm`, `unconfirm`, `delete`, `undo`, `export` as Markdown, `snapshot` and `restore` of the whole archive, and the `level` that decides when Ditto confirms by itself |
 | `ditto eval` | Grade Ditto on fixed test cases, or the knowledge-base search |
 | `ditto runtime install/start/status/stop/import/export/prune` | The managed local model server (llama.cpp, built on this machine) for offline mode |
 | `ditto runtime ensure` | Install Ditto's local model server when it is not there, bare metal or in Docker; `--force` switches the mode |
@@ -534,8 +534,9 @@ restore and every knowledge pack import, the knowledge base is saved as a snapsh
 personal folder, so the change can be undone. Before a snapshot is made, its size is estimated: when it does not fit
 on the disk (beside the reserve that always stays free), no snapshot is made and the change does not run either.
 `list` (the default) shows every snapshot, oldest first, with its name, when it was taken, its size, what it is (for
-example "backup of the knowledge base taken before a Deep Ingest") and its full path. It ends with what the snapshots
-use against the free space of that disk, and says when the next snapshot (about the size of the newest) would not fit
+example "backup of the knowledge base taken before a Deep Ingest", or "snapshot of Ditto's archive": those of the
+[archive](#ditto-archive) lie in the same folder) and its full path. It ends with what the snapshots
+use against the free space of that disk, and says when the next snapshot (about the size of the knowledge base's newest) would not fit
 or would leave little space. It deletes nothing. The GUI shows the same list under **Tools > Knowledge Snapshots...**,
 with a check box for each (none ticked).
 
@@ -2009,6 +2010,8 @@ llm-cli ditto archive unconfirm ID [--variant VALUE]
 llm-cli ditto archive delete ID [--variant VALUE] [--yes]
 llm-cli ditto archive undo KEY_OR_ID [--yes]
 llm-cli ditto archive export --to FOLDER [--json]
+llm-cli ditto archive snapshot [--json]
+llm-cli ditto archive restore NAME [--yes] [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
 llm-cli ditto archive answers [on|off] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
@@ -2049,6 +2052,8 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 | `delete ID` | Deletes an entry or a copy after a question (No by default; `--yes` skips it). Nothing else deletes an entry but a newer one replacing it. `--variant VALUE` removes only that variant; the entry stays. |
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
 | `export --to FOLDER` | Writes the archive as Markdown, one file per topic, readable in any editor or in Obsidian (open the folder as a vault): a new folder `ditto-archive-<UTC time>` inside `FOLDER`, an existing folder on this computer, a USB stick or a network share. A topic is the key before its last part (`target:rk3588`), its file `target/rk3588.md` holds each entry with its sentence, status, ground, value, evidence with origins and variants; `index.md` links every topic. The archive itself is only read, an earlier export is never written over, and the copies kept for `undo` are not exported. `--json` prints the folder and the numbers. Exit code 2 when `FOLDER` is not a folder. |
+| `snapshot` | Saves the whole archive, with its confirmations and the copies kept for `undo`, as a snapshot `archive_<time>` beside those of the knowledge base; [`knowledge snapshots`](#knowledge-snapshots) lists, exports and deletes it. Without room on the disk none is made. `--json` prints its name. |
+| `restore NAME` | Puts the whole archive back as the snapshot holds it. It shows what the snapshot holds beside what the archive holds now and asks (No by default; `--yes` skips the question). A damaged snapshot is refused; what the archive holds now is saved as `archive_pre_restore_<time>` first, and without room for it nothing changes. A snapshot made with another embedding model, or in the Markdown vault, is embedded again from its texts. `--json` prints the numbers and the backup and needs `--yes`. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |
 | `answers [on\|off]` | Shows whether proven facts of Ditto's answers enter the archive, or switches it (on by default; the setting `archive_from_answers`; only you change it). |
 | `ranking` | The public ranking of models kept on this computer, which decides whether an expert is stronger than Ditto's model: its source, the date it gives, when it was fetched, its licence and attribution, and its first places. `--fetch SOURCE` fetches one now, on your request only (never in offline mode, never by an AI app): `lmarena` (LMArena's text leaderboard, CC BY 4.0), `epoch` (Epoch AI's Capabilities Index, CC BY 4.0) or `artificial_analysis` (Artificial Analysis' Intelligence Index with your own free key, the secret `artificial_analysis_api_key`; its terms allow no copy beyond your computer). It is kept on this computer only. |
@@ -2071,7 +2076,7 @@ In the GUI: **Ditto > Ditto's Archive...** shows the list with the search box, *
 **Show the copies of replaced entries**; the selected entry appears in full below it; **Confirm**, **Take
 Confirmation Back**, **Delete...** and **Undo Replacement...** (both ask first, No by default), for the variant chosen in
 **Variant of the entry** the buttons **Confirm Variant**, **Take Back** and **Remove Variant...** (asks first),
-**Export as Markdown...** and the **Level** box
+**Export as Markdown...**, **Make Snapshot** and **Restore Snapshot...** (asks first) and the **Level** box
 with **Set Level** do the rest; **Take proven facts from Ditto's answers** is the switch of `answers`; the **Model ranking** box with **Fetch** fetches a ranking and the line below shows the
 one kept.
 

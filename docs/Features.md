@@ -1527,7 +1527,7 @@ with **Undo Replacement...**). Another value beside the manufacturer's no longer
 values that both come from the manufacturer still do, and you decide. The archive window, `llm-cli ditto archive show`
 and `search_knowledge` show each source with its origin, whether the value is the manufacturer's own, and the other
 values kept apart. The origins are worked out again whenever an entry is read, so a new row of the table applies to
-every stored entry. A way to rebuild a fork on the current version follows (see the roadmap).
+every stored entry.
 
 **Export as Markdown...** in the archive window (or `llm-cli ditto archive export --to FOLDER`) writes the archive as
 Markdown, one file per topic, readable in any editor or in Obsidian ([decision](DESIGN.md#decision-round-145)): choose a
@@ -1535,8 +1535,16 @@ folder, and a new folder `ditto-archive-<UTC time>` appears in it with `index.md
 per topic such as `target/rk3588.md`, with each entry's sentence, status, ground, value, evidence with origins and the
 other values kept apart. Open the folder as a vault in Obsidian, or open `index.md` in any editor. It is a copy for
 reading: the archive stays the one store and is not changed, an earlier export is never written over, and the copies
-kept for **Undo Replacement...** are not exported. Importing an export, and snapshots of the archive, follow (see the
-roadmap).
+kept for **Undo Replacement...** are not exported.
+
+**Make Snapshot** in the archive window (or `llm-cli ditto archive snapshot`) saves the whole archive with its
+confirmations and copies in one file beside the knowledge base's snapshots, so **Tools > Knowledge Snapshots...** lists,
+exports and deletes it like them. **Restore Snapshot...** (or `llm-cli ditto archive restore NAME`) puts the whole
+archive back as it was: you choose the snapshot, see its numbers beside what the archive holds now, and are asked (No by
+default). The file is checked first, and what the archive holds is saved as a snapshot before it is replaced. A
+snapshot made with another embedding model, or in the Markdown vault, works too: its texts are embedded again. Only you
+make and restore one, never an AI ([decision](DESIGN.md#decision-round-173)). An export as a signed file for your other
+computer, and its import, follow (see the roadmap).
 
 ### The chat panel
 

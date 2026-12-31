@@ -1676,8 +1676,7 @@ anderer Wert getrennt aufbewahrt, nie verloren (ein Wert, den du bestätigt hatt
 zwei Werte, die beide vom Hersteller kommen, tun es weiter, und du entscheidest. Das Archiv-Fenster,
 `llm-cli ditto archive show` und `search_knowledge` zeigen jede Quelle mit ihrer Herkunft, ob der Wert der eigene des
 Herstellers ist, und die getrennt aufbewahrten anderen Werte. Die Herkünfte werden bei jedem Lesen eines Eintrags neu
-bestimmt, so gilt eine neue Zeile der Tabelle für jeden gespeicherten Eintrag. Ein Weg, einen
-Fork auf der aktuellen Version nachzubauen, folgt (siehe Roadmap).
+bestimmt, so gilt eine neue Zeile der Tabelle für jeden gespeicherten Eintrag.
 
 **Als Markdown exportieren ...** im Archiv-Fenster (oder `llm-cli ditto archive export --to ORDNER`) schreibt das Archiv
 als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian
@@ -1686,8 +1685,17 @@ als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian
 mit Satz, Status, Grundlage, Wert, Belegen mit Herkunft und den getrennt aufbewahrten anderen Werten jedes Eintrags.
 Öffne den Ordner in Obsidian als Vault, oder öffne `index.md` in einem beliebigen Editor. Es ist eine Kopie zum Lesen:
 Das Archiv bleibt der eine Speicher und wird nicht verändert, ein früherer Export wird nie überschrieben, und die für
-**Ersetzung rückgängig ...** aufbewahrten Kopien werden nicht exportiert. Der Import eines Exports und Schnappschüsse
-des Archivs folgen (siehe Roadmap).
+**Ersetzung rückgängig ...** aufbewahrten Kopien werden nicht exportiert.
+
+**Schnappschuss machen** im Archiv-Fenster (oder `llm-cli ditto archive snapshot`) sichert das ganze Archiv mit seinen
+Bestätigungen und Kopien in einer Datei neben den Schnappschüssen der Wissensbasis; so listet, exportiert und löscht ihn
+**Tools > Knowledge Snapshots...** wie diese. **Schnappschuss wiederherstellen ...** (oder
+`llm-cli ditto archive restore NAME`) bringt das ganze Archiv zurück, wie es war: Du wählst den Schnappschuss, siehst
+seine Zahlen neben dem, was das Archiv jetzt enthält, und wirst gefragt (Vorgabe Nein). Zuerst wird die Datei geprüft,
+und der Inhalt des Archivs wird als Schnappschuss gesichert, bevor er ersetzt wird. Auch ein Schnappschuss mit einem
+anderen Embedding-Modell oder aus dem Markdown-Vault geht: Seine Texte werden neu eingebettet. Nur du machst einen und
+stellst einen wieder her, nie eine KI ([Entscheidung](DESIGN_DE.md#decision-round-173)). Ein Export als signierte Datei
+für deinen anderen Rechner und sein Import folgen (siehe Roadmap).
 
 ### Der Chat-Bereich
 

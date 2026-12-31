@@ -29,6 +29,10 @@ default) or exports them.
   by consolidation chain c1-imports; the GUI, the CLI and the index tool share it): the largest snapshot so far or the
   estimate of the knowledge base it is handed (`rag.snapshot_estimate`), whichever is larger, against the free space.
 
+- A snapshot of Ditto's archive (Core/archive_snapshots.py, DESIGN round 173) lies in the same folder and is listed,
+  exported and deleted like the others. The collection in its header says what it holds (`SnapshotFile.holds`), never
+  its name; the size of the knowledge base's next snapshot is estimated from the knowledge base's own.
+
 This module reads the folder only; it never opens the knowledge base itself (no embedding model, no Qdrant):
 `snapshot_space` asks the knowledge base its caller already opened.
 """
@@ -41,6 +45,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from orchestrator.rag.errors import KnowledgeBaseError
+from orchestrator.schemas.archive import ARCHIVE_ALIAS
 from orchestrator.utils.helpers import sha256_file as _sha256
 from orchestrator.utils.next_steps import WithSteps
 from orchestrator.utils.sizes import format_size
@@ -65,17 +70,22 @@ _WHAT = (("pre_ingest_", say("kb.snap.what_ingest")),
          ("pre_codebase_", say("kb.snap.what_docs")),
          ("pre_restore_", say("kb.snap.what_restore")),
          ("pre_pack_", say("kb.snap.what_pack")))
+# The same for a snapshot of Ditto's archive.
+_WHAT_ARCHIVE = (("archive_pre_restore_", say("kb.snap.what_archive_restore")),)
+HOLDS_KNOWLEDGE, HOLDS_ARCHIVE = "knowledge", "archive"
 # What the person can do when a snapshot does not fit (the CLI, the GUI and the AI's refusal say the same).
 FREE_SPACE_STEP = say("kb.room.step", place=say("kb.room.place"), command="llm-cli knowledge snapshots")
 
 
 @dataclass(frozen=True)
 class SnapshotFile:
-    """One snapshot as the person sees it: its name, its full path, its size and when it was taken."""
+    """One snapshot as the person sees it: its name, its full path, its size, when it was taken and
+    what it holds (HOLDS_KNOWLEDGE or HOLDS_ARCHIVE, from its header)."""
     name: str
     path: Path
     size_bytes: int
     modified: float
+    holds: str = HOLDS_KNOWLEDGE
 
     @property
     def file_name(self) -> str:
@@ -83,6 +93,9 @@ class SnapshotFile:
 
     @property
     def what(self) -> str:
+        if self.holds == HOLDS_ARCHIVE:
+            return next((what for prefix, what in _WHAT_ARCHIVE if self.name.startswith(prefix)),
+                        say("kb.snap.what_archive"))
         return next((what for prefix, what in _WHAT if self.name.startswith(prefix)), say("kb.snap.what"))
 
     @property
@@ -107,6 +120,28 @@ def snapshot_files(folder: Path) -> List[Path]:
     return [path for _, _, path in sorted(stamped)]
 
 
+def _header(path: Path) -> Dict[str, Any]:
+    """The header of a snapshot file, {} when it cannot be read."""
+    import gzip
+    import json
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            header = json.loads(f.readline(HEADER_MAX) or "{}")
+    except (OSError, ValueError, EOFError):
+        return {}
+    return header if isinstance(header, dict) else {}
+
+
+HEADER_MAX = 64 * 1024   # characters of a snapshot's first line that are read (the real ones have a few hundred)
+
+
+def snapshot_holds(path: Path) -> str:
+    """What a snapshot file holds, by the collection its header names (HOLDS_KNOWLEDGE for an older one that names
+    none)."""
+    collection = str(_header(Path(path)).get("collection") or "")
+    return HOLDS_ARCHIVE if collection.split("__", 1)[0] == ARCHIVE_ALIAS else HOLDS_KNOWLEDGE
+
+
 def list_snapshots(folder: Path) -> List[SnapshotFile]:
     """Every snapshot in `folder`, oldest first, with its size and time."""
     out = []
@@ -116,7 +151,7 @@ def list_snapshots(folder: Path) -> List[SnapshotFile]:
         except OSError:
             continue
         out.append(SnapshotFile(name=path.name[:-len(SUFFIX)], path=path, size_bytes=int(info.st_size),
-                                modified=float(info.st_mtime)))
+                                modified=float(info.st_mtime), holds=snapshot_holds(path)))
     return out
 
 
@@ -161,25 +196,32 @@ class SnapshotRoom:
 
 
 class SnapshotNoRoom(WithSteps, KnowledgeBaseError):
-    """The snapshot taken before a change does not fit on the disk: no snapshot was made and the change does not run
-    (there is no "continue anyway"). Blocker `snapshot_no_room`; the message names no path."""
+    """The snapshot taken before a change (`what`; "" for one the person asked for) does not fit on the disk: no
+    snapshot was made and the change does not run (there is no "continue anyway"). Blocker `snapshot_no_room`; the
+    message names no path."""
     blocker = "snapshot_no_room"
 
     def __init__(self, room: SnapshotRoom, what: str = say("kb.room.change")):
         self.room = room
         self.next = FREE_SPACE_STEP
-        super().__init__(say("kb.room.none", what=what, room=room.sentence(), step=FREE_SPACE_STEP))
+        super().__init__(say("kb.room.none", what=what, room=room.sentence(), step=FREE_SPACE_STEP) if what else
+                         say("kb.room.none_asked", room=room.sentence(), step=FREE_SPACE_STEP))
 
 
 def folder_bytes(folder: Path) -> int:
     return sum(s.size_bytes for s in list_snapshots(Path(folder)))
 
 
+def newest_knowledge_size(snapshots: Iterable[SnapshotFile]) -> int:
+    """The size of the newest snapshot of the knowledge base among `snapshots`, listed oldest first (0 without one)."""
+    sizes = [s.size_bytes for s in snapshots if s.holds == HOLDS_KNOWLEDGE]
+    return sizes[-1] if sizes else 0
+
+
 def newest_size(folder: Path) -> int:
-    """The size of the newest snapshot (0 without one): the estimate of the next one when the knowledge base itself is
-    not opened (the doctor, a check before a question)."""
-    snapshots = list_snapshots(Path(folder))
-    return snapshots[-1].size_bytes if snapshots else 0
+    """The size of the newest snapshot of the knowledge base (0 without one): the estimate of the next one when the
+    knowledge base itself is not opened (the doctor, a check before a question)."""
+    return newest_knowledge_size(list_snapshots(Path(folder)))
 
 
 def _disk_usage(path: str):
@@ -376,14 +418,7 @@ PRIVATE_EXPORT_NOTE = ("This snapshot holds {n} excerpt(s) of private pages (you
 def private_in_snapshot(path: Path) -> int:
     """How many private excerpts a snapshot file says it holds (the `private` count of its header; 0 for a snapshot
     made before the count existed or one that cannot be read)."""
-    import gzip
-    import json
-    try:
-        with gzip.open(path, "rt", encoding="utf-8") as f:
-            header = json.loads(f.readline() or "{}")
-    except (OSError, ValueError, EOFError):
-        return 0
-    count = header.get("private") if isinstance(header, dict) else 0
+    count = _header(Path(path)).get("private", 0)
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
 
 
@@ -553,7 +588,7 @@ def snapshot_space(rag, disk_usage=None) -> List:
         return list(rag.snapshot_space())
     from orchestrator.Core.disk_plan import DiskNeed, check_disk
     folder = Path(rag.snapshot_dir)
-    largest = max((files_size([p]) for p in folder.glob("*.jsonl.gz")), default=0) if folder.is_dir() else 0
+    largest = max((s.size_bytes for s in list_snapshots(folder) if s.holds == HOLDS_KNOWLEDGE), default=0)
     estimate = getattr(rag, "snapshot_estimate", None)
     try:
         held = int(estimate()) if callable(estimate) else None
@@ -565,8 +600,9 @@ def snapshot_space(rag, disk_usage=None) -> List:
     return check_disk([DiskNeed("knowledge snapshots", folder, max(largest, held), "snapshot taken first")],
                       disk_usage=disk_usage)
 
-__all__ = ["DISK_LINE", "ExportedSnapshot", "FOLDER", "FREE_SPACE_STEP", "KEEPING_NOTE", "NEXT_DOES_NOT_FIT",
+__all__ = ["DISK_LINE", "ExportedSnapshot", "FOLDER", "FREE_SPACE_STEP", "HOLDS_ARCHIVE",
+           "HOLDS_KNOWLEDGE", "KEEPING_NOTE", "NEXT_DOES_NOT_FIT",
            "NEXT_TIGHT", "SUFFIX", "SnapshotDeletion", "SnapshotDisk", "SnapshotFile", "SnapshotNoRoom", "SnapshotRoom",
            "delete_snapshots", "export_snapshots", "files_size", "folder_bytes", "folder_size", "list_snapshots",
-           "newest_size", "require_room", "room_before", "snapshot_disk", "snapshot_files", "snapshot_folder", "snapshot_plan",
-           "snapshot_room", "snapshot_space"]
+           "newest_knowledge_size", "newest_size", "require_room", "room_before", "snapshot_disk", "snapshot_files",
+           "snapshot_folder", "snapshot_holds", "snapshot_plan", "snapshot_room", "snapshot_space"]

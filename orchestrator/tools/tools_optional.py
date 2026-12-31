@@ -193,7 +193,8 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
         return rag
 
     def prepare_restore(inp: RestoreSnapshotIn, ctx: ToolContext) -> CallFacts:
-        from orchestrator.Core.knowledge_snapshots import SnapshotNoRoom, newest_size, snapshot_room
+        from orchestrator.Core.knowledge_snapshots import (SnapshotNoRoom, newest_knowledge_size, newest_size,
+                                                               snapshot_room)
         rag = knowledge_base()
         names = rag.list_snapshots()
         if inp.snapshot not in names:
@@ -202,9 +203,9 @@ def register_optional_tools(registry: ToolRegistry, framework, jobs) -> ToolRegi
         from orchestrator.store_service.switch_over import in_service
         if in_service(rag):
             # the knowledge base is in llmcf-store: the service measures its own snapshots and its own disk
-            files = {f.name: f.size_bytes for f in rag.snapshot_files()}
-            size = int(files.get(inp.snapshot, 0))
-            room: Any = rag.snapshot_room(max(max(files.values(), default=0), size))
+            files = rag.snapshot_files()
+            size = next((int(f.size_bytes) for f in files if f.name == inp.snapshot), 0)
+            room: Any = rag.snapshot_room(max(newest_knowledge_size(files), size))
             free_after, reserve = room.after, room.reserve
         else:
             path = rag.snapshot_dir / f"{inp.snapshot}.jsonl.gz"

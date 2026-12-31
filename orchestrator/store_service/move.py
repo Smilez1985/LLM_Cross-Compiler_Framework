@@ -623,7 +623,8 @@ def _prepare_finish(host: Any, person: Any, request: Dict[str, Any],
                                                    "the move into llmcf-store")
             except SnapshotNoRoom as e:
                 raise MoveFailed(say("storesvc.move.written_only", why=said_of(e))) from None
-            if not snapshot and sum(len(v) for v in points.values()):
+            # an empty knowledge base has no snapshot to make, whatever the archive holds
+            if not snapshot and manager.chunk_count():
                 raise MoveFailed(say("storesvc.move.no_first_snapshot", why=manager.last_error or 'see its log'))
             marker = {"moved_at": datetime.now().isoformat(timespec="seconds"), "store": store, "model": model,
                       "points": {alias: len(items) for alias, items in points.items()}, "checked": checked,
@@ -740,6 +741,7 @@ def _recompute_snapshot(manager: Any, header: Dict[str, Any], items: List[Dict[s
         raise MoveFailed(say("storesvc.move.other_model", name=target.name, made=header.get('embedding_model'),
                              used=embedder.model_id))
     _, _, dim, store_format = _service_side(manager)
+    alias = str(header.get("collection") or COLLECTION_NAME).split("__", 1)[0]   # the knowledge base or the archive
     tmp = target.with_name(target.name + ".tmp")
     with gzip.open(tmp, "wt", encoding="utf-8") as f:
         f.write(json.dumps({"format": SNAPSHOT_FORMAT, "version": SNAPSHOT_VERSION, "store": store_format,
@@ -748,7 +750,7 @@ def _recompute_snapshot(manager: Any, header: Dict[str, Any], items: List[Dict[s
                             "vectors": "llmcf-store"}) + "\n")
         for start in range(0, len(items), EMBED_BATCH):
             batch = items[start:start + EMBED_BATCH]
-            texts = [passage_of(COLLECTION_NAME, dict(item.get("payload") or {})) for item in batch]
+            texts = [passage_of(alias, dict(item.get("payload") or {})) for item in batch]
             dense = check_vectors(embedder.embed_passages(texts), len(texts), embedder.dim, embedder.model_id)
             keyword = list(sparse.embed_passages(texts))
             for item, vector, words in zip(batch, dense, keyword):

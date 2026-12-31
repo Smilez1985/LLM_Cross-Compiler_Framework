@@ -37,7 +37,7 @@ Requests (each answers for the caller only; protocol.py, channel.py):
 - `knowledge.correction_archive_plan` {entry_id, action, value, sentence, sources, ground}: the checked proposal for
   one entry of Ditto's archive (action delete or correct), {plan: {entry, action, value, sentence, sources, ground}}
   with the entry as it is now; the error `correction` says why it cannot be carried out.
-- `knowledge.snapshot_files`: every snapshot, oldest first, {name, file_name, path, size_bytes, modified}
+- `knowledge.snapshot_files`: every snapshot, oldest first, {name, file_name, path, size_bytes, modified, holds}
   (Core/knowledge_snapshots.list_snapshots of the person's snapshot folder in the service).
 - `knowledge.snapshot_room` {estimate}: the room on the disk for the next snapshot (of `estimate` bytes, or as the
   knowledge base estimates it): {estimate, folder_bytes, verdict, free, sentence, line, warning}.
@@ -535,7 +535,7 @@ class KnowledgeHost:
         if op == "knowledge.snapshot_files":
             from orchestrator.Core.knowledge_snapshots import list_snapshots
             return {"snapshots": [{"name": f.name, "file_name": f.file_name, "path": str(f.path),
-                                   "size_bytes": f.size_bytes, "modified": f.modified}
+                                   "size_bytes": f.size_bytes, "modified": f.modified, "holds": f.holds}
                                   for f in list_snapshots(Path(manager.snapshot_dir))]}
         if op == "knowledge.snapshot_room":
             return {"room": _room(manager, request)}

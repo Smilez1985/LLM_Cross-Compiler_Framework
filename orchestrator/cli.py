@@ -6285,8 +6285,8 @@ def _archive_show_line(archive: Any) -> str:
 @click.pass_context
 def ditto_archive(click_ctx):
     """What Ditto learned from tool results (a build that passed its functional test, a manufacturer's own page): list,
-    search, confirm, withdraw, delete, undo and export as Markdown, and the level that decides when Ditto confirms by
-    itself"""
+    search, confirm, withdraw, delete, undo, export as Markdown, save and restore as a snapshot, and the level that
+    decides when Ditto confirms by itself"""
     if click_ctx.invoked_subcommand is None:
         click_ctx.invoke(ditto_archive_list, status=None, copies=False, as_json=False)
 
@@ -6597,6 +6597,55 @@ def ditto_archive_export(ctx: FrameworkContext, destination: Path, as_json: bool
     if done.copies_left_out:
         console.print(f"{done.copies_left_out} cop{'y' if done.copies_left_out == 1 else 'ies'} kept for undoing a "
                       "replacement {} not exported.".format('is' if done.copies_left_out == 1 else 'are'))
+
+
+@ditto_archive.command('snapshot')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def ditto_archive_snapshot(ctx: FrameworkContext, as_json: bool):
+    """Save the whole archive as a snapshot, beside those of the knowledge base ('llm-cli knowledge snapshots' lists,
+    exports and deletes it)"""
+    archive = _archive(ctx)
+    name = _archive_run(archive.create_snapshot)
+    if as_json:
+        click.echo(json.dumps({"snapshot": name}, indent=2))
+        return
+    console.print(f"[green]Snapshot made: {escape(name)}[/green]")
+    console.print("'llm-cli knowledge snapshots' lists it; 'llm-cli ditto archive restore NAME' puts it back.")
+
+
+@ditto_archive.command('restore')
+@click.argument('name')
+@click.option('--yes', is_flag=True, help='Do not ask')
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output (needs --yes)')
+@pass_context
+def ditto_archive_restore(ctx: FrameworkContext, name: str, yes: bool, as_json: bool):
+    """Put the whole archive back as the snapshot NAME holds it, after you saw what it holds; what the archive holds now
+    is saved as a snapshot first"""
+    if as_json and not yes:
+        raise click.UsageError("--json needs --yes: a question would stand in the machine output.")
+    archive = _archive(ctx)
+    look = _archive_run(lambda: archive.look_at_snapshot(name))
+    if not yes:
+        now = _archive_run(archive.overview)
+        made = f", made with {look.model}" if look.model else ", made in the Markdown vault"
+        console.print(escape(_printable(f"{look.name}: taken {look.taken}{made}")))
+        console.print(f"In the snapshot: entries {look.entries}, confirmed {look.confirmed}, copies {look.copies}")
+        console.print(f"In the archive now: entries {now['entries']}, confirmed {now['confirmed']}, "
+                      f"copies {now['copies']}")
+        if look.embeds_again:
+            console.print("Every text is embedded again with the embedding model in use; this can take a while.")
+        if not click.confirm("Replace the whole archive with the snapshot?", default=False):
+            console.print("Nothing was changed.")
+            return
+    done = _archive_run(lambda: archive.restore_snapshot(name))
+    if as_json:
+        click.echo(json.dumps({"snapshot": done.name, "backup": done.backup or None, "entries": done.entries,
+                               "copies": done.copies}, indent=2, sort_keys=True))
+        return
+    console.print(f"[green]Restored from {escape(done.name)}: entries {done.entries}, copies {done.copies}[/green]")
+    if done.backup:
+        console.print(f"What the archive held before is in the snapshot {escape(done.backup)}.")
 
 
 @ditto_archive.command('level')
@@ -8497,7 +8546,8 @@ SERVICE_OLD_COPY = ("Your knowledge base is kept in the store service llmcf-stor
 def knowledge_snapshots_list(ctx: FrameworkContext):
     """Every snapshot with its full path, file name, size and what it is; nothing is deleted"""
     from orchestrator.Core.deletion import size_text
-    from orchestrator.Core.knowledge_snapshots import KEEPING_NOTE, list_snapshots, snapshot_folder
+    from orchestrator.Core.knowledge_snapshots import (KEEPING_NOTE, list_snapshots, newest_knowledge_size,
+                                                       snapshot_folder)
     from orchestrator.rag.errors import KnowledgeBaseError
     ctx.require_framework()
     folder = snapshot_folder(ctx.manager.config.user_state_dir)
@@ -8523,7 +8573,7 @@ def knowledge_snapshots_list(ctx: FrameworkContext):
     for s in snapshots:
         table.add_row(escape(s.name), s.taken, size_text(s.size_bytes), escape(s.what), escape(str(s.path)))
     console.print(table)
-    _print_snapshot_disk(ctx, total, service, snapshots[-1].size_bytes)
+    _print_snapshot_disk(ctx, total, service, newest_knowledge_size(snapshots))
     console.print(escape(KEEPING_NOTE))
     if service is not None:
         _print_old_snapshots(ctx)
@@ -8669,7 +8719,7 @@ def _move_old_snapshot_cli(ctx: FrameworkContext, name: str, way: str) -> bool:
         console.print(f"[red]Not moved: {escape(name)}: {escape(str(e))}[/red]")
         return False
     console.print(f"[green]Moved into llmcf-store: {escape(name)} as {escape(str(moved.get('moved_as') or name))} "
-                  f"({int(moved.get('points') or 0)} excerpt(s)). It stays in your own folder until you delete it "
+                  f"({int(moved.get('points') or 0)} stored text(s)). It stays in your own folder until you delete it "
                   "('llm-cli knowledge snapshots delete-old').[/green]")
     return True
 

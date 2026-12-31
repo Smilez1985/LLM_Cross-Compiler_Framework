@@ -36,6 +36,8 @@ knowledge base has. Everyone who uses the harness may read it; only the person c
   read into the knowledge base (`states`, Core/upstream_pages.py), looked up again with every write.
 - Phase 2, part 3, step 3d: a variant that comes from a fork carries how the fork differs from its upstream
   (`differences`, Core/upstream_forks.py), looked up the same way.
+- Phase 2, part 5: a snapshot holds the whole archive with its copies (Core/archive_snapshots.py); the person makes one
+  and restores one (`create_snapshot`, `restore_snapshot`), and what a restore replaces is saved as one first.
 - Ditto confirms an entry only when enough independent sources (different registrable domains) say the same: 3, 5 or 7
   by the person's level `ditto_archive_security`. A manufacturer's page or a passed test lets an entry in and never
   confirms it alone.
@@ -50,9 +52,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
-from orchestrator.Core import archive_variants, upstream_forks
+from orchestrator.Core import archive_snapshots, archive_variants, upstream_forks
 from orchestrator.Core.archive_markdown import MarkdownExport, write_markdown
 from orchestrator.Core.archive_origins import Origins, github_repository, taken_states
+from orchestrator.Core.knowledge_snapshots import list_snapshots
 from orchestrator.rag.embeddings import check_vectors
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.archive import (
@@ -63,7 +66,7 @@ from orchestrator.security import personal_data, secret_patterns
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils import archive_sources
 from orchestrator.utils.logging import get_logger
-from orchestrator.utils.said import say
+from orchestrator.utils.said import redacted, said_of, say
 
 ENTRY_NAMESPACE = uuid.UUID("5d6c3c43-9a0e-4a52-9a43-5f0f5c6f1d77")
 # Which ground wins when the same sentence arrives with another one (the strongest stays the entry's ground).
@@ -696,6 +699,86 @@ class DittoArchive:
         return {"entries": len(entries), "confirmed": sum(1 for e in entries if e.status == "confirmed"),
                 "copies": len(everything) - len(entries), "level": self.level(), "needed": self.needed(),
                 "dropped": self.dropped, "last_drop": self.last_drop}
+
+    # --- snapshots (Core/archive_snapshots.py): only the person makes and restores them ------------------------------
+
+    def snapshots(self) -> List[Any]:
+        """The archive's snapshots (knowledge_snapshots.SnapshotFile), newest first."""
+        return archive_snapshots.of_archive(list_snapshots(self._rag().snapshot_dir))
+
+    def _save(self, rag: Any, name: str, before: str) -> str:
+        made = rag.create_snapshot(name, before, alias=ARCHIVE_ALIAS)
+        if not made:
+            raise ArchiveError(say("kb.arch.snap_failed", why=getattr(rag, "last_error", "") or say("kb.see_log")))
+        return str(made)
+
+    def create_snapshot(self) -> str:
+        """The person's snapshot of the whole archive; its name. ArchiveError while the archive is empty, SnapshotNoRoom
+        when it does not fit on the disk."""
+        rag = self._rag()
+
+        def make(store: Any) -> str:
+            if not store.count():
+                raise ArchiveError(say("kb.arch.snap_empty"))
+            return self._save(rag, archive_snapshots.new_name(), "")
+        return self._run(make)
+
+    def _snapshot_entries(self, name: str) -> Tuple[Any, Dict[str, Any], archive_snapshots.Points, List[ArchiveEntry]]:
+        """The archive's snapshot `name`, checked completely: each point is a copy or an entry under its key's id."""
+        from orchestrator.rag.store import StoredRecord
+        found = archive_snapshots.find(self._rag().snapshot_dir, name)
+        header, points = archive_snapshots.read(found.path)
+        entries = []
+        for point_id, payload in points:
+            try:
+                entry = self._entry(StoredRecord(point_id, payload))
+            except ValueError:   # a field ArchiveEntry does not take
+                entry = None
+            if entry is None or not valid_key(entry.key) or not entry.text or not is_id(point_id) or (
+                    entry.kind == "entry" and point_id != entry_id(entry.key)):
+                raise ArchiveError(say("kb.snap.point", name=found.file_name))
+            entries.append(entry)
+        return found, header, points, entries
+
+    def look_at_snapshot(self, name: str) -> archive_snapshots.SnapshotLook:
+        """What the archive's snapshot `name` holds; nothing is changed."""
+        found, header, _points, everything = self._snapshot_entries(name)
+        entries = [e for e in everything if e.kind == "entry"]
+        again = self._run(lambda store: archive_snapshots.embeds_again(header, store))
+        return archive_snapshots.SnapshotLook(
+            name=found.name, taken=found.taken, size_bytes=found.size_bytes, entries=len(entries),
+            confirmed=sum(1 for e in entries if e.status == "confirmed"), copies=len(everything) - len(entries),
+            model="" if header.get("store") == "vault" else str(header.get("embedding_model") or ""),
+            embeds_again=again)
+
+    def restore_snapshot(self, name: str) -> archive_snapshots.ArchiveRestored:
+        """The person puts the whole archive back as the snapshot holds it, copies included. The snapshot is checked and
+        what the archive holds now is saved (`archive_pre_restore_<time>`) before anything changes; SnapshotNoRoom when
+        that does not fit, and nothing changes."""
+        found, header, points, everything = self._snapshot_entries(name)
+        rag = self._rag()
+
+        def put_back(store: Any) -> Tuple[str, bool]:
+            again = archive_snapshots.embeds_again(header, store)
+            backup = self._save(rag, archive_snapshots.new_name(archive_snapshots.BEFORE_RESTORE),
+                                say("kb.room.restore")) if store.count() else ""
+            try:
+                if again:
+                    archive_snapshots.refill(rag, store, points, self._passage)
+                else:
+                    store.restore_file(found.path)
+            except EmbeddingModelNotCached:   # nothing was removed yet
+                raise
+            except Exception as e:
+                why = redacted(said_of(e))
+                raise ArchiveError(say("kb.arch.snap_broke", name=name, why=why, backup=backup) if backup else
+                                   say("kb.arch.snap_broke_empty", name=name, why=why)) from e
+            return backup, again
+        backup, again = self._run(put_back)
+        entries = sum(1 for e in everything if e.kind == "entry")
+        self.logger.warning(f"Ditto's archive was restored from the snapshot {found.name} ({len(everything)} texts; "
+                            f"backup {backup or 'not needed'}).")
+        return archive_snapshots.ArchiveRestored(found.name, backup, entries, len(everything) - entries, again)
 
     # --- the person's own actions (no tool of an AI calls these) --------------------------------------------------------
 

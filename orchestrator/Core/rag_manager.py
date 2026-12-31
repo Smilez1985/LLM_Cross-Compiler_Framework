@@ -27,8 +27,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 from urllib.parse import urlparse
 
-from orchestrator.Core.knowledge_snapshots import (SUFFIX, SnapshotNoRoom, delete_snapshots,
-                                                   require_room, snapshot_files, snapshot_plan, snapshot_room)
+from orchestrator.Core.knowledge_snapshots import (HOLDS_KNOWLEDGE, SUFFIX, SnapshotNoRoom, delete_snapshots,
+                                                   list_snapshots, require_room, snapshot_holds, snapshot_plan,
+                                                   snapshot_room)
 from orchestrator.rag import licences, requirements
 from orchestrator.rag.corrections import (CORRECTION_FIELD, CORRECTION_NOTE_FIELD, corrected_text, correction_of,
                                           note as correction_note)
@@ -1521,15 +1522,17 @@ class RAGManager:
 
     # --- SNAPSHOT & ROLLBACK ---
 
-    def create_snapshot(self, name: Optional[str] = None, before: str = "the change") -> Optional[str]:
-        """Saves the active collection (vectors included) to a file; returns its name, None if empty or failed.
+    def create_snapshot(self, name: Optional[str] = None, before: str = "the change",
+                        alias: str = COLLECTION_NAME) -> Optional[str]:
+        """Saves the active collection of `alias` (the knowledge base, or Ditto's archive), vectors included, to a file;
+        returns its name, None if empty or failed.
         No snapshot is ever deleted here, on any channel, and there is no limit (DESIGN round 6: as many as
         the disk holds); the person deletes or exports them, with the full list (`llm-cli knowledge snapshots`).
         Its size is estimated first (eighth round, answer 2): when it does not fit on the disk, SnapshotNoRoom (the
         caller does not make its change either, there is no "continue anyway"); when it fits but leaves little free
         space, last_snapshot_room says so (verdict tight) and the snapshot is made. `before`: the change it backs up,
-        as the refusal names it. A name that is taken (two snapshots in one second) gets "-2", "-3": an earlier
-        snapshot is never written over."""
+        as the refusal names it ("" for one the person asked for). A name that is taken (two snapshots in one second)
+        gets "-2", "-3": an earlier snapshot is never written over."""
         name = sanitize_filename(name or f"snapshot_{datetime.now().strftime('%Y%m%d_%H%M%S')}") or "snapshot"
         base, n = name, 1
         while os.path.lexists(self.snapshot_dir / f"{name}{SUFFIX}"):
@@ -1549,7 +1552,7 @@ class RAGManager:
             return store.export_file(path)
 
         try:
-            count = self._with_store(export)
+            count = self._with_store(export, alias)
         except SnapshotNoRoom as e:
             self.logger.warning(str(e))
             raise
@@ -1558,7 +1561,7 @@ class RAGManager:
             return None
         if not count:
             return None
-        self.logger.info(f"Knowledge base snapshot {name}: {count} chunks.")
+        self.logger.info(f"Snapshot {name} of {alias}: {count} chunks.")
         return name
 
     def snapshot_room(self, estimate: Optional[int] = None):
@@ -1573,9 +1576,6 @@ class RAGManager:
         cannot be read."""
         return int(self._with_store(lambda store: store.export_estimate()) or 0)
 
-    def _snapshot_files(self) -> List[Path]:
-        return snapshot_files(self.snapshot_dir)
-
     def snapshot_plan(self, names=None):
         """The deletion plan of the snapshots `names` (default: all of them, for the person's multiple choice)."""
         return snapshot_plan(self.snapshot_dir, names)
@@ -1587,7 +1587,9 @@ class RAGManager:
         return delete_snapshots(self.snapshot_dir, accepted, trash=trash, audit=audit)
 
     def list_snapshots(self) -> List[str]:
-        return [p.name[:-len(".jsonl.gz")] for p in self._snapshot_files()]
+        """The names of the knowledge base's own snapshots, oldest first (what the tools of an AI see and restore);
+        those of Ditto's archive are the person's alone (knowledge_snapshots.list_snapshots lists both)."""
+        return [s.name for s in list_snapshots(self.snapshot_dir) if s.holds == HOLDS_KNOWLEDGE]
 
     def restore_snapshot(self, snapshot_name: str, backup: Optional[str] = None,
                          proceed: Optional[Callable[[], bool]] = None) -> bool:
@@ -1602,6 +1604,9 @@ class RAGManager:
         if not path.is_file():
             self.logger.error(f"Snapshot {snapshot_name} not found.")
             self.last_restore_problem = say("kb.restore.none")
+            return False
+        if snapshot_holds(path) != HOLDS_KNOWLEDGE:
+            self.last_restore_problem = say("kb.restore.archive")
             return False
         try:
             current = self._with_store(lambda store: store.count())

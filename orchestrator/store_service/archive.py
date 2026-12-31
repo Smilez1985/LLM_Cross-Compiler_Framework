@@ -54,6 +54,9 @@ error `no_audit` when it cannot be, and nothing changes), and its outcome after:
 - `archive.delete` {id, actor}: the person deletes an entry or a copy, {deleted} (false when it was not there).
 - `archive.variant` {id, value, action, actor}: the person confirms a variant of an entry (`confirm`), takes that back
   (`unconfirm`) or removes the variant (`delete`), {entry}.
+- `archive.snapshot` {actor}: a snapshot of the whole archive in the person's snapshot folder in the service, {name}.
+- `archive.snapshot_restore` {name, actor}: the archive as its snapshot `name` holds it, after a snapshot of what it
+  holds now, {restored}: archive_snapshots.ArchiveRestored. Both answer `snapshot_no_room` when a snapshot does not fit.
 - `archive.undo` {key, actor}: the newest replacement of the key is undone (the person's confirmed text comes back,
   the newer one becomes the copy), {entry}.
 - `archive.accept_expert` {id, sources, value, text, actor}: the person accepts the expert's verdict on an entry
@@ -67,6 +70,7 @@ An entry travels as ArchiveEntry.model_dump(mode="json"); the person's process r
 checks (archive_client.py). The failure `archive` is DittoArchive's ArchiveError with its own text.
 """
 
+import dataclasses
 import math
 from typing import Any, Callable, Dict, List, Tuple
 
@@ -75,9 +79,9 @@ from orchestrator.store_service.knowledge import (MAX_LIMIT, MAX_SOURCE, BadRequ
                                                   _number, _text)
 
 READ_OPS = ("archive.overview", "archive.entries", "archive.get", "archive.read_keys", "archive.resolve_id",
-            "archive.copies", "archive.search", "archive.export_check")
+            "archive.copies", "archive.search", "archive.export_check", "archive.snapshot_look")
 PERSON_OPS = ("archive.confirm", "archive.unconfirm", "archive.delete", "archive.undo", "archive.accept_expert",
-              "archive.variant")
+              "archive.variant", "archive.snapshot", "archive.snapshot_restore")
 OFFER_OPS = ("archive.record", "archive.describe")
 WRITE_OPS = OFFER_OPS + PERSON_OPS
 OPS = READ_OPS + WRITE_OPS
@@ -150,6 +154,8 @@ def serve(op: str, archive: Any, request: Dict[str, Any]) -> Dict[str, Any]:
                           "score": float(h.score) if math.isfinite(float(h.score)) else 0.0} for h in hits]}
     if op == "archive.export_check":
         return protocol.why(archive.export_refusal(), "refusal")
+    if op == "archive.snapshot_look":
+        return {"look": dataclasses.asdict(archive.look_at_snapshot(_text(request, "name", limit=200)))}
     raise BadRequest(f"the archive knows no request {op[:40]!r}")
 
 
@@ -249,6 +255,17 @@ def _person_action(archive: Any, op: str, request: Dict[str, Any],
 
         def act() -> Dict[str, Any]:
             return {"entry": entry_fields(archive.undo(key))}
+    elif op == "archive.snapshot":
+        def act() -> Dict[str, Any]:
+            made = str(archive.create_snapshot())
+            return {"name": made, "note": made}
+    elif op == "archive.snapshot_restore":
+        name = _text(request, "name", limit=200)
+        arguments["name"] = name
+
+        def act() -> Dict[str, Any]:
+            done = archive.restore_snapshot(name)
+            return {"restored": dataclasses.asdict(done), "note": f"backup {done.backup or 'not needed'}"}
     else:
         entry = _id(request)
         arguments["id"] = entry
@@ -285,6 +302,8 @@ def _person_action(archive: Any, op: str, request: Dict[str, Any],
     what = {"archive.confirm": "Confirming an archive entry", "archive.unconfirm": "Taking a confirmation back",
             "archive.delete": "Deleting an archive entry", "archive.undo": "Undoing a replacement in the archive",
             "archive.accept_expert": "Accepting the expert's verdict",
+            "archive.snapshot": "Making a snapshot of the archive",
+            "archive.snapshot_restore": "Restoring a snapshot of the archive",
             "archive.variant": "Changing a variant in the archive"}[op]
 
     def run() -> Dict[str, Any]:

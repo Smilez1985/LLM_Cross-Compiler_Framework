@@ -113,6 +113,7 @@ TEXTS = {
         "kb.snap.sparse": "{name} contains a broken keyword vector.",
         "kb.snap.model": "{name} was made with {there}, the active model is {model}.",
         "kb.snap.point": "{name} contains a broken point.",
+        "kb.snap.collection": "{name} holds the collection {there}, not {here}.",
         "kb.url.form": "qdrant_url must be an http(s) URL such as https://qdrant.example:6333.",
         "kb.url.credentials":
             "qdrant_url must not contain credentials; store the API key as the secret 'qdrant_api_key'.",
@@ -203,6 +204,14 @@ TEXTS = {
         "kb.arch.invalid": "The entry to restore is not a valid archive entry; nothing changed.",
         "kb.arch.no_variant": "The entry {entry} has no variant with the value {value}.",
         "kb.arch.no_undo": "There is nothing to undo for {entry}.",
+        "kb.arch.snap_none": "There is no snapshot {name}.",
+        "kb.arch.snap_other": "{name} is a snapshot of the knowledge base, not of Ditto's archive.",
+        "kb.arch.snap_empty": "The archive is empty; there is nothing to save.",
+        "kb.arch.snap_failed": "The snapshot of the archive could not be made ({why}); nothing was changed.",
+        "kb.arch.snap_broke": (
+            "The snapshot {name} could not be put back: {why}. What the archive held before is in the snapshot "
+            "{backup}."),
+        "kb.arch.snap_broke_empty": "The snapshot {name} could not be put back: {why}. The archive was empty before.",
         "kb.arch.source": "A corrected value needs at least one public https source; nothing changed.",
         "kb.del.whole_list":
             "Nothing is deleted without the person's yes to the full list in the framework's own window.",
@@ -248,6 +257,7 @@ TEXTS = {
             "Free disk space and try again."),
         "kb.see_log": "see the log",
         "kb.restore.none": "the snapshot does not exist",
+        "kb.restore.archive": "it is a snapshot of Ditto's archive, not of the knowledge base",
         "kb.restore.unread": "the knowledge base could not be read",
         "kb.restore.backup": "the backup of the current knowledge base could not be written",
         "kb.restore.cancelled": "cancelled before the knowledge base was replaced",
@@ -300,6 +310,8 @@ TEXTS = {
         "kb.snap.what_restore": "backup of the knowledge base taken before an earlier snapshot was restored",
         "kb.snap.what_pack": "backup of the knowledge base taken before a knowledge pack was imported",
         "kb.snap.what": "snapshot of the knowledge base",
+        "kb.snap.what_archive": "snapshot of Ditto's archive",
+        "kb.snap.what_archive_restore": "backup of Ditto's archive taken before an earlier snapshot of it was restored",
         "kb.room.estimate": "the snapshot needs about {need} (estimate)",
         "kb.room.free": "{free} free on that disk",
         "kb.room.trash": "{free}, {size} of it in the trash",
@@ -313,6 +325,7 @@ TEXTS = {
         "kb.room.none": (
             "Not enough disk space for the knowledge snapshot taken before {what}: {room}. No snapshot was made "
             "and nothing was changed. {step}"),
+        "kb.room.none_asked": "Not enough disk space for the snapshot: {room}. No snapshot was made. {step}",
         "kb.room.place": "{path:act_knowledge_snapshots}",
         "kb.room.step": (
             "Free space first: delete or export the knowledge snapshots you no longer need ({place} in the GUI, or "
@@ -472,6 +485,7 @@ TEXTS = {
         "kb.snap.sparse": "{name} enthält einen kaputten Stichwortvektor.",
         "kb.snap.model": "{name} wurde mit {there} erzeugt, das aktive Modell ist {model}.",
         "kb.snap.point": "{name} enthält einen kaputten Punkt.",
+        "kb.snap.collection": "{name} enthält die Sammlung {there}, nicht {here}.",
         "kb.url.form": "qdrant_url muss eine http(s)-Adresse sein, etwa https://qdrant.example:6333.",
         "kb.url.credentials":
             "qdrant_url darf keine Zugangsdaten enthalten; speichere den API-Key als Geheimnis 'qdrant_api_key'.",
@@ -570,6 +584,16 @@ TEXTS = {
             "geändert."),
         "kb.arch.no_variant": "Der Eintrag {entry} hat keine Variante mit dem Wert {value}.",
         "kb.arch.no_undo": "Für {entry} gibt es nichts rückgängig zu machen.",
+        "kb.arch.snap_none": "Den Schnappschuss {name} gibt es nicht.",
+        "kb.arch.snap_other": "{name} ist ein Schnappschuss der Wissensbasis, nicht von Dittos Archiv.",
+        "kb.arch.snap_empty": "Das Archiv ist leer; es gibt nichts zu sichern.",
+        "kb.arch.snap_failed":
+            "Der Schnappschuss des Archivs ist nicht entstanden ({why}); nichts wurde geändert.",
+        "kb.arch.snap_broke": (
+            "Der Schnappschuss {name} ließ sich nicht zurückspielen: {why}. Was das Archiv vorher enthielt, liegt im "
+            "Schnappschuss {backup}."),
+        "kb.arch.snap_broke_empty":
+            "Der Schnappschuss {name} ließ sich nicht zurückspielen: {why}. Das Archiv war vorher leer.",
         "kb.arch.source":
             "Ein korrigierter Wert braucht mindestens eine öffentliche https-Quelle; nichts wurde geändert.",
         "kb.del.whole_list":
@@ -618,6 +642,7 @@ TEXTS = {
             "nichts aufgenommen ({why}). Gib Speicherplatz frei und versuche es noch einmal."),
         "kb.see_log": "siehe das Log",
         "kb.restore.none": "den Schnappschuss gibt es nicht",
+        "kb.restore.archive": "es ist ein Schnappschuss von Dittos Archiv, nicht der Wissensbasis",
         "kb.restore.unread": "die Wissensbasis ließ sich nicht lesen",
         "kb.restore.backup": "die Sicherung der jetzigen Wissensbasis ließ sich nicht schreiben",
         "kb.restore.cancelled": "abgebrochen, bevor die Wissensbasis ersetzt wurde",
@@ -671,6 +696,9 @@ TEXTS = {
         "kb.snap.what_restore": "Sicherung der Wissensbasis vor der Wiederherstellung eines früheren Schnappschusses",
         "kb.snap.what_pack": "Sicherung der Wissensbasis vor dem Import eines Wissenspakets",
         "kb.snap.what": "Schnappschuss der Wissensbasis",
+        "kb.snap.what_archive": "Schnappschuss von Dittos Archiv",
+        "kb.snap.what_archive_restore":
+            "Sicherung von Dittos Archiv vor der Wiederherstellung eines früheren Schnappschusses",
         "kb.room.estimate": "der Schnappschuss braucht etwa {need} (Schätzung)",
         "kb.room.free": "{free} auf diesem Datenträger frei",
         "kb.room.trash": "{free}, davon {size} im Papierkorb",
@@ -684,6 +712,8 @@ TEXTS = {
         "kb.room.none": (
             "Nicht genug Speicherplatz für den Schnappschuss der Wissensbasis vor diesem Schritt ({what}): {room}. "
             "Kein Schnappschuss ist entstanden, und nichts wurde geändert. {step}"),
+        "kb.room.none_asked":
+            "Nicht genug Speicherplatz für den Schnappschuss: {room}. Kein Schnappschuss ist entstanden. {step}",
         "kb.room.place": "{path:act_knowledge_snapshots}",
         "kb.room.step": (
             "Gib zuerst Speicherplatz frei: Lösche oder exportiere die Schnappschüsse der Wissensbasis, die du "
