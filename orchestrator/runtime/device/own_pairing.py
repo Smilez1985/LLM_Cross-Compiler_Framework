@@ -184,9 +184,41 @@ def pair_board(client: Any, state_dir: Path, bundle: Any = None, *, device_id: s
     if _make(state_dir, bundle, tier=tier, host=host, port=at, user=user, key=new_key, password=password,
              chooser=chooser, audit=audit, via=via) is not None:
         paired.own = paired.made = True
+        if moved is not None:
+            _own_fallback(paired, state_dir, bundle, host=host, user=user, password=password,
+                          mode=str(options.get("mode") or "private"))
         if moved is None:
             keep(state_dir, host, port, key, ACCOUNT, via=via, audit=audit, label=label)
     return paired
+
+
+def _own_fallback(paired: Any, state_dir: Path, bundle: gate.GateBundle, *, host: str, user: str, password: str,
+                  mode: str) -> None:
+    """After a switch to OpenSSH in the same pairing: a Dropbear that keeps running gets the new account's key line
+    too, so it stays a fallback the framework can use. What fails here only leaves the record without one."""
+    from dataclasses import replace
+    from orchestrator.Core import board_passwords
+    from orchestrator.remote import key_tiers
+    from orchestrator.remote.openssh_switch import RUNNING
+    from orchestrator.runtime.profile import device_id_for_host_key
+    other = getattr(paired, "other", None)
+    if other is None or other.state != RUNNING:
+        return
+    works = False
+    try:
+        if key_tiers.allowed(key_tiers.TIER_DROPBEAR, mode):
+            own_password = board_passwords.read(board_root.vault_of(state_dir),
+                                                device_id_for_host_key(ssh_trust.fingerprint(paired.key))) or ""
+            client = own_sign_in.person_login(host, paired.endpoint.port, user, state_dir, password)
+            try:
+                way = own_sign_in.OwnKey(ssh_trust.client_key(state_dir)[1], bundle, password, own_password)
+                works = way.back_on_dropbear(ParamikoTransport(client).run) and \
+                    own_sign_in.signs_in(host, other.port, state_dir)
+            finally:
+                client.close()
+    except Exception as e:  # noqa: BLE001 - the pairing itself is done
+        logger.info("The board's Dropbear did not get the new account's key line (%s).", type(e).__name__)
+    paired.other = replace(other, signs_in=works)
 
 
 def first_sign_in(state_dir: Path, bundle: Any, *, key: Any, host: str, port: int, user: str, chooser: Any,

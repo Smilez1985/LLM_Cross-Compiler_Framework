@@ -398,6 +398,29 @@ class TrustedDevices:
         row = (self.last_deploys().get(device_id) or {}).get("accounts")
         return row if isinstance(row, dict) else {}
 
+    def note_ssh_server(self, device_id: str, other: Optional[Dict[str, Any]]) -> None:
+        """The board's other SSH server after the person's switch (openssh_switch.OtherServer.as_dict; None: the
+        framework knows of none). Never fails the caller's work."""
+        if not DEVICE_ID_RE.fullmatch(device_id or ""):
+            return
+        try:
+            with file_lock(self.state_dir / ".devices.lock"):
+                rows = self.last_deploys()
+                row = dict(rows.get(device_id) or {})
+                if other is None:
+                    row.pop("ssh_server", None)
+                else:
+                    row["ssh_server"] = {**other, "at": _now()}
+                rows[device_id] = row
+                self._write(self.deploys_path, rows)
+        except (OSError, TimeoutError, DeviceStoreError):
+            pass  # bookkeeping never fails a switch
+
+    def other_ssh_server(self, device_id: str) -> Dict[str, Any]:
+        """The row note_ssh_server wrote ({} when there is none)."""
+        row = (self.last_deploys().get(device_id) or {}).get("ssh_server")
+        return row if isinstance(row, dict) else {}
+
     def note_key_tier(self, device_id: str, tier: str) -> None:
         """The tier of the framework's key on the board (remote/key_tiers.py TIERS: root, dropbear, home, password,
         unrestricted), from its pairing or the last verify, for the listings and Mojo (it never logs in to a board

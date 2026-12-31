@@ -34,6 +34,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from orchestrator.remote import gate
 from orchestrator.remote.gate import define
+from orchestrator.remote.own_account import SBIN_PATH
 from orchestrator.runtime.bundle import installer as inst
 from orchestrator.runtime.bundle.gate_ops import _FIXED_FNS, places_sh
 from orchestrator.utils.actors import confirm_channel
@@ -98,6 +99,7 @@ def check_scope(scope: str) -> str:
 # --- the board's package facts (no root, changes nothing) --------------------------------------------------------------
 
 FACTS_SCRIPT = "\n".join([
+    SBIN_PATH,
     'for llmcf_f in /etc/os-release /usr/lib/os-release; do [ -r "$llmcf_f" ] && break; done',
     'llmcf_v() { sed -n "s/^$1=//p" "$llmcf_f" 2>/dev/null | head -n 1 | tr -d "\\"\'" | tr -cd "A-Za-z0-9._ -"; }',
     'echo "id=$(llmcf_v ID)"; echo "like=$(llmcf_v ID_LIKE)"; echo "codename=$(llmcf_v VERSION_CODENAME)"',

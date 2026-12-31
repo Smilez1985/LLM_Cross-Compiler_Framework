@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-The switch of a board to OpenSSH (DESIGN, decision of 2026-10-31, Dropbear tiers, addendum 2): when the person says yes, the
+The switch of a board between OpenSSH and Dropbear (DESIGN, decision round 171, further below) and, first, to OpenSSH
+(decision of 2026-10-31, Dropbear tiers, addendum 2): when the person says yes, the
 framework's board setup installs OpenSSH if it is not there, like any other dependency of the installer, then pairs
 with the root-owned key line. It follows install.sh's way (one system family from ID and ID_LIKE in /etc/os-release,
 the distribution's own package manager, known package names per family, a plan shown first and a plain report after):
@@ -29,6 +30,15 @@ the distribution's own package manager, known package names per family, a plan s
 DietPi: OpenSSH is installed and Dropbear removed with apt, DietPi's package manager underneath, like on any Debian
 system; DietPi's own software list is not used or changed.
 
+The other direction and the way back (decision round 171), with the same plan, answers and checks:
+
+- plan_dropbear(facts, port, service): Dropbear beside OpenSSH. A Dropbear the board had before comes back as its own
+  service on the port it had (`service` "dropbear"); one the framework installs runs as LLMCF_SERVICE with its port on
+  the command line, so no configuration file of the distribution is changed, and takes no root login (-w).
+- the setup operation dropbear-install starts it; dropbear-off and openssh-off stop and disable the server the person
+  no longer wants, over the login at the new one, and leave its packages installed, so the way back needs no download.
+- port_beside(port): where the new server listens while the old one is on `port`.
+
 Every step is written to the audit log by the caller (remote/pairing.py), with the plan's fixed words only.
 """
 
@@ -36,13 +46,16 @@ import re
 import socket
 import time
 from dataclasses import dataclass, field
-from typing import Any, Callable, Tuple
+from typing import Any, Callable, Optional, Tuple
 
-from orchestrator.remote import gate
+from orchestrator.remote import gate, own_account
 from orchestrator.remote.gate import define
 from orchestrator.utils.said import say
 
+OPENSSH, DROPBEAR = "openssh", "dropbear"
+SERVERS = (OPENSSH, DROPBEAR)
 SWITCH_PORT = 2222
+SSH_PORT = 22
 WAIT_SECONDS = 60.0
 # The packages of OpenSSH's server and of ssh-keygen per package manager (the names each distribution ships).
 PACKAGES = {
@@ -52,6 +65,15 @@ PACKAGES = {
     "pacman": ("openssh",),
     "apk": ("openssh-server", "openssh-keygen"),
 }
+# Dropbear's server program per package manager. Debian's dropbear-bin holds the program without a service, so nothing
+# starts on the port OpenSSH still has; the other distributions leave the service of the package switched off.
+SERVER_PACKAGES = {"apt-get": ("dropbear-bin",), "dnf": ("dropbear",), "zypper": ("dropbear",),
+                   "pacman": ("dropbear",), "apk": ("dropbear",)}
+# The service of a Dropbear the board had before, and the one the framework writes for a Dropbear it installs.
+BOARD_SERVICE, LLMCF_SERVICE = "dropbear", "llmcf-dropbear"
+SERVICES = (BOARD_SERVICE, LLMCF_SERVICE)
+SYSTEMD_UNIT = f"/etc/systemd/system/{LLMCF_SERVICE}.service"
+OPENRC_SCRIPT = f"/etc/init.d/{LLMCF_SERVICE}"
 # The package manager of each system family (install.sh's families).
 FAMILY_MANAGER = {"debian": "apt-get", "fedora": "dnf", "suse": "zypper", "arch": "pacman", "alpine": "apk"}
 INSTALL_COMMANDS = {
@@ -98,7 +120,7 @@ class SwitchUnavailable(ValueError):
 # Dropbear is stopped and disabled then, only its packages stay.
 SWITCH_REASONS = ("no-manager", "install", "lists", "no-package-db", "install-timeout", "host-key", "selinux",
                   "no-sshd", "sshd-config", "start", "no-answer", "no-packages", "remove", "dependents",
-                  "remove-timeout")
+                  "remove-timeout", "no-dropbear", "dropbear-verify", "sign-in", "host-key-changed")
 # The removals that stopped and disabled Dropbear but did not remove its packages
 REMOVAL_NOTES = ("no-manager", "no-packages", "remove", "dependents")
 
@@ -126,6 +148,34 @@ def manager_for(facts: Any) -> str:
     return next((m for m in have if m in PACKAGES), "")
 
 
+RUNNING, OFF, REMOVED = "running", "off", "removed"
+STATES = (RUNNING, OFF, REMOVED)
+KEEP, REMOVE = "keep", "remove"   # with OFF the person's three answers about the old server
+
+
+@dataclass(frozen=True)
+class OtherServer:
+    """The board's SSH server the framework does not use: where it listens, whether it runs (STATES) and whether the
+    framework's key signed in there when it was last tried."""
+    server: str
+    port: int
+    state: str = RUNNING
+    signs_in: bool = False
+
+    def as_dict(self) -> dict:
+        return {"server": self.server, "port": self.port, "state": self.state, "signs_in": self.signs_in}
+
+    @classmethod
+    def of(cls, row: Any) -> Optional["OtherServer"]:
+        """The record's row checked again; None when there is none or it is damaged."""
+        if not isinstance(row, dict) or row.get("server") not in SERVERS or row.get("state") not in STATES:
+            return None
+        port = row.get("port")
+        if type(port) is not int or not 0 < port < 65536:
+            return None
+        return cls(row["server"], port, row["state"], row.get("signs_in") is True)
+
+
 @dataclass(frozen=True)
 class SwitchPlan:
     """What the switch does, shown before the person's yes: the package `manager`, the `packages` (none when OpenSSH is
@@ -137,9 +187,12 @@ class SwitchPlan:
     dietpi: bool
     lines: Tuple[str, ...]
     dropbear_packages: Tuple[str, ...] = ()
+    server: str = OPENSSH   # the server this plan starts
+    service: str = ""       # Dropbear's service (SERVICES)
 
     def as_dict(self) -> dict:
-        return {"manager": self.manager, "packages": list(self.packages), "port": self.port, "dietpi": self.dietpi,
+        return {"server": self.server,
+                "manager": self.manager, "packages": list(self.packages), "port": self.port, "dietpi": self.dietpi,
                 "dropbear_packages": list(self.dropbear_packages)}
 
     def removable(self) -> Tuple[str, ...]:
@@ -158,24 +211,56 @@ def removable_packages(installed) -> Tuple[str, ...]:
     return tuple(p for p in have if p not in keep)
 
 
-def plan(facts: Any, port: int = SWITCH_PORT) -> SwitchPlan:
-    """The plan of the switch for a board with `facts` (key_tiers.TierFacts); SwitchUnavailable when it cannot run."""
+def port_beside(port: int) -> int:
+    """The port of the new server while the old one listens on `port`."""
+    return SSH_PORT if int(port or 0) == SWITCH_PORT else SWITCH_PORT
+
+
+def _needs(facts: Any) -> str:
+    """The package manager the switch uses; SwitchUnavailable without sudo or a manager it knows."""
     if not getattr(facts, "sudo_ok", False):
         raise SwitchUnavailable("no-sudo", say("pair.switch.needs_sudo", why=gate.reason_text("no-sudo")))
     manager = manager_for(facts)
     if not manager:
         raise SwitchUnavailable("no-manager", switch_text("no-manager"))
+    return manager
+
+
+def _install_line(manager: str, packages: Tuple[str, ...], server: str) -> str:
+    """The plan's line for what is installed."""
+    prepare = PREPARE_COMMANDS.get(manager, "")
+    install = f"{INSTALL_COMMANDS[manager]} " + " ".join(packages)
+    return say("pair.plan.install", server=say(f"pair.server.{server}"),
+               commands=say("pair.plan.prepare", first=prepare, second=install)
+               if prepare else install)
+
+
+def plan_dropbear(facts: Any, port: int = SWITCH_PORT, service: str = LLMCF_SERVICE) -> SwitchPlan:
+    """The plan of the switch to Dropbear for a board with `facts`; SwitchUnavailable when it cannot run, also when the
+    board's tools cannot check the framework's signature (without that check its key would open a shell)."""
+    if service not in SERVICES:
+        raise ValueError(f"not a service of Dropbear: {service!r}")
+    manager = _needs(facts)
+    if not getattr(facts, "can_verify", False):
+        raise SwitchUnavailable("dropbear-verify", switch_text("dropbear-verify"))
+    packages = () if getattr(facts, "dropbear", "") == "yes" else SERVER_PACKAGES[manager]
+    start = say("pair.plan.dropbear_back", port=port) if service == BOARD_SERVICE else \
+        say("pair.plan.dropbear_start", port=port, service=LLMCF_SERVICE)
+    lines = (_install_line(manager, packages, DROPBEAR) if packages else say("pair.plan.dropbear_there"), start,
+             say("pair.plan.session"), say("pair.plan.dropbear_key", port=port), say("pair.plan.openssh_stays"))
+    return SwitchPlan(manager=manager, packages=packages, port=int(port), dietpi=getattr(facts, "dietpi", "") == "yes",
+                      lines=lines, dropbear_packages=tuple(getattr(facts, "dropbear_packages", ()) or ()),
+                      server=DROPBEAR, service=service)
+
+
+def plan(facts: Any, port: int = SWITCH_PORT) -> SwitchPlan:
+    """The plan of the switch for a board with `facts` (key_tiers.TierFacts); SwitchUnavailable when it cannot run."""
+    manager = _needs(facts)
     present = getattr(facts, "openssh", "") == "yes"
     packages = () if present else PACKAGES[manager]
     dietpi = getattr(facts, "dietpi", "") == "yes"
     lines = []
-    if packages:
-        prepare = PREPARE_COMMANDS.get(manager, "")
-        install = f"{INSTALL_COMMANDS[manager]} " + " ".join(packages)
-        lines.append(say("pair.plan.install", commands=say("pair.plan.prepare", first=prepare, second=install)
-                         if prepare else install))
-    else:
-        lines.append(say("pair.plan.there"))
+    lines.append(_install_line(manager, packages, OPENSSH) if packages else say("pair.plan.there"))
     lines += [say("pair.plan.start", port=port, file=DROPIN), say("pair.plan.session"),
               say("pair.plan.key", port=port), say("pair.plan.dropbear")]
     installed = tuple(getattr(facts, "dropbear_packages", ()) or ())
@@ -193,45 +278,69 @@ def plan(facts: Any, port: int = SWITCH_PORT) -> SwitchPlan:
                       dropbear_packages=installed)
 
 
-def _install_script(manager: str, port: str) -> str:
-    install = INSTALL_COMMANDS[manager] + " " + " ".join(PACKAGES[manager])
+# How every step of the switch reaches root: the person's one-time password (the first line of stdin) or sudo -n
+_AS_ROOT = ('asroot() { if [ -n "$llmcf_pw" ]; then printf "%s\\n" "$llmcf_pw" | sudo -S -p "" "$@"; '
+            'else sudo -n "$@"; fi; }',
+            # root_write FILE LINE...: the lines are arguments, never stdin, where asroot sends the password
+            "root_write() { asroot sh -c 'llmcf_f=$1; shift; printf \"%s\\n\" \"$@\" > \"$llmcf_f\"' sh \"$@\"; }",
+            "command -v sudo >/dev/null 2>&1 || no no-sudo")
+
+
+def _head(server: str) -> list:
+    """The first sh lines of a step for `server`: the password line, `no` (the step's refusal), root."""
+    return ["set -u", "umask 022", own_account.SBIN_PATH, 'IFS= read -r llmcf_pw || llmcf_pw=""',
+            f'no() {{ echo "{server}=unavailable reason=$1"; exit 0; }}', *_AS_ROOT]
+
+
+def _packages_sh(manager: str, packages: Tuple[str, ...], indent: str = "  ") -> list:
+    """The sh lines that install `packages` as install.sh does it."""
+    install = INSTALL_COMMANDS[manager] + " " + " ".join(packages)
     prepare = PREPARE_COMMANDS.get(manager, "")
+    return [*([f"{indent}ls {PACMAN_SYNC_DIR}/*.db >/dev/null 2>&1 || no no-package-db"]
+              if manager == "pacman" else []),
+            *([f"{indent}asroot sh -c '{prepare}' >/dev/null 2>&1 || no lists"] if prepare else []),
+            f"{indent}asroot sh -c '{install}' >/dev/null 2>&1 || no install"]
+
+
+def _selinux_sh(port: str) -> list:
+    """SELinux (Fedora, RHEL) lets an SSH server bind only ports labelled for it: the switch's port gets the label."""
+    return ['if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce 2>/dev/null)" = Enforcing ]; then',
+            "  command -v semanage >/dev/null 2>&1 || no selinux",
+            f"  {{ asroot semanage port -a -t ssh_port_t -p tcp {port} || asroot semanage port -m -t ssh_port_t -p tcp "
+            f"{port}; }} >/dev/null 2>&1 || no selinux",
+            "fi"]
+
+
+def _install_script(manager: str, port: str) -> str:
     return "\n".join([
-        "set -u",
-        "umask 022",
-        'IFS= read -r llmcf_pw || llmcf_pw=""',
-        'no() { echo "openssh=unavailable reason=$1"; exit 0; }',
-        'asroot() { if [ -n "$llmcf_pw" ]; then printf "%s\\n" "$llmcf_pw" | sudo -S -p "" "$@"; '
-        'else sudo -n "$@"; fi; }',
-        "command -v sudo >/dev/null 2>&1 || no no-sudo",
+        *_head(OPENSSH),
         "asroot true >/dev/null 2>&1 || no sudo",
         "llmcf_was=present",
         # llmcf's port first: a package that starts sshd at once (Debian) then never fights Dropbear for port 22
         "asroot mkdir -p /etc/ssh/sshd_config.d >/dev/null 2>&1 || no sudo",
-        f"printf 'Port {port}\\n' | asroot tee {DROPIN} >/dev/null 2>&1 || no sudo",
         "llmcf_sshd() { command -v sshd 2>/dev/null || { [ -x /usr/sbin/sshd ] && echo /usr/sbin/sshd; }; }",
+        # an sshd that comes back on the port its own configuration names needs no port line of llmcf's
+        "llmcf_ports=; [ -z \"$(llmcf_sshd)\" ] || llmcf_ports=$(asroot \"$(llmcf_sshd)\" -T 2>/dev/null | "
+        "sed -n 's/^port //p')",
+        f'if [ "$llmcf_ports" = {port} ]; then llmcf_own=yes; else llmcf_own=no',
+        f"  root_write {DROPIN} 'Port {port}' >/dev/null 2>&1 || no sudo",
+        "fi",
         'if [ -z "$(llmcf_sshd)" ]; then',
-        *([f"  ls {PACMAN_SYNC_DIR}/*.db >/dev/null 2>&1 || no no-package-db"] if manager == "pacman" else []),
-        *([f"  asroot sh -c '{prepare}' >/dev/null 2>&1 || no lists"] if prepare else []),
-        f"  asroot sh -c '{install}' >/dev/null 2>&1 || no install",
+        *_packages_sh(manager, PACKAGES[manager]),
         "  llmcf_was=installed",
         "fi",
         'llmcf_s=$(llmcf_sshd) || no no-sshd',
         '[ -n "$llmcf_s" ] || no no-sshd',
         # a configuration that does not read the drop-in folder gets the port line itself (the earlier file kept)
-        "if ! asroot grep -qi '^[[:space:]]*Include[[:space:]].*sshd_config.d' /etc/ssh/sshd_config 2>/dev/null; then",
+        "if [ $llmcf_own = no ] && "
+        "! asroot grep -qi '^[[:space:]]*Include[[:space:]].*sshd_config.d' /etc/ssh/sshd_config 2>/dev/null; then",
         f"  asroot grep -qx 'Port {port}' /etc/ssh/sshd_config 2>/dev/null || {{ asroot cp -p /etc/ssh/sshd_config "
-        f"/etc/ssh/sshd_config.llmcf-backup && printf '\\nPort {port}\\n' | asroot tee -a /etc/ssh/sshd_config "
-        ">/dev/null; } >/dev/null 2>&1 || no sudo",
+        "/etc/ssh/sshd_config.llmcf-backup && "
+        f"asroot sh -c 'printf \"\\nPort %s\\n\" {port} >> /etc/ssh/sshd_config'; }} >/dev/null 2>&1 || no sudo",
         "fi",
         "asroot ssh-keygen -A >/dev/null 2>&1 || true",
         'asroot "$llmcf_s" -t >/dev/null 2>&1 || no sshd-config',
-        # SELinux (Fedora, RHEL) lets sshd bind only ports labelled for it: the switch's port gets the ssh label
-        'if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce 2>/dev/null)" = Enforcing ]; then',
-        "  command -v semanage >/dev/null 2>&1 || no selinux",
-        f"  {{ asroot semanage port -a -t ssh_port_t -p tcp {port} || asroot semanage port -m -t ssh_port_t -p tcp "
-        f"{port}; }} >/dev/null 2>&1 || no selinux",
-        "fi",
+        *_selinux_sh(port),
         "if [ -d /run/systemd/system ]; then",
         # the port drop-in is read by systemd's generators only after a daemon-reload (ssh.socket's ListenStream)
         "  asroot systemctl daemon-reload >/dev/null 2>&1 || true",
@@ -257,10 +366,110 @@ define("openssh-install", ("word", "uint"), lambda manager, port, rest="": _inst
        "not a package manager or port of the switch",
        doc="the switch to OpenSSH: install it if it is not there (sudo once), its port next to Dropbear, sshd -t, start")
 
+
+def _dropbear_script(manager: str, port: str, service: str) -> str:
+    """dropbear-install: Dropbear installed if it is not there, started beside OpenSSH on `port`: the board's own
+    service as it was, or LLMCF_SERVICE written by this step."""
+    q = LLMCF_SERVICE
+    own = [
+        "asroot mkdir -p /etc/dropbear >/dev/null 2>&1 || no sudo",
+        "if [ -d /run/systemd/system ]; then",
+        f"  root_write {SYSTEMD_UNIT} '[Unit]' 'Description=Dropbear SSH server, set up by llmcf' "
+        "'After=network.target' '' "
+        # -R makes missing host keys, -w takes no root login
+        f"'[Service]' \"ExecStart=$llmcf_s -F -E -R -w -p {port}\" 'KillMode=process' 'Restart=on-failure' '' "
+        "'[Install]' 'WantedBy=multi-user.target' >/dev/null 2>&1 || no sudo",
+        "  asroot systemctl daemon-reload >/dev/null 2>&1 || no start",
+        f"  asroot systemctl enable {q} >/dev/null 2>&1 || no start",
+        f"  asroot systemctl restart {q} >/dev/null 2>&1 || no start",
+        "elif command -v rc-service >/dev/null 2>&1; then",
+        f"  root_write {OPENRC_SCRIPT} '#!/sbin/openrc-run' 'description=\"Dropbear SSH server, set up by llmcf\"' "
+        f"\"command=$llmcf_s\" 'command_args=\"-R -w -p {port} -P /run/{q}.pid\"' 'pidfile=/run/{q}.pid' "
+        "'depend() { need net; }' >/dev/null 2>&1 || no sudo",
+        f"  asroot chmod 0755 {OPENRC_SCRIPT} >/dev/null 2>&1 || no sudo",
+        f"  asroot rc-update add {q} default >/dev/null 2>&1 || no start",
+        f"  asroot rc-service {q} restart >/dev/null 2>&1 || no start",
+        "else no start; fi",
+    ]
+    board = [
+        "if [ -d /run/systemd/system ]; then",
+        f"  asroot systemctl enable --now {BOARD_SERVICE} >/dev/null 2>&1 || no start",
+        "elif command -v rc-service >/dev/null 2>&1; then",
+        f"  asroot rc-update add {BOARD_SERVICE} default >/dev/null 2>&1 || no start",
+        f"  asroot rc-service {BOARD_SERVICE} restart >/dev/null 2>&1 || no start",
+        "else no start; fi",
+    ]
+    return "\n".join([
+        *_head(DROPBEAR),
+        "asroot true >/dev/null 2>&1 || no sudo",
+        "llmcf_was=present",
+        "llmcf_find() { command -v dropbear 2>/dev/null || "
+        "{ [ -x /usr/sbin/dropbear ] && echo /usr/sbin/dropbear; }; }",
+        'if [ -z "$(llmcf_find)" ]; then',
+        *_packages_sh(manager, SERVER_PACKAGES[manager]),
+        "  llmcf_was=installed",
+        "fi",
+        "llmcf_s=$(llmcf_find) || no no-dropbear",
+        # the program's path goes into a service file: a plain absolute path or nothing
+        'case $llmcf_s in /*[!A-Za-z0-9._/-]*) no no-dropbear ;; /*) ;; *) no no-dropbear ;; esac',
+        *_selinux_sh(port),
+        *(board if service == BOARD_SERVICE else own),
+        f'echo "dropbear=$llmcf_was port={port}"',
+    ])
+
+
+define("dropbear-install", ("word", "uint", "word"),
+       lambda manager, port, service, rest="": _dropbear_script(manager, port, service), gate=False,
+       refuse=lambda args: "" if args[0] in SERVER_PACKAGES and 0 < int(args[1]) < 65536 and args[2] in SERVICES else
+       "not a package manager, port or service of the switch",
+       doc="the switch to Dropbear: install it if it is not there (sudo once), start it on its port next to OpenSSH")
+
+# Dropbear's services stopped and disabled: the framework's own and the board's, whichever is there. A board without
+# either has nothing this step can stop.
+_DROPBEAR_STOP = [
+    "llmcf_any=no",
+    "if [ -d /run/systemd/system ]; then",
+    f"  for llmcf_v in {' '.join(SERVICES)}; do",
+    '    systemctl cat "$llmcf_v" >/dev/null 2>&1 || continue',
+    '    asroot systemctl disable --now "$llmcf_v" >/dev/null 2>&1 || no start; llmcf_any=yes',
+    "  done",
+    "elif command -v rc-service >/dev/null 2>&1; then",
+    f"  for llmcf_v in {' '.join(SERVICES)}; do",
+    '    rc-service -e "$llmcf_v" >/dev/null 2>&1 || continue',
+    '    asroot rc-update del "$llmcf_v" default >/dev/null 2>&1',
+    '    asroot rc-service "$llmcf_v" stop >/dev/null 2>&1 || no start; llmcf_any=yes',
+    "  done",
+    "fi",
+    "[ $llmcf_any = yes ] || no start",
+]
+DROPBEAR_OFF = "\n".join([*_head(DROPBEAR), *_DROPBEAR_STOP, 'echo "dropbear=disabled"'])
+define("dropbear-off", (), lambda rest="": DROPBEAR_OFF, gate=False,
+       doc="after the person's yes: Dropbear stopped and disabled, its packages stay for the way back")
+OPENSSH_OFF = "\n".join([
+    *_head(OPENSSH),
+    "if [ -d /run/systemd/system ]; then",
+    "  llmcf_any=no",
+    # ssh.socket would start sshd again at the next connection; an alias (Debian's sshd) is its unit under another name
+    "  for llmcf_v in ssh.socket sshd.socket ssh.service sshd.service; do",
+    '    [ "$(systemctl show -p LoadState --value "$llmcf_v" 2>/dev/null)" = loaded ] || continue',
+    '    [ "$(systemctl show -p Id --value "$llmcf_v" 2>/dev/null)" = "$llmcf_v" ] || continue',
+    '    asroot systemctl disable --now "$llmcf_v" >/dev/null 2>&1 || no start; llmcf_any=yes',
+    "  done",
+    "  [ $llmcf_any = yes ] || no start",
+    "elif command -v rc-service >/dev/null 2>&1; then",
+    "  asroot rc-update del sshd default >/dev/null 2>&1",
+    "  asroot rc-service sshd stop >/dev/null 2>&1 || no start",
+    "else no start; fi",
+    'echo "openssh=disabled"',
+])
+define("openssh-off", (), lambda rest="": OPENSSH_OFF, gate=False,
+       doc="after the person's yes: OpenSSH's server stopped and disabled (over Dropbear's login), its packages stay")
+
 DROPBEAR_DISABLE = "\n".join([
     # stdin: a line with the person's one-time password (empty: sudo -n only). Runs over the new sshd's login, so
     # stopping Dropbear never cuts this session. Answers fixed words only.
     "set -u",
+    own_account.SBIN_PATH,
     'IFS= read -r llmcf_pw || llmcf_pw=""',
     'no() { echo "dropbear=unavailable reason=$1"; exit 0; }',
     # Dropbear is stopped and disabled from here on: how its packages went (removal=removed|none|refused, reason=WORD
@@ -271,13 +480,11 @@ DROPBEAR_DISABLE = "\n".join([
     'else sudo -n "$@"; fi; }',
     "command -v sudo >/dev/null 2>&1 || no no-sudo",
     gate.dropbear_packages_sh(),
-    # 1. the init system stops and disables the dropbear service
-    "if [ -d /run/systemd/system ]; then",
-    "  asroot systemctl disable --now dropbear >/dev/null 2>&1 || no start",
-    "elif command -v rc-service >/dev/null 2>&1; then",
-    "  asroot rc-update del dropbear default >/dev/null 2>&1; asroot rc-service dropbear stop >/dev/null 2>&1 || "
-    "no start",
-    "else no start; fi",
+    # 1. the init system stops and disables Dropbear's service; the service llmcf wrote goes
+    *_DROPBEAR_STOP,
+    f"for llmcf_v in {SYSTEMD_UNIT} {OPENRC_SCRIPT}; do",
+    '  [ ! -e "$llmcf_v" ] || asroot rm -f "$llmcf_v" >/dev/null 2>&1',
+    "done",
     # 2. only the packages that provide the SSH server: never dropbear-initramfs, and its dropbear-bin stays with it
     "llmcf_all=$(llmcf_dbpkgs | tr '\\n' ' ')",
     "llmcf_rm=",
@@ -416,16 +623,38 @@ def _answer(text: str, key: str) -> Tuple[bool, str, str]:
 
 
 def install(run: Callable[..., object], the_plan: SwitchPlan, password: str = "") -> Tuple[bool, str, str]:
-    """openssh-install over `run` (the pairing's unrestricted login), sudo -n or the person's one-time `password`
-    (on stdin). (ok, reason, "installed"|"present")."""
+    """The plan's server over `run` (an unrestricted login of the person; openssh-install or dropbear-install), sudo -n
+    or the person's one-time `password` (on stdin). (ok, reason, "installed"|"present")."""
     if "\n" in password or "\r" in password:
         return False, "sudo", ""
+    call = gate.script("openssh-install", the_plan.manager, str(the_plan.port)) if the_plan.server == OPENSSH else \
+        gate.script("dropbear-install", the_plan.manager, str(the_plan.port), the_plan.service)
     try:
-        result = run(gate.script("openssh-install", the_plan.manager, str(the_plan.port)),
+        result = run(call,
                      stdin=[(password + "\n").encode("utf-8")], timeout=INSTALL_TIMEOUT)
     except (socket.timeout, TimeoutError):
         return False, "install-timeout", ""
-    return _answer(getattr(result, "out", ""), "openssh")
+    return _answer(getattr(result, "out", ""), the_plan.server)
+
+
+def switch_off(run: Callable[..., object], server: str, password: str = "") -> Tuple[bool, str]:
+    """Stops and disables `server` over `run`, the person's login at the other one; its packages stay. (ok, reason)."""
+    if server not in SERVERS:
+        raise ValueError(f"not an SSH server of the switch: {server!r}")
+    if "\n" in password or "\r" in password:
+        return False, "sudo"
+    try:
+        result = run(gate.script(f"{server}-off"), stdin=[(password + "\n").encode("utf-8")])
+    except (socket.timeout, TimeoutError):
+        return False, "remove-timeout"
+    ok, reason, _state = _answer(getattr(result, "out", ""), server)
+    return ok, reason
+
+
+def off_text(server: str, ok: bool, reason: str = "") -> str:
+    """What the person reads after switch_off."""
+    name = say(f"pair.server.{server}")
+    return say("pair.off.kept", server=name) if ok else say("pair.off.not_off", server=name, why=switch_text(reason))
 
 
 def banner_of(host: str, port: int, timeout: float = 5.0) -> str:
@@ -440,24 +669,25 @@ def banner_of(host: str, port: int, timeout: float = 5.0) -> str:
     return line if line.startswith("SSH-") else ""
 
 
-def wait_until_answers(host: str, port: int, *, seconds: float = WAIT_SECONDS, banner: Callable[..., str] = banner_of,
-                       clock: Callable[[], float] = time.monotonic,
+def wait_until_answers(host: str, port: int, *, server: str = OPENSSH, seconds: float = WAIT_SECONDS,
+                       banner: Callable[..., str] = banner_of, clock: Callable[[], float] = time.monotonic,
                        sleep: Callable[[float], None] = time.sleep) -> str:
-    """Waits (the current session stays open meanwhile) until an OpenSSH server answers at host:port; its banner, or
+    """Waits (the current session stays open meanwhile) until `server` answers at host:port; its banner, or
     "" when none did within `seconds`."""
     end = clock() + seconds
     while True:
         seen = banner(host, port)
-        if "openssh" in seen.lower():
+        if server in seen.lower():
             return seen
         if clock() >= end:
             return ""
         sleep(1.0)
 
 
-__all__ = ["DROPIN", "DropbearRemoval", "REMOVAL_NOTES", "REMOVE_COMMANDS", "FAMILY_MANAGER", "SSH_SOCKET",
-           "INSTALL_COMMANDS", "INSTALL_TIMEOUT", "PACKAGES", "PACMAN_SYNC_DIR",
-           "PREPARE_COMMANDS", "SWITCH_PORT", "SWITCH_REASONS", "alpine_note", "switch_text", "SwitchPlan",
-           "SwitchUnavailable", "banner_of", "install", "manager_for", "plan",
-           "remove_dropbear", "removable_packages", "removal_text",
-           "wait_until_answers"]
+__all__ = ["BOARD_SERVICE", "DROPBEAR", "DROPIN", "DropbearRemoval", "FAMILY_MANAGER", "INSTALL_COMMANDS",
+           "INSTALL_TIMEOUT", "KEEP", "LLMCF_SERVICE", "OFF", "OPENSSH", "OtherServer", "PACKAGES", "PACMAN_SYNC_DIR",
+           "PREPARE_COMMANDS", "REMOVAL_NOTES", "REMOVE", "REMOVED", "REMOVE_COMMANDS", "RUNNING", "SERVERS",
+           "SERVICES", "SSH_PORT", "SSH_SOCKET", "STATES", "SWITCH_PORT", "SWITCH_REASONS", "SwitchPlan",
+           "SwitchUnavailable", "alpine_note", "banner_of", "install", "manager_for", "off_text", "plan",
+           "plan_dropbear", "port_beside", "removable_packages", "removal_text", "remove_dropbear", "switch_off",
+           "switch_text", "wait_until_answers"]

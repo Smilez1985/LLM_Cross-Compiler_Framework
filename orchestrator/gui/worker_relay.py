@@ -16,7 +16,7 @@ asks it in the GUI thread ("No" is the default) and answers it with WorkerQuesti
 """
 
 import threading
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QCoreApplication, QObject, Signal
 
@@ -43,12 +43,14 @@ def worker_relay() -> WorkerRelay:
 
 class WorkerQuestion:
     """A yes/no question from a worker thread, asked in the GUI thread by the receiver of its token. `kind` "secret"
-    asks for a password with hidden input and "show" shows one (`secret`) instead (gui/key_tier_ask.py answer);
+    asks for a password with hidden input, "show" shows one (`secret`) instead and "choice" asks for one of `options`,
+    pairs of a word and its text (gui/key_tier_ask.py answer);
     `given` is what the asking returned."""
 
-    def __init__(self, title: str, text: str, kind: str = "ask", secret: str = ""):
+    def __init__(self, title: str, text: str, kind: str = "ask", secret: str = "",
+                 options: Sequence[Tuple[str, str]] = ()):
         self.title, self.text, self.yes = str(title), str(text), False
-        self.kind, self.secret, self.given = kind, secret, None
+        self.kind, self.secret, self.options, self.given = kind, secret, tuple(options), None
         self.answered = threading.Event()
 
     def reply(self, asking: Callable[[], Any]) -> None:

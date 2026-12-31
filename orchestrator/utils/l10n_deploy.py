@@ -175,8 +175,7 @@ TEXTS = {
                                 "running as the account could change them.",
         "deploy.tier.probe_disagrees": "The board's stored probe proposed another way than the board offers now; "
                                        "the questions follow what the board says now.",
-        "deploy.tier.ask.plan": "The switch to OpenSSH:\n\n{plan}\n\nGo ahead?",
-        "deploy.tier.ask.dropbear_off": "{plan}",
+        "deploy.tier.ask.plan": "The switch of the SSH server:\n\n{plan}\n\nGo ahead?",
         "deploy.tier.ask.host_key": "The new SSH server presents the host key {key_type} {fingerprint}. Compare it "
                                     "with 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' on the board.\n\n"
                                     "Trust this key?",
@@ -377,8 +376,7 @@ TEXTS = {
                                 "llmcfs Operationen aus, aber alles, was als das Konto läuft, könnte sie ändern.",
         "deploy.tier.probe_disagrees": "Die gespeicherte Probe des Boards schlug einen anderen Weg vor, als das "
                                        "Board jetzt anbietet; die Fragen folgen dem, was das Board jetzt sagt.",
-        "deploy.tier.ask.plan": "Die Umstellung auf OpenSSH:\n\n{plan}\n\nWeitermachen?",
-        "deploy.tier.ask.dropbear_off": "{plan}",
+        "deploy.tier.ask.plan": "Der Wechsel des SSH-Servers:\n\n{plan}\n\nWeitermachen?",
         "deploy.tier.ask.host_key": "Der neue SSH-Server zeigt den Host-Schlüssel {key_type} {fingerprint}. "
                                     "Vergleiche ihn auf dem Board mit 'ssh-keygen -lf "
                                     "/etc/ssh/ssh_host_ed25519_key.pub'.\n\nDiesem Schlüssel vertrauen?",

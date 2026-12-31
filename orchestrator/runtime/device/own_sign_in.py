@@ -18,13 +18,13 @@ from typing import Any, Callable, Optional
 
 from orchestrator.Core import board_passwords
 from orchestrator.remote import gate, key_tiers, own_account
+from orchestrator.remote.key_login import SIGN_IN_PAUSE, SIGN_IN_TRIES, signs_in
 from orchestrator.remote.reasons import HOST_DOWN, PORT_CLOSED, reach_code
 from orchestrator.remote.transport import ParamikoTransport
 from orchestrator.utils import ssh_trust
 
 logger = logging.getLogger(__name__)
 
-SIGN_IN_TRIES, SIGN_IN_PAUSE = 5, 2.0   # sshd reads its new configuration within seconds
 TIERS = (key_tiers.TIER_ROOT, key_tiers.TIER_DROPBEAR)
 
 
@@ -65,29 +65,33 @@ def person_login(host: str, port: int, user: str, state_dir: Path, password: str
         sleep(SIGN_IN_PAUSE)
 
 
-def signs_in(host: str, port: int, state_dir: Path, sleep: Callable[[float], None] = time.sleep,
-             user: str = own_account.ACCOUNT) -> bool:
-    """Whether the framework's key signs in as `user` (llmcf's own account by default) and the board answers there as
-    llmcf's gate."""
-    for attempt in range(SIGN_IN_TRIES):
-        if attempt:
-            sleep(SIGN_IN_PAUSE)
-        try:
-            client = ssh_trust.connect(host, user, state_dir, port=port)
-        except Exception as e:  # noqa: BLE001 - refused or not reachable yet: tried again, then taken back
-            logger.info("The first sign-in with the framework's key did not work yet (%s).", type(e).__name__)
-            continue
-        try:
-            # a key that is held to the gate runs nothing but a gate call: its answer proves both
-            answer = ParamikoTransport(client).run(gate.gate_call(gate.script("status"))).out.split()
-            if "restricted=yes" in answer:
-                return True
-            logger.info("The board did not answer as llmcf's gate.")
-        except (OSError, EOFError) as e:
-            logger.info("The board ended the first sign-in (%s).", type(e).__name__)
-        finally:
-            client.close()
-    return False
+class OwnKey:
+    """The framework's key on its own account, as the switch of the board's SSH server sets it up at the new server
+    (remote/pairing.py switch_server; the counterpart of its PersonKey). `password` is the person's, for sudo over
+    their login; `own_password` the account's own, which stays what it is."""
+    user = own_account.ACCOUNT
+
+    def __init__(self, line: str, bundle: gate.GateBundle, password: str, own_password: str):
+        self.line, self.bundle, self._password, self._own_password = line, bundle, password, own_password
+
+    def put_on(self, client: Any, server: str) -> str:
+        run = ParamikoTransport(client).run
+        if server == "openssh":
+            ok, reason, _home = gate.install_root_board(run, self.line, self.bundle, self._password, own=True,
+                                                        own_password=self._own_password)
+        else:
+            ok, reason = gate.install_dropbear_board(run, self.line, self.bundle, self._password, own=True,
+                                                     own_password=self._own_password)
+        if not ok:
+            raise ssh_trust.GateUnavailable("own-gated" if reason == "gated" else reason)
+        return "restricted" if server == "openssh" else "dropbear"
+
+    def is_on_dropbear(self, _run: Any) -> bool:
+        return False   # its line there is root's own file, which the step for OpenSSH leaves alone
+
+    def back_on_dropbear(self, run: Any) -> bool:
+        return gate.install_dropbear_board(run, self.line, self.bundle, self._password, own=True,
+                                           own_password=self._own_password)[0]
 
 
 def set_up(run: Callable[..., Any], bundle: gate.GateBundle, vault: Any, *, tier: str, host: str, port: int,
@@ -135,4 +139,4 @@ def set_up(run: Callable[..., Any], bundle: gate.GateBundle, vault: Any, *, tier
                      tier == key_tiers.TIER_DROPBEAR, "" if done else why)
 
 
-__all__ = ["OwnSignIn", "SetUpFailed", "person_login", "set_up", "signs_in"]
+__all__ = ["OwnKey", "OwnSignIn", "SetUpFailed", "person_login", "set_up", "signs_in"]

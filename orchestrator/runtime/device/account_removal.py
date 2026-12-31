@@ -137,6 +137,34 @@ def check_user(user: str) -> str:
     return user
 
 
+def person_client(state_dir: Path, device_id: str, host: str, port: int, user: str, password: str, *,
+                  on_client: Optional[Callable[[Any], None]] = None) -> Any:
+    """A login of the person's account with the password alone, on exactly this board; the step of the board's SSH
+    server (ssh_switch_step.py) starts with it too. RemovalRefused "login" when the board does not take the password,
+    person_steps.BoardStepError when it is not reached or is another one."""
+    from orchestrator.remote import reasons
+    from orchestrator.runtime.device.person_steps import BoardStepError, unreachable_error
+    from orchestrator.runtime.profile import device_id_for_host_key
+    try:
+        client = own_sign_in.person_login(host, port, user, state_dir, password)
+    except Exception as e:
+        code = reasons.reach_code(e)
+        if code == reasons.AUTH_FAILED:
+            raise RemovalRefused("login", user=user) from None
+        if code == reasons.HOST_KEY_CHANGED:
+            raise BoardStepError(str(ssh_trust.HostKeyChanged(host, port)), "host_key_changed", reason=code) from None
+        if isinstance(e, ssh_trust.HostKeyError):
+            raise BoardStepError(said_of(e), "not_trusted") from None
+        raise unreachable_error(e, host, port) from None
+    key = client.get_transport().get_remote_server_key()
+    if device_id_for_host_key(ssh_trust.fingerprint(key)) != device_id:
+        client.close()
+        raise BoardStepError(say("brd.other_device_short", host=host, port=port, device=device_id), "other_device")
+    if on_client is not None:
+        on_client(client)
+    return client
+
+
 class BoardRemoval:
     """The removals on one stored board over the person's login (`user` with `password`). `signer` is the framework's
     board signer (board_ops.resolve_signer), `chooser` the person's pairing.TierChooser, `mode` the framework mode;
@@ -155,30 +183,8 @@ class BoardRemoval:
     # --- the login ----------------------------------------------------------------------------------------------------
 
     def _login(self) -> Any:
-        """A login of the person's account with the password alone, on exactly this board."""
-        from orchestrator.remote import reasons
-        from orchestrator.runtime.device.person_steps import BoardStepError, unreachable_error
-        from orchestrator.runtime.profile import device_id_for_host_key
-        try:
-            client = own_sign_in.person_login(self.host, self.port, self.user, self.state_dir, self._password)
-        except Exception as e:
-            code = reasons.reach_code(e)
-            if code == reasons.AUTH_FAILED:
-                raise RemovalRefused("login", user=self.user) from None
-            if code == reasons.HOST_KEY_CHANGED:
-                raise BoardStepError(str(ssh_trust.HostKeyChanged(self.host, self.port)), "host_key_changed",
-                                     reason=code) from None
-            if isinstance(e, ssh_trust.HostKeyError):
-                raise BoardStepError(said_of(e), "not_trusted") from None
-            raise unreachable_error(e, self.host, self.port) from None
-        key = client.get_transport().get_remote_server_key()
-        if device_id_for_host_key(ssh_trust.fingerprint(key)) != self.device_id:
-            client.close()
-            raise BoardStepError(say("brd.other_device_short", host=self.host, port=self.port,
-                                     device=self.device_id), "other_device")
-        if self.on_client is not None:
-            self.on_client(client)
-        return client
+        return person_client(self.state_dir, self.device_id, self.host, self.port, self.user, self._password,
+                             on_client=self.on_client)
 
     def _facts(self, client: Any) -> RemovalFacts:
         done, reason, text = gate.person_root_step(ParamikoTransport(client).run, steps.FACTS, steps.facts_sh(),

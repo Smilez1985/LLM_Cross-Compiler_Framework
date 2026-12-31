@@ -389,8 +389,8 @@ class _Board:
 
 
 class _Chooser(pairing.TierChooser):
-    def __init__(self, choice, yes=()):
-        self.choice, self.yes, self.offers, self.told = choice, set(yes), [], []
+    def __init__(self, choice, yes=(), old="keep"):
+        self.choice, self.yes, self.old, self.offers, self.told, self.asked = choice, set(yes), old, [], [], []
 
     def choose(self, offer):
         self.offers.append(offer)
@@ -398,6 +398,10 @@ class _Chooser(pairing.TierChooser):
 
     def confirm(self, title, lines):
         return title in self.yes
+
+    def old_server(self, text, choices):
+        self.asked.append((str(text), tuple(word for word, _text in choices)))
+        return self.old
 
     def trust_key(self, check):
         return "key" in self.yes
@@ -519,7 +523,7 @@ def test_the_install_step_writes_the_port_first_checks_sshd_and_starts_it(tmp_pa
     log = tmp_path / "sudo.log"
     bin_dir = _bin(tmp_path, {"sudo": f'echo "$*" >> "{log}"; cat >/dev/null; exit 0', "sshd": "exit 0"})
     out, calls, the_plan = _run_install_step(tmp_path, bin_dir)
-    tee = next(i for i, c in enumerate(calls) if c.startswith(f"-S -p  tee {openssh_switch.DROPIN}"))
+    tee = next(i for i, c in enumerate(calls) if f" sh {openssh_switch.DROPIN} Port " in c)
     assert any(c.endswith(" -t") for c in calls[tee:]), calls   # sshd -t after the port is written
     assert not any("apt-get install" in c for c in calls), calls   # an sshd is there: nothing is installed
     assert f"openssh=present port={the_plan.port}" in out, out
@@ -539,7 +543,7 @@ def test_the_install_step_installs_openssh_when_there_is_no_sshd_then_checks_it(
             f"printf '#!/bin/sh\\nexit 0\\n' > \"{bin_dir}/sshd\"; chmod 755 \"{bin_dir}/sshd\";; esac; exit 0")
     _bin(tmp_path, {"sudo": body})
     out, calls, the_plan = _run_install_step(tmp_path, bin_dir)
-    tee = next(i for i, c in enumerate(calls) if c.startswith(f"-S -p  tee {openssh_switch.DROPIN}"))
+    tee = next(i for i, c in enumerate(calls) if f" sh {openssh_switch.DROPIN} Port " in c)
     install = next(i for i, c in enumerate(calls) if "apt-get install -y --no-install-recommends openssh-server "
                    "openssh-client" in c)
     assert tee < install and any(c.endswith(" -t") for c in calls[install:]), calls
@@ -557,16 +561,20 @@ def test_an_install_that_leaves_no_sshd_is_reported_not_hidden(tmp_path):
     assert not any(c.endswith(" -t") for c in calls), calls   # nothing to check
 
 
-def test_the_switch_keeps_dropbear_until_the_separate_yes_and_logs_every_step(framework_key, monkeypatch):
+def test_the_switch_keeps_dropbear_until_the_persons_answer_and_logs_every_step(framework_key, monkeypatch):
+    from orchestrator.remote import key_login
     from orchestrator.remote.trust import KeyCheck
     from orchestrator.utils import ssh_trust
     order = []
     monkeypatch.setattr(openssh_switch, "install", lambda run, p, pw: order.append("install") or (True, "",
                                                                                                     "installed"))
     monkeypatch.setattr(openssh_switch, "wait_until_answers",
-                        lambda host, port: order.append(("wait", port)) or "SSH-2.0-OpenSSH_9.2p1")
+                        lambda host, port, server: order.append(("wait", port)) or "SSH-2.0-OpenSSH_9.2p1")
     removed = openssh_switch.DropbearRemoval(True, "removed", "", ("dropbear", "dropbear-run"))
     monkeypatch.setattr(openssh_switch, "remove_dropbear", lambda run, pw: order.append("dropbear-off") or removed)
+    monkeypatch.setattr(openssh_switch, "switch_off",
+                        lambda run, server, pw: order.append(f"{server}-off") or (True, ""))
+    monkeypatch.setattr(key_login, "signs_in", lambda host, port, state, user: order.append(("proof", port)) or True)
 
     class Key:
         def get_name(self):
@@ -581,21 +589,32 @@ def test_the_switch_keeps_dropbear_until_the_separate_yes_and_logs_every_step(fr
         def check(self, endpoint, key):
             return KeyCheck.of(endpoint, key, "known")
     monkeypatch.setattr("orchestrator.remote.trust.TrustStore", Store)
-    fresh = _Board({"root-board=unavailable": "root-board=installed home=removed\n"})
+    fresh = _Board({"root-board=unavailable": "root-board=installed home=removed\n",
+                    "dropbear-board=installed": "dropbear-board=installed\n"})
     monkeypatch.setattr(fresh, "close", lambda: order.append("closed"), raising=False)
     monkeypatch.setattr(ssh_trust, "connect", lambda *a, **k: order.append("new-login") or fresh)
-    for yes, off in ((("switch",), False), (("switch", "dropbear"), True)):
+    new = openssh_switch.SWITCH_PORT
+    for old in ("keep", "off", "remove"):
         order.clear()
-        audit, chooser = _Audit(), _Chooser("openssh", yes=yes)
+        fresh.verbs.clear()
+        audit, chooser = _Audit(), _Chooser("openssh", yes=("switch",), old=old)
         got = pairing.pair(_Board(_answers()), framework_key, board_ops.bundle(_signer()), password="pw",
                            chooser=chooser, audit=audit, via="cli", host="board.example.com", user="dietpi")
-        assert got.tier == "root" and got.endpoint.port == openssh_switch.SWITCH_PORT
-        assert order[:3] == ["install", ("wait", openssh_switch.SWITCH_PORT), "new-login"]
-        assert ("dropbear-off" in order) is off
+        assert got.tier == "root" and got.endpoint.port == new
+        # the framework's key signed in at the new server before Dropbear is touched or asked about
+        assert order[:4] == ["install", ("wait", new), "new-login", ("proof", new)]
+        assert chooser.asked[0][1] == ("keep", "off", "remove") and "OpenSSH" in chooser.asked[0][0]
+        assert ("dropbear-off" in order) is (old != "keep")
         tools = [row[1] for row in audit.rows]
-        assert tools[-1] == "board_dropbear_disabled" and "board_openssh_installed" in tools
+        assert "board_openssh_installed" in tools
+        assert tools[-1] == ("board_dropbear_kept" if old == "keep" else "board_dropbear_disabled")
+        assert (got.other.server, got.other.port) == ("dropbear", 22)
+        assert got.other.state == {"keep": "running", "off": "off", "remove": "removed"}[old]
+        # Dropbear reads only the account's own key file, whose line the root-owned one replaced: it is written again
+        assert ("dropbear-board=installed" in fresh.verbs) is (old == "keep") is got.other.signs_in
+        assert (("proof", 22) in order) is (old == "keep")
         assert all("board.example.com" not in str(row[3]) and "dietpi" != row[3].get("user") for row in audit.rows)
-        if off:   # the audit row names the removal and its packages (fixed words), the person reads it plainly
+        if old == "remove":   # the audit row has fixed words, the person reads it plainly
             assert audit.rows[-1][3]["removal"] == "removed"
             assert audit.rows[-1][3]["packages"] == ["dropbear", "dropbear-run"]
             assert any("dropbear, dropbear-run" in line and "configuration files stay" in line
@@ -656,7 +675,7 @@ def test_a_failed_switch_names_its_own_reason_and_does_not_claim_nothing_changed
     for reason in ("install", "sshd-config", "no-answer"):
         if reason == "no-answer":
             monkeypatch.setattr(openssh_switch, "install", lambda *a: (True, "", "installed"))
-            monkeypatch.setattr(openssh_switch, "wait_until_answers", lambda host, port: "")
+            monkeypatch.setattr(openssh_switch, "wait_until_answers", lambda host, port, server: "")
         else:
             monkeypatch.setattr(openssh_switch, "install", lambda *a, r=reason: (False, r, ""))
         with pytest.raises(ssh_trust.GateUnavailable) as failed:

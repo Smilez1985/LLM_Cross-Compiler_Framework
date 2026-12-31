@@ -10,10 +10,10 @@ shown once with a Copy button. The windows answer every question of this chooser
 asks the same choices at the terminal (cli.py _tier_chooser).
 """
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence, Tuple
 
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLineEdit, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QInputDialog, QLineEdit, QPushButton,
                                QVBoxLayout, QWidget)
 
 from orchestrator.gui.plain import ask, plain_label
@@ -53,6 +53,27 @@ def show_password(parent: Optional[QWidget], title: str, text: str, password: st
     return True
 
 
+def choose_one(parent: Optional[QWidget], title: str, text: str, options: Sequence[Tuple[str, str]]) -> str:
+    """The word of the option the person takes, the first one the default; "" when they close the question."""
+    dialog = QDialog(parent)
+    dialog.setObjectName("dlg_choose_one")
+    dialog.setWindowTitle(title)
+    layout, box = QVBoxLayout(dialog), QComboBox(dialog)
+    box.setObjectName("cmb_choose_one")
+    for word, label in options:
+        box.addItem(label, word)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok, dialog)
+    buttons.accepted.connect(dialog.accept)
+    layout.addWidget(plain_label(text, dialog))
+    layout.addWidget(box)
+    layout.addWidget(buttons)
+    dialog.setMinimumWidth(520)
+    try:
+        return str(box.currentData()) if _exec(dialog) else ""
+    finally:
+        dialog.deleteLater()
+
+
 def _exec(dialog: QDialog) -> int:
     """Shows the dialog modally (tests replace this to answer without a window)."""
     return dialog.exec()
@@ -63,6 +84,8 @@ def answer(parent: Optional[QWidget], question: WorkerQuestion) -> None:
     def asking() -> Any:
         if question.kind == "show":
             return show_password(parent, question.title, question.text, question.secret)
+        if question.kind == "choice":
+            return choose_one(parent, question.title, question.text, question.options)
         if question.kind == "secret":
             text, ok = QInputDialog.getText(parent, question.title, question.text, QLineEdit.EchoMode.Password)
             return text if ok else ""
@@ -96,8 +119,13 @@ class GuiTierChooser(TierChooser):
         return key_tiers.TIER_PLAIN_LOGIN
 
     def confirm(self, title: str, lines: Any) -> bool:
-        key = "deploy.tier.ask.dropbear_off" if title == "dropbear" else "deploy.tier.ask.plan"
-        return self._ask(key, plan="\n".join(in_language(line, None) for line in lines))
+        return self._ask("deploy.tier.ask.plan", plan="\n".join(in_language(line, None) for line in lines))
+
+    def old_server(self, text: str, choices: Any) -> str:
+        question = WorkerQuestion(ui_text("boards.sshd.old_title"), in_language(text, None), "choice",
+                                  options=[(word, in_language(label, None)) for word, label in choices])
+        # no `stop` here: the switch is done, and a Cancel only leaves the old server running
+        return put_to_person(self.token, question) or "keep"
 
     def trust_key(self, check: Any) -> bool:
         return self._ask("deploy.tier.ask.host_key", key_type=check.key_type, fingerprint=check.fingerprint)
@@ -106,7 +134,6 @@ class GuiTierChooser(TierChooser):
         if self._tell is not None:
             for line in lines:
                 self._tell(in_language(line, None))
-
 
     def agree(self, text: str) -> bool:
         return ask_from_worker(self.token, ui_text("pairing.own.title"), text, stop=self.stop)

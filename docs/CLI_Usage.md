@@ -3743,6 +3743,9 @@ llm-cli device accounts show DEVICE [--read]
 llm-cli device accounts password DEVICE
 llm-cli device accounts change-password DEVICE [--own]
 llm-cli device accounts remove DEVICE deploy|engine|models [--user NAME]
+llm-cli device ssh show DEVICE
+llm-cli device ssh switch DEVICE [--to openssh|dropbear] [--user NAME]
+llm-cli device ssh use DEVICE
 llm-cli device package show DEVICE [--bundle BUNDLE]... [--read]
 llm-cli device package install DEVICE [PACKAGE]... [--bundle BUNDLE] [--yes]
 llm-cli device package preload write DEVICE [PACKAGE]... [--bundle BUNDLE] --out FOLDER
@@ -3859,6 +3862,40 @@ You see the full list of what goes, "No" is the default, and a board has no tras
 In the GUI: **Boards > Boards and Devices...** **> Accounts...** (the same state, then what you pick: read it now, show
 the password, change it, remove one of the three). An AI reads only whether the framework signs in with its own account
 or with yours (`list_devices`), never an account's name and never a password.
+
+### device ssh
+
+The SSH server through which the framework reaches a board, OpenSSH or Dropbear, and the change between them
+([Features](Features.md#deployment)).
+
+`device ssh show DEVICE` says which one the framework uses, on which port and with which protection of its key, and what
+is known of the other one: running (your fallback), switched off or removed. It reads only the framework's records.
+
+`device ssh switch DEVICE` changes to the other server, or to the one `--to` names. It needs you at a terminal with the
+account the framework signs in with on the board, or any account of yours with sudo when that is `llmcf-deploy`
+(`--user`, or you are asked), and its password once; it is not stored.
+
+1. You see the plan and say yes ("No" is the default).
+2. The new server is installed if it is not there and starts beside the old one, on port 2222, or 22 when the old one
+   uses 2222. A server the board had before comes back on its port. A Dropbear the framework installs runs as the
+   service `llmcf-dropbear` and takes no login as root.
+3. You confirm its host key, unless you did so before.
+4. The framework's key is set up there and signs in. When that fails, the framework goes on using the old server.
+5. You decide what becomes of the old server: `1` it keeps running as your fallback (the default), `2` it is switched off
+   and stays installed, or, for Dropbear and not on Alpine, `3` its packages are removed.
+
+The board gets another device ID, because that comes from the server's host key; its probe, settings, runtime and
+password move along.
+
+`device ssh use DEVICE` uses the other server from now on when it runs already and the framework's key signs in there.
+It changes nothing on the board and needs no password: the quick way back and forth.
+
+When a board does not answer but its other server does, with the host key you confirmed, a command says so and asks at a
+terminal whether to use that one from now on ("No" is the default). A script and an AI only read the next step.
+Enterprise mode takes only the way to OpenSSH and never offers Dropbear.
+
+In the GUI: **Boards > Boards and Devices...** **> SSH server...** (the same state, then what you pick). An AI reads
+which server a board has and whether the other one runs (`list_devices`); it never switches.
 
 ### device package
 

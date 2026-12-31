@@ -233,7 +233,8 @@ TEXTS = {
         "chk.disk_unknown": "Festplatte: unbekannt (die Größe des Modells ist vor dem Build nicht bekannt)",
         "chk.memory": "Arbeitsspeicher dieses Computers für die Umwandlung",
         "chk.graphics": "Grafikspeicher dieses Computers für die Quantisierung",
-        "chk.f16_kept": "Aufgehobene F16-Zwischendateien belegen {size} im Build-Cache ({command}; {path:btn_f16_delete}).",
+        "chk.f16_kept": (
+            "Aufgehobene F16-Zwischendateien belegen {size} im Build-Cache ({command}; {path:btn_f16_delete})."),
         "chk.f16_reused": (
             "Die F16-Zwischendatei dieses Modells ist von einem früheren Build aufgehoben: Sie wird wiederverwendet, "
             "nichts wird noch einmal umgewandelt."),

@@ -11671,7 +11671,7 @@ def _tier_kwargs(ctx: Optional[FrameworkContext], **extra) -> dict:
 def _tier_chooser(ctx: Optional[FrameworkContext] = None):
     """The person's questions at the terminal for a board that cannot take the root-owned key line
     (remote/pairing.py TierChooser): the choices with numbers, "password" (no key) the default; the plan of the switch
-    to OpenSSH, the removal of Dropbear and the framework's own account (runtime/device/own_pairing.py, in the language
+    of the SSH server and the framework's own account (runtime/device/own_pairing.py, in the language
     of the settings) each with "No" as the default. None without a terminal (nobody to ask: the
     pairing then says which ways there are)."""
     if not _interactive():
@@ -11696,8 +11696,13 @@ def _tier_chooser(ctx: Optional[FrameworkContext] = None):
         def confirm(self, title, lines):
             for line in lines:
                 console.print(escape(line))
-            return click.confirm("Remove Dropbear now?" if title == "dropbear" else "Go ahead with this plan?",
-                                 default=False)
+            return click.confirm("Go ahead with this plan?", default=False)
+
+        def old_server(self, text, choices):
+            console.print(escape(text))
+            for number, (_word, label) in enumerate(choices, 1):
+                console.print(escape(f"{number}. {label}"))
+            return choices[click.prompt("Your choice", type=click.IntRange(1, len(choices)), default=1) - 1][0]
 
         def trust_key(self, check):
             console.print(f"The new SSH server presents the host key {escape(check.key_type)} {check.fingerprint}. "
@@ -11745,16 +11750,11 @@ def _open_device(state_dir: Path, device_id: str, host: str, port: int, user: st
         tiers = _tier_kwargs(ctx, audit=lambda: _device_audit(ctx, state_dir)) if password else {}
         tiers["mode"] = _framework_mode(ctx)
         if tiers.get("chooser") is not None:   # the switch to OpenSSH moves the builds' "tested on" records too
-            from orchestrator.Core.artifact_output import artifact_folders
-            try:
-                tiers["output_dirs"] = artifact_folders(ctx.framework_manager) if ctx is not None and \
-                    ctx.framework_manager is not None else ()
-            except Exception:  # noqa: BLE001 - the "tested on" records stay; everything else moves
-                tiers["output_dirs"] = ()
+            tiers["output_dirs"] = _switch_folders(ctx)
         client, key = person_steps.connect_stored(state_dir, device_id, host, port, user, password, step=step,
                                                   on_event=lines, signer=_board_signer(ctx), **tiers)
     except person_steps.BoardStepError as e:
-        _open_failed(ctx, e, host, port)
+        _open_failed(ctx, e, host, port, device_id)
     _clock_warning(state_dir, device_id)
     if password:   # a pairing with the board password: the clock question, once per board
         _ask_clock_once(ctx, state_dir, device_id, session=client)
@@ -11770,7 +11770,24 @@ def _clock_warning(state_dir: Path, device_id: str) -> None:
                       f"llm-cli device clock {device_id} --set)[/yellow]")
 
 
-def _open_failed(ctx: Optional[FrameworkContext], e, host: str, port: int) -> None:
+def _offer_other_server(ctx: Optional[FrameworkContext], e, device_id: str) -> None:
+    """The board's other SSH server answers: at a terminal the person is asked, otherwise only the next step is
+    named."""
+    from orchestrator.runtime.device import ssh_servers
+    from orchestrator.utils.localization import ui_text
+    server = e.facts["other_server"]
+    console.print("[yellow]" + escape(ui_text("boards.sshd.fallback", "en", server=ssh_servers.name(server, "en"),
+                                              port=e.facts["other_port"])) + "[/yellow]")
+    if server == "dropbear":
+        console.print(escape(ui_text("boards.sshd.fallback_weaker", "en")))
+    if ctx is not None and _interactive() and click.confirm("Use it from now on?", default=False):
+        _use_other_server(ctx, _state_dir(ctx), device_id)
+        console.print("Run the command again.")
+    else:
+        _package_next("board.ssh_use_other", device_id)
+
+
+def _open_failed(ctx: Optional[FrameworkContext], e, host: str, port: int, device_id: str = "") -> None:
     """Exits with the reason _open_device's login failed."""
     from orchestrator.remote import reasons
     if e.kind in ("switched", "own_account"):   # the board is reached another way now: the person runs it again
@@ -11778,6 +11795,8 @@ def _open_failed(ctx: Optional[FrameworkContext], e, host: str, port: int) -> No
         sys.exit(1)
     if e.kind in ("unreachable", "host_key_changed") and e.reason:
         _print_reason(ctx, e.reason, host, port)
+        if e.facts.get("other_server"):
+            _offer_other_server(ctx, e, device_id)
         if e.kind == "host_key_changed":
             console.print(f"[bold red]{escape(str(e))}[/bold red]")
     elif e.kind == "login_failed":
@@ -12297,6 +12316,106 @@ def device_accounts_remove(ctx: FrameworkContext, device_name: str, what: str, p
     _print_deletion_result(done.result, accepted)
     for note in done.notes:
         console.print(escape(note))
+
+
+@device.group('ssh')
+def device_ssh():
+    """The board's SSH server: OpenSSH or Dropbear, the switch between them and the one that is your fallback"""
+    pass
+
+
+def _trusted_device_id(state_dir: Path, name: str) -> str:
+    """The device ID of the trusted board `name` (its ID or its label); exits when there is none."""
+    from orchestrator.runtime.device.trusted import TrustedDevices
+    found = [d.device_id for d in TrustedDevices(state_dir).list() if name in (d.device_id, d.label)]
+    if len(found) != 1:
+        from orchestrator.runtime.device.ssh_switch_step import SwitchRefused
+        console.print(f"[red]{escape(SwitchRefused('not_trusted').text('en'))}[/red]")
+        sys.exit(1)
+    return found[0]
+
+
+def _switch_folders(ctx: Optional[FrameworkContext]):
+    """The folders of the finished builds, whose "tested on" records follow a board to its new device ID."""
+    from orchestrator.Core.artifact_output import artifact_folders
+    try:
+        return artifact_folders(ctx.framework_manager) if ctx is not None and ctx.framework_manager is not None else ()
+    except Exception:  # noqa: BLE001 - the "tested on" records stay; everything else moves
+        return ()
+
+
+def _use_other_server(ctx: FrameworkContext, state_dir: Path, device_id: str) -> None:
+    from orchestrator.runtime.device import person_steps, ssh_switch_step
+    try:
+        done = ssh_switch_step.use_other(state_dir, device_id, via="cli", audit=lambda: _device_audit(ctx, state_dir),
+                                         mode=_framework_mode(ctx), output_dirs=_switch_folders(ctx))
+    except (ssh_switch_step.SwitchRefused, person_steps.BoardStepError) as e:
+        text = e.text("en") if isinstance(e, ssh_switch_step.SwitchRefused) else str(e)
+        console.print(f"[red]{escape(text)}[/red]")
+        sys.exit(1)
+    console.print(f"[green]{escape(person_steps.server_switched_text(done))}[/green]")
+
+
+@device_ssh.command('show')
+@click.argument('device_name', metavar='DEVICE')
+@pass_context
+def device_ssh_show(ctx: FrameworkContext, device_name: str):
+    """Show which SSH server the framework uses on a board, on which port and with which protection of its key, and
+    what is known of the other one. Reads the records only."""
+    from orchestrator.runtime.device import ssh_servers
+    state_dir = _state_dir(ctx)
+    view = ssh_servers.overview(state_dir, _trusted_device_id(state_dir, device_name))
+    for line in ssh_servers.lines(view, "en") if view is not None else ():
+        console.print(escape(line))
+
+
+@device_ssh.command('switch')
+@click.argument('device_name', metavar='DEVICE')
+@click.option('--to', 'target', type=click.Choice(["openssh", "dropbear"]), default=None,
+              help="The server to switch to (without it: the one the framework does not use now)")
+@click.option('--user', 'person', default=None, metavar='NAME',
+              help="Your own account on the board (without it you are asked)")
+@pass_context
+def device_ssh_switch(ctx: FrameworkContext, device_name: str, target: Optional[str], person: Optional[str]):
+    """Switch a board to OpenSSH or to Dropbear: the plan and your yes first, then the new server beside the old one,
+    its host key, a login with the framework's key, and only then your answer what becomes of the old server. It needs
+    your own account on the board with sudo and its password once, only at a terminal."""
+    from orchestrator.runtime.device import account_removal, person_steps, ssh_switch_step
+    from orchestrator.utils import ssh_trust
+    from orchestrator.utils.localization import ui_text
+    state_dir = _state_dir(ctx)
+    device_id = _trusted_device_id(state_dir, device_name)
+    if not _interactive():
+        console.print("[red]This needs you at a terminal: your account's password and your answers. Nothing was "
+                      "changed.[/red]")
+        sys.exit(1)
+    try:
+        console.print(escape(ui_text("boards.accounts.login_intro", "en")))
+        user = account_removal.check_user(
+            person or click.prompt(ui_text("boards.accounts.login_user", "en").rstrip(":")))
+        step = ssh_switch_step.SshSwitch(
+            state_dir, device_id, user,
+            click.prompt(ui_text("boards.accounts.login_password", "en").rstrip(":"), hide_input=True), via="cli",
+            audit=lambda: _device_audit(ctx, state_dir), chooser=_tier_chooser(ctx), signer=_board_signer(ctx),
+            mode=_framework_mode(ctx), output_dirs=_switch_folders(ctx))
+        done = step.switch(target or "")
+    except (account_removal.RemovalRefused, ssh_switch_step.SwitchRefused) as e:
+        console.print(f"[red]{escape(e.text('en'))}[/red]")
+        sys.exit(1)
+    except (ssh_trust.HostKeyError, person_steps.BoardStepError) as e:
+        console.print(f"[red]{escape(str(e))}[/red]")
+        sys.exit(1)
+    console.print(f"[green]{escape(person_steps.server_switched_text(done))}[/green]")
+
+
+@device_ssh.command('use')
+@click.argument('device_name', metavar='DEVICE')
+@pass_context
+def device_ssh_use(ctx: FrameworkContext, device_name: str):
+    """Use a board's other SSH server from now on, when it runs already and the framework's key signs in there: the
+    quick way back and forth, and your fallback when the one in use does not answer. Changes nothing on the board."""
+    state_dir = _state_dir(ctx)
+    _use_other_server(ctx, state_dir, _trusted_device_id(state_dir, device_name))
 
 
 @device.group('package')

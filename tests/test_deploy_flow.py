@@ -687,7 +687,9 @@ PERSON_ONLY_NAMES = {"deploy_build", "remember_deployed", "device_audit", "chang
                      # round 166: the password of the framework's own account on a board, read and changed
                      "show_board_password", "change_board_password", "read_for_person",
                      # ... and the accounts and the models taken off the board
-                     "BoardRemoval", "account_removal", "remove_own_account", "person_root_step"}
+                     "BoardRemoval", "account_removal", "remove_own_account", "person_root_step",
+                     # round 171: the switch of a board's SSH server and the use of the other one
+                     "SshSwitch", "ssh_switch_step", "use_other", "switch_server"}
 
 
 def person_only_references(source: str):

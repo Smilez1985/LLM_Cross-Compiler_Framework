@@ -177,17 +177,20 @@ def connect(host: str, user: str, state_dir: Path, port: int = 22, password: Opt
 
 class GateUnavailable(HostKeyError):
     """The board cannot take llmcf's command gate (`reason`, a word of gate.SETUP_REASONS): the framework's key was
-    not installed, nothing of the board's authorized_keys changed. `switch`: the reason is one of the switch to OpenSSH
-    (remote/openssh_switch.py SWITCH_REASONS), which stopped after the person's yes to its plan: its own text then, and
-    no claim that nothing on the board changed (the switch may have installed packages or written its port file)."""
+    not installed, nothing of the board's authorized_keys changed. `switch`: the reason is one of the switch to the SSH
+    server `server` (remote/openssh_switch.py SWITCH_REASONS), which stopped after the person's yes to its plan: its own
+    text then, and no claim that nothing on the board changed (the switch may have installed packages or written its
+    port file)."""
 
-    def __init__(self, reason: str, offer=None, *, switch: bool = False):
+    def __init__(self, reason: str, offer=None, *, switch: bool = False, server: str = "openssh"):
         from orchestrator.remote.gate import reason_text
         self.reason = reason
         self.offer = offer   # remote/key_tiers.py TierOffer: the ways the person may choose instead (None: none read)
         if switch:
             from orchestrator.remote.openssh_switch import switch_text
-            text = say("pair.switch_stopped", why=switch_text(reason))
+            other = "dropbear" if server == "openssh" else "openssh"
+            text = say("pair.switch_stopped", why=switch_text(reason), server=say(f"pair.server.{server}"),
+                       old=say(f"pair.server.{other}"))
         else:
             text = say("pair.no_gate", why=reason_text(reason))
         if offer is not None and len(offer.choices) > 1:

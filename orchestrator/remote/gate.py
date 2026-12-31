@@ -689,6 +689,16 @@ _STATUS_GATE = "\n".join([
     "llmcf_sig=no; llmcf_trusted_signers && llmcf_sig=yes",
     # the board's key tier (remote/key_tiers.py): root-owned key line (root), root-owned gate with the line in the
     # account's own authorized_keys (dropbear), or the home gate of a board without sudo (home)
+    # with both servers set up the files name OpenSSH's tier; the session came through one of them, and only OpenSSH
+    # reads the root-owned key line
+    "llmcf_srv=; llmcf_n=$PPID",
+    "for llmcf_i in 1 2 3 4 5 6; do",
+    '  read -r llmcf_c < "/proc/$llmcf_n/comm" || break',
+    "  case $llmcf_c in dropbear*) llmcf_srv=dropbear; break ;; sshd*) break ;; esac",
+    "  llmcf_n=$(sed -n 's/^PPid:[^0-9]*//p' \"/proc/$llmcf_n/status\") || break",
+    '  case $llmcf_n in ""|0|1|*[!0-9]*) break ;; esac',
+    "done 2>/dev/null",
+    '[ "$llmcf_srv" != dropbear ] || llmcf_keys=home',
     'llmcf_tier=home; if [ "$llmcf_keys" = root ]; then llmcf_tier=root; elif [ -z "$LLMCF_HOME_GATE" ]; then '
     "llmcf_tier=dropbear; fi",
     'echo "restricted=yes gate=$LLMCF_GATE_VERSION keys=$llmcf_keys signing=$llmcf_sig tier=$llmcf_tier"',
@@ -771,6 +781,7 @@ define("gate-install", ("word", "b64", "comment"),
 ROOT_SETUP = "\n".join([
     # stdin: a line with the person's one-time password (empty: sudo -n), then the root helper program.
     "set -u",
+    own_account.SBIN_PATH,
     "umask 077",
     'IFS= read -r llmcf_pw || llmcf_pw=""',
     'llmcf_d=$(mktemp -d "${TMPDIR:-/tmp}/llmcf-root.XXXXXXXX") || { echo "root=unavailable reason=tmp"; exit 0; }',
@@ -995,7 +1006,7 @@ _PERSON_ROOT = ('asroot() { if [ -n "$llmcf_pw" ]; then printf "%s\\n" "$llmcf_p
 def _person_sh(key: str) -> list:
     """sh lines at the start of a step the person's board account runs: the password line, `no` (the step's refusal),
     the account's checked name in llmcf_u."""
-    return ['IFS= read -r llmcf_pw || llmcf_pw=""',
+    return [own_account.SBIN_PATH, 'IFS= read -r llmcf_pw || llmcf_pw=""',
             f'no() {{ echo "{key}=unavailable reason=$1"; exit 0; }}',
             'llmcf_u=$(id -un 2>/dev/null) || no account',
             'case $llmcf_u in ""|root|-*|*[!A-Za-z0-9._-]*) no account ;; esac',
@@ -1520,6 +1531,7 @@ TIER_FACTS = "\n".join([
     # LLMCF_SELFTEST may come before it (then the board's own tools check the framework's self-test signature).
     # Answers fixed words only (key=value), nothing of the board's own text.
     "set -u",
+    own_account.SBIN_PATH,
     "umask 077",
     'IFS= read -r llmcf_pw || llmcf_pw=""',
     "llmcf_o=no; llmcf_db=no",
@@ -1550,6 +1562,8 @@ TIER_FACTS = "\n".join([
     # which installed packages provide Dropbear, asked from the package manager without root
     dropbear_packages_sh(),
     'for llmcf_n in $(llmcf_dbpkgs); do echo "dropbear_pkg=$llmcf_n"; done',
+    "if [ -e /etc/systemd/system/llmcf-dropbear.service ] || [ -e /etc/init.d/llmcf-dropbear ]; then "
+    "echo own_dropbear=yes; else echo own_dropbear=no; fi",
     "if [ -d /run/systemd/system ]; then echo init=systemd; elif command -v rc-service >/dev/null 2>&1; then "
     "echo init=openrc; else echo init=other; fi",
     'llmcf_port=${SSH_CONNECTION##* }',
@@ -1557,6 +1571,20 @@ TIER_FACTS = "\n".join([
 ])
 define("tier-facts", (), lambda rest="": TIER_FACTS, gate=False,
        doc="pairing: which SSH server runs, sudo, the board's tools for the framework's signature, the system family")
+
+
+define("home-key-line", ("b64",), lambda blob, rest="":
+       f'if grep -qF "{blob}" "$HOME/.ssh/authorized_keys" 2>/dev/null; then echo home-key=yes; '
+       "else echo home-key=no; fi", gate=False,
+       doc="the switch of the SSH server: whether the account's own authorized_keys holds the framework's key line")
+
+
+def home_key_line(run: Callable[..., object], public_line: str) -> bool:
+    """Whether the account behind `run` (the person's login) holds the framework's line in its own authorized_keys."""
+    parts = (public_line or "").split(" ")
+    if len(parts) not in (2, 3) or not KINDS["b64"].check(parts[1]):
+        return False
+    return "home-key=yes" in (getattr(run(script("home-key-line", parts[1])), "out", "") or "").split()
 
 
 def read_tier_facts(run: Callable[..., object], bundle: Optional["GateBundle"] = None,

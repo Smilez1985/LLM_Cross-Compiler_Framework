@@ -72,14 +72,23 @@ def _note(state_dir: Path, device_id: str, step: str, code: str) -> None:
 
 
 def unreachable_error(error: BaseException, host: str, port: int, *, state_dir: Optional[Path] = None,
-                      device_id: str = "", step: str = "") -> BoardStepError:
+                      device_id: str = "", step: str = "", mode: str = "private") -> BoardStepError:
     """The refusal after a failed connection: its SSH reason code when it has one (OSError: the board does not
-    answer), recorded for Mojo when the contact is named."""
+    answer), recorded for Mojo when the contact is named. When the board's other SSH server answers with the host key
+    the person confirmed (ssh_servers.fallback), facts["other_server"] and facts["other_port"] name it: the person is
+    asked, nothing uses it by itself."""
     from orchestrator.remote import reasons
     code = reasons.reach_code(error)
     if code and state_dir is not None and device_id:
         _note(state_dir, device_id, step, code)
-    return BoardStepError(say("brd.reach", host=host, port=port, why=error), "unreachable", reason=code, error=error)
+    facts: Dict[str, Any] = {}
+    if state_dir is not None and device_id:
+        from orchestrator.runtime.device import ssh_servers
+        other = ssh_servers.fallback(state_dir, device_id, mode)
+        if other is not None:
+            facts = {"other_server": other.server, "other_port": other.port}
+    return BoardStepError(say("brd.reach", host=host, port=port, why=error), "unreachable", reason=code, error=error,
+                          **facts)
 
 
 def _need_paramiko() -> None:
@@ -590,7 +599,7 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
         if failed.kind == "key_read":   # unreachable, no SSH server, a broken known_hosts file
             # the failure's own error, or the failure itself when it wraps none
             raise unreachable_error(e if e is not None else failed, host, port, state_dir=state_dir,
-                                    device_id=device_id, step=step) from None
+                                    device_id=device_id, step=step, mode=mode) from None
         if failed.kind == "key_changed":
             _note(state_dir, device_id, step, reasons.HOST_KEY_CHANGED)
             raise BoardStepError(str(ssh_trust.HostKeyChanged(host, port)), "host_key_changed",
@@ -604,7 +613,8 @@ def connect_stored(state_dir: Path, device_id: str, host: str, port: int, user: 
         # the login: authentication, network, a host key that changed meanwhile
         code = reasons.classify(e) if e is not None else None
         if e is not None and code not in (None, reasons.AUTH_FAILED):
-            raise unreachable_error(e, host, port, state_dir=state_dir, device_id=device_id, step=step) from None
+            raise unreachable_error(e, host, port, state_dir=state_dir, device_id=device_id, step=step,
+                                    mode=mode) from None
         if code == reasons.AUTH_FAILED:
             _note(state_dir, device_id, step, reasons.AUTH_FAILED)
         # none of the four reasons: shown as it is, never relabelled as a refused login
@@ -742,26 +752,28 @@ def remember_deployed(state_dir: Path, host: str, port: int, user: str, key: Any
 
 @dataclass
 class BoardSwitch:
-    """What adopt_switched_board did after the switch to OpenSSH: the board's trusted record at its new sshd
+    """What adopt_switched_board did after the switch to `server`: the board's trusted record at its new SSH server
     (`device`, None when it could not be written), its device IDs before and after (the ID derives from the host key,
-    which the new sshd has its own of) and where its data went (`data`: board_move.MovedData, None when the ID stays
+    which every SSH server has its own of) and where its data went (`data`: board_move.MovedData, None when the ID stays
     or there was nothing to move)."""
     device: Any
     old_id: str
     new_id: str
     port: int
+    server: str = "openssh"
     data: Any = None
 
 
 def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: str, outcome: Any, *, via: str,
                          audit: Any = None, actor: str = "", label: Optional[str] = None,
                          output_dirs: Sequence[Path] = ()) -> BoardSwitch:
-    """After the person's switch of the board to OpenSSH (remote/pairing.py pair: a PairOutcome with the new sshd's
-    `endpoint` and host `key`, which the person trusted in the switch): the board is reached there from now on. Its
+    """After the person's switch of the board's SSH server (remote/pairing.py switch_server: a PairOutcome with the
+    new server's `endpoint`, host `key`, which the person trusted in the switch, and `tier`, and the `other` server):
+    the board is reached there from now on. Its
     data moves from `old_device_id` to the new device ID (P6, board_move.py: stored probe, deploy settings, deployed
     runtime, deploy record, "tested on" in the builds below `output_dirs`; copied and checked first, the old copies go
     after the record changed), its trusted record follows (the old board's label and user, the new port and key,
-    paired with the root-owned key line), and its key tier is recorded as root. When the framework's own account was
+    paired), and its key tier and the other server are recorded. When the framework's own account was
     made there as well (`outcome.made`), record and deploy settings name it. The person's step only."""
     from orchestrator.runtime.device import own_pairing
     from orchestrator.runtime.device.trusted import TrustedDevices, record_key_tier, record_trusted_device
@@ -780,7 +792,8 @@ def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: s
             move.stage()
         except BoardMoveError as e:
             raise BoardStepError(said_of(e), "not_moved", what=e.what) from None
-    switch = BoardSwitch(device=None, old_id=old_device_id, new_id=new_id, port=int(endpoint.port))
+    switch = BoardSwitch(device=None, old_id=old_device_id, new_id=new_id, port=int(endpoint.port),
+                         server="dropbear" if getattr(outcome, "tier", "") == "dropbear" else "openssh")
     try:
         if old is not None:
             try:
@@ -796,7 +809,10 @@ def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: s
     finally:
         if move is not None:
             switch.data = move.finish()   # the record holds the new key: only now the old ID's copies go
-    record_key_tier(state_dir, new_id, "root")
+    tier = getattr(outcome, "tier", "") or "root"
+    record_key_tier(state_dir, new_id, tier)
+    other = getattr(outcome, "other", None)
+    store.note_ssh_server(new_id, other.as_dict() if other is not None else None)
     if getattr(outcome, "made", False):
         switch.device = own_pairing.keep(state_dir, endpoint.host, endpoint.port, key, own_pairing.ACCOUNT, via=via,
                                          audit=audit, label=label) or switch.device
@@ -810,6 +826,12 @@ def adopt_switched_board(state_dir: Path, old_device_id: str, host: str, user: s
 def own_account_text(account: str) -> str:
     """The person's line after a step that started with their account and gave the framework its own."""
     return say("brd.own_account", account=account)
+
+
+def server_switched_text(switch: BoardSwitch) -> str:
+    """The person's line after their own switch of the board's SSH server (ssh_switch_step.py)."""
+    return say("brd.server_switched", server=say(f"pair.server.{switch.server}"), port=switch.port,
+               device_id=switch.new_id)
 
 
 def switched_text(switch: BoardSwitch) -> str:
@@ -1263,6 +1285,7 @@ __all__ = ["BoardPrune", "CLOCK_CONSENT", "GROUPS_CONSENT", "ask_clock_once", "c
            "trusted_rows", "unreachable_error",
            "BoardChange", "CHANGE_QUESTION", "change_board", "change_lines", "framework_key_logs_in",
            "moved_lines", "plan_board_change", "BuildDeploy", "BoardSwitch", "PersonPairer",
-           "adopt_switched_board", "switched_text", "deploy_build", "device_audit", "remember_deployed",
+           "adopt_switched_board", "server_switched_text", "switched_text",
+           "deploy_build", "device_audit", "remember_deployed",
            "SSH_BLOCK_QUESTION", "SSH_KNOWINGLY_QUESTION", "SshBlockPlan", "import_ssh_block", "plan_ssh_block",
            "save_ssh_block", "ssh_block_lines", "ssh_settings"]

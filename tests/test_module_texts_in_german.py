@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The module wizard, the edit step and a target's checks speak the language of the window (DESIGN, decision round 170):
-the sentences of the core keep their keys on their way to a window, the English stays the command line's and the AI's."""
+the sentences of the core keep their keys on their way to a window, the English stays the command line's and the
+AI's."""
 
 import json
 from types import SimpleNamespace
@@ -143,7 +144,8 @@ def test_a_repair_proposal_is_kept_in_both_languages(tmp_path):
 
 
 def test_the_dependencies_and_the_boards_read_in_german():
-    entry = Dependency(name="tool", version="1", kind="system_package", origin="distribution", check=["dpkg", "-s", "x"])
+    entry = Dependency(name="tool", version="1", kind="system_package", origin="distribution",
+                       check=["dpkg", "-s", "x"])
     status = target_dependencies.statuses([entry], run=lambda argv: 3)[0]
     assert german(status.why) == "die Prüfung endete mit 3"
     with pytest.raises(ValueError) as refused:

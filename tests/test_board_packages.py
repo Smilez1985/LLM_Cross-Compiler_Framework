@@ -718,7 +718,7 @@ def test_the_boards_window_shows_the_packages_and_writes_the_board_preload(qapp,
         monkeypatch.setattr(window, "_info", lambda text, kind="information": shown.append((kind, text)))
         window.write_package_preload({"device_id": DEVICE, "label": "pi"}, "board")
         assert (tmp_path / "pre" / "preload.sh").is_file() and shown and shown[0][0] == "information"
-        assert boards_window.BUTTONS[-1][0] == "btn_boards_packages"
+        assert boards_window.BUTTONS[-2][0] == "btn_boards_packages"
     finally:
         window.close()
         window.deleteLater()

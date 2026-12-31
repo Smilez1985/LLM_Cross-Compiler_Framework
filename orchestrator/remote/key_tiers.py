@@ -101,7 +101,7 @@ _WORDS = {
     "keygen": ("yes", "none"), "openssl": ("yes", "none"),
     "verifier": ("yes", "old-ssh", "no-verifier"),
     "family": ("debian", "fedora", "suse", "arch", "alpine", "unknown"),
-    "dietpi": ("yes", "no"), "init": ("systemd", "openrc", "other"),
+    "dietpi": ("yes", "no"), "own_dropbear": ("yes", "no"), "init": ("systemd", "openrc", "other"),
 }
 # The package managers a pairing reads. An answer of an earlier framework with dietpi-software is ignored: the switch
 # goes through the board's real package manager only.
@@ -124,6 +124,7 @@ class TierFacts:
     verifier: str = "unknown"
     family: str = "unknown"
     dietpi: str = "unknown"
+    own_dropbear: str = "unknown"   # the service llmcf-dropbear, which the framework wrote, is there
     init: str = "unknown"
     managers: Tuple[str, ...] = field(default_factory=tuple)
     port: int = 0

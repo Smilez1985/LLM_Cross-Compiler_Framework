@@ -175,6 +175,7 @@ class PairOutcome(str):
     key: Any
     own: bool = False   # from now on (or still) the framework signs in as its own account (own_account.ACCOUNT)
     made: bool = False   # ... and that account was made in this pairing
+    other: Any = None   # after a switch of the SSH server: the old one (openssh_switch.OtherServer)
 
     def __new__(cls, word: str, tier: str = "", endpoint: Any = None, key: Any = None):
         obj = super().__new__(cls, word)
@@ -192,8 +193,13 @@ class TierChooser:
         return "password"
 
     def confirm(self, title: str, lines: Any) -> bool:
-        """The person's yes to the plan in `lines` (the switch to OpenSSH, the removal of Dropbear)."""
+        """The person's yes to the plan in `lines` (the switch of the SSH server)."""
         return False
+
+    def old_server(self, text: str, choices: Any) -> str:
+        """After the switch, the person's answer what becomes of the old server: a word of `choices`, pairs of the
+        word (openssh_switch KEEP, OFF, REMOVE) and its text; it keeps running when they take none."""
+        return "keep"
 
     def trust_key(self, check: Any) -> bool:
         """The person's yes to the new sshd's host key (trust on first use, as for a new board)."""
@@ -332,71 +338,168 @@ def _pair_over(client: Any, state_dir: Path, bundle: Any, *, allow_unrestricted:
 def _switch_to_openssh(client: Any, state_dir: Path, bundle: Any, line: str, offer: Any, chooser: TierChooser, *,
                        password: str, mode: str, audit: Any, via: str, host: str, port: int,
                        user: str) -> PairOutcome:
-    """The switch to OpenSSH the person chose (remote/openssh_switch.py): its plan first and the person's yes to it,
-    then OpenSSH installed if it is not there (sudo once), sshd checked and started on its own port, the current
-    session kept until the new sshd answers, its host key trusted by the person, the root-owned key line over a new
-    login there, and only after a separate yes Dropbear off. Every step in the audit log; GateUnavailable when a step
-    fails (nothing of Dropbear changed then)."""
-    from orchestrator.remote import openssh_switch, transport
-    from orchestrator.remote.address import Endpoint, valid_host
-    from orchestrator.remote.trust import TrustStore
+    """The switch to OpenSSH the person chose in a pairing: switch_server() with the root-owned key line of the
+    person's account. GateUnavailable when a step fails (Dropbear and the way in there stay as they were)."""
+    from orchestrator.remote import openssh_switch
+    from orchestrator.remote.address import valid_host
     from orchestrator.utils import ssh_trust
     try:
-        plan = openssh_switch.plan(offer.facts)
+        plan = openssh_switch.plan(offer.facts, openssh_switch.port_beside(port))
     except openssh_switch.SwitchUnavailable as e:
         _step(audit, via, "board_openssh_plan", {"facts": offer.facts.as_dict()}, "error", e.reason)
         raise ssh_trust.GateUnavailable(e.reason, offer, switch=True) from None
     if not valid_host(host) or not user:
         raise ssh_trust.GateUnavailable("unknown", offer)
+    old = old_server(offer.facts, port)
+    return switch_server(client, state_dir, bundle, line, plan, old, chooser, password=password, mode=mode,
+                         audit=audit, via=via, host=host, user=user, offer=offer)
+
+
+def old_server(facts: Any, port: int) -> Any:
+    """The SSH server the person is logged in to on `port`, from what the board said about it (key_tiers.TierFacts)."""
+    from orchestrator.remote import openssh_switch as switch
+    return switch.OtherServer(switch.OPENSSH if facts.server == switch.OPENSSH else switch.DROPBEAR, int(port))
+
+
+class PersonKey:
+    """The framework's key on the person's board account, as the switch of the SSH server sets it up: put_on(run,
+    server) at the new server, back_on_dropbear(run) for the line only Dropbear reads. An account of the framework's
+    own has its own way (runtime/device/own_sign_in.py OwnKey)."""
+
+    def __init__(self, line: str, bundle: Any, user: str, password: str, mode: str):
+        self.line, self.bundle, self.user, self._password, self.mode = line, bundle, user, password, mode
+
+    def put_on(self, client: Any, server: str) -> str:
+        """The word of the installed tier; GateUnavailable when the board does not take it."""
+        from orchestrator.utils import ssh_trust
+        return ssh_trust.install_public_key(client, self.line, self.bundle, password=self._password, mode=self.mode,
+                                            tier="root" if server == "openssh" else "dropbear")
+
+    def is_on_dropbear(self, run: Any) -> bool:
+        from orchestrator.remote import gate
+        return gate.home_key_line(run, self.line)
+
+    def back_on_dropbear(self, run: Any) -> bool:
+        """The line in the account's own authorized_keys again: OpenSSH's root-owned one replaced it."""
+        from orchestrator.remote import gate
+        return gate.install_dropbear_board(run, self.line, self.bundle, self._password)[0]
+
+
+def switch_server(client: Any, state_dir: Path, bundle: Any, line: str, plan: Any, old: Any, chooser: TierChooser, *,
+                  password: str, mode: str, audit: Any, via: str, host: str, user: str, offer: Any = None,
+                  key_way: Any = None) -> PairOutcome:
+    """The switch of the board's SSH server (remote/openssh_switch.py; DESIGN, decision round 171) over `client`, the
+    person's login at the `old` one (openssh_switch.OtherServer), for a pairing and for the person's own step alike:
+    the plan first and their yes to it, then the new server installed if it is not there (sudo once), checked and
+    started on its own port, `client` kept until it answers, its host key trusted by the person, the framework's key
+    set up there over a new login (`key_way`, a PersonKey by default) and proved by a login with it, and only then the
+    question what becomes of the old server. A server that keeps running gets the framework's key line back, so it is
+    a fallback the framework can use. Every step in the audit log; GateUnavailable when a step fails: the old server
+    and the way in there are then as they were. The outcome holds the new `endpoint`, `key` and `tier` and, as `other`,
+    the old server."""
+    from orchestrator.remote import key_tiers, openssh_switch as switch, transport
+    from orchestrator.remote.address import Endpoint
+    from orchestrator.remote.key_login import signs_in
+    from orchestrator.remote.trust import TrustStore
+    from orchestrator.utils import ssh_trust
+    new = plan.server
+    way = key_way or PersonKey(line, bundle, user, password, mode)
+
+    def stopped(reason: str) -> Exception:
+        return ssh_trust.GateUnavailable(reason, offer, switch=True, server=new)
+
     if not chooser.confirm("switch", plan.lines):
-        _step(audit, via, "board_openssh_plan", plan.as_dict(), "error", "declined")
+        _step(audit, via, f"board_{new}_plan", plan.as_dict(), "error", "declined")
         raise ssh_trust.GateUnavailable("declined", offer)
-    _step(audit, via, "board_openssh_plan", plan.as_dict())
-    ok, reason, state = openssh_switch.install(transport.ParamikoTransport(client).run, plan, password)
-    _step(audit, via, "board_openssh_installed", {**plan.as_dict(), "state": state}, "ok" if ok else "error", reason)
+    _step(audit, via, f"board_{new}_plan", plan.as_dict())
+    run_old = transport.ParamikoTransport(client).run
+    ok, reason, state = switch.install(run_old, plan, password)
+    _step(audit, via, f"board_{new}_installed", {**plan.as_dict(), "state": state}, "ok" if ok else "error", reason)
     if not ok:
-        raise ssh_trust.GateUnavailable(reason, offer, switch=True)
-    # the current session (`client`) stays open until the new sshd answers on its port
-    if not openssh_switch.wait_until_answers(host, plan.port):
-        _step(audit, via, "board_openssh_answers", {"port": plan.port}, "error", "no-answer")
-        raise ssh_trust.GateUnavailable("no-answer", offer, switch=True)
+        raise stopped(reason)
+    # the current session (`client`) stays open until the new server answers on its port
+    if not switch.wait_until_answers(host, plan.port, server=new):
+        _step(audit, via, f"board_{new}_answers", {"port": plan.port}, "error", "no-answer")
+        raise stopped("no-answer")
     endpoint = Endpoint(host, plan.port)
     store = TrustStore(Path(state_dir))
     key = ssh_trust.fetch_host_key(host, plan.port)
     outcome = first_use(store, store.check(endpoint, key), ask=chooser.trust_key, via=via or "cli", audit=audit,
                         actor=via)
-    _step(audit, via, "board_openssh_host_key", {"port": plan.port, "verdict": outcome.verdict},
+    _step(audit, via, f"board_{new}_host_key", {"port": plan.port, "verdict": outcome.verdict},
           "ok" if outcome.trusted else "error")
     if not outcome.trusted:
-        raise ssh_trust.GateUnavailable("host-key", offer, switch=True)
-    fresh = ssh_trust.connect(host, user, Path(state_dir), port=plan.port, password=password)
+        raise stopped("host-key-changed" if outcome.verdict == "changed" else "host-key")
+    had_line = way.is_on_dropbear(run_old) if new == switch.OPENSSH else False
+    fresh = ssh_trust.connect(host, user, Path(state_dir), port=plan.port, password=password, password_only=True)
     try:
+        tier = key_tiers.TIER_ROOT if new == switch.OPENSSH else key_tiers.TIER_DROPBEAR
+        installed = {"tier": tier, "port": plan.port}
         try:
-            got = ssh_trust.install_public_key(fresh, line, bundle, password=password, mode=mode)
-        except ssh_trust.GateUnavailable as failed:   # OpenSSH runs already: the person reads the switch's text
-            _step(audit, via, "board_key_tier_installed", {"tier": "root", "port": plan.port}, "error", failed.reason)
-            raise ssh_trust.GateUnavailable(failed.reason, offer, switch=True) from None
-        _step(audit, via, "board_key_tier_installed", {"tier": "root", "port": plan.port})
-        report = [say("pair.ask.done", port=plan.port)]
-        going = plan.removable()
-        alpine = plan.manager == "apk"   # disabled only, never removed there
-        how = (say("pair.ask.off_how", note=openssh_switch.alpine_note()) if alpine else
-               say("pair.ask.remove_how", going=f" ({', '.join(going)})" if going else ""))
-        if chooser.confirm("dropbear", [say("pair.ask.off" if alpine else "pair.ask.remove", port=plan.port), how]):
-            done = openssh_switch.remove_dropbear(transport.ParamikoTransport(fresh).run, password)
-            _step(audit, via, "board_dropbear_disabled", {"dietpi": plan.dietpi, **done.as_dict()},
-                  "ok" if done.ok else "error", done.reason)
-            report.append(openssh_switch.removal_text(done))
-        else:
-            _step(audit, via, "board_dropbear_disabled", {"dietpi": plan.dietpi}, "error", "declined")
-            report.append(say("pair.ask.kept"))
-        chooser.tell(report)
+            got = way.put_on(fresh, new)
+        except ssh_trust.GateUnavailable as failed:   # the new server runs already: the person reads the switch's text
+            _step(audit, via, "board_key_tier_installed", installed, "error", failed.reason)
+            raise stopped(failed.reason) from None
+        proved = signs_in(host, plan.port, Path(state_dir), user=way.user)
+        _step(audit, via, "board_key_tier_installed", installed, "ok" if proved else "error",
+              "" if proved else "sign-in")
+        if not proved:
+            if had_line:
+                way.back_on_dropbear(run_old)
+            raise stopped("sign-in")
+        chooser.tell([say(f"pair.ask.done_{new}", port=plan.port)])
+        other = _old_server(transport.ParamikoTransport(fresh).run, plan, old, chooser, way, password=password,
+                            mode=mode, audit=audit, via=via, host=host, state_dir=Path(state_dir))
     finally:
         try:
             fresh.close()
-        except Exception:  # noqa: BLE001 - the pairing is done
+        except Exception:  # noqa: BLE001 - the switch is done
             pass
-    return PairOutcome(got, tier="root", endpoint=endpoint, key=key)
+    result = PairOutcome(got, tier=tier, endpoint=endpoint, key=key)
+    result.other = other
+    return result
+
+
+def _old_server(run: Any, plan: Any, old: Any, chooser: TierChooser, way: Any, *, password: str, mode: str,
+                audit: Any, via: str, host: str, state_dir: Path) -> Any:
+    """The person's answer about the old server, carried out over `run`, their login at the new one: it keeps running
+    (the framework's key line there written again, and tried), it is switched off, or Dropbear's packages go. The old
+    server as it is now (openssh_switch.OtherServer)."""
+    from dataclasses import replace
+    from orchestrator.remote import key_tiers, openssh_switch as switch
+    from orchestrator.remote.key_login import signs_in
+    name = say(f"pair.server.{old.server}")
+    going = plan.removable()
+    # Dropbear's packages can go (never on Alpine, where apk would take their libraries too); OpenSSH's never do
+    choices = (switch.KEEP, switch.OFF) + \
+        ((switch.REMOVE,) if old.server == switch.DROPBEAR and going and plan.manager != "apk" else ())
+    texts = {switch.KEEP: say("pair.old.keep", server=name, port=old.port),
+             switch.OFF: say("pair.old.off", server=name),
+             switch.REMOVE: say("pair.old.remove", going=", ".join(going))}
+    answer = chooser.old_server(say("pair.old.ask", server=name, port=plan.port,
+                                    new=say(f"pair.server.{plan.server}")), [(c, texts[c]) for c in choices])
+    answer = answer if answer in choices else switch.KEEP
+    if answer == switch.KEEP:
+        # OpenSSH reads its root-owned line all along; Dropbear's was removed when that one was written
+        usable = old.server == switch.OPENSSH or (key_tiers.allowed(key_tiers.TIER_DROPBEAR, mode)
+                                                  and way.back_on_dropbear(run))
+        works = usable and signs_in(host, old.port, state_dir, user=way.user)
+        _step(audit, via, f"board_{old.server}_kept", {"port": old.port, "signs_in": works})
+        chooser.tell([say("pair.old.kept" if works else "pair.old.kept_no_key", server=name, port=old.port)])
+        return replace(old, state=switch.RUNNING, signs_in=works)
+    def still_running() -> Any:   # the board did not switch it off: whether it still serves as the fallback is tried
+        return replace(old, state=switch.RUNNING, signs_in=signs_in(host, old.port, state_dir, user=way.user))
+
+    if answer == switch.REMOVE:
+        done = switch.remove_dropbear(run, password)
+        _step(audit, via, "board_dropbear_disabled", {"dietpi": plan.dietpi, **done.as_dict()},
+              "ok" if done.ok else "error", done.reason)
+        chooser.tell([switch.removal_text(done)])
+        return replace(old, state=switch.REMOVED if done.removed else switch.OFF) if done.ok else still_running()
+    ok, reason = switch.switch_off(run, old.server, password)
+    _step(audit, via, f"board_{old.server}_disabled", {"removal": "none"}, "ok" if ok else "error", reason)
+    chooser.tell([switch.off_text(old.server, ok, reason)])
+    return replace(old, state=switch.OFF) if ok else still_running()
 
 
 # --- Q5: the person's change of a board's address and host key -------------------------------------------------

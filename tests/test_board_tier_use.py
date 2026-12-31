@@ -462,7 +462,7 @@ def test_a_socket_activated_sshd_is_reloaded_and_its_socket_restarted_after_the_
     ssh.socket kept listening on port 22 and the new sshd never answered on the switch's port)."""
     from orchestrator.remote import gate, openssh_switch
     body = str(gate.script("openssh-install", "apt-get", "2222"))
-    tee = body.index(f"tee {openssh_switch.DROPIN}")
+    tee = body.index(f"root_write {openssh_switch.DROPIN}")
     reload_at = body.index("systemctl daemon-reload")
     socket_at = body.index(f"systemctl restart {openssh_switch.SSH_SOCKET}")
     assert tee < reload_at < socket_at
@@ -481,7 +481,7 @@ def test_dropbear_is_removed_through_the_package_manager_never_dietpi_software()
     assert "dietpi-software" not in body and "uninstall" not in body and "104" not in body
     assert not hasattr(openssh_switch, "DIETPI_DROPBEAR_ID") and "dietpi-software" not in source
     assert "dietpi-software" not in key_tiers.MANAGERS and "dietpi-software" not in str(gate.script("tier-facts"))
-    assert body.index("systemctl disable --now dropbear") < body.index("apt-get remove")
+    assert body.index('systemctl disable --now "$llmcf_v"') < body.index("apt-get remove")
     for word in ("purge", "autoremove", "--auto-remove", "-Rs", "-Rc", "-Rdd", "--clean-deps "):
         assert word not in body.replace("AutomaticRemove=false", "").replace("--noautoremove", "").replace(
             "--no-clean-deps", ""), word

@@ -155,6 +155,13 @@ CLI_PATHS: Dict[str, str] = {
     "device accounts change-password --own": "btn_boards_accounts",
     "device accounts remove": "btn_boards_accounts",
     "device accounts remove --user": "btn_boards_accounts",
+    # the board's SSH server (SSH server...: which one is used, the switch, the other one)
+    "device ssh": "btn_boards_ssh_server",
+    "device ssh show": "btn_boards_ssh_server",
+    "device ssh switch": "btn_boards_ssh_server",
+    "device ssh switch --to": "btn_boards_ssh_server",
+    "device ssh switch --user": "btn_boards_ssh_server",
+    "device ssh use": "btn_boards_ssh_server",
     # the board's system packages (Board packages...: the state, Install..., the board preload's Write and Take in)
     "device package": "btn_boards_packages",
     "device package show": "btn_boards_packages",

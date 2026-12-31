@@ -588,6 +588,14 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   ([CLI](CLI_Usage.md#device-accounts)); a change reaches the board at once or at the next contact with it. There you
   also remove `llmcf-deploy`, `llmcf-engine` with its runtime, or models from the board, with your own account's
   password and after the full list; the framework signs in as you again before its own account goes.
+- **OpenSSH or Dropbear, changed at any time:** the framework works with both SSH servers of a board, and
+  **Boards > Boards and Devices...** **> SSH server...** or `llm-cli device ssh` changes from one to the other without
+  pairing again ([CLI](CLI_Usage.md#device-ssh)). OpenSSH protects the framework's key better, Dropbear is the lighter
+  one; on a board with Dropbear the upgrade to OpenSSH is offered first. The new server starts beside the old one, you
+  confirm its host key, the framework signs in there with its key, and only then you decide what becomes of the old
+  one: it keeps running as your fallback, it is switched off, or Dropbear is removed. When the server in use does not
+  answer but the fallback does, the framework says so and asks you; it never changes by itself. Enterprise mode takes
+  only OpenSSH.
 - **Package:** a ZIP with the model file, the build's manifest and model card, `checksums.sha256` and a generated
   `deploy.sh`. Only model files are deployed (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`, `.bin`); a
   build with several weight files is refused.

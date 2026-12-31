@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The question before an AI's call stands in the language of the window (DESIGN, decision round 170): the framework's own
-words in German beside the English question, to which the answer, its hash and the audit log stay bound; every argument
-and every text from outside is the same in both, escaped and labelled."""
+"""The question before an AI's call stands in the language of the window (DESIGN, decision round 170): the framework's
+own words in German beside the English question, to which the answer, its hash and the audit log stay bound; every
+argument and every text from outside is the same in both, escaped and labelled."""
 
 import ast
 from pathlib import Path
@@ -103,7 +103,8 @@ def test_the_frame_is_german_and_the_arguments_are_the_same():
     assert "  package_id: p\\u00a0x (das ist: tiny.zip)" in lines, "the argument itself is never translated"
     assert "  note: Checked by the framework: (repariert; die KI schrieb nope)" in lines
     assert "Braucht dich (Sicherheit / Recht):" in lines and "Needs you" not in german
-    assert english.splitlines()[0] == "Copies the package tiny.zip to the device K\u00fcche and runs its deploy.sh there."
+    assert english.splitlines()[0] == ("Copies the package tiny.zip to the device K\u00fcche and runs its "
+                                       "deploy.sh there.")
     assert "Requested by Claude Code 2 (test) (self-reported), with the permissions of all local stdio clients." \
         in english
 

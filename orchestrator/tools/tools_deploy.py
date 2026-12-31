@@ -113,9 +113,10 @@ def event_text(event: Any, label: str) -> str:
     return remote_text.event_text(event, label, audience="ai")
 
 
-def unreachable_error(device: Any, error: BaseException) -> ToolError:
+def unreachable_error(device: Any, error: BaseException, more: str = "") -> ToolError:
     """The refusal for a board whose host key could not be read: the SSH reason code of the failure (N6) with the
-    AI's next step, never the address, the account or the exception's text."""
+    AI's next step, never the address, the account or the exception's text. `more` follows the next step
+    (ssh_servers.ai_next)."""
     from orchestrator.remote import reasons
     reason = reasons.reach_code(error)
     if not reason:
@@ -126,7 +127,7 @@ def unreachable_error(device: Any, error: BaseException) -> ToolError:
                          f"board ({reason}).", code=reasons.TOOL_CODES[reason], field="device_id",
                          next=reasons.AI_NEXT[reason], steps=reasons.LOCAL_STEPS)
     return blocked(reason, f"The device {device.label} cannot be reached to read its host key ({reason}).",
-                   reasons.AI_NEXT[reason], field="device_id")
+                   reasons.AI_NEXT[reason] + more, field="device_id")
 
 
 def _size(n: Optional[int]) -> str:
@@ -149,6 +150,11 @@ class DeviceOut(BaseModel):
                                                             "the person")
     signs_in_as: Literal["framework", "person"] = Field(default="person", description=(
         "Whose account the framework signs in with there: its own (framework) or the person's (person)"))
+    ssh_server: Literal["openssh", "dropbear", "unknown"] = Field(default="unknown", description=(
+        "The board's SSH server the framework uses; only the person switches it"))
+    other_ssh_server: Literal["", "running", "off", "removed"] = Field(default="", description=(
+        "The board's other SSH server, when the framework knows of one: running (the person's fallback), off or "
+        "removed"))
     key_type: str
     fingerprint: str = Field(description="SHA256 fingerprint of the host key the person confirmed")
     paired: bool = Field(description="The framework's own SSH key works there (no password needed)")
@@ -326,6 +332,13 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
         except Exception:  # noqa: BLE001 - a listing never fails for one board's record
             return {}
 
+    def ssh_server(device_id: str) -> Dict[str, Any]:
+        from orchestrator.runtime.device.ssh_servers import ai_facts
+        try:
+            return ai_facts(devices().state_dir, device_id)
+        except Exception:  # noqa: BLE001 - a listing never fails for one board's record
+            return {}
+
     def list_devices(_inp: NoInput, ctx: ToolContext) -> DevicesOut:
         store = devices()
         last = store.last_deploys()
@@ -335,6 +348,7 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             seen = last.get(d.device_id) or {}
             rows.append(DeviceOut(device_id=d.device_id, label=d.label, host=d.host, port=d.port,
                                   signs_in_as="framework" if d.user == ACCOUNT else "person",
+                                  **ssh_server(d.device_id),
                                   key_type=d.key_type, fingerprint=d.fingerprint, paired=d.paired,
                                   usable=not problem, problem=problem, trusted_via=d.trusted_via,
                                   last_deploy=str(seen["at"]) if seen.get("at") else None,
@@ -527,7 +541,8 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             code = reasons.reach_code(e)
             if code:  # recorded for Mojo, which reads it instead of contacting the board (W1)
                 devices().note_reach(device.device_id, "deploy", code)
-            raise unreachable_error(device, e) from None
+            from orchestrator.runtime.device import ssh_servers
+            raise unreachable_error(device, e, ssh_servers.ai_next(devices().state_dir, device.device_id)) from None
         fp = check.fingerprint
         if check.status == "unknown":
             raise blocked("host_key_unknown", f"The device {device.label} presents a host key that is not trusted "

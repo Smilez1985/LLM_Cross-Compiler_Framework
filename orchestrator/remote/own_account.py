@@ -15,6 +15,9 @@ start file for its shell; WORK_DIRS belong to it.
 Models lie in MODELS, which the person's account and this one may write and every account may read.
 """
 
+# First line of every step on a board that looks for a program of sbin (useradd, visudo, sshd, rc-service, Alpine's
+# apk): a plain account's PATH often leaves sbin out, and Dropbear's sessions always do.
+SBIN_PATH = 'PATH="$PATH:/usr/sbin:/sbin"; export PATH'
 ACCOUNT = "llmcf-deploy"
 # not llmcf-install's "llmcf bundle account": it never takes this one over
 COMMENT = "llmcf-deploy made by the framework"
@@ -43,8 +46,7 @@ def functions_sh(*, passwd: str = "/etc/passwd", home: str = HOME, models: str =
     and then belongs to PERSON)."""
     above = sorted({"/".join(d.split("/")[:n]) for d in WORK_DIRS for n in range(1, d.count("/") + 1)})
     return "\n".join([
-        # useradd, usermod and visudo live in sbin, which the PATH of a plain account often leaves out
-        'PATH="$PATH:/usr/sbin:/sbin"; export PATH',
+        SBIN_PATH,
         f"own_u={ACCOUNT}; own_h={home}; own_m={models}; own_made=no",
         f"own_there() {{ grep -q \"^$own_u:\" {passwd}; }}",
         f"own_ours() {{ awk -F: -v u=\"$own_u\" -v h=\"$own_h\" -v c='{COMMENT}' "

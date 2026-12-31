@@ -3910,6 +3910,9 @@ llm-cli device accounts show GERÄT [--read]
 llm-cli device accounts password GERÄT
 llm-cli device accounts change-password GERÄT [--own]
 llm-cli device accounts remove GERÄT deploy|engine|models [--user NAME]
+llm-cli device ssh show GERÄT
+llm-cli device ssh switch GERÄT [--to openssh|dropbear] [--user NAME]
+llm-cli device ssh use GERÄT
 llm-cli device package show GERÄT [--bundle BÜNDEL]... [--read]
 llm-cli device package install GERÄT [PAKET]... [--bundle BÜNDEL] [--yes]
 llm-cli device package preload write GERÄT [PAKET]... [--bundle BÜNDEL] --out ORDNER
@@ -4033,6 +4036,44 @@ Papierkorb.
 In der GUI: **Boards > Boards und Geräte...** **> Konten...** (derselbe Stand, dann was du auswählst: jetzt lesen, das
 Passwort anzeigen, es ändern, eines der drei entfernen). Eine KI liest nur, ob sich das Framework
 mit seinem eigenen Konto oder mit deinem anmeldet (`list_devices`), nie den Namen eines Kontos und nie ein Passwort.
+
+### device ssh
+
+Der SSH-Server, über den das Framework ein Board erreicht, OpenSSH oder Dropbear, und der Wechsel zwischen ihnen
+([Funktionen](Features_DE.md#übertragen-auf-das-board-deployment)).
+
+`device ssh show GERÄT` sagt, welchen das Framework nutzt, auf welchem Port und mit welchem Schutz seines Schlüssels, und
+was vom anderen bekannt ist: Er läuft (dein Rückfall), ist abgeschaltet oder entfernt. Der Befehl liest nur, was das
+Framework gespeichert hat.
+
+`device ssh switch GERÄT` wechselt zum anderen Server oder zu dem, den `--to` nennt. Das geht nur mit dir an einem
+Terminal, mit dem Konto, mit dem sich das Framework auf dem Board anmeldet, oder, wenn das `llmcf-deploy` ist, mit
+irgendeinem deiner Konten, das sudo darf (`--user`, oder du wirst gefragt), und einmal mit seinem Passwort; es wird
+nicht gespeichert.
+
+1. Du siehst den Plan und sagst Ja („Nein“ ist die Vorgabe).
+2. Der neue Server wird installiert, wenn er fehlt, und startet neben dem alten, auf Port 2222 oder, wenn der alte 2222
+   nutzt, auf 22. Ein Server, den das Board schon hatte, kommt auf seinem Port zurück. Ein Dropbear, das das Framework
+   installiert, läuft als Dienst `llmcf-dropbear` und nimmt keine Anmeldung als root an.
+3. Du bestätigst seinen Host-Schlüssel, wenn du das nicht früher schon getan hast.
+4. Der Schlüssel des Frameworks wird dort eingerichtet und meldet sich an. Scheitert das, nutzt das Framework weiter den
+   alten Server.
+5. Du entscheidest, was aus dem alten Server wird: `1` er läuft als dein Rückfall weiter (die Vorgabe), `2` er wird
+   abgeschaltet und bleibt installiert, oder, bei Dropbear und nicht auf Alpine, `3` seine Pakete werden entfernt.
+
+Das Board bekommt eine andere Geräte-ID, weil sie aus dem Host-Schlüssel des Servers entsteht; Probe, Einstellungen,
+Runtime und Passwort ziehen mit um.
+
+`device ssh use GERÄT` nutzt ab jetzt den anderen Server, wenn er schon läuft und sich der Schlüssel des Frameworks dort
+anmelden kann. Der Befehl ändert nichts auf dem Board und braucht kein Passwort: der schnelle Weg hin und zurück.
+
+Antwortet ein Board nicht, sein anderer Server aber schon, und zwar mit dem Host-Schlüssel, den du bestätigt hast, sagt
+ein Befehl das und fragt an einem Terminal, ob ab jetzt dieser genutzt werden soll („Nein“ ist die Vorgabe). Ein Skript
+und eine KI lesen nur den nächsten Schritt. Der Enterprise-Modus kennt nur den Weg zu OpenSSH und bietet Dropbear nie
+an.
+
+In der GUI: **Boards > Boards und Geräte...** **> SSH-Server...** (derselbe Stand, dann was du auswählst). Eine KI liest,
+welchen Server ein Board hat und ob der andere läuft (`list_devices`); sie wechselt nie.
 
 ### device package
 

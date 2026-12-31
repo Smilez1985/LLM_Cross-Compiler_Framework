@@ -380,6 +380,8 @@ TEXTS = {
         "brd.own_account": (
             "The framework signs in to this board as its own account {account} from now on. This step had started "
             "with your account and stopped there: run it again."),
+        "brd.server_switched": (
+            "The framework reaches the board through {server} on port {port} from now on, as device {device_id}."),
         "brd.switched": (
             "The board now runs OpenSSH on port {port} with the root-owned key line; the framework reaches it "
             "there from now on, as device {device_id}. This step ran over Dropbear and stopped there: run it again."),
@@ -819,6 +821,8 @@ TEXTS = {
         "brd.own_account": (
             "Das Framework meldet sich an diesem Board ab jetzt mit seinem eigenen Konto {account} an. Dieser "
             "Schritt hatte mit deinem Konto begonnen und dort angehalten: bitte noch einmal starten."),
+        "brd.server_switched": (
+            "Das Framework erreicht das Board ab jetzt über {server} auf Port {port}, als Gerät {device_id}."),
         "brd.switched": (
             "Auf dem Board läuft jetzt OpenSSH an Port {port} mit der Schlüsselzeile, die root gehört; das "
             "Framework erreicht es ab jetzt dort, als Gerät {device_id}. Dieser Schritt lief über Dropbear und hat "

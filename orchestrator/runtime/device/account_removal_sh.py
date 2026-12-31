@@ -19,7 +19,7 @@ from orchestrator.remote import gate
 from orchestrator.runtime.device.board_accounts import RUNTIME_USE, show_sh
 from orchestrator.runtime.device.engine_place import ENGINE, ENGINE_COMMENT, USERS, EnginePaths
 from orchestrator.runtime.device.launcher import UNIT_NAME, UNIT_PATH
-from orchestrator.remote.own_account import ACCOUNT
+from orchestrator.remote.own_account import ACCOUNT, SBIN_PATH
 
 FACTS, ENGINE_REMOVE, MODELS_REMOVE = "removal-facts", "engine-account-remove", "models-remove"
 MODELS_MAX = 1000   # as many as a deletion plan may list; the rest shows when these are gone
@@ -42,7 +42,7 @@ PIECES = _pieces(EnginePaths(), gate.BoardPaths(), UNIT_PATH)
 def _start_sh(p: EnginePaths, board: gate.BoardPaths, unit: str) -> str:
     return "\n".join([
         "set -u; umask 022; cd /",
-        'PATH="$PATH:/usr/sbin:/sbin"; export PATH',
+        SBIN_PATH,
         "person=$1; shift",
         show_sh(p, board),
         # the unit is the framework's by its name; it goes only when it starts what goes

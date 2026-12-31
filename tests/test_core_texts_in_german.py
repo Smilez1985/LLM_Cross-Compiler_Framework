@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The core's single sentences (the web search, the doorbell, settings, packages, benchmarks, a board's root window) speak
-the language of the window (DESIGN, decision round 170); as plain text they stay English."""
+"""The core's single sentences (the web search, the doorbell, settings, packages, benchmarks, a board's root window)
+speak the language of the window (DESIGN, decision round 170); as plain text they stay English."""
 
 import errno
 

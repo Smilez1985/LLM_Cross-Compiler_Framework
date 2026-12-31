@@ -42,7 +42,6 @@ The order of the open items (maintainer, 2026-11-18, [design](DESIGN.md#decision
 | Item | Status |
 |---|---|
 | **The enterprise mode's features** (maintainer, 2026-11-24, [decision](DESIGN.md#decision-round-122)): each feature of ConfigManager's advanced mode is wired when the enterprise mode needs it: HashiCorp Vault and CyberArk Conjur, compliance and audit (`ENTERPRISE_FEATURES` is empty until then). Design: [Installer, platforms and dependencies](DESIGN.md#installer-platforms-and-dependencies). | planned |
-| **Switch between OpenSSH and Dropbear on a board** (maintainer, 2026-12-30; [decision](DESIGN.md#decision-round-171)): both directions without pairing again, the replaced server kept as a fallback or switched off, the upgrade to OpenSSH offered on a board with Dropbear, and the fallback used only after the person's yes. Design: [SSH, host keys and the remote package](DESIGN.md#ssh-host-keys-and-the-remote-package). | planned |
 | **Sign-in per access type** for all common cloud and API providers and for local engines (details below). | in progress |
 | **Community repository and index published**: for the chosen repository ([Smilez1985/Edge-LLM-Knowledge-Base](https://github.com/Smilez1985/Edge-LLM-Knowledge-Base), the default of `community_repo`): its contribution workflow, the first signed index, the maintainer's key in `configs/community_keys.yml` and the setting `community_index_url` filled in, shipped with a release. Until then the zoo installs pack files only. | planned |
 

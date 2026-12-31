@@ -87,7 +87,7 @@ TEXTS = {
             "the board let the framework in with its key only, not with your password, so the root step could not "
             "run; your own board account stays in use"),
         "pair.switch.no-manager": "the board has no package manager the switch knows (apt, dnf, zypper, pacman, apk)",
-        "pair.switch.install": "the package manager could not install OpenSSH (its output stays on the board)",
+        "pair.switch.install": "the package manager could not install the SSH server (its output stays on the board)",
         "pair.switch.lists": (
             "the package manager could not read its package lists (apt-get update or apk update failed; its output "
             "stays on the board)"),
@@ -95,17 +95,18 @@ TEXTS = {
             "pacman has no package database yet: update the board's system first (sudo pacman -Syu), then pair "
             "again; the framework never runs pacman -Sy itself (a partial upgrade, which Arch does not support)"),
         "pair.switch.install-timeout": (
-            "the installation of OpenSSH gave no answer in time; it may still be running on the board, so wait for "
-            "it to end, then pair the board again"),
-        "pair.switch.host-key":
-            "you did not trust the new sshd's host key; it keeps running on its port next to Dropbear",
+            "the installation of the SSH server gave no answer in time; it may still be running on the board, so wait "
+            "for it to end, then start the step again"),
+        "pair.switch.host-key": (
+            "you did not trust the new SSH server's host key; it keeps running on its port next to the old one"),
         "pair.switch.selinux": (
-            "SELinux keeps sshd from the switch's port, and semanage (package policycoreutils-python-utils) could "
-            "not allow it"),
+            "SELinux keeps the SSH server from the switch's port, and semanage (package policycoreutils-python-utils) "
+            "could not allow it"),
         "pair.switch.no-sshd": "OpenSSH's sshd is not there after the installation",
         "pair.switch.sshd-config": "sshd did not accept its configuration (sshd -t); it was not started",
-        "pair.switch.start": "sshd could not be started",
-        "pair.switch.no-answer": "the new sshd did not answer on its port in time; the current session stays as it is",
+        "pair.switch.start": "the board's init system could not start or stop the SSH server",
+        "pair.switch.no-answer": (
+            "the new SSH server did not answer on its port in time; the current session stays as it is"),
         "pair.switch.no-packages": (
             "no package of the board's package manager provides Dropbear (it may have been installed by hand), so "
             "nothing was removed"),
@@ -132,13 +133,13 @@ TEXTS = {
             "manager; their configuration files stay on the board."),
         "pair.off.alpine": "Dropbear is off: {note}.",
         "pair.off.stays": "Dropbear is off (stopped and disabled by the init system); {note}.",
-        "pair.plan.install": "Install OpenSSH with the board's package manager, once with sudo: {commands}.",
+        "pair.plan.install": "Install {server} with the board's package manager, once with sudo: {commands}.",
         "pair.plan.prepare": "{first}, then {second}",
         "pair.plan.there": "OpenSSH's sshd is installed on the board already: nothing is installed.",
         "pair.plan.start": (
-            "Let sshd answer on port {port} next to Dropbear (llmcf's file {file}), make missing host keys "
-            "(ssh-keygen -A), check the configuration (sshd -t) and start sshd."),
-        "pair.plan.session": "Your current session stays open until the new sshd answers on its port.",
+            "Let sshd answer on port {port} next to Dropbear (with llmcf's file {file} when its configuration names "
+            "another port), make missing host keys (ssh-keygen -A), check the configuration (sshd -t) and start sshd."),
+        "pair.plan.session": "Your current session stays open until the new SSH server answers on its port.",
         "pair.plan.key": (
             "The new sshd has host keys of its own: you confirm its fingerprint like a new board's, then the board "
             "is paired there with the root-owned key line, and it is reached on port {port} from then on."),
@@ -157,19 +158,49 @@ TEXTS = {
         "pair.plan.dietpi": (
             "On DietPi, both steps use apt, DietPi's package manager underneath, like on any Debian system; DietPi's "
             "own software list is not used or changed."),
-        "pair.ask.done":
-            "OpenSSH answers on port {port} and the framework's key is paired there with the root-owned key line.",
-        "pair.ask.off": (
-            "Turn Dropbear off now? The board is then reached only through OpenSSH on port {port}; your current "
-            "session ends when Dropbear stops."),
-        "pair.ask.remove": (
-            "Remove Dropbear now? The board is then reached only through OpenSSH on port {port}; your current "
-            "session ends when Dropbear stops."),
-        "pair.ask.off_how": "Its service is stopped and switched off; {note}.",
-        "pair.ask.remove_how": (
-            "Its service is stopped and disabled first, then the board's package manager removes only the packages "
-            "that provide it{going}; nothing is purged or autoremoved."),
-        "pair.ask.kept": "Dropbear keeps running next to OpenSSH; you can remove it later.",
+        "pair.ask.done_openssh": (
+            "OpenSSH answers on port {port} and the framework's key is paired there with the root-owned key line."),
+        "pair.ask.done_dropbear": (
+            "Dropbear answers on port {port} and the framework's key signs in there (Dropbear tier)."),
+        "pair.server.openssh": "OpenSSH",
+        "pair.server.dropbear": "Dropbear",
+        "pair.server.unknown": "an SSH server the framework does not know yet",
+        "pair.switch.no-dropbear": "Dropbear's program is not there after the installation",
+        "pair.switch.dropbear-verify": (
+            "the board has no tool that can check the framework's signature (ssh-keygen or openssl), and without that "
+            "check the framework never puts its key on Dropbear"),
+        "pair.switch.sign-in": "the framework could not sign in at the new SSH server with its key",
+        "pair.switch.host-key-changed": (
+            "the new SSH server shows another host key than the one you confirmed for it earlier; check the "
+            "board first"),
+        "pair.off.kept": (
+            "{server} is off: stopped and disabled. It stays installed, so the way back needs no download."),
+        "pair.off.not_off": "{server} could not be switched off ({why}); it keeps running.",
+        "pair.plan.dropbear_there": "Dropbear is installed on the board already: nothing is installed.",
+        "pair.plan.dropbear_back": (
+            "Start the board's own Dropbear service again; it answers on port {port}, as before."),
+        "pair.plan.dropbear_start": (
+            "Start Dropbear on port {port} next to OpenSSH as a service of its own ({service}); no configuration "
+            "file of "
+            "the board's distribution is changed, and it takes no login as root."),
+        "pair.plan.dropbear_key": (
+            "Dropbear has a host key of its own: you confirm its fingerprint like a new board's. The framework's "
+            "key then "
+            "works there on the Dropbear tier, one step weaker than OpenSSH: its line stands in the account's own "
+            "authorized_keys. The board is reached on port {port} from then on."),
+        "pair.plan.openssh_stays": "OpenSSH stays as it is; what becomes of it is a separate question afterwards.",
+        "pair.old.ask": "The framework reaches the board through {new} on port {port} now. What becomes of {server}?",
+        "pair.old.keep": "Keep {server} running on port {port} as the fallback",
+        "pair.old.off": "Switch {server} off; it stays installed, so the way back needs no download",
+        "pair.old.remove": (
+            "Remove Dropbear: stop it, then remove only the packages that provide it ({going}), without purge or "
+            "autoremove"),
+        "pair.old.kept": (
+            "{server} keeps running on port {port}, and the framework's key signs in there: it is your fallback."),
+        "pair.old.kept_no_key": (
+            "{server} keeps running on port {port}, but the framework's key does not sign in there, so it is no "
+            "fallback "
+            "for the framework. Your own login there is not touched."),
         "pair.tier.root": (
             "root-owned key line (OpenSSH with sudo): the board account cannot change the framework's key line, its "
             "gate or its signing key"),
@@ -224,8 +255,9 @@ TEXTS = {
             "key was not installed and nothing on the board changed. The framework never installs a weaker key on "
             "its own: fix that on the board and pair again, or choose another way when you are asked."),
         "pair.switch_stopped": (
-            "The switch of this board to OpenSSH stopped ({why}), so the framework's key was not installed. Dropbear "
-            "and your current way in stay as they were; what the switch had installed already stays on the board."),
+            "The switch of this board to {server} stopped ({why}). {old} and your current way in stay as they "
+            "were; what the "
+            "switch had installed already stays on the board."),
         "pair.other_ways": "You can choose another way when you pair the board again with its password: {ways}.",
         "pair.no_paramiko": "SSH needs the 'paramiko' package.",
         "pair.bad_public_line":
@@ -417,8 +449,8 @@ TEXTS = {
             "der Root-Schritt nicht laufen; dein eigenes Konto auf dem Board bleibt in Gebrauch"),
         "pair.switch.no-manager":
             "das Board hat keine Paketverwaltung, die die Umstellung kennt (apt, dnf, zypper, pacman, apk)",
-        "pair.switch.install":
-            "die Paketverwaltung konnte OpenSSH nicht installieren (ihre Ausgabe bleibt auf dem Board)",
+        "pair.switch.install": (
+            "die Paketverwaltung konnte den SSH-Server nicht installieren (ihre Ausgabe bleibt auf dem Board)"),
         "pair.switch.lists": (
             "die Paketverwaltung konnte ihre Paketlisten nicht lesen (apt-get update oder apk update schlug fehl; "
             "die Ausgabe bleibt auf dem Board)"),
@@ -427,18 +459,20 @@ TEXTS = {
             "kopple dann neu; das Framework führt pacman -Sy nie selbst aus (ein Teil-Upgrade, das Arch nicht "
             "unterstützt)"),
         "pair.switch.install-timeout": (
-            "die Installation von OpenSSH hat nicht rechtzeitig geantwortet; vielleicht läuft sie auf dem Board "
-            "noch: Warte auf ihr Ende und kopple das Board dann neu"),
-        "pair.switch.host-key":
-            "du hast dem Host-Schlüssel des neuen sshd nicht vertraut; er läuft auf seinem Port neben Dropbear weiter",
+            "die Installation des SSH-Servers hat nicht rechtzeitig geantwortet; sie läuft vielleicht noch auf dem "
+            "Board: Warte, bis sie fertig ist, und starte den Schritt dann noch einmal"),
+        "pair.switch.host-key": (
+            "du hast dem Host-Schlüssel des neuen SSH-Servers nicht vertraut; er läuft auf seinem Port neben dem alten "
+            "weiter"),
         "pair.switch.selinux": (
-            "SELinux verwehrt sshd den Port der Umstellung, und semanage (Paket policycoreutils-python-utils) konnte "
-            "ihn nicht freigeben"),
+            "SELinux lässt den SSH-Server nicht an den Port der Umstellung, und semanage (Paket "
+            "policycoreutils-python-utils) konnte es nicht erlauben"),
         "pair.switch.no-sshd": "der sshd von OpenSSH ist nach der Installation nicht da",
         "pair.switch.sshd-config": "sshd hat seine Konfiguration nicht angenommen (sshd -t); er wurde nicht gestartet",
-        "pair.switch.start": "sshd ließ sich nicht starten",
+        "pair.switch.start": "das Init-System des Boards konnte den SSH-Server nicht starten oder anhalten",
         "pair.switch.no-answer": (
-            "der neue sshd hat auf seinem Port nicht rechtzeitig geantwortet; die laufende Sitzung bleibt, wie sie "
+            "der neue SSH-Server hat auf seinem Port nicht rechtzeitig geantwortet; die laufende Sitzung bleibt, "
+            "wie sie "
             "ist"),
         "pair.switch.no-packages": (
             "kein Paket der Paketverwaltung des Boards liefert Dropbear (vielleicht wurde es von Hand installiert), "
@@ -467,13 +501,14 @@ TEXTS = {
             "Boards entfernt; ihre Konfigurationsdateien bleiben auf dem Board."),
         "pair.off.alpine": "Dropbear ist aus: {note}.",
         "pair.off.stays": "Dropbear ist aus (vom Init-System angehalten und abgeschaltet); {note}.",
-        "pair.plan.install": "OpenSSH mit der Paketverwaltung des Boards installieren, einmal mit sudo: {commands}.",
+        "pair.plan.install": "{server} mit der Paketverwaltung des Boards installieren, einmal mit sudo: {commands}.",
         "pair.plan.prepare": "{first}, dann {second}",
         "pair.plan.there": "Der sshd von OpenSSH ist auf dem Board schon installiert: Nichts wird installiert.",
         "pair.plan.start": (
-            "sshd neben Dropbear auf Port {port} antworten lassen (llmcfs Datei {file}), fehlende Host-Schlüssel "
-            "erzeugen (ssh-keygen -A), die Konfiguration prüfen (sshd -t) und sshd starten."),
-        "pair.plan.session": "Deine laufende Sitzung bleibt offen, bis der neue sshd auf seinem Port antwortet.",
+            "sshd neben Dropbear auf Port {port} antworten lassen (mit llmcfs Datei {file}, wenn seine Konfiguration "
+            "einen anderen Port nennt), fehlende Host-Schlüssel erzeugen (ssh-keygen -A), die Konfiguration "
+            "prüfen (sshd -t) und sshd starten."),
+        "pair.plan.session": "Deine laufende Sitzung bleibt offen, bis der neue SSH-Server auf seinem Port antwortet.",
         "pair.plan.key": (
             "Der neue sshd hat eigene Host-Schlüssel: Du bestätigst seinen Fingerabdruck wie bei einem neuen Board, "
             "dann wird das Board dort mit der root-eigenen Schlüsselzeile gekoppelt und ab da über Port {port} "
@@ -493,20 +528,56 @@ TEXTS = {
         "pair.plan.dietpi": (
             "Unter DietPi nutzen beide Schritte apt, die Paketverwaltung unter DietPi, wie auf jedem Debian-System; "
             "die eigene Software-Liste von DietPi wird nicht benutzt oder geändert."),
-        "pair.ask.done": (
+        "pair.ask.done_openssh": (
             "OpenSSH antwortet auf Port {port}, und der Schlüssel des Frameworks ist dort mit der root-eigenen "
             "Schlüsselzeile gekoppelt."),
-        "pair.ask.off": (
-            "Dropbear jetzt abschalten? Das Board ist dann nur noch über OpenSSH auf Port {port} erreichbar; deine "
-            "laufende Sitzung endet, wenn Dropbear anhält."),
-        "pair.ask.remove": (
-            "Dropbear jetzt entfernen? Das Board ist dann nur noch über OpenSSH auf Port {port} erreichbar; deine "
-            "laufende Sitzung endet, wenn Dropbear anhält."),
-        "pair.ask.off_how": "Sein Dienst wird angehalten und abgeschaltet; {note}.",
-        "pair.ask.remove_how": (
-            "Zuerst wird sein Dienst angehalten und abgeschaltet, dann entfernt die Paketverwaltung des Boards nur "
-            "die Pakete, die es liefern{going}; nichts wird mit purge oder autoremove entfernt."),
-        "pair.ask.kept": "Dropbear läuft neben OpenSSH weiter; du kannst es später entfernen.",
+        "pair.ask.done_dropbear": (
+            "Dropbear antwortet auf Port {port}, und der Schlüssel des Frameworks meldet sich dort an "
+            "(Dropbear-Stufe)."),
+        "pair.server.openssh": "OpenSSH",
+        "pair.server.dropbear": "Dropbear",
+        "pair.server.unknown": "einen SSH-Server, den das Framework noch nicht kennt",
+        "pair.switch.no-dropbear": "das Programm von Dropbear ist nach der Installation nicht da",
+        "pair.switch.dropbear-verify": (
+            "das Board hat kein Werkzeug, das die Signatur des Frameworks prüfen kann (ssh-keygen oder openssl), "
+            "und ohne "
+            "diese Prüfung legt das Framework seinen Schlüssel nie bei Dropbear ab"),
+        "pair.switch.sign-in": "das Framework konnte sich am neuen SSH-Server nicht mit seinem Schlüssel anmelden",
+        "pair.switch.host-key-changed": (
+            "der neue SSH-Server zeigt einen anderen Host-Schlüssel als den, den du früher für ihn bestätigt "
+            "hast; sieh "
+            "zuerst nach dem Board"),
+        "pair.off.kept": (
+            "{server} ist aus: angehalten und abgeschaltet. Es bleibt installiert, der Weg zurück braucht also keinen "
+            "Download."),
+        "pair.off.not_off": "{server} ließ sich nicht abschalten ({why}); es läuft weiter.",
+        "pair.plan.dropbear_there": "Dropbear ist auf dem Board schon installiert: Nichts wird installiert.",
+        "pair.plan.dropbear_back": (
+            "Den eigenen Dropbear-Dienst des Boards wieder starten; er antwortet wie früher auf Port {port}."),
+        "pair.plan.dropbear_start": (
+            "Dropbear auf Port {port} neben OpenSSH als eigenen Dienst starten ({service}); keine "
+            "Konfigurationsdatei der "
+            "Distribution wird geändert, und er nimmt keine Anmeldung als root an."),
+        "pair.plan.dropbear_key": (
+            "Dropbear hat einen eigenen Host-Schlüssel: Du bestätigst seinen Fingerabdruck wie bei einem neuen "
+            "Board. Der "
+            "Schlüssel des Frameworks arbeitet dort dann auf der Dropbear-Stufe, eine Stufe schwächer als "
+            "OpenSSH: Seine "
+            "Zeile steht in der eigenen authorized_keys des Kontos. Das Board ist ab dann auf Port {port} erreichbar."),
+        "pair.plan.openssh_stays": "OpenSSH bleibt, wie es ist; was daraus wird, ist danach eine eigene Frage.",
+        "pair.old.ask": "Das Framework erreicht das Board jetzt über {new} auf Port {port}. Was wird aus {server}?",
+        "pair.old.keep": "{server} auf Port {port} als Rückfall weiterlaufen lassen",
+        "pair.old.off": "{server} abschalten; es bleibt installiert, der Weg zurück braucht also keinen Download",
+        "pair.old.remove": (
+            "Dropbear entfernen: anhalten, dann nur die Pakete entfernen, die es liefern ({going}), ohne purge und "
+            "autoremove"),
+        "pair.old.kept": (
+            "{server} läuft auf Port {port} weiter, und der Schlüssel des Frameworks meldet sich dort an: Das ist dein "
+            "Rückfall."),
+        "pair.old.kept_no_key": (
+            "{server} läuft auf Port {port} weiter, aber der Schlüssel des Frameworks kann sich dort nicht "
+            "anmelden. Für "
+            "das Framework ist es also kein Rückfall. Deine eigene Anmeldung dort bleibt unberührt."),
         "pair.tier.root": (
             "root-eigene Schlüsselzeile (OpenSSH mit sudo): Das Konto auf dem Board kann weder die Schlüsselzeile "
             "des Frameworks noch sein Gate oder seinen Signierschlüssel ändern"),
@@ -567,9 +638,9 @@ TEXTS = {
             "Framework nimmt nie von selbst einen schwächeren Schlüssel: Behebe das auf dem Board und kopple neu, "
             "oder wähle einen anderen Weg, wenn du gefragt wirst."),
         "pair.switch_stopped": (
-            "Die Umstellung dieses Boards auf OpenSSH hielt an ({why}), deshalb wurde der Schlüssel des Frameworks "
-            "nicht installiert. Dropbear und dein jetziger Zugang bleiben, wie sie waren; was die Umstellung schon "
-            "installiert hatte, bleibt auf dem Board."),
+            "Die Umstellung dieses Boards auf {server} hielt an ({why}). {old} und dein jetziger Zugang bleiben, "
+            "wie sie "
+            "waren; was die Umstellung schon installiert hatte, bleibt auf dem Board."),
         "pair.other_ways":
             "Du kannst einen anderen Weg wählen, wenn du das Board mit seinem Passwort neu koppelst: {ways}.",
         "pair.no_paramiko": "SSH braucht das Paket „paramiko“.",

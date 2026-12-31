@@ -36,7 +36,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout,
                                QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -71,12 +71,13 @@ BUTTONS = (
     ("btn_boards_clock", "boards.btn.clock", "_on_clock", "stored"),
     ("btn_boards_accounts", "boards.btn.accounts", "_on_accounts", "stored"),
     ("btn_boards_packages", "boards.btn.packages", "_on_packages", "stored"),
+    ("btn_boards_ssh_server", "boards.btn.ssh_server", "_on_ssh_server", "trusted"),
 )
 ROWS = (("btn_boards_add", "btn_boards_pair_code", "btn_boards_edit", "btn_boards_remove_trust", "btn_boards_settings", "btn_boards_ssh",
          "btn_boards_check", "btn_boards_refresh"),
         ("btn_boards_plan", "btn_boards_status", "btn_boards_build", "btn_boards_deploy", "btn_boards_verify"),
         ("btn_boards_prune", "btn_boards_prune_board", "btn_boards_clock", "btn_boards_packages",
-         "btn_boards_accounts"))
+         "btn_boards_accounts", "btn_boards_ssh_server"))
 
 
 # The refusals of Edit address or key... with their own text (boards.edit.err.<kind>); a pasted key: key_<detail>.
@@ -191,14 +192,17 @@ class BoardSteps:
         if not password:
             return {}
         from orchestrator.gui.key_tier_ask import GuiTierChooser
-        token = self._progress_token
-        try:
-            from orchestrator.Core.artifact_output import artifact_folders
-            dirs = artifact_folders(self.framework) if self.framework is not None else ()
-        except Exception:  # noqa: BLE001 - the "tested on" records stay; everything else moves
-            dirs = ()
+        token, dirs = self._progress_token, self._build_folders()
         return {"chooser": GuiTierChooser(token, stop=self._check_cancel, tell=self._progress), "audit": self.audit,
                 "via": "gui", "output_dirs": dirs}
+
+    def _build_folders(self) -> Any:
+        """The folders of the finished builds, whose "tested on" records follow a board to its new device ID."""
+        try:
+            from orchestrator.Core.artifact_output import artifact_folders
+            return artifact_folders(self.framework) if self.framework is not None else ()
+        except Exception:  # noqa: BLE001 - the "tested on" records stay; everything else moves
+            return ()
 
     def _mode(self) -> str:
         """The framework mode of this window's framework (Core/config_manager.py framework_mode): in enterprise mode
@@ -352,6 +356,53 @@ class BoardSteps:
         text = self._error_text(error, **where)
         self._say(text)
         self._info(text, "warning")
+        self._offer_other_server(error, str(where.get("device_id") or ""))
+
+    # --- the board's other SSH server (runtime/device/ssh_switch_step.py), in every window with a board ---------------
+
+    def _board_changed(self) -> None:
+        """A board has another address and device ID now; a window that lists boards reads them again."""
+
+    def _ssh_failed(self, error: BaseException) -> bool:
+        """A step of the board's SSH server that stopped says why in the window's language."""
+        from orchestrator.runtime.device.account_removal import RemovalRefused
+        from orchestrator.runtime.device.ssh_switch_step import SwitchRefused
+        if not isinstance(error, (RemovalRefused, SwitchRefused)):
+            return False
+        self._info(error.text(self.lang), "warning")
+        return True
+
+    def _ssh_done(self, switch: Any) -> None:
+        from orchestrator.runtime.device.person_steps import server_switched_text
+        text = in_language(server_switched_text(switch), self.lang)
+        self._board_changed()
+        self._say(text)
+        self._info(text)
+
+    def use_other_ssh_server(self, device_id: str, label: str) -> None:
+        """The board's other SSH server, which runs already, from now on (the person chose it or said yes)."""
+        def work() -> Any:
+            from orchestrator.runtime.device.ssh_switch_step import use_other
+            return use_other(self.state_dir, device_id, via="gui", audit=self.audit, mode=self._mode(),
+                             output_dirs=self._build_folders())
+
+        self._start(self._t("boards.sshd.using", label=label), work, self._ssh_done, failed=self._ssh_failed)
+
+    def _offer_other_server(self, error: BaseException, device_id: str) -> None:
+        """After a contact that found no answer: the board's other SSH server does answer, and the person decides."""
+        from orchestrator.runtime.device import ssh_servers
+        facts = getattr(error, "facts", None) or {}
+        server = facts.get("other_server")
+        if not server or not device_id:
+            return
+        text = self._t("boards.sshd.fallback", server=ssh_servers.name(server, self.lang), port=facts["other_port"])
+        if server == "dropbear":
+            text += "\n\n" + self._t("boards.sshd.fallback_weaker")
+        view = ssh_servers.overview(self.state_dir, device_id)
+        label = view.label if view is not None else device_id
+        if ask(self._widget(), self._t("boards.sshd.title", label=label), text):
+            # the failed step is over only when this handler returns
+            QTimer.singleShot(0, self._widget(), lambda: self.use_other_ssh_server(device_id, label))
 
     # --- a bundle's board (the Board bundle window and the harness window) -----------------------------------
 
@@ -1847,6 +1898,60 @@ class BoardsWindow(BoardSteps, QDialog):
 
         self._start(self._t("boards.accounts.removal_reading", label=label), lambda: removal().look(what), ask,
                     failed=failed)
+
+    # --- the board's SSH server (runtime/device/ssh_servers.py, ssh_switch_step.py) ----------------------------------
+
+    def _on_ssh_server(self) -> None:
+        """SSH server...: which one the framework uses and what is known of the other one, then what the person picks:
+        the switch over their own login, or the other server when it runs already."""
+        from orchestrator.remote.openssh_switch import DROPBEAR, OPENSSH, RUNNING
+        from orchestrator.runtime.device import ssh_servers
+        entry = self._need("trusted")
+        view = ssh_servers.overview(self.state_dir, entry["device_id"]) if entry is not None else None
+        if entry is None or view is None:
+            return
+        text = "\n".join(ssh_servers.lines(view, self.lang))
+        self._say(text)
+        dialog, form = _form_dialog(self, self._t("boards.sshd.title", label=entry["label"]), text)
+        action = QComboBox(dialog)
+        action.setObjectName("cmb_boards_sshd_action")
+        other = view.other
+        if other is not None and other.state == RUNNING and other.signs_in:
+            action.addItem(self._t("boards.sshd.do_use", server=ssh_servers.name(other.server, self.lang),
+                                   port=other.port), "use")
+        if view.server != OPENSSH:
+            action.insertItem(0, self._t("boards.sshd.do_upgrade" if view.server == DROPBEAR
+                                         else "boards.sshd.do_openssh"), OPENSSH)
+        if view.server != DROPBEAR:
+            action.addItem(self._t("boards.sshd.do_dropbear"), DROPBEAR)
+        action.setCurrentIndex(0)
+        form.addRow(self._t("boards.sshd.action"), action)
+        chosen = action.currentData() if _exec(dialog) else None
+        dialog.deleteLater()
+        if chosen == "use":
+            self.use_other_ssh_server(entry["device_id"], entry["label"])
+        elif chosen is not None:
+            self.switch_ssh_server(entry, chosen)
+
+    def _board_changed(self) -> None:
+        self.reload()
+
+    def switch_ssh_server(self, entry: Dict[str, Any], target: str) -> None:
+        """The switch to `target` over the person's own account; its questions come back to this window."""
+        given = self._person_on_board(entry)
+        if given is None:
+            return
+        device_id, (user, secret) = entry["device_id"], given
+
+        def work() -> Any:
+            from orchestrator.runtime.device.ssh_switch_step import SshSwitch
+            asked = self._tier_kwargs(secret)
+            return SshSwitch(self.state_dir, device_id, user, secret, via="gui", audit=self.audit,
+                             chooser=asked["chooser"], signer=self._signer(), mode=self._mode(),
+                             output_dirs=asked["output_dirs"], on_client=self._keep_client).switch(target)
+
+        self._start(self._t("boards.sshd.working", label=entry["label"]), work, self._ssh_done,
+                    failed=self._ssh_failed)
 
     def _password_step(self, step: Callable[..., Any], *args: Any) -> Any:
         """One of own_password.py's steps for the person; None after telling them why nothing was done."""

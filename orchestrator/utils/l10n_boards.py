@@ -564,6 +564,58 @@ TEXTS = {
                                  "only (it needs the board's root readiness), and writes every set to the audit log. "
                                  "You can change this in the board's settings.",
         # llmcf's own accounts on the board (runtime/device/board_accounts.py; `llmcf device accounts`)
+        "boards.btn.ssh_server": "SSH server...",
+        "boards.sshd.title": "SSH server: {label}",
+        "boards.sshd.action": "What do you want to do?",
+        "boards.sshd.uses": "The framework uses {server} on port {port}.",
+        "boards.sshd.tier_root": "Protection of its key there: the root-owned key line, the strongest one.",
+        "boards.sshd.tier_dropbear": (
+            "Protection of its key there: the Dropbear tier, one step weaker than OpenSSH. An upgrade to OpenSSH "
+            "is possible."),
+        "boards.sshd.tier_home": (
+            "Protection of its key there: the home gate, for a board without sudo. A switch of the server needs "
+            "sudo."),
+        "boards.sshd.tier_password": "The framework has no key there; you log in with the password.",
+        "boards.sshd.tier_unrestricted": "Its key there is not restricted; pair the board again.",
+        "boards.sshd.other_unknown": "The framework knows of no second SSH server on this board.",
+        "boards.sshd.other_running": "{server} runs beside it on port {port}: your fallback.",
+        "boards.sshd.other_running_no_key": (
+            "{server} runs beside it on port {port}, but the framework's key does not sign in there."),
+        "boards.sshd.other_off": (
+            "{server} is switched off and still installed (last on port {port}). It cannot be a fallback while it"
+            " is off."),
+        "boards.sshd.other_removed": "{server} was removed from the board.",
+        "boards.sshd.do_openssh": "Switch to OpenSSH (your account and its password once)",
+        "boards.sshd.do_dropbear": "Switch to Dropbear (your account and its password once)",
+        "boards.sshd.do_upgrade": "Upgrade to OpenSSH (your account and its password once)",
+        "boards.sshd.do_use": "Use {server} on port {port} from now on (it runs already)",
+        "boards.sshd.old_title": "The old SSH server",
+        "boards.sshd.working": "Switching the SSH server of {label}...",
+        "boards.sshd.using": "Changing to the other SSH server of {label}...",
+        "boards.sshd.fallback": (
+            "{server} on port {port} answers on this board, with the host key you confirmed for it. Should the "
+            "framework use it from now on? Nothing is changed on the board."),
+        "boards.sshd.fallback_weaker": (
+            "Dropbear is the weaker way in. Ask yourself why OpenSSH does not answer before you say yes."),
+        "boards.sshd.refused.not_trusted": "This board is not in your list of trusted boards. Trust it first.",
+        "boards.sshd.refused.account": (
+            "The framework signs in to this board as {user}; use this account for the switch. Nothing was changed."),
+        "boards.sshd.refused.no_facts": "The board did not say which SSH server it runs. Nothing was changed.",
+        "boards.sshd.refused.same": "The framework uses {server} on this board already.",
+        "boards.sshd.refused.enterprise": "Enterprise mode takes only OpenSSH. Nothing was changed.",
+        "boards.sshd.refused.no_other": (
+            "The framework knows of no second SSH server on this board. Switch the server first."),
+        "boards.sshd.refused.off": (
+            "{server} is not running on this board. A switch with your account starts it again."),
+        "boards.sshd.refused.no_answer": (
+            "{server} does not answer with the host key you confirmed for it. Nothing was changed."),
+        "boards.sshd.refused.sign_in": (
+            "The framework's key does not sign in at {server}. A switch with your account sets it up there. "
+            "Nothing was changed."),
+        "boards.sshd.refused.password": (
+            "The vault does not give the password of the framework's own account on this board. Nothing was "
+            "changed."),
+        "boards.sshd.refused.unavailable": "The switch to {server} is not possible: {reason}. Nothing was changed.",
         "boards.btn.accounts": "Accounts...",
         "boards.accounts.title": "The framework's accounts on {label}",
         "boards.accounts.signs_in_own": "The framework signs in as its own account {account}.",
@@ -1448,6 +1500,64 @@ TEXTS = {
                                  "ändern.",
         "boards.btn.packages": "Pakete des Boards...",
         # llmcfs eigene Konten auf dem Board (runtime/device/board_accounts.py; `llmcf device accounts`)
+        "boards.btn.ssh_server": "SSH-Server...",
+        "boards.sshd.title": "SSH-Server: {label}",
+        "boards.sshd.action": "Was möchtest du tun?",
+        "boards.sshd.uses": "Das Framework nutzt {server} auf Port {port}.",
+        "boards.sshd.tier_root": "Schutz seines Schlüssels dort: die root-eigene Schlüsselzeile, der stärkste.",
+        "boards.sshd.tier_dropbear": (
+            "Schutz seines Schlüssels dort: die Dropbear-Stufe, eine Stufe schwächer als OpenSSH. Ein Upgrade auf"
+            " OpenSSH ist möglich."),
+        "boards.sshd.tier_home": (
+            "Schutz seines Schlüssels dort: das Home-Gate, für ein Board ohne sudo. Ein Wechsel des Servers "
+            "braucht sudo."),
+        "boards.sshd.tier_password": "Das Framework hat dort keinen Schlüssel; du meldest dich mit dem Passwort an.",
+        "boards.sshd.tier_unrestricted": "Sein Schlüssel dort ist nicht eingeschränkt; kopple das Board neu.",
+        "boards.sshd.other_unknown": "Das Framework kennt keinen zweiten SSH-Server auf diesem Board.",
+        "boards.sshd.other_running": "{server} läuft daneben auf Port {port}: dein Rückfall.",
+        "boards.sshd.other_running_no_key": (
+            "{server} läuft daneben auf Port {port}, aber der Schlüssel des Frameworks kann sich dort nicht "
+            "anmelden."),
+        "boards.sshd.other_off": (
+            "{server} ist abgeschaltet und noch installiert (zuletzt auf Port {port}). Solange es aus ist, kann "
+            "es kein Rückfall sein."),
+        "boards.sshd.other_removed": "{server} wurde vom Board entfernt.",
+        "boards.sshd.do_openssh": "Auf OpenSSH wechseln (einmal dein Konto und sein Passwort)",
+        "boards.sshd.do_dropbear": "Auf Dropbear wechseln (einmal dein Konto und sein Passwort)",
+        "boards.sshd.do_upgrade": "Upgrade auf OpenSSH (einmal dein Konto und sein Passwort)",
+        "boards.sshd.do_use": "Ab jetzt {server} auf Port {port} nutzen (läuft schon)",
+        "boards.sshd.old_title": "Der alte SSH-Server",
+        "boards.sshd.working": "Der SSH-Server von {label} wird gewechselt...",
+        "boards.sshd.using": "Es geht zum anderen SSH-Server von {label}...",
+        "boards.sshd.fallback": (
+            "{server} auf Port {port} antwortet auf diesem Board, mit dem Host-Schlüssel, den du dafür bestätigt "
+            "hast. Soll das Framework ihn ab jetzt nutzen? Auf dem Board wird nichts geändert."),
+        "boards.sshd.fallback_weaker": (
+            "Dropbear ist der schwächere Zugang. Überlege vor dem Ja, warum OpenSSH nicht antwortet."),
+        "boards.sshd.refused.not_trusted": (
+            "Dieses Board steht nicht in deiner Liste der vertrauten Boards. Vertraue ihm zuerst."),
+        "boards.sshd.refused.account": (
+            "Das Framework meldet sich auf diesem Board als {user} an; nimm dieses Konto für den Wechsel. Es wurde "
+            "nichts geändert."),
+        "boards.sshd.refused.no_facts": (
+            "Das Board hat nicht gesagt, welcher SSH-Server dort läuft. Es wurde nichts geändert."),
+        "boards.sshd.refused.same": "Das Framework nutzt auf diesem Board schon {server}.",
+        "boards.sshd.refused.enterprise": "Der Enterprise-Modus nimmt nur OpenSSH. Es wurde nichts geändert.",
+        "boards.sshd.refused.no_other": (
+            "Das Framework kennt keinen zweiten SSH-Server auf diesem Board. Wechsle zuerst den Server."),
+        "boards.sshd.refused.off": (
+            "{server} läuft auf diesem Board nicht. Ein Wechsel mit deinem Konto startet es wieder."),
+        "boards.sshd.refused.no_answer": (
+            "{server} antwortet nicht mit dem Host-Schlüssel, den du dafür bestätigt hast. Es wurde nichts "
+            "geändert."),
+        "boards.sshd.refused.sign_in": (
+            "Der Schlüssel des Frameworks kann sich bei {server} nicht anmelden. Ein Wechsel mit deinem Konto "
+            "richtet ihn dort ein. Es wurde nichts geändert."),
+        "boards.sshd.refused.password": (
+            "Der Tresor gibt das Passwort des eigenen Kontos des Frameworks auf diesem Board nicht heraus. Es "
+            "wurde nichts geändert."),
+        "boards.sshd.refused.unavailable": (
+            "Der Wechsel auf {server} ist nicht möglich: {reason}. Es wurde nichts geändert."),
         "boards.btn.accounts": "Konten...",
         "boards.accounts.title": "Konten des Frameworks auf {label}",
         "boards.accounts.signs_in_own": "Das Framework meldet sich mit seinem eigenen Konto {account} an.",

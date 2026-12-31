@@ -21,6 +21,7 @@ MOUSE_LABELS = {
     "btn_boards_check": (_BOARDS, "boards.btn.check"),
     "btn_boards_packages": (_BOARDS, "boards.btn.packages"),
     "btn_boards_accounts": (_BOARDS, "boards.btn.accounts"),
+    "btn_boards_ssh_server": (_BOARDS, "boards.btn.ssh_server"),
 }
 
 STEPS = (
@@ -53,6 +54,11 @@ STEPS = (
     # llmcf's own accounts on the board and the password of the one it signs in with (board_accounts.py)
     Step("board.accounts", cli="device accounts show", cli_args=("{device}",), params={"device": _DEVICE},
          person_only="permission", window="boards", target="btn_boards_accounts"),
+    # the board's SSH server: OpenSSH, Dropbear, and the one that is the fallback (runtime/device/ssh_switch_step.py)
+    Step("board.ssh_server", cli="device ssh switch", cli_args=("{device}",), params={"device": _DEVICE},
+         person_only="permission", window="boards", target="btn_boards_ssh_server"),
+    Step("board.ssh_use_other", cli="device ssh use", cli_args=("{device}",), params={"device": _DEVICE},
+         person_only="permission", window="boards", target="btn_boards_ssh_server"),
     # the board's system packages (runtime/device/board_packages.py): the person installs them after the plan; an AI
     # only proposes it
     Step("board.packages", cli="device package install", cli_args=("{device}",), params={"device": _DEVICE},
@@ -100,6 +106,8 @@ TEXTS = {
         "step.board.accounts.what": "Shows which accounts the framework has on board {device}, whether their files are "
                                     "as they should be and whether the vault holds the password. It changes nothing.",
         "step.board.accounts.why": "Something about the framework's accounts on this board needs a look.",
+        "step.board.ssh_server": "Switch the board's SSH server (OpenSSH or Dropbear)",
+        "step.board.ssh_use_other": "Use the board's other SSH server, which answers",
         "step.board.packages": "Install the board's system packages (the plan first, then your yes)",
         "step.board.packages.what": "Shows which packages and dependencies would come on board {device} and from "
                                     "where, and installs them as root through llmcf-install after your yes.",
@@ -133,6 +141,8 @@ TEXTS = {
         "step.board.accounts.what": "Zeigt, welche Konten das Framework auf dem Board {device} hat, ob ihre Dateien so "
                                     "sind, wie sie sollen, und ob der Tresor das Passwort hat. Es ändert nichts.",
         "step.board.accounts.why": "Etwas an den Konten des Frameworks auf diesem Board muss angesehen werden.",
+        "step.board.ssh_server": "Den SSH-Server des Boards wechseln (OpenSSH oder Dropbear)",
+        "step.board.ssh_use_other": "Den anderen SSH-Server des Boards nutzen, der antwortet",
         "step.board.packages": "Die Systempakete des Boards installieren (zuerst der Plan, dann dein Ja)",
         "step.board.packages.what": "Zeigt, welche Pakete und Abhängigkeiten auf das Board {device} kämen und woher, "
                                     "und installiert sie nach deinem Ja als root über llmcf-install.",

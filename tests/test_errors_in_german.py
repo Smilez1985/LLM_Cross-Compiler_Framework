@@ -822,9 +822,9 @@ def test_the_windows_chooser_shows_the_switch_and_its_report_in_german(monkeypat
     monkeypatch.setattr(key_tier_ask, "ask_from_worker", lambda token, title, text, stop=None: asked.append(text))
     chooser = key_tier_ask.GuiTierChooser(object(), tell=told.append)
     chooser.confirm("switch", [say("pair.plan.session"), say("pair.plan.dropbear")])
-    chooser.tell([say("pair.ask.kept")])
+    chooser.tell([say("pair.old.kept", server=say("pair.server.dropbear"), port=22)])
     assert "Deine laufende Sitzung bleibt offen" in asked[0] and "Dropbear stays" not in asked[0]
-    assert told == ["Dropbear läuft neben OpenSSH weiter; du kannst es später entfernen."]
+    assert told == [ui_text("pair.old.kept", "de", server="Dropbear", port=22)] and "Rückfall" in told[0]
 
 
 def test_a_pasted_key_a_wrong_code_and_a_failed_scan_say_why_in_german():
@@ -1076,8 +1076,9 @@ def test_the_disk_and_memory_of_a_build_read_in_german(tmp_path):
                                   gguf=build_resources.GgufInput("Q8_0", "Q4_K_M", "quantize", True))
     lines = [in_language(line, "de") for line in check.lines()]
     assert lines[0] == "Festplatte: unbekannt (die Größe des Modells ist vor dem Build nicht bekannt)"
-    assert lines[1] == ("Arbeitsspeicher dieses Computers für die Umwandlung: passt (etwa 2,9 GB nötig, 13,6 GB nutzbar; "
-                        "Umwandlung und Quantisierung; 16,0 GB RAM laut Hardware-Probe; Parameterzahl vom Hub; Schätzung)")
+    assert lines[1] == ("Arbeitsspeicher dieses Computers für die Umwandlung: passt (etwa 2,9 GB nötig, 13,6 GB "
+                        "nutzbar; Umwandlung und Quantisierung; 16,0 GB RAM laut Hardware-Probe; Parameterzahl "
+                        "vom Hub; Schätzung)")
     assert lines[2].endswith("passt nicht (etwa 0 MB nötig, 0 MB nutzbar; dieses Format quantisiert auf der GPU; die "
                              "Hardware-Probe fand keine GPU mit eigenem Speicher; Schätzung)")
     assert lines[3].startswith("GGUF-Eingabe mit Q8_0: wird noch einmal zu Q4_K_M quantisiert.")
@@ -1191,7 +1192,8 @@ def test_the_build_images_window_reads_in_german(tmp_path):
             "RUN npm install left-pad\n")
     plan = build_image.offline_plan(text, {}, None)
     shown = plan_text(plan, "de").splitlines()
-    assert shown[1] == ("- Basis-Image debian:bookworm-slim: NICHT lokal - Docker ist nicht verfügbar, deshalb lässt es "
+    assert shown[1] == ("- Basis-Image debian:bookworm-slim: NICHT lokal - Docker ist nicht verfügbar, deshalb "
+                        "lässt es "
                         "sich nicht prüfen")
     assert shown[2] == ("- apt-Pakete: NICHT lokal - trag einen Spiegel oder Cache in deinem eigenen Netz ein "
                         "(Einstellung build_apt_mirror oder build_apt_proxy) oder importiere das ganze "

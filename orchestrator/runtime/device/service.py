@@ -54,10 +54,14 @@ def unreachable(device: TrustedDevice, reason: str, state_dir: Optional[Path] = 
     """The refusal for a board that could not be reached or logged in to, with its SSH reason code (N6); recorded for
     Mojo when the step is named."""
     from orchestrator.remote import reasons
+    more = ""
     if state_dir is not None:
         note_reach(state_dir, device, step, reason)
+        if reason in (reasons.HOST_DOWN, reasons.PORT_CLOSED):
+            from orchestrator.runtime.device import ssh_servers
+            more = ssh_servers.ai_next(state_dir, device.device_id)
     return DeviceRuntimeError(sentence("brd.unusable", label=device.label, reason=reason),
-                              code=reasons.TOOL_CODES[reason], next=reasons.AI_NEXT[reason], reason=reason,
+                              code=reasons.TOOL_CODES[reason], next=reasons.AI_NEXT[reason] + more, reason=reason,
                               error=error)
 
 

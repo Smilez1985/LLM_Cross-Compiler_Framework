@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 A target module: what is wrong with its definition, its folder and its CMake flags (Core/module_generator.py,
-runtime/build/recipe.py, utils/prebuilt_llama.py, Core/runtime_layer.py), the edit step and the repair (Core/module_edit.py,
-Core/module_test.py), Ditto's proposals (Core/format_proposal.py, Core/dependency_proposal.py), its boards
-(Core/board_profiles.py), its schemas (schemas/target_template.py, schemas/targets.py) and pydantic's own reasons
-(utils/said.py checked).
+runtime/build/recipe.py, utils/prebuilt_llama.py, Core/runtime_layer.py), the edit step and the repair
+(Core/module_edit.py, Core/module_test.py), Ditto's proposals (Core/format_proposal.py, Core/dependency_proposal.py),
+its boards (Core/board_profiles.py), its schemas (schemas/target_template.py, schemas/targets.py) and pydantic's own
+reasons (utils/said.py checked).
 """
 
 TEXTS = {

@@ -628,6 +628,14 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   nächsten Kontakt auf das Board. Dort entfernst du auch `llmcf-deploy`, `llmcf-engine` mit seiner Runtime oder Modelle
   vom Board, mit dem Passwort deines eigenen Kontos und nach der ganzen Liste; das Framework meldet sich wieder mit
   deinem Konto an, bevor sein eigenes geht.
+- **OpenSSH oder Dropbear, jederzeit gewechselt:** Das Framework arbeitet mit beiden SSH-Servern eines Boards, und
+  **Boards > Boards und Geräte...** **> SSH-Server...** oder `llm-cli device ssh` wechselt vom einen zum anderen, ohne
+  neu zu koppeln ([CLI](CLI_Usage_DE.md#device-ssh)). OpenSSH schützt den Schlüssel des Frameworks besser, Dropbear ist
+  leichter; bei einem Board mit Dropbear wird zuerst das Upgrade auf OpenSSH angeboten. Der neue Server startet neben
+  dem alten, du bestätigst seinen Host-Schlüssel, das Framework meldet sich dort mit seinem Schlüssel an, und erst dann
+  entscheidest du, was aus dem alten wird: Er läuft als dein Rückfall weiter, er wird abgeschaltet, oder Dropbear wird
+  entfernt. Antwortet der genutzte Server nicht, der Rückfall aber schon, sagt das Framework das und fragt dich; von
+  selbst wechselt es nie. Der Enterprise-Modus nimmt nur OpenSSH.
 - **Paket:** eine ZIP-Datei mit der Modelldatei, Manifest und Model Card des Builds, `checksums.sha256` und einem
   erzeugten `deploy.sh`. Übertragen werden nur Modelldateien (`.gguf`, `.rkllm`, `.rknn`, `.onnx`, `.safetensors`,
   `.bin`); ein Build mit mehreren Gewichtsdateien wird abgelehnt.
