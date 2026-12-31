@@ -1256,6 +1256,28 @@ def test_a_conversation_of_the_removed_remote_mode_starts_anew_with_its_own_tool
     assert "together" not in shown and "build box" not in shown
 
 
+def test_the_console_names_what_an_answer_taught_the_archive(qapp, make_panel, feed):
+    import threading
+    from orchestrator.Core.answer_facts import Learned, Learning
+    from orchestrator.Core.ditto_console import line_of_feed
+    from orchestrator.Core.ditto_manager import ChatReply
+    panel, other = make_panel(feed), make_panel()
+    learning = Learning()
+    panel._on_ai_response(ChatReply(question="q", text="6 TOPS.", new_messages=[], learning=learning))
+    learned = Learned((("chip:rk3588/npu_tops", "6 TOPS"),), 0, 700)
+    teacher = threading.Thread(target=learning.finish, args=(learned,))   # the archive's own thread
+    teacher.start()
+    teacher.join()
+
+    def did():
+        qapp.processEvents()
+        lines = [line_of_feed(stored) for stored in feed.page(limit=50).entries]
+        return [line.text for line in lines if line is not None and line.kind == "did"]
+    texts = did()
+    assert len(texts) == 1 and "chip:rk3588/npu_tops = 6 TOPS" in texts[0] and "700 tokens" in texts[0]
+    assert "npu_tops" not in other.feed_view.plain_text(), "another panel's answers are not this one's"
+
+
 def test_the_chat_panel_posts_the_did_lines_and_the_cap_notice(qapp, make_panel, feed):
     from orchestrator.Core.ditto_console import line_of_feed
     from orchestrator.Core.ditto_manager import ChatReply

@@ -18,13 +18,18 @@ Once the person's data moved into llmcf-store, an archive that keeps what it can
 service's archive: store_service/archive_client.py and waiting.py) is offered through it: an offer the service did not
 answer is kept in the person's state folder instead of being lost. The worker hands the kept offers in after the
 start and, while any wait, asks every CHECK_SECONDS whether the service answers again; it lives on only for that.
+
+The proven facts of Ditto's own answers take the same way in (`offer_claims`; `answers`, Core/answer_facts.py, finds
+and checks them on its own thread, so a slow model never holds up a tool result).
 """
 
 import queue
 import threading
-from typing import Any, Callable, Optional
+from dataclasses import dataclass
+from typing import Any, Callable, List, Optional, Sequence
 
 from orchestrator.Core.archive_extractors import ExtractContext, extract
+from orchestrator.Core.answer_facts import AnswerLearner
 from orchestrator.Core.archive_variants import FactOffer, built
 from orchestrator.Core.ditto_archive import DittoArchive
 from orchestrator.utils import archive_sources
@@ -37,6 +42,13 @@ LESSON_ENDS = ("done", "failed", "idle", "soft_cap")
 IDLE_SECONDS = 5.0      # the worker ends after this long without work, unless offers wait for the service
 CHECK_SECONDS = 60.0    # while offers wait: how often the worker asks whether the service answers again (waiting.py)
 HAND_IN = ("hand_in",)  # the queue's item for "hand the kept offers in"
+
+
+@dataclass
+class ClaimBatch:
+    """Checked claims to offer together; `done` hears their outcomes in order (fewer when one failed)."""
+    candidates: Sequence[Any]
+    done: Callable[[Sequence[Any]], None]
 
 
 class ArchiveRecorder:
@@ -59,6 +71,7 @@ class ArchiveRecorder:
         # The framework's archive now (attach_archive): after the person's data moved into llmcf-store while this
         # recorder offered to their own archive, the service's, which keeps what it cannot hand in (DESIGN round 156).
         self.current: Optional[Callable[[], Any]] = None
+        self.answers = AnswerLearner(self)   # the facts of Ditto's own answers
 
     def attach(self, registry: Any) -> "ArchiveRecorder":
         """Subscribes to the registry's result observers (nothing happens for a registry without them)."""
@@ -72,6 +85,10 @@ class ArchiveRecorder:
         if tool not in self._listened:
             return
         self._put((tool, result))
+
+    def offer_claims(self, candidates: Sequence[Any], done: Callable[[Sequence[Any]], None]) -> None:
+        """Queues checked claims (Core/archive_claims.py); `done` hears what became of them, on the worker."""
+        self._put(("claims", ClaimBatch(candidates, done)))
 
     def hand_in_soon(self) -> None:
         """Queues a hand-in of the kept offers (attach_archive, at the start); nothing for an archive that keeps
@@ -150,15 +167,28 @@ class ArchiveRecorder:
             with local_models_only():
                 self._describe(result)
             return
+        if isinstance(result, ClaimBatch):
+            outcomes: List[Any] = []
+            try:
+                with local_models_only():
+                    for candidate in result.candidates:
+                        outcomes.append(self._take(candidate))
+            finally:
+                result.done(outcomes)
+            return
         if callable(result):   # a build end: its status, read here
             result = result()
         candidates = extract(tool, result, self.context)
         with local_models_only():
             for candidate in candidates:
-                self.offered += 1
-                outcome = self._record(candidate)
-                if outcome.outcome in ("created", "merged", "replaced"):
-                    self.stored += 1
+                self._take(candidate)
+
+    def _take(self, candidate: Any) -> Any:
+        self.offered += 1
+        outcome = self._record(candidate)
+        if outcome.outcome in ("created", "merged", "replaced"):
+            self.stored += 1
+        return outcome
 
     def _describe(self, offer: FactOffer) -> Any:
         """A variant's state from a build, on the archive's own ways of _record."""
@@ -210,6 +240,7 @@ class ArchiveRecorder:
 
     def close(self) -> None:
         self._closed = True
+        self.answers.close()
         if self._unsubscribe is not None:
             self._unsubscribe()
             self._unsubscribe = None

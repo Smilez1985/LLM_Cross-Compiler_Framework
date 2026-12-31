@@ -23,6 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from orchestrator.Core import answer_facts
 from orchestrator.gui.archive_variant_text import about_lines, head_line, origin_text
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
@@ -137,6 +138,12 @@ class DittoArchiveWindow(QDialog):
         level.addWidget(self.cb_level)
         self.btn_level = self._button("archive.level.apply", "btn_archive_level_apply", self.apply_level)
         level.addWidget(self.btn_level)
+        self.chk_answers = QCheckBox(button_text(self._t("archive.answers")), self)
+        self.chk_answers.setObjectName("chk_archive_answers")
+        self.chk_answers.setToolTip(self._t("archive.answers.tip"))
+        self.chk_answers.setChecked(answer_facts.enabled(self.framework.config))
+        self.chk_answers.clicked.connect(self.apply_answers)
+        level.addWidget(self.chk_answers)
         level.addStretch(1)
         layout.addLayout(level)
 
@@ -559,6 +566,18 @@ class DittoArchiveWindow(QDialog):
         self._start(lambda: archive_expert.set_expert(self.framework, model, effort, "gui"), finished)
 
     # --- the level (`ditto archive level`) -----------------------------------------------------------------------------
+
+    def apply_answers(self, on: bool) -> None:
+        """Whether Ditto's answers teach the archive (`ditto archive answers`): the one function of the CLI."""
+        try:
+            saved = answer_facts.set_enabled(self.framework.config, on)
+        except ValueError as e:
+            self.chk_answers.setChecked(answer_facts.enabled(self.framework.config))
+            self._tell("warning", one_line(e))
+            return
+        self.lbl_state.setText(self._t("archive.answers.on" if on else "archive.answers.off"))
+        if not saved:
+            self._tell("warning", self._t("archive.answers.not_saved"))
 
     def apply_level(self) -> None:
         """Writes the chosen level with the one function the CLI uses (the person's setting, never an AI's)."""

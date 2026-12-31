@@ -1525,6 +1525,13 @@ CIX, Hailo, Axelera AI, SunFounder, NVIDIA, AMD, Apple, Banana Pi, Qualcomm, Int
 Amlogic und SpacemiT stehen in `configs/archive_sources.yml` mit den Chips, die ihre Seiten nennen) oder **mehrere unabhängige Quellen, die dasselbe sagen**. Ein Satz, der nach dem Bereinigen noch
 eine Adresse, eine E-Mail-Adresse, einen Pfad oder ein Secret enthält, wird verworfen, nie bereinigt gespeichert.
 
+Auch **Dittos eigene Antworten** lehren das Archiv, aber nur, was eine Seite belegt: Stützte sich eine Antwort auf
+öffentliche Webseiten deiner Wissensbasis, wird Ditto im Hintergrund noch einmal gefragt, welche Fakten diese Seiten
+aussagen. Das Framework nimmt nur auf, was es mit einem Zitat auf der gespeicherten Seite findet, schreibt den Satz
+selbst und nennt in der Ditto-Konsole, was gespeichert wurde. Deine Frage und das Gespräch werden dafür nicht noch einmal
+gesendet. Der Schalter ist **Belegte Fakten aus Dittos Antworten übernehmen** im Fenster des Archivs
+([Entscheidung](DESIGN_DE.md#decision-round-172)).
+
 Das Archiv behält auch, was einen bekannten Fehler behob. Scheitert ein Build an einer Ursache, die die Muster der
 Selbstheilung kennen (Speicher, volle Platte, das Recht auf die Container-Engine, Netzwerk, die Paketquellen eines
 Basis-Images), und endet er danach mit done nach dem Schritt der Muster, sagt der Status des Builds (`get_build_status`,

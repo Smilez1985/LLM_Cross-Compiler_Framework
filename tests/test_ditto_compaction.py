@@ -133,8 +133,10 @@ def test_excerpts_shrink_to_the_room_and_say_so(tmp_path, llm, monkeypatch):
     ditto = make_ditto(tmp_path, ai_context_window=2600)
     wanted = []
 
-    def knowledge(self, query, limit=5, rerank=None, max_tokens=None):
+    def knowledge(self, query, limit=5, rerank=None, max_tokens=None, used=None):
         wanted.append(max_tokens)
+        assert used == [], "the hits of the longer block are forgotten when it is cut"
+        used.append(SimpleNamespace(source="https://docs.example.org/npu", content="an excerpt", metadata={}))
         return "e" * 6000 if max_tokens is None else "a short excerpt"
     monkeypatch.setattr(type(ditto), "_knowledge", knowledge)
     llm.script += [answer("ok")]

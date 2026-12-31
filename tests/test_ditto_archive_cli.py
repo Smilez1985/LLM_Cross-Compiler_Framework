@@ -119,10 +119,36 @@ def test_level_shows_and_sets_the_setting_that_only_the_person_changes(archive):
     assert invoke("ditto", "archive", "level", "extreme").exit_code == 2             # not a choice
 
 
+def test_answers_shows_and_switches_what_ditto_s_answers_teach(archive):
+    assert "archive_from_answers: on" in invoke("ditto", "archive", "answers").output
+    off = invoke("ditto", "archive", "answers", "off")
+    assert off.exit_code == 0 and "archive_from_answers: off" in off.output
+    assert json.loads(invoke("ditto", "archive", "answers", "--json").stdout) == {"answers": False}
+    assert invoke("ditto", "archive", "answers", "on").exit_code == 0
+    assert invoke("ditto", "archive", "answers", "maybe").exit_code == 2
+
+
+@pytest.mark.parametrize("finished", [True, False])
+def test_ask_prints_the_answer_first_and_then_what_it_taught(archive, monkeypatch, finished):
+    from orchestrator import cli
+    from orchestrator.Core.answer_facts import Learned, Learning
+    from orchestrator.Core.ditto_manager import ChatReply
+    learning = Learning()
+    if finished:
+        learning.finish(Learned(((KEY, "6 TOPS"),), 0, 700))
+    monkeypatch.setattr(cli, "LEARNING_SECONDS", 0.01)
+    reply = ChatReply(question="q", text="It has 6 TOPS.", new_messages=[], learning=learning)
+    monkeypatch.setattr(cli, "_ai_override", lambda *a: SimpleNamespace(chat=lambda *a, **k: reply))
+    result = invoke("ditto", "ask", "How fast is it?")
+    assert result.exit_code == 0 and result.stdout.strip() == "It has 6 TOPS."
+    assert ("Took 1 fact(s)" in result.stderr and f"{KEY} = 6 TOPS" in result.stderr) is finished
+
+
 def test_an_ai_has_no_way_to_change_the_level():
     from orchestrator.llm.settings_change import PERSON_ONLY_SETTINGS, person_only_text
-    assert "ditto_archive_security" in PERSON_ONLY_SETTINGS
-    assert "Only the person sets it" in person_only_text("ditto_archive_security")
+    for key in ("ditto_archive_security", "archive_from_answers"):
+        assert key in PERSON_ONLY_SETTINGS
+        assert "Only the person sets it" in person_only_text(key)
 
 
 def test_without_the_archive_the_commands_say_so(monkeypatch):

@@ -606,6 +606,9 @@ class ConfigManager:
             ConfigSchema("ditto_archive_security", str, False, "mid", "How many independent sources (different "
                          "domains) Ditto needs to confirm an entry of its archive by itself: low 3, mid 5, high 7. "
                          "Only the person sets it", ["regex:^(low|mid|high)$"]),
+            ConfigSchema("archive_from_answers", bool, False, True, "Ditto's archive takes the facts of Ditto's own "
+                         "answers that a stored public web page proves, unconfirmed: one more call to Ditto's model "
+                         "after such an answer. Only the person sets it"),
             ConfigSchema("archive_expert", str, False, "", "The stronger model asked as an expert about an "
                          "unconfirmed claim of Ditto's archive, as provider:model (never Ditto's own model); empty = "
                          "none. Only the person sets it", ["regex:^([a-z0-9][a-z0-9_.-]{0,63}:[^\\s]{1,160})?$"]),
@@ -924,7 +927,8 @@ class ConfigManager:
                 "trash_retention_days", "output_dir",
                 "ai_provider", "ai_model", "ai_base_url", "ai_effort", "ai_fallback_chain",
                 "ai_anthropic_workspace_id", "ai_context_window", "ai_cache_ttl", "ai_cache_cost_limit",
-                "ditto_archive_security", "archive_expert", "archive_expert_effort", "balance_xai_team_id",
+                "ditto_archive_security", "archive_from_answers", "archive_expert", "archive_expert_effort",
+                "balance_xai_team_id",
                 "web_search_ways", "web_search_apis", "web_search_url", "web_search_brightdata_zone",
                 "web_search_engine",
                 # v2.0

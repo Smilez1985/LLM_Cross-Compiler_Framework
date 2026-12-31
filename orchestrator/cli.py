@@ -5732,6 +5732,9 @@ def ditto_setup(ctx: FrameworkContext):
     return policy
 
 
+LEARNING_SECONDS = 180.0   # how long `ditto ask` waits for what its answer teaches Ditto's archive
+
+
 @ditto.command('ask')
 @click.argument('question')
 @click.option('--no-tools', is_flag=True, help='Answer without using the framework tools')
@@ -5768,6 +5771,16 @@ def ditto_ask(ctx: FrameworkContext, question: str, no_tools: bool, provider: Op
         for line in render([NextStep("cloud_cache.set")], "cli", "en", channel="cli").splitlines():
             err.print(escape(line))
     click.echo(_printable(reply.text))
+    learning = getattr(reply, "learning", None)
+    if learning is not None:   # this process ends now: what the answer teaches the archive is finished first
+        from orchestrator.Core.answer_facts import learned_lines
+        err.print("[dim]Looking for proven facts of this answer for Ditto's archive (Ctrl+C skips it)...[/dim]")
+        try:
+            learned = learning.wait(LEARNING_SECONDS)
+        except KeyboardInterrupt:
+            learned = None
+        for key, params in learned_lines(learned) if learned is not None else ():
+            err.print(f"[dim]{escape(_printable(feed_text(key, 'en', **params)))}[/dim]")
 
 
 @ditto.command('console')
@@ -6614,6 +6627,34 @@ def ditto_archive_level(ctx: FrameworkContext, level: Optional[str], as_json: bo
     console.print(f"[green]ditto_archive_security: {now}[/green] (Ditto confirms an entry by itself with "
                   f"{LEVEL_SOURCES[now]} independent sources; low {LEVEL_SOURCES['low']}, mid {LEVEL_SOURCES['mid']}, "
                   f"high {LEVEL_SOURCES['high']})")
+
+
+@ditto_archive.command('answers')
+@click.argument('switch', required=False, type=click.Choice(['on', 'off']))
+@click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
+@pass_context
+def ditto_archive_answers(ctx: FrameworkContext, switch: Optional[str], as_json: bool):
+    """Whether the archive takes the facts of Ditto's own answers that a stored public web page proves, unconfirmed (one
+    more call to Ditto's model after such an answer); on or off sets it (the setting archive_from_answers, yours
+    alone)"""
+    from orchestrator.Core.answer_facts import SETTING, enabled, set_enabled
+    config, _ = _settings(ctx)
+    if switch is not None:
+        try:
+            saved = set_enabled(config, switch == 'on')
+        except ValueError as e:
+            console.print(f"[red]{escape(str(e))}[/red]")
+            sys.exit(2)
+        if not saved:
+            console.print("[red]The setting could not be saved to config.yml.[/red]")
+            sys.exit(1)
+    now = enabled(config)
+    if as_json:
+        click.echo(json.dumps({"answers": now}, indent=2))
+        return
+    console.print(f"[green]{SETTING}: {'on' if now else 'off'}[/green] (" + (
+        "facts of Ditto's answers that a stored page proves enter the archive, unconfirmed)" if now else
+        "Ditto's answers teach the archive nothing; tool results still do)"))
 
 
 @ditto.command('eval')

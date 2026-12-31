@@ -186,6 +186,7 @@ TEXTS = {
         "kb.sources.kind": "Unknown kind {kind}; one of {known}.",
         "kb.arch.level": "{setting} is low, mid or high, not '{level}'.",
         "kb.arch.level_unset": "{setting} cannot be '{level}'.",
+        "kb.arch.answers_unset": "{setting} could not be set.",
         "kb.upstream.not_stored": "The issue or pull request could not be stored in the knowledge base.",
         "kb.arch.off":
             "The knowledge base is switched off (setting enable_rag_knowledge), so the archive cannot be opened.",
@@ -546,6 +547,7 @@ TEXTS = {
         "kb.sources.kind": "Unbekannte Art {kind}; möglich sind {known}.",
         "kb.arch.level": "{setting} ist low, mid oder high, nicht '{level}'.",
         "kb.arch.level_unset": "{setting} lässt sich nicht auf '{level}' setzen.",
+        "kb.arch.answers_unset": "{setting} ließ sich nicht setzen.",
         "kb.upstream.not_stored":
             "Das Issue oder der Pull Request ließ sich nicht in der Wissensbasis speichern.",
         "kb.arch.off": (

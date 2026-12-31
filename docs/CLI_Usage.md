@@ -2010,6 +2010,7 @@ llm-cli ditto archive delete ID [--variant VALUE] [--yes]
 llm-cli ditto archive undo KEY_OR_ID [--yes]
 llm-cli ditto archive export --to FOLDER [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
+llm-cli ditto archive answers [on|off] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 llm-cli ditto archive expert [PROVIDER:MODEL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
 llm-cli ditto archive ask-expert ID --max-output N [--max-searches N]
@@ -2026,6 +2027,14 @@ search or read returned. A sentence is written from typed fields only, never cop
 conversation; anything that still holds an address, an e-mail address, a path or a secret is dropped. The archive lives
 in its own collection of the knowledge base's storage, so it needs the knowledge base (`enable_rag_knowledge`).
 
+Ditto's own answers teach it too, but only what a page proves. When an answer rested on public web pages of your
+knowledge base, Ditto's model is asked once more in the background which facts of the answer those pages state (at most
+five). It gets the answer and the excerpts, never your question or the conversation. The framework takes a fact only
+when its value stands in the answer and in a quote found on the stored page, and writes the sentence itself; the entry
+is unconfirmed and never replaces another. The Ditto console and `ditto ask` name what was stored and the tokens the
+call used. `ditto ask` prints the answer first and then waits up to three minutes for it; Ctrl+C skips it. Switch it
+off with `answers off`.
+
 An entry is a claim until it is confirmed. You confirm at will; Ditto confirms an entry by itself only when enough
 independent sources (different domains) say the same, and how many depends on the level: low 3, mid 5 (the default),
 high 7. A manufacturer's page or a passed test lets an entry in but never confirms it alone. A newer entry with the same
@@ -2041,6 +2050,7 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
 | `export --to FOLDER` | Writes the archive as Markdown, one file per topic, readable in any editor or in Obsidian (open the folder as a vault): a new folder `ditto-archive-<UTC time>` inside `FOLDER`, an existing folder on this computer, a USB stick or a network share. A topic is the key before its last part (`target:rk3588`), its file `target/rk3588.md` holds each entry with its sentence, status, ground, value, evidence with origins and variants; `index.md` links every topic. The archive itself is only read, an earlier export is never written over, and the copies kept for `undo` are not exported. `--json` prints the folder and the numbers. Exit code 2 when `FOLDER` is not a folder. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |
+| `answers [on\|off]` | Shows whether proven facts of Ditto's answers enter the archive, or switches it (on by default; the setting `archive_from_answers`; only you change it). |
 | `ranking` | The public ranking of models kept on this computer, which decides whether an expert is stronger than Ditto's model: its source, the date it gives, when it was fetched, its licence and attribution, and its first places. `--fetch SOURCE` fetches one now, on your request only (never in offline mode, never by an AI app): `lmarena` (LMArena's text leaderboard, CC BY 4.0), `epoch` (Epoch AI's Capabilities Index, CC BY 4.0) or `artificial_analysis` (Artificial Analysis' Intelligence Index with your own free key, the secret `artificial_analysis_api_key`; its terms allow no copy beyond your computer). It is kept on this computer only. |
 | `expert [PROVIDER:MODEL]` | The stronger model asked as an expert about an unconfirmed claim (`ask-expert`): shown with its check, or set with `PROVIDER:MODEL` and `--effort` (default medium); `--clear` sets none. Only you set it. Refused: Ditto's own model, a provider the catalogue does not know, and a model the kept ranking places below or equal to Ditto's (another model of the same provider is fine); a model the ranking does not list gets a warning and you decide. It names the provider's own web search where the framework can switch it on (Anthropic, OpenAI; OpenRouter's is in beta for another endpoint), else the framework's, and the model's price per million tokens with its source and date (OpenRouter's is read from its API before the call; a model without a known price says so). |
 | `ask-expert ID` | Asks the expert about an entry, in a terminal only (the call costs money, and only you send it and accept its verdict). `--max-output N` is required: the most output tokens for this call, 256 to 64,000; you decide per call. Where the expert can search, `--max-searches N` (1 to 20) is the most web searches; it is asked when not given. It shows what leaves this computer after the privacy filter, the search, the most the call can cost and the balance of the expert's account (see `balance`) with whether it covers that; where it does not, or cannot be read, it first asks "Ask without a confirmed balance?" (No by default). Then it asks "Send this to the expert?" (No by default). The verdict (usable, doubtful or made up, with reasons, what agrees, what differs, new sources and a corrected value where there is one) comes with its cost; a source counts only when a search of this call returned it. Then it asks whether you accept it: `accept` confirms the entry with the new sources, `corrected` replaces its value (a value you had confirmed stays as a copy for `undo`), `no` (the default) changes nothing. The expert uses its own model only, never the fallback chain. With the framework's web search it searches under its own tool permissions (`tools permissions --caller expert`). The same choice, `expert`, is in the question of `module propose-values`; the question comes back after an acceptance. |
@@ -2062,7 +2072,7 @@ In the GUI: **Ditto > Ditto's Archive...** shows the list with the search box, *
 Confirmation Back**, **Delete...** and **Undo Replacement...** (both ask first, No by default), for the variant chosen in
 **Variant of the entry** the buttons **Confirm Variant**, **Take Back** and **Remove Variant...** (asks first),
 **Export as Markdown...** and the **Level** box
-with **Set Level** do the rest; the **Model ranking** box with **Fetch** fetches a ranking and the line below shows the
+with **Set Level** do the rest; **Take proven facts from Ditto's answers** is the switch of `answers`; the **Model ranking** box with **Fetch** fetches a ranking and the line below shows the
 one kept.
 
 ### ditto eval

@@ -269,6 +269,15 @@ class TestActions:
         assert window.framework.config.get("ditto_archive_security") == "high"
         assert "High: 7 sources" in window.lbl_state.text() or "Level" in window.lbl_overview.text()
 
+    def test_the_switch_of_ditto_s_answers(self, qapp, make_window):
+        window = make_window(FakeArchive())
+        assert window.chk_answers.isChecked(), "on by default"
+        window.chk_answers.click()
+        assert window.framework.config.get("archive_from_answers") is False
+        assert "teach the archive nothing" in window.lbl_state.text()
+        window.chk_answers.click()
+        assert window.framework.config.get("archive_from_answers") is True
+
 
 class TestTexts:
 

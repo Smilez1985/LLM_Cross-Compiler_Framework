@@ -79,8 +79,8 @@ BALANCE_SETTINGS = ("balance_xai_team_id",)
 BALANCE_PERSON_ONLY_TEXT = ("{key} says whose xAI account the expert's balance is read from. Only the person sets it; "
                             "an AI may read it, never change it.")
 PERSON_DECIDES = ("build_idle_timeout", "local_cache_ram_mib", "local_kv_cache", "framework_mode",
-                  "runtime_layer_toolbox", "ditto_archive_security", "knowledge_store") + EXPERT_SETTINGS + \
-    BALANCE_SETTINGS + WEB_SEARCH_SETTINGS + DITTO_SWITCH_SETTINGS
+                  "runtime_layer_toolbox", "ditto_archive_security", "archive_from_answers", "knowledge_store") + \
+    EXPERT_SETTINGS + BALANCE_SETTINGS + WEB_SEARCH_SETTINGS + DITTO_SWITCH_SETTINGS
 # The MQTT doorbell's broker, user name, topic prefix and CA file (Core/doorbell.py): an AI may not redirect or
 # silence the person's notifications.
 MQTT_SETTINGS = ("mqtt_broker_url", "mqtt_username", "mqtt_topic_prefix", "mqtt_ca_file")
@@ -105,6 +105,9 @@ TOOLBOX_PERSON_ONLY_TEXT = ("{key} says where the runtime layer's two tools (a s
 ARCHIVE_PERSON_ONLY_TEXT = ("{key} says how many independent sources (different domains) Ditto needs to confirm an entry of "
                             "its archive by itself: low 3, mid 5, high 7. Only the person sets it; an AI may read it, "
                             "never change it, in either direction: it is the test of the AI's own claims.")
+ANSWERS_PERSON_ONLY_TEXT = ("{key} says whether the facts of Ditto's own answers that a stored page proves enter its "
+                            "archive by themselves, with one more call to its model. Only the person sets it; an "
+                            "AI may read it, never change it, in either direction.")
 MODE_PERSON_ONLY_TEXT = ("{key} says whether the framework runs in private or enterprise mode, and with it which board key "
                          "tiers it accepts. Only the person sets it; an AI may read it, never change it.")
 CACHE_SIZE_PERSON_ONLY_TEXT = ("{key} is auto by default, the value measured on this computer. Only the person sets "
@@ -128,6 +131,8 @@ def person_only_text(key: str) -> str:
         return MODE_PERSON_ONLY_TEXT.format(key=key)
     if key == "ditto_archive_security":
         return ARCHIVE_PERSON_ONLY_TEXT.format(key=key)
+    if key == "archive_from_answers":
+        return ANSWERS_PERSON_ONLY_TEXT.format(key=key)
     if key == "knowledge_store":
         return STORE_PERSON_ONLY_TEXT.format(key=key)
     if key in EXPERT_SETTINGS:
@@ -150,7 +155,7 @@ def person_only_text(key: str) -> str:
 def _person_only_title(key: str) -> str:
     if key in ("build_idle_timeout", "runtime_layer_toolbox"):
         return "Build"
-    if key == "ditto_archive_security" or key in EXPERT_SETTINGS or key in BALANCE_SETTINGS:
+    if key in ("ditto_archive_security", "archive_from_answers") or key in EXPERT_SETTINGS or key in BALANCE_SETTINGS:
         return "Ditto's archive"
     if key in DITTO_SWITCH_SETTINGS:
         return "Ditto's switch"

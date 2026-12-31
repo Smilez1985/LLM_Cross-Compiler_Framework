@@ -53,6 +53,13 @@ TEXTS = {
         "archive.level.apply": "Set Level",
         "archive.level.saved": "Level: {level}",
         "archive.level.not_saved": "The level holds for this run but could not be saved.",
+        "archive.answers": "Take proven facts from Ditto's answers",
+        "archive.answers.tip": "After an answer that rested on public web pages of the knowledge base, Ditto's model "
+                               "is asked once more which facts those pages state. The framework checks each one "
+                               "against the stored page and takes it in unconfirmed.",
+        "archive.answers.on": "Proven facts of Ditto's answers enter the archive, unconfirmed.",
+        "archive.answers.off": "Ditto's answers teach the archive nothing; tool results still do.",
+        "archive.answers.not_saved": "The choice holds for this run but could not be saved.",
         "archive.detail.empty": "Select an entry to see it in full.",
         "archive.detail": "{entry}\n{text}\nGround: {ground}; {sources} independent source(s)\n"
                           "Confirmed by: {who}\nEvidence:\n{evidence}",
@@ -228,6 +235,13 @@ TEXTS = {
         "archive.level.apply": "Stufe setzen",
         "archive.level.saved": "Stufe: {level}",
         "archive.level.not_saved": "Die Stufe gilt für diesen Lauf, konnte aber nicht gespeichert werden.",
+        "archive.answers": "Belegte Fakten aus Dittos Antworten übernehmen",
+        "archive.answers.tip": "Nach einer Antwort, die sich auf öffentliche Webseiten der Wissensbasis stützte, wird "
+                               "Dittos Modell noch einmal gefragt, welche Fakten diese Seiten aussagen. Das Framework "
+                               "prüft jeden an der gespeicherten Seite und nimmt ihn unbestätigt auf.",
+        "archive.answers.on": "Belegte Fakten aus Dittos Antworten kommen ins Archiv, unbestätigt.",
+        "archive.answers.off": "Dittos Antworten lehren das Archiv nichts; Werkzeug-Ergebnisse weiterhin.",
+        "archive.answers.not_saved": "Die Wahl gilt für diesen Lauf, ließ sich aber nicht speichern.",
         "archive.detail.empty": "Wähle einen Eintrag, um ihn ganz zu sehen.",
         "archive.detail": "{entry}\n{text}\nGrundlage: {ground}; {sources} unabhängige Quelle(n)\n"
                           "Bestätigt von: {who}\nBelege:\n{evidence}",

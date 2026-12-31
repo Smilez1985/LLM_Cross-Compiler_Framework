@@ -29,6 +29,7 @@ import os
 import re
 import tempfile
 import unicodedata
+from contextlib import nullcontext
 from types import SimpleNamespace
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,7 +54,8 @@ from orchestrator.llm.task_prompts import (CANNOT_REASONS, CANNOT_RETRY, CANNOT_
                                            healing_query, is_official_image, knowledge_excerpts, KNOWLEDGE_TOKENS,
                                            module_parts,
                                            module_query, module_repair_parts, optimizer_parts,
-                                           PORT_CONFLICT_SYSTEM, port_conflict_parts)
+                                           PORT_CONFLICT_SYSTEM, port_conflict_parts, ANSWER_FACTS_SYSTEM,
+                                           answer_fact_parts)
 # Tool calls and results pair up (one implementation, in the tool loop); the names are Ditto's too.
 from orchestrator.llm.tool_loop import (CALL_NOT_RUN, close_open_calls, conversation_is_consistent,  # noqa: F401
                                         open_tool_calls)
@@ -272,6 +274,25 @@ class PortedLines(BaseModel):
     @classmethod
     def _reason(cls, v: str) -> str:
         return _limit(v, 300, "reason")
+
+
+class AnswerFact(BaseModel):
+    """One fact of an answer as the model names it; Core/answer_facts.check_answer_fact decides about it."""
+    model_config = ConfigDict(extra="forbid")
+
+    key: str = Field(description="kind:subject/property, for example chip:rk3588/npu_tops")
+    value_type: Literal["text", "number", "version"]
+    value: str = Field(description="The value as the page writes it")
+    page: str = Field(description="The number of the page that states it: P1, P2 ...")
+    quote: str = Field(description="20 to 400 characters copied exactly from that page's excerpt, with the value in "
+                                   "them")
+
+
+class AnswerFacts(BaseModel):
+    """The facts of an answer the pages it rested on state."""
+    model_config = ConfigDict(extra="forbid")
+
+    facts: List[AnswerFact] = Field(description="At most five; empty when no excerpt states a fact of the answer")
 
 
 class CannotAnswer(BaseModel):
@@ -610,6 +631,9 @@ class ChatReply:
     # None for a local model and when nothing was replaced. The report says no value; it finds the stretches of the
     # person's own text to mark (FilterReport.stretches).
     filter: Any = None
+    # What the answer teaches Ditto's archive, under way in the background (Core/answer_facts.Learning); None when
+    # there is nothing to learn from it.
+    learning: Any = field(default=None, compare=False, repr=False)
 
 
 # The transcript notice of a conversation summarized into a new one, by ChatReply.new_conversation_reason (the chat
@@ -873,6 +897,10 @@ def _text_block(text: str) -> Dict[str, str]:
 
 # --- Ditto ------------------------------------------------------------------------------------------------------
 
+NO_ANSWER = "(Ditto gave no answer.)"
+ANSWER_FACTS_CHARS = 12000   # the answer and the excerpts of an answer-facts task
+
+
 class DittoCoder:
     """Ditto: chat with tools, build-log analysis, module generation and build recommendations."""
 
@@ -917,6 +945,10 @@ class DittoCoder:
     def _registry(self):
         return self._registry_override if self._registry_override is not None \
             else getattr(self.framework, "tool_registry", None)
+
+    def knowledge_base(self) -> Any:
+        """The framework's knowledge base, or None while it is switched off."""
+        return self._rag_manager()
 
     def _rag_manager(self):
         if self.framework is None or not self._cfg("enable_rag_knowledge", False):
@@ -1005,15 +1037,16 @@ class DittoCoder:
 
     # --- knowledge base -----------------------------------------------------------------------------------
     def _knowledge(self, query: str, limit: int = 5, rerank: Optional[bool] = None,
-                   max_tokens: Optional[int] = None) -> str:
+                   max_tokens: Optional[int] = None, used: Optional[List[Any]] = None) -> str:
         """Matching knowledge-base excerpts as one untrusted block ("" when disabled or nothing matches), within
-        `max_tokens` (default: _excerpt_limit). rerank: see RAGManager.search (None: rag_rerank_default)."""
+        `max_tokens` (default: _excerpt_limit). rerank: see RAGManager.search (None: rag_rerank_default). `used`
+        receives the hits (task_prompts.knowledge_excerpts)."""
         if not (query or "").strip():
             return ""
         # The same function builds the knowledge context of the MCP prompts (task_prompts.knowledge_excerpts).
         return knowledge_excerpts(self._rag_manager(), query, limit=limit, rerank=rerank,
                                   max_tokens=self._excerpt_limit() if max_tokens is None else max_tokens,
-                                  logger=self.logger)
+                                  logger=self.logger, used=used)
 
     # --- structured answers -------------------------------------------------------------------------------
     def _structured(self, task: str, system: str, prompt: str, output_model: Type[_Model]) -> _Model:
@@ -1075,6 +1108,33 @@ class DittoCoder:
         if danger:
             raise DittoError(say("dittoerr.danger_repair", danger=danger))
         return answer
+
+    def facts_of_answer(self, answer: str, provider: str, pages: Sequence[Tuple[int, str, str]],
+                        keys: Sequence[str] = ()) -> Tuple[List[AnswerFact], int]:
+        """(the facts of `answer` its pages state, as the model names them, the tokens the call used). `pages`:
+        (number, address, excerpt). The question and the conversation are not part of it. Asked only of `provider`, the
+        one that gave the answer, and never along the fallback chain: ([], 0) when Ditto's chat uses another one now.
+        Raises DittoError."""
+        client = self._client_for_call()
+        try:
+            if provider and client.resolve("chat").provider != provider:
+                return [], 0
+            room = min(ANSWER_FACTS_CHARS, self.context_window().tokens * 3 // 2)   # about half of a small window
+            prompt = "\n\n".join(answer_fact_parts(answer, pages, keys, room))
+            result = client.chat(ChatRequest(system=ANSWER_FACTS_SYSTEM, messages=[Message.user(prompt)],
+                                             output_model=AnswerFacts, task="chat"), fallback=False)
+        except LLMError as e:
+            raise self._error(e) from None
+        used = result.usage
+        tokens = (used.input_tokens + used.output_tokens + used.cache_read_tokens + used.cache_write_tokens
+                  if used is not None else 0)
+        return (list(result.parsed.facts) if isinstance(result.parsed, AnswerFacts) else []), tokens
+
+    def _learner(self) -> Any:
+        """What takes the proven facts of an answer into Ditto's archive (Core/answer_facts.AnswerLearner), or None."""
+        from orchestrator.Core.answer_facts import AnswerLearner
+        learner = getattr(getattr(self.framework, "archive_recorder", None), "answers", None)
+        return learner if isinstance(learner, AnswerLearner) else None
 
     def _task_answer(self, task: str, system: str, parts: List[str], output_model: Type[_Model]) -> _Model:
         """A structured answer that may say `cannot`. It is called only when the framework's own check of the task
@@ -1458,17 +1518,19 @@ class DittoCoder:
         return tool_specs_from_registry(registry, names) if names else []
 
     def _executor(self, registry, confirm: Optional[Confirm], uses: List[ToolUse],
-                  on_tool: Optional[Callable[[ToolUse], None]], turn: Optional["ChatTurn"] = None):
+                  on_tool: Optional[Callable[[ToolUse], None]], turn: Optional["ChatTurn"] = None,
+                  on_result: Optional[Callable[[str, Any], None]] = None):
         """execute_tool for a chat turn: this computer's registry (validation, permissions, audit). One session per
         question, for the repeat guard and the example calls after repeated input errors; output and handler errors
         come back as untrusted blocks, the framework's own refusals as they are. `turn`: where the person sits and
-        what the caller listens to (ChatTurn); None is the chat as before (no channel, no pending approvals)."""
+        what the caller listens to (ChatTurn); None is the chat as before (no channel, no pending approvals).
+        `on_result` hears the typed result of each call that ended ok."""
         turn = turn or ChatTurn()
         context = ToolContext(actor="ditto", confirm=confirm, session=f"ditto-{secrets.token_hex(6)}",
                               channel=turn.channel, client=turn.client, pending_approvals=turn.pending_approvals)
         if turn.cancel is not None:
             context.cancel = turn.cancel   # a running handler that checks it stops early
-        run = make_registry_executor(registry, context)  # output: untrusted block
+        run = make_registry_executor(registry, context, on_result=on_result)  # output: untrusted block
 
         def title_of(name: str) -> str:
             try:
@@ -1513,7 +1575,21 @@ class DittoCoder:
         `confirm(spec, input)` answers tool calls that need confirmation (None: they are denied). The tools are the
         framework's own on this computer (the same ones an MCP client with the same permissions is offered).
         `turn` (ChatTurn): the channel, pending approvals, cancel and listeners of another front end (the ACP agent);
-        None keeps the chat exactly as before."""
+        None keeps the chat exactly as before. A complete answer that rested on public pages of the knowledge base
+        teaches Ditto's archive its proven facts afterwards, in the background (reply.learning,
+        Core/answer_facts.py)."""
+        learner = self._learner()
+        pages: List[Any] = []
+        with learner.answering() if learner is not None else nullcontext():
+            reply = self._turn(question, history, confirm, use_tools, on_tool, turn, pages)
+        if learner is not None and reply.stop == "end" and reply.text != NO_ANSWER:
+            reply.learning = learner.learn(self, reply.text, reply.provider, pages)
+        return reply
+
+    def _turn(self, question: str, history: Optional[ChatHistory], confirm: Optional[Confirm], use_tools: bool,
+              on_tool: Optional[Callable[[ToolUse], None]], turn: Optional[ChatTurn], pages: List[Any]) -> ChatReply:
+        """The turn itself (chat). `pages` receives the public web pages it rested on (answer_facts.Page)."""
+        from orchestrator.Core.answer_facts import pages_of, pages_of_hits
         question = (question or "").strip()
         if not question:
             raise DittoError(say("dittoerr.no_question"))
@@ -1546,7 +1622,8 @@ class DittoCoder:
         spent: List[Any] = []   # the summary call's answer, for the cloud cache's numbers
         # Without tools Ditto cannot search the knowledge base itself, so matching excerpts come along (R5: their
         # tokens are counted with the turn and cut to its share).
-        excerpts = "" if tools else self._knowledge(question)
+        hits: List[Any] = []
+        excerpts = "" if tools else self._knowledge(question, used=hits)
         budget, groups = self._plan(client, window, system, tools, [] if reason else earlier, Message.user(question),
                                     excerpts)
         # R3: refused only against a window a server, the table or the person named; on the conservative default
@@ -1585,20 +1662,25 @@ class DittoCoder:
         repairs = close_open_calls(earlier)
         if excerpts and budget.excerpts < budget.excerpts_wanted:
             # R5 cut them: the excerpts again, within the turn's share (none below 64 tokens)
-            excerpts = self._knowledge(question, max_tokens=budget.excerpts) if budget.excerpts >= 64 else ""
+            hits.clear()
+            excerpts = self._knowledge(question, max_tokens=budget.excerpts, used=hits) if budget.excerpts >= 64 else ""
             context_lines.append(("activity.context.excerpts", {"tokens": str(budget.excerpts),
                                                                 "window": str(window.tokens)}))
         if excerpts:
             blocks.append(_text_block("Possibly relevant knowledge-base excerpts:\n" + excerpts))
+        pages.extend(pages_of_hits(hits))
         blocks.append(_text_block(question))
         user_turn = Message(role="user", content=blocks if len(blocks) > 1 else question)
         # R1: the answer may take the room the budget kept for it, no more (a small local window is not overrun)
         request = ChatRequest(system=system, messages=[*earlier, *repairs, user_turn], tools=tools, task="chat",
                               max_tokens=budget.answer)
         uses: List[ToolUse] = []
+
+        def saw(name: str, result: Any) -> None:
+            pages.extend(pages_of(name, result))
         try:
             if tools:
-                loop = run_tool_loop(client, request, self._executor(registry, confirm, uses, on_tool, turn),
+                loop = run_tool_loop(client, request, self._executor(registry, confirm, uses, on_tool, turn, saw),
                                      max_steps=MAX_TOOL_STEPS, extra_steps=FIX_EXTRA_STEPS,
                                      cancelled=cancelled if turn.cancel is not None else None,
                                      on_text=turn.on_text,
@@ -1623,7 +1705,7 @@ class DittoCoder:
         elif stop == "cancelled":
             text = (text + "\n\n" if text else "") + "(Cancelled: no further tool call ran.)"
         elif not text:
-            text = "(Ditto gave no answer.)"
+            text = NO_ANSWER
         last = results[-1] if results else None
         cache, cache_turn, cache_lines, cache_cap = self._cache_turn(client, history, [*spent, *results])
         return ChatReply(question=question, text=text, new_messages=[*repairs, user_turn, *new],

@@ -13,7 +13,6 @@ Search results are plain data from external sources; callers wrap them as untrus
 A cross-encoder can rerank them and drop the irrelevant ones; it is quality on top and never a reason to fail.
 """
 
-import contextlib
 import functools
 import hashlib
 import ipaddress
@@ -39,7 +38,6 @@ from orchestrator.rag.embeddings import (DenseEmbedder, EmbeddingModelSpec, Fast
                                          resolve_spec, spec_for_slug)
 from orchestrator.rag.errors import EmbeddingError, EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.rag.retrieval import FastEmbedReranker, RerankerSpec, select_reranker
-from orchestrator.schemas.knowledge_kinds import SourceKind
 from orchestrator.utils.helpers import redact_secrets, sanitize_filename
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.actors import is_person
@@ -64,7 +62,8 @@ def _crawler_class() -> Any:
     """CrawlerManager (a value set on this module wins, e.g. a test's stand-in), or None without the crawler."""
     return globals()["CrawlerManager"] if "CrawlerManager" in globals() else __getattr__("CrawlerManager")
 
-from orchestrator.rag.private import PRIVATE_FIELD, is_private, private_label  # noqa: E402 - the private pages' one marker
+from orchestrator.rag.reading import local_models_only, models_local_only, source_kind  # noqa: E402,F401 - shared
+from orchestrator.rag.private import PRIVATE_FIELD, private_label  # noqa: E402 - the private pages' one marker
 from orchestrator.utils.said import redacted, said_of, say
 
 
@@ -198,44 +197,9 @@ def _with_holders(payload: Dict[str, Any], info: Dict[str, Dict[str, Any]], lead
     return payload
 
 
-_LOCAL = threading.local()
-
-
-@contextlib.contextmanager
-def local_models_only():
-    """Within this block (in this thread) the knowledge base never downloads a model: an embedding or reranking model
-    that is not on this computer yet fails with EmbeddingModelNotCached instead. AI tool calls read the knowledge base
-    this way, so a search stays read-only and closed-world and never starts a download of about a gigabyte."""
-    depth = getattr(_LOCAL, "depth", 0)
-    _LOCAL.depth = depth + 1
-    try:
-        yield
-    finally:
-        _LOCAL.depth = depth
-
-
-def models_local_only() -> bool:
-    return getattr(_LOCAL, "depth", 0) > 0
-
-
 def source_id(source: str) -> str:
     """The id of a knowledge source (its address, pack entry or file label): stable across processes."""
     return SOURCE_ID_PREFIX + hashlib.sha256(str(source).encode("utf-8", "surrogatepass")).hexdigest()[:16]
-
-
-def source_kind(payload: Dict[str, Any]) -> SourceKind:
-    """Where a chunk came from: an installed knowledge pack, the framework's own code and documentation, a crawled
-    web page or PDF, or something else (an evaluation corpus)."""
-    if is_private(payload):   # first: nothing a label or a pack's metadata says hides a private page
-        return "private"
-    if payload.get("origin_pack"):
-        return "pack"
-    source = str(payload.get("source") or "")
-    if payload.get("type") == "internal_code" or source.startswith("code:"):
-        return "docs"
-    if str(payload.get("content_type") or "").lower() in ("html", "pdf") or source.startswith(("http://", "https://")):
-        return "web"
-    return "other"
 
 
 def licence_view(kind: str, meta: Dict[str, Any], repos: Dict[Tuple[str, str], str]) -> Dict[str, str]:

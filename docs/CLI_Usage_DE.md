@@ -2096,6 +2096,7 @@ llm-cli ditto archive delete ID [--variant WERT] [--yes]
 llm-cli ditto archive undo SCHLÜSSEL_ODER_ID [--yes]
 llm-cli ditto archive export --to ORDNER [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
+llm-cli ditto archive answers [on|off] [--json]
 llm-cli ditto archive ranking [--fetch lmarena|epoch|artificial_analysis] [--json]
 llm-cli ditto archive expert [PROVIDER:MODELL] [--effort low|medium|high|xhigh|max] [--clear] [--json]
 llm-cli ditto archive ask-expert ID --max-output N [--max-searches N]
@@ -2113,6 +2114,15 @@ aus typisierten Feldern geschrieben, nie aus einer Seite, einem Manifest oder ei
 eine Adresse, eine E-Mail-Adresse, einen Pfad oder ein Secret enthält, wird verworfen. Das Archiv liegt in einer eigenen
 Collection im Speicher der Wissensbasis und braucht sie also (`enable_rag_knowledge`).
 
+Auch Dittos eigene Antworten lehren es, aber nur, was eine Seite belegt. Stützte sich eine Antwort auf öffentliche
+Webseiten deiner Wissensbasis, wird Dittos Modell im Hintergrund noch einmal gefragt, welche Fakten der Antwort diese
+Seiten aussagen (höchstens fünf). Es bekommt die Antwort und die Auszüge, nie deine Frage oder das Gespräch. Das
+Framework nimmt einen Fakt nur auf, wenn sein Wert in der Antwort und in einem Zitat steht, das es auf der gespeicherten
+Seite findet, und schreibt den Satz selbst; der Eintrag ist unbestätigt und ersetzt nie einen anderen. Die
+Ditto-Konsole und `ditto ask` nennen, was gespeichert wurde und wie viele Token der Aufruf brauchte. `ditto ask` gibt
+zuerst die Antwort aus und wartet dann bis zu drei Minuten darauf; Strg+C überspringt es. Mit `answers off` schaltest du
+es ab.
+
 Ein Eintrag ist eine Behauptung, bis er bestätigt ist. Du bestätigst nach Belieben; Ditto bestätigt einen Eintrag nur
 von selbst, wenn genug unabhängige Quellen (verschiedene Domains) dasselbe sagen, und wie viele, hängt von der Stufe ab:
 `low` 3, `mid` 5 (die Vorgabe), `high` 7. Die Seite eines Herstellers oder ein bestandener Test lässt einen Eintrag
@@ -2129,6 +2139,7 @@ herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag mit demselben Schlü
 | `undo SCHLÜSSEL_ODER_ID` | Holt nach einer Frage den Text der neuesten Ersetzung dieses Schlüssels zurück: Dein bestätigter Text wird wieder der Eintrag, und der neuere Text wird die Kopie. |
 | `export --to ORDNER` | Schreibt das Archiv als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian (öffne den Ordner als Vault): ein neuer Ordner `ditto-archive-<UTC-Zeit>` in `ORDNER`, einem vorhandenen Ordner auf diesem Computer, einem USB-Stick oder einer Netzwerkfreigabe. Ein Thema ist der Schlüssel vor seinem letzten Teil (`target:rk3588`), seine Datei `target/rk3588.md` enthält jeden Eintrag mit Satz, Status, Grundlage, Wert, Belegen mit Herkunft und Varianten; `index.md` verlinkt jedes Thema. Das Archiv selbst wird nur gelesen, ein früherer Export wird nie überschrieben, und die für `undo` aufbewahrten Kopien werden nicht exportiert. `--json` gibt den Ordner und die Zahlen aus. Exit-Code 2, wenn `ORDNER` kein Ordner ist. |
 | `level [STUFE]` | Zeigt die Stufe oder setzt sie (die Einstellung `ditto_archive_security`; nur du änderst sie, eine KI-App kann es nicht). |
+| `answers [on\|off]` | Zeigt, ob belegte Fakten aus Dittos Antworten ins Archiv kommen, oder schaltet es um (ab Werk an; die Einstellung `archive_from_answers`; nur du änderst sie). |
 | `ranking` | Die öffentliche Rangliste der Modelle, die auf diesem Computer liegt und entscheidet, ob ein Experte stärker ist als Dittos Modell: ihre Quelle, das Datum, das sie nennt, wann sie geholt wurde, ihre Lizenz und Quellenangabe und ihre ersten Plätze. `--fetch QUELLE` holt eine jetzt, nur auf deinen Wunsch (nie im Offline-Modus, nie durch eine KI-App): `lmarena` (die Text-Rangliste von LMArena, CC BY 4.0), `epoch` (der Capabilities Index von Epoch AI, CC BY 4.0) oder `artificial_analysis` (der Intelligence Index von Artificial Analysis mit deinem eigenen kostenlosen Key, dem Geheimnis `artificial_analysis_api_key`; seine Bedingungen erlauben keine Kopie über deinen Computer hinaus). Sie bleibt nur auf diesem Computer. |
 | `expert [PROVIDER:MODELL]` | Das stärkere Modell, das zu einer unbestätigten Aussage als Experte gefragt wird (`ask-expert`): gezeigt mit seiner Prüfung, oder gesetzt mit `PROVIDER:MODELL` und `--effort` (Vorgabe medium); `--clear` setzt keinen. Nur du setzt ihn. Abgelehnt: Dittos eigenes Modell, ein Anbieter, den der Katalog nicht kennt, und ein Modell, das die vorhandene Rangliste gleich oder tiefer setzt als Dittos (ein anderes Modell desselben Anbieters geht); ein Modell, das die Rangliste nicht führt, bekommt eine Warnung, und du entscheidest. Es nennt die eigene Websuche des Anbieters, wo das Framework sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist in der Beta für einen anderen Endpunkt), sonst die des Frameworks, und den Preis des Modells je Million Tokens mit Quelle und Datum (der von OpenRouter wird vor dem Aufruf aus seiner API gelesen; ein Modell ohne bekannten Preis sagt das). |
 | `ask-expert ID` | Fragt den Experten zu einem Eintrag, nur in einem Terminal (der Aufruf kostet Geld, und nur du sendest ihn und nimmst sein Urteil an). `--max-output N` ist Pflicht: höchstens so viele Ausgabe-Token für diesen Aufruf, 256 bis 64.000; du entscheidest je Aufruf. Wo der Experte suchen kann, ist `--max-searches N` (1 bis 20) die höchste Zahl der Websuchen; ohne die Option wird sie erfragt. Es zeigt, was diesen Computer nach dem Datenschutzfilter verlässt, die Suche, das Höchste, was der Aufruf kosten kann, und das Guthaben des Kontos des Experten (siehe `balance`) mit der Angabe, ob es das deckt; wo nicht, oder wo es sich nicht lesen lässt, fragt es zuerst „Ask without a confirmed balance?“ (Nein als Vorgabe). Dann fragt es „Send this to the expert?“ (Nein als Vorgabe). Das Urteil (brauchbar, zweifelhaft oder erfunden, mit Gründen, was übereinstimmt, was abweicht, neuen Quellen und einem korrigierten Wert, wo es einen gibt) kommt mit seinen Kosten; eine Quelle zählt nur, wenn eine Suche dieses Aufrufs sie geliefert hat. Dann fragt es, ob du es annimmst: `accept` bestätigt den Eintrag mit den neuen Quellen, `corrected` ersetzt seinen Wert (ein von dir bestätigter Wert bleibt als Kopie für `undo`), `no` (die Vorgabe) ändert nichts. Der Experte nutzt nur sein eigenes Modell, nie die Fallback-Kette. Mit der Websuche des Frameworks sucht er unter seinen eigenen Werkzeugrechten (`tools permissions --caller expert`). Dieselbe Wahl, `expert`, steht in der Rückfrage von `module propose-values`; die Rückfrage kommt nach einer Annahme wieder. |
@@ -2150,7 +2161,8 @@ In der GUI: **Ditto > Dittos Archiv...** zeigt die Liste mit dem Suchfeld, **Nur
 **Bestätigung zurücknehmen**, **Löschen ...** und **Ersetzung rückgängig ...** (beide fragen zuerst, Vorgabe Nein), für die unter
 **Variante des Eintrags** gewählte Variante die Knöpfe **Variante bestätigen**, **Zurücknehmen** und
 **Variante entfernen ...** (fragt zuerst), **Als Markdown exportieren ...** und das
-Feld **Stufe** mit **Stufe setzen** erledigen den Rest; das Feld **Rangliste der Modelle** mit **Holen** holt eine
+Feld **Stufe** mit **Stufe setzen** erledigen den Rest; **Belegte Fakten aus Dittos Antworten übernehmen** ist der
+Schalter von `answers`; das Feld **Rangliste der Modelle** mit **Holen** holt eine
 Rangliste, und die Zeile darunter zeigt die vorhandene.
 
 ### ditto eval

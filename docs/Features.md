@@ -1393,6 +1393,12 @@ Apple, Banana Pi, Qualcomm, Intel, NXP, Google Coral, Kneron, DeepX, MemryX, Aml
 same**. A sentence that still holds an address, an e-mail address, a path or a secret after the cleaning is dropped,
 never stored cleaned.
 
+**Ditto's own answers** teach the archive too, but only what a page proves: when an answer rested on public web pages of
+your knowledge base, Ditto is asked once more in the background which facts those pages state. The framework takes only
+what it finds with a quote on the stored page, writes the sentence itself and names in the Ditto console what was stored.
+Your question and the conversation are not sent again for it. The switch is **Take proven facts from Ditto's answers** in
+the archive's window ([decision](DESIGN.md#decision-round-172)).
+
 The archive also keeps what fixed a known error. When a build fails with a cause the self-healing patterns know (memory,
 a full disk, the container engine's permission, the network, a base image's package sources) and then ends done after
 the patterns' step, the build's status (`get_build_status`, field `healed`) says what healed it, and the archive gets

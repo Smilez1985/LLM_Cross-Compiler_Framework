@@ -169,6 +169,10 @@ TEXTS: Dict[str, Dict[str, str]] = {
                                          "repeated prefix by itself, usually from about {minimum} tokens on).",
         "activity.cache.cap": "The estimated cache writes of this conversation reached about {cost} USD ({written} "
                               "tokens written), the soft cap of {limit} USD; caching goes on.",
+        # What an answer taught Ditto's archive (Core/answer_facts.py).
+        "activity.archive.learned": "Took {count} fact(s) of this answer into Ditto's archive, unconfirmed: {facts} "
+                                    "(one more call to the model, {tokens} tokens).",
+        "activity.archive.kept": "{count} fact(s) of this answer wait until the store service answers again.",
         "activity.tool.start_build": "Started a build.",
         "activity.tool.start_recipe_build": "Started a build from a recipe.",
         "activity.tool.cancel_build": "Cancelled a build.",
@@ -321,6 +325,9 @@ TEXTS: Dict[str, Dict[str, str]] = {
         "activity.cache.cap": "Die geschätzten Cache-Schreibvorgänge dieses Gesprächs haben etwa {cost} USD erreicht "
                               "({written} Token geschrieben), die weiche Obergrenze von {limit} USD; das Caching "
                               "geht weiter.",
+        "activity.archive.learned": "Hat {count} Fakt(en) dieser Antwort in Dittos Archiv übernommen, unbestätigt: "
+                                    "{facts} (ein weiterer Aufruf des Modells, {tokens} Token).",
+        "activity.archive.kept": "{count} Fakt(en) dieser Antwort warten, bis der Speicherdienst wieder antwortet.",
         "activity.tool.start_build": "Hat einen Build gestartet.",
         "activity.tool.start_recipe_build": "Hat einen Build nach einem Rezept gestartet.",
         "activity.tool.cancel_build": "Hat einen Build abgebrochen.",

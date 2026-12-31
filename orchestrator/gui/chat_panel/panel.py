@@ -373,6 +373,8 @@ class ChatPanel(QWidget):
 
         self._access_request = object()  # token of the header text that may still change the header
         worker_relay().done.connect(self._on_access, Qt.ConnectionType.QueuedConnection)
+        self._learning_token = object()  # what this panel's answers taught Ditto's archive, told by the relay
+        worker_relay().done.connect(self._on_learned, Qt.ConnectionType.QueuedConnection)
         self._init_ui()
         if self.ditto is None:
             self.composer.set_available(False, text("chat.composer.no_ditto", self.lang))
@@ -937,7 +939,20 @@ class ChatPanel(QWidget):
             self._mark_bubbles(report, [self._turn_person_id, answer.entry.entry_id if answer is not None else ""])
         self.history.apply(reply)
         self.save_history()
+        learning = getattr(reply, "learning", None)
+        if learning is not None:
+            relay, token = worker_relay(), self._learning_token   # told in another thread: no widget is held there
+            learning.on_done(lambda learned: relay.done.emit(token, learned))
         QTimer.singleShot(0, self._next_build_turn)   # a build end that came in during this turn
+
+    def _on_learned(self, token: object, learned: Any) -> None:
+        """What an answer taught Ditto's archive (Core/answer_facts.py): did lines in the Ditto console."""
+        if token is not self._learning_token:
+            return
+        from orchestrator.Core.answer_facts import learned_lines
+        for key, params in learned_lines(learned):   # the facts are a page's words: quoted as outside text
+            self._post("ai_action", self._ditto_sender(), text_key=key, params=params,
+                       external=["facts"] if "facts" in params else [])
 
     def _on_ai_error(self, error_msg: str) -> None:
         self._set_thinking(False)

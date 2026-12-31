@@ -102,6 +102,16 @@ PORT_CONFLICT_TASK = (
     "when the place holds nothing afterwards. Never a diff, never a conflict mark, never a comment about the merge. "
     "reason says in one sentence what you kept of each side and what is uncertain; nobody has compiled the result, a "
     "build does that, and the person reviews it before anything is saved.")
+ANSWER_FACTS_TASK = (
+    "You get an answer you gave and excerpts of the web pages it rested on, numbered P1, P2 ... List the lasting "
+    "technical facts of that answer which an excerpt states itself: about a chip, a board, a tool, a model or a "
+    "format, at most five, the most useful first. For each give key (kind:subject/property in lower case, such as "
+    "chip:rk3588/npu_tops; the kind is chip, board, target, tool, library, sdk, driver, kernel, runtime, engine, "
+    "format, model or project; subject and property use the page's words; when a key of the archive listed below "
+    "means the same, use that key), value_type (number with its unit, version, or text), value as the page writes "
+    "it, page (P1, P2 ...) and quote: 20 to 400 characters copied exactly from that excerpt that contain the value. "
+    "A value stands both in the answer and in the quote. Leave out opinions, advice, prices, news, anything about "
+    "the person, their devices or their work, and everything no excerpt states; an empty list is a good answer.")
 FORMAT_VALUES_TASK = (
     "The framework's general target template holds the pattern of every build stage for any hardware; what depends on "
     "the board or the SoC is its variables (the fields listed below: a format's converter and its arguments, its "
@@ -156,6 +166,8 @@ MODULE_REPAIR_SYSTEM = (f"You are the self-healing analyst of the LLM Cross-Comp
                         + MODULE_REPAIR_TASK + "\n" + CANNOT_RULE + "\n" + UNTRUSTED_RULE)
 PORT_CONFLICT_SYSTEM = ("You are Ditto, an expert C and C++ engineer for the LLM Cross-Compiler Framework. "
                         f"{FRAMEWORK} " + PORT_CONFLICT_TASK + "\n" + CANNOT_RULE + "\n" + UNTRUSTED_RULE)
+ANSWER_FACTS_SYSTEM = (f"You are Ditto, the assistant of the LLM Cross-Compiler Framework. {FRAMEWORK} "
+                       + ANSWER_FACTS_TASK + "\n" + UNTRUSTED_RULE)
 FORMAT_VALUES_SYSTEM = (f"You are Ditto, an expert embedded systems engineer for the LLM Cross-Compiler Framework. "
                         f"{FRAMEWORK} " + FORMAT_VALUES_TASK + " When there is nothing to base a value on at all "
                         "(no accelerator in the probe and no excerpt), fill cannot.\n" + CANNOT_RULE + "\n"
@@ -193,11 +205,12 @@ KNOWLEDGE_TOKENS = 2000  # knowledge excerpts in an MCP prompt (Ditto: llm/conte
 # --- shared knowledge context ---------------------------------------------------------------------------------
 
 def knowledge_excerpts(rag: Any, query: str, limit: int = 5, rerank: Optional[bool] = None,
-                       max_tokens: int = KNOWLEDGE_TOKENS, logger: Any = None) -> str:
+                       max_tokens: int = KNOWLEDGE_TOKENS, logger: Any = None,
+                       used: Optional[List[Any]] = None) -> str:
     """Matching knowledge-base excerpts with their sources as one untrusted block, within `max_tokens`; "" when
     the knowledge base is off (rag None), the query is empty or nothing matches. An excerpt the person corrected
     carries the line that says so (rag/corrections.note), so the model never takes the correction for the source's
-    words. rerank: see RAGManager.search."""
+    words. rerank: see RAGManager.search. `used` receives the hits whose excerpts are in the block."""
     from orchestrator.rag.corrections import note as correction_note
     from orchestrator.rag.retrieval import pack_excerpts
     query = (query or "").strip()[:500]
@@ -212,6 +225,8 @@ def knowledge_excerpts(rag: Any, query: str, limit: int = 5, rerank: Optional[bo
     excerpts = pack_excerpts([f"[Source: {h.source}]\n" + (f"[{note}]\n" if (note := correction_note(
         getattr(h, "metadata", None))) else "") + str(h.content) for h in hits], max_tokens)
     text = "\n\n".join(excerpts)
+    if used is not None:
+        used.extend(hit for hit in hits if any(e.startswith(f"[Source: {hit.source}]\n") for e in excerpts))
     return wrap_untrusted(text, "knowledge base") if text else ""
 
 
@@ -293,6 +308,25 @@ def port_conflict_parts(place: Any, context_info: str) -> List[str]:
                         ("Lines after the place", place.after)):
         parts.append(f"{title}:\n" + (wrap_untrusted(text, title.lower(), max_len=PORT_BLOCK_CHARS) if text
                                       else "(none)"))
+    return parts
+
+
+def answer_fact_parts(answer: str, pages: Sequence[Tuple[int, str, str]], keys: Sequence[str], room: int) -> List[str]:
+    """The user turns of an answer-facts task (Core/answer_facts.py): the answer, the excerpts as (number, address,
+    text) and the archive's own keys, each as untrusted text, within `room` characters together: a third for the
+    answer, the rest for the excerpts in their order."""
+    parts = ["The answer:\n" + wrap_untrusted(answer[:room // 3], "answer", max_len=room // 3 + 200)]
+    left = room - min(len(answer), room // 3)
+    for number, address, text in pages:
+        piece = text[:min(FORMAT_EXCERPT_CHARS, left)]
+        if len(piece) < 20:
+            break
+        left -= len(piece)
+        parts.append(f"Excerpt of page P{number} (address: {sanitize_untrusted(address, 300)}):\n"
+                     + wrap_untrusted(piece, f"page P{number}", max_len=len(piece) + 200))
+    if keys:
+        parts.append("Keys the archive has already:\n"
+                     + wrap_untrusted("\n".join(str(key)[:140] for key in keys), "archive keys", max_len=2000))
     return parts
 
 

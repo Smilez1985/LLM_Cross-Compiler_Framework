@@ -278,10 +278,15 @@ def tool_specs_from_registry(registry: Any, names: Optional[List[str]] = None) -
     return [ToolSpecLLM.from_tool_spec(s) for s in sorted(specs, key=lambda s: s.name)]
 
 
-def make_registry_executor(registry: Any, ctx: Any, wrap: bool = True) -> ExecuteTool:
+def make_registry_executor(registry: Any, ctx: Any, wrap: bool = True,
+                           on_result: Optional[Callable[[str, Any], None]] = None) -> ExecuteTool:
     """execute_tool for run_tool_loop that goes through ToolRegistry.call (validation, permissions, audit).
-    Tool output can carry external text (logs, crawled pages), so it is wrapped as untrusted data."""
+    Tool output can carry external text (logs, crawled pages), so it is wrapped as untrusted data. `on_result` hears
+    the typed result of each call that ended ok (it must not raise)."""
     def execute(name: str, arguments: dict) -> str:
-        output = tool_result_text(registry.call(name, arguments, ctx))
+        result = registry.call(name, arguments, ctx)
+        if on_result is not None:
+            on_result(name, result)
+        output = tool_result_text(result)
         return wrap_untrusted(output, source=f"tool:{name}") if wrap else output
     return execute
